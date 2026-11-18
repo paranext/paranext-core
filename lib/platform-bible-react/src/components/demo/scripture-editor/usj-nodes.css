@@ -20,7 +20,8 @@
    `text-indent: 0` comes from scripture-editors#57, unmerged when copied. The gutter-marker
    geometry (right-aligned markers, `--psc-gutter-marker-gap`, `text-indent: 0`) and the active
    text box's `inset-inline-end: -3px` come from paranext/scripture-editors#59, unmerged when
-   copied. */
+   copied. The cut-run hover, table-row head piece, collapsed-note mark and verse-badge scoping
+   rules come from scripture-editors#26, unmerged when copied. */
 
 /* stylelint-disable */
 
