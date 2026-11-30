@@ -247,3 +247,14 @@ jobs:
             e2e-tests/playwright-report/
             e2e-tests/e2e-results.json
           if-no-files-found: ignore
+
+      # The JSON report on its own, small enough to download from every part of a run and from the
+      # run before it: the nightly triage reads these (`.github/scripts/e2e-nightly-triage-data.sh`).
+      - name: Upload the JSON report alone
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}-json
+          retention-days: 14
+          path: e2e-tests/e2e-results.json
+          if-no-files-found: ignore
