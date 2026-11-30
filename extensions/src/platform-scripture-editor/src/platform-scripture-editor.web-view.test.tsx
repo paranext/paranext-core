@@ -1379,6 +1379,34 @@ describe('Scripture editor when its latest edits cannot be saved', () => {
     }
   });
 
+  // A click into a footnotes-pane row: the editor's `focusout` comes before the pane's `focusin`, so
+  // the save it sends runs while neither has focus. The number mistyped in the editor is corrected
+  // then, before the user types in the row.
+  it('corrects a mistyped chapter number when focus moves from the editor into the footnotes pane', async () => {
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const editor = await setUp({ footnotesPaneVisible: true });
+    const editorElement = screen.getByTestId('editorial');
+    const pane = document.querySelector<HTMLElement>('[data-footnotes-pane]');
+    try {
+      if (!pane) throw new Error('The footnotes pane did not render');
+      editor.focus();
+      editor.edit(chapterText(15, 'In the beginning'));
+      editor.unfocus();
+
+      fireEvent.focusOut(editorElement, { relatedTarget: pane });
+      fireEvent.focusIn(pane);
+
+      expect(editor.editorUsj()).toEqual(chapterText(1, 'In the beginning'));
+      expect(notificationsSend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          notificationId: expect.stringContaining('chapter-marker-corrected'),
+        }),
+      );
+    } finally {
+      hasFocus.mockRestore();
+    }
+  });
+
   // A save can run mid-typing: when a running save's update comes back, the editor sends whatever
   // it holds by then. Typing in a footnotes-pane row is typing in this document too, so a
   // chapter-marker correction must not replace the document under the row being edited.
