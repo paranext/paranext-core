@@ -304,8 +304,7 @@ test.describe('scripture editor chapter-marker repair', () => {
     await test.step("a marker corrected when focus moves to a control in the editor's own web view is put right there and then", async () => {
       // The other way out of the editor: focus stays in this web view's window, so it never loses
       // focus, but the keys stop coming to the editor all the same. The save sent then is the last
-      // one before the user moves on, so it has to put the correction on screen and say so, and
-      // leave the caret with the control the user moved to.
+      // one before the user moves on, so it has to put the correction on screen and say so.
       await clearRecordedToasts(mainPage);
       await retypeChapterNumber('7');
       // Moved in the page rather than with a Playwright click, which takes long enough for the
@@ -315,6 +314,7 @@ test.describe('scripture editor chapter-marker repair', () => {
         const control = [...document.querySelectorAll('button')].find(
           (button) => !button.closest('.editor-container'),
         );
+        // Marks the control for the focus check the TODO below describes.
         control?.setAttribute('data-e2e-focus-target', '');
         control?.focus();
         return document.activeElement === control;
@@ -328,7 +328,8 @@ test.describe('scripture editor chapter-marker repair', () => {
       // TODO(PT-5122): also assert that the control keeps focus (`document.activeElement` still
       // carries `data-e2e-focus-target`). The editor places its caret after the push-back, which
       // writes the DOM selection and takes focus back into the text, so that check cannot pass
-      // until the editor skips the selection while it is unfocused.
+      // until the editor (the scripture-editors repository) skips the selection while it is
+      // unfocused.
     });
 
     await test.step('accepts a chapter whose markers disagree with it, and stores it corrected', async () => {
