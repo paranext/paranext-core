@@ -598,7 +598,10 @@ test.describe('scripture editor content zoom', () => {
       const toolbarMenu = (await openEditorTabMenu(mainPage, toolbarMenuTrigger)).first();
       // Positive control that the text really is zoomed right now.
       expect(await readFactor(editorFrame, '')).toBe(2);
-      await expect(toolbarMenu).not.toHaveAttribute('data-platform-content-zoom-root', /.*/);
+      // Neither the menu nor anything it is mounted in is a zoomed area.
+      await expect(
+        toolbarMenu.locator('xpath=ancestor-or-self::*[@data-platform-content-zoom-root]'),
+      ).toHaveCount(0);
       await mainPage.keyboard.press('Escape');
       await zoomAreaTo(mainPage, editorFrame, editorId, 'main', 1);
     });
