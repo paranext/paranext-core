@@ -22,9 +22,14 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
+      # Only the scripts, with no history: everything else comes from the API, so open pull requests
+      # are marked pending within seconds of the push rather than after a full clone.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          sparse-checkout: |
+            .erb/scripts/library-dist
+            package.json
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: package.json
@@ -39,13 +44,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BEFORE_SHA: ${{ github.event.before }}
         run: |
+          # The compare API lists at most 300 files (per_page only pages its commits), so a longer list
+          # may hide library files and counts as a library change. A failed comparison (for example,
+          # after a force push made the old tip unreachable) re-checks every open library pull request.
           if [ "$BEFORE_SHA" != 0000000000000000000000000000000000000000 ]; then
-            CHANGED=$(git diff --name-only "$BEFORE_SHA" HEAD | node .erb/scripts/library-dist/classify-library-change.ts)
-            [ "$CHANGED" = true ] || { echo "No library changes; nothing to re-check"; exit 0; }
+            if COMPARE=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE_SHA...$GITHUB_SHA?per_page=1"); then
+              if [ "$(printf '%s' "$COMPARE" | jq '.files // [] | length')" -lt 300 ]; then
+                CHANGED=$(printf '%s' "$COMPARE" | jq -r '.files // [] | .[].filename' \
+                  | node .erb/scripts/library-dist/classify-library-change.ts)
+                [ "$CHANGED" = true ] || { echo "No library changes; nothing to re-check"; exit 0; }
+              fi
+            else
+              echo "::warning::Could not compare $BEFORE_SHA...$GITHUB_SHA; re-checking every open library pull request"
+            fi
           fi
           PR_LIMIT=200
-          OPEN_PULL_REQUESTS=$(gh pr list --base "$GITHUB_REF_NAME" --state open --limit "$PR_LIMIT" \
-            --json number,headRefOid,files)
+          OPEN_PULL_REQUESTS=$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$GITHUB_REF_NAME" --state open \
+            --limit "$PR_LIMIT" --json number,headRefOid,files)
+          # gh lists at most 100 files per pull request, so fetch the full list of any that hit it. The
+          # REST list stops at 3000 files, so a list that long stays incomplete. If the fetch fails, the
+          # pull request keeps its partial list and is re-checked to be safe.
+          for N in $(printf '%s' "$OPEN_PULL_REQUESTS" | jq '.[] | select(.files | length >= 100) | .number'); do
+            if FILES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$N/files?per_page=100" \
+              --jq '.[] | {path: .filename}' | jq -s .); then
+              OPEN_PULL_REQUESTS=$(printf '%s' "$OPEN_PULL_REQUESTS" | jq --argjson n "$N" --argjson files "$FILES" \
+                'map(if .number == $n then .files = $files | .filesComplete = (($files | length) < 3000) else . end)')
+            else
+              echo "::warning::Could not list the files of pull request #$N; re-checking it to be safe"
+            fi
+          done
           PULL_REQUESTS=$(printf '%s' "$OPEN_PULL_REQUESTS" | node .erb/scripts/library-dist/select-library-prs.ts)
           # gh truncates silently at the limit, so a full page may have left pull requests unchecked.
           TRUNCATED=0

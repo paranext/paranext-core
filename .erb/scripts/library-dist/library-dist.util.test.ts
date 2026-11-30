@@ -66,6 +66,18 @@ describe('selectLibraryPullRequests', () => {
     };
     expect(selectLibraryPullRequests([truncated])).toEqual([truncated]);
   });
+
+  it('decides a pull request with a complete file list of 100 or more files by its files', () => {
+    const files = Array.from({ length: 227 }, (_, i) => ({ path: `src/f${i}.ts` }));
+    const other = { number: 4, headRefOid: SHA_A, files, filesComplete: true };
+    const library = {
+      number: 5,
+      headRefOid: SHA_B,
+      files: [...files, { path: 'lib/platform-bible-utils/src/a.ts' }],
+      filesComplete: true,
+    };
+    expect(selectLibraryPullRequests([other, library])).toEqual([library]);
+  });
 });
 
 describe('parseTarget', () => {

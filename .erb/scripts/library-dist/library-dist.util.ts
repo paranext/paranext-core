@@ -35,18 +35,27 @@ export function hasLibraryChanges(filePaths: readonly string[]): boolean {
   return filePaths.some(isLibraryPath);
 }
 
-export type OpenPullRequest = { number: number; headRefOid: string; files: { path: string }[] };
+/**
+ * An open pull request as `gh pr list --json number,headRefOid,files` returns it. `filesComplete`
+ * is set when the full file list was fetched separately because the `gh` list hit its limit.
+ */
+export type OpenPullRequest = {
+  number: number;
+  headRefOid: string;
+  files: { path: string }[];
+  filesComplete?: boolean;
+};
 
 /**
- * Keeps the pull requests that touch a library. A pull request whose file list hit the `gh` limit
- * may have library files beyond it, so it is kept.
+ * Keeps the pull requests that touch a library. A pull request whose file list hit the `gh` limit,
+ * and whose full list was not fetched, may have library files beyond it, so it is kept.
  */
 export function selectLibraryPullRequests(
   pullRequests: readonly OpenPullRequest[],
 ): OpenPullRequest[] {
   return pullRequests.filter(
     (pullRequest) =>
-      pullRequest.files.length >= GH_FILE_LIST_LIMIT ||
+      (!pullRequest.filesComplete && pullRequest.files.length >= GH_FILE_LIST_LIMIT) ||
       hasLibraryChanges(pullRequest.files.map((file) => file.path)),
   );
 }
