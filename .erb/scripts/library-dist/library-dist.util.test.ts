@@ -5,6 +5,7 @@ import {
   hasLibraryChanges,
   isLibraryPath,
   isTargetForRun,
+  needsNoResultFailure,
   parseChangedPaths,
   parseTarget,
   PLACEHOLDER_DESCRIPTION,
@@ -130,6 +131,21 @@ describe('isTargetForRun', () => {
     expect(isTargetForRun(pull, 'workflow_dispatch', SHA_A, 1)).toBe(false));
   it('rejects any other event', () =>
     expect(isTargetForRun(pull, 'schedule', SHA_A, 1)).toBe(false));
+});
+
+describe('needsNoResultFailure', () => {
+  const target = { pr: 7, sha: SHA_A, attempt: 2, description: 'x' };
+
+  it('is true for a failed run that left no target', () =>
+    expect(needsNoResultFailure(undefined, 'pull_request', SHA_A, 2, 'startup_failure')).toBe(
+      true,
+    ));
+  it("is true for a failed run that left only an earlier attempt's target", () =>
+    expect(needsNoResultFailure(target, 'pull_request', SHA_A, 3, 'failure')).toBe(true));
+  it('is false when the run left its own target', () =>
+    expect(needsNoResultFailure(target, 'pull_request', SHA_A, 2, 'failure')).toBe(false));
+  it('is false for a successful run, whatever it left', () =>
+    expect(needsNoResultFailure(undefined, 'pull_request', SHA_A, 2, 'success')).toBe(false));
 });
 
 describe('buildStatus', () => {

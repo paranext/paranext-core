@@ -10,6 +10,8 @@ const fs = require('fs');
 const {
   parseTarget,
   isTargetForRun,
+  needsNoResultFailure,
+  NO_RESULT_DESCRIPTION,
   shouldReportResult,
   buildStatus,
 } = require('./library-dist.util.ts');
@@ -44,18 +46,6 @@ async function main(): Promise<void> {
     RUN_ATTEMPT,
   } = process.env;
 
-  let contents: string | undefined;
-  try {
-    contents = TARGET_FILE ? fs.readFileSync(TARGET_FILE, 'utf8') : undefined;
-  } catch {
-    contents = undefined;
-  }
-  const target = contents === undefined ? undefined : parseTarget(contents);
-  if (!target) {
-    console.log('No valid check target; not posting a status');
-    return;
-  }
-
   const runAttempt = Number(RUN_ATTEMPT);
   if (
     !CONCLUSION ||
@@ -73,14 +63,21 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  if (!isTargetForRun(target, EVENT, RUN_HEAD_SHA, runAttempt)) {
-    console.log(
-      `Target does not match attempt ${runAttempt} of the ${EVENT} run at ${RUN_HEAD_SHA}; not posting a status`,
-    );
-    return;
-  }
-
   const apiRoot = `https://api.github.com/repos/${REPOSITORY}`;
+
+  async function postStatus(sha: string, status: object & { state: string; description: string }) {
+    const response = await githubRequest(
+      'POST',
+      `${apiRoot}/statuses/${sha}`,
+      GITHUB_TOKEN,
+      status,
+    );
+    if (!response.ok) {
+      console.error(`Posting the status failed: HTTP ${response.status}`);
+      process.exit(1);
+    }
+    console.log(`Posted ${status.state} for ${sha}: ${status.description}`);
+  }
 
   // A report can run after a newer attempt of the same run has started (the recheck re-runs a
   // finished check), and that attempt reports instead.
@@ -94,6 +91,26 @@ async function main(): Promise<void> {
     run && typeof run === 'object' ? Reflect.get(run, 'run_attempt') : undefined;
   if (latestAttempt !== runAttempt) {
     console.log(`Run ${RUN_ID} has a newer attempt than ${runAttempt}; skipping`);
+    return;
+  }
+
+  let contents: string | undefined;
+  try {
+    contents = TARGET_FILE ? fs.readFileSync(TARGET_FILE, 'utf8') : undefined;
+  } catch {
+    contents = undefined;
+  }
+  const target = contents === undefined ? undefined : parseTarget(contents);
+
+  if (needsNoResultFailure(target, EVENT, RUN_HEAD_SHA, runAttempt, CONCLUSION)) {
+    // The sha comes from GitHub's event, not the untrusted artifact.
+    await postStatus(RUN_HEAD_SHA, buildStatus(CONCLUSION, NO_RESULT_DESCRIPTION, RUN_URL));
+    return;
+  }
+  if (!target || !isTargetForRun(target, EVENT, RUN_HEAD_SHA, runAttempt)) {
+    console.log(
+      `No target for attempt ${runAttempt} of the ${EVENT} run at ${RUN_HEAD_SHA}; not posting a status`,
+    );
     return;
   }
 
@@ -117,18 +134,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const status = buildStatus(CONCLUSION, target.description, RUN_URL);
-  const response = await githubRequest(
-    'POST',
-    `${apiRoot}/statuses/${target.sha}`,
-    GITHUB_TOKEN,
-    status,
-  );
-  if (!response.ok) {
-    console.error(`Posting the status failed: HTTP ${response.status}`);
-    process.exit(1);
-  }
-  console.log(`Posted ${status.state} for ${target.sha}: ${status.description}`);
+  await postStatus(target.sha, buildStatus(CONCLUSION, target.description, RUN_URL));
 }
 
 main().catch((error: unknown) => {

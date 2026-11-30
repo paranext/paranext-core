@@ -103,6 +103,25 @@ export function isTargetForRun(
   return false;
 }
 
+/** Description posted when a failed run left no result of its own. */
+export const NO_RESULT_DESCRIPTION = 'Check failed before reporting; re-run the check';
+
+/**
+ * Whether a run failed without leaving a target of its own (for example, a runner that failed at
+ * startup). Posting nothing would leave a recheck's pending status in place for good, so the report
+ * posts a failure on the commit GitHub says the run was for.
+ */
+export function needsNoResultFailure(
+  target: CheckTarget | undefined,
+  event: string,
+  runHeadSha: string,
+  runAttempt: number,
+  conclusion: string,
+): boolean {
+  if (conclusion === 'success') return false;
+  return !target || !isTargetForRun(target, event, runHeadSha, runAttempt);
+}
+
 /** A result is reported only while the checked commit is still the head. */
 export function shouldReportResult(checkedSha: string, currentHeadSha: string): boolean {
   return checkedSha === currentHeadSha;
