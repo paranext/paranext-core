@@ -3231,6 +3231,69 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Source:** PT-4370 round 9; paranext-core PR #2823, scripture-editors PR
   paranext/scripture-editors#11.
 
+## adr-editor-clipboard-format-in-html-attribute: A hidden-marker view's clipboard format travels in an attribute of the copy's html
+
+- **Date:** 2026-10-30
+- **Status:** Accepted (short term). Long-term direction: USFM on the clipboard, read back with
+  Standard view's tokenizer, so one format serves every view and other programs (PT-4984).
+- **Context:** A view that hides its markers cannot paste what it copied from the copy's text or
+  its html: Lexical's html export carries no char or note attributes, milestones or figures, so a
+  pasted footnote gained closers (catalog row CB-3). The editor's own node copy does hold all of it,
+  but the editor's Ctrl+V and menu Paste start from `navigator.clipboard.read()`, which returns only
+  sanctioned types and drops `application/x-lexical-editor`. The `data-*` attributes of the html do
+  come through that read.
+- **Decision:** The editor writes the node copy into an attribute of the copy's html
+  (`data-platform-editor-node-copy`, on one inline `<span>` around the export) as well as into
+  `application/x-lexical-editor`, and reads it back through today's async read. The mechanics are in
+  `scripture-editors`' `docs/clipboard-semantics.md`, S5. A copy from a view that shows markers
+  carries a second attribute, `data-platform-editor-marker-text`, and a paste into a hidden-marker
+  view strips marker tokens from html carrying it, without a notice. The host has no part in it:
+  paranext-core has no clipboard command.
+- **Alternatives considered:**
+  - _A host command running a native paste (`webContents.paste()`), whose `paste` event carries the
+    flavor._ PAPI commands are reachable over the unauthenticated WebSocket on 8876, so a web page
+    in the user's browser could paste the clipboard (a password just copied) into a focused editor,
+    where it is saved and can be read back. Refusing connections with an `Origin` is a header
+    stopgap, and does not stop such a page sending a notification whose click command the renderer
+    then runs for it. The paste also lands wherever focus is, which needs a focus workaround in the
+    menu component.
+  - _A web custom format (`web application/x-lexical-editor`, through
+    `navigator.clipboard.write`)._ It survives the read, but cannot be written in the copy event, so
+    it needs an async second write: rejected when the document is not focused, broken by concurrent
+    writes on Linux, and unseen by a native paste such as the macOS app menu's.
+  - _Carrying everything in the html's own elements._ Rewrites Lexical's export and import for every
+    node type, and other programs' html still would not have it.
+- **Consequences:**
+  - No main-process surface, and no focus requirement beyond the document having focus, which the
+    read needs anyway.
+  - The attribute holds what the view hides (a figure's caption, a collapsed note's text) and about
+    doubles the html, so any program reading attributes can see those; TJ accepted this
+    (2026-10-30). Any program can also write the attribute, which goes through the same guarded parse
+    as the flavor; TJ does not mind forged data (2026-10-30).
+  - Any program can likewise write `data-platform-editor-marker-text`, and html carrying it has its
+    marker tokens stripped on paste with no notice (catalog CB-14).
+  - A pasted node copy is accepted only when every node in it is of a type a hidden-marker view's
+    document holds; otherwise the paste falls back to the html.
+  - A copy that goes through another editor loses the attribute and pastes as html (catalog row
+    CB-14; open work on PT-4984).
+  - The read raises no `paste` event, so during a chapter load `usePauseEditing` holds off the paste
+    chords by key (and the cut chord, which raises no `cut` event), and the Edit flyout's Paste is
+    refused by the web view's read-only check. The right-click menu runs its Paste and Cut as editor
+    commands, with no event to hold off, so `usePauseEditing` holds off `contextmenu` instead and the
+    menu does not open during the load. A menu already open when the load begins still runs its
+    items; what they do is not saved, and cut text returns when the new chapter loads.
+  - The hold-off starts after the chapter's last save. The chapter-switch flush runs in the commit
+    that changes the chapter selector, the loading flag is set in an effect after it, and
+    `usePauseEditing` attaches its listeners a commit later. A paste or keystroke in that gap, or a
+    clipboard read landing after the flush, is not held off and is not saved
+    (`isEditorContentForChapter` refuses it): it shows in the chapter being left until the new one
+    replaces it. A read started in that gap can also outlast a short load, and then lands in the new
+    chapter and is saved there (seen in `in-editor-paste.spec.ts`). TJ chose to leave this window
+    as it is (2026-10-30): it only affects an edit made after asking to leave the chapter.
+  - Checked on Electron 39 on Linux and on Windows (probes), and end to end on Linux by
+    `in-editor-paste.spec.ts`. macOS was researched, not run.
+- **Source:** PT-4921; paranext-core#2976, paranext/scripture-editors#43.
+
 ## adr-editor-collapsed-note-hides-its-annotations: An annotation inside a collapsed note is not shown, as in Paratext 9
 
 - **Date:** 2026-10-01
@@ -3264,6 +3327,38 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   by `.claude/agents/pt10-reuse-scout.md`. Deleting it rather than marking it superseded is the
   carve-out described under "Don't rewrite history" above. Git history keeps the text.
 - **What covers this ground instead:** `adr-pop-ups-stay-at-interface-scale`.
+
+## adr-editor-control-characters-entered-as-spaces: Every view takes an entered C0 control character in as a space, and the editors keep U+001A and U+000B for themselves
+
+- **Date:** 2026-11-11
+- **Status:** Accepted (TJ, 2026-11-11: "use U+000B and we don't lose U+2028").
+- **Context:** Standard view's marker settle rebuilds a paragraph from its text. It wrote the
+  display-only line break (shown before a verse in a view without spacing) as U+2028, then stripped
+  every U+2028 before tokenizing, so a real U+2028 was lost (catalog T-19). The
+  break needs a character that JavaScript's `\s` reads as whitespace, so the positions either side
+  of it stay apart, and that no text can hold. Only Standard view turned entered control characters
+  into spaces (for its U+001A stand-in, `adr-editor-nbsp-spelling-follows-project-setting`), and
+  not U+0000.
+- **Decision:** The settle spells the display-only break as U+000B (vertical tab). Every view takes
+  each C0 control character but tab, LF and CR that the user types, pastes or drops in as a space —
+  plain text, html and a node copy alike — through the rule that drops an entered U+FEFF
+  (`InvisibleCharactersPlugin`, `normalizeEnteredText`; catalog EV-6). ParatextData reads every such
+  character as a space (`ScrText.ProcessBookOrChapterText`, pinned by
+  `ControlCharacterReadCaptureTests.cs`), so no loaded text holds one, and so the editors can keep
+  U+001A (Standard view's no-break-space stand-in) and U+000B for their own use. If a ParatextData
+  upgrade turns that test red, a stored U+000B would reach the editor and its settle would drop it. Text a document already holds is never changed on input; a load keeps its own rules.
+- **Alternatives:** **Keep U+2028 and escape a real one in the settle's text** — rejected: every
+  reader of that text that counts positions would have to know the escape. **A noncharacter or
+  private-use code point** — not whitespace to `\s`, so the caret positions either side of the
+  break would collapse; private use also occurs in some projects' text. **Drop an entered control
+  character instead of making it a space** — rejected: it would join the text either side, and the
+  user wrote something there.
+- **Consequences:** A new internal use of a control character can rely on no entered or loaded
+  text holding one, but must say so beside it and name the rule. A library host that loads USJ
+  holding a control character into a view other than Standard (Paratext's reader never gives it
+  one) keeps it until a settle in the Unformatted view (library only), which removes a U+000B. Applied delta ops
+  are not filtered outside Standard view: they carry what another editor already took in through
+  the same rule.
 
 ## adr-editor-edit-side-effects-shared-module: Editor edit side effects (version-history snapshot, sync-blocked notice) live in one shared module
 
@@ -3322,9 +3417,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `NBSP_STAND_IN`, U+001A (SUBSTITUTE) — in its tree, in the settle's USFM fragments, in paste and
   for a typed U+00A0 — and `~` is an ordinary character. One helper in the editor
   (`getNbspSpelling`) supplies the spelling to every layer.
-  - **Why U+001A:** ParatextData's `ScrText.GetText` turns U+0001–U+0008 and U+000E–U+001F into
-    spaces on every read (measured), so no project text can hold it and the stand-in collides with
-    nothing. Bidi class BN, line-break class CM (no break before it), one grapheme. Not U+0000 (the
+  - **Why U+001A:** ParatextData's `ScrText.GetText` turns every C0 control character but tab, LF
+    and CR into a space on every read, U+000B and U+000C included (`ScrText.ProcessBookOrChapterText`,
+    pinned by `ControlCharacterReadCaptureTests.cs`), so no project text can hold it and the
+    stand-in collides with nothing. Bidi class BN, line-break class CM (no break before it), one grapheme. Not U+0000 (the
     editor's settle-scope signature separator), U+000B/U+000C (whitespace to JavaScript) or
     U+001C–U+001F (bidi separators).
   - **It looks like a no-break space:** a one-glyph font family, `PlatformEditorNbspStandIn` (an
@@ -6660,7 +6756,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     whether a menu may change under the pointer while it is open, and with it whether the authoring
     rule below stands. TODO(PT-5037): settle or change D3 per that review, then drop this note.
     Every surface updates while open: toolbar, web view top menus, self-rendered menus, tab menus
-    and overlay context menus. On the macOS menubar, enabled/checked update in place on the
+    and overlay context menus. The exception is a tab menu opened in the overlay with
+    `openMenuInOverlay`, which shows the menu as it was when it opened
+    (`adr-tab-menus-open-in-the-overlay`). On the macOS menubar, enabled/checked update in place on the
     existing native items; a visibility or structure change rebuilds the menubar, because
     evaluation removes hidden items and prunes emptied containers. Behaviour while a native menu is
     open is unverified on a real Mac as of 2026-11-02. `enabledWhen` became allowed on tab-menu and
@@ -10890,6 +10988,59 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
 
+## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
+
+- **Date:** 2026-11-18
+- **Status:** Accepted
+- **Context:** Every keyboard shortcut shown in the app (menus, context menus, the menu bar, button
+  tooltips) renders through `ShortcutKeys` in `platform-bible-react`. A tooltip on the keycaps that
+  reads the shortcut out ("Press Control and +") was requested. As a prop, the localized template
+  would have to be threaded through `TabToolbar`, `TabDropdownMenu`, `PlatformMenubar` and every
+  context menu, and every web view that renders one would have to fetch it; a menu that forgot
+  would silently have no tooltip. Keycaps also appear inside other tooltips (Undo/Redo,
+  Back/Forward), where a tooltip of their own cannot open.
+- **Decision:** `ShortcutKeys` always offers the tooltip. It reads the localized template, and the
+  language to join the keys in, from `ShortcutKeysLocalizedStringsProvider`, which the
+  platform puts at the root of the main window (`src/renderer/index.tsx`) and of every web view (the
+  mount call in `web-view.service-shard.ts`), through `ShortcutKeysLocalizationRoot`.
+  `TooltipContent` marks its content with `InTooltipContext`, and `ShortcutKeys` adds no tooltip
+  there. Without a provider, or while the strings load, the keycaps render without a tooltip.
+  Extensions bundle their own copy of `platform-bible-react` (it is not in the extension webpack
+  `externals`), so a context made with plain `createContext` in one copy is invisible to another.
+  Both contexts are therefore made by `getSharedContext`, which keeps each in a
+  `Symbol.for('platform-bible-react.context.<name>')` slot on `globalThis` and reuses a slot another
+  copy already filled; each web view's bootstrap copies those slots from the main window into its
+  frame before the web view's code runs, as it copies `WebViewErrorBoundary`.
+- **Alternatives:** **A prop on `ShortcutKeys` threaded by each caller** — rejected: it is a pattern
+  every menu and extension has to follow, and missing it fails silently. **An opt-out prop for
+  keycaps inside a tooltip** — rejected for the same reason; the tooltip content knows it is a
+  tooltip, so it says so. **English text built into the component** — rejected by
+  `adr-shared-components-take-localized-strings`. **Make `platform-bible-react` a web view external**
+  so every extension uses the host's copy — rejected for this change: it alters how every extension
+  is built and versioned, which is a decision of its own; the shared slots work with bundled copies.
+- **Consequences:** This narrows `adr-shared-components-take-localized-strings` for one string: the
+  component still takes a localized string, never a key, and never composes the caller's text, but
+  the host supplies it once through context rather than each caller through a prop. The template
+  holds its own grammar (`Press {keys}`); the component fills `{keys}` with
+  `formatReplacementStringToArray`, joining the key names with `Intl.ListFormat` without a serial
+  comma, in the language `%shortcutKeys_tooltip_language%` names. That string is localized beside
+  the template, so a locale that has not translated the template falls back to English for both, and
+  the "and" never comes from a different language than the rest of the sentence. The readout is
+  worked out only while the tooltip is open. An open tooltip is the topmost Radix layer and would
+  swallow a menu's Escape, so `ShortcutKeys` closes it on any keydown before the menu sees the key.
+  The root costs each web view one localized-strings subscription. UX decided (PR #3036) that every
+  shortcut gets the readout, including Windows and Linux hints it mostly repeats, as a documented
+  exception to the redundant-tooltip rule in Guidelines/Tooltips; that it opens after the pointer
+  rests on the keycaps for 400 ms; and that screen readers keep hearing the keycap glyphs for now.
+  Key names are English for now, as the hints themselves are (`TODO(PT-4629)`). The value a shared
+  context holds is read by copies built from different versions of the library, so its shape must
+  stay readable by older and newer copies; an extension built against a version without these slots
+  shows no keycap tooltip. `platform-bible-react` used outside the app, such as in Storybook, shows
+  no keycap tooltip unless it adds the provider. The web view half is mounted from generated script
+  text, so `shortcut-keys-localization-root-wiring.test.ts` pins its wiring the way the error
+  boundary's wiring test does, and `web-view.service-shard.test.ts` runs the generated bridge under
+  `vm`.
+
 ## adr-shrink-step-override-context: The shrink-step test seam is a context, not a prop on every toolbar
 
 - **Date:** 2026-08-26
@@ -12022,6 +12173,57 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`2026-08-25-pt-4282-tab-move-menu-design.md`), Paratext 9 `ParatextFloatWindow.SetText`
   and `MainForm`'s Window menu.
 
+## adr-tab-menus-open-in-the-overlay: Web view tab toolbar menus open in the overlay and hand the pick back
+
+- **Date:** 2026-11-18
+- **Status:** Accepted
+- **Context:** A tab toolbar rendered inside a web view's iframe (the scripture editor, the
+  markers checklist, hello-rock3) opens its menus inside that iframe, so a narrow tab cuts the
+  menu off at the frame's edge and its submenus open outside the frame where nobody can see them.
+  The overlay service already draws context menus in the renderer's top document, but only from
+  `contextMenu` contributions, through a converter that drops column headings, column order and
+  icons, and it runs the picked command itself.
+- **Decision:** `papi.overlays.showTabMenu(menu, webViewId, options)` draws the tab menu the web
+  view passes, below its trigger's rectangle, and settles with the picked item instead of running
+  it. Both the in-frame menu and the overlay render the same `TabDropdownMenuItems` from
+  `platform-bible-react` (the overlay through `AnchoredTabMenu`), so headings, column order,
+  icons, shortcuts and tooltips cannot drift between the two. `TabToolbar` and `TabFloatingMenu`
+  opt in with an `openMenuInOverlay` prop; without it the menu still opens in the frame, which is
+  right for the renderer's own tab toolbar (already in the top document) and for extensions that
+  have not opted in. On a pick the service focuses the requesting iframe synchronously before
+  settling, because the web view's handler runs on settlement and its clipboard actions need the
+  frame focused and the click's user activation.
+- **Alternatives:** Keep the menu in the frame, shrink it to the tab and slide submenus back over
+  the parent when neither side has room — prototyped first and dropped in favour of this, because
+  a menu in a narrow tab is cramped whatever it does. Reuse `showContextMenu` with the `topMenu` —
+  rejected; it loses the headings and column order and runs the command in the renderer, which
+  breaks handlers that act inside the web view (the editor's Cut/Copy/Paste, the checklist's
+  Copy). Render the overlay's menu with its own copy of the tab menu layout — rejected; two
+  layouts drift.
+- **Consequences:**
+  - The pick reaches the web view's handler a microtask after the click, in another document.
+    Focusing the iframe blurs the top window synchronously, and the blur dismissal would settle the
+    same menu again, so `showTabMenu` counts only the first settle. As of 2026-11-18, a review probe
+    in the Electron app found the frame focused and its user activation active after the pick, and
+    `execCommand('copy')` and `navigator.clipboard.writeText` succeeded. As of 2026-11-19, Paste
+    from the scripture editor's Edit submenu was confirmed working in the Electron app by hand.
+  - The overlay shows the menu as it was when it opened: an `enabledWhen` or `checkedWhen` change
+    while it is open appears the next time it opens, unlike the in-frame menu (an exception to
+    `adr-menus-gate-declaratively-with-context-keys` D3). Handlers keep their own guards.
+  - Menu data supplied by a web view now renders in the top document, outside the web view's own
+    error boundary. `validateTabMenu` refuses the shapes known to throw while rendering (missing
+    columns or groups, items without a group, submenu cycles, a malformed anchor), and the overlay
+    wraps the menu in an error boundary that settles it as closed without a pick.
+  - A key pressed in the web view's frame never reaches the top document, so Radix there cannot
+    tell the menu was opened from the keyboard: the trigger says so itself (`focusFirstItem`) and
+    the overlay focuses the first item. For the same reason the trigger cannot tell an Escape from a
+    click away, so it hides its focus ring only after a pick.
+  - A web view whose tab is not visible cannot open its menu (the service refuses, as for context
+    menus). The menu is dismissed by the overlay service's rules (click away anywhere, Escape, tab
+    change, window blur), and scrolling inside it does not dismiss it.
+- **Source:** PR #3032; overlay service in `src/renderer/services/overlays/overlay.service-host.ts`
+  (`showTabMenu`) and `AnchoredTabMenu` in `platform-bible-react`'s `tab-dropdown-menu.component.tsx`.
+
 ## adr-tab-order-anchor-insert-before: Column 3 tab order is expressed as anchor + insert-before in the layout supplement, not as a pinning mechanism
 
 - **Formerly:** ADR-0021
@@ -12588,6 +12790,41 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   backend signal; see `adr-unsynced-changes-signal-is-backend-read`.
 - **Source:** PT-4348, under PT-4336 NN-4; `sync-state.ts` in `paratext-bible-internal-extensions` for
   the `lastRequestedProjectIds` and `syncingProjectIds` contracts.
+
+## adr-tooltips-we-open-ignore-radix-closes: A tooltip our own handlers open also closes only through our own handlers
+
+- **Date:** 2026-11-20
+- **Status:** Accepted
+- **Context:** Several labels drive a controlled Radix tooltip from their own pointer and focus
+  handlers, because the tooltip should open only when the label is clipped or abbreviated:
+  `ToolbarCompoundLabel` (the BCV control, the Simple project selector, the paragraph-style
+  trigger) and the model text panel header (`useTruncationTooltip`). They passed Radix's close
+  requests through `onOpenChange`, so that Escape and an outside press would dismiss them. Radix
+  1.2.8 also closes every open tooltip when any tooltip broadcasts its `tooltip.open` event, and a
+  tooltip trigger broadcasts on hover from a zero-delay timer whose setter still reads a controlled
+  tooltip as closed. So these tooltips opened and closed again within a few milliseconds of the
+  pointer arriving. The broadcast can come from the label's own trigger or from any uncontrolled
+  tooltip around it: `DisabledActionTooltip` wraps the paragraph-style trigger and broadcasts on
+  every hover even while it has nothing to show.
+- **Decision:** Such a tooltip passes no `onOpenChange`. It closes on its own pointer leave, press
+  and blur, and handles Escape and an outside press on `TooltipContent` (`onEscapeKeyDown`,
+  `onPointerDownOutside`). Radix's close requests, the broadcast included, reach nothing.
+- **Alternatives:** **Keep Radix's own hover handling out of the trigger** — a `pointer-events-none`
+  anchor as the trigger, or an `onPointerMove` that default-prevents so Radix skips its handler.
+  This shipped first and was rejected: it silences only the label's own trigger, so a broadcast
+  from an ancestor tooltip still closes it, and every new consumer has to remember it.
+  **Close the ancestor tooltip's broadcast at its source** (make `DisabledActionTooltip` render no
+  tooltip while enabled) — rejected as the fix: it repairs one source, and any other tooltip that
+  wraps or neighbours a toolbar control is another. **Filter `onOpenChange` by cause** — not
+  possible: Radix reports every close as the same `false`.
+- **Consequences:** Every source of the broadcast is harmless to these tooltips. They no longer
+  close when an ancestor scrolls or when another tooltip opens, so their own leave, press and blur
+  handling must stay complete; the tests pin each. `ToolbarCompoundLabel` keeps its
+  `pointer-events-none` anchor, but only to position the tooltip against the whole control. A new
+  controlled tooltip that opens from its own handlers should follow the same shape. Escape is still
+  default-prevented by the content's dismissable layer, as for every Radix layer, so the tooltip
+  must close in return rather than swallow the key.
+- **Source:** paranext-core PR #3043.
 
 ## adr-tour-offered-in-both-modes: Offer the orientation tour in both interface modes, letting the anchor filter decide what each mode sees
 
