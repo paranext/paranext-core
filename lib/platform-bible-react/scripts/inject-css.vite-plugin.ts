@@ -1,0 +1,81 @@
+import type { Plugin } from 'vite';
+
+const CSS_EXTENSIONS = ['.css', '.less'];
+
+function isCssModule(id: string): boolean {
+  // Module ids can carry a query (`?inline`); only the path decides.
+  const [filePath] = id.split('?');
+  return CSS_EXTENSIONS.some((extension) => filePath.endsWith(extension));
+}
+
+/**
+ * Orders the stylesheets reachable from the entries the way the code imports them: a depth-first
+ * walk of each entry's imports in source order, so a stylesheet comes where it is first imported.
+ * Entries are walked in sorted order, so the result never depends on the order modules finished
+ * loading, which varies with machine load.
+ */
+export function orderCssModuleIds(
+  entryIds: readonly string[],
+  getImportedIds: (id: string) => readonly string[],
+  isCss: (id: string) => boolean,
+): string[] {
+  const visited = new Set<string>();
+  const ordered: string[] = [];
+  const visit = (id: string) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    if (isCss(id)) ordered.push(id);
+    getImportedIds(id).forEach(visit);
+  };
+  [...entryIds].sort().forEach(visit);
+  return ordered;
+}
+
+// Appended after all other styles, so this library's styles override those of the code that loads
+// it. Guarded so the bundle can also be loaded where there is no document.
+const INJECT_STYLE_FUNCTION = `
+function injectStyle(css) {
+  if (typeof document === 'undefined') return;
+  const style = document.createElement('style');
+  style.textContent = css;
+  document.head.appendChild(style);
+}
+`;
+
+/**
+ * Takes every stylesheet out of the bundle and has each entry chunk inject all of them into the
+ * page in one `<style>` element, in import order (see `orderCssModuleIds`).
+ */
+export function injectCss(): Plugin {
+  const cssById = new Map<string, string>();
+  return {
+    name: 'platform-bible-react:inject-css',
+    buildStart() {
+      cssById.clear();
+    },
+    transform(code, id) {
+      if (!isCssModule(id)) return undefined;
+      cssById.set(id, code);
+      return { code: '', map: undefined };
+    },
+    renderChunk(code, chunk) {
+      if (!chunk.isEntry) return undefined;
+      const moduleIds = [...this.getModuleIds()];
+      const entryIds = moduleIds.filter((id) => this.getModuleInfo(id)?.isEntry);
+      const css = orderCssModuleIds(
+        entryIds,
+        (id) => {
+          const info = this.getModuleInfo(id);
+          return info ? [...info.importedIds, ...info.dynamicallyImportedIds] : [];
+        },
+        (id) => cssById.has(id),
+      )
+        .map((id) => cssById.get(id))
+        .join('');
+      return {
+        code: `${code}${INJECT_STYLE_FUNCTION}injectStyle(${JSON.stringify(css)});\n`,
+        map: undefined,
+      };
+    },
+  };
+}

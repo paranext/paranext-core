@@ -2,10 +2,10 @@ import path from 'path';
 import { defineConfig } from 'vitest/config';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import react from '@vitejs/plugin-react-swc';
-import styleInject from '@senojs/rollup-plugin-style-inject';
 import tailwindcss from '@tailwindcss/postcss';
 import packageInfo from './package.json';
 import rootPackageInfo from '../../package.json';
+import { injectCss } from './scripts/inject-css.vite-plugin';
 
 // peerDependencies might not be in package.json, but that's fine. Just account for that
 const packageInfoFull: typeof packageInfo & {
@@ -20,11 +20,10 @@ const config = defineConfig({
   plugins: [
     tsconfigPaths(),
     react(),
-    styleInject({
-      // Insert the platform-bible-react styles after all other style tags so the color variables and
-      // tailwind classes from platform-bible-react override those from extensions for consistency
-      insertAt: 'after-all',
-    }),
+    // Inserts the platform-bible-react styles after all other style tags, so the color variables and
+    // tailwind classes from platform-bible-react override those from extensions for consistency, and
+    // in import order, so the build is the same however loaded the machine is.
+    injectCss(),
   ],
   // `minify: false` below does not reach the CSS: `@tailwindcss/postcss` minifies by itself when
   // NODE_ENV is production, which would put the whole stylesheet on one line of every entry. Set
