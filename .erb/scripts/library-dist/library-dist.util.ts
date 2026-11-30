@@ -189,5 +189,8 @@ export function staleDistInstructions(changedFiles: readonly string[]): string {
     ...changedFiles.map((file) => `  ${file}`),
     '',
     'Merge the base branch into your branch, run `npm run build:pbu` and `npm run build:pbr`, commit the rebuilt dist/, and push.',
+    '',
+    'If you rebuilt and it still differs, your operating system may build differently from CI (Linux).',
+    'The library-dist-determinism.yml workflow builds on Windows, macOS and Linux and shows where they differ.',
   ].join('\n');
 }

@@ -5839,7 +5839,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
   branch's context. A run still in progress is cancelled first. The final check on the branch itself
   goes red if its `dist/` is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
-  Windows, macOS and Linux and compares (`library-dist-determinism.yml`). Local check:
+  Windows, macOS and Linux and compares (`library-dist-determinism.yml`), after library changes
+  reach `main` and, not required, on PRs that change build tooling. Local check:
   `npm run verify:library-dist`.
 - **Alternatives:** A pushing bot that rebuilds and commits `dist/` on PRs: deferred, since it needs
   a GitHub App token and merge logic, and can be added on top of the check later. CI rebuilding and

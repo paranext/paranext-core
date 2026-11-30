@@ -190,6 +190,11 @@ describe('staleDistInstructions', () => {
     expect(text).toContain('npm run build:pbu');
     expect(text).toContain('npm run build:pbr');
   });
+
+  it('points at an operating system difference when a rebuild does not help', () =>
+    expect(staleDistInstructions(['lib/platform-bible-react/dist/index.js'])).toContain(
+      'library-dist-determinism.yml',
+    ));
 });
 
 describe('parseChangedPaths', () => {

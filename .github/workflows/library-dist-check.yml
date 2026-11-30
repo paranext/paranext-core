@@ -136,7 +136,7 @@ jobs:
           if npm run verify:library-dist; then
             node .erb/scripts/library-dist/write-description.ts "dist matches a fresh build"
           else
-            node .erb/scripts/library-dist/write-description.ts "dist is stale: run npm run build:pbu and build:pbr, commit"
+            node .erb/scripts/library-dist/write-description.ts "dist is stale: rebuild with build:pbu and build:pbr, commit; see the run log if it still differs"
             exit 1
           fi
 

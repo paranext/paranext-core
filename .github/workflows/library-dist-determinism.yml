@@ -2,6 +2,8 @@ name: Library dist determinism
 
 # Runs in the background after library changes reach main, so a dependency or config change that
 # makes builds differ between operating systems shows up as a red run on main without blocking PRs.
+# Also runs, not required, on pull requests that change build tooling, which is where such
+# differences usually come from, so they show up on the pull request that introduces them.
 # workflow_dispatch allows running it on any branch by hand.
 on:
   push:
@@ -14,6 +16,21 @@ on:
         'package-lock.json',
         'package.json',
         'tsconfig.json',
+      ]
+  pull_request:
+    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+    paths:
+      [
+        'package-lock.json',
+        'package.json',
+        'tsconfig.json',
+        'lib/platform-bible-*/package.json',
+        'lib/platform-bible-*/tsconfig*.json',
+        'lib/platform-bible-*/vite.config.ts',
+        'lib/platform-bible-*/dts-bundle-generator.config.cts',
+        'lib/platform-bible-react/postcss.config.js',
+        'lib/platform-bible-react/tailwind.config.ts',
+        '.github/workflows/library-dist-determinism.yml',
       ]
   workflow_dispatch:
 
