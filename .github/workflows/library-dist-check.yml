@@ -1,12 +1,19 @@
 name: Library dist check
 
+# Builds the pull request's code with a read-only token and uploads only a result file;
+# library-dist-report.yml posts the status. Split because a fork pull request only ever gets a
+# read-only token, and a job that builds pull request code must not hold a write token the code could
+# use. See adr-library-dist-merge-friendly.
+
 on:
   pull_request:
     # `edited` covers a change of base branch; other edits are skipped by the job's `if`.
     types: [opened, synchronize, reopened, ready_for_review, edited]
     branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+  # Not `ai/main`: it is also the head of a pull request into main, so a push run would post a
+  # second status on the same commit, and the last run to finish would win.
   push:
-    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+    branches: ['main', 'release-prep', 'hotfix-*']
 
 # One run per pull request, and one per pushed commit, so a newer push to a pull request cancels an
 # older run but back-to-back pushes to a base branch each keep their own check. An edit that does not

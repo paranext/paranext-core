@@ -65,10 +65,11 @@ jobs:
             local pr="$1" sha="$2" run run_id run_status waited=0
             # The same head commit can be open as pull requests into other bases, so pick the run that
             # names this pull request. A fork pull request's run names none, so fall back to the
-            # newest run that names no pull request.
+            # newest run that names no pull request. Skipped runs (edits that did not change the base)
+            # are ignored: re-running one would skip again and leave the status pending.
             run=$(gh api \
               "repos/$GITHUB_REPOSITORY/actions/workflows/library-dist-check.yml/runs?event=pull_request&head_sha=$sha&per_page=20" \
-              --jq "([.workflow_runs[] | select(any(.pull_requests[]; .number == $pr))][0] // [.workflow_runs[] | select(.pull_requests == [])][0] // empty) | \"\\(.id) \\(.status)\"") || return 1
+              --jq "[.workflow_runs[] | select(.conclusion != \"skipped\")] | ([.[] | select(any(.pull_requests[]; .number == $pr))][0] // [.[] | select(.pull_requests == [])][0] // empty) | \"\\(.id) \\(.status)\"") || return 1
             if [ -z "$run" ]; then
               echo "::warning::No check run found for pull request #$pr at $sha"
               return 1
