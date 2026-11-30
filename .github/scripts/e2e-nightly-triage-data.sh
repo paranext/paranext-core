@@ -155,9 +155,10 @@ jq -n \
       jobs: [$run.jobs[] | {name, conclusion}],
       reports: {
         found: $currentReportCount,
-        # Every job that has finished with a result: the parts of the suite. The job running this
-        # script has no conclusion yet, and the one after it has not started.
-        jobsThatRanSpecs: ([$run.jobs[] | select(.conclusion == "success" or .conclusion == "failure")] | length)
+        # Every job that has ended, however it ended (a cancelled or timed-out part is the likeliest
+        # to have no report): the parts of the suite. The job running this script has no conclusion
+        # yet, and the one after it has not started.
+        jobsThatRanSpecs: ([$run.jobs[] | select((.conclusion // "") != "" and .conclusion != "skipped")] | length)
       },
       # A failure is new only when the previous run reported on its spec file and did not list
       # the test as failing. A spec file the previous run has no report for (that part of the

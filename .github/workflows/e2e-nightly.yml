@@ -96,6 +96,7 @@ jobs:
       # the checkout, read pull requests, and write files. No tool in it reaches the network with
       # data, so text planted in a pull request or a test's output has nowhere to send anything.
       - name: Find the likely cause of each new failure
+        id: analysis
         if: ${{ steps.count.outputs.new != '0' && env.HAS_ANTHROPIC_API_KEY == 'true' }}
         # A failed analysis must not cost the team the summary the next job posts
         continue-on-error: true
@@ -157,6 +158,11 @@ jobs:
             failure, and the concrete fix, starting with the conclusion. Plain and factual, with no
             blame; say what is unverified. Do not mention users with `@`. Write `[]` when no cause
             qualifies. A cause in another repository goes in the report only.
+
+      # The step above is allowed to fail, so say so where the run's annotations are read
+      - name: Warn when the analysis failed
+        if: ${{ steps.analysis.outcome == 'failure' }}
+        run: echo "::warning title=E2E triage::The analysis of the new failures did not complete; the run summary lists the failures and the commits, without a likely cause."
 
       - name: Add the report to the run summary
         if: ${{ !cancelled() && hashFiles('e2e-triage/analysis/report.md') != '' }}
@@ -239,12 +245,17 @@ jobs:
       - name: Post the summary to Discord
         if: ${{ env.DISCORD_WEBHOOK_URL != '' }}
         run: |
-          jq -r --arg url "$RUN_URL" '
+          if [ -f e2e-triage/analysis/report.md ]; then
+            closing='The run summary has the likely cause of each.'
+          else
+            closing='No analysis was written; the run summary lists the commits since the last run.'
+          fi
+          jq -r --arg url "$RUN_URL" --arg closing "$closing" '
             "**E2E nightly on main is red** (<\($url)>)\n"
             + "New failures: \((.newFailures | length) + (.unclassifiedFailures | length)), still failing: \(.stillFailing | length), fixed since the last run: \(.fixedSincePreviousRun | length)\n"
             + (if .reports.found < .reports.jobsThatRanSpecs
                 then "Incomplete: \(.reports.found) test report(s) for \(.reports.jobsThatRanSpecs) job(s).\n" else "" end)
             + ((.newFailures + .unclassifiedFailures)[0:10] | map("• `\(.file)` \(.title)") | join("\n"))
-            + "\nThe run summary has the likely cause of each."' e2e-triage/data.json |
+            + "\n" + $closing' e2e-triage/data.json |
           jq -Rs '{content: .[0:1900], allowed_mentions: {parse: []}}' |
           curl --fail --silent --show-error -H 'Content-Type: application/json' --data @- "$DISCORD_WEBHOOK_URL"
