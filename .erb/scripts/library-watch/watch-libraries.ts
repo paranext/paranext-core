@@ -27,6 +27,11 @@ const PLATFORM_BIBLE_REACT: WatchedLibrary = {
   themesSource: 'src/index.css',
 };
 
+const PLATFORM_BIBLE_UTILS: WatchedLibrary = {
+  name: 'platform-bible-utils',
+  dir: 'lib/platform-bible-utils',
+};
+
 const IS_WINDOWS = process.platform === 'win32';
 
 /**
@@ -138,7 +143,13 @@ async function watchLibrary(
   return types;
 }
 
-watchLibrary(PLATFORM_BIBLE_REACT).catch((error) => {
+async function watchAll(): Promise<void> {
+  const reactTypes = await watchLibrary(PLATFORM_BIBLE_REACT);
+  // pbr's type bundle is checked against pbu's types, so a pbu API change rebuilds it too.
+  await watchLibrary(PLATFORM_BIBLE_UTILS, () => reactTypes.request());
+}
+
+watchAll().catch((error) => {
   console.error(`Library watcher failed to start; library hot reload is off: ${error}`);
   process.exit(1);
 });
