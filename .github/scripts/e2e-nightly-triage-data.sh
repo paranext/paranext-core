@@ -45,12 +45,23 @@ failures_in() {
     jq -sc 'sort_by(.id) | unique_by(.id) | .[]'
 }
 
+# Every spec file a run's reports cover, whatever its tests' results, one per line. A part of the
+# suite whose job died before the specs ran leaves no report, so its spec files are absent here.
+spec_files_in() {
+  local reports_dir=$1
+  find "$reports_dir" -name 'e2e-results.json' -print0 2>/dev/null |
+    xargs -0 -r jq -r '.. | objects | select(has("tests") and has("file") and has("title")) | .file' |
+    sort -u
+}
+
 # Downloads a run's JSON-only report artifacts. Prints the directory; it is empty when the run has
-# none (a run from before those artifacts existed, or one whose every job died before the specs).
+# none (a run from before those artifacts existed, or one whose every job died before the specs)
+# or when the download failed, which the report counts in `data.json` then show.
 download_reports() {
   local run_id=$1 target=$2
   mkdir -p "$target"
-  gh run download "$run_id" --repo "$REPO" --pattern '*-json' --dir "$target" >/dev/null 2>&1 || true
+  gh run download "$run_id" --repo "$REPO" --pattern '*-json' --dir "$target" >/dev/null 2>&1 ||
+    echo "::warning title=E2E triage::Could not download JSON reports of run $run_id" >&2
   echo "$target"
 }
 
@@ -70,9 +81,11 @@ previous_created_at=$(jq -r '.created_at // empty' <<<"${previous_json:-{\}}")
 
 current_reports=${CURRENT_REPORTS_DIR:-$(download_reports "$RUN_ID" "$work/current")}
 failures_in "$current_reports" >"$work/current.jsonl"
+current_report_count=$(find "$current_reports" -name 'e2e-results.json' | wc -l)
 
 has_previous_reports=false
 : >"$work/previous.jsonl"
+: >"$work/previous-files.txt"
 if [ -n "${PREVIOUS_REPORTS_DIR:-}" ]; then
   previous_reports=$PREVIOUS_REPORTS_DIR
 elif [ -n "$previous_run_id" ]; then
@@ -83,20 +96,24 @@ fi
 if [ -n "$previous_reports" ] && [ -n "$(find "$previous_reports" -name 'e2e-results.json' -print -quit 2>/dev/null)" ]; then
   has_previous_reports=true
   failures_in "$previous_reports" >"$work/previous.jsonl"
+  spec_files_in "$previous_reports" >"$work/previous-files.txt"
 fi
 
 # The commits between the two runs, oldest first, each with the pull request its squash-merge
 # subject names and the GitHub login of its author.
 commits='[]'
 if [ -n "$previous_sha" ] && [ "$previous_sha" != "$head_sha" ]; then
-  commits=$(gh api "repos/$REPO/compare/$previous_sha...$head_sha" --jq '[.commits[] | {
+  # The comparison lists its commits in pages, so read every page: the newest commits, on the last
+  # one, are the likeliest to have broken something.
+  commits=$(gh api --paginate "repos/$REPO/compare/$previous_sha...$head_sha?per_page=100" |
+    jq -sc '[.[].commits[] | {
       sha: .sha,
       subject: (.commit.message | split("\n")[0]),
       pullRequest: ((.commit.message | split("\n")[0] | capture("\\(#(?<n>[0-9]+)\\)$").n | tonumber)? // null),
       authorLogin: (.author.login // null),
       authorName: .commit.author.name,
       date: .commit.committer.date
-    }]')
+    }] | unique_by(.sha) | sort_by(.date)')
 fi
 
 # The app is built against packages staged from other repositories at a moving branch
@@ -120,22 +137,34 @@ jq -n \
   --arg repo "$REPO" --arg runId "$RUN_ID" --arg headSha "$head_sha" --arg createdAt "$created_at" \
   --arg previousRunId "$previous_run_id" --arg previousSha "$previous_sha" \
   --argjson hasPreviousReports "$has_previous_reports" \
+  --argjson currentReportCount "$current_report_count" \
   --argjson run "$run_json" --argjson commits "$commits" --argjson devPackageCommits "$dev_package_commits" \
-  --slurpfile current "$work/current.jsonl" --slurpfile previous "$work/previous.jsonl" '
+  --slurpfile current "$work/current.jsonl" --slurpfile previous "$work/previous.jsonl" \
+  --rawfile previousFiles "$work/previous-files.txt" '
   ($previous | map(.id)) as $previousIds
   | ($current | map(.id)) as $currentIds
+  | ($previousFiles | split("\n") | map(select(. != ""))) as $previousSpecFiles
   | {
       repo: $repo,
       run: {id: $runId, url: $run.url, headSha: $headSha, createdAt: $createdAt, event: $run.event},
       previousRun: (if $previousRunId == "" then null
         else {id: $previousRunId, headSha: $previousSha, hasReports: $hasPreviousReports} end),
-      # A job with no report listed its failures nowhere this script can read: say so, so nobody
-      # takes an empty list for a green one.
+      # A failed job with no report listed its failures nowhere this script can read. Fewer
+      # reports than failed-or-passed jobs means the lists below are incomplete, not that the
+      # missing part was green.
       jobs: [$run.jobs[] | {name, conclusion}],
-      # With no report from the night before, nothing can be called new or old.
-      newFailures: (if $hasPreviousReports then [$current[] | select(.id as $id | $previousIds | index($id) | not)] else [] end),
-      stillFailing: (if $hasPreviousReports then [$current[] | select(.id as $id | $previousIds | index($id))] else [] end),
-      unclassifiedFailures: (if $hasPreviousReports then [] else $current end),
+      reports: {
+        found: $currentReportCount,
+        jobsThatRanSpecs: ([$run.jobs[] | select(.name | startswith("Isolated suite"))] | length)
+      },
+      # A failure is new only when the previous run reported on its spec file and did not list
+      # the test as failing. A spec file the previous run has no report for (that part of the
+      # suite died, or the spec is new) cannot be called new or old.
+      newFailures: [$current[] | select(.file as $file | $previousSpecFiles | index($file))
+        | select(.id as $id | $previousIds | index($id) | not)],
+      stillFailing: [$current[] | select(.id as $id | $previousIds | index($id))],
+      unclassifiedFailures: [$current[] | select(.file as $file | $previousSpecFiles | index($file) | not)
+        | select(.id as $id | $previousIds | index($id) | not)],
       fixedSincePreviousRun: [$previous[] | select(.id as $id | $currentIds | index($id) | not) | {id, file, title}],
       commits: $commits,
       devPackageCommits: $devPackageCommits
@@ -145,6 +174,9 @@ jq -r '
   def rows: map("- `\(.file):\(.line)` \(.title) (\(.status))") | join("\n");
   "# E2E nightly run \(.run.id)\n",
   "Commit `\(.run.headSha[0:11])`; previous run: \(if .previousRun then "`\(.previousRun.headSha[0:11])` (run \(.previousRun.id)\(if .previousRun.hasReports then "" else ", no test reports" end))" else "none found" end).\n",
+  (if .reports.found < .reports.jobsThatRanSpecs
+    then "**Incomplete:** \(.reports.found) test report(s) for \(.reports.jobsThatRanSpecs) job(s). A job without a report has failures this list does not show.\n"
+    else empty end),
   "## New failures (\(.newFailures | length))\n", (.newFailures | rows), "",
   "## Still failing (\(.stillFailing | length))\n", (.stillFailing | rows), "",
   (if (.unclassifiedFailures | length) > 0

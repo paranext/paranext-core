@@ -76,6 +76,17 @@ jobs:
           .github/scripts/e2e-nightly-triage-data.sh
           cat e2e-triage/summary.md >> "$GITHUB_STEP_SUMMARY"
 
+      # Uploaded before Claude runs, and separately from what Claude writes: the next job takes the
+      # commit range and the authors from this copy, which nothing Claude does can change.
+      - name: Upload the collected data
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-nightly-triage-data
+          retention-days: 30
+          path: |
+            e2e-triage/data.json
+            e2e-triage/summary.md
+
       # With nothing new, there is nobody new to tell: the summary above is the whole report.
       - name: Count the new failures
         id: count
@@ -130,13 +141,13 @@ jobs:
             Confidence: `high` only when you read the changed code and it explains the exact error;
             `medium` when it fits but something is unverified (say what); `low` otherwise.
 
-            Write `e2e-triage/report.md`: for a reader who has seen neither the run nor the code.
+            Write `e2e-triage/analysis/report.md`: for a reader who has seen neither the run nor the code.
             One section per cause: the tests it broke, the pull request and commit, the mechanism in
             two to four plain sentences with file and symbol names, and what fixing it takes (which
             files, and whether the product or the test is wrong). Then a section for unattributed
             failures. Write nothing about still-failing tests beyond their count.
 
-            Write `e2e-triage/notifications.json`: a JSON array, one entry per cause that has a pull
+            Write `e2e-triage/analysis/notifications.json`: a JSON array, one entry per cause that has a pull
             request in THIS repository among `commits` and confidence `high` or `medium`:
             `{"pullRequest": <number>, "confidence": "high"|"medium", "tests": [<test id>, ...],
             "body": "<markdown>"}`. `body` is a comment for that pull request's author, at most 400
@@ -146,21 +157,21 @@ jobs:
             qualifies. A cause in another repository goes in the report only.
 
       - name: Add the report to the run summary
-        if: ${{ !cancelled() && hashFiles('e2e-triage/report.md') != '' }}
+        if: ${{ !cancelled() && hashFiles('e2e-triage/analysis/report.md') != '' }}
         run: |
           {
             echo
             echo '---'
-            cat e2e-triage/report.md
+            cat e2e-triage/analysis/report.md
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the triage
-        if: ${{ !cancelled() && hashFiles('e2e-triage/data.json') != '' }}
+      - name: Upload the analysis
+        if: ${{ !cancelled() && hashFiles('e2e-triage/analysis/**') != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-nightly-triage
+          name: e2e-nightly-triage-analysis
           retention-days: 30
-          path: e2e-triage/
+          path: e2e-triage/analysis/
 
   triage-notify:
     name: Tell the authors
@@ -179,29 +190,38 @@ jobs:
       DISCORD_WEBHOOK_URL: ${{ secrets.E2E_NIGHTLY_DISCORD_WEBHOOK_URL }}
 
     steps:
-      - name: Download the triage
+      - name: Download the collected data
         uses: actions/download-artifact@v4
         with:
-          name: e2e-nightly-triage
+          name: e2e-nightly-triage-data
           path: e2e-triage
+
+      # Absent when there was nothing new to analyse, or no API key to analyse it with
+      - name: Download the analysis
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: e2e-nightly-triage-analysis
+          path: e2e-triage/analysis
 
       # What the triage wrote is data, not instructions: a comment goes only to a pull request the
       # script itself found in the commit range, at most five per night, with a zero-width space
       # after every `@` in its text so that only the author named by the commit is notified.
       - name: Comment on the pull requests that broke a test
         run: |
-          [ -f e2e-triage/notifications.json ] || { echo "No notifications were written."; exit 0; }
+          [ -f e2e-triage/analysis/notifications.json ] || { echo "No notifications were written."; exit 0; }
           jq -c --slurpfile data e2e-triage/data.json --argjson zero_width_space '[8203]' '
             ($data[0].commits | map(select(.pullRequest != null)) | map({key: (.pullRequest | tostring), value: .}) | from_entries) as $merged
             | [.[] | select(type == "object" and (.pullRequest | type) == "number"
-                and (.body | type) == "string" and ($merged[.pullRequest | tostring] != null))]
+                and (.body | type) == "string" and (.confidence == "high" or .confidence == "medium")
+                and ($merged[.pullRequest | tostring] != null))]
             | unique_by(.pullRequest) | .[0:5][]
             | {pullRequest, confidence, author: $merged[.pullRequest | tostring].authorLogin,
-               body: (.body[0:6000] | gsub("@"; "@" + ($zero_width_space | implode)))}' e2e-triage/notifications.json |
+               body: (.body[0:6000] | gsub("@"; "@" + ($zero_width_space | implode)))}' e2e-triage/analysis/notifications.json |
           while IFS= read -r notification; do
             pull_request=$(jq -r .pullRequest <<<"$notification")
             author=$(jq -r '.author // empty' <<<"$notification")
-            confidence=$(jq -r '.confidence // "medium"' <<<"$notification")
+            confidence=$(jq -r .confidence <<<"$notification")
             {
               echo "🤖 **E2E nightly triage**${author:+ for @$author}: the [nightly end-to-end run]($RUN_URL) on \`main\` has tests that were passing before this pull request merged and fail since. This analysis is automated (confidence: $confidence), so check it against the run."
               echo
@@ -209,7 +229,8 @@ jobs:
               echo
               echo "A red nightly run is the team's to pick up, like a red build on \`main\`: please fix it or say here who will."
             } > comment.md
-            gh pr comment "$pull_request" --repo "$REPO" --body-file comment.md
+            # Its input closed, so it cannot read the notifications still waiting on the loop's
+            gh pr comment "$pull_request" --repo "$REPO" --body-file comment.md < /dev/null
             echo "Commented on #$pull_request" >> "$GITHUB_STEP_SUMMARY"
           done
 
@@ -219,6 +240,8 @@ jobs:
           jq -r --arg url "$RUN_URL" '
             "**E2E nightly on main is red** (<\($url)>)\n"
             + "New failures: \((.newFailures | length) + (.unclassifiedFailures | length)), still failing: \(.stillFailing | length), fixed since the last run: \(.fixedSincePreviousRun | length)\n"
+            + (if .reports.found < .reports.jobsThatRanSpecs
+                then "Incomplete: \(.reports.found) test report(s) for \(.reports.jobsThatRanSpecs) job(s).\n" else "" end)
             + ((.newFailures + .unclassifiedFailures)[0:10] | map("• `\(.file)` \(.title)") | join("\n"))
             + "\nThe run summary has the likely cause of each."' e2e-triage/data.json |
           jq -Rs '{content: .[0:1900], allowed_mentions: {parse: []}}' |
