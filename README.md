@@ -347,6 +347,14 @@ In VSCode, use the **`Debug Platform (no .NET watcher)`** compound instead of `D
 
 **The trade-off is that C# changes are no longer picked up.** After editing C# you have to run `npm run build:data` yourself **and then restart the app** — the provider is started once and never re-spawned in place, so a rebuild alone will not reach it. Otherwise the app keeps running the previous build: it starts and behaves normally, just against older C# code, which is why the startup log says explicitly when this mode is active. You also need to have built the provider at least once before the script will work at all.
 
+### Library hot reload
+
+`npm start` also watches `lib/platform-bible-react`. Saving a file under its `src/` runs a fresh `vite build` of the library (about 2-3 seconds), so the renderer picks up the change from `dist/` within a few seconds and core's extensions rebuild against it (extension web views follow about ten seconds after the save). Type declarations follow about a minute after the last save, because `dts-bundle-generator` is slow; a newly exported component can be used at runtime right away but only type-checks after `types rebuilt` appears in the log. Saving a test or story file rebuilds too, because Tailwind scans all of `src/`.
+
+The watcher writes exactly what `npm run build:pbr` would, so the `dist/` changes it leaves are the ones to commit. Set `PT_NO_LIBRARY_WATCH=true` to start without it (startup is about five seconds faster and the machine idle load is lower). It never runs under E2E or CI. If the watcher stops, `npm start` keeps running and prints a warning. `platform-bible-utils` is not watched; run `npm run build:pbu` after changing it.
+
+Extensions in other repositories (for example `paratext-bible-extensions`) get the watcher through `npm start`, but their web views reloading is not covered.
+
 ### Developing Extensions
 
 Platform.Bible core extensions are found in the `extensions` folder. Please follow the instructions in

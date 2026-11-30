@@ -5,11 +5,12 @@ import webpack from 'webpack';
 import HtmlWebpackPlugin from 'html-webpack-plugin';
 import chalk from 'chalk';
 import { merge } from 'webpack-merge';
-import { ChildProcess, execSync, spawn } from 'child_process';
+import { ChildProcess, execSync, spawn, spawnSync } from 'child_process';
 import ReactRefreshWebpackPlugin from '@pmmmwh/react-refresh-webpack-plugin';
 import baseConfig from './webpack.config.base';
 import webpackPaths from './webpack.paths';
 import checkNodeEnv from '../scripts/check-node-env';
+import { shouldStartLibraryWatcher } from '../scripts/library-watch/library-watch.util';
 import { buildTailwindCssRule, tailwindEntryTest } from './tailwind-css-rule';
 
 // When an ESLint server is running, we can't set the NODE_ENV so we'll check if it's
@@ -258,6 +259,48 @@ const configuration: webpack.Configuration = {
         }),
         name: 'Extension Builder',
       });
+
+      // Not linked into `childProcessInfos`: when a linked process closes, all of them are killed
+      // and `npm start` exits. The library watcher is a convenience; if it stops, the app keeps
+      // running without library hot reload.
+      if (shouldStartLibraryWatcher(process.env)) {
+        console.log('Starting library watcher...');
+        const isWindows = process.platform === 'win32';
+        // On POSIX the watcher leads its own process group, so the whole tree (shell, npm, tsx) can
+        // be ended at once. Killing only the shell would orphan the watcher.
+        const libraryWatcher = spawn('npm run start:libraries', {
+          shell: true,
+          stdio: 'inherit',
+          detached: !isWindows,
+        });
+        let isLibraryWatcherClosed = false;
+        const stopLibraryWatcher = () => {
+          const { pid } = libraryWatcher;
+          if (pid === undefined || isLibraryWatcherClosed) return;
+          try {
+            if (isWindows) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F']);
+            else process.kill(-pid, 'SIGTERM');
+          } catch {
+            // Already gone
+          }
+        };
+        libraryWatcher.on('close', (code) => {
+          isLibraryWatcherClosed = true;
+          console.warn(
+            `Library watcher stopped (code ${code}). Library changes will not reload until npm start restarts.`,
+          );
+        });
+        libraryWatcher.on('error', (watcherError) => console.error(watcherError));
+        process.on('exit', stopLibraryWatcher);
+        ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) =>
+          process.on(signal, () => {
+            stopLibraryWatcher();
+            process.exit(0);
+          }),
+        );
+      } else {
+        console.log('Library watcher not started (CI, E2E, or PT_NO_LIBRARY_WATCH=true).');
+      }
 
       // When running E2E tests, Playwright launches Electron directly via electron.launch().
       // Skip spawning start:main to avoid a second Electron instance conflicting with the
