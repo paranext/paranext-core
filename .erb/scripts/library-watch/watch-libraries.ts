@@ -5,7 +5,7 @@
  * debounced, after each rebuild.
  */
 import path from 'path';
-import { spawn } from 'child_process';
+import { ChildProcess, spawn, spawnSync } from 'child_process';
 import { watch as chokidarWatch } from 'chokidar';
 import { createSerialDebouncedRunner, SerialDebouncedRunner } from './library-watch.util';
 
@@ -27,11 +27,57 @@ const PLATFORM_BIBLE_REACT: WatchedLibrary = {
   themesSource: 'src/index.css',
 };
 
+const IS_WINDOWS = process.platform === 'win32';
+
+/**
+ * Commands still running. Each is a shell, then `npx`, then the tool, so killing only the child
+ * would leave the tool running and able to write `dist/` after the watcher is gone (for example
+ * after a branch switch).
+ */
+const runningChildren = new Set<ChildProcess>();
+
+/** Ends a child and everything it started. */
+function killProcessTree(child: ChildProcess): void {
+  const { pid } = child;
+  if (pid === undefined) return;
+  try {
+    if (IS_WINDOWS) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F']);
+    // The child leads its own process group (see `runCommand`), so a negative pid reaches all of it
+    else process.kill(-pid, 'SIGTERM');
+  } catch {
+    // Already gone
+  }
+}
+
+function killRunningChildren(): void {
+  runningChildren.forEach(killProcessTree);
+  runningChildren.clear();
+}
+
+['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) =>
+  process.on(signal, () => {
+    killRunningChildren();
+    process.exit(0);
+  }),
+);
+process.on('exit', killRunningChildren);
+
 function runCommand(cwd: string, command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: 'inherit', shell: true });
-    child.on('error', reject);
+    // `detached` gives the child its own process group on POSIX, so its whole tree can be killed
+    const child = spawn(command, args, {
+      cwd,
+      stdio: 'inherit',
+      shell: true,
+      detached: !IS_WINDOWS,
+    });
+    runningChildren.add(child);
+    child.on('error', (error) => {
+      runningChildren.delete(child);
+      reject(error);
+    });
     child.on('close', (code) => {
+      runningChildren.delete(child);
       if (code === 0) resolve();
       else reject(new Error(`${command} ${args.join(' ')} exited with code ${code}`));
     });
