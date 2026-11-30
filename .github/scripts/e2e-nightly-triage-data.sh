@@ -61,7 +61,7 @@ download_reports() {
   local run_id=$1 target=$2
   mkdir -p "$target"
   gh run download "$run_id" --repo "$REPO" --pattern '*-json' --dir "$target" >/dev/null 2>&1 ||
-    echo "::warning title=E2E triage::Could not download JSON reports of run $run_id" >&2
+    echo "::notice title=E2E triage::No JSON reports downloaded for run $run_id: it has none, or the download failed" >&2
   echo "$target"
 }
 
@@ -155,7 +155,9 @@ jq -n \
       jobs: [$run.jobs[] | {name, conclusion}],
       reports: {
         found: $currentReportCount,
-        jobsThatRanSpecs: ([$run.jobs[] | select(.name | startswith("Isolated suite"))] | length)
+        # Every job that has finished with a result: the parts of the suite. The job running this
+        # script has no conclusion yet, and the one after it has not started.
+        jobsThatRanSpecs: ([$run.jobs[] | select(.conclusion == "success" or .conclusion == "failure")] | length)
       },
       # A failure is new only when the previous run reported on its spec file and did not list
       # the test as failing. A spec file the previous run has no report for (that part of the

@@ -97,6 +97,8 @@ jobs:
       # data, so text planted in a pull request or a test's output has nowhere to send anything.
       - name: Find the likely cause of each new failure
         if: ${{ steps.count.outputs.new != '0' && env.HAS_ANTHROPIC_API_KEY == 'true' }}
+        # A failed analysis must not cost the team the summary the next job posts
+        continue-on-error: true
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -229,7 +231,7 @@ jobs:
               echo
               echo "A red nightly run is the team's to pick up, like a red build on \`main\`: please fix it or say here who will."
             } > comment.md
-            # Its input closed, so it cannot read the notifications still waiting on the loop's
+            # Its input is closed so that it cannot read the notifications the loop has yet to read
             gh pr comment "$pull_request" --repo "$REPO" --body-file comment.md < /dev/null
             echo "Commented on #$pull_request" >> "$GITHUB_STEP_SUMMARY"
           done
