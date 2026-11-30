@@ -14,6 +14,7 @@
  * tests/isolated/dynamic-menus/`.
  */
 import { test, expect } from '../../../fixtures/isolated.fixture';
+import { getEditorTabMenu, openEditorTabMenu } from '../../../fixtures/helpers';
 import {
   EDITOR_HAMBURGER_SELECTOR,
   getEditorFrame,
@@ -43,14 +44,15 @@ test.describe('Dynamic menu items', () => {
     await editorFrame.locator('.editor-container').first().waitFor({ timeout: 60_000 });
 
     const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
+    // The tab menu renders in the main window's document, not in the editor's iframe.
+    const tabMenu = getEditorTabMenu(mainPage);
     // The accessible name is the label followed by its keyboard shortcut hint, so match the start.
     const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const insertItem = (name: string) =>
-      editorFrame.getByRole('menuitem', { name: new RegExp(`^${escapeRegExp(name)}(\\s|$)`) });
+      tabMenu.getByRole('menuitem', { name: new RegExp(`^${escapeRegExp(name)}(\\s|$)`) });
 
     await expect(hamburger).toBeVisible({ timeout: 15_000 });
-    await hamburger.click();
-    await expect(editorFrame.getByRole('menu').first()).toBeVisible({ timeout: 5_000 });
+    await openEditorTabMenu(mainPage, hamburger);
 
     // Enabled once the project's keys have arrived; this also proves the tab is not read-only.
     await expect(insertItem('Insert footnote')).toBeVisible({ timeout: 10_000 });
@@ -65,9 +67,9 @@ test.describe('Dynamic menu items', () => {
       timeout: 30_000,
     });
     // Still the same open menu.
-    await expect(editorFrame.getByRole('menu').first()).toBeVisible();
+    await expect(tabMenu.first()).toBeVisible();
 
     await mainPage.keyboard.press('Escape');
-    await expect(editorFrame.getByRole('menu')).toHaveCount(0, { timeout: 5_000 });
+    await expect(tabMenu).toHaveCount(0, { timeout: 5_000 });
   });
 });

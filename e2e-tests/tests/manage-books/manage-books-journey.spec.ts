@@ -114,8 +114,8 @@ test.describe('Manage Books Journey Tests (Cross-WP / Cross-Mode)', () => {
    * journey tests do not drift from the per-WP idiom.
    *
    * The entry point lives in the editor hamburger rather than the application main menu (reserved
-   * `platform.manageBooks` default group in the Project section). The hamburger button and its
-   * Radix menu both render INSIDE the editor's iframe.
+   * `platform.manageBooks` default group in the Project section). The hamburger button renders
+   * inside the editor's iframe; its menu opens in the main window's document.
    */
   async function openManageBooks(mainPage: Page): Promise<FrameLocator> {
     await openFromEditorHamburger(mainPage, {
