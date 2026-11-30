@@ -9,8 +9,7 @@ const fs = require('fs');
 // Explicit `.ts`: bare `node` does not resolve extensionless TypeScript files.
 const {
   parseTarget,
-  isTargetForRun,
-  needsNoResultFailure,
+  noResultFailureDescription,
   NO_RESULT_DESCRIPTION,
   shouldReportResult,
   buildStatus,
@@ -62,16 +61,13 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
+  // Nested functions do not see the narrowing above.
+  const token: string = GITHUB_TOKEN;
 
   const apiRoot = `https://api.github.com/repos/${REPOSITORY}`;
 
   async function postStatus(sha: string, status: object & { state: string; description: string }) {
-    const response = await githubRequest(
-      'POST',
-      `${apiRoot}/statuses/${sha}`,
-      GITHUB_TOKEN,
-      status,
-    );
+    const response = await githubRequest('POST', `${apiRoot}/statuses/${sha}`, token, status);
     if (!response.ok) {
       console.error(`Posting the status failed: HTTP ${response.status}`);
       process.exit(1);
@@ -81,7 +77,7 @@ async function main(): Promise<void> {
 
   // A report can run after a newer attempt of the same run has started (the recheck re-runs a
   // finished check), and that attempt reports instead.
-  const runResponse = await githubRequest('GET', `${apiRoot}/actions/runs/${RUN_ID}`, GITHUB_TOKEN);
+  const runResponse = await githubRequest('GET', `${apiRoot}/actions/runs/${RUN_ID}`, token);
   if (!runResponse.ok) {
     console.error(`Fetching run ${RUN_ID} failed: HTTP ${runResponse.status}`);
     process.exit(1);
@@ -102,20 +98,24 @@ async function main(): Promise<void> {
   }
   const target = contents === undefined ? undefined : parseTarget(contents);
 
-  if (needsNoResultFailure(target, EVENT, RUN_HEAD_SHA, runAttempt, CONCLUSION)) {
+  const noResultDescription = noResultFailureDescription(
+    target,
+    EVENT,
+    RUN_HEAD_SHA,
+    runAttempt,
+    CONCLUSION,
+  );
+  if (!target || noResultDescription !== undefined) {
     // The sha comes from GitHub's event, not the untrusted artifact.
-    await postStatus(RUN_HEAD_SHA, buildStatus(CONCLUSION, NO_RESULT_DESCRIPTION, RUN_URL));
-    return;
-  }
-  if (!target || !isTargetForRun(target, EVENT, RUN_HEAD_SHA, runAttempt)) {
-    console.log(
-      `No target for attempt ${runAttempt} of the ${EVENT} run at ${RUN_HEAD_SHA}; not posting a status`,
+    await postStatus(
+      RUN_HEAD_SHA,
+      buildStatus('failure', noResultDescription ?? NO_RESULT_DESCRIPTION, RUN_URL),
     );
     return;
   }
 
   if (target.pr !== undefined) {
-    const response = await githubRequest('GET', `${apiRoot}/pulls/${target.pr}`, GITHUB_TOKEN);
+    const response = await githubRequest('GET', `${apiRoot}/pulls/${target.pr}`, token);
     if (!response.ok) {
       console.error(`Fetching pull request ${target.pr} failed: HTTP ${response.status}`);
       process.exit(1);

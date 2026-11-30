@@ -114,21 +114,25 @@ export function isTargetForRun(
 
 /** Description posted when a failed run left no result of its own. */
 export const NO_RESULT_DESCRIPTION = 'Check failed before reporting; re-run the check';
+export const UNREADABLE_RESULT_DESCRIPTION =
+  'Check passed but its result could not be read; re-run the check';
 
 /**
- * Whether a run failed without leaving a target of its own (for example, a runner that failed at
- * startup). Posting nothing would leave a recheck's pending status in place for good, so the report
- * posts a failure on the commit GitHub says the run was for.
+ * The failure to post when a run left no target of its own that the report could read: a run that
+ * failed early (for example, a runner that failed at startup), or one that passed but whose target
+ * did not download. Posting nothing would leave a recheck's pending status in place for good, so
+ * the report posts a failure on the commit GitHub says the run was for. Undefined when the run's
+ * own target is there.
  */
-export function needsNoResultFailure(
+export function noResultFailureDescription(
   target: CheckTarget | undefined,
   event: string,
   runHeadSha: string,
   runAttempt: number,
   conclusion: string,
-): boolean {
-  if (conclusion === 'success') return false;
-  return !target || !isTargetForRun(target, event, runHeadSha, runAttempt);
+): string | undefined {
+  if (target && isTargetForRun(target, event, runHeadSha, runAttempt)) return undefined;
+  return conclusion === 'success' ? UNREADABLE_RESULT_DESCRIPTION : NO_RESULT_DESCRIPTION;
 }
 
 /** A result is reported only while the checked commit is still the head. */
@@ -192,5 +196,6 @@ export function staleDistInstructions(changedFiles: readonly string[]): string {
     '',
     'If you rebuilt and it still differs, your operating system may build differently from CI (Linux).',
     'The library-dist-determinism.yml workflow builds on Windows, macOS and Linux and shows where they differ.',
+    'Run it on your branch from Actions → Library dist determinism → Run workflow (or ask a maintainer if you cannot, e.g. from a fork).',
   ].join('\n');
 }

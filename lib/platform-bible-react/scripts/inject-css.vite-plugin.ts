@@ -50,13 +50,17 @@ export function injectCss(): Plugin {
   const cssById = new Map<string, string>();
   return {
     name: 'platform-bible-react:inject-css',
-    buildStart() {
-      cssById.clear();
-    },
+    // Storybook and Vitest load this config too, but never render a library chunk, so emptying
+    // their CSS in `transform` would leave them unstyled.
+    apply: 'build',
+    // Never cleared between builds: in watch mode Rollup re-transforms only the modules that
+    // changed, so clearing would drop every unchanged stylesheet. Stale entries are harmless,
+    // because the order comes from walking the live module graph.
     transform(code, id) {
       if (!isCssModule(id)) return undefined;
       cssById.set(id, code);
-      return { code: '', map: undefined };
+      // Nothing of the stylesheet is left in the module, so there is nothing to map.
+      return { code: '', map: { mappings: '' } };
     },
     renderChunk(code, chunk) {
       if (!chunk.isEntry) return undefined;
@@ -74,7 +78,10 @@ export function injectCss(): Plugin {
         .join('');
       return {
         code: `${code}${INJECT_STYLE_FUNCTION}injectStyle(${JSON.stringify(css)});\n`,
-        map: undefined,
+        // Rollup reads null as "this code moved nothing, keep the map" but undefined as "the map is
+        // missing", which empties the chunk's source map. Appending moves nothing.
+        // eslint-disable-next-line no-null/no-null
+        map: null,
       };
     },
   };

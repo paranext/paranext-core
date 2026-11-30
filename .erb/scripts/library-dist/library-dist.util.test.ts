@@ -5,7 +5,8 @@ import {
   hasLibraryChanges,
   isLibraryPath,
   isTargetForRun,
-  needsNoResultFailure,
+  NO_RESULT_DESCRIPTION,
+  noResultFailureDescription,
   parseChangedPaths,
   parseTarget,
   PLACEHOLDER_DESCRIPTION,
@@ -13,6 +14,7 @@ import {
   shouldReportResult,
   staleDistInstructions,
   STATUS_CONTEXT,
+  UNREADABLE_RESULT_DESCRIPTION,
 } from './library-dist.util';
 
 const SHA_A = 'a'.repeat(40);
@@ -145,19 +147,33 @@ describe('isTargetForRun', () => {
     expect(isTargetForRun(pull, 'schedule', SHA_A, 1)).toBe(false));
 });
 
-describe('needsNoResultFailure', () => {
+describe('noResultFailureDescription', () => {
   const target = { pr: 7, sha: SHA_A, attempt: 2, description: 'x' };
 
-  it('is true for a failed run that left no target', () =>
-    expect(needsNoResultFailure(undefined, 'pull_request', SHA_A, 2, 'startup_failure')).toBe(
-      true,
+  it('describes a failed run that left no target', () =>
+    expect(noResultFailureDescription(undefined, 'pull_request', SHA_A, 2, 'startup_failure')).toBe(
+      NO_RESULT_DESCRIPTION,
     ));
-  it("is true for a failed run that left only an earlier attempt's target", () =>
-    expect(needsNoResultFailure(target, 'pull_request', SHA_A, 3, 'failure')).toBe(true));
-  it('is false when the run left its own target', () =>
-    expect(needsNoResultFailure(target, 'pull_request', SHA_A, 2, 'failure')).toBe(false));
-  it('is false for a successful run, whatever it left', () =>
-    expect(needsNoResultFailure(undefined, 'pull_request', SHA_A, 2, 'success')).toBe(false));
+  it("describes a failed run that left only an earlier attempt's target", () =>
+    expect(noResultFailureDescription(target, 'pull_request', SHA_A, 3, 'failure')).toBe(
+      NO_RESULT_DESCRIPTION,
+    ));
+  it('describes a successful run whose target could not be read', () =>
+    expect(noResultFailureDescription(undefined, 'pull_request', SHA_A, 2, 'success')).toBe(
+      UNREADABLE_RESULT_DESCRIPTION,
+    ));
+  it("describes a successful run that left only an earlier attempt's target", () =>
+    expect(noResultFailureDescription(target, 'pull_request', SHA_A, 3, 'success')).toBe(
+      UNREADABLE_RESULT_DESCRIPTION,
+    ));
+  it('is undefined when a failed run left its own target', () =>
+    expect(
+      noResultFailureDescription(target, 'pull_request', SHA_A, 2, 'failure'),
+    ).toBeUndefined());
+  it('is undefined when a successful run left its own target', () =>
+    expect(
+      noResultFailureDescription(target, 'pull_request', SHA_A, 2, 'success'),
+    ).toBeUndefined());
 });
 
 describe('buildStatus', () => {
@@ -194,6 +210,11 @@ describe('staleDistInstructions', () => {
   it('points at an operating system difference when a rebuild does not help', () =>
     expect(staleDistInstructions(['lib/platform-bible-react/dist/index.js'])).toContain(
       'library-dist-determinism.yml',
+    ));
+
+  it('says how to start a determinism run', () =>
+    expect(staleDistInstructions(['lib/platform-bible-react/dist/index.js'])).toContain(
+      'Actions → Library dist determinism → Run workflow',
     ));
 });
 

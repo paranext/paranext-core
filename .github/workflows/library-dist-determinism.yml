@@ -28,6 +28,7 @@ on:
         'lib/platform-bible-*/tsconfig*.json',
         'lib/platform-bible-*/vite.config.ts',
         'lib/platform-bible-*/dts-bundle-generator.config.cts',
+        'lib/platform-bible-*/scripts/**',
         'lib/platform-bible-react/postcss.config.js',
         'lib/platform-bible-react/tailwind.config.ts',
         '.github/workflows/library-dist-determinism.yml',
@@ -39,7 +40,8 @@ permissions:
 
 jobs:
   build:
-    name: Build on ${{ matrix.os }}
+    # Not "Build on …": that would collide with test.yml's required checks of the same name.
+    name: Determinism on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
