@@ -45,7 +45,7 @@ import {
   waitForPopupAnimations,
   zoomAreaTo,
 } from '../../../fixtures/content-zoom-helpers';
-import { openEditorTabMenu } from '../../../fixtures/helpers';
+import { openWebViewTabMenu } from '../../../fixtures/helpers';
 import {
   CONTENT_ZOOM_COMMANDS,
   ensureFootnotesVisible,
@@ -595,7 +595,7 @@ test.describe('scripture editor content zoom', () => {
         .locator('.scripture-editor-tab-nav button[aria-haspopup="menu"]')
         .first();
       // The toolbar's menus open in the main window's document, over the zoomed text area
-      const toolbarMenu = (await openEditorTabMenu(mainPage, toolbarMenuTrigger)).first();
+      const toolbarMenu = (await openWebViewTabMenu(mainPage, toolbarMenuTrigger)).first();
       // Positive control that the text really is zoomed right now.
       expect(await readFactor(editorFrame, '')).toBe(2);
       // Neither the menu nor anything it is mounted in is a zoomed area.

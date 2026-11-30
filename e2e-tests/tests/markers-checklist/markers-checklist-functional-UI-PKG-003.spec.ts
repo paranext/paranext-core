@@ -40,7 +40,7 @@
 import type { FrameLocator, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/cdp.fixture';
 import {
-  openEditorTabMenu,
+  openWebViewTabMenu,
   sendOpenMarkersChecklistCommand,
   waitForAppReady,
 } from '../../fixtures/helpers';
@@ -121,7 +121,7 @@ async function openMarkerSettingsDialog(page: Page): Promise<FrameLocator> {
 
   // The web-view chrome renders the hamburger (`aria-label="View Info"`) inside the iframe; its
   // menu opens in the main window's document.
-  const tabMenu = await openEditorTabMenu(
+  const tabMenu = await openWebViewTabMenu(
     page,
     frame.locator("button[aria-label='View Info']").first(),
   );
@@ -202,7 +202,7 @@ test.describe('markers-checklist UI-PKG-003: Marker Settings Dialog', () => {
     // renders `topMenu` contributions there — and its menu opens in the main window's document.
     const hamburger = frame.locator("button[aria-label='View Info']");
     await expect(hamburger).toBeVisible();
-    const tabMenu = await openEditorTabMenu(mainPage, hamburger);
+    const tabMenu = await openWebViewTabMenu(mainPage, hamburger);
 
     const settingsMenuItem = tabMenu.getByRole('menuitem', { name: 'Settings...', exact: true });
     await expect(settingsMenuItem).toBeVisible();

@@ -1,12 +1,13 @@
 import type { Frame, Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/comment.fixture';
 import {
-  openEditorTabMenu,
+  openWebViewTabMenu,
   waitForAppReady,
   waitForOpenWebViewIdByType,
   waitForOverlayGone,
 } from '../../../fixtures/helpers';
 import {
+  EDITOR_HAMBURGER_SELECTOR,
   findScriptureEditorFrame,
   openEditableScriptureEditorForProject,
 } from '../../../fixtures/scripture-editor-helpers';
@@ -30,8 +31,6 @@ const BCV_TRIGGER = '[aria-label="book-chapter-trigger"]';
 // The control's search box is a plain input inside the Radix popper (it renders no cmdk input)
 const BCV_SEARCH_INPUT = '[data-radix-popper-content-wrapper] input';
 const OPEN_MENU = '[role=menu][data-state=open]';
-// The editor's hamburger button: its menu opens in the main window's document, not in the frame
-const EDITOR_HAMBURGER = "button[aria-label='Project']";
 // The toolbar's content area (see `Toolbar`'s data-testid contract): its start padding is
 // non-interactive main-document chrome. The application logo is not: clicking it opens a menu.
 const TOOLBAR_CONTENT_AREA = '[data-testid="toolbar-content-area"]';
@@ -213,9 +212,9 @@ test.describe('menus dismiss when the click lands in another frame', () => {
   test('editor hamburger closes on a click on the main toolbar', async ({ mainPage }) => {
     const editorFrame = await openEditor(mainPage);
     const toolbarPoint = await getToolbarNeutralPoint(mainPage);
-    const tabMenu = await openEditorTabMenu(
+    const tabMenu = await openWebViewTabMenu(
       mainPage,
-      editorFrame.locator(EDITOR_HAMBURGER).first(),
+      editorFrame.locator(EDITOR_HAMBURGER_SELECTOR).first(),
     );
     await expect(tabMenu).toHaveCount(1);
 
@@ -247,9 +246,9 @@ test.describe('menus dismiss when the click lands in another frame', () => {
   test('opening a toolbar menu closes an open editor hamburger', async ({ mainPage }) => {
     const editorFrame = await openEditor(mainPage);
 
-    const tabMenu = await openEditorTabMenu(
+    const tabMenu = await openWebViewTabMenu(
       mainPage,
-      editorFrame.locator(EDITOR_HAMBURGER).first(),
+      editorFrame.locator(EDITOR_HAMBURGER_SELECTOR).first(),
     );
     await expect(tabMenu).toHaveCount(1);
 
