@@ -311,8 +311,14 @@ test.describe('scripture editor chapter-marker repair', () => {
       // ordinary trailing save to fire first and carry this step through the path it is meant to
       // leave out (as the step above explains).
       const movedToControl = await editorEvalFrame.evaluate(() => {
+        // A button the user could move to: enabled, on screen, and in neither the editor nor the
+        // footnotes pane (focus in the pane counts as still typing in this document).
         const control = [...document.querySelectorAll('button')].find(
-          (button) => !button.closest('.editor-container'),
+          (button) =>
+            !button.disabled &&
+            button.getClientRects().length > 0 &&
+            !button.closest('.editor-container') &&
+            !button.closest('[data-footnotes-pane]'),
         );
         // Marks the control for the focus check the TODO below describes.
         control?.setAttribute('data-e2e-focus-target', '');

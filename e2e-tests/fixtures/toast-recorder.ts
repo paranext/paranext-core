@@ -125,19 +125,38 @@ export async function installToastProbe(mainPage: Page): Promise<void> {
 export async function clearRecordedToasts(mainPage: Page): Promise<void> {
   const ids = sentNotificationIds.get(mainPage);
   if (!ids) throw new Error('clearRecordedToasts: call installToastProbe first');
-  await Promise.all(
-    [...ids].map((id) => sendPapiRequestOnce('object:NotificationService.dismiss', [id])),
-  );
-  ids.clear();
+  const rejections: unknown[] = [];
+  // In passes, so a notification sent while a pass's requests are out is dismissed by the next one
+  // rather than forgotten.
+  while (ids.size > 0) {
+    const batch = [...ids];
+    batch.forEach((id) => ids.delete(id));
+    // The passes cannot run side by side: each has to finish before the set is read again.
+    // eslint-disable-next-line no-await-in-loop
+    const results = await Promise.allSettled(
+      batch.map((id) => sendPapiRequestOnce('object:NotificationService.dismiss', [id])),
+    );
+    results.forEach((result) => {
+      if (result.status === 'rejected') rejections.push(result.reason);
+    });
+  }
   // A notification sent without an id cannot be dismissed by one. If such a toast is still up when
   // the wait runs out, the probe ignores it from here on unless its text changes.
+  const toasts = mainPage.locator('.notification-toast');
   await expect
-    .poll(() => mainPage.locator('.notification-toast').count(), {
-      timeout: TOASTS_GONE_TIMEOUT_MS,
-    })
+    .poll(() => toasts.count(), { timeout: TOASTS_GONE_TIMEOUT_MS })
     .toBe(0)
-    .catch(() => undefined);
+    .catch(async () => {
+      console.warn(
+        `clearRecordedToasts: toasts still showing, ignored from here on: ${JSON.stringify(await toasts.allTextContents())}`,
+      );
+    });
   await mainPage.evaluate(() => window.toastProbe?.clear());
+  // Thrown only now, so the record is reset either way and the failure still shows at its cause.
+  if (rejections.length > 0)
+    throw new Error(
+      `clearRecordedToasts: ${rejections.length} dismiss request(s) failed; first: ${String(rejections[0])}`,
+    );
 }
 
 /** Every toast text recorded since the probe was installed or last cleared. */
