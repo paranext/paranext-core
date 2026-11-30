@@ -5,7 +5,8 @@ import path from 'path';
 import { merge } from 'webpack-merge';
 import baseConfig from './webpack.config.base';
 import webpackPaths from './webpack.paths';
-import { dependencies } from '../../package.json';
+import packageJson from '../../package.json';
+import { getDllEntryPackages } from '../scripts/dev-dll.util';
 import checkNodeEnv from '../scripts/check-node-env';
 
 checkNodeEnv('development');
@@ -27,7 +28,8 @@ const configuration: webpack.Configuration = {
   module: require('./webpack.config.renderer.dev').default.module,
 
   entry: {
-    renderer: Object.keys(dependencies || {}),
+    // `file:` packages (the in-repo libraries) are read live by the dev renderer, not from the DLL.
+    renderer: getDllEntryPackages(packageJson),
   },
 
   output: {
