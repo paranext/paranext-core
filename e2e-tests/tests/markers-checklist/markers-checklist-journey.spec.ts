@@ -39,7 +39,7 @@
 import type { FrameLocator, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/cdp.fixture';
 import {
-  openEditorTabMenu,
+  openWebViewTabMenu,
   sendOpenMarkersChecklistCommand,
   waitForAppReady,
 } from '../../fixtures/helpers';
@@ -136,7 +136,7 @@ async function openMarkerSettingsDialog(page: Page): Promise<FrameLocator> {
 
   const frame = page.frameLocator('iframe[title*="Markers Checklist"]');
   // The hamburger sits in the iframe; its menu opens in the main window's document.
-  const tabMenu = await openEditorTabMenu(
+  const tabMenu = await openWebViewTabMenu(
     page,
     frame.locator("button[aria-label='View Info']").first(),
   );

@@ -14,7 +14,7 @@
  * tests/isolated/dynamic-menus/`.
  */
 import { test, expect } from '../../../fixtures/isolated.fixture';
-import { getEditorTabMenu, openEditorTabMenu } from '../../../fixtures/helpers';
+import { getWebViewTabMenu, openWebViewTabMenu } from '../../../fixtures/helpers';
 import {
   EDITOR_HAMBURGER_SELECTOR,
   getEditorFrame,
@@ -45,14 +45,14 @@ test.describe('Dynamic menu items', () => {
 
     const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
     // The tab menu renders in the main window's document, not in the editor's iframe.
-    const tabMenu = getEditorTabMenu(mainPage);
+    const tabMenu = getWebViewTabMenu(mainPage);
     // The accessible name is the label followed by its keyboard shortcut hint, so match the start.
     const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const insertItem = (name: string) =>
       tabMenu.getByRole('menuitem', { name: new RegExp(`^${escapeRegExp(name)}(\\s|$)`) });
 
     await expect(hamburger).toBeVisible({ timeout: 15_000 });
-    await openEditorTabMenu(mainPage, hamburger);
+    await openWebViewTabMenu(mainPage, hamburger);
 
     // Enabled once the project's keys have arrived; this also proves the tab is not read-only.
     await expect(insertItem('Insert footnote')).toBeVisible({ timeout: 10_000 });

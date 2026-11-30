@@ -66,7 +66,7 @@ import {
 } from '../../../fixtures/find.fixture';
 import {
   isPopoverTriggerExpanded,
-  openEditorTabMenu,
+  openWebViewTabMenu,
   resolveWebViewFrame,
   sendPapiRequestOnce,
   waitForAppReady,
@@ -353,14 +353,14 @@ async function activateFindTab(mainPage: Page): Promise<Frame> {
  * Invoke Find the way a user does, from the scripture editor's hamburger ("Project") menu.
  *
  * The hamburger button renders inside the editor's iframe, its menu in the main window's document
- * (see `getEditorTabMenu`), and Find itself is a tab at main-page level.
+ * (see `getWebViewTabMenu`), and Find itself is a tab at main-page level.
  */
 async function invokeFindFromHamburger(mainPage: Page): Promise<void> {
   const editorFrame = await findScriptureEditorFrame(mainPage);
 
   const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
   await expect(hamburger).toBeVisible({ timeout: 15_000 });
-  const menu = await openEditorTabMenu(mainPage, hamburger);
+  const menu = await openWebViewTabMenu(mainPage, hamburger);
 
   // The item's accessible name is its label "Find" (%webView_platformScriptureEditor_openFind%)
   // followed by a keyboard shortcut hint, so the match cannot be anchored to the end of the name.

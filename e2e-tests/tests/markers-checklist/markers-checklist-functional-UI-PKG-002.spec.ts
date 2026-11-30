@@ -34,7 +34,7 @@
 import type { FrameLocator, Locator, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/cdp.fixture';
 import {
-  openEditorTabMenu,
+  openWebViewTabMenu,
   sendOpenMarkersChecklistCommand,
   waitForAppReady,
 } from '../../fixtures/helpers';
@@ -170,7 +170,7 @@ test.describe('markers-checklist UI-PKG-002: Checklists Tool', () => {
     );
 
     // The editor's hamburger menu hides the item in both modes (hidden, not removed).
-    const tabMenu = await openEditorTabMenu(
+    const tabMenu = await openWebViewTabMenu(
       mainPage,
       editorFrame.locator("button[aria-label='Project']").first(),
     );
@@ -391,7 +391,7 @@ test.describe('markers-checklist UI-PKG-002: Checklists Tool', () => {
     // checklist iframe; its menu opens in the main window's document (same pattern as the
     // scripture editor's Project hamburger). Settings… is the only item under the
     // `platformScripture.markersChecklistExport` group.
-    const tabMenu = await openEditorTabMenu(
+    const tabMenu = await openWebViewTabMenu(
       mainPage,
       frame.locator("button[aria-label='View Info']").first(),
     );
@@ -621,7 +621,7 @@ test.describe('markers-checklist UI-PKG-002: Checklists Tool', () => {
       // The Settings dialog is owned by UI-PKG-003; this test only reaches it to seed the error
       // state. The Settings menu item lives in the web-view's hamburger ("View Info"), whose
       // menu opens in the main window's document — NOT in the dock-tab's right-click menu.
-      const tabMenu = await openEditorTabMenu(
+      const tabMenu = await openWebViewTabMenu(
         mainPage,
         frame.locator("button[aria-label='View Info']").first(),
       );

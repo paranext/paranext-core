@@ -34,7 +34,7 @@ import {
   WEB_COPY_PROJECT_ID,
 } from '../../../fixtures/find.fixture';
 import {
-  openEditorTabMenu,
+  openWebViewTabMenu,
   resolveWebViewFrame,
   waitForAppReady,
   PROCESS_READY_TIMEOUT,
@@ -117,7 +117,7 @@ function findTab(mainPage: Page): Locator {
  * Open the Find panel the way a user does, from the scripture editor's hamburger ("Project") menu.
  *
  * The hamburger renders inside the editor's iframe, its menu in the main window's document (see
- * `getEditorTabMenu`), and Find opens as a tab at main-page level.
+ * `getWebViewTabMenu`), and Find opens as a tab at main-page level.
  *
  * Returns the panel's iframe resolved once to a `Frame` — see {@link resolveWebViewFrame} for why
  * not a `FrameLocator`. Each open is a new web view with a new iframe, so the frame is good until
@@ -128,7 +128,7 @@ async function openFindPanel(mainPage: Page): Promise<Frame> {
 
   const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
   await expect(hamburger).toBeVisible({ timeout: 15_000 });
-  const menu = await openEditorTabMenu(mainPage, hamburger);
+  const menu = await openWebViewTabMenu(mainPage, hamburger);
 
   // Power's Find item sits inside the Edit ▸ submenu, so open the submenu first.
   await menu.getByRole('menuitem', { name: /^edit/i }).click();

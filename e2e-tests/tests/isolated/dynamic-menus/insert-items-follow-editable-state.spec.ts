@@ -16,7 +16,7 @@
  */
 import { test, expect } from '../../../fixtures/isolated.fixture';
 import { tabButton } from '../../../fixtures/dock-tab-helpers';
-import { getEditorTabMenu, openEditorTabMenu } from '../../../fixtures/helpers';
+import { getWebViewTabMenu, openWebViewTabMenu } from '../../../fixtures/helpers';
 import {
   EDITOR_HAMBURGER_SELECTOR,
   getEditorFrame,
@@ -53,10 +53,10 @@ test.describe('Dynamic menu items', () => {
 
     const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
     // The tab menu renders in the main window's document, not in the editor's iframe.
-    const tabMenu = getEditorTabMenu(mainPage);
+    const tabMenu = getWebViewTabMenu(mainPage);
     const openMenu = async () => {
       await expect(hamburger).toBeVisible({ timeout: 15_000 });
-      await openEditorTabMenu(mainPage, hamburger);
+      await openWebViewTabMenu(mainPage, hamburger);
     };
     const closeMenu = async () => {
       await mainPage.keyboard.press('Escape');
@@ -109,7 +109,7 @@ test.describe('Dynamic menu items', () => {
           async () => {
             try {
               await expect(secondHamburger).toBeVisible({ timeout: 15_000 });
-              await openEditorTabMenu(mainPage, secondHamburger);
+              await openWebViewTabMenu(mainPage, secondHamburger);
               return await secondFootnoteItem.getAttribute('aria-disabled');
             } finally {
               await mainPage.keyboard.press('Escape');
