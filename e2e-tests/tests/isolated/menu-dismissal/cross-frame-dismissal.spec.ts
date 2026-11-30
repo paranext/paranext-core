@@ -1,6 +1,7 @@
 import type { Frame, Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/comment.fixture';
 import {
+  openEditorTabMenu,
   waitForAppReady,
   waitForOpenWebViewIdByType,
   waitForOverlayGone,
@@ -29,6 +30,8 @@ const BCV_TRIGGER = '[aria-label="book-chapter-trigger"]';
 // The control's search box is a plain input inside the Radix popper (it renders no cmdk input)
 const BCV_SEARCH_INPUT = '[data-radix-popper-content-wrapper] input';
 const OPEN_MENU = '[role=menu][data-state=open]';
+// The editor's hamburger button: its menu opens in the main window's document, not in the frame
+const EDITOR_HAMBURGER = "button[aria-label='Project']";
 // The toolbar's content area (see `Toolbar`'s data-testid contract): its start padding is
 // non-interactive main-document chrome. The application logo is not: clicking it opens a menu.
 const TOOLBAR_CONTENT_AREA = '[data-testid="toolbar-content-area"]';
@@ -210,12 +213,14 @@ test.describe('menus dismiss when the click lands in another frame', () => {
   test('editor hamburger closes on a click on the main toolbar', async ({ mainPage }) => {
     const editorFrame = await openEditor(mainPage);
     const toolbarPoint = await getToolbarNeutralPoint(mainPage);
-
-    await editorFrame.locator("button[aria-label='Project']").first().click();
-    await expect(editorFrame.locator(OPEN_MENU)).toHaveCount(1);
+    const tabMenu = await openEditorTabMenu(
+      mainPage,
+      editorFrame.locator(EDITOR_HAMBURGER).first(),
+    );
+    await expect(tabMenu).toHaveCount(1);
 
     await clickToolbarNeutralPoint(mainPage, toolbarPoint);
-    await expect(editorFrame.locator(OPEN_MENU)).toHaveCount(0);
+    await expect(tabMenu).toHaveCount(0);
   });
 
   test('inline markers menu closes on a click on the main toolbar', async ({ mainPage }) => {
@@ -224,13 +229,15 @@ test.describe('menus dismiss when the click lands in another frame', () => {
 
     // Typing the backslash in the text opens the inline markers menu
     await editorFrame.locator('[contenteditable=true]').first().click();
-    const poppers = editorFrame.locator('[data-radix-popper-content-wrapper]');
-    const poppersBefore = await poppers.count();
+    // The markers menu's popper is the one holding its search box, so a tooltip popper open at the
+    // same time is not counted as it.
+    const markersMenuPopper = editorFrame
+      .locator('[data-radix-popper-content-wrapper]')
+      .filter({ has: editorFrame.locator('.marker-menu-search') });
+    await expect(markersMenuPopper).toHaveCount(0);
     await mainPage.keyboard.press('\\');
-    // The popper that appears after the backslash is the markers menu (the last one in the frame),
-    // so a stray tooltip popper cannot stand in for it.
-    await expect(poppers).toHaveCount(poppersBefore + 1);
-    const markersMenu = await poppers.last().elementHandle();
+    await expect(markersMenuPopper).toHaveCount(1);
+    const markersMenu = await markersMenuPopper.elementHandle();
     if (!markersMenu) throw new Error('Markers menu popper not found');
 
     await clickToolbarNeutralPoint(mainPage, toolbarPoint);
@@ -240,11 +247,14 @@ test.describe('menus dismiss when the click lands in another frame', () => {
   test('opening a toolbar menu closes an open editor hamburger', async ({ mainPage }) => {
     const editorFrame = await openEditor(mainPage);
 
-    await editorFrame.locator("button[aria-label='Project']").first().click();
-    await expect(editorFrame.locator(OPEN_MENU)).toHaveCount(1);
+    const tabMenu = await openEditorTabMenu(
+      mainPage,
+      editorFrame.locator(EDITOR_HAMBURGER).first(),
+    );
+    await expect(tabMenu).toHaveCount(1);
 
     await mainPage.getByRole('menuitem', { name: 'Platform' }).first().click();
-    await expect(editorFrame.locator(OPEN_MENU)).toHaveCount(0);
+    await expect(tabMenu).toHaveCount(0);
     await expect(mainPage.locator(OPEN_MENU)).toHaveCount(1);
     // Settle, then assert again so a late close or refocus would be caught
     await mainPage.waitForTimeout(SETTLE_MS);
