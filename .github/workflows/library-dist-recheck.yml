@@ -37,7 +37,7 @@ jobs:
       # does fire library-dist-report.yml's workflow_run (verified in a fork, 2026-11-30), so no
       # GitHub App token is needed.
       - name: Re-run the check of each open library pull request
-        # Explicit bash turns on pipefail, so a failing git diff or gh call fails the step instead of
+        # Explicit bash turns on pipefail, so a failing gh call fails the step instead of
         # feeding empty input to the classifier.
         shell: bash
         env:
