@@ -366,19 +366,14 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   // keyboard layout whose letters are not Latin. While a chapter loads, see
   // `scripture-cut-paste-held-off-chapter-loading`.
   //
-  // What a copy or paste keeps is catalogued in
-  // `.context/standards/Scripture-Data-Fidelity-Catalog.md`: CB-27 is Paste as Plain Text's
-  // conversion to prose (a copy whose prose is blank pastes nothing, and text the converter cannot
-  // turn into prose pastes as a normal paste would); CB-3, CB-5, CB-12 and CB-14 are what a paste
-  // in Simple mode's text keeps, leaves out or joins. Html from another program stays lossy there
-  // until PT-4984 lands (CB-14).
+  // What a copy or paste keeps: see the Clipboard rows in `Scripture-Data-Fidelity-Catalog.md`.
   {
     id: 'scripture-editor-copy',
     purpose:
       'Copy the selection. Where markers show as text (the Standard view, the footnote editors) the copy is USFM; elsewhere it is the text as shown, with a footnote’s words inline. In a text that limits copying, the copy is shortened to the limit',
     category: 'Editing',
     context:
-      'Scripture editor web view and the read-only scripture texts (handled by the @eten-tech-foundation/platform-editor package)',
+      'Scripture editor web view (main text and the footnote editors) and the read-only scripture texts (handled by the @eten-tech-foundation/platform-editor package)',
     keys: { macOS: '⌘C', windows: 'Ctrl+C', linux: 'Ctrl+C' },
     locations: [
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
@@ -395,7 +390,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
       'Cut the selection: copy it as Copy does, then remove it. Does nothing in a read-only text',
     category: 'Editing',
     context:
-      'Scripture editor web view (handled by the @eten-tech-foundation/platform-editor package)',
+      'Scripture editor web view, main text and the footnote editors (handled by the @eten-tech-foundation/platform-editor package)',
     keys: { macOS: '⌘X', windows: 'Ctrl+X', linux: 'Ctrl+X' },
     locations: [
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
@@ -405,10 +400,10 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-editor-paste',
     purpose:
-      'Paste the clipboard into the editor. Where markers show as text (the Standard view, the footnote editors), USFM pastes as markers. In Simple mode’s text, a copy made where markers are hidden pastes with its formatting, and a copy from the Standard view pastes without its markers; formatted text from another program can lose some formatting (character attributes, footnote details, figures; as of 2026-12), and a \\ or // the text cannot hold is left out, with a notice',
+      'Paste the clipboard into the editor. Where markers show as text (the Standard view, the footnote editors), USFM pastes as markers. In Simple mode’s text, a copy made where markers are hidden pastes with its formatting, and a copy from the Standard view pastes without its markers. A backslash (\\) or // that Simple mode’s text can’t contain is left out, and a notice says so',
     category: 'Editing',
     context:
-      'Scripture editor web view (handled by the @eten-tech-foundation/platform-editor package)',
+      'Scripture editor web view, main text and the footnote editors (handled by the @eten-tech-foundation/platform-editor package)',
     keys: { macOS: '⌘V', windows: 'Ctrl+V', linux: 'Ctrl+V' },
     locations: [
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
@@ -418,10 +413,10 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-editor-paste-plain-text',
     purpose:
-      'Paste the clipboard as plain text. Where markers show as text (the Standard view, the footnote editors), USFM pastes as prose: a footnote’s words inline, no markers, no verse or chapter numbers. In Simple mode’s text the text pastes unconverted, except that a \\ or // the text cannot hold is left out, with a notice (a copied marker’s name stays as a word), and with the paragraphs protected (Simple mode’s default) its lines are joined with spaces',
+      'Paste the clipboard as plain text. Where markers show as text (the Standard view, the footnote editors), USFM pastes as prose: a footnote’s words inline, with no markers and no verse or chapter numbers. In Simple mode’s text the text pastes as it is, except that a backslash (\\) or // that Simple mode’s text can’t contain is left out, and a notice says so',
     category: 'Editing',
     context:
-      'Scripture editor web view (handled by the @eten-tech-foundation/platform-editor package)',
+      'Scripture editor web view, main text and the footnote editors (handled by the @eten-tech-foundation/platform-editor package)',
     // The editor's right-click menu has the same "Paste as Plain Text" item. macOS's own ⌥⇧⌘V
     // (the Edit menu's "Paste and Match Style") is not handled by the editor: it is a paste the
     // browser delivers itself, so it keeps the unconverted paste.
@@ -457,7 +452,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-cut-paste-held-off-chapter-loading',
     purpose:
-      'While the next chapter is loading, the Cut, Paste and Paste as plain text keys do nothing',
+      'While the next chapter is loading, the Cut, Paste and Paste as Plain Text keys do nothing',
     category: 'Editing',
     context: 'Scripture editor, while it moves to another chapter',
     keys: {
