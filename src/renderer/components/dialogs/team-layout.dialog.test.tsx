@@ -167,8 +167,6 @@ function makeDblResource(overrides: Partial<DblResourceData>): DblResourceData {
     installed: true,
     updateAvailable: false,
     projectId: 'proj',
-    // platformGetResources sets it on every row once the backend has answered
-    isRestrictedAsModelText: false,
     ...overrides,
   };
 }
@@ -1109,8 +1107,9 @@ describe('TeamLayoutDialogWrapper confirm-write logic', () => {
     expect(mockState.setSharedLayoutDefaultTab).not.toHaveBeenCalled();
   });
 
-  // A restricted text shows its license in a banner once chosen, so the picker does not refuse it
-  it('lets a catalog text restricted as a model text be picked and saved as the model text', async () => {
+  // Biblica's traditionally licensed texts are offered like any other: the pane that shows one
+  // carries its license banner, and only Manage Books' "Create based on" refuses one
+  it('lets a Biblica text be picked and saved as the model text', async () => {
     mockState.canWritePromise = Promise.resolve(true);
     vi.mocked(sendCommand).mockImplementation(async (commandName: unknown) => {
       if (commandName === 'platformGetResources.getCachedResources')
@@ -1118,10 +1117,9 @@ describe('TeamLayoutDialogWrapper confirm-write logic', () => {
           status: 'available',
           resources: [
             makeDblResource({
-              dblEntryUid: 'niv-uid',
+              dblEntryUid: '71c6eab17ae5b667',
               displayName: 'NIV11',
               fullName: 'New International Version 2011',
-              isRestrictedAsModelText: true,
             }),
             makeDblResource({
               dblEntryUid: 'esv-uid',
@@ -1139,54 +1137,20 @@ describe('TeamLayoutDialogWrapper confirm-write logic', () => {
     act(() => {
       screen.getByText('%shareLayoutDialog_modelText_none%').click();
     });
-    const restrictedRow = screen.getByText('New International Version 2011').closest('tr');
-    if (!restrictedRow) throw new Error('New International Version 2011 row not found');
-    expect(restrictedRow).not.toHaveAttribute('aria-disabled');
+    const biblicaRow = screen.getByText('New International Version 2011').closest('tr');
+    if (!biblicaRow) throw new Error('New International Version 2011 row not found');
+    expect(biblicaRow).not.toHaveAttribute('aria-disabled');
     act(() => {
-      restrictedRow.click();
+      biblicaRow.click();
     });
     await confirmDialog();
 
     expect(submitDialog).toHaveBeenCalledWith(true);
     expect(mockState.setModelTexts).toHaveBeenCalledWith(
       expect.objectContaining({
-        items: [expect.objectContaining({ type: 'dblResource', id: 'niv-uid' })],
+        items: [expect.objectContaining({ type: 'dblResource', id: '71c6eab17ae5b667' })],
       }),
     );
-  });
-
-  // Whether a text is restricted does not decide whether it can be picked here, so nothing waits
-  // for the backend's answer
-  it('lets a model text be picked before the backend says whether it is restricted', async () => {
-    mockState.canWritePromise = Promise.resolve(true);
-    vi.mocked(sendCommand).mockImplementation(async (commandName: unknown) => {
-      if (commandName !== 'platformGetResources.getCachedResources') return undefined;
-      return {
-        status: 'available',
-        resources: [
-          makeDblResource({
-            dblEntryUid: 'esv-uid',
-            displayName: 'ESV',
-            fullName: 'English Standard Version',
-            isRestrictedAsModelText: undefined,
-          }),
-        ],
-      };
-    });
-
-    renderWrapper();
-    await screen.findByText(BODY_MOUNTED_TEXT);
-    act(() => {
-      screen.getByText('%shareLayoutDialog_modelText_none%').click();
-    });
-
-    expect(screen.getByText('English Standard Version').closest('tr')).not.toHaveAttribute(
-      'aria-disabled',
-    );
-    // Asking the catalog to wait for the restrictions would hold the dialog's first read up to two
-    // seconds for an answer it does not use
-    expect(sendCommand).toHaveBeenCalledWith('platformGetResources.getCachedResources');
-    expect(sendCommand).not.toHaveBeenCalledWith('platformGetResources.getCachedResources', true);
   });
 
   // On a project that has never shared a layout, `seedResourceList` seeds the resource lists from

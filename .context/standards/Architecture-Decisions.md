@@ -675,8 +675,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-biblica-license-notice-computed-setting: Biblica licensing restrictions are detected in C# and surfaced as a read-only computed project setting plus a restriction list for pickers
 
 - **Date:** 2026-09-22
-- **Status:** Accepted, amended 2026-11-23 — the model and base text pickers (Column 1, Team
-  layout) no longer disable restricted texts; Manage Books "Create based on" still does.
+- **Status:** Accepted, amended 2026-12-01 — the model and base text pickers (Column 1, Team
+  layout) no longer disable restricted texts and the picker restriction list is removed; Manage
+  Books "Create based on" still disables them.
 - **Context:** Biblica asked that its traditionally licensed (non-Open) texts show a notice that
   they are for reference only and may not be used as the basis of a new translation, with a "More
   info" window of Biblica's terms for use outside Paratext, and (nice-to-have) that they cannot be
@@ -729,18 +730,31 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   language platform-scripture ships, so a change of meaning needs new keys and new translations. A
   later general licensing framework could replace `BiblicaLicensing` behind the same setting.
 - **Source:** PT-4731.
-- **Amended 2026-11-23 (PT-5108):** the model and base text pickers no longer enforce the
-  restriction. Column 1 opens the resource picker without `disableRestrictedModelTexts`, and the
-  Team layout dialog passes no `getModelTextDisabledReason`, so a restricted text can be picked
-  there like any other and is shown with its banner. The banner keeps its wording, which Biblica's
-  license terms require, even though it can read as advice not to pick the text; whether that
-  holds teams back is to be watched. The Team layout dialog reads the catalog without waiting for
-  the restrictions, since it no longer uses them. Manage Books "Create based on" still disables
-  restricted texts through `IsRestrictedAsBase`. The
-  picker plumbing stays (`listModelTextRestrictions`, `isRestrictedAsModelText`,
-  `useModelTextRestrictionsCatchUp`, the `disableRestrictedModelTexts` option and the Team layout
-  body's `getModelTextDisabledReason` prop) while Biblica's feedback on the change is pending;
-  removing it is a possible follow-up.
+- **Amended 2026-12-01 (PT-5108):** the model and base text pickers no longer enforce the
+  restriction, and the picker restriction list is removed. Column 1 and the Team layout dialog
+  offer a restricted text like any other, and the pane that shows it carries its banner. The banner
+  keeps its wording, which Biblica's license terms require, even though it can read as advice not
+  to pick the text; whether that holds teams back is to be watched. Manage Books "Create based on"
+  still disables restricted texts through `ProjectSummary.IsRestrictedAsBase`, which calls
+  `IsRestricted` directly and never read the list.
+  - With no picker reading it, the list's plumbing is removed rather than kept unused:
+    `listModelTextRestrictions` and `ModelTextRestrictions` in C#, platform-get-resources'
+    restriction cache and the refetch it ran after flag syncs and project changes,
+    `DblResourceData.isRestrictedAsModelText`, the resource picker's `disableRestrictedModelTexts`
+    option, the `shouldWaitForModelTextRestrictions` parameter of `getCachedResources` and
+    `getLocalNonDblResources`, `useModelTextRestrictionsCatchUp`, and the Team layout body's
+    `getModelTextDisabledReason` prop. `getLocalNonDblResources`' experimental `catalogWaitMs`
+    becomes its first parameter. `%restrictedModelOrBaseText_pendingReason%` is deprecated;
+    `%restrictedModelOrBaseText_disabledReason%` stays, because Manage Books shows it.
+  - The picker option, the `DblResourceData` field, the command parameter,
+    `IDblResourcesProvider.listModelTextRestrictions` and the `ModelTextRestrictions` type all
+    shipped as stable API in v0.6.0, and they are removed without a deprecation period: a deliberate
+    breaking change. No consumer is known in core or the sibling repositories, and a deprecated
+    option kept as a no-op would quietly hand a caller that asked for restricted texts to be
+    disabled a picker that offers them.
+  - Keeping the plumbing until Biblica's feedback on the change arrived was rejected: that feedback
+    concerns the banner, not the pickers, so blocking a picker again would be a new product
+    decision. `BiblicaLicensing.IsRestricted` remains the check to build it on.
 
 ## adr-blank-chapter-simple-mode-only: The blank-chapter view stays Simple-mode-only, because it removes the editing surface
 
