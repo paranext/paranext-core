@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import { Canon } from '@sillsdev/scripture';
 import { Section } from 'platform-bible-utils';
 import { getBooksPresentFromBookIds } from 'platform-bible-utils/experimental';
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { ComponentProps } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
@@ -162,18 +162,28 @@ describe('SelectBooksPicker — trigger', () => {
     return screen.getByRole('combobox');
   }
 
-  test('Names the selection with the localized defaults when given no text', () => {
+  test('Prompts with the localized default when nothing is selected and no placeholder is given', () => {
     expect(renderPicker()).toHaveTextContent('Select books');
-    cleanup();
+  });
+
+  test('Counts the selection with the localized default when no selected text is given', () => {
     expect(renderPicker({ selectedBookIds: ['GEN'] })).toHaveTextContent('books selected: 1');
   });
 
-  test("Shows the caller's text in place of the defaults", () => {
-    expect(renderPicker({ placeholder: 'Books' })).toHaveTextContent('Books');
-    cleanup();
-    expect(
-      renderPicker({ selectedBookIds: ['GEN'], customSelectedText: 'Books: Genesis' }),
-    ).toHaveTextContent('Books: Genesis');
+  test("Shows the caller's placeholder while nothing is selected, even with selected text given", () => {
+    const trigger = renderPicker({ placeholder: 'All books', customSelectedText: 'Books: none' });
+    expect(trigger).toHaveTextContent('All books');
+    expect(trigger).not.toHaveTextContent('Books: none');
+  });
+
+  test("Shows the caller's selected text once books are selected, even with a placeholder given", () => {
+    const trigger = renderPicker({
+      selectedBookIds: ['GEN'],
+      placeholder: 'All books',
+      customSelectedText: 'Books: Genesis',
+    });
+    expect(trigger).toHaveTextContent('Books: Genesis');
+    expect(trigger).not.toHaveTextContent('All books');
   });
 
   test("Keeps its own classes alongside the caller's, the caller winning a conflict", () => {

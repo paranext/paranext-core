@@ -2336,7 +2336,7 @@ type SelectBooksPickerProps = {
 	 */
 	popoverContentClassName?: string;
 	/** Variant of the trigger button. Defaults to `outline`. */
-	variant?: VariantProps<typeof buttonVariants>["variant"];
+	variant?: ButtonProps["variant"];
 	/** Id of the trigger button. */
 	id?: string;
 };

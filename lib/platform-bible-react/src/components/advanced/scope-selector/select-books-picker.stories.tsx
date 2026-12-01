@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ComponentProps, useState } from 'react';
 import { Canon } from '@sillsdev/scripture';
+import { getBooksPresentFromBookIds } from 'platform-bible-utils/experimental';
 import { expect, within } from 'storybook/test';
 import { SelectBooksPicker } from './select-books-picker.component';
 
@@ -75,6 +76,39 @@ export const Default: Story = {
       description: {
         story:
           'Open the dropdown to search, select all/clear all, or shift-click to select a range.',
+      },
+    },
+  },
+};
+
+function BooksOutsideAProjectExample(args: ComponentProps<typeof SelectBooksPicker>) {
+  const [selectedBookIds, setSelectedBookIds] = useState<string[]>([]);
+
+  return (
+    <div className="tw:w-80 tw:p-4">
+      <SelectBooksPicker
+        {...args}
+        availableBookInfo={getBooksPresentFromBookIds(['RUT', 'JON', 'MRK', 'PHM'])}
+        selectedBookIds={selectedBookIds}
+        onChangeSelectedBookIds={setSelectedBookIds}
+        placeholder="All books"
+        customSelectedText={`Books: ${selectedBookIds.join(', ')}`}
+        buttonClassName="tw:w-full tw:max-w-none"
+        popoverContentClassName="tw:w-80"
+      />
+    </div>
+  );
+}
+
+export const BooksOutsideAProject: Story = {
+  render: (args) => <BooksOutsideAProjectExample {...args} />,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A filter over the books some data spans rather than a project's books. The offered " +
+          'books come from `getBooksPresentFromBookIds`, the trigger names the selection instead ' +
+          'of counting it, and both the trigger and the dropdown are sized to their container.',
       },
     },
   },

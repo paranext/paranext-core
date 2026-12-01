@@ -1,5 +1,5 @@
 import { BookItem } from '@/components/shared/book-item.component';
-import { Button, buttonVariants } from '@/components/shadcn-ui/button';
+import { Button, ButtonProps } from '@/components/shadcn-ui/button';
 import {
   Command,
   CommandEmpty,
@@ -10,7 +10,6 @@ import {
 } from '@/components/shadcn-ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/shadcn-ui/popover';
 import { cn } from '@/utils/shadcn-ui/utils';
-import { type VariantProps } from 'class-variance-authority';
 import { ChevronsUpDown } from 'lucide-react';
 import { getSectionForBook, Section } from 'platform-bible-utils';
 import { getSectionLongName, doesBookMatchQuery } from '@/components/shared/book.utils';
@@ -61,7 +60,7 @@ type SelectBooksPickerProps = {
    */
   popoverContentClassName?: string;
   /** Variant of the trigger button. Defaults to `outline`. */
-  variant?: VariantProps<typeof buttonVariants>['variant'];
+  variant?: ButtonProps['variant'];
   /** Id of the trigger button. */
   id?: string;
 };
