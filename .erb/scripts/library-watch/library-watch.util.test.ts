@@ -1,7 +1,12 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createSerialDebouncedRunner,
   findStaleDistFiles,
+  getLibraryWatcherSkipReason,
+  listDist,
   shouldStartLibraryWatcher,
 } from './library-watch.util';
 
@@ -10,12 +15,35 @@ describe('shouldStartLibraryWatcher', () => {
     expect(shouldStartLibraryWatcher({})).toBe(true);
   });
 
-  it.each([{ SKIP_START_MAIN: '1' }, { CI: 'true' }, { PT_NO_LIBRARY_WATCH: 'true' }])(
+  it.each([{ SKIP_START_MAIN: '1' }, { CI: 'true' }, { CI: '1' }, { PT_NO_LIBRARY_WATCH: 'true' }])(
     'does not start with %o',
     (env) => {
       expect(shouldStartLibraryWatcher(env)).toBe(false);
     },
   );
+
+  it.each([{ CI: 'false' }, { CI: '0' }, { CI: '' }, { CI: 'FALSE' }, { SKIP_START_MAIN: '0' }])(
+    'starts with %o, which turns the flag off',
+    (env) => {
+      expect(shouldStartLibraryWatcher(env)).toBe(true);
+    },
+  );
+});
+
+describe('getLibraryWatcherSkipReason', () => {
+  it('names the variable that turned the watcher off', () => {
+    expect(getLibraryWatcherSkipReason({ CI: 'true' })).toBe('CI=true');
+    expect(getLibraryWatcherSkipReason({ SKIP_START_MAIN: '1' })).toBe(
+      'SKIP_START_MAIN is set (E2E)',
+    );
+    expect(getLibraryWatcherSkipReason({ PT_NO_LIBRARY_WATCH: 'true' })).toBe(
+      'PT_NO_LIBRARY_WATCH=true',
+    );
+  });
+
+  it('is undefined when the watcher should start', () => {
+    expect(getLibraryWatcherSkipReason({ CI: 'false' })).toBeUndefined();
+  });
 });
 
 describe('createSerialDebouncedRunner', () => {
@@ -110,5 +138,44 @@ describe('findStaleDistFiles', () => {
       ['index.js', 200],
     ]);
     expect(findStaleDistFiles(before, after)).toEqual([]);
+  });
+});
+
+describe('listDist and findStaleDistFiles on real files', () => {
+  let distDir: string;
+
+  beforeEach(() => {
+    distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-watch-dist-'));
+  });
+  afterEach(() => {
+    fs.rmSync(distDir, { recursive: true, force: true });
+  });
+
+  function writeFile(relativePath: string, modifiedAtSeconds: number): void {
+    const filePath = path.join(distDir, relativePath);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, relativePath);
+    fs.utimesSync(filePath, modifiedAtSeconds, modifiedAtSeconds);
+  }
+
+  it('picks only the files a build left untouched, never a type bundle', () => {
+    writeFile('index.js', 1000);
+    writeFile('old-chunk.js', 1000);
+    writeFile('nested/old-chunk.cjs', 1000);
+    writeFile('index.d.ts', 1000);
+    const before = listDist(distDir);
+
+    // The build rewrites index.js and adds a new chunk; the type bundle is written separately.
+    writeFile('index.js', 2000);
+    writeFile('new-chunk.js', 2000);
+    const after = listDist(distDir);
+
+    expect(findStaleDistFiles(before, after).sort()).toEqual(
+      ['nested/old-chunk.cjs', 'old-chunk.js'].map((file) => path.normalize(file)).sort(),
+    );
+  });
+
+  it('lists nothing for a dist/ that does not exist yet', () => {
+    expect(listDist(path.join(distDir, 'missing')).size).toBe(0);
   });
 });

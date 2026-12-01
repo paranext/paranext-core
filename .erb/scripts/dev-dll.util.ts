@@ -36,8 +36,8 @@ export function getFileLinkedPackages(
 /**
  * The root `dependencies` the DLL bundles. `file:` packages are left out so the DLL can never serve
  * a stale copy of them: a DLL is built once, so a rebuilt library inside it would never reach a
- * renderer that read it from there. (As of 2026-11-30 the dev renderer resolves no module from the
- * DLL at all, because its `DllReferencePlugin` context does not match the manifest's paths.)
+ * renderer that read it from there. The dev renderer resolves no module from the DLL: its
+ * `DllReferencePlugin` context does not match the manifest's paths.
  */
 export function getDllEntryPackages(packageJson: PackageJsonDependencies): string[] {
   const fileLinked = new Set(

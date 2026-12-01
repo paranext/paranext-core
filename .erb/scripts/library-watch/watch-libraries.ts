@@ -7,14 +7,15 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { ChildProcess, spawn, spawnSync } from 'child_process';
+import { ChildProcess, spawn } from 'child_process';
 import { watch as chokidarWatch } from 'chokidar';
 import {
   createSerialDebouncedRunner,
-  DistListing,
   findStaleDistFiles,
+  listDist,
   SerialDebouncedRunner,
 } from './library-watch.util';
+import { killProcessTree } from '../process-tree.util';
 
 type WatchedLibrary = {
   name: string;
@@ -48,21 +49,11 @@ const IS_WINDOWS = process.platform === 'win32';
  */
 const runningChildren = new Set<ChildProcess>();
 
-/** Ends a child and everything it started. */
-function killProcessTree(child: ChildProcess): void {
-  const { pid } = child;
-  if (pid === undefined) return;
-  try {
-    if (IS_WINDOWS) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F']);
-    // The child leads its own process group (see `runCommand`), so a negative pid reaches all of it
-    else process.kill(-pid, 'SIGTERM');
-  } catch {
-    // Already gone
-  }
-}
-
 function killRunningChildren(): void {
-  runningChildren.forEach(killProcessTree);
+  runningChildren.forEach(({ pid }) => {
+    // Each child leads its own process group (see `runCommand`), so this reaches all of it
+    if (pid !== undefined) killProcessTree(pid, 'SIGTERM');
+  });
   runningChildren.clear();
 }
 
@@ -101,24 +92,15 @@ function runCommand(cwd: string, command: string): Promise<void> {
   });
 }
 
-/** Lists the files under `distDir` with their modification times; empty if it does not exist. */
-function listDist(distDir: string): DistListing {
-  const listing: DistListing = new Map();
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(distDir, { recursive: true, withFileTypes: true });
-  } catch {
-    return listing;
-  }
-  entries
-    .filter((entry) => entry.isFile())
-    .forEach((entry) => {
-      const filePath = path.join(entry.parentPath, entry.name);
-      listing.set(path.relative(distDir, filePath), fs.statSync(filePath).mtimeMs);
-    });
-  return listing;
-}
-
+/**
+ * Builds `library` now and again after every change under its `src/`, so its `dist/` matches a full
+ * build, then rebuilds its type bundle once the changes settle.
+ *
+ * @param library The library to watch
+ * @param onTypesBuilt Called after each successful type-bundle rebuild
+ * @returns The runner for this library's type-bundle rebuild. Calling `request()` on it rebuilds
+ *   the types, so another library's type changes can trigger this one's.
+ */
 function watchLibrary(library: WatchedLibrary, onTypesBuilt?: () => void): SerialDebouncedRunner {
   const libraryDir = path.join(REPO_ROOT, library.dir);
   const label = `[${library.name}]`;
@@ -166,6 +148,7 @@ function watchLibrary(library: WatchedLibrary, onTypesBuilt?: () => void): Seria
       console.error(`${label} build failed: ${error}`);
       return;
     }
+
     // Remove what a full build would not have written, such as a chunk that is no longer split out
     findStaleDistFiles(before, listDist(distDir)).forEach((file) => {
       fs.rmSync(path.join(distDir, file), { force: true });
@@ -186,7 +169,8 @@ function watchLibrary(library: WatchedLibrary, onTypesBuilt?: () => void): Seria
 
 function watchAll(): void {
   const reactTypes = watchLibrary(PLATFORM_BIBLE_REACT);
-  // pbr's type bundle is checked against pbu's types, so a pbu API change rebuilds it too.
+  // platform-bible-react's type bundle is checked against platform-bible-utils' types, so an API
+  // change in platform-bible-utils rebuilds it too.
   watchLibrary(PLATFORM_BIBLE_UTILS, () => reactTypes.request());
 }
 
