@@ -65,6 +65,7 @@ Steps:
 **Other concerns** (flag as Important or Minor):
 
 - New APIs: review for necessity, clarity, duplication of existing APIs
+- New APIs not marked experimental (no `@experimental` / `'x-experimental': true`, or exported from `src/index.ts` instead of `src/experimental.ts` in `platform-bible-react` / `platform-bible-utils`) without a stated reason the author is very confident in them — new API is experimental by default; see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis)
 - APIs that should be deprecated (with JSDoc `@deprecated`) rather than deleted
 
 **Priority 2 — Correctness**
