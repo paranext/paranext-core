@@ -1,5 +1,7 @@
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
+import postcss, { type Root } from 'postcss';
+import { compile } from 'sass';
 
 /**
  * Regression pin for the vendored editor stylesheet `_usj-nodes.scss`.
@@ -255,10 +257,19 @@ describe('_usj-nodes.scss vendored editor stylesheet', () => {
     // different upstream commits, and nothing structural keeps their rule sets in agreement —
     // with each suite asserting only its own copy's rules, a fix (the RTL/bidi gutter isolation,
     // the ::after outline) can land in one copy and silently miss the other. The demo suite
-    // carries the same three pins, so a fix landing in one copy fails the other's suite until it
-    // is forwarded. The gutter indent-compensation block is covered structurally instead:
+    // carries the same pins, so a fix landing in one copy fails the other's suite until it is
+    // forwarded. The gutter indent-compensation block is covered structurally instead:
     // usj-nodes-scss-coverage.test.ts derives it from each copy's base rules and compares the two
     // copies' results, so no pin is needed for it here.
+    const code = scss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const ruleBody = (selectors: string[]) => {
+      const match = new RegExp(
+        `(?:^|\\}|;)\\s*${selectors.map(escapeRegExp).join(',\\s*')}\\s*\\{([^}]*)\\}`,
+      ).exec(code);
+      return match?.[1] ?? '';
+    };
+
     it('isolates gutter marker text as LTR (RTL glyph-offset fix)', () => {
       expect(scss).toMatch(
         /\.psc-gutter-markers \.para > \.marker:not\(\.verse\):not\(\.chapter\):first-child,\s*\.psc-gutter-markers \.book > \.marker:first-child \{[^}]*unicode-bidi: isolate;/,
@@ -270,24 +281,94 @@ describe('_usj-nodes.scss vendored editor stylesheet', () => {
         /\.psc-active-focus \.psc-active-text::before/,
       );
     });
+    describe('gutter marker geometry', () => {
+      const markerSelectors = [
+        '.psc-gutter-markers .para > .marker:not(.verse):not(.chapter):first-child',
+        '.psc-gutter-markers .book > .marker:first-child',
+      ];
+      const rtlMarkerSelectors = [
+        ".psc-gutter-markers[dir='rtl'] .para > .marker:not(.verse):not(.chapter):first-child",
+        ".psc-gutter-markers[dir='rtl'] .book > .marker:first-child",
+      ];
+      // Each length is registered so it computes once, on `.psc-gutter-markers`; unregistered, a
+      // large-font paragraph (`\mt1`) would get a wider gutter than a `\p`. A browser discards a
+      // registration whose initial value is not computationally independent (`4em`), so the value
+      // is pinned as well.
+      it.each(['--psc-gutter-width', '--psc-gutter-marker-gap'])(
+        'registers %s as a length',
+        (name) => {
+          expect(code).toMatch(
+            new RegExp(
+              `@property ${escapeRegExp(name)}\\s*\\{[^}]*syntax:\\s*'<length>'[^}]*inherits:\\s*true[^}]*initial-value:\\s*0px`,
+            ),
+          );
+        },
+      );
+      it("sizes the gutter and the marker gap in the editor's own font size", () => {
+        const root = ruleBody(['.psc-gutter-markers']);
+        expect(root).toContain('--psc-gutter-width: 4em;');
+        expect(root).toContain('--psc-gutter-marker-gap: 0.825em;');
+      });
+      it("ends each marker's visible text the marker gap before the text column", () => {
+        const marker = ruleBody(markerSelectors);
+        // `1ch` is the width of the marker's trailing no-break space only in a monospace font.
+        expect(marker).toContain(
+          'right: calc(100% + var(--para-indent) + var(--psc-gutter-marker-gap) - 1ch);',
+        );
+        expect(marker).toContain('font-family: monospace;');
+        // The paragraph's inherited text-indent would collapse or widen this shrink-to-fit box (a
+        // hanging-indent `\q2`'s box would be 0px wide) and shift the glyph in RTL.
+        expect(marker).toContain('text-indent: 0;');
+        // The box is exactly as wide as its text, so an alignment would move nothing; the comment on
+        // the RTL rule says none is set, and this keeps it true.
+        expect(marker).not.toContain('text-align');
+      });
+      it('anchors the marker by its text-facing edge in RTL', () => {
+        const rtl = ruleBody(rtlMarkerSelectors);
+        // Without `right: auto` the base rule's `right` still applies, and the marker is painted
+        // over the paragraph's text.
+        expect(rtl).toContain('right: auto;');
+        expect(rtl).toContain(
+          'left: calc(100% + var(--para-indent) + var(--psc-gutter-marker-gap));',
+        );
+        expect(rtl).not.toContain('text-align');
+      });
+      it("makes the marker's gutter row clickable out to the gutter's edge", () => {
+        const marker = ruleBody(markerSelectors);
+        const rtl = ruleBody(rtlMarkerSelectors);
+        // The box is only as wide as its text, so a `\p` would be a small target; the padding
+        // grows it away from the text, and the editor clips it at the gutter's edge.
+        expect(marker).toContain('padding-left: var(--psc-gutter-width);');
+        // In RTL the gutter is on the other side, and the LTR padding would push the glyph out.
+        expect(rtl).toContain('padding-left: 0;');
+        expect(rtl).toContain('padding-right: var(--psc-gutter-width);');
+      });
+      it("clips the gutter's overflow at the editor's edges without making a scroll container", () => {
+        // The click-target padding reaches past the gutter's outer edge, off the right edge in RTL,
+        // where a scrolling ancestor would scroll the text sideways. `hidden` would make the editor
+        // itself a scroll container.
+        expect(ruleBody(['.usfm.psc-gutter-markers'])).toContain('overflow-x: clip;');
+      });
+      it('draws the active text box 3px past the end of the text column', () => {
+        expect(ruleBody(['.psc-active-focus .psc-active-text::after'])).toContain(
+          'inset-inline-end: -3px;',
+        );
+      });
+    });
     it('defines the project-font fallback chain for the footnotes pane too', () => {
       // The pane's read-only rows get project font rules but sit outside `.usfm`, so without this
       // a missing project font would fall to bare `serif` there.
-      const code = scss.replace(/\/\*[\s\S]*?\*\//g, '');
       expect(code).toMatch(
         /(?:^|\})\s*\.usfm,\s*\[data-footnotes-pane\]\s*\{\s*--usj-font-fallback:/,
       );
     });
+    // `text-indent` is inherited, and a block box applies it to its own first line. A box inside a
+    // `\q` paragraph (`text-indent: -10vw`) would otherwise draw its opening `\fig` glyph out past
+    // its left edge, and one inside an indented paragraph would leave a gap before the glyph.
+    it("keeps the UnknownNode block box from inheriting its paragraph's first-line indent", () => {
+      expect(scss).toMatch(rule(['.marker-editable .unknown-block'], 'text-indent: 0;'));
+    });
     describe('Simple-mode text sizes follow the project font size', () => {
-      const code = scss.replace(/\/\*[\s\S]*?\*\//g, '');
-      const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const ruleBody = (selectors: string[]) => {
-        const match = new RegExp(
-          `(?:^|\\}|;)\\s*${selectors.map(escapeRegExp).join(',\\s*')}\\s*\\{([^}]*)\\}`,
-        ).exec(code);
-        return match?.[1] ?? '';
-      };
-
       it('registers --psc-base-font-size as an inherited length defaulting to 16px', () => {
         expect(code).toMatch(
           /@property --psc-base-font-size\s*\{[^}]*syntax:\s*'<length>'[^}]*inherits:\s*true[^}]*initial-value:\s*16px/,
@@ -301,8 +382,6 @@ describe('_usj-nodes.scss vendored editor stylesheet', () => {
       // The caret rules only show in layout, so what is pinned is that each load-bearing
       // declaration stays on exactly the selector list the editor renders for. A rule is matched
       // from its start, so a declaration in some other rule ending in the same selector can't pass.
-      const rules = scss.replace(/\/\*[\s\S]*?\*\//g, '');
-      const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const exactRule = (selectors: string[], declaration: string) =>
         new RegExp(
           `(?:^|\\}|;)\\s*${selectors.map(escapeRegExp).join(',\\s*')}\\s*\\{[^}]*${escapeRegExp(declaration)}`,
@@ -315,14 +394,12 @@ describe('_usj-nodes.scss vendored editor stylesheet', () => {
           '.psc-gutter-markers .verse:not(.marker).psc-empty-text::after',
           `${activeVerse}::after`,
         ];
-        expect(rules).toMatch(exactRule(box, 'display: inline-block;'));
-        expect(rules).toMatch(
-          exactRule(box, 'inline-size: var(--psc-empty-verse-ellipsis-width);'),
-        );
+        expect(code).toMatch(exactRule(box, 'display: inline-block;'));
+        expect(code).toMatch(exactRule(box, 'inline-size: var(--psc-empty-verse-ellipsis-width);'));
       });
 
       it('draws the ellipsis for both empty-verse classes', () => {
-        expect(rules).toMatch(
+        expect(code).toMatch(
           exactRule(
             [
               '.psc-gutter-markers .psc-empty-text::after',
@@ -334,25 +411,25 @@ describe('_usj-nodes.scss vendored editor stylesheet', () => {
       });
 
       it("hides only the cursor's empty-verse ellipsis, keeping its box", () => {
-        expect(rules).toMatch(exactRule([`${activeVerse}::after`], 'color: transparent;'));
-        expect(rules).toMatch(exactRule([`${activeVerse}::after`], 'forced-color-adjust: none;'));
+        expect(code).toMatch(exactRule([`${activeVerse}::after`], 'color: transparent;'));
+        expect(code).toMatch(exactRule([`${activeVerse}::after`], 'forced-color-adjust: none;'));
       });
 
       it('pulls the caret host back over the hidden ellipsis by the same width', () => {
-        expect(rules).toMatch(
+        expect(code).toMatch(
           exactRule(
             [host],
             'margin-inline-start: calc(-1 * var(--psc-empty-verse-ellipsis-width));',
           ),
         );
-        expect(rules).toMatch(
+        expect(code).toMatch(
           exactRule([host], 'margin-inline-end: var(--psc-empty-verse-ellipsis-width);'),
         );
       });
 
       it('keeps a caret host after any verse from adding a line break', () => {
-        expect(rules).toMatch(exactRule(['.verse + [data-caret-host]'], 'text-wrap-mode: nowrap;'));
-        expect(rules).toMatch(
+        expect(code).toMatch(exactRule(['.verse + [data-caret-host]'], 'text-wrap-mode: nowrap;'));
+        expect(code).toMatch(
           exactRule(['.verse + [data-caret-host]::after'], "content: '\\2060';"),
         );
       });
@@ -360,23 +437,117 @@ describe('_usj-nodes.scss vendored editor stylesheet', () => {
       it('isolates RTL verses so the caret host sits beside its own verse number', () => {
         // Without it, bidi reordering moves the host next to the following verse's digits, and
         // the host's negative margin pulls the caret back from there.
-        expect(rules).toMatch(
+        expect(code).toMatch(
           exactRule([".psc-gutter-markers[dir='rtl'] .verse"], 'direction: rtl;'),
         );
-        expect(rules).toMatch(
+        expect(code).toMatch(
           exactRule([".psc-gutter-markers[dir='rtl'] .verse"], 'unicode-bidi: isolate;'),
         );
-        expect(rules).toMatch(
+        expect(code).toMatch(
           exactRule([".psc-gutter-markers[dir='rtl'] .verse.marker"], 'direction: ltr;'),
         );
       });
     });
-    it('does not override text-align in the RTL gutter rule (Chrome/Firefox bidi paint quirk)', () => {
-      const rtlGutter = scss
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .match(/\.psc-gutter-markers\[dir='rtl'\] \.para[^{]*\{([^}]*)\}/);
-      expect(rtlGutter).not.toBeNull();
-      expect(rtlGutter?.[1]).not.toContain('text-align');
-    });
+  });
+});
+
+describe('Simple-mode section headings in the compiled editor sheets', () => {
+  // Compiled, so rules from every sheet a web view `@use`s, nested rules and Sass-generated
+  // properties are all seen as Sass emits them.
+  const markerStylesDir = path.resolve(__dirname, 'marker-styles');
+  const sheets: { file: string; root: Root }[] = [
+    ...readdirSync(__dirname)
+      .filter((file) => file.endsWith('.web-view.scss'))
+      .map((file) => path.resolve(__dirname, file)),
+    ...readdirSync(markerStylesDir)
+      .filter((file) => file.endsWith('.scss'))
+      .map((file) => path.resolve(markerStylesDir, file)),
+  ].map((file) => ({ file: path.basename(file), root: postcss.parse(compile(file).css) }));
+
+  /** `selector` with every `(…)` argument removed, innermost first, so `:not(.a, .b)` is `:not`. */
+  const withoutArguments = (selector: string) => {
+    let result = selector;
+    while (/\([^()]*\)/.test(result)) result = result.replace(/\([^()]*\)/g, '');
+    return result;
+  };
+
+  /**
+   * A selector for a Simple-mode `\s`-`\s3` heading itself, not for something inside or after it.
+   * `_simple-mode.scss` scopes its rules with `.editor-container-simple` rather than
+   * `.psc-gutter-markers`, so either scope counts.
+   */
+  const isGutterHeading = (selector: string) =>
+    (selector.includes('.psc-gutter-markers') || selector.includes('.editor-container-simple')) &&
+    /\.usfm_s[1-3]?(?![\w-])[^\s>+~]*$/.test(withoutArguments(selector).trim());
+
+  it.each([
+    ['.psc-gutter-markers .usfm_s1', true],
+    ['.psc-gutter-markers .usfm_s', true],
+    ['.psc-gutter-markers .usfm_s3.x', true],
+    ['.psc-gutter-markers .usfm_s1:not(.psc-para-marker-selected, .x)', true],
+    ['.psc-gutter-markers .usfm_s1:is(.a, .b)', true],
+    ['.psc-gutter-markers .usfm_s1:has(> .usfm_bd)', true],
+    ['.psc-gutter-markers:not(.a, .b) .usfm_s1', true],
+    ['.editor-container-simple .usfm_s1', true],
+    ['.psc-gutter-markers .usfm_s1 .usfm_bd', false],
+    ['.psc-gutter-markers .usfm_s1 > .marker', false],
+    ['.psc-gutter-markers .usfm_s1 + .usfm_p', false],
+    ['.psc-gutter-markers .usfm_s1 ~ .usfm_p', false],
+    ['.psc-gutter-markers .usfm_s4', false],
+    ['.psc-gutter-markers .usfm_sp', false],
+    ['.psc-gutter-markers .usfm_s-x', false],
+    ['.formatted-font .usfm_s1', false],
+  ])('treats `%s` as a Simple-mode heading: %s', (selector, expected) => {
+    expect(isGutterHeading(selector)).toBe(expected);
+  });
+
+  it('only places the headings, leaving their size, weight and color to the base styles', () => {
+    // As upstream (eten-tech-foundation/scripture-editors#486), so a heading's type matches
+    // Preview: the `.formatted-font .usfm_s…` rules give its size, weight and style.
+    const placementProperties = ['text-align', 'border-top', 'margin-top'];
+    const placed: string[] = [];
+    const styled: string[] = [];
+    sheets.forEach(({ file, root }) =>
+      root.walkRules((rule) => {
+        if (!rule.selectors.some(isGutterHeading)) return;
+        rule.walkDecls((declaration) => {
+          const centers = declaration.prop === 'text-align' && declaration.value === 'center';
+          if (centers)
+            rule.selectors
+              .filter(isGutterHeading)
+              .forEach((selector) => placed.push(`${file}: ${selector}`));
+          // Any other `text-align` undoes the centering, which `\s3` has nowhere else.
+          if (
+            !placementProperties.includes(declaration.prop) ||
+            (declaration.prop === 'text-align' && !centers)
+          )
+            styled.push(`${file}: ${rule.selector} { ${declaration.toString()} }`);
+        });
+      }),
+    );
+    // Positive control, so a parser that finds no heading rule doesn't pass vacuously. It also
+    // pins the deliberate centering of every level, `\s3` included.
+    ['.usfm_s', '.usfm_s1', '.usfm_s2', '.usfm_s3'].forEach((heading) =>
+      expect(placed).toContain(
+        `platform-scripture-editor.web-view.scss: .psc-gutter-markers ${heading}`,
+      ),
+    );
+    expect(styled).toEqual([]);
+  });
+
+  it('transforms no text, so headings keep their typed case', () => {
+    // Any text-transform hides the case the translator typed. The gutter marker glyph sits inside
+    // its paragraph, so uppercase or capitalize would also show `\s1` as the invalid `\S1`. Only
+    // `none` and `initial` are allowed: `revert`, `unset` and `inherit` keep an inherited transform.
+    // Positive control: the marker-style sheets are in the sweep, not just the web-view ones.
+    expect(sheets.map(({ file }) => file)).toContain('commentary-overrides.scss');
+    const transforms: string[] = [];
+    sheets.forEach(({ file, root }) =>
+      root.walkDecls('text-transform', (declaration) => {
+        if (!['none', 'initial'].includes(declaration.value))
+          transforms.push(`${file}: ${declaration.toString()}`);
+      }),
+    );
+    expect(transforms).toEqual([]);
   });
 });

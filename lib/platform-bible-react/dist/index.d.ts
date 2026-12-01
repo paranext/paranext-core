@@ -2459,11 +2459,114 @@ type SettingsListHeaderProps = {
  * @returns Formatted div with list header content
  */
 export declare function SettingsListHeader({ primary, secondary, includeSeparator, }: SettingsListHeaderProps): import("react/jsx-runtime").JSX.Element;
-type TabDropdownMenuProps = {
+type MenuContextProps = {
+	variant?: "default" | "muted";
+};
+/**
+ * Dropdown Menu components providing accessible dropdown menus and submenus. Built on Radix UI
+ * primitives and styled with Shadcn UI.
+ *
+ * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/dropdown-menu}
+ * @see Radix UI Documentation: {@link https://www.radix-ui.com/primitives/docs/components/dropdown-menu}
+ */
+export type DropdownMenuProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Root> & {
+	variant?: MenuContextProps["variant"];
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuSubTriggerProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuSubContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubContent>;
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Content>;
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
+	inset?: boolean;
+	variant?: "default" | "destructive";
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuCheckboxItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuRadioItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuLabelProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuSeparatorProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Separator>;
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuShortcutProps = React$1.ComponentProps<"span">;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenu({ variant, ...props }: DropdownMenuProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuPortal({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Portal>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuTrigger({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Trigger>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuContent({ className, align, sideOffset, style, children, ref, onCloseAutoFocus, ...props }: DropdownMenuContentProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Group>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuItem({ className, inset, variant, ...props }: DropdownMenuItemProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuCheckboxItem({ className, children, checked, inset, ...props }: DropdownMenuCheckboxItemProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuRadioGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuRadioItem({ className, children, inset, ...props }: DropdownMenuRadioItemProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuLabel({ className, inset, ...props }: DropdownMenuLabelProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSeparator({ className, ...props }: DropdownMenuSeparatorProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuShortcut({ className, ...props }: DropdownMenuShortcutProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSub({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Sub>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSubTrigger({ className, inset, children, ...props }: DropdownMenuSubTriggerProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSubContent({ className, style, children, ...props }: DropdownMenuSubContentProps): import("react/jsx-runtime").JSX.Element;
+type TabMenuSubmenuContentProps = Omit<DropdownMenuSubContentProps, "children"> & {
+	/** Any `data-*` attribute, for whoever needs to recognize the submenu's content */
+	[dataAttribute: `data-${string}`]: string | undefined;
+};
+type TabDropdownMenuItemsProps = {
 	/** The handler to use for menu commands */
 	onSelectMenuItem: SelectMenuItemHandler;
-	/** The menu data to show on the dropdown menu */
+	/** The menu data to show */
 	menuData: Localized<MultiColumnMenu>;
+	/**
+	 * Whether to head each section with its column label. Only takes effect when two or more sections
+	 * have items, since a lone section has nothing to be told apart from.
+	 */
+	showSectionHeadings?: boolean;
+	/**
+	 * Props for the content of every submenu. Submenus render in their own portal, outside the menu's
+	 * content, so anything that must recognize all of the menu's surfaces needs them here as well.
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	submenuContentProps?: TabMenuSubmenuContentProps;
+};
+type TabMenuTriggerRect = {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+};
+type TabMenuOverlayOptions = {
+	/** The trigger's rectangle; the menu opens below it, aligned with its start edge */
+	anchor: TabMenuTriggerRect;
+	/** Whether the menu was opened from the keyboard, so it opens with its first item focused */
+	focusFirstItem?: boolean;
+};
+type OpenTabMenuInOverlay = (menuData: Localized<MultiColumnMenu>, options: TabMenuOverlayOptions) => Promise<Localized<MenuItemContainingCommand> | undefined>;
+type TabDropdownMenuProps = Omit<TabDropdownMenuItemsProps, "showSectionHeadings" | "submenuContentProps"> & {
 	/** Defines a string value that labels the current element */
 	tabLabel: string;
 	/** Optional icon for the dropdown menu trigger. Defaults to hamburger icon. */
@@ -2479,7 +2582,16 @@ type TabDropdownMenuProps = {
 	 * renders.
 	 */
 	showSectionHeadings?: boolean;
-	/** Style variant for the app menubar component. */
+	/**
+	 * Opens the menu outside this document instead of in it. When set, the trigger hands the menu
+	 * data and its own position to this function and passes the item it settles with to
+	 * `onSelectMenuItem`; the menu is not rendered here at all. The overlay always heads the sections
+	 * with their column labels, whatever `showSectionHeadings` says, and ignores `variant`.
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	openMenuInOverlay?: OpenTabMenuInOverlay;
+	/** Style variant for the app menubar component. Not applied with `openMenuInOverlay`. */
 	variant?: "default" | "muted";
 	buttonVariant?: "default" | "ghost" | "outline" | "secondary";
 	/** Optional unique identifier */
@@ -2491,11 +2603,12 @@ type TabDropdownMenuProps = {
  * distinguished, while the groups of a submenu are divided by a line. Items show their tooltip on
  * hover and their `shortcut`, if any, at the end of the row. With `showSectionHeadings`, each
  * section is headed by its column label, except a column that sets `isHeaderHidden`, whose label
- * names the section for screen readers only.
+ * names the section for screen readers only. With `openMenuInOverlay`, the menu opens outside this
+ * document instead (in a web view, over the whole window).
  *
  * A child component can be passed in to show as an icon on the menu trigger button.
  */
-export function TabDropdownMenu({ onSelectMenuItem, menuData, tabLabel, icon, className, showSectionHeadings, variant, buttonVariant, id, }: TabDropdownMenuProps): import("react/jsx-runtime").JSX.Element;
+export function TabDropdownMenu({ onSelectMenuItem, menuData, tabLabel, icon, className, showSectionHeadings, openMenuInOverlay, variant, buttonVariant, id, }: TabDropdownMenuProps): import("react/jsx-runtime").JSX.Element;
 type TabToolbarCommonProps = {
 	/**
 	 * The handler to use for toolbar item commands related to the project menu. Here is a basic
@@ -2532,6 +2645,12 @@ type TabToolbarCommonProps = {
 	className?: string;
 	/** Icon that will be displayed on the Menu Button. Defaults to the hamburger menu icon. */
 	menuButtonIcon?: React$1.ReactNode;
+	/**
+	 * Opens the toolbar's menus outside this document instead of in it. See `OpenTabMenuInOverlay`.
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	openMenuInOverlay?: OpenTabMenuInOverlay;
 };
 export type TabToolbarProps = TabToolbarCommonProps & {
 	/**
@@ -2577,13 +2696,13 @@ export type TabToolbarProps = TabToolbarCommonProps & {
  * for toolbar icons followed by an optional view info menu icon. See the Tab Floating Menu Button
  * component for a menu component that takes up less screen real estate yet is always visible.
  */
-export declare function TabToolbar({ onSelectProjectMenuItem, onSelectViewInfoMenuItem, projectMenuData, tabViewMenuData, id, className, startAreaChildren, centerAreaChildren, endAreaChildren, menuButtonIcon, }: TabToolbarProps): import("react/jsx-runtime").JSX.Element;
+export declare function TabToolbar({ onSelectProjectMenuItem, onSelectViewInfoMenuItem, projectMenuData, tabViewMenuData, id, className, startAreaChildren, centerAreaChildren, endAreaChildren, menuButtonIcon, openMenuInOverlay, }: TabToolbarProps): import("react/jsx-runtime").JSX.Element;
 /**
  * Renders a TabDropdownMenu with a trigger button that looks like the menuButtonIcon or like the
  * default of three stacked horizontal lines (aka the hamburger). The menu "floats" over the content
  * so it is always visible. When clicked, it displays a dropdown menu with the projectMenuData.
  */
-export declare function TabFloatingMenu({ onSelectProjectMenuItem, projectMenuData, id, className, menuButtonIcon, }: TabToolbarCommonProps): import("react/jsx-runtime").JSX.Element;
+export declare function TabFloatingMenu({ onSelectProjectMenuItem, projectMenuData, id, className, menuButtonIcon, openMenuInOverlay, }: TabToolbarCommonProps): import("react/jsx-runtime").JSX.Element;
 export type TabKeyValueContent = {
 	key: string;
 	value: string;
@@ -2648,6 +2767,16 @@ export type ToolbarProps = React$1.PropsWithChildren<{
 	 * https://www.electronjs.org/docs/latest/tutorial/custom-title-bar#create-a-custom-title-bar
 	 */
 	shouldUseAsAppDragArea?: boolean;
+	/**
+	 * Application icon put at the very start of the toolbar (left side in ltr, right side in rtl).
+	 * Clicking it opens the app menu (the menu headed by the product name), as the application icon
+	 * does in Paratext 9; clicking it again closes the menu. Its accessible name comes from the icon
+	 * itself, e.g. an `img`'s `alt`. Without `menuData` there is no menu to open, so it renders as a
+	 * plain icon.
+	 *
+	 * @experimental This property is unstable and may change shape or disappear without notice
+	 */
+	appMenuIcon?: React$1.ReactNode;
 	/** Toolbar children to be put at the start of the toolbar (left side in ltr, right side in rtl) */
 	appMenuAreaChildren?: React$1.ReactNode;
 	/** Toolbar children to be put at the end of the toolbar (right side in ltr, left side in rtl) */
@@ -2680,7 +2809,7 @@ export declare function getToolbarOSReservedSpaceClassName(operatingSystem: stri
  *
  * @param {ToolbarProps} props - The props for the component.
  */
-export declare function Toolbar({ menuData, onOpenChange, onSelectMenuItem, className, id, children, appMenuAreaChildren, configAreaChildren, shouldUseAsAppDragArea, menubarVariant, }: ToolbarProps): import("react/jsx-runtime").JSX.Element;
+export declare function Toolbar({ menuData, onOpenChange, onSelectMenuItem, className, id, children, appMenuIcon, appMenuAreaChildren, configAreaChildren, shouldUseAsAppDragArea, menubarVariant, }: ToolbarProps): import("react/jsx-runtime").JSX.Element;
 export type ToolbarCompoundLabelProps = {
 	/** The field that identifies the item — a book abbreviation, project short name, marker code. */
 	primary: React$1.ReactNode;
@@ -2721,6 +2850,11 @@ export type ToolbarCompoundLabelProps = {
  * absorb ~all of it, so it clips to nothing before the primary gives up a character — and the
  * primary keeps an ellipsis of its own rather than being cut mid-glyph by the trigger's
  * `overflow-hidden`. Only the abbreviation and dropped steps need the caller to say so.
+ *
+ * Hover is read from the control the label sits in (the nearest `button` or `combobox` ancestor, or
+ * the label itself when there is none), and the tooltip opens clear of that whole control rather
+ * than of the text alone. Keyboard focus is read from the nearest button, combobox or element with
+ * a `tabindex`.
  */
 export declare function ToolbarCompoundLabel({ primary, secondary, separator, secondaryFirst, showSecondary, isPartial, fullText, className, }: ToolbarCompoundLabelProps): import("react/jsx-runtime").JSX.Element;
 declare const UI_LANGUAGE_SELECTOR_STRING_KEYS: readonly [
@@ -3597,8 +3731,25 @@ export declare function CommandList({ className, ...props }: React$1.ComponentPr
 export declare function CommandEmpty({ className, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Empty>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Command */
 export declare function CommandGroup({ className, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Group>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc Command */
-export declare function CommandItem({ className, children, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Item>): import("react/jsx-runtime").JSX.Element;
+/**
+ * An item in a {@link Command} list. It renders a check mark on its leading side, controlled by the
+ * `data-checked` attribute:
+ *
+ * - In a list where rows can be checked, pass `data-checked={isSelected}` on **every** row, so
+ *   unchecked rows (`false`) keep the check's space and all labels line up.
+ * - On rows that are never checkable (command palettes, grids), omit `data-checked`: no check is
+ *   rendered.
+ *
+ * `data-checked` also sets `aria-checked`, so screen readers announce each row as checked or not
+ * checked. Pass your own `aria-checked` to override it (for example `'mixed'`). Do not draw a check
+ * of your own alongside it.
+ *
+ * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/command}
+ * @see cmdk Documentation: {@link https://cmdk.paco.me/}
+ */
+export declare function CommandItem({ className, children, "data-checked": dataChecked, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Item> & {
+	"data-checked"?: boolean | "true" | "false";
+}): import("react/jsx-runtime").JSX.Element;
 /**
  * Context Menu component displays a menu to the user — such as a set of actions or functions,
  * triggered by a right-click or long-press.
@@ -3724,78 +3875,6 @@ export declare function DrawerFooter({ className, ...props }: React$1.ComponentP
 export declare function DrawerTitle({ className, ...props }: React$1.ComponentProps<typeof DrawerPrimitive.Title>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Drawer */
 export declare function DrawerDescription({ className, ...props }: React$1.ComponentProps<typeof DrawerPrimitive.Description>): import("react/jsx-runtime").JSX.Element;
-type MenuContextProps = {
-	variant?: "default" | "muted";
-};
-/**
- * Dropdown Menu components providing accessible dropdown menus and submenus. Built on Radix UI
- * primitives and styled with Shadcn UI.
- *
- * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/dropdown-menu}
- * @see Radix UI Documentation: {@link https://www.radix-ui.com/primitives/docs/components/dropdown-menu}
- */
-export type DropdownMenuProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Root> & {
-	variant?: MenuContextProps["variant"];
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuSubTriggerProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuSubContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubContent>;
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Content>;
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
-	inset?: boolean;
-	variant?: "default" | "destructive";
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuCheckboxItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuRadioItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuLabelProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuSeparatorProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Separator>;
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuShortcutProps = React$1.ComponentProps<"span">;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenu({ variant, ...props }: DropdownMenuProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuPortal({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Portal>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuTrigger({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Trigger>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuContent({ className, align, sideOffset, style, children, ref, onCloseAutoFocus, ...props }: DropdownMenuContentProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Group>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuItem({ className, inset, variant, ...props }: DropdownMenuItemProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuCheckboxItem({ className, children, checked, inset, ...props }: DropdownMenuCheckboxItemProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuRadioGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuRadioItem({ className, children, inset, ...props }: DropdownMenuRadioItemProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuLabel({ className, inset, ...props }: DropdownMenuLabelProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSeparator({ className, ...props }: DropdownMenuSeparatorProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuShortcut({ className, ...props }: DropdownMenuShortcutProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSub({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Sub>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSubTrigger({ className, inset, children, ...props }: DropdownMenuSubTriggerProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSubContent({ className, style, children, ...props }: DropdownMenuSubContentProps): import("react/jsx-runtime").JSX.Element;
 /**
  * The Empty component displays a centered zero-state message — typically a title, description, and
  * an optional action — for when there is no content to show. The component is built and styled by

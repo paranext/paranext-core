@@ -1,6 +1,6 @@
 /**
  * Overlay service host - renderer-only service that manages overlay lifecycle. Handles context
- * menus, modal dialogs, and popovers rendered outside iframe boundaries.
+ * menus, tab menus, modal dialogs, and popovers rendered outside iframe boundaries.
  *
  * Includes:
  *
@@ -27,16 +27,30 @@ import { sendCommand } from '@shared/services/command.service';
 import {
   formatReplacementString,
   isLocalizeKey,
+  getErrorMessage,
   isPlatformError,
   LocalizeKey,
   newGuid,
   newPlatformError,
+  createMenuTemplateVars,
+  getTemplateVarNames,
   ReferencedItem,
   ABORTED,
   FAILED_PRECONDITION,
   RESOURCE_EXHAUSTED,
 } from 'platform-bible-utils';
-import type { LanguageStrings, PlatformError } from 'platform-bible-utils';
+import type {
+  LanguageStrings,
+  Localized,
+  MenuItemContainingCommand,
+  MultiColumnMenu,
+  PlatformError,
+  SingleColumnMenu,
+} from 'platform-bible-utils';
+import { contextKeysService } from '@shared/services/context-keys.service';
+import { evaluateMenuRecordingReads } from '@shared/utils/evaluate-menu-recording-reads.util';
+import { collectContextMenuKeys } from '@renderer/components/overlays/overlay-context-menu-localization.util';
+import { webViewService } from '@shared/services/web-view.service';
 import type { ReactElement } from 'react';
 import {
   CommandPaletteItem,
@@ -45,6 +59,7 @@ import {
   OverlayEntry,
   PopoverContent,
   PopoverRequest,
+  TabMenuOverlayOptions,
 } from './overlay.service-model';
 import { filterPaletteItems, getPaletteFilterMode } from './overlay-palette-filter.util';
 import { convertContributionToContextMenuItems } from './overlay-menu-converter';
@@ -52,6 +67,7 @@ import {
   validateCommandPaletteRequest,
   validateContextMenuItems,
   validatePopoverRequest,
+  validateTabMenu,
 } from './overlay-validation';
 import {
   addOverlay,
@@ -62,6 +78,7 @@ import {
   getOverlayById,
   getTopmostOverlay,
   updateOverlayContent,
+  updateContextMenuItems,
   updateCommandPaletteState,
 } from './overlay-store';
 import {
@@ -117,9 +134,9 @@ function isWithinOverlayCreationGrace(): boolean {
  * an overlay rather than clicking away from it.
  *
  * The scroll listener deliberately keeps its own, narrower selector: it asks whether the scroll
- * happened inside content that is itself scrollable (a popover or a command palette list), not
- * whether the event touched an overlay, and widening it to the host container would change which
- * scrolls dismiss a context menu.
+ * happened inside content that is itself scrollable (a popover, a command palette list or a tab
+ * menu), not whether the event touched an overlay, and widening it to the host container would
+ * change which scrolls dismiss a context menu.
  */
 const OVERLAY_CONTENT_SELECTOR =
   '[data-overlay-host], [data-overlay-popover], [data-overlay-command-palette], [data-radix-popper-content-wrapper]';
@@ -482,8 +499,9 @@ function dismissAll(...types: OverlayEntry['type'][]): void {
 }
 
 /**
- * Dismiss the overlays that clicking away or pressing Escape closes: context menus, command
- * palettes, and popovers. Modal dialogs are exempt — they are dismissed by their own shell.
+ * Dismiss the overlays that clicking away or pressing Escape closes: context menus, tab menus,
+ * command palettes, and popovers. Modal dialogs are exempt — they are dismissed by their own
+ * shell.
  *
  * A popover that opted out with `dismissOnClickOutside: false` survives a click away but not
  * Escape, matching the popover component's own Escape handler, which dismisses regardless of that
@@ -509,7 +527,11 @@ function dismissTransientOverlays(
   };
   getOverlays().forEach((overlay) => {
     if (onlyIds && !onlyIds.has(overlay.id)) return;
-    if (overlay.type === 'contextMenu' || overlay.type === 'commandPalette') {
+    if (
+      overlay.type === 'contextMenu' ||
+      overlay.type === 'tabMenu' ||
+      overlay.type === 'commandPalette'
+    ) {
       dismiss(overlay);
       return;
     }
@@ -520,6 +542,20 @@ function dismissTransientOverlays(
       dismiss(overlay);
     }
   });
+}
+
+/** Whether any item's `when` or `enabledWhen` uses the template variable `{name}`. */
+function menuExpressionsUseTemplateVar(menu: Localized<SingleColumnMenu>, name: string): boolean {
+  return menu.items.some((item) =>
+    [item.when, item.enabledWhen].some((expression) => {
+      if (!expression) return false;
+      try {
+        return getTemplateVarNames(expression).includes(name);
+      } catch {
+        return false;
+      }
+    }),
+  );
 }
 
 // ── Core Service Methods ──
@@ -549,19 +585,51 @@ async function showContextMenu(
 
   // Fetch menu contributions for this webViewType
   // eslint-disable-next-line no-type-assertion/no-type-assertion
-  const webViewMenu = await menuDataService.getWebViewMenu(webViewType as ReferencedItem);
+  const { contextMenu } = await menuDataService.getWebViewMenu(webViewType as ReferencedItem);
 
-  if (!webViewMenu.contextMenu) {
+  if (!contextMenu) {
     return undefined;
   }
 
-  const items = convertContributionToContextMenuItems(webViewMenu.contextMenu);
+  // The only network call while building a menu, made only when an item's expression uses
+  // {projectId}. Through the shared proxy rather than the renderer's own web view service shard: the
+  // shard's import graph reaches back to this module through the frontend PAPI, which would be a
+  // cycle. A failed lookup leaves the project unset: the menu is evaluated without a project, so positive
+  // {projectId} gates read as unset.
+  let projectId: string | undefined;
+  if (menuExpressionsUseTemplateVar(contextMenu, 'projectId')) {
+    try {
+      projectId = (await webViewService.getOpenWebViewDefinition(webViewId))?.projectId;
+    } catch (error) {
+      logger.warn(
+        `Could not look up the project of web view ${webViewId}; the context menu is evaluated without a project (positive {projectId} gates read as unset): ${getErrorMessage(error)}`,
+      );
+    }
+  }
+  const templateVars = createMenuTemplateVars({ webViewId, webViewType, projectId });
+  // `when` hides an item and `enabledWhen` on a command item disables it. `checkedWhen`, and
+  // `enabledWhen` on a submenu, are rejected at load. While the menu is open it re-evaluates
+  // whenever a context key it read changes, and closes if every item becomes hidden.
+  const onEvaluationError = (expression: string, error: unknown) =>
+    logger.warn(
+      `Error evaluating context menu when-expression '${expression}': ${getErrorMessage(error)}`,
+    );
+  const initialEvaluation = evaluateMenuRecordingReads(
+    contextMenu,
+    templateVars,
+    onEvaluationError,
+  );
+  let { readKeys } = initialEvaluation;
+  const items = convertContributionToContextMenuItems(initialEvaluation.evaluatedMenu);
 
   if (items.length === 0) {
     return undefined;
   }
 
   validateContextMenuItems(items);
+  // Every item the menu can show, hidden ones included, so a label that appears later is already
+  // localized. The converter ignores `when`/`enabledWhen`, so the unevaluated menu is safe to use.
+  const localizeKeys = collectContextMenuKeys(convertContributionToContextMenuItems(contextMenu));
 
   const existingOverlays = getOverlaysByWebView(webViewId).filter((o) => o.type === 'contextMenu');
   existingOverlays.forEach((existing) => {
@@ -581,12 +649,15 @@ async function showContextMenu(
   announceLocalizedToScreenReader('%overlay_aria_contextMenuOpened%');
   noteOverlayCreated(overlayId);
 
-  const selectedCommand = await new Promise<string | undefined>((resolve, reject) => {
+  // Nothing between the first evaluation and the subscription below may await: a key change in
+  // that gap would be missed.
+  const selectedCommandPromise = new Promise<string | undefined>((resolve, reject) => {
     addOverlay({
       type: 'contextMenu',
       id: overlayId,
       webViewId,
       items,
+      localizeKeys,
       position: clampedPosition,
       resolve: (result) => {
         settleTransientOverlayFocus(overlayId, result !== undefined);
@@ -599,6 +670,30 @@ async function showContextMenu(
     });
   });
 
+  const unsubscribe = contextKeysService.onDidChange((event) => {
+    if (!readKeys.has(event.key)) return;
+    try {
+      if (!getOverlayById(overlayId)) return;
+      const next = evaluateMenuRecordingReads(contextMenu, templateVars, onEvaluationError);
+      readKeys = next.readKeys;
+      const nextItems = convertContributionToContextMenuItems(next.evaluatedMenu);
+      if (nextItems.length === 0) {
+        resolveAndRemoveOverlay(overlayId, 'contextMenu', undefined);
+        return;
+      }
+      validateContextMenuItems(nextItems);
+      updateContextMenuItems(overlayId, nextItems);
+    } catch (error) {
+      logger.warn(`Could not refresh open context menu ${overlayId}: ${getErrorMessage(error)}`);
+    }
+  });
+  let selectedCommand: string | undefined;
+  try {
+    selectedCommand = await selectedCommandPromise;
+  } finally {
+    unsubscribe();
+  }
+
   if (selectedCommand) {
     try {
       // The command string comes from menu contributions at runtime so it can't be statically typed
@@ -610,6 +705,80 @@ async function showContextMenu(
   }
 
   return selectedCommand;
+}
+
+/**
+ * Shows a WebView's tab menu over the whole window and settles with the item the user picked. See
+ * {@link IOverlayService.showTabMenu}.
+ *
+ * @param menu The localized menu to show
+ * @param webViewId The webViewId that originated the request
+ * @param options Where the menu's trigger is, relative to the WebView's iframe, and whether the
+ *   keyboard opened it
+ * @returns The picked item, or undefined if dismissed
+ */
+async function showTabMenu(
+  menu: Localized<MultiColumnMenu>,
+  webViewId: string,
+  options: TabMenuOverlayOptions,
+): Promise<Localized<MenuItemContainingCommand> | undefined> {
+  if (!isWebViewVisible(webViewId)) {
+    throw newPlatformError('Requesting WebView is not visible', FAILED_PRECONDITION);
+  }
+
+  if (!debounceCheck('tabMenu', webViewId)) {
+    throw newPlatformError('Overlay request dropped by debounce cooldown', RESOURCE_EXHAUSTED);
+  }
+
+  validateTabMenu(menu, options?.anchor);
+
+  getOverlaysByWebView(webViewId)
+    .filter((o) => o.type === 'tabMenu')
+    .forEach((existing) => {
+      rejectAndRemoveOverlay(
+        existing.id,
+        newPlatformError('Overlay was replaced by a new request', ABORTED),
+      );
+    });
+
+  const overlayId = newGuid();
+  saveFocus(overlayId, webViewId);
+
+  const { width, height } = options.anchor;
+  const { x, y } = translateCoordinates(webViewId, options.anchor);
+
+  announceLocalizedToScreenReader('%overlay_aria_tabMenuOpened%');
+  noteOverlayCreated(overlayId);
+
+  // Focusing the web view below blurs this window synchronously, and the blur dismissal settles every
+  // open tab menu, this one included, while the store still holds it. Only the first settle counts.
+  let isSettled = false;
+  return new Promise((resolve, reject) => {
+    addOverlay({
+      type: 'tabMenu',
+      id: overlayId,
+      webViewId,
+      menu,
+      anchor: { x, y, width, height },
+      focusFirstItem: options.focusFirstItem ?? false,
+      resolve: (item) => {
+        if (isSettled) return;
+        isSettled = true;
+        // The WebView runs the picked item as soon as this settles, and some items act on its own
+        // document (the clipboard needs that document focused), so focus goes back synchronously
+        // here rather than waiting for the window service below
+        if (item) getWebViewIframe(webViewId)?.focus();
+        settleTransientOverlayFocus(overlayId, item !== undefined);
+        resolve(item);
+      },
+      reject: (reason?: unknown) => {
+        if (isSettled) return;
+        isSettled = true;
+        settleTransientOverlayFocus(overlayId, false);
+        reject(reason);
+      },
+    });
+  });
 }
 
 /**
@@ -1195,6 +1364,7 @@ async function dismissCommandPalette(webViewId: string): Promise<void> {
 /** The overlay service instance exposed on papi */
 export const overlayService: IOverlayService = {
   showContextMenu,
+  showTabMenu,
   showPopover,
   updatePopover,
   dismissPopover,
@@ -1330,14 +1500,17 @@ function registerAutoDismissListeners(): void {
   window.addEventListener(
     'scroll',
     (e) => {
-      // Don't dismiss overlays when scrolling inside overlay content (e.g., popover with overflow)
+      // Don't dismiss overlays when scrolling inside overlay content (e.g., popover with overflow,
+      // or a tab menu taller than the window)
       if (
         e.target instanceof Element &&
-        e.target.closest('[data-overlay-popover], [data-overlay-command-palette]')
+        e.target.closest(
+          '[data-overlay-popover], [data-overlay-command-palette], [data-overlay-tab-menu]',
+        )
       )
         return;
 
-      dismissAll('contextMenu', 'popover');
+      dismissAll('contextMenu', 'tabMenu', 'popover');
     },
     { capture: true },
   );
@@ -1398,7 +1571,7 @@ function registerAutoDismissListeners(): void {
       const active = document.activeElement;
       if (active?.closest(OVERLAY_CONTENT_SELECTOR)) return;
 
-      dismissAll('contextMenu', 'commandPalette', 'popover');
+      dismissAll('contextMenu', 'tabMenu', 'commandPalette', 'popover');
     })
     .catch((err) => logger.warn(`Failed to subscribe to window focus changes: ${err}`));
 }
