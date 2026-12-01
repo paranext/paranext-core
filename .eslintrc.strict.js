@@ -1,16 +1,24 @@
 /**
- * AI-specific ESLint configuration
+ * Strict ESLint configuration
  *
- * This config extends the base .eslintrc.js and adds paranext plugin rules that enforce patterns
- * and guardrails for AI-generated code, such as naming conventions, styling rules, localization
- * requirements, and code quality checks.
+ * Paranext plugin rules for new code, on top of the usual lint rules: naming conventions, styling
+ * rules, localization requirements, and code quality checks. Existing code still has violations, so
+ * CI runs this config only on the files a pull request changes (the "check strict lint rules on
+ * changed files" step in .github/workflows/test.yml).
  *
- * Used on AI branches (ai/main, ai/feature/*) to provide guardrails for AI-generated code.
+ * It does not extend .eslintrc.js. ESLint still applies .eslintrc.js and each directory's own
+ * config, and a --config file outranks them, so extending .eslintrc.js here would switch back on
+ * the rules a directory turns off (e2e-tests/.eslintrc.json turns off no-undef, for example).
  *
- * Run: npm run lint:ai-strict Or: npx eslint --config .eslintrc.ai.js <files>
+ * The root .eslintignore skips extensions/ and lib/, so this config does not reach them, and the
+ * overrides below for extensions/src/** have no effect yet.
+ *
+ * TODO(PT-5126): Clear the existing violations, then run this config on every file (extensions
+ * included) and drop the changed-files limit.
+ *
+ * Run: npm run lint:strict Or: npx eslint --config .eslintrc.strict.js <files>
  */
 module.exports = {
-  extends: ['./.eslintrc.js'],
   plugins: ['paranext'],
   ignorePatterns: ['.erb/**'],
   rules: {

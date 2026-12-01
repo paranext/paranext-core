@@ -22,7 +22,7 @@ import {
 // resolves (localization.service-host.ts). That is exactly how
 // `%markerMenu_searchPlaceholder_character%` reached main.
 //
-// `.husky/lib/ai-hooks.sh` `run_localization_check` enforces the same rule on staged diffs. Keep the
+// `.husky/lib/staged-file-checks.sh` `run_localization_check` enforces the same rule on staged diffs. Keep the
 // two definitions of "shipping source" in step: a new locale directory or a moved contributions
 // path needs editing in both places.
 

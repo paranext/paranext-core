@@ -204,7 +204,7 @@ const NON_RUNTIME = new RegExp(
     // writes.
     String.raw`^(?!c-sharp\/ParanextDataProvider\.csproj$).*\.csproj$|\.props$|\.sln$|\.DotSettings$`,
     // Analyzer configuration. `.globalconfig` files have arbitrary names
-    // (`ai-analyzers.globalconfig`), so only the suffix is matched.
+    // (`analyzers.globalconfig`), so only the suffix is matched.
     String.raw`\.globalconfig$`,
     // Roslyn analyzers run at build time; the app never loads them.
     String.raw`(^|\/)c-sharp\/Paranext\.Analyzers\/`,
