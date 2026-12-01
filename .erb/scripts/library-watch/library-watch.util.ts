@@ -48,3 +48,16 @@ export function createSerialDebouncedRunner(
 
   return { request };
 }
+
+/** File paths in `dist/`, relative to it, mapped to their modification times in milliseconds. */
+export type DistListing = Map<string, number>;
+
+/**
+ * The files in `dist/` that a build did not write: present after it with the modification time they
+ * had before it. Type bundles (`*.d.ts`) are never listed, because a separate step writes them.
+ */
+export function findStaleDistFiles(before: DistListing, after: DistListing): string[] {
+  return [...after]
+    .filter(([file, modifiedAt]) => !file.endsWith('.d.ts') && before.get(file) === modifiedAt)
+    .map(([file]) => file);
+}

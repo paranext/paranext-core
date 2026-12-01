@@ -1,13 +1,20 @@
 /**
  * Rebuilds the in-repo libraries' `dist/` while `npm start` runs, so their changes reach the
- * running app. Each rebuild runs the library's own `vite build`, so the output matches `npm run
- * build:pbr`; run with NODE_ENV=production, as `build:basic` is. Type bundles are rebuilt,
- * debounced, after each rebuild.
+ * running app. Each rebuild runs the library's own `vite build` and then removes what it did not
+ * write, so a settled `dist/` matches `npm run build:pbr` and `build:pbu`; run with
+ * NODE_ENV=production, as `build:basic` is. Type bundles are rebuilt, debounced, after each
+ * rebuild.
  */
+import fs from 'fs';
 import path from 'path';
 import { ChildProcess, spawn, spawnSync } from 'child_process';
 import { watch as chokidarWatch } from 'chokidar';
-import { createSerialDebouncedRunner, SerialDebouncedRunner } from './library-watch.util';
+import {
+  createSerialDebouncedRunner,
+  DistListing,
+  findStaleDistFiles,
+  SerialDebouncedRunner,
+} from './library-watch.util';
 
 type WatchedLibrary = {
   name: string;
@@ -67,10 +74,15 @@ function killRunningChildren(): void {
 );
 process.on('exit', killRunningChildren);
 
-function runCommand(cwd: string, command: string, args: string[]): Promise<void> {
+/**
+ * Runs `command` through a shell. One command string rather than an args array: with `shell: true`
+ * Node joins the array with spaces unescaped anyway, and Node.js 24 deprecates passing it
+ * (DEP0190).
+ */
+function runCommand(cwd: string, command: string): Promise<void> {
   return new Promise((resolve, reject) => {
     // `detached` gives the child its own process group on POSIX, so its whole tree can be killed
-    const child = spawn(command, args, {
+    const child = spawn(command, {
       cwd,
       stdio: 'inherit',
       shell: true,
@@ -84,36 +96,57 @@ function runCommand(cwd: string, command: string, args: string[]): Promise<void>
     child.on('close', (code) => {
       runningChildren.delete(child);
       if (code === 0) resolve();
-      else reject(new Error(`${command} ${args.join(' ')} exited with code ${code}`));
+      else reject(new Error(`${command} exited with code ${code}`));
     });
   });
 }
 
-async function watchLibrary(
-  library: WatchedLibrary,
-  onTypesBuilt?: () => void,
-): Promise<SerialDebouncedRunner> {
+/** Lists the files under `distDir` with their modification times; empty if it does not exist. */
+function listDist(distDir: string): DistListing {
+  const listing: DistListing = new Map();
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(distDir, { recursive: true, withFileTypes: true });
+  } catch {
+    return listing;
+  }
+  entries
+    .filter((entry) => entry.isFile())
+    .forEach((entry) => {
+      const filePath = path.join(entry.parentPath, entry.name);
+      listing.set(path.relative(distDir, filePath), fs.statSync(filePath).mtimeMs);
+    });
+  return listing;
+}
+
+function watchLibrary(library: WatchedLibrary, onTypesBuilt?: () => void): SerialDebouncedRunner {
   const libraryDir = path.join(REPO_ROOT, library.dir);
   const label = `[${library.name}]`;
 
   const types = createSerialDebouncedRunner(async () => {
-    await runCommand(libraryDir, 'npx', [
-      'dts-bundle-generator',
-      '--config',
-      './dts-bundle-generator.config.cts',
-    ]);
+    await runCommand(
+      libraryDir,
+      'npx dts-bundle-generator --config ./dts-bundle-generator.config.cts',
+    );
     console.log(`${label} types rebuilt`);
     onTypesBuilt?.();
   }, TYPES_DEBOUNCE_MS);
 
   const { themesSource } = library;
   if (themesSource) {
-    await runCommand(libraryDir, 'npm', ['run', 'build:themes']);
-    chokidarWatch(path.join(libraryDir, themesSource), { ignoreInitial: true }).on('change', () => {
-      runCommand(libraryDir, 'npm', ['run', 'build:themes']).catch((error) =>
-        console.error(`${label} build:themes failed: ${error}`),
-      );
-    });
+    // Serial, so an older run that finishes last cannot overwrite the themes with stale ones
+    const themes = createSerialDebouncedRunner(async () => {
+      try {
+        await runCommand(libraryDir, 'npm run build:themes');
+      } catch (error) {
+        // A failed themes build, for example mid-edit or at startup, must not stop the watcher
+        console.error(`${label} build:themes failed: ${error}`);
+      }
+    }, REBUILD_DEBOUNCE_MS);
+    themes.request();
+    chokidarWatch(path.join(libraryDir, themesSource), { ignoreInitial: true })
+      .on('change', () => themes.request())
+      .on('error', (error) => console.error(`${label} watching ${themesSource} failed: ${error}`));
   }
 
   // Every rebuild is a fresh `vite build` process, as in `npm run build:pbr`, rather than a Rollup
@@ -121,35 +154,40 @@ async function watchLibrary(
   // stylesheets, and Tailwind keeps every class it has seen in a long-lived process, so a class
   // used for the first time would be missing and a removed one would stay. A fresh build of this
   // library takes about two seconds.
+  const distDir = path.join(libraryDir, 'dist');
   const rebuild = createSerialDebouncedRunner(async () => {
     const startedAt = Date.now();
+    const before = listDist(distDir);
     try {
       // `dist/` is kept between rebuilds so the type bundles, written by a separate step, never
       // disappear while the JavaScript is rebuilt. A full build still empties it.
-      await runCommand(libraryDir, 'npx', ['vite', 'build', '--emptyOutDir', 'false']);
+      await runCommand(libraryDir, 'npx vite build --emptyOutDir false');
     } catch (error) {
       console.error(`${label} build failed: ${error}`);
       return;
     }
+    // Remove what a full build would not have written, such as a chunk that is no longer split out
+    findStaleDistFiles(before, listDist(distDir)).forEach((file) => {
+      fs.rmSync(path.join(distDir, file), { force: true });
+      console.log(`${label} removed stale dist/${file}`);
+    });
     console.log(`${label} dist rebuilt in ${Date.now() - startedAt} ms`);
     types.request();
   }, REBUILD_DEBOUNCE_MS);
 
   rebuild.request();
-  chokidarWatch(path.join(libraryDir, 'src'), { ignoreInitial: true }).on('all', () =>
-    rebuild.request(),
-  );
+  chokidarWatch(path.join(libraryDir, 'src'), { ignoreInitial: true })
+    .on('all', () => rebuild.request())
+    // Without a listener, a watch error (for example an unreadable file) would end the watcher
+    .on('error', (error) => console.error(`${label} watching src/ failed: ${error}`));
 
   return types;
 }
 
-async function watchAll(): Promise<void> {
-  const reactTypes = await watchLibrary(PLATFORM_BIBLE_REACT);
+function watchAll(): void {
+  const reactTypes = watchLibrary(PLATFORM_BIBLE_REACT);
   // pbr's type bundle is checked against pbu's types, so a pbu API change rebuilds it too.
-  await watchLibrary(PLATFORM_BIBLE_UTILS, () => reactTypes.request());
+  watchLibrary(PLATFORM_BIBLE_UTILS, () => reactTypes.request());
 }
 
-watchAll().catch((error) => {
-  console.error(`Library watcher failed to start; library hot reload is off: ${error}`);
-  process.exit(1);
-});
+watchAll();

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSerialDebouncedRunner, shouldStartLibraryWatcher } from './library-watch.util';
+import {
+  createSerialDebouncedRunner,
+  findStaleDistFiles,
+  shouldStartLibraryWatcher,
+} from './library-watch.util';
 
 describe('shouldStartLibraryWatcher', () => {
   it('starts by default', () => {
@@ -73,5 +77,38 @@ describe('createSerialDebouncedRunner', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(run).toHaveBeenCalledTimes(2);
     consoleError.mockRestore();
+  });
+});
+
+describe('findStaleDistFiles', () => {
+  it('lists files the build did not rewrite', () => {
+    const before = new Map([
+      ['index.js', 100],
+      ['resizable.js', 100],
+    ]);
+    const after = new Map([
+      ['index.js', 200],
+      ['resizable.js', 100],
+    ]);
+    expect(findStaleDistFiles(before, after)).toEqual(['resizable.js']);
+  });
+
+  it('keeps files the build created', () => {
+    const after = new Map([['scripture-util.js', 200]]);
+    expect(findStaleDistFiles(new Map(), after)).toEqual([]);
+  });
+
+  it('never lists type bundles, which a separate step writes', () => {
+    const before = new Map([
+      ['index.d.ts', 100],
+      ['experimental.d.ts', 100],
+      ['index.js', 100],
+    ]);
+    const after = new Map([
+      ['index.d.ts', 100],
+      ['experimental.d.ts', 100],
+      ['index.js', 200],
+    ]);
+    expect(findStaleDistFiles(before, after)).toEqual([]);
   });
 });
