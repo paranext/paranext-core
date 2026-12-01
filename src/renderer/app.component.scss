@@ -59,13 +59,16 @@ li {
   list-style: none;
 }
 
-a {
-  text-decoration: none;
-}
+// Layered so `tw:` utilities on a link can override these rules.
+@layer base {
+  a {
+    text-decoration: none;
+  }
 
-a:hover {
-  opacity: 1;
-  text-decoration: underline;
+  a:hover {
+    opacity: 1;
+    text-decoration: underline;
+  }
 }
 
 .test-panel > div {
