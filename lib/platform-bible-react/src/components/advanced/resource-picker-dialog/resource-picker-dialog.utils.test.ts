@@ -3,6 +3,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { DblResourceData, ResourceType } from 'platform-bible-utils';
 import {
   buildLanguageFilterOptions,
+  compareResourcesForPicker,
   matchesResourceType,
   partitionFilterSelection,
   useProgressiveList,
@@ -386,5 +387,90 @@ describe('partitionFilterSelection', () => {
 
   it('holds the whole selection when nothing is on offer', () => {
     expect(partitionFilterSelection(['Coptic'], [])).toEqual({ offered: [], held: ['Coptic'] });
+  });
+});
+
+describe('compareResourcesForPicker', () => {
+  const resource = (
+    bestLanguageName: string,
+    displayName: string,
+    fullName = 'Resource',
+  ): DblResourceData => ({
+    dblEntryUid: `uid-${bestLanguageName}-${displayName}-${fullName}`,
+    displayName,
+    fullName,
+    bestLanguageName,
+    type: 'ScriptureResource',
+    size: 1000,
+    installed: false,
+    updateAvailable: false,
+    projectId: 'prj',
+  });
+
+  const sortedShortNames = (resources: DblResourceData[]) =>
+    [...resources].sort(compareResourcesForPicker).map((r) => r.displayName);
+
+  it('orders by language first', () => {
+    expect(sortedShortNames([resource('Spanish', 'AAA'), resource('English', 'ZZZ')])).toEqual([
+      'ZZZ',
+      'AAA',
+    ]);
+  });
+
+  it('orders by short name within a language', () => {
+    expect(sortedShortNames([resource('English', 'NIV'), resource('English', 'ESV')])).toEqual([
+      'ESV',
+      'NIV',
+    ]);
+  });
+
+  it('orders by full name when language and short name tie', () => {
+    const sorted = [
+      resource('English', 'NIV', 'New International Version 2011'),
+      resource('English', 'NIV', 'New International Version 1984'),
+    ].sort(compareResourcesForPicker);
+    expect(sorted.map((r) => r.fullName)).toEqual([
+      'New International Version 1984',
+      'New International Version 2011',
+    ]);
+  });
+
+  // Short names compare as every other project list does (`compareProjectShortNames`), ignoring
+  // case and accents, so only the full name can separate these.
+  it('falls through to the full name for short names that differ only in case or accents', () => {
+    const sorted = [
+      resource('English', 'esv', 'Z Version'),
+      resource('English', 'ESV', 'A Version'),
+      resource('English', 'Ésv', 'M Version'),
+    ].sort(compareResourcesForPicker);
+    expect(sorted.map((r) => r.fullName)).toEqual(['A Version', 'M Version', 'Z Version']);
+  });
+
+  // A code-unit comparison puts every uppercase name before every lowercase one.
+  it('does not group uppercase names before lowercase ones', () => {
+    expect(sortedShortNames([resource('English', 'KJV'), resource('English', 'esv')])).toEqual([
+      'esv',
+      'KJV',
+    ]);
+  });
+
+  // A code-unit comparison puts a language starting with an accented letter after "Z". Sorting
+  // locale-aware keeps it beside its base letter, as the language filter lists it.
+  it('sorts an accented language with its base letter', () => {
+    expect(
+      sortedShortNames([resource('French', 'F'), resource('Éwé', 'W'), resource('English', 'E')]),
+    ).toEqual(['E', 'W', 'F']);
+  });
+
+  it('puts a resource with no language before named languages', () => {
+    expect(sortedShortNames([resource('Afrikaans', 'AFR'), resource('', 'TNN')])).toEqual([
+      'TNN',
+      'AFR',
+    ]);
+  });
+
+  it('treats resources with the same language, short name and full name as equal', () => {
+    const original = resource('English', 'NIV');
+    expect(compareResourcesForPicker(original, { ...original, dblEntryUid: 'other' })).toBe(0);
   });
 });

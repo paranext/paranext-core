@@ -519,21 +519,64 @@ describe('ResourcePickerDialog', () => {
     expect(screen.queryByText('Already selected')).not.toBeInTheDocument();
   });
 
-  it('renders only the first 50 "Available to Download" resources when there are more than 50', () => {
-    const manyResources = Array.from({ length: 60 }, (_, i) => ({
-      dblEntryUid: `dl-${i}`,
-      displayName: `RES-${i}`,
-      fullName: `Resource ${i}`,
-      bestLanguageName: 'English',
-      type: 'ScriptureResource' as const,
-      size: 1_000_000,
-      installed: false,
-      updateAvailable: false,
-      projectId: `prj-${i}`,
-    }));
+  // Fed in reverse, so the first page is the alphabetically first 50 only if the list is sorted
+  // before it is paged. One language throughout, so the short name alone decides the order; the
+  // names are zero-padded so that their string order is their numeric order.
+  it('renders the alphabetically first 50 "Available to Download" resources when there are more than 50', () => {
+    const manyResources = Array.from({ length: 60 }, (_, i) => {
+      const padded = i.toString().padStart(2, '0');
+      return {
+        dblEntryUid: `dl-${padded}`,
+        displayName: `RES-${padded}`,
+        fullName: `Resource ${padded}`,
+        bestLanguageName: 'English',
+        type: 'ScriptureResource' as const,
+        size: 1_000_000,
+        installed: false,
+        updateAvailable: false,
+        projectId: `prj-${padded}`,
+      };
+    }).reverse();
     renderDialog({ allResources: manyResources, selectedResourceIds: [] });
+    expect(screen.getByText('RES-00')).toBeInTheDocument();
     expect(screen.getByText('RES-49')).toBeInTheDocument();
     expect(screen.queryByText('RES-50')).not.toBeInTheDocument();
+    expect(screen.queryByText('RES-59')).not.toBeInTheDocument();
+  });
+
+  /**
+   * The short name of every resource row, in document order. Section heading, caption and sentinel
+   * rows hold one spanning cell, so only resource rows have a second cell to read.
+   */
+  function rowShortNames() {
+    return Array.from(document.querySelectorAll('tr'))
+      .map((row) => row.querySelector('td:nth-of-type(2) > span[title]')?.getAttribute('title'))
+      .filter((name): name is string => !!name);
+  }
+
+  it('lists every section by language, then short name', () => {
+    renderDialog({ allResources: [...SAMPLE_RESOURCES].reverse() });
+    expect(rowShortNames()).toEqual([
+      // Already selected
+      'NIV',
+      'RVR60',
+      // Installed
+      'ESV',
+      'KJV',
+      'UBS-SLR',
+      // Available to download
+      'NLT',
+      'SIL TNN',
+      'UBS HB',
+      'BHS',
+    ]);
+  });
+
+  it("does not reorder the caller's array", () => {
+    const allResources = [...SAMPLE_RESOURCES].reverse();
+    const uidsBefore = allResources.map((r) => r.dblEntryUid);
+    renderDialog({ allResources });
+    expect(allResources.map((r) => r.dblEntryUid)).toEqual(uidsBefore);
   });
   it('selects an installed resource by default', () => {
     const { onSelect } = renderDialog();

@@ -954,7 +954,8 @@ export declare function getResourcePickerBodyState(input: {
 /**
  * Presentational dialog content for picking a DBL resource. Renders three sections — Already
  * Selected, Installed, and Available to Download — derived from `allResources` and
- * `selectedResourceIds`. Supports text search and language filtering.
+ * `selectedResourceIds`, each ordered by language, then short name, then full name. Supports text
+ * search and language filtering.
  *
  * Does not include an outer `Dialog` or `DialogContent` wrapper; the host (paranext-core dialog
  * infrastructure or a Storybook decorator) is responsible for providing that context.
