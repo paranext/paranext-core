@@ -5971,41 +5971,48 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   check on `main` is a repository-settings change outside the code.
 - **Source:** PT-2631
 
-## adr-library-hot-reload-watcher: `npm start` rebuilds `platform-bible-react`'s dist/ with a fresh Vite build per save
+## adr-library-hot-reload-watcher: `npm start` rebuilds the in-repo libraries' dist/ with a fresh Vite build per save
 
 - **Date:** 2026-11-30
-- **Status:** Accepted
-- **Context:** Seeing a platform-bible-react change in the running app took a full
-  `npm run build:pbr`, a dev DLL rebuild and a restart. Reading the library's source directly
-  through webpack aliases was rejected in `adr-library-dist-merge-friendly`: development would no
-  longer run the Vite output consumers get.
-- **Decision:** (1) The renderer's dev DLL leaves out root `file:` packages, and `build:dll` fails if
-  one gets in, so the dev renderer reads the library's live `dist/`. (2) `npm start` starts
-  `npm run start:libraries` (NODE_ENV=production): chokidar watches `lib/platform-bible-react/src`
-  and `lib/platform-bible-utils/src`, and each change (200 ms debounce, one build at a time) runs a fresh `vite build --emptyOutDir
-  false` with the library's own config, so the output is what a full build writes; 2 s after the
-  last rebuild it runs `dts-bundle-generator` for the type bundle. (3) On by default, opt-out
-  `PT_NO_LIBRARY_WATCH=true`; never under E2E or CI, which test the committed `dist/`. (4) The
-  watcher is not linked into `npm start`'s process lifecycle: if it stops, the app keeps running.
-  It leads its own process group, which `npm start` and the watcher itself end on exit or signal.
+- **Status:** Proposed (2026-11-30: on by default in the code; whether it stays on by default is
+  pending the developer's decision on the measurements below)
+- **Context:** Seeing a `platform-bible-react` or `platform-bible-utils` change in the running app
+  took a full `npm run build:pbr` or `build:pbu` and a restart. Reading the libraries' source
+  directly through webpack aliases was rejected in `adr-library-dist-merge-friendly`: development
+  would no longer run the Vite output consumers get.
+- **Decision:** (1) The renderer's dev DLL leaves out root `file:` packages, and `build:dll` fails
+  if one gets in, so the DLL can never serve a stale copy of a library. As of 2026-11-30 the dev
+  renderer resolves no module from the DLL at all (its `DllReferencePlugin` context does not match
+  the manifest's paths, and its bundle is byte-identical with and without the plugin), so this is a
+  guard, not what makes reloads reach the renderer. (2) `npm start` starts `npm run start:libraries`
+  (NODE_ENV=production): chokidar watches `lib/platform-bible-react/src` and
+  `lib/platform-bible-utils/src`, and each change (200 ms debounce, one build at a time) runs a
+  fresh `vite build --emptyOutDir false` with the library's own config, then deletes the files in
+  `dist/` that build did not write except the type bundles, so a settled `dist/` is what a full
+  build writes; 2 s after the last rebuild it runs `dts-bundle-generator` for the type bundle.
+  (3) On by default, opt-out `PT_NO_LIBRARY_WATCH=true` (provisional, see Status); never under E2E
+  or CI, which test the committed `dist/`. (4) The watcher is not linked into `npm start`'s process
+  lifecycle: if it stops, the app keeps running. It leads its own process group, which `npm start`
+  and the watcher itself end on exit or signal, without replacing webpack-dev-server's own shutdown.
 - **Alternatives:** Webpack aliases to library source (faster, about 1 s with state kept; rejected
   for the reason above, to be revisited only if the watcher proves too slow). Vite's in-process
   watch mode was tried and could not produce output identical to a full build: Tailwind scanned the
   repository root, the watch cache dropped injected CSS, and a long-lived process kept classes whose
   uses had been removed.
-- **Consequences:** Measured (one machine, Linux, under xvfb): a style edit reaches `dist/` in about
-  2.3-2.6 s (the log's own timing, 2.0-3.4 s) and the renderer bundle about a second later; extension
-  web views reach the extension's `main.js` about 10.5 s after the save; the type bundle follows
-  about 49 s after the last rebuild (`dts-bundle-generator`'s own speed), so a new export type-checks
-  in extensions only then. `platform-bible-utils` rebuilds `dist/` in about 1 s (one 8 s outlier) and
-  its type bundle in about 50-60 s, after which `platform-bible-react`'s type bundle is rebuilt too
-  (it is checked against utils' types), so a utils API change reaches react's types about two
-  minutes after the save. A utils change restarts the main process through electronmon (webpack
-  rebuild, then restart), and the restart brings up a fresh extension host that loads the new utils;
-  `nodemon.json` needed no change. Cold-cache time to first paint 23.6 s and 25.2 s with the watcher against
-  19.6 s and 19.6 s without it; the watcher idles at 0% CPU with about 198 MB resident across its
-  four processes. Every test or story save rebuilds, because Tailwind scans all of `src/`. Sibling
-  extension repos get the watcher but their reload is not covered.
+- **Consequences:** Measured (one machine, Linux, under xvfb): a style edit reaches `dist/` in
+  about 2.3-2.6 s (the log's own timing, 2.0-3.4 s) and the renderer bundle about a second later;
+  extension web views reach the extension's `main.js` about 10.5 s after the save; the type bundle
+  follows about 49 s after the last rebuild (`dts-bundle-generator`'s own speed), so a new export
+  type-checks in extensions only then. `platform-bible-utils` rebuilds `dist/` in about 1 s (one
+  8 s outlier) and its type bundle in about 50-60 s, after which `platform-bible-react`'s type
+  bundle is rebuilt too (it is checked against utils' types), so a utils API change reaches react's
+  types about two minutes after the save. A utils change restarts the main process through
+  electronmon (webpack rebuild, then restart), and the restart brings up a fresh extension host
+  that loads the new utils; `nodemon.json` needed no change. Cold-cache time to first paint 23.6 s
+  and 25.2 s with the watcher against 19.6 s and 19.6 s without it; the watcher idles at 0% CPU
+  with about 198 MB resident across its four processes. Every test or story save rebuilds, because
+  Tailwind scans all of `src/`. Sibling extension repos get the watcher but their reload is not
+  covered.
 - **Source:** PT-2631
 
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default

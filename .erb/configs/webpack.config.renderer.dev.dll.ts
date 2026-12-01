@@ -28,7 +28,7 @@ const configuration: webpack.Configuration = {
   module: require('./webpack.config.renderer.dev').default.module,
 
   entry: {
-    // `file:` packages (the in-repo libraries) are read live by the dev renderer, not from the DLL.
+    // `file:` packages (the in-repo libraries) are left out so the DLL never holds a stale copy.
     renderer: getDllEntryPackages(packageJson),
   },
 

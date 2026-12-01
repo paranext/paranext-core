@@ -1,6 +1,7 @@
 /**
  * Fails when the renderer's dev DLL contains a module from a root `file:` package. Those must stay
- * out of the DLL so the dev renderer picks up their rebuilt output. Runs after `build:dll`.
+ * out of the DLL so it can never serve a stale copy of their rebuilt output. Runs after
+ * `build:dll`.
  */
 import fs from 'fs';
 import path from 'path';
