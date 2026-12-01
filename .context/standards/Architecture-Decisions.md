@@ -675,7 +675,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-biblica-license-notice-computed-setting: Biblica licensing restrictions are detected in C# and surfaced as a read-only computed project setting plus a restriction list for pickers
 
 - **Date:** 2026-09-22
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-11-23 — the model and base text pickers (Column 1, Team
+  layout) no longer disable restricted texts; Manage Books "Create based on" still does.
 - **Context:** Biblica asked that its traditionally licensed (non-Open) texts show a notice that
   they are for reference only and may not be used as the basis of a new translation, with a "More
   info" window of Biblica's terms for use outside Paratext, and (nice-to-have) that they cannot be
@@ -728,6 +729,18 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   language platform-scripture ships, so a change of meaning needs new keys and new translations. A
   later general licensing framework could replace `BiblicaLicensing` behind the same setting.
 - **Source:** PT-4731.
+- **Amended 2026-11-23 (PT-5108):** the model and base text pickers no longer enforce the
+  restriction. Column 1 opens the resource picker without `disableRestrictedModelTexts`, and the
+  Team layout dialog passes no `getModelTextDisabledReason`, so a restricted text can be picked
+  there like any other and is shown with its banner. The banner keeps its wording, which Biblica's
+  license terms require, even though it can read as advice not to pick the text; whether that
+  holds teams back is to be watched. The Team layout dialog reads the catalog without waiting for
+  the restrictions, since it no longer uses them. Manage Books "Create based on" still disables
+  restricted texts through `IsRestrictedAsBase`. The
+  picker plumbing stays (`listModelTextRestrictions`, `isRestrictedAsModelText`,
+  `useModelTextRestrictionsCatchUp`, the `disableRestrictedModelTexts` option and the Team layout
+  body's `getModelTextDisabledReason` prop) while Biblica's feedback on the change is pending;
+  removing it is a possible follow-up.
 
 ## adr-blank-chapter-simple-mode-only: The blank-chapter view stays Simple-mode-only, because it removes the editing surface
 

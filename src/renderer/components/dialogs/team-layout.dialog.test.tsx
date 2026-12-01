@@ -10,7 +10,6 @@ import { DIALOGS } from '@renderer/components/dialogs/index';
 import { TEAM_LAYOUT_DIALOG } from '@renderer/components/dialogs/team-layout.dialog';
 import { sendCommand } from '@shared/services/command.service';
 import { useLocalizedStrings, useProjectDataProvider } from '@renderer/hooks/papi-hooks';
-import { MODEL_TEXT_RESTRICTIONS_RECHECK_MS } from '@renderer/hooks/use-model-text-restrictions-catch-up.hook';
 import {
   TEAM_LAYOUT_PANEL_STRING_KEYS,
   TEAM_LAYOUT_DIALOG_STRING_KEYS,
@@ -1110,7 +1109,8 @@ describe('TeamLayoutDialogWrapper confirm-write logic', () => {
     expect(mockState.setSharedLayoutDefaultTab).not.toHaveBeenCalled();
   });
 
-  it('does not let a catalog text restricted as a model text be picked or saved as the model text', async () => {
+  // A restricted text shows its license in a banner once chosen, so the picker does not refuse it
+  it('lets a catalog text restricted as a model text be picked and saved as the model text', async () => {
     mockState.canWritePromise = Promise.resolve(true);
     vi.mocked(sendCommand).mockImplementation(async (commandName: unknown) => {
       if (commandName === 'platformGetResources.getCachedResources')
@@ -1136,40 +1136,31 @@ describe('TeamLayoutDialogWrapper confirm-write logic', () => {
     const { submitDialog } = renderWrapper();
     await screen.findByText(BODY_MOUNTED_TEXT);
 
-    // A real edit elsewhere, so Save writes and the assertion below has something to be absent from.
-    act(() => {
-      screen.getByRole('switch', { name: '%shareLayoutDialog_teamLock_label%' }).click();
-    });
     act(() => {
       screen.getByText('%shareLayoutDialog_modelText_none%').click();
     });
-    const rowFor = (fullName: string) => {
-      const row = screen.getByText(fullName).closest('tr');
-      if (!row) throw new Error(`${fullName} row not found`);
-      return row;
-    };
-    const restrictedRow = rowFor('New International Version 2011');
-    expect(restrictedRow).toHaveAttribute('aria-disabled', 'true');
-    // The flag, not the picker, is what disables the row: an unflagged text stays selectable.
-    expect(rowFor('English Standard Version')).not.toHaveAttribute('aria-disabled');
+    const restrictedRow = screen.getByText('New International Version 2011').closest('tr');
+    if (!restrictedRow) throw new Error('New International Version 2011 row not found');
+    expect(restrictedRow).not.toHaveAttribute('aria-disabled');
     act(() => {
       restrictedRow.click();
     });
     await confirmDialog();
 
     expect(submitDialog).toHaveBeenCalledWith(true);
-    expect(mockState.setStructureProtected).toHaveBeenCalledWith(true);
-    expect(mockState.setModelTexts).not.toHaveBeenCalled();
+    expect(mockState.setModelTexts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        items: [expect.objectContaining({ type: 'dblResource', id: 'niv-uid' })],
+      }),
+    );
   });
 
-  it('greys out model texts still being checked until the backend answers', async () => {
+  // Whether a text is restricted does not decide whether it can be picked here, so nothing waits
+  // for the backend's answer
+  it('lets a model text be picked before the backend says whether it is restricted', async () => {
     mockState.canWritePromise = Promise.resolve(true);
-    let catalogReads = 0;
     vi.mocked(sendCommand).mockImplementation(async (commandName: unknown) => {
       if (commandName !== 'platformGetResources.getCachedResources') return undefined;
-      catalogReads += 1;
-      // The first read lands before the backend said which texts are restricted
-      const isRestrictedAsModelText = catalogReads === 1 ? undefined : false;
       return {
         status: 'available',
         resources: [
@@ -1177,7 +1168,7 @@ describe('TeamLayoutDialogWrapper confirm-write logic', () => {
             dblEntryUid: 'esv-uid',
             displayName: 'ESV',
             fullName: 'English Standard Version',
-            isRestrictedAsModelText,
+            isRestrictedAsModelText: undefined,
           }),
         ],
       };
@@ -1188,20 +1179,15 @@ describe('TeamLayoutDialogWrapper confirm-write logic', () => {
     act(() => {
       screen.getByText('%shareLayoutDialog_modelText_none%').click();
     });
-    const rowFor = (fullName: string) => {
-      const row = screen.getByText(fullName).closest('tr');
-      if (!row) throw new Error(`${fullName} row not found`);
-      return row;
-    };
-    expect(rowFor('English Standard Version')).toHaveAttribute('aria-disabled', 'true');
-    expect(sendCommand).toHaveBeenCalledWith('platformGetResources.getCachedResources', true);
 
-    // Real timers: the re-check is a real wait of MODEL_TEXT_RESTRICTIONS_RECHECK_MS
-    await waitFor(
-      () => expect(rowFor('English Standard Version')).not.toHaveAttribute('aria-disabled'),
-      { timeout: MODEL_TEXT_RESTRICTIONS_RECHECK_MS + 2000 },
+    expect(screen.getByText('English Standard Version').closest('tr')).not.toHaveAttribute(
+      'aria-disabled',
     );
-  }, 15_000);
+    // Asking the catalog to wait for the restrictions would hold the dialog's first read up to two
+    // seconds for an answer it does not use
+    expect(sendCommand).toHaveBeenCalledWith('platformGetResources.getCachedResources');
+    expect(sendCommand).not.toHaveBeenCalledWith('platformGetResources.getCachedResources', true);
+  });
 
   // On a project that has never shared a layout, `seedResourceList` seeds the resource lists from
   // the ADMIN'S PERSONAL selections — so writing them unconditionally would publish one person's

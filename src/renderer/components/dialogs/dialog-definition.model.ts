@@ -124,9 +124,10 @@ export type ResourcePickerDialogOptions = DialogOptions & {
    */
   allowSelectingInstalled?: boolean;
   /**
-   * When true, texts whose licensing terms prohibit their use as a model or base for a new
-   * translation are shown greyed out, with the reason, and cannot be picked. Set it when picking a
-   * model text, not a reference text. Defaults to false.
+   * When true, texts whose licensing terms restrict their use as a model or base for a new
+   * translation are shown greyed out, with the reason, and cannot be picked. The platform's own
+   * Base/Model pickers leave it unset: a restricted text can be picked there, and the pane that
+   * shows it carries its license notice. Defaults to false.
    */
   disableRestrictedModelTexts?: boolean;
 };

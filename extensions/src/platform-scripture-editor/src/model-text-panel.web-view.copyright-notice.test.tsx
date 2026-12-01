@@ -211,14 +211,16 @@ describe('ModelTextPanelWebView copyright notice', () => {
 });
 
 describe('ModelTextPanelWebView model text picker', () => {
-  it('offers restricted texts only as texts that cannot be chosen', async () => {
+  // A restricted text keeps its banner once chosen, which is how its license is shown here
+  it('lets a text whose license is restricted be chosen like any other', async () => {
     mockShowDialog.mockResolvedValue(undefined);
     configureModelText(undefined);
 
     renderWebView();
     fireEvent.click(await screen.findByRole('button', { name: 'Pick a text…' }));
 
-    expect(mockShowDialog).toHaveBeenCalledWith(
+    expect(mockShowDialog).toHaveBeenCalledWith('platform.resourcePicker', expect.anything());
+    expect(mockShowDialog).not.toHaveBeenCalledWith(
       'platform.resourcePicker',
       expect.objectContaining({ disableRestrictedModelTexts: true }),
     );
