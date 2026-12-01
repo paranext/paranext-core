@@ -7513,6 +7513,35 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   for a typed surface rather than a state key.
 - **Source:** PT-4346, global BCV control showing books from open resources.
 
+## adr-new-api-experimental-by-default: New public API is experimental unless the author is very confident in it
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** Most new public API is written for one feature, often with AI help, and has met only
+  one caller when it lands, so its shape is a guess. The guidance in `Paranext-Core-Patterns.md`
+  asked authors to mark an API experimental when it was not a confident, general-purpose contract,
+  which left unmarked as the default: an author who did not stop to weigh the criteria shipped a
+  stable API. A stable API can only be removed or reshaped through a deprecation cycle, because
+  extensions in other repos may depend on it. The Biblica model-text picker plumbing shows the cost:
+  it shipped unmarked in v0.6.0 (2026-11-05), PT-5108 stops using it (as of 2026-12-01, in review as
+  PR #3074), and removing it is now a breaking change.
+- **Decision:** Every new public API is experimental by default: `@experimental` plus
+  `'x-experimental': true` on its registration, or an export from the `./experimental` entry point
+  in `platform-bible-react` and `platform-bible-utils`. That covers a new member or parameter on an
+  existing stable declaration, too. An author leaves the marker off only when very confident the
+  contract will hold, and says why in the PR description. Reviewers (`pr-reviewer-contracts`,
+  `review-analyzer`) flag an unmarked addition with no stated reason.
+- **Alternatives:** **Keep the criteria-based rule** — rejected: it relies on every author judging
+  every addition, and the default when nobody judges is the expensive one. **Mark only AI-authored
+  API** — rejected: authorship is not visible in the code, and the problem is untested shape, not
+  who wrote it.
+- **Consequences:** More of the surface is experimental, so extension authors get fewer stability
+  guarantees until APIs graduate. No regular review graduates APIs yet; each graduation is a
+  deliberate change of its own, made when the API has a settled shape, tests and real callers.
+  **Revisit** when there is a cadence for graduating APIs, or if extension authors report that too
+  little is stable to build on.
+- **Source:** TJ Couch's direction to the team; PR #3074 review (PT-5108).
+
 ## adr-nfd-search-drops-partial-character-matches: Ignore-diacritics search drops matches that start or end inside a character
 
 - **Date:** 2026-10-29

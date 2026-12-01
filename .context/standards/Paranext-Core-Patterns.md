@@ -1490,14 +1490,18 @@ See `adr-chapter-marker-repair-at-the-save-boundary` for the why and the alterna
 
 ## Experimental APIs
 
-The `@experimental` marker applies to any PAPI surface — whether built into the platform or contributed by an extension. Mark an API experimental when it is not a confident, solid, general-purpose contract. Common cases:
+The `@experimental` marker applies to any PAPI surface — whether built into the platform or contributed by an extension.
+
+**New API is experimental by default.** Mark every new public API experimental — a new command, data provider, network object or event, settings key, exported type, function, component or hook, and a new member or parameter added to an existing stable declaration. Leave the marker off only when you are very confident the contract is solid, general-purpose and will hold, and say why in the PR description so the reviewer can weigh that call. Removing or reshaping a stable API is a breaking change that needs a deprecation cycle (see [API Surface TSDoc Requirements](Code-Style-Guide.md#api-surface-tsdoc-requirements)); an experimental one can change without one. Most new API fits at least one of these:
 
 - APIs designed for one particular UI or use case rather than a broad audience.
 - APIs whose shape is likely to change as you learn how they're used.
 - APIs added to unblock a feature without long-term-suitability review.
 - APIs not yet covered by tests in a meaningful way.
 
-Two complementary places apply the marker. Use both when you can.
+In `platform-bible-react` and `platform-bible-utils`, export a new symbol from the `./experimental` entry point (`src/experimental.ts`), not `src/index.ts`; that entry point is itself the marker. A new member or parameter on a symbol that is already stable gets an `@experimental` note naming it, for example `@experimental The \`catalogWaitMs\` parameter may change or disappear without notice.`
+
+Everywhere else, two complementary places apply the marker. Use both when you can.
 
 ### TSDoc (for IDE/type consumers)
 
@@ -1599,7 +1603,7 @@ The `@experimental` marker is **informational only** — experimental APIs behav
 
 ### Graduating out of experimental
 
-Once an API has a settled shape, meaningful test coverage, and has been validated against real use cases, remove the `@experimental` TSDoc tag and the `'x-experimental': true` field from its registration. No other changes are required.
+Once an API has a settled shape, meaningful test coverage, and has been validated against real use cases, remove the `@experimental` TSDoc tag and the `'x-experimental': true` field from its registration (or, in `platform-bible-react` and `platform-bible-utils`, move its export from `src/experimental.ts` to `src/index.ts`). No other changes are required. There is no scheduled review that graduates APIs; graduate one deliberately, in its own change, when it meets that bar.
 
 ### Deprecation note for events
 

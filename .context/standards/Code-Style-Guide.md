@@ -163,6 +163,7 @@ Code at the public **API surface** is read by extension authors using IntelliSen
 4. **`@example`** — for non-trivial functions, hooks, or components
 5. **Preconditions / failure modes** — when the call throws, returns `undefined`, or behaves differently from the naive expectation
 6. **`@deprecated <date> — <replacement>`** when superseding an older API; retain the old export marked deprecated rather than deleting it
+7. **`@experimental` on new API by default** — or, in `platform-bible-react` and `platform-bible-utils`, an export from the `./experimental` entry point. Leave it off only when you are very confident the contract will hold, and say why in the PR description. See [Experimental APIs](Paranext-Core-Patterns.md#experimental-apis)
 
 ### C# (XML Documentation)
 
