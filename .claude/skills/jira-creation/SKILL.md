@@ -239,6 +239,9 @@ open, in progress, or done. Read-only throughout.
   word must appear somewhere in the ticket, in any order. Use 3–6 phrases: the feature's name, its
   user-facing nouns, the PT9 form name, and distinctive wording from the requirements. Narrow a
   noisy phrase to `summary ~ "\"<phrase>\""` (Jira's `summary` is the title).
+- **Code names need the unquoted form.** For a file name, path or dotted identifier
+  (`webpack.config.base`, `update-from-templates.ts`), the phrase form can miss tickets that
+  contain it verbatim (verified 2026-11-24). Search such a term without the inner quotes instead.
 - **Run it through `executeRead` with `responseFields`**, because the default compact result
   leaves out `resolution`, `parent` and the status category even when `fields` asks for them
   (verified 2026-10-12):

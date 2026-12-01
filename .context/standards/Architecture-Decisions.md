@@ -3008,6 +3008,80 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   makes it a required check.
 - **Source:** PT-5015.
 
+## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
+
+- **Date:** 2026-11-19
+- **Status:** Accepted
+- **Context:** The isolated e2e suite takes about an hour, so an author needs to know which part to
+  run for a branch, and whether the branch needs a new spec. Nothing in the repository said which
+  source a spec exists to test: a spec's imports and selectors name what it drives, not what it
+  verifies, and an ordinary editor change reached 10 of 35 groups when every touched file counted.
+- **Decision:** `e2e-tests/tests/isolated/subset-sources.json` maps each key (a subset directory, a
+  loose spec, a spec key: one spec inside a subset that names sources of its own, or a prefix key:
+  a path prefix inside a subset, such as `scripture-editor/no-unasked-edits-`, that names the
+  sources of every spec starting with it, new ones included, and must match at least one spec file)
+  to repository path prefixes, and `e2e-tests/e2e-recommendations.ts` matches a branch's changed
+  files against it for `/review-paratext` Step 3.5. The rules:
+  - **`main` versus `incidental`.** `main` is source the group exists to test and produces a
+    recommendation; `incidental` is source the group only drives on its way and produces an
+    "also exercised" line, never a question.
+  - **A spec key or prefix key wins over its subset** for a file that reaches both, so a change to
+    one data provider file runs the specs that judge it (the `no-unasked-edits-` family), not the
+    whole editor subset. When the subset is recommended anyway, the key is folded into it. A family
+    of specs that shares its sources gets one prefix key rather than one spec key per spec, so a
+    new spec in the family is covered without a map edit. Spec keys of one subset that matched the
+    same files still collapse into one path-filter command, only when that command runs exactly
+    those specs.
+  - **What counts as runtime code.** `NON_RUNTIME` in `e2e-recommendations.ts` lists the shapes of
+    files no key could list (tests and their helpers, stories, docs, dotfiles, package and .NET
+    project metadata except the data provider's own project file, which pins ParatextData, image
+    and icon assets, formatter, linter, spelling and TypeScript configuration). A
+    unit test runs it over every tracked file under the source roots and fails on a file that is
+    plainly not app code but still classified as runtime; `LOADED_EXTENSIONS` in that test names the
+    file types the app does load. A file no key lists and `NON_RUNTIME` does not match is
+    "uncovered" (only files under `src/`, `extensions/src/` and `c-sharp/` are reported), one of
+    the conditions that can trigger the "does this need a new e2e test?" question (the others are
+    in the Add part of `/review-paratext`'s end-to-end tests step).
+  - **Lookups are deterministic; the app-behaviour judgment is the model's.** The script answers
+    what a path lookup can: the map's recommendations and also-exercised keys, uncovered files,
+    entry points, whether an e2e spec changed, stale prefixes and whether CI runs the editor list.
+    Whether the branch changes what the app does, which gates the "needs a new e2e test?" question,
+    is judged by the reviewing model from the diff. The judgment is not unit-tested and can vary
+    between runs; the step is advisory, so that is accepted.
+  - **Dependency changes get a pointer, not a judgment.** When a dependency changes (a package
+    file, the lock file, `dev-packages.json`, a .NET package reference, `global.json` or a patch
+    under `patches/`, recognised by file name in the changed-file list), the step only mentions
+    that the full isolated run (`npm run test:e2e:isolated all`) exists, takes about an hour and
+    runs nightly on `main`, because the nightly full run catches what a dependency bump breaks.
+  - **An unreadable `editor_paths` is `'unknown'`, not false.** If the path list in `test.yml`
+    cannot be parsed, `editorListRuns` is `'unknown'` and the report is still printed; answering
+    false would claim the editor spec list does not run when nothing was checked.
+  - **The tool is run with `npx tsx`, not `--no-install`.** A worktree without `node_modules` would
+    download `tsx` and still give a correct report, because the tool uses only Node built-ins.
+  - **Key completeness blocks; prefix existence only warns.** A subset or spec with no key fails
+    the unit test, because it would silently never be recommended. A prefix that names no tracked
+    file is reported as `stalePrefixes` and shown to the author as a warning, not a test failure. The
+    rule: block where silent staleness disables a safety gate (`editor_paths` in `test.yml`, whose
+    every entry must match a file, see `adr-e2e-core-set-per-pull-request`); advise where it only
+    weakens a suggestion a human reads. Existence is checked against git's file list, exactly as
+    cased, not the file system, which ignores case on Windows and macOS.
+- **Alternatives:** Derive the mapping from the specs (their imports, selectors and commands) —
+  rejected: it finds what a spec drives, not what it tests, and recommends close to the full suite.
+  A single prefix list per group with no main/incidental split — rejected for the same reason.
+  Path rules for "an app change" were rejected: every narrower rule had counterexamples, and a
+  coarse one still needed per-format exceptions. Rejected: parsing the dependency formats, counting
+  lock-file lines and reading capped lock-file diffs. Each misread some cases, for little gain over
+  the nightly run. Fail the unit test on a stale prefix — rejected: it would block pull requests
+  that move a source file for a reason unrelated to e2e, to protect a suggestion. Run the
+  recommended specs automatically — rejected: the step is a reminder and never starts a run or
+  blocks the review.
+- **Consequences:** A new group, or a new kind of non-app file, needs an edit to the map, to
+  `NON_RUNTIME` or to `LOADED_EXTENSIONS`, and the unit test says which. A map entry can be wrong
+  while every check passes (they prove an entry exists and names real paths, not that it is right),
+  so reviewers of an area check its entries. Revisit if the review shows the "add a test?" question
+  is noisy, or if specs gain declared sources that make a derived map possible.
+- **Source:** PT-5060.
+
 ## adr-editor-annotation-exact-locations: An annotation holds exactly the bytes its range names, and removal reporting follows whatever holds it now
 
 - **Date:** 2026-09-29
@@ -3157,6 +3231,69 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Source:** PT-4370 round 9; paranext-core PR #2823, scripture-editors PR
   paranext/scripture-editors#11.
 
+## adr-editor-clipboard-format-in-html-attribute: A hidden-marker view's clipboard format travels in an attribute of the copy's html
+
+- **Date:** 2026-10-30
+- **Status:** Accepted (short term). Long-term direction: USFM on the clipboard, read back with
+  Standard view's tokenizer, so one format serves every view and other programs (PT-4984).
+- **Context:** A view that hides its markers cannot paste what it copied from the copy's text or
+  its html: Lexical's html export carries no char or note attributes, milestones or figures, so a
+  pasted footnote gained closers (catalog row CB-3). The editor's own node copy does hold all of it,
+  but the editor's Ctrl+V and menu Paste start from `navigator.clipboard.read()`, which returns only
+  sanctioned types and drops `application/x-lexical-editor`. The `data-*` attributes of the html do
+  come through that read.
+- **Decision:** The editor writes the node copy into an attribute of the copy's html
+  (`data-platform-editor-node-copy`, on one inline `<span>` around the export) as well as into
+  `application/x-lexical-editor`, and reads it back through today's async read. The mechanics are in
+  `scripture-editors`' `docs/clipboard-semantics.md`, S5. A copy from a view that shows markers
+  carries a second attribute, `data-platform-editor-marker-text`, and a paste into a hidden-marker
+  view strips marker tokens from html carrying it, without a notice. The host has no part in it:
+  paranext-core has no clipboard command.
+- **Alternatives considered:**
+  - _A host command running a native paste (`webContents.paste()`), whose `paste` event carries the
+    flavor._ PAPI commands are reachable over the unauthenticated WebSocket on 8876, so a web page
+    in the user's browser could paste the clipboard (a password just copied) into a focused editor,
+    where it is saved and can be read back. Refusing connections with an `Origin` is a header
+    stopgap, and does not stop such a page sending a notification whose click command the renderer
+    then runs for it. The paste also lands wherever focus is, which needs a focus workaround in the
+    menu component.
+  - _A web custom format (`web application/x-lexical-editor`, through
+    `navigator.clipboard.write`)._ It survives the read, but cannot be written in the copy event, so
+    it needs an async second write: rejected when the document is not focused, broken by concurrent
+    writes on Linux, and unseen by a native paste such as the macOS app menu's.
+  - _Carrying everything in the html's own elements._ Rewrites Lexical's export and import for every
+    node type, and other programs' html still would not have it.
+- **Consequences:**
+  - No main-process surface, and no focus requirement beyond the document having focus, which the
+    read needs anyway.
+  - The attribute holds what the view hides (a figure's caption, a collapsed note's text) and about
+    doubles the html, so any program reading attributes can see those; TJ accepted this
+    (2026-10-30). Any program can also write the attribute, which goes through the same guarded parse
+    as the flavor; TJ does not mind forged data (2026-10-30).
+  - Any program can likewise write `data-platform-editor-marker-text`, and html carrying it has its
+    marker tokens stripped on paste with no notice (catalog CB-14).
+  - A pasted node copy is accepted only when every node in it is of a type a hidden-marker view's
+    document holds; otherwise the paste falls back to the html.
+  - A copy that goes through another editor loses the attribute and pastes as html (catalog row
+    CB-14; open work on PT-4984).
+  - The read raises no `paste` event, so during a chapter load `usePauseEditing` holds off the paste
+    chords by key (and the cut chord, which raises no `cut` event), and the Edit flyout's Paste is
+    refused by the web view's read-only check. The right-click menu runs its Paste and Cut as editor
+    commands, with no event to hold off, so `usePauseEditing` holds off `contextmenu` instead and the
+    menu does not open during the load. A menu already open when the load begins still runs its
+    items; what they do is not saved, and cut text returns when the new chapter loads.
+  - The hold-off starts after the chapter's last save. The chapter-switch flush runs in the commit
+    that changes the chapter selector, the loading flag is set in an effect after it, and
+    `usePauseEditing` attaches its listeners a commit later. A paste or keystroke in that gap, or a
+    clipboard read landing after the flush, is not held off and is not saved
+    (`isEditorContentForChapter` refuses it): it shows in the chapter being left until the new one
+    replaces it. A read started in that gap can also outlast a short load, and then lands in the new
+    chapter and is saved there (seen in `in-editor-paste.spec.ts`). TJ chose to leave this window
+    as it is (2026-10-30): it only affects an edit made after asking to leave the chapter.
+  - Checked on Electron 39 on Linux and on Windows (probes), and end to end on Linux by
+    `in-editor-paste.spec.ts`. macOS was researched, not run.
+- **Source:** PT-4921; paranext-core#2976, paranext/scripture-editors#43.
+
 ## adr-editor-collapsed-note-hides-its-annotations: An annotation inside a collapsed note is not shown, as in Paratext 9
 
 - **Date:** 2026-10-01
@@ -3190,6 +3327,38 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   by `.claude/agents/pt10-reuse-scout.md`. Deleting it rather than marking it superseded is the
   carve-out described under "Don't rewrite history" above. Git history keeps the text.
 - **What covers this ground instead:** `adr-pop-ups-stay-at-interface-scale`.
+
+## adr-editor-control-characters-entered-as-spaces: Every view takes an entered C0 control character in as a space, and the editors keep U+001A and U+000B for themselves
+
+- **Date:** 2026-11-11
+- **Status:** Accepted (TJ, 2026-11-11: "use U+000B and we don't lose U+2028").
+- **Context:** Standard view's marker settle rebuilds a paragraph from its text. It wrote the
+  display-only line break (shown before a verse in a view without spacing) as U+2028, then stripped
+  every U+2028 before tokenizing, so a real U+2028 was lost (catalog T-19). The
+  break needs a character that JavaScript's `\s` reads as whitespace, so the positions either side
+  of it stay apart, and that no text can hold. Only Standard view turned entered control characters
+  into spaces (for its U+001A stand-in, `adr-editor-nbsp-spelling-follows-project-setting`), and
+  not U+0000.
+- **Decision:** The settle spells the display-only break as U+000B (vertical tab). Every view takes
+  each C0 control character but tab, LF and CR that the user types, pastes or drops in as a space —
+  plain text, html and a node copy alike — through the rule that drops an entered U+FEFF
+  (`InvisibleCharactersPlugin`, `normalizeEnteredText`; catalog EV-6). ParatextData reads every such
+  character as a space (`ScrText.ProcessBookOrChapterText`, pinned by
+  `ControlCharacterReadCaptureTests.cs`), so no loaded text holds one, and so the editors can keep
+  U+001A (Standard view's no-break-space stand-in) and U+000B for their own use. If a ParatextData
+  upgrade turns that test red, a stored U+000B would reach the editor and its settle would drop it. Text a document already holds is never changed on input; a load keeps its own rules.
+- **Alternatives:** **Keep U+2028 and escape a real one in the settle's text** — rejected: every
+  reader of that text that counts positions would have to know the escape. **A noncharacter or
+  private-use code point** — not whitespace to `\s`, so the caret positions either side of the
+  break would collapse; private use also occurs in some projects' text. **Drop an entered control
+  character instead of making it a space** — rejected: it would join the text either side, and the
+  user wrote something there.
+- **Consequences:** A new internal use of a control character can rely on no entered or loaded
+  text holding one, but must say so beside it and name the rule. A library host that loads USJ
+  holding a control character into a view other than Standard (Paratext's reader never gives it
+  one) keeps it until a settle in the Unformatted view (library only), which removes a U+000B. Applied delta ops
+  are not filtered outside Standard view: they carry what another editor already took in through
+  the same rule.
 
 ## adr-editor-edit-side-effects-shared-module: Editor edit side effects (version-history snapshot, sync-blocked notice) live in one shared module
 
@@ -3248,9 +3417,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `NBSP_STAND_IN`, U+001A (SUBSTITUTE) — in its tree, in the settle's USFM fragments, in paste and
   for a typed U+00A0 — and `~` is an ordinary character. One helper in the editor
   (`getNbspSpelling`) supplies the spelling to every layer.
-  - **Why U+001A:** ParatextData's `ScrText.GetText` turns U+0001–U+0008 and U+000E–U+001F into
-    spaces on every read (measured), so no project text can hold it and the stand-in collides with
-    nothing. Bidi class BN, line-break class CM (no break before it), one grapheme. Not U+0000 (the
+  - **Why U+001A:** ParatextData's `ScrText.GetText` turns every C0 control character but tab, LF
+    and CR into a space on every read, U+000B and U+000C included (`ScrText.ProcessBookOrChapterText`,
+    pinned by `ControlCharacterReadCaptureTests.cs`), so no project text can hold it and the
+    stand-in collides with nothing. Bidi class BN, line-break class CM (no break before it), one grapheme. Not U+0000 (the
     editor's settle-scope signature separator), U+000B/U+000C (whitespace to JavaScript) or
     U+001C–U+001F (bidi separators).
   - **It looks like a no-break space:** a one-glyph font family, `PlatformEditorNbspStandIn` (an
@@ -3438,6 +3608,55 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   documents is `insertCommentAtCurrentSelection` in
   `extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx`.
 
+## adr-editor-unsaved-edits-lose-to-unclaimed-updates: Without a claim on the chapter, an incoming chapter wins over the editor's unsaved edits, and the user is told
+
+- **Date:** 2026-11-06
+- **Status:** Accepted
+- **Context:** The Scripture editor claims its chapter while the user is actively editing it (see
+  `adr-editor-yields-to-window-focus-subject`); a differing incoming chapter is then held back and
+  the editor's copy is pushed over it. Without the claim, the incoming chapter replaces the editor.
+  But edits the editor had not saved yet were treated two ways: a save still waiting out the 700 ms
+  debounce was flushed first, so it overwrote the outside change on disk ("recent typing wins"),
+  while a save held back behind a write still in flight was thrown away with only a log line that
+  alarmed testers even in the harmless case. PT-4970 ("Step 2") proposed letting the outside change
+  win, and UX accepted losing up to about half a second of typing to it.
+- **Decision:**
+  - The claim decides who wins. With it, the editor's edits win (unchanged). Without it, the
+    incoming chapter wins: unsaved edits, whether still waiting on the debounce or held back
+    behind a write in flight, are thrown away, and the user is warned in the log and notified
+    (`discardUnsavedEdits` in the web view, called by `useEditorPdpSync`'s replace path). A
+    Send/Receive merge is treated the same way.
+  - To keep that loss rare, the editor sends its waiting edits as soon as it loses the claim
+    instead of waiting out the debounce: on window blur, on focus leaving the editor or the
+    footnotes pane for something else in its web view, on a chapter switch, and on page teardown. A save already in flight
+    still holds the new one back; the held edits reach the backend when that save's update comes
+    back to an editor still showing the chapter.
+  - Edits lost because the editor left the chapter or closed while a save was in flight are
+    warned about and notified the same way, until PT-5043 sends them instead. Leaving is reported
+    when the next chapter replaces the editor, not at the chapter switch: until then the editor
+    still shows the chapter, and a user who comes back to it in time still has the edits sent.
+- **Alternatives:** Keep "recent typing wins" (flush before replacing): rejected, because it
+  silently overwrites a change made outside the editor (Find & Replace, a merge) with a copy that
+  predates it. Merge the unsaved edits onto the incoming chapter: not done; several days of work
+  and a team/UX decision on overlapping changes (PT-4992 records it as an option). Send waiting
+  edits on claim loss even while a save is in flight: rejected, because the two saves would race to
+  disk in either order.
+- **Consequences:** The window in which typing can be lost shrinks to "a save is in flight when the
+  claim ends", which is usually a fraction of a second. A save the backend reformats (Unicode
+  normalization and some invisible characters: rows S-5 and S-6 of
+  `Scripture-Data-Fidelity-Catalog.md`) comes back looking like an outside change, so held edits
+  behind it are thrown away and reported even though nothing else changed the chapter; held edits
+  therefore get the plain "not saved" notice, never the "changed outside this editor" one. That
+  loss is catalog row O-15, which PT-5043 is to fix. A loss on leaving a chapter is reported once,
+  when the next chapter replaces the editor, however many edits reach it while that chapter loads.
+  While the next chapter
+  loads after navigation, the editor holds off typing, pasting and the like (`usePauseEditing`), but
+  an edit that does not come through its own keyboard (for example from the footnotes pane) can
+  still reach the chapter being left. Its save is refused (`isTypingLostToNavigation`) or thrown
+  away, and it is reported as lost when the next chapter replaces the editor; PT-5043 is to send it
+  to the chapter it was made in.
+- **Source:** PT-5048; paranext-core PR #2998.
+
 ## adr-editor-yields-to-window-focus-subject: The Scripture editor's typing hold yields to the window focus subject
 
 - **Date:** 2026-10-29
@@ -3495,6 +3714,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   differing update from another view is held back for up to `EDITOR_OWNERSHIP_WINDOW_MS`, and this
   view's copy is pushed over it.
 - **Source:** PT-4968
+- **Amended 2026-11-06:** an incoming chapter the editor has no claim on no longer flushes pending
+  saves before it replaces the editor; the edits are thrown away and the user is told. Losing the
+  claim sends waiting edits at once instead. See `adr-editor-unsaved-edits-lose-to-unclaimed-updates`.
 
 ## adr-empty-is-zero-state-primitive: shadcn `Empty` is the zero-state-with-action primitive; `EmptyState` stays message-only
 
@@ -3640,6 +3862,95 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   false alarm. Marker sites 1 and 2 of `adr-connection-lost-is-renderer-local` are closed; site 3
   (accelerators behind the overlay) is PT-4851 and needs main to notice a window's port dying on
   its own. The `TODO(PT-4435)` reconnect markers are re-homed on PT-4495.
+
+## adr-extensions-load-through-sandbox-loader: Extension files load through the host's own vm wrapper, and the remaining module and code-generation routes are locked at activation
+
+- **Date:** 2026-11-09
+- **Status:** Accepted
+- **Context:** PT-1566. The extension host restricted extension imports only by replacing
+  `Module.prototype.require` with a shim, and loaded each extension's entry file with Node's own
+  `require(dir)`, so extension code ran as an ordinary CommonJS module. That left routes to
+  blocked Node modules the shim never saw: dynamic `import('fs')` (served by the ESM loader, not
+  `require`), Node's loader through `module.constructor._load` and `require.cache`,
+  `process.mainModule`, and the `process` helpers `getBuiltinModule`, `binding`, `_linkedBinding`
+  and `dlopen`. Code could also be built from strings through the `constructor` of any function
+  literal (plain, async, generator, async generator) even though `eval` and `Function` were
+  deleted from the global object. Running this branch's `evil` extension (16 sandbox probes at the
+  time) against the extension host as it was before the change refused only 4 of the 16 probes.
+- **Decision:** (1) **Loader over hooks.** `loadExtensionModule`
+  (`src/extension-host/services/extension-sandbox.util.ts`) reads the entry file and compiles it
+  with `vm.compileFunction` without an `importModuleDynamically` callback, handing it a plain
+  `module`/`exports` and a bare `require` that calls `requireForExtension` (`extension.service.ts`).
+  Extension code never touches Node's CommonJS loader, module cache or dynamic-import machinery, and
+  `import()` rejects. (2) **String-built code is blocked by locking prototypes at activation**
+  (`blockCodeGenerationFromStrings`): `eval` and `Function` are deleted and the four function
+  prototypes' `constructor` is made a non-writable, non-configurable function that throws. Each kind
+  gets its own throwing function carrying the original's `name` and `prototype`, so
+  `.constructor.name`, `instanceof` and `util.inspect` still tell function kinds apart; only a
+  reference to an original constructor taken before the lockdown stops matching `fn.constructor`.
+  (3) **`process` helpers are replaced with throwing stubs at activation**
+  (`blockProcessModuleAccess`: `getBuiltinModule`, `binding`, `_linkedBinding`, `dlopen`,
+  `loadEnvFile`, `_getActiveHandles`, `_getActiveRequests`, `execve`), `process.mainModule` is set
+  to `undefined`, and `process.stdin` (a file stream carrying `fs`, because the host's standard
+  input is the null device: `/dev/null`, `NUL` on Windows) is replaced with an empty stream.
+  **`papi.logger` is narrowed** to a frozen object of the seven logging methods
+  (`createExtensionLogger`), because electron-log's `transports.file` can point the log file and
+  `readAllLogs` at any path and freezing the logger is shallow; the methods are bound, not wrapped,
+  so the caller shown on each log line is still the extension's. (4) **The
+  `Module.prototype.require` shim is removed.** Entry files no longer go through it, and as a
+  backstop it stopped little: a leaked real `require` carries `.main` and `.cache`, which reach
+  Node's loader around it. It also refused the host's own `require` calls made after activation
+  started. Refusals from the loader and the lockdowns contain `not allowed in extensions`. The
+  `evil` extension's probes and `extension-sandbox.probes.test.ts` (which runs them in a child Node
+  process with and without the lockdowns) are the regression guard. The host gets its loader only
+  from `lockDownAndCreateExtensionLoader`, which applies both lockdowns first, so no extension can
+  load before them; the probe test loads `evil` through that function. The running host's wiring is
+  checked end to end rather than by reading `extension.service.ts` as text (rejected as brittle):
+  `evil` returns each phase's results from the `evil.getSandboxProbeResults` command, which the
+  smoke E2E test `extension-sandbox.spec.ts` reads from the dev app and CI's `check packaged
+  extension sandbox` step reads from the packaged build on every platform (non-blocking on macOS,
+  like the E2E step). The spec loads `evil` by launching with `test.use({ devNoisy: true })`: CI
+  runs the smoke suite with `DEV_NOISY=false`, so without that line `evil` never loads there.
+- **Alternatives:** (A) An ESM loader hook (`module.register`) plus caller detection to refuse
+  dynamic imports from extension files — rejected: it closes only `import()`, leaves the loader
+  and cache reachable, and identifying the caller from a resolve hook is fragile. (B) Starting the
+  extension host with `--disallow-code-generation-from-strings` — rejected: it is process-wide
+  from the first line, so it also applies to the host and its bundled libraries, and setting it
+  later with `v8.setFlagsFromString` has no effect (checked in plain Node 22). (C) Process-level
+  isolation (Node's `--permission` model, or a process per extension) — deferred as out of scope:
+  it is the only route to a hard boundary but changes how extensions are hosted.
+- **Consequences:** This is an in-process sandbox. It closes the module-loading and
+  string-compilation routes listed above; it is not a hard security boundary, because every
+  extension shares one JavaScript realm and one `process` with the host. Known to remain open as of
+  2026-11-09: a `net.Socket` built from `process.stdout.constructor` or
+  `process.stderr.constructor`; the rest of the `process` surface (`kill`, `send`,
+  `report.writeReport`, `chdir`, `env`); and, in dev builds, grabbing host functions from stack
+  frames through `Error.prepareStackTrace` and `CallSite.getFunction()`. Also open (added
+  2026-11-18): after the host calls `fetch` once, Node's built-in HTTP client (undici) on
+  `globalThis[Symbol.for('undici.globalDispatcher.1')]` makes requests that skip `papi.fetch`;
+  harmless while `papi.fetch` passes requests through unchanged. The published type of `papi.logger`
+  in `@papi/backend` narrows from electron-log's `MainLogger` to its seven logging methods; no known
+  extension used anything else. A follow-up audit of the `process` surface is recommended (not filed
+  as of 2026-11-09). Extensions that relied on string-built code or on Node's `module` beyond
+  `exports` break; neither was supported. The extension module cache is no longer involved: a
+  reloaded extension re-reads its file, and nothing deletes `require.cache` entries. Only
+  CommonJS-shaped entry files load (an ES module entry with `import`/`export` syntax fails to
+  compile); `exports.default` still works. The entry file is resolved literally from the manifest's
+  `main` (with `.ts` changed to `.js`), not by Node's `require(dir)` through the directory's
+  `package.json` `main` or `index.js`: every core extension agrees as of 2026-11-09, but a
+  third-party extension whose `package.json` `main` differs from its manifest `main`, or whose
+  manifest `main` has no file extension or names a directory, now fails to load, with an error
+  saying that `main` must name the built `.js` file exactly. Scripts compiled with
+  `vm.compileFunction` do not get Node's source-map rewriting, so the dev extension host installs
+  its own `Error.prepareStackTrace` (`installSourceMappedStackTraces`). `loadExtensionModule`
+  records each extension file's inline source map every time it loads the file, so a rebuilt
+  extension is mapped through its new map; host frames are mapped through the source maps Node
+  recorded when tsx transpiled them. `source-map-support` was rejected because it caches maps by
+  path for the life of the process, so extensions rebuilt in dev were mapped through their old map.
+  Packaged builds install none of this, since extensions ship without source maps there. Packaged
+  builds are checked automatically in CI on Linux, Windows and macOS (see above). Revisit if process
+  isolation is taken up. Supersedes in part the mechanism described in `adr-licensing-boundary`
+  ("shimming `Module.prototype.require`"); the licensing decision there is unchanged.
 
 ## adr-find-block-boundary-whitespace: Find tolerates a whitespace gap only at block boundaries, never mid-paragraph
 
@@ -5101,6 +5412,57 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Source:** PT-4262 implementation (PR #2632), where the review asked why the mandated dependency
   was not used.
 
+## adr-home-closes-after-opening-a-project: In Simple mode, the editor closes Home through a new `papi.webViews.closeWebView` once a project opened from it has opened, before the "Updating project view" cover lifts
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** Simple mode shows one project at a time, so a user who opens a project from Home was
+  left looking at Home with the project open behind it. The product owner asked for Home to close
+  once a project from it has opened — only Home, only in Simple, with no general "close after use"
+  mechanism for other windows. PAPI had no way to close a web view: `papi.webViews` could open,
+  reload and read web views, and the renderer's `closeTab` was not exposed.
+- **Decision:** Add `papi.webViews.closeWebView(webViewId)`, marked `@experimental`. The main
+  process's web view router sends it to the window that holds the web view, as it does
+  `reloadWebView`; with no such window it answers `false`, and with a window it could not ask it
+  throws rather than fall back to the focused window. That window's shard waits out a layout load
+  in flight, as the move's close half does, so the load cannot put the web view back, then removes
+  its tab, and `onDidCloseWebView` fires as for the user's own close. It refuses a tab the user
+  cannot close (`isClosable: false`), such as Simple mode's fixed columns. Home passes its own id
+  to `platformScriptureEditor.openScriptureEditor` as `webViewIdToCloseOnOpen` whenever it opens a
+  project. In Simple mode the editor closes that web view once its own open has succeeded and only
+  then lifts the "Updating project view" overlay (`finishOpenFromView`), so Home is gone before the
+  project shows; it does so whether or not a Get or Sync that Home started is still running. A
+  failed open, including an editor that answers with no web view, closes nothing and the user is
+  told. Because the closed Home can no longer record the project as recently opened, the editor
+  records it after closing Home; when the close fails Home is still open and records it itself.
+  The editor's open command also returns without waiting for Find and Checks to follow the new
+  project.
+- **Alternatives:** **Click Home's own tab close button in `window.top.document`** — no new API,
+  but it breaks silently with rc-dock's tab markup, has an extension reach into the host page's DOM,
+  and relies on same-origin web views reaching `window.top` (PT-2649). **Home closes itself once the
+  editor's open command answers** — the first version: the overlay lifts before the answer reaches
+  Home, so Home showed in front of the project for the round trips between the overlay lifting and
+  the close, which the product owner did not want. **Keep the overlay up until Home reports it has
+  closed** — the overlay is released by the editor's own did-finish event, so this needs a second
+  handshake across three processes for one caller. **Keep Home open while a Get or Sync it started
+  is running** — the product owner's first choice, reversed after seeing it: Home coming back once
+  the overlay lifted was unexpected. **Report a later failure of such a request as a
+  notification** — not now: the product owner is designing how sync status shows generally, and
+  asked for nothing more here. **Leave Home open while it is its window's last docked tab** — Home
+  cannot see the dock through PAPI, and closing it then does what the user's own close does (Home
+  is docked again, or the window closes).
+- **Consequences:** Any extension can now close an open web view by id, except one whose tab the
+  user cannot close, and any caller of `openScriptureEditor` can name the web view it opened from
+  to have it closed the same way. The overlay stays up for one close round trip longer; the project
+  is usable at about the same moment as before. With several opens from Home running at once, the
+  first to succeed closes Home; an open still running then goes on, but if it fails the user is not
+  told, since its failure would have shown from Home. A Get or Sync started from Home that fails
+  after Home closed is not reported unless its failure has a notification of its own, until that
+  sync status design lands. Find and Checks can still be following the previous project for about a
+  second after the open command answers; overlapping switches could already interleave these
+  updates, since the overlay lifts before them.
+- **Source:** PT-4829.
+
 ## adr-implied-paragraph-reports-p-and-bar-follows-top-level-block: Verses outside any paragraph marker report `p`, and the character-marker bar follows the caret's top-level block
 
 - **Date:** 2026-11-12
@@ -5725,6 +6087,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   LICENSING.md, "What a third-party extension links against".
 - **Source:** the AGPL relicense (`LICENSING.md`, per-directory `LICENSE` files); rule settled during
   the relicense code review; PAPI question raised in the review of #2654.
+- **Amended 2026-11-09 (PT-1566):** superseded in part by
+  `adr-extensions-load-through-sandbox-loader`. The host now supplies the `@papi/*` modules
+  through the `require` it hands each extension file when it loads it (`requireForExtension`);
+  the `Module.prototype.require` shim is removed. The licensing decision and the Extension
+  Interface it relies on are unchanged.
 
 ## adr-lightweight-decision-log: Keep a lightweight, gate-free architecture-decisions log
 
@@ -6368,7 +6735,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     whether a menu may change under the pointer while it is open, and with it whether the authoring
     rule below stands. TODO(PT-5037): settle or change D3 per that review, then drop this note.
     Every surface updates while open: toolbar, web view top menus, self-rendered menus, tab menus
-    and overlay context menus. On the macOS menubar, enabled/checked update in place on the
+    and overlay context menus. The exception is a tab menu opened in the overlay with
+    `openMenuInOverlay`, which shows the menu as it was when it opened
+    (`adr-tab-menus-open-in-the-overlay`). On the macOS menubar, enabled/checked update in place on the
     existing native items; a visibility or structure change rebuilds the menubar, because
     evaluation removes hidden items and prunes emptied containers. Behaviour while a native menu is
     open is unverified on a real Mac as of 2026-11-02. `enabledWhen` became allowed on tab-menu and
@@ -7576,6 +7945,60 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   pruned, including for deleted projects. A write shows once the setting reports it back, a round
   trip to the extension host. A hidden panel needs no catch-up: the switch reloads it like a visible
   one, and picking the selection is data, not layout.
+
+## adr-papi-connection-identity-and-access-table: Main identifies each PAPI connection by a per-launch secret and restricts a short list of request types by identity
+
+- **Date:** 2026-11-13
+- **Status:** Accepted
+- **Context:** The PAPI WebSocket on `localhost:8876` checked nothing at connect, so any local
+  process and any page open in the user's browser could call every request type and register any
+  unclaimed one, including a sensitive one before its real handler started. A sweep found a
+  browser page could change the proxy and DBL server addresses while the saved passwords stayed in
+  use, delete or switch the registration, decrypt anything protected with `papi.dataProtection`,
+  and read the whole main log. The only guard was an `Origin`-header check on
+  `requestRegistryTokens:getAccessToken`, which trusted a header the caller supplies.
+- **Decision:** Main issues two secrets (`crypto.randomBytes(32)`, base64url) to each child each
+  time it launches it: over fork IPC to the extension host, before any extension loads; on standard
+  input to packaged .NET; in an environment variable set only in the spawn options to .NET in
+  development, where `dotnet watch` passes it to each restart. The child presents the client secret
+  in the `x-papi-client-secret` handshake header and closes unless main's reply carries the server
+  secret in `x-papi-server-secret`; it uses them once and drops them. Main keeps only a SHA-256
+  digest of each client secret and tags every connection `main`, `renderer` (port broker),
+  `extensionHost`, `dotnetDataProvider` or `unidentified`; a wrong secret is refused with 401, a
+  second connection of an open launch with 409, and an earlier launch's connection is closed when
+  the next launch connects. A frozen table in `src/shared/data/request-access.data.ts` names, for a
+  short list of request types, who may call (main always may) and the one identity that may
+  register. Registrants can restrict their own handlers with `allowedCallers` on
+  `NetworkMethodHandlerOptions`, ignored for a request type the table restricts. `RpcServer` enforces both on every
+  remote call (before the event branch, per request in a batch) and registration;
+  `RpcClient.request` enforces them on the in-process shortcut, and .NET's `PapiClient` calls its own
+  handlers directly. The `Origin` check is removed.
+- **Alternatives:** Deny by default: closes the browser-page hole, but every external client would
+  need a credential route, and it reverses the position that browser clients (the OpenRPC
+  playground, browser-based testing) are legitimate. Read-only unless identified: needs every
+  request type classified. Presenting the secret in a grown `network:announcePeer`: the connection
+  would exist unidentified until it arrived, so a registration could come first. Hard-coding
+  extension commands in core's table: core would have to know other repos' command names;
+  extensions declare `allowedCallers` instead. A shared secret between a WebViewController and its
+  WebView: same-origin WebViews can read each other and share one connection. Encrypting the socket
+  (`wss`): loopback traffic never leaves the machine, the server secret already proves main to its
+  children, `wss` identifies no client, and it would need a per-launch certificate, pinning in `ws`
+  and C#, and a user-installed trusted certificate for browsers, which breaks the playground. A C#
+  copy of the table: no third-party code runs in .NET, and a second copy would drift.
+- **Consequences:** The guarantee for a restricted request type is "only the extension host
+  process", not "only the extensions that hold the privilege": every extension shares the host's
+  realm and connection, so a malicious installed extension can still send anything on it (PT-5072
+  decides how to separate extensions). A WebView can drive its window's connection, so rows that
+  allow `renderer` allow a WebView. Unidentified clients keep everything not on the list, including
+  writes to project data and settings. A child started without main (`npm run start:data`, VS Code's
+  "Debug .NET Core", `npm run start:extension-host`, "Debug Extension Host") has no secret, connects
+  unidentified, and loses the restricted features; if that ever matters while debugging, the route
+  to add is dev-only: in unpackaged builds main writes both children's secrets to a user-only file,
+  and a standalone child reads it when it was handed nothing. No child reconnects today; reconnect
+  work (PT-4495) will need a way to obtain a fresh secret. The secret-delivery channel is the one a
+  dynamic port (PT-4109) can reuse. Event ownership is unchanged (PT-5073). A new sensitive request
+  type goes in the table, with a test that its string matches the constant its handler registers.
+- **Source:** PT-2893; the Marketplace's use of `allowedCallers` is PT-5074.
 
 ## adr-papi-port-blocked-at-the-session: Renderer windows are kept off the PAPI port by the main process's session, not by the renderer alone
 
@@ -9421,6 +9844,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   follow-up above, previously tracked as PT-4750, is retargeted to PT-4884 (throw codes instead of
   returning them); revisit it together with the WebSocket-authentication and consent-prompt
   conditions above.
+- **Amended 2026-11-13:** Main now identifies each connection by a per-launch secret, and only the
+  extension host process may call `requestRegistryTokens:` request types and only the data
+  provider main launched may register them (`adr-papi-connection-identity-and-access-table`). The
+  `Origin`-header stopgap described above is removed. A web page or WebView can no longer send the
+  request type, because it is not the extension host's connection. The public PAPI surface gives
+  extensions no way to send this request type, so an honest extension reaches it only through the
+  privilege getter, which checks the allowlist; a malicious extension sharing the host's connection
+  can still send it directly. This meets the WebSocket-authentication revisit
+  condition the 2026-11-03 amendment refers to; the consent-prompt and PT-4884 conditions remain.
 
 ## adr-renderer-crash-reload-is-user-driven-and-uncapped: React-level crash recovery is one user-driven reload with no budget, unlike the process-level path
 
@@ -10534,6 +10966,59 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Decision:** Move it to `lib/platform-bible-utils/src/promises/`, alongside `AsyncVariable`, `Mutex` and `PromiseChainingMap`, and export it from `platform-bible-utils`. Core imports it from the package like any other consumer.
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
+
+## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
+
+- **Date:** 2026-11-18
+- **Status:** Accepted
+- **Context:** Every keyboard shortcut shown in the app (menus, context menus, the menu bar, button
+  tooltips) renders through `ShortcutKeys` in `platform-bible-react`. A tooltip on the keycaps that
+  reads the shortcut out ("Press Control and +") was requested. As a prop, the localized template
+  would have to be threaded through `TabToolbar`, `TabDropdownMenu`, `PlatformMenubar` and every
+  context menu, and every web view that renders one would have to fetch it; a menu that forgot
+  would silently have no tooltip. Keycaps also appear inside other tooltips (Undo/Redo,
+  Back/Forward), where a tooltip of their own cannot open.
+- **Decision:** `ShortcutKeys` always offers the tooltip. It reads the localized template, and the
+  language to join the keys in, from `ShortcutKeysLocalizedStringsProvider`, which the
+  platform puts at the root of the main window (`src/renderer/index.tsx`) and of every web view (the
+  mount call in `web-view.service-shard.ts`), through `ShortcutKeysLocalizationRoot`.
+  `TooltipContent` marks its content with `InTooltipContext`, and `ShortcutKeys` adds no tooltip
+  there. Without a provider, or while the strings load, the keycaps render without a tooltip.
+  Extensions bundle their own copy of `platform-bible-react` (it is not in the extension webpack
+  `externals`), so a context made with plain `createContext` in one copy is invisible to another.
+  Both contexts are therefore made by `getSharedContext`, which keeps each in a
+  `Symbol.for('platform-bible-react.context.<name>')` slot on `globalThis` and reuses a slot another
+  copy already filled; each web view's bootstrap copies those slots from the main window into its
+  frame before the web view's code runs, as it copies `WebViewErrorBoundary`.
+- **Alternatives:** **A prop on `ShortcutKeys` threaded by each caller** — rejected: it is a pattern
+  every menu and extension has to follow, and missing it fails silently. **An opt-out prop for
+  keycaps inside a tooltip** — rejected for the same reason; the tooltip content knows it is a
+  tooltip, so it says so. **English text built into the component** — rejected by
+  `adr-shared-components-take-localized-strings`. **Make `platform-bible-react` a web view external**
+  so every extension uses the host's copy — rejected for this change: it alters how every extension
+  is built and versioned, which is a decision of its own; the shared slots work with bundled copies.
+- **Consequences:** This narrows `adr-shared-components-take-localized-strings` for one string: the
+  component still takes a localized string, never a key, and never composes the caller's text, but
+  the host supplies it once through context rather than each caller through a prop. The template
+  holds its own grammar (`Press {keys}`); the component fills `{keys}` with
+  `formatReplacementStringToArray`, joining the key names with `Intl.ListFormat` without a serial
+  comma, in the language `%shortcutKeys_tooltip_language%` names. That string is localized beside
+  the template, so a locale that has not translated the template falls back to English for both, and
+  the "and" never comes from a different language than the rest of the sentence. The readout is
+  worked out only while the tooltip is open. An open tooltip is the topmost Radix layer and would
+  swallow a menu's Escape, so `ShortcutKeys` closes it on any keydown before the menu sees the key.
+  The root costs each web view one localized-strings subscription. UX decided (PR #3036) that every
+  shortcut gets the readout, including Windows and Linux hints it mostly repeats, as a documented
+  exception to the redundant-tooltip rule in Guidelines/Tooltips; that it opens after the pointer
+  rests on the keycaps for 400 ms; and that screen readers keep hearing the keycap glyphs for now.
+  Key names are English for now, as the hints themselves are (`TODO(PT-4629)`). The value a shared
+  context holds is read by copies built from different versions of the library, so its shape must
+  stay readable by older and newer copies; an extension built against a version without these slots
+  shows no keycap tooltip. `platform-bible-react` used outside the app, such as in Storybook, shows
+  no keycap tooltip unless it adds the provider. The web view half is mounted from generated script
+  text, so `shortcut-keys-localization-root-wiring.test.ts` pins its wiring the way the error
+  boundary's wiring test does, and `web-view.service-shard.test.ts` runs the generated bridge under
+  `vm`.
 
 ## adr-shrink-step-override-context: The shrink-step test seam is a context, not a prop on every toolbar
 
@@ -11667,6 +12152,57 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`2026-08-25-pt-4282-tab-move-menu-design.md`), Paratext 9 `ParatextFloatWindow.SetText`
   and `MainForm`'s Window menu.
 
+## adr-tab-menus-open-in-the-overlay: Web view tab toolbar menus open in the overlay and hand the pick back
+
+- **Date:** 2026-11-18
+- **Status:** Accepted
+- **Context:** A tab toolbar rendered inside a web view's iframe (the scripture editor, the
+  markers checklist, hello-rock3) opens its menus inside that iframe, so a narrow tab cuts the
+  menu off at the frame's edge and its submenus open outside the frame where nobody can see them.
+  The overlay service already draws context menus in the renderer's top document, but only from
+  `contextMenu` contributions, through a converter that drops column headings, column order and
+  icons, and it runs the picked command itself.
+- **Decision:** `papi.overlays.showTabMenu(menu, webViewId, options)` draws the tab menu the web
+  view passes, below its trigger's rectangle, and settles with the picked item instead of running
+  it. Both the in-frame menu and the overlay render the same `TabDropdownMenuItems` from
+  `platform-bible-react` (the overlay through `AnchoredTabMenu`), so headings, column order,
+  icons, shortcuts and tooltips cannot drift between the two. `TabToolbar` and `TabFloatingMenu`
+  opt in with an `openMenuInOverlay` prop; without it the menu still opens in the frame, which is
+  right for the renderer's own tab toolbar (already in the top document) and for extensions that
+  have not opted in. On a pick the service focuses the requesting iframe synchronously before
+  settling, because the web view's handler runs on settlement and its clipboard actions need the
+  frame focused and the click's user activation.
+- **Alternatives:** Keep the menu in the frame, shrink it to the tab and slide submenus back over
+  the parent when neither side has room — prototyped first and dropped in favour of this, because
+  a menu in a narrow tab is cramped whatever it does. Reuse `showContextMenu` with the `topMenu` —
+  rejected; it loses the headings and column order and runs the command in the renderer, which
+  breaks handlers that act inside the web view (the editor's Cut/Copy/Paste, the checklist's
+  Copy). Render the overlay's menu with its own copy of the tab menu layout — rejected; two
+  layouts drift.
+- **Consequences:**
+  - The pick reaches the web view's handler a microtask after the click, in another document.
+    Focusing the iframe blurs the top window synchronously, and the blur dismissal would settle the
+    same menu again, so `showTabMenu` counts only the first settle. As of 2026-11-18, a review probe
+    in the Electron app found the frame focused and its user activation active after the pick, and
+    `execCommand('copy')` and `navigator.clipboard.writeText` succeeded. As of 2026-11-19, Paste
+    from the scripture editor's Edit submenu was confirmed working in the Electron app by hand.
+  - The overlay shows the menu as it was when it opened: an `enabledWhen` or `checkedWhen` change
+    while it is open appears the next time it opens, unlike the in-frame menu (an exception to
+    `adr-menus-gate-declaratively-with-context-keys` D3). Handlers keep their own guards.
+  - Menu data supplied by a web view now renders in the top document, outside the web view's own
+    error boundary. `validateTabMenu` refuses the shapes known to throw while rendering (missing
+    columns or groups, items without a group, submenu cycles, a malformed anchor), and the overlay
+    wraps the menu in an error boundary that settles it as closed without a pick.
+  - A key pressed in the web view's frame never reaches the top document, so Radix there cannot
+    tell the menu was opened from the keyboard: the trigger says so itself (`focusFirstItem`) and
+    the overlay focuses the first item. For the same reason the trigger cannot tell an Escape from a
+    click away, so it hides its focus ring only after a pick.
+  - A web view whose tab is not visible cannot open its menu (the service refuses, as for context
+    menus). The menu is dismissed by the overlay service's rules (click away anywhere, Escape, tab
+    change, window blur), and scrolling inside it does not dismiss it.
+- **Source:** PR #3032; overlay service in `src/renderer/services/overlays/overlay.service-host.ts`
+  (`showTabMenu`) and `AnchoredTabMenu` in `platform-bible-react`'s `tab-dropdown-menu.component.tsx`.
+
 ## adr-tab-order-anchor-insert-before: Column 3 tab order is expressed as anchor + insert-before in the layout supplement, not as a pinning mechanism
 
 - **Formerly:** ADR-0021
@@ -12233,6 +12769,41 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   backend signal; see `adr-unsynced-changes-signal-is-backend-read`.
 - **Source:** PT-4348, under PT-4336 NN-4; `sync-state.ts` in `paratext-bible-internal-extensions` for
   the `lastRequestedProjectIds` and `syncingProjectIds` contracts.
+
+## adr-tooltips-we-open-ignore-radix-closes: A tooltip our own handlers open also closes only through our own handlers
+
+- **Date:** 2026-11-20
+- **Status:** Accepted
+- **Context:** Several labels drive a controlled Radix tooltip from their own pointer and focus
+  handlers, because the tooltip should open only when the label is clipped or abbreviated:
+  `ToolbarCompoundLabel` (the BCV control, the Simple project selector, the paragraph-style
+  trigger) and the model text panel header (`useTruncationTooltip`). They passed Radix's close
+  requests through `onOpenChange`, so that Escape and an outside press would dismiss them. Radix
+  1.2.8 also closes every open tooltip when any tooltip broadcasts its `tooltip.open` event, and a
+  tooltip trigger broadcasts on hover from a zero-delay timer whose setter still reads a controlled
+  tooltip as closed. So these tooltips opened and closed again within a few milliseconds of the
+  pointer arriving. The broadcast can come from the label's own trigger or from any uncontrolled
+  tooltip around it: `DisabledActionTooltip` wraps the paragraph-style trigger and broadcasts on
+  every hover even while it has nothing to show.
+- **Decision:** Such a tooltip passes no `onOpenChange`. It closes on its own pointer leave, press
+  and blur, and handles Escape and an outside press on `TooltipContent` (`onEscapeKeyDown`,
+  `onPointerDownOutside`). Radix's close requests, the broadcast included, reach nothing.
+- **Alternatives:** **Keep Radix's own hover handling out of the trigger** — a `pointer-events-none`
+  anchor as the trigger, or an `onPointerMove` that default-prevents so Radix skips its handler.
+  This shipped first and was rejected: it silences only the label's own trigger, so a broadcast
+  from an ancestor tooltip still closes it, and every new consumer has to remember it.
+  **Close the ancestor tooltip's broadcast at its source** (make `DisabledActionTooltip` render no
+  tooltip while enabled) — rejected as the fix: it repairs one source, and any other tooltip that
+  wraps or neighbours a toolbar control is another. **Filter `onOpenChange` by cause** — not
+  possible: Radix reports every close as the same `false`.
+- **Consequences:** Every source of the broadcast is harmless to these tooltips. They no longer
+  close when an ancestor scrolls or when another tooltip opens, so their own leave, press and blur
+  handling must stay complete; the tests pin each. `ToolbarCompoundLabel` keeps its
+  `pointer-events-none` anchor, but only to position the tooltip against the whole control. A new
+  controlled tooltip that opens from its own handlers should follow the same shape. Escape is still
+  default-prevented by the content's dismissable layer, as for every Radix layer, so the tooltip
+  must close in return rather than swallow the key.
+- **Source:** paranext-core PR #3043.
 
 ## adr-tour-offered-in-both-modes: Offer the orientation tour in both interface modes, letting the anchor filter decide what each mode sees
 
