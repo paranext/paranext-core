@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DblResourceData, ResourceType } from 'platform-bible-utils';
+import { compareProjectShortNames, DblResourceData, ResourceType } from 'platform-bible-utils';
 import { MultiSelectComboBoxEntry } from '@/components/advanced/multi-select-combo-box.component';
 
 /**
@@ -17,6 +17,33 @@ export function matchesResourceType(
   if (!resourceType) return true;
   if (!Array.isArray(resourceType)) return resource.type === resourceType;
   return resourceType.length === 0 || resourceType.includes(resource.type);
+}
+
+/**
+ * Default options, so languages order exactly as `localeCompare` orders them in
+ * {@link buildLanguageFilterOptions}.
+ */
+const resourceNameCollator = new Intl.Collator();
+
+/**
+ * Orders resources for the picker: by language, then short name, then full name — Paratext 9's
+ * default Install Resources order. Language-first is a deliberate exception to sorting lists by
+ * short name; see `adr-project-name-short-name-first`.
+ *
+ * Compared locale-aware rather than ordinally as in Paratext 9, so a language starting with an
+ * accented letter sorts beside its base letter instead of after "Z". Short names go through
+ * {@link compareProjectShortNames}, like every other project list.
+ *
+ * @param a A resource to compare.
+ * @param b The resource to compare it with.
+ * @returns Negative, zero or positive, as `Array.prototype.sort` expects.
+ */
+export function compareResourcesForPicker(a: DblResourceData, b: DblResourceData): number {
+  return (
+    resourceNameCollator.compare(a.bestLanguageName, b.bestLanguageName) ||
+    compareProjectShortNames(a.displayName, b.displayName) ||
+    resourceNameCollator.compare(a.fullName, b.fullName)
+  );
 }
 
 /**
