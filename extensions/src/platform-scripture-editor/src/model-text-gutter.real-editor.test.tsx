@@ -16,6 +16,7 @@ import { compile } from 'sass';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getEditorViewOptions, getModelTextViewOptions } from './editor-view-options.util';
 import { MODEL_TEXT_ROOT_CLASS_NAME } from './model-text-panel.const';
+import { getSimpleModeRootClassNames } from './platform-scripture-editor.utils';
 
 const PROSE_TEXT = 'Paul, a servant of Christ Jesus.';
 const POETRY_TEXT = 'Grace to you and peace.';
@@ -43,11 +44,11 @@ const CHAPTER_USJ: Usj = {
 
 /**
  * Mounts the editor as the Model Text panel does: read-only, unless `isReadonly` says otherwise,
- * inside the panel's root class.
+ * inside the panel's root classes.
  */
 function renderModelTextEditor(isReadonly = true) {
   return render(
-    <div className={MODEL_TEXT_ROOT_CLASS_NAME}>
+    <div className={`editor-container-simple ${MODEL_TEXT_ROOT_CLASS_NAME}`}>
       <Editorial
         defaultUsj={CHAPTER_USJ}
         options={{ isReadonly, view: getModelTextViewOptions(false) }}
@@ -56,9 +57,35 @@ function renderModelTextEditor(isReadonly = true) {
   );
 }
 
-/** Mounts the editor read-only with `view` and no root class of the panel's. */
-function renderReadOnlyEditor(view: ViewOptions) {
-  return render(<Editorial defaultUsj={CHAPTER_USJ} options={{ isReadonly: true, view }} />);
+/**
+ * Mounts the editor read-only with `view`, under `rootClassNames` (none of the Model Text panel's
+ * unless given).
+ */
+function renderReadOnlyEditor(view: ViewOptions, rootClassNames: string[] = []) {
+  return render(
+    <div className={rootClassNames.join(' ')}>
+      <Editorial defaultUsj={CHAPTER_USJ} options={{ isReadonly: true, view }} />
+    </div>,
+  );
+}
+
+/** The selectors of the `_simple-mode.scss` rules that make an element unselectable. */
+const UNSELECTABLE_SELECTORS = (() => {
+  const selectors: string[] = [];
+  postcss.parse(compile(join(__dirname, '_simple-mode.scss')).css).walkRules((rule) => {
+    if (
+      rule.nodes.some(
+        (node) => node.type === 'decl' && node.prop === 'user-select' && node.value === 'none',
+      )
+    )
+      selectors.push(...rule.selectors);
+  });
+  return selectors;
+})();
+
+/** Whether a `_simple-mode.scss` rule makes `element` unselectable. */
+function isUnselectable(element: Element): boolean {
+  return UNSELECTABLE_SELECTORS.some((selector) => element.matches(selector));
 }
 
 /**
@@ -222,6 +249,12 @@ function copyGlyphBackslash(root: HTMLElement): Promise<string> {
   return copySelection(root, glyph, 0, glyph, 1);
 }
 
+/** Copies the `q1` of the `\q1` paragraph's gutter glyph. */
+function copyGlyphName(root: HTMLElement): Promise<string> {
+  const glyph = poetryGlyphText(root);
+  return copySelection(root, glyph, 1, glyph, 3);
+}
+
 afterEach(() => {
   window.getSelection()?.removeAllRanges();
 });
@@ -335,5 +368,55 @@ describe('the Model Text view in the real editor', () => {
     const plain = await copyGlyphBackslash(root);
 
     expect(plain).not.toContain('\\q1');
+  });
+
+  it('copies no paragraph marker when only its gutter glyph’s name is selected', async () => {
+    const { container } = renderModelTextEditor();
+    const root = await findEditorRoot(container);
+
+    const plain = await copyGlyphName(root);
+
+    expect(window.getSelection()?.toString()).toBe('q1');
+    expect(plain).not.toContain('q1');
+  });
+
+  // In the app a glyph click moves the editor's caret to the paragraph's text, and a read-only editor
+  // leaves the page selection as the double-click made it: the glyph's name highlighted while the
+  // editor holds a caret, so the browser, not the editor, writes that copy. jsdom has no layout to
+  // turn a double-click into a selection, so this checks the stylesheet keeps the glyphs out of
+  // reach of one.
+  it('makes every gutter glyph unselectable, and nothing else', async () => {
+    const root = await findEditorRoot(renderModelTextEditor().container);
+    const glyphs = Object.values(gutterGlyphs(root));
+    const bookGlyph = root.querySelector('.book > .marker:first-child');
+
+    expect(UNSELECTABLE_SELECTORS).not.toEqual([]);
+    expect(glyphs).toHaveLength(4);
+    expect(bookGlyph).not.toBeNull();
+    [...glyphs, bookGlyph].forEach((glyph) => {
+      expect(glyph && isUnselectable(glyph)).toBe(true);
+    });
+    expect(isUnselectable(textNodeHolding(root, POETRY_TEXT).parentElement ?? root)).toBe(false);
+    const verse = root.querySelector('.usfm_v');
+    expect(verse && isUnselectable(verse)).toBe(false);
+  });
+
+  // The control for the case above: in the Scripture editor a click on a glyph selects the paragraph
+  // marker, which takes the highlight away, so its glyphs stay as they are.
+  it('leaves the Scripture editor’s gutter glyphs selectable', async () => {
+    const root = await findEditorRoot(
+      renderReadOnlyEditor(
+        getEditorViewOptions('formatted', false, false),
+        getSimpleModeRootClassNames({
+          isPowerMode: false,
+          isInterfaceModeLoading: false,
+          isDurablyReadOnly: false,
+        }),
+      ).container,
+    );
+    const glyph = gutterGlyphs(root).q1;
+
+    expect(glyph).toBeDefined();
+    expect(glyph && isUnselectable(glyph)).toBe(false);
   });
 });

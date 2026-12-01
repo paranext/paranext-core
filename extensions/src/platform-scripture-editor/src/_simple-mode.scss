@@ -11,8 +11,10 @@
 // `.character-marker-bar-host` (beside `.editor-container-simple` on the Scripture editor's root
 // only — never on the read-only panels; see `getSimpleModeRootClassNames`),
 // `.character-marker-indicators` (beside `.editor-container-simple` on the Scripture editor's root,
-// only while its text can be typed into; see `getSimpleModeRootClassNames`) and
-// `.scripture-editor-tab-nav-simple` (conditional in platform-scripture-editor.web-view.tsx only).
+// only while its text can be typed into; see `getSimpleModeRootClassNames`), `.model-text-root`
+// (beside `.editor-container-simple` on the Model Text panel's root only; see
+// `MODEL_TEXT_ROOT_CLASS_NAME` in model-text-panel.const.ts) and `.scripture-editor-tab-nav-simple`
+// (conditional in platform-scripture-editor.web-view.tsx only).
 //
 // This file is @used from _editor-overrides.scss, which all three web-view entry points already
 // @use — so it flows into every web view's compiled CSS without needing to touch each entry point.
@@ -134,6 +136,23 @@
   border-width: calc(
     2.5px / var(--platform-content-zoom-main, var(--platform-content-zoom-default, 1))
   );
+}
+
+// The Model Text panel's gutter glyphs (`\q1`, `\p`, …) cannot be selected. A click on a glyph
+// moves the editor's caret to its paragraph's text, but a read-only editor never redraws the page
+// selection, so a double-click leaves the glyph's name (`q1 `) highlighted while the editor holds
+// only a caret. The editor's copy then steps aside, and the browser copies the highlighted name,
+// which pasted into the Scripture editor becomes stray text. The Scripture editor needs no such
+// rule: there a click on a glyph selects the paragraph marker and the highlight goes. A selection
+// dragged across a paragraph break still copies through the editor, which leaves the glyphs out.
+// The selectors are the vendored gutter glyph rules' in `_usj-nodes.scss`.
+// TODO(PT-5128): remove this rule and its test once the editor keeps a read-only view's copy from
+// writing a glyph's name.
+.editor-container-simple.model-text-root .psc-gutter-markers {
+  .para > .marker:not(.verse):not(.chapter):first-child,
+  .book > .marker:first-child {
+    user-select: none;
+  }
 }
 
 // Character markers with no visible style. Simple styles character markers only through the static
