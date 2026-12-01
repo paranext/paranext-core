@@ -274,9 +274,11 @@ const configuration: webpack.Configuration = {
           detached: !isWindows,
         });
         let isLibraryWatcherClosed = false;
+        let isStoppingLibraryWatcher = false;
         const stopLibraryWatcher = () => {
           const { pid } = libraryWatcher;
           if (pid === undefined || isLibraryWatcherClosed) return;
+          isStoppingLibraryWatcher = true;
           try {
             if (isWindows) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F']);
             else process.kill(-pid, 'SIGTERM');
@@ -286,18 +288,24 @@ const configuration: webpack.Configuration = {
         };
         libraryWatcher.on('close', (code) => {
           isLibraryWatcherClosed = true;
+          if (isStoppingLibraryWatcher) return;
           console.warn(
             `Library watcher stopped (code ${code}). Library changes will not reload until npm start restarts.`,
           );
         });
         libraryWatcher.on('error', (watcherError) => console.error(watcherError));
         process.on('exit', stopLibraryWatcher);
-        ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) =>
-          process.on(signal, () => {
-            stopLibraryWatcher();
-            process.exit(0);
-          }),
-        );
+        // The watcher is in its own process group, so a terminal's Ctrl+C does not reach it. These
+        // listeners only stop it: webpack-dev-server's own SIGINT and SIGTERM listeners still close
+        // the compiler (which writes the persistent cache) and exit.
+        process.on('SIGINT', stopLibraryWatcher);
+        process.on('SIGTERM', stopLibraryWatcher);
+        // webpack-dev-server does not handle SIGHUP, and listening for it replaces Node's default of
+        // exiting, so exit as that default would (128 + 1)
+        process.on('SIGHUP', () => {
+          stopLibraryWatcher();
+          process.exit(129);
+        });
       } else {
         console.log('Library watcher not started (CI, E2E, or PT_NO_LIBRARY_WATCH=true).');
       }
