@@ -1,10 +1,10 @@
 ---
 title: Extension Development Guide
 description: Extension anatomy, lifecycle, PAPI usage, WebViews, and contribution points for Platform.Bible.
-version: 1.1.11
+version: 1.2.1
 status: active
 created: 2026-03-04
-last_updated: 2026-11-17
+last_updated: 2026-11-19
 ---
 
 # Extension Development Guide
@@ -132,6 +132,38 @@ rather than registering a copy per instance. For richer per-instance interaction
 controller** (see [WebViews](#webviews)), which already exists for that need: it is a network object
 per web view, so its methods are addressed to a specific instance without any global name per
 instance.
+
+### Restricting who may call a command
+
+By default any PAPI connection can call a command: every extension, every WebView, and any program
+or browser page that connects to the PAPI WebSocket without identifying itself. A command that
+changes something a stranger should not, such as installing an extension, can name the processes
+allowed to call it with `allowedCallers`:
+
+```typescript
+await papi.commands.registerCommand(
+  'myExtension.installSomething',
+  installSomething,
+  installSomethingDocs, // or undefined
+  { allowedCallers: ['renderer', 'extensionHost'] },
+);
+```
+
+The processes are `renderer` (the app's windows,
+including every WebView in them), `extensionHost` and `dotnetDataProvider`; main can always call.
+Main enforces the option on remote calls, and the platform applies it to calls from inside the
+registering process too. A caller not on the list gets `MethodNotFound` with
+`'<command>' is not available on this connection`.
+
+Know what it does not do:
+
+- It names processes, not extensions. `extensionHost` admits every extension, and `renderer`
+  admits every WebView, since a WebView can drive its window's PAPI connection.
+- It cannot widen a request type the platform restricts itself; the platform's rule wins.
+- Something that registers the name before your extension does can receive the calls instead of
+  your handler, though it cannot make your handler act.
+
+See "PAPI connection identity" in [Security-Guide.md](Security-Guide.md).
 
 ### Elevated privileges
 
@@ -423,6 +455,25 @@ the WebView. Both use the same formatter, so the title keeps its shape when the 
 and both show the project id when the name can't be read. See
 `adr-project-titles-from-one-formatter` in [Architecture-Decisions.md](Architecture-Decisions.md).
 
+### Tab Toolbar Menus (experimental)
+
+A web view with a `TabToolbar` or `TabFloatingMenu` passes `openMenuInOverlay`, so its menus open
+over the whole window instead of inside the web view's frame, where a narrow tab cuts them off:
+
+```tsx
+<TabToolbar
+  projectMenuData={projectMenuData}
+  onSelectProjectMenuItem={handleMenuItem}
+  onSelectViewInfoMenuItem={handleMenuItem}
+  openMenuInOverlay={(menu, options) =>
+    papi.overlays.showTabMenu(menu, globalThis.webViewId, options)
+  }
+/>
+```
+
+The picked item still comes back to the web view's own handler, with focus back in the frame. See
+`papi.overlays.showTabMenu` and `adr-tab-menus-open-in-the-overlay`.
+
 ### Content Zoom (experimental)
 
 A WebView opts into per-pane **content zoom** by marking the elements that render **project text** — scripture, note bodies, result snippets, resource text in its own font — and not the region around them. Buttons, inputs, filters, headers, badges and card frames stay outside every marked element, so they keep interface scale while the text grows:
@@ -635,3 +686,5 @@ For details, see [Merging Template Changes wiki](https://github.com/paranext/par
 | 1.1.9   | 2026-10-27 | Add "Tab Icons" under WebViews: tabs name a lucide icon with `iconName` instead of shipping theme variants. |
 | 1.1.10  | 2026-11-16 | Add "Per-Project Tab Titles" under WebViews: build them with `getLocalizedProjectTitle` and `useLocalizedProjectTitle`. |
 | 1.1.11  | 2026-11-17 | `'panel'` layouts: `'before-tab'` and `'after-tab'` open in the target's own tab group. |
+| 1.2.0   | 2026-11-17 | Add "Restricting who may call a command": `allowedCallers` on command registration, and what it does not protect against. |
+| 1.2.1   | 2026-11-19 | Add "Tab Toolbar Menus" under WebViews: a web view's tab toolbar passes `openMenuInOverlay` so its menus open over the whole window. |

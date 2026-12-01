@@ -269,10 +269,9 @@ describe('the Model Text view in the real editor', () => {
     expect(plain).toContain('Grace');
   });
 
-  // TODO(PT-4911): the editor's copy writes the next paragraph's gutter glyph (`\q1 `) into the
-  // plain text. Once the hidden-marker views leave gutter glyphs out of a copy, this case turns
-  // red: drop the `.fails` (do not delete the case).
-  it.fails('copies across a paragraph break without the next paragraph’s marker', async () => {
+  // The gutter glyph is display text in the editor's tree, so a copy that falls back to the tree's
+  // own text writes the next paragraph's `\q1 ` into the plain text.
+  it('copies across a paragraph break without the next paragraph’s marker', async () => {
     const { container } = renderModelTextEditor();
     const root = await findEditorRoot(container);
 
@@ -326,11 +325,10 @@ describe('the Model Text view in the real editor', () => {
     expect([...chapter, ...verse]).toEqual(expect.arrayContaining(GUTTER_NUMBER_SELECTORS));
   });
 
-  // TODO(PT-4911): a copy of a selection inside a gutter glyph alone (a double-click on the glyph
-  // selects its `\`) writes the glyph's label (`\q1 `) as plain text. Once the hidden-marker views
-  // leave gutter glyphs out of every copy, this case turns red: drop the `.fails` (do not delete the
-  // case).
-  it.fails('copies no paragraph marker when only its gutter glyph is selected', async () => {
+  // A selection inside a gutter glyph alone (a double-click on the glyph selects its `\`) filters to
+  // empty text; the editor must still claim that copy, or the browser's own copy writes the glyph's
+  // label (`\q1 `).
+  it('copies no paragraph marker when only its gutter glyph is selected', async () => {
     const { container } = renderModelTextEditor();
     const root = await findEditorRoot(container);
 
