@@ -28,12 +28,12 @@ The upgrade has shipped to `main`. Tasks 1–5 and 9–17 were tracked in their 
 | 6. Derived repos | #229, #390, #122 merged 2026-11-23; platform-bible-sample-extensions #70 merged 2026-11-24 (merge commit, no subtree lines). #122's merge commit (`3321e9c`) carried both extensions' subtree lines, which would reset them on the next update; paratext-bible-extensions #123 re-anchored them, merged 2026-11-30 (`976b0ccd0bb`, no subtree lines), recorded on PT-5115 |
 | 7. scripture-editors | paranext/scripture-editors#61, merged 2026-11-24 |
 | 8. scripture-forge | out of scope; sillsdev/scripture-forge-platform-extensions#42, merged 2026-11-24 (merge commit, no subtree lines) |
-| 8b. `engines.node` | paranext-core #3059, merged 2026-11-26 (`faa6bfabc25`); TJ's review found two more repos on Node.js 22, moved by paranext-extension-sneeze-board #23 (a template update; squash-merged 2026-11-30 by mistake, then `main` got a revert and a real merge of the branch, `5b9bbe1772`, on 2026-12-01) and paratext-biblical-terms-extension #64 (open) |
+| 8b. `engines.node` | paranext-core #3059, merged 2026-11-26 (`faa6bfabc25`); TJ's review found two more repos on Node.js 22, moved by paranext-extension-sneeze-board #23 (a template update; squash-merged 2026-11-30 by mistake, then `main` got a revert and a real merge of the branch, `5b9bbe1772`, on 2026-12-01) and paratext-biblical-terms-extension #64 (merged 2026-12-01) |
 | 9–15. Core | paranext-core #3018, merged 2026-11-19 (`eecbd19893f`); `typecheck:e2e` follow-up #3046 |
 | 16. Paratext 10 | paratext-10-studio #246, merged 2026-11-20 (`e3d566b`) |
 | 17. Regression pass | done before the merge; its EBUSY finding is fixed in #3018, the rest are known issues (Task 18 Step 1) or follow-ups (Task 19) |
 | 18. Merge | done; the macOS 12 release-note line for studio 0.5.0 is handed off as a Design Feedback Intake idea (2026-11-24) |
-| 18b. Core template update | #3050 merged 2026-11-23, follow-ups #3054; process captured in #3051 (open); the jira-creation skill's code-name search fix found along the way is #3057, merged 2026-11-30 |
+| 18b. Core template update | #3050 merged 2026-11-23, follow-ups #3054; process captured in #3051 (the `update-from-templates` skill and a Git-Guide section), merged 2026-12-01; the jira-creation skill's code-name search fix found along the way is #3057, merged 2026-11-30 |
 | 19. Follow-ups | Step 1 done (PT-5118, PT-5119, PT-5120; the webpack path check is already PT-4447; the renamed-subtree docs are paranext-multi-extension-template #103, merged 2026-11-26); Step 2 (close out PT-3111) once the open PRs merge |
 
 What these lessons generalize to: [Electron-Upgrade-Guide.md](../standards/Electron-Upgrade-Guide.md).

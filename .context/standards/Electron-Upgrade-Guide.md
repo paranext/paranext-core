@@ -32,7 +32,7 @@ See `adr-node-version-follows-electron` in [Architecture-Decisions.md](Architect
    ```
 
    The results include repos outside the paranext organization and personal forks. Sort each hit into: a template, a template-derived repo, a hand-edited repo (`scripture-editors`), the downstream product (`paratext-10-studio`), or not ours. Agree the scope with the lead. Repos outside the scope still get the announcement (see "Telling people").
-3. **Check each template-derived repo still links to its template.** `git subtree` finds an extension's last template sync from the newest commit carrying `git-subtree-dir:` / `git-subtree-split:` lines. A renamed folder reports "never added", and a wrong record makes the next update silently reset the extension. Electron 45 needed a re-link first (paratext-assistant #379). How to repair a link: paranext-multi-extension-template's README, "Re-linking an extension to the template". How to check before an update: the `update-from-templates` skill (paranext-core #3051, open as of 2026-11-30).
+3. **Check each template-derived repo still links to its template.** `git subtree` finds an extension's last template sync from the newest commit carrying `git-subtree-dir:` / `git-subtree-split:` lines. A renamed folder reports "never added", and a wrong record makes the next update silently reset the extension. Electron 45 needed a re-link first (paratext-assistant #379). How to repair a link: paranext-multi-extension-template's README, "Re-linking an extension to the template". How to check before an update: [Git-Guide](Git-Guide.md) § "Merging Template Changes into an Extension", and step 0 of the [`update-from-templates` skill](../../.claude/skills/update-from-templates/SKILL.md).
 4. **Read what changed, for every major you cross**: Electron's [breaking changes](https://www.electronjs.org/docs/latest/breaking-changes), the Chromium release notes, and Node.js's semver-major changelogs (`CHANGELOG_V<NN>.md` in nodejs/node) and deprecations page. For each removed or changed API, grep our code for its call shape (see `.claude/rules/grep-safety-net.md`) and record a verdict per hit in the design.
 5. **Write the design and plan** for this upgrade, with a dated "current state" section. The worked example's sections are a reasonable starting outline.
 
@@ -81,7 +81,7 @@ Check each of these for the versions you cross. Each was found on Electron 45, s
 ## Merging
 
 - Core's upgrade PR squash-merges as usual. Rollback is reverting that commit and the Paratext 10 PR together.
-- Every PR that carries template history (template updates, re-links) merges with a merge commit, never a squash ([Git-Guide](Git-Guide.md) § "Template Updates Exception"), and with an **empty body**: a body listing the branch's commits copies their `git-subtree` lines into the merge commit, and the next update takes the wrong one as its starting point (PT-5115; the `update-from-templates` skill in paranext-core #3051 covers this, open as of 2026-11-30). After merging, check the merge commit's message has no `git-subtree` lines.
+- Every PR that carries template history (template updates, re-links) merges with a merge commit and an **empty body**, never a squash ([Git-Guide](Git-Guide.md) § "Template Updates Exception"): a body listing the branch's commits copies their `git-subtree` lines into the merge commit, and the next update takes the wrong one as its starting point (PT-5115). After merging, check the merge commit's message has no `git-subtree` lines.
 
 ## Telling people
 
