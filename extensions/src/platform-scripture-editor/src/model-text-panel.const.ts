@@ -50,8 +50,6 @@ export const MODEL_TEXT_PANEL_STRING_KEYS = Object.freeze([
   '%webView_modelTextPanel_emptyState_baseOrModel_modelTerm%',
   '%webView_modelTextPanel_emptyState_baseOrModel_modelDefinition%',
   '%webView_modelTextPanel_emptyState_baseOrModel_admin%',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%',
   // Readiness states: the panel cannot read its setting, the DBL catalog failed, or either is still
   // in flight. See `getResourcePanelReadiness` and `PanelReadinessView`.
   '%webView_modelTextPanel_settingsUnavailable%',
