@@ -237,7 +237,6 @@ jobs:
       # the signatures themselves so an unsigned installer never reaches the S3 upload.
       - name: Verify code signatures - Windows
         if: ${{ runner.os == 'Windows' }}
-        timeout-minutes: 10
         shell: pwsh
         run: |
           $files = @(Get-ChildItem -Path release\staged -File -Recurse)
