@@ -2336,7 +2336,7 @@ type SelectBooksPickerProps = {
 	 */
 	popoverContentClassName?: string;
 	/** Variant of the trigger button. Defaults to `outline`. */
-	variant?: ButtonProps["variant"];
+	buttonVariant?: ButtonProps["variant"];
 	/** Id of the trigger button. */
 	id?: string;
 };
@@ -2351,7 +2351,7 @@ type SelectBooksPickerProps = {
  * This is the standalone picker used by {@link SelectBooks}, which additionally renders section
  * quick-select buttons and badges for the current selection.
  */
-export declare function SelectBooksPicker({ availableBookInfo, selectedBookIds, onChangeSelectedBookIds, localizedStrings, localizedBookNames, disabledSectionExplanations, placeholder, customSelectedText, buttonClassName, popoverContentClassName, variant, id: triggerId, }: SelectBooksPickerProps): import("react/jsx-runtime").JSX.Element;
+export declare function SelectBooksPicker({ availableBookInfo, selectedBookIds, onChangeSelectedBookIds, localizedStrings, localizedBookNames, disabledSectionExplanations, placeholder, customSelectedText, buttonClassName, popoverContentClassName, buttonVariant, id: triggerId, }: SelectBooksPickerProps): import("react/jsx-runtime").JSX.Element;
 export type ScrollGroupSelectorProps = {
 	/**
 	 * List of scroll group ids to show to the user. Either a `ScrollGroupId` or `undefined` for no

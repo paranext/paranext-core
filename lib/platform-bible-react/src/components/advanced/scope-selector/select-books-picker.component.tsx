@@ -60,7 +60,7 @@ type SelectBooksPickerProps = {
    */
   popoverContentClassName?: string;
   /** Variant of the trigger button. Defaults to `outline`. */
-  variant?: ButtonProps['variant'];
+  buttonVariant?: ButtonProps['variant'];
   /** Id of the trigger button. */
   id?: string;
 };
@@ -87,7 +87,7 @@ export function SelectBooksPicker({
   customSelectedText,
   buttonClassName,
   popoverContentClassName,
-  variant = 'outline',
+  buttonVariant = 'outline',
   id: triggerId,
 }: SelectBooksPickerProps) {
   const booksSelectedText = localizedStrings['%webView_book_selector_books_selected%'];
@@ -229,7 +229,7 @@ export function SelectBooksPicker({
       <PopoverTrigger asChild>
         <Button
           id={triggerId}
-          variant={variant}
+          variant={buttonVariant}
           role="combobox"
           aria-expanded={isBooksSelectorOpen}
           className={cn('tw:max-w-64 tw:justify-between', buttonClassName)}
