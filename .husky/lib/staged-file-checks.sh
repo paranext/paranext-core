@@ -14,8 +14,9 @@
 readonly EXIT_LOCALIZATION=9
 readonly EXIT_ARCHITECTURE=10
 
-# Prints a `<path><TAB><line>` record for each line the index adds relative to the given commit
-# (HEAD when none is given).
+# Prints a `<path><TAB><line>` record for each line the index adds relative to the given commit.
+# With no commit given it diffs against HEAD, or against nothing before the first commit, when every
+# staged line counts as added.
 #
 # The diff covers the whole index, never a pathspec: git applies a pathspec before it detects
 # renames, so a moved file's old path would drop out and every line of it would look added. A
