@@ -8814,19 +8814,22 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   checks had to either run everywhere or move. Measured on Windows in November 2026, the extra hook
   checks added 53 s to a warm commit with one TypeScript and one C# file, 285 s cold, and 3–4
   minutes of typecheck alone when a `lib/` file was staged (13 workspaces), on top of a hook that
-  already took over two minutes. Typecheck, the C# build, formatting and the base ESLint config
-  already run in CI (`.github/workflows/test.yml`). The hook's C# analyzer step
+  already took over two minutes. Typecheck, the data provider build and its tests (`c-sharp-tests`),
+  formatting and the base ESLint config already run in CI (`.github/workflows/test.yml`). The
+  hook's `dotnet build` of `c-sharp/ParanextDataProvider.sln` was the only thing that compiled
+  `c-sharp/Paranext.Analyzers.Tests`, and nothing ran those tests. The hook's C# analyzer step
   (`dotnet format analyzers … --verify-no-changes`) reported nothing even on files with known
   analyzer warnings, so it enforced nothing.
 - **Decision:** The hook keeps only the two sub-second checks — localization keys and import
   boundaries, in `.husky/lib/staged-file-checks.sh` — and runs them on every branch, on the lines a
-  commit adds rather than on whole files. Whole files would block edits: as of 2026-11-24, 82
-  tracked files hold `%…%` tokens the localization check rejects (mostly placeholders in comments
-  and tests) and 7 hold imports the boundary check rejects. CI runs the
+  commit adds rather than on whole files. A renamed file's unchanged lines do not count as added,
+  and neither do the lines a merge brings in from the other branch. Whole files would block edits:
+  as of 2026-11-24, 82 tracked files hold `%…%` tokens the localization check rejects (mostly
+  placeholders in comments and tests) and 7 hold imports the boundary check rejects. CI runs the
   `.eslintrc.strict.js` rules on the TypeScript files a pull request changes outside `lib/` and
-  `extensions/` (the scope the hook used), as a step in the Linux build job. The C# analyzers
-  (.NET Recommended, the PNX rules, `analyzers.globalconfig`) are on for every build, as
-  warnings.
+  `extensions/` (the scope the hook used), and the analyzer tests, as steps in the Linux build job.
+  The C# analyzers (.NET Recommended, the PNX rules, `analyzers.globalconfig`) are on for every
+  build, as warnings.
 - **Alternatives:** Run all the extra checks in the hook on every branch — rejected: minutes per
   commit, mostly repeating what CI already does. Keep the C# analyzers hook-only — rejected: the
   hook step does not work, and the branch detection fails in worktrees. Run the `.eslintrc.strict.js`
