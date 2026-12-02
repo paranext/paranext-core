@@ -118,34 +118,113 @@ export function getFallbackRedirectedKeys(englishKeys: ReadonlySet<string>): Set
 }
 
 /**
- * Reads the localization keys contributed by the bundled extensions a production user actually
- * loads. Extension contributions are a shipping localization source alongside the platform shell's
- * own locale assets, so a key defined only here is still localized in the real app.
+ * Reads the `localizedStrings` contribution file of every bundled extension a production user
+ * actually loads, parsed. Shared by every extension-contribution reader below so the directory
+ * walk, manifest resolution, and dev-only-extension exclusion live in one place.
  *
  * Each contribution's path comes from its manifest's `localizedStrings` field, matching what
  * `contribution.service.ts` loads at runtime, rather than assuming the conventional path — a
- * manifest pointing elsewhere would otherwise make this miss real shipping keys, and an orphaned
- * file no manifest references would count keys the app never loads.
+ * manifest pointing elsewhere would otherwise make this miss real shipping content, and an orphaned
+ * file no manifest references would count content the app never loads.
+ */
+function readProductionExtensionContributions(): LocalizedStringDataContribution[] {
+  return readdirSync(EXTENSIONS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => {
+      const manifestPath = resolve(EXTENSIONS_DIR, entry.name, 'manifest.json');
+      if (!existsSync(manifestPath)) return [];
+      const manifest = readJsonFile<{ name?: string; localizedStrings?: string }>(manifestPath);
+      // Not every extension contributes localized strings
+      if (!manifest.localizedStrings) return [];
+      // A key reachable only in noisy dev mode renders as its raw `%key%` for everyone else
+      if (manifest.name && DEV_ONLY_EXTENSION_NAMES.includes(manifest.name)) return [];
+      return [
+        readJsonFile<LocalizedStringDataContribution>(
+          resolve(EXTENSIONS_DIR, entry.name, manifest.localizedStrings),
+        ),
+      ];
+    });
+}
+
+/**
+ * Reads the localization keys contributed by the bundled extensions a production user actually
+ * loads. Extension contributions are a shipping localization source alongside the platform shell's
+ * own locale assets, so a key defined only here is still localized in the real app.
  *
  * @param locale Locale tag whose contributed keys to read (e.g. `'en'`).
  * @returns Every key contributed for that locale by a production-loaded bundled extension.
  */
 export function getExtensionContributedKeys(locale: string): Set<string> {
   const keys = new Set<string>();
-  readdirSync(EXTENSIONS_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .forEach((entry) => {
-      const manifestPath = resolve(EXTENSIONS_DIR, entry.name, 'manifest.json');
-      if (!existsSync(manifestPath)) return;
-      const manifest = readJsonFile<{ name?: string; localizedStrings?: string }>(manifestPath);
-      // Not every extension contributes localized strings
-      if (!manifest.localizedStrings) return;
-      // A key reachable only in noisy dev mode renders as its raw `%key%` for everyone else
-      if (manifest.name && DEV_ONLY_EXTENSION_NAMES.includes(manifest.name)) return;
-      const contribution = readJsonFile<LocalizedStringDataContribution>(
-        resolve(EXTENSIONS_DIR, entry.name, manifest.localizedStrings),
-      );
-      Object.keys(contribution.localizedStrings?.[locale] ?? {}).forEach((key) => keys.add(key));
-    });
+  readProductionExtensionContributions().forEach((contribution) => {
+    Object.keys(contribution.localizedStrings?.[locale] ?? {}).forEach((key) => keys.add(key));
+  });
   return keys;
+}
+
+/**
+ * Reads the localized string VALUES (not just keys) contributed by the bundled extensions a
+ * production user actually loads, for one locale, merged across every extension.
+ *
+ * Matches the locale tag case-insensitively: `platform-scripture`'s contribution spells the Chinese
+ * blocks `zh-Hans`/`zh-Hant` (capital H) where the shell's own shipped assets and
+ * `platform-scripture-editor`'s contribution both spell them lowercase, and a caller checking
+ * against the shell's shipped tag should still find this extension's values rather than silently
+ * seeing an empty block.
+ *
+ * @param locale Locale tag whose contributed values to read (e.g. `'es'`).
+ * @returns Every key/value pair contributed for that locale by a production-loaded bundled
+ *   extension. In the unlikely case two extensions contribute the same key for this locale, the
+ *   later extension's value wins, same as a plain object spread.
+ */
+export function getExtensionContributedStrings(locale: string): LanguageStrings {
+  const target = locale.toLowerCase();
+  let strings: LanguageStrings = {};
+  readProductionExtensionContributions().forEach((contribution) => {
+    const localeTag = Object.keys(contribution.localizedStrings ?? {}).find(
+      (tag) => tag.toLowerCase() === target,
+    );
+    if (!localeTag) return;
+    strings = { ...strings, ...contribution.localizedStrings?.[localeTag] };
+  });
+  return strings;
+}
+
+/**
+ * Reads every locale tag any production-loaded bundled extension contributes a `localizedStrings`
+ * block for, exactly as spelled in the contribution file (no case normalization — see
+ * {@link getExtensionContributedStrings} for why extension locale tags can disagree in case with the
+ * shell's shipped tags). A caller comparing against the shell's shipped tags normalizes itself.
+ *
+ * @returns Every locale tag any production-loaded extension contributes strings for.
+ */
+export function getExtensionLocaleTags(): string[] {
+  const tags = new Set<string>();
+  readProductionExtensionContributions().forEach((contribution) => {
+    Object.keys(contribution.localizedStrings ?? {}).forEach((tag) => tags.add(tag));
+  });
+  return [...tags];
+}
+
+/**
+ * Reads the `metadata` block every production-loaded bundled extension's `localizedStrings`
+ * contribution carries inline alongside its string tables, merged across extensions. Mirrors
+ * {@link readShippedLocalizationMetadata} for the shell's own `metadata.json` sidecar — extensions
+ * have no separate sidecar file, so their metadata lives in the same contribution file as their
+ * string tables.
+ *
+ * @returns The metadata entry for each key that has one, across every production extension.
+ */
+export function getExtensionLocalizationMetadata(): Record<
+  string,
+  { fallbackKey?: string; deprecationInfo?: { date: string; message: string } } | undefined
+> {
+  let metadata: Record<
+    string,
+    { fallbackKey?: string; deprecationInfo?: { date: string; message: string } } | undefined
+  > = {};
+  readProductionExtensionContributions().forEach((contribution) => {
+    metadata = { ...metadata, ...contribution.metadata };
+  });
+  return metadata;
 }
