@@ -65,4 +65,8 @@ A list for picking or opening a project must leave out, or show disabled with th
 - Method metadata → ESLint: registration-structure
 - File naming → ESLint: webview-file-naming, service-file-naming
 
+These `paranext/*` rules do not run on `extensions/` yet: the root `.eslintignore` skips it and
+`extensions/.eslintrc.cjs` does not load the plugin. Until PT-5126 runs the strict config on
+`extensions/`, check these by hand in extension code.
+
 See [Extension-Development-Guide.md](../../../.context/standards/Extension-Development-Guide.md) for details.

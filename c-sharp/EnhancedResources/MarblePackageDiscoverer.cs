@@ -146,7 +146,7 @@ internal sealed class MarblePackageDiscoverer
         }
     }
 
-    private void TryDeleteV1Companion(string v2Path, string v1Ext)
+    private static void TryDeleteV1Companion(string v2Path, string v1Ext)
     {
         var v1Path = Path.ChangeExtension(v2Path, v1Ext);
         if (!File.Exists(v1Path))

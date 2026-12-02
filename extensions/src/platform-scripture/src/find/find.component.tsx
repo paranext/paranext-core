@@ -1114,13 +1114,13 @@ export function Find({
             >
               <ToggleGroupItem
                 value="find"
-                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=on]:shadow-sm tw:data-[state=off]:text-muted-foreground"
+                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
               >
                 {localizedStrings['%webView_find_findTab%']}
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="replace"
-                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=on]:shadow-sm tw:data-[state=off]:text-muted-foreground"
+                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
               >
                 {localizedStrings['%webView_find_replaceTab%']}
               </ToggleGroupItem>

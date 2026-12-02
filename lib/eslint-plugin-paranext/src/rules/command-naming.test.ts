@@ -14,20 +14,46 @@ ruleTester.run('command-naming', rule, {
     // Numeric first arg is ignored
     { code: `registerCommand(42, handler)` },
   ],
+  // Renaming a command would break everything that sends it, so the rename is offered as a
+  // suggestion and `--fix` leaves the code alone (`output: null`).
   invalid: [
     {
       code: `registerCommand('MyExtension.DoThing', handler)`,
-      errors: [{ messageId: 'invalidCommandName' }],
-      output: `registerCommand('myExtension.doThing', handler)`,
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidCommandName',
+          suggestions: [
+            {
+              messageId: 'renameCommand',
+              data: { suggested: 'myExtension.doThing' },
+              output: `registerCommand('myExtension.doThing', handler)`,
+            },
+          ],
+        },
+      ],
     },
     {
       code: `papi.commands.registerCommand('PlatformScripture.OpenFind', handler)`,
-      errors: [{ messageId: 'invalidCommandName' }],
-      output: `papi.commands.registerCommand('platformScripture.openFind', handler)`,
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidCommandName',
+          suggestions: [
+            {
+              messageId: 'renameCommand',
+              data: { suggested: 'platformScripture.openFind' },
+              output: `papi.commands.registerCommand('platformScripture.openFind', handler)`,
+            },
+          ],
+        },
+      ],
     },
+    // No valid name can be made from it, so there is nothing to suggest
     {
       code: `registerCommand('no-dot-and-bad', handler)`,
-      errors: [{ messageId: 'invalidCommandName' }],
+      output: null,
+      errors: [{ messageId: 'invalidCommandName', suggestions: [] }],
     },
   ],
 });

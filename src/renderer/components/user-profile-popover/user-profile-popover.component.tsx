@@ -688,7 +688,7 @@ export function UserProfilePopover() {
             className={cn(
               'tw:h-auto tw:flex-1 tw:flex-col tw:items-start tw:gap-0.5 tw:p-2 tw:text-left tw:whitespace-normal',
               safeInterfaceMode === 'simple' &&
-                'tw:border-2 tw:border-primary tw:bg-accent tw:text-accent-foreground tw:shadow-sm',
+                'tw:border-2 tw:border-primary tw:bg-accent tw:text-accent-foreground',
             )}
           >
             <span
@@ -710,7 +710,7 @@ export function UserProfilePopover() {
             className={cn(
               'tw:h-auto tw:flex-1 tw:flex-col tw:items-start tw:gap-0.5 tw:p-2 tw:text-left tw:whitespace-normal',
               safeInterfaceMode === 'power' &&
-                'tw:border-2 tw:border-primary tw:bg-accent tw:text-accent-foreground tw:shadow-sm',
+                'tw:border-2 tw:border-primary tw:bg-accent tw:text-accent-foreground',
             )}
           >
             <span

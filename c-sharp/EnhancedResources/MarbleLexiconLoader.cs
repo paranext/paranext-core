@@ -323,7 +323,7 @@ internal static class MarbleLexiconLoader
     /// behaviour where a single dictionary list never carries the same gloss
     /// string twice.
     /// </summary>
-    private static IReadOnlyDictionary<
+    private static Dictionary<
         string,
         IReadOnlyDictionary<string, IReadOnlyList<string>>
     > BuildUnionByLanguage(
@@ -377,7 +377,7 @@ internal static class MarbleLexiconLoader
         return Freeze(union);
     }
 
-    private static IReadOnlyDictionary<
+    private static Dictionary<
         string,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>
     > FreezeByDictionary(
@@ -393,10 +393,9 @@ internal static class MarbleLexiconLoader
         return outer;
     }
 
-    private static IReadOnlyDictionary<
-        string,
-        IReadOnlyDictionary<string, IReadOnlyList<string>>
-    > Freeze(Dictionary<string, Dictionary<string, List<string>>> source)
+    private static Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> Freeze(
+        Dictionary<string, Dictionary<string, List<string>>> source
+    )
     {
         var outer = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>(
             StringComparer.OrdinalIgnoreCase
@@ -411,7 +410,7 @@ internal static class MarbleLexiconLoader
         return outer;
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<LexiconEntry>> BuildByLemma(
+    private static Dictionary<string, IReadOnlyList<LexiconEntry>> BuildByLemma(
         Dictionary<string, Dictionary<string, LexiconEntry>> lemmaEntriesByDict
     )
     {
