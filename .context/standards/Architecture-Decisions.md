@@ -7193,6 +7193,50 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   fallback.
 - **Source:** PT-4412, review of #2714.
 
+## adr-node-version-follows-electron: Repos build and test on the shipped Electron's Node.js major, never a newer minor, and core's `engines.node` floor moves last
+
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Context:** The main process, the extension host and every extension run on the Node.js that
+  Electron bundles, whatever a repo's tooling says. The tooling — Volta, CI, npm, `@types/node` —
+  only decides what each repo builds and tests on, and what its code type-checks against. How far
+  the two may differ depends on the level. A different **major** changes runtime features and the
+  native ABI, and `@types/node` is versioned by major. A newer **minor** in development than at
+  runtime is the quiet hazard: Node.js minors add and unflag APIs, `@types/node` doesn't tell
+  minors apart, so code can pass typecheck and tests and then fail in the app (core's own floor was
+  once `>=22.18.0` for a minor-level feature, `--experimental-strip-types`). An older development
+  minor, or any **patch** difference, is harmless. Electron itself moves its Node.js minor within a
+  major, on its own minor releases: as of 2026-11-30, Electron 36 went from Node.js 22.14 to 22.19
+  and Electron 43 from 24.17 to 24.22 (Electron's `releases.json`). Separately, the repos that
+  install core in CI (`npm ci --ignore-scripts` of core `main`, on their own Node.js) see core's
+  `engines.node`.
+- **Decision:** Node.js moves only with Electron. Every repo that builds or runs our code uses the
+  same Node.js major as the shipped Electron, and never a newer minor. An Electron upgrade sets
+  every `volta.node` to the Node.js version the new Electron bundles (Volta's `package.json` field
+  needs an exact version; `volta pin node@<major>.<minor>` resolves the newest matching patch and
+  writes it). `@types/node` follows the major. A later Electron release in the same major doesn't
+  move the other pins, since its Node.js can only be the same or newer. The upgrade lands runtime
+  first: core's Electron upgrade merges before the templates hand extensions the new Node.js types.
+  Core's `engines.node` floor rises last, once every repo that installs core in CI has moved. The
+  process is in `Electron-Upgrade-Guide.md`.
+- **Alternatives:** **Upgrade Node.js on its own schedule** — a development minor or major ahead of
+  the runtime lets tooling and tests accept features the shipped app lacks. **Every pin exactly
+  equal to Electron's Node.js at all times** — no safer than "never a newer minor", and every
+  Electron patch or minor in the same major would touch every repo, since Electron changes Node.js
+  minors that often. **Templates first** (the Electron 45 design's original order) — changed on
+  2026-11-12 after Katherine's review of paranext-multi-extension-template #100: extensions would
+  have type-checked against Node.js 24 while the extension host still ran 22. **Raise
+  `engines.node` with the Electron upgrade** — every consumer still on the old Node.js prints
+  `EBADENGINE` mid-migration, or fails where engine checks are strict; TJ's review of #3059 found
+  two consumers (sneeze-board, biblical-terms) the plan had missed.
+- **Consequences:** Every Electron major upgrade touches every repo in the list, in a fixed order.
+  A repo may move its development Node.js to a newer patch, or a minor no newer than the shipped
+  Electron's, without coordinating; it should not move ahead. Nothing enforces the minor rule
+  automatically. The list of consumers comes from a search of the organizations' workflows, not
+  memory (the guide gives the command).
+- **Source:** PT-3111 (Electron 39.8.8 → 45, Node.js 22 → 24); paranext-multi-extension-template
+  #100 review; paranext-core #3059 review.
+
 ## adr-notices-derived-from-what-ships: Third-party notices are derived from what ships, and every admission path fails closed
 
 - **Date:** 2026-08-20 (consolidated 2026-08-25)
