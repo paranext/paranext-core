@@ -578,6 +578,66 @@ describe('ResourcePickerDialog', () => {
     renderDialog({ allResources });
     expect(allResources.map((r) => r.dblEntryUid)).toEqual(uidsBefore);
   });
+
+  describe('progressive list paging', () => {
+    const downloadable = Array.from({ length: 120 }, (_, i) => {
+      const padded = i.toString().padStart(3, '0');
+      return {
+        dblEntryUid: `dl-${padded}`,
+        displayName: `RES-${padded}`,
+        fullName: `Resource ${padded}`,
+        bestLanguageName: 'English',
+        type: 'ScriptureResource' as const,
+        size: 1_000_000,
+        installed: false,
+        updateAvailable: false,
+        projectId: `prj-${padded}`,
+      };
+    });
+
+    /** Stubs the observer behind the progressive list; the returned function shows the next page. */
+    function stubIntersectionObserver() {
+      let showNextPage = () => {};
+      vi.stubGlobal(
+        'IntersectionObserver',
+        vi.fn((callback: (entries: Partial<IntersectionObserverEntry>[]) => void) => {
+          showNextPage = () => act(() => callback([{ isIntersecting: true }]));
+          return { observe: vi.fn(), disconnect: vi.fn() };
+        }),
+      );
+      return () => showNextPage();
+    }
+
+    // Share Layout's picker stays open while the user picks, and hands over a new
+    // `selectedResourceIds` array on every render.
+    it('keeps the rows already shown when a pick changes the selection', () => {
+      const showNextPage = stubIntersectionObserver();
+      const { rerender } = renderDialogForRerender({
+        allResources: downloadable,
+        selectedResourceIds: [],
+      });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      rerender({ selectedResourceIds: ['dl-000'] });
+
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+    });
+
+    it('returns to the first page when the search changes', () => {
+      const showNextPage = stubIntersectionObserver();
+      renderDialog({ allResources: downloadable, selectedResourceIds: [] });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByPlaceholderText('Search resources…'), {
+        target: { value: 'RES' },
+      });
+
+      expect(screen.getByText('RES-049')).toBeInTheDocument();
+      expect(screen.queryByText('RES-050')).not.toBeInTheDocument();
+    });
+  });
   it('selects an installed resource by default', () => {
     const { onSelect } = renderDialog();
     const esvRow = screen.getByText('ESV').closest('tr');

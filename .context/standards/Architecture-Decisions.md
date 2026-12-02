@@ -9427,8 +9427,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   a deliberate exception to "lists sort by `shortName`": it is Paratext 9's default Install
   Resources order, and the bug report asked for it, because users browse a DBL catalog by language.
   The same resources therefore order differently here than on Home's resource cards. Language and
-  full name use a default-options `Intl.Collator`, which orders the same way as the language
-  filter's `localeCompare`.
+  full name compare locale-aware through one default-options `Intl.Collator`, shared with the
+  language filter, rather than ordinally as Paratext 9 did. As a result, a language starting with an
+  accented letter sorts beside its base letter instead of after "Z".
 
 ## adr-project-selector-consumer-driven-groupings: ProjectSelector groupings are consumer-supplied descriptors over an untyped `customData` bag
 

@@ -578,7 +578,13 @@ export default function ResourcePickerDialog({
     [filteredResources, selectedResourceIds],
   );
 
-  const { visibleItems: visibleToDownload, sentinelRef, hasMore } = useProgressiveList(toDownload);
+  // Every input that changes which resources the user asked to see; see `useProgressiveList`.
+  const pagingResetKey = JSON.stringify([searchText, effectiveLanguages, resourceType]);
+  const {
+    visibleItems: visibleToDownload,
+    sentinelRef,
+    hasMore,
+  } = useProgressiveList(toDownload, pagingResetKey);
 
   const hasNoResults =
     alreadySelected.length === 0 && installed.length === 0 && toDownload.length === 0;
