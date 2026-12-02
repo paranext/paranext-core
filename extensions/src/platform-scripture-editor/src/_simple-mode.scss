@@ -145,7 +145,9 @@
 // which pasted into the Scripture editor becomes stray text. The Scripture editor needs no such
 // rule: there a click on a glyph selects the paragraph marker and the highlight goes. A selection
 // dragged across a paragraph break still copies through the editor, which leaves the glyphs out.
-// The selectors are the vendored gutter glyph rules' in `_usj-nodes.scss`.
+// The selectors copy the vendored gutter glyph rules' in `_usj-nodes.scss`, so a change to the
+// editor's glyph markup needs the same change here. `model-text-gutter.real-editor.test.tsx` finds
+// the glyphs by paragraph rather than by these selectors, and fails when they stop matching.
 // TODO(PT-5128): remove this rule and its test once the editor keeps a read-only view's copy from
 // writing a glyph's name.
 .editor-container-simple.model-text-root .psc-gutter-markers {
