@@ -5988,8 +5988,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (NODE_ENV=production): chokidar watches `lib/platform-bible-react/src` and
   `lib/platform-bible-utils/src`, and each change (200 ms debounce, one build at a time) runs a
   fresh `vite build --emptyOutDir false` with the library's own config, then deletes the files in
-  `dist/` that build did not write except the type bundles, so a settled `dist/` is what a full
-  build writes; 2 s after the last rebuild it runs `dts-bundle-generator` for the type bundle.
+  `dist/` that build did not write except the type bundles (the build lists what it wrote, through
+  a Vite plugin, rather than the watcher comparing modification times, which a coarse filesystem
+  can leave unchanged), so a settled `dist/` is what a full build writes; 2 s after the last
+  rebuild it runs `dts-bundle-generator` for the type bundle. At startup it does so only when a
+  file under `src/` is at least as new as the type bundle, so a start with nothing changed runs no
+  type rebuild.
   (3) On by default, opt-out `PT_NO_LIBRARY_WATCH=true` (provisional, see Status); never under E2E
   or CI, which test the committed `dist/`. (4) The watcher is not linked into `npm start`'s process
   lifecycle: if it stops, the app keeps running. It leads its own process group, which `npm start`
@@ -6004,15 +6008,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   extension web views reach the extension's `main.js` about 10.5 s after the save; the type bundle
   follows about 49 s after the last rebuild (`dts-bundle-generator`'s own speed), so a new export
   type-checks in extensions only then. `platform-bible-utils` rebuilds `dist/` in about 1 s (one
-  8 s outlier) and its type bundle in about 50-60 s, after which `platform-bible-react`'s type
-  bundle is rebuilt too (it is checked against utils' types), so a utils API change reaches react's
-  types about two minutes after the save. A utils change restarts the main process through
-  electronmon (webpack rebuild, then restart), and the restart brings up a fresh extension host
-  that loads the new utils; `nodemon.json` needed no change. Cold-cache time to first paint 23.6 s
-  and 25.2 s with the watcher against 19.6 s and 19.6 s without it; the watcher idles at 0% CPU
-  with about 198 MB resident across its four processes. Every test or story save rebuilds, because
-  Tailwind scans all of `src/`. Sibling extension repos get the watcher but their reload is not
-  covered.
+  8 s outlier) and its type bundle in about 50-60 s; when that changes utils' type bundle,
+  `platform-bible-react`'s is rebuilt too (it is checked against utils' types), so a utils API
+  change reaches react's types about two minutes after the save. A utils change restarts the main
+  process through electronmon (webpack rebuild, then restart), and the restart brings up a fresh
+  extension host that loads the new utils; `nodemon.json` needed no change. Cold-cache time to first
+  paint 23.6 s and 25.2 s with the watcher against 19.6 s and 19.6 s without it; the watcher idles
+  at 0% CPU with about 198 MB resident across its four processes. Every test or story save rebuilds,
+  because Tailwind scans all of `src/`. Sibling extension repos get the watcher but their reload is
+  not covered.
 - **Source:** PT-2631
 
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default
