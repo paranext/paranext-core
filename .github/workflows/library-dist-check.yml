@@ -133,10 +133,16 @@ jobs:
       - name: Rebuild and compare dist
         if: steps.classify.outputs.library == 'true'
         run: |
-          if npm run verify:library-dist; then
+          # Exit code 3 is DIST_DIFFERS_EXIT_CODE in .erb/scripts/library-dist/library-dist.util.ts; any
+          # other failure means the build or the comparison broke, and rebuilding would not help.
+          npm run verify:library-dist && CODE=0 || CODE=$?
+          if [ "$CODE" = 0 ]; then
             node .erb/scripts/library-dist/write-description.ts "dist matches a fresh build"
-          else
+          elif [ "$CODE" = 3 ]; then
             node .erb/scripts/library-dist/write-description.ts "dist is stale: rebuild with build:pbu and build:pbr, commit; see the run log if it still differs"
+            exit 1
+          else
+            node .erb/scripts/library-dist/write-description.ts "Library build failed; see the run log"
             exit 1
           fi
 

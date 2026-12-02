@@ -28,6 +28,15 @@ describe('isLibraryPath', () => {
     'package-lock.json',
     'package.json',
     'tsconfig.json',
+    'dev-packages.json',
+    '.gitignore',
+    '.gitattributes',
+    '.github/workflows/library-dist-check.yml',
+    '.erb/scripts/library-dist/verify-library-dist.ts',
+    '.erb/scripts/postinstall.ts',
+    '.erb/scripts/stage-dev-packages.ts',
+    '.erb/scripts/stage-dev-packages.util.ts',
+    'patches/rc-dock+3.3.2.patch',
   ])('treats %s as a library path', (filePath) => expect(isLibraryPath(filePath)).toBe(true));
 
   it.each([
@@ -38,6 +47,11 @@ describe('isLibraryPath', () => {
     'extensions/package.json',
     'lib/papi-dts/package.json',
     'extensions/tsconfig.json',
+    '.github/workflows/library-dist-report.yml',
+    '.github/workflows/library-dist-recheck.yml',
+    '.erb/scripts/library-dist-other/a.ts',
+    'extensions/.gitignore',
+    'src/patches/a.patch',
   ])('does not treat %s as a library path', (filePath) =>
     expect(isLibraryPath(filePath)).toBe(false),
   );

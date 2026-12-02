@@ -8,7 +8,8 @@ name: Library dist determinism
 on:
   push:
     branches: ['main']
-    # Keep in step with isLibraryPath in .erb/scripts/library-dist/library-dist.util.ts.
+    # Keep in step with isLibraryPath in .erb/scripts/library-dist/library-dist.util.ts: all of its
+    # inputs except the check's own scripts and workflow, which do not change what is built.
     paths:
       [
         'lib/platform-bible-react/**',
@@ -16,6 +17,13 @@ on:
         'package-lock.json',
         'package.json',
         'tsconfig.json',
+        'dev-packages.json',
+        'patches/**',
+        '.erb/scripts/postinstall.ts',
+        '.erb/scripts/stage-dev-packages.ts',
+        '.erb/scripts/stage-dev-packages.util.ts',
+        '.gitattributes',
+        '.gitignore',
       ]
   pull_request:
     branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
@@ -24,6 +32,9 @@ on:
         'package-lock.json',
         'package.json',
         'tsconfig.json',
+        'dev-packages.json',
+        'patches/**',
+        '.gitattributes',
         'lib/platform-bible-*/package.json',
         'lib/platform-bible-*/tsconfig*.json',
         'lib/platform-bible-*/vite.config.ts',

@@ -5937,7 +5937,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (4) After a library change lands on a base branch, each open library PR into it is marked pending
   and its own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
   when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
-  branch's context. A run still in progress is cancelled first. The final check on the branch itself
+  branch's context. A run still in progress is cancelled first, and a PR whose head moved since it
+  was listed is skipped, since the new head's own run checks it. A "library change" is anything that
+  can change the build output, fail the build or change the check (`isLibraryPath`: the library
+  folders, root build config, install inputs such as `dev-packages.json` and `patches/`, `.gitignore`
+  and `.gitattributes`, and the check's own scripts and workflow). The final check on the branch itself
   goes red if its `dist/` is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
   Windows, macOS and Linux and compares (`library-dist-determinism.yml`), after library changes
   reach `main` and, not required, on PRs that change build tooling. Local check:

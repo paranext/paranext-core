@@ -2,10 +2,14 @@ import type { Plugin } from 'vite';
 
 const CSS_EXTENSIONS = ['.css', '.less'];
 
-function isCssModule(id: string): boolean {
-  // Module ids can carry a query (`?inline`); only the path decides.
-  const [filePath] = id.split('?');
-  return CSS_EXTENSIONS.some((extension) => filePath.endsWith(extension));
+/**
+ * Only plain stylesheet imports. An id with a query (`?inline`, `?raw`, `?url`) asks Vite for the
+ * stylesheet as a string or a URL, so it is left alone: capturing it would blank that value, or
+ * break the build for `?raw` and `?url`, whose module is JavaScript.
+ */
+export function isCssModule(id: string): boolean {
+  if (id.includes('?')) return false;
+  return CSS_EXTENSIONS.some((extension) => id.endsWith(extension));
 }
 
 /**

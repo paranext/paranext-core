@@ -86,10 +86,23 @@ jobs:
               -f context="Library dist current" -f description="$3"
           }
 
-          # Re-runs this pull request's latest check run at its head commit. Any error inside returns
-          # non-zero, and the caller then marks the pull request failed.
+          # Whether the pull request's head is still the commit it was listed at. After a push, the new
+          # head's own run checks it against the current base; re-running the old head's run would
+          # cancel that run (same concurrency group) and post its result on the old commit, leaving
+          # the new head with no status.
+          head_unchanged() {
+            local pr="$1" sha="$2" current
+            current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.sha) || return 2
+            if [ "$current" != "$sha" ]; then
+              echo "Pull request #$pr moved from $sha to $current; its own run checks the new head"
+              return 1
+            fi
+          }
+
+          # Re-runs this pull request's latest check run at its head commit, unless the head has moved.
+          # Any error inside returns non-zero, and the caller then marks the pull request failed.
           rerun_check() {
-            local pr="$1" sha="$2" run run_id run_status waited=0
+            local pr="$1" sha="$2" run run_id run_status waited=0 unchanged
             # The same head commit can be open as pull requests into other bases, so pick the run that
             # names this pull request. A fork pull request's run names none, so fall back to the
             # newest run that names no pull request. Skipped runs (edits that did not change the base)
@@ -114,6 +127,12 @@ jobs:
                 run_status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .status) || return 1
               done
             fi
+            # Checked last, just before the re-run: the list above can be minutes old by now, because
+            # cancelling a run waits for it. A push in the seconds between here and the re-run is not
+            # covered.
+            head_unchanged "$pr" "$sha" && unchanged=0 || unchanged=$?
+            [ "$unchanged" = 1 ] && return 0
+            [ "$unchanged" = 0 ] || return 1
             # Again, because a run that finished while being cancelled has reported success against
             # the old base tip since the first pending.
             set_status "$sha" pending "$PENDING_DESCRIPTION" || return 1
