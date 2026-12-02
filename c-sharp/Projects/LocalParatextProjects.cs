@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Paranext.DataProvider.ParatextUtils;
 using Paranext.DataProvider.Users;
 using Paratext.Data;
@@ -208,7 +209,7 @@ internal class LocalParatextProjects : IDisposable
             );
 
             // If there are no projects available anywhere, throw in the sample WEB one if opted in
-            if (!GetScrTexts().Any())
+            if (GetScrTexts().Count == 0)
             {
                 if (_shouldInstallSampleProject)
                 {
@@ -626,7 +627,7 @@ internal class LocalParatextProjects : IDisposable
     /// Returns all resource <see cref="ScrText"/>s visible to the current user. Returns an empty
     /// sequence when the user has no valid Paratext registration.
     /// </summary>
-    private static IEnumerable<ScrText> GetAllResourceScrTexts()
+    private static List<ScrText> GetAllResourceScrTexts()
     {
         if (!RegistrationInfo.DefaultUser.IsValid)
             return [];
@@ -659,12 +660,17 @@ internal class LocalParatextProjects : IDisposable
     /// </summary>
     private static IEnumerable<ScrText> GetVisibleScrTexts()
     {
-        var allScrTexts = GetScrTexts();
+        IEnumerable<ScrText> allScrTexts = GetScrTexts();
         if (!RegistrationInfo.DefaultUser.IsValid)
             allScrTexts = allScrTexts.Where((scrText) => !scrText.IsResourceProject);
         return allScrTexts;
     }
 
+    [SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Public instance API: callers reach project details through the LocalParatextProjects instance they hold"
+    )]
     public ProjectDetails GetProjectDetails(string projectId)
     {
         return GetParatextProject(projectId).GetProjectDetails();
@@ -709,7 +715,7 @@ internal class LocalParatextProjects : IDisposable
 
     #region Private properties and methods
 
-    private static IEnumerable<ScrText> GetScrTexts()
+    private static List<ScrText> GetScrTexts()
     {
         // Snapshot under the ScrTextArbitrator lock - the same lock ScrTextCollection's own mutators
         // (RefreshScrTexts/Add/DeleteProject) take - and materialize before returning, so enumerating

@@ -575,7 +575,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 ),
             };
 
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], false, alerts)
             );
 
@@ -589,7 +589,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
         [Test]
         public void RequireFetchedCatalog_ThrowsForAnEmptyCatalogEvenWithoutAnAlert()
         {
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], false, [])
             );
 
@@ -604,7 +604,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
         {
             // A 401 also comes back as an empty list. The TypeScript side matches this exact text
             // (`isErrorMessageAboutRegistryAuthFailure`), so it must win over the generic failure.
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], true, [])
             );
 
@@ -637,7 +637,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 ),
             };
 
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], false, alerts)
             );
 
@@ -659,7 +659,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
             DblResourcesDataProvider provider = new(Client, ParatextProjects, () => []);
             var installed = AddInstalledResourceProject(WhitelistedUid);
 
-            Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDblResources(default));
             var installStatus = await provider.RecomputeDblResourcesInstallStatus();
 
             Assert.That(
@@ -679,7 +679,9 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 new(Client, ParatextProjects, () => [ResourceWithUid(NotWhitelistedUid)]);
             var installed = AddInstalledResourceProject(WhitelistedUid);
 
-            var exception = Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetDblResources(default)
+            );
             var installStatus = await provider.RecomputeDblResourcesInstallStatus();
 
             Assert.That(exception!.Message, Does.Contain("no compatible resources"));
@@ -706,7 +708,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
             DblResourcesDataProvider provider = new(Client, ParatextProjects, fetches.Dequeue);
 
             await provider.GetDblResources(default);
-            Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDblResources(default));
             var updateStatus = await provider.RecomputeDblResourcesUpdateStatus();
 
             Assert.That(updateStatus.Keys, Does.Contain(WhitelistedUid));
@@ -734,7 +736,9 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                     }
                 );
 
-            var exception = Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetDblResources(default)
+            );
 
             Assert.That(exception!.Message, Does.Contain("not able to connect"));
         }
@@ -947,7 +951,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 Is.True,
                 "the removal must proceed once the run ends"
             );
-            var exception = Assert.ThrowsAsync<Exception>(() => uninstall);
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(() => uninstall);
             Assert.That(exception!.Message, Does.Contain("not currently installed"));
         }
 

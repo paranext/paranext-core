@@ -177,7 +177,7 @@ export function CheckCard({
 
   const additionalSelectedContent = useMemo(
     () => (
-      <Badge className="tw:block tw:min-w-0 tw:max-w-full tw:truncate tw:rounded-md tw:bg-blue-500">
+      <Badge className="tw:block tw:min-w-0 tw:max-w-full tw:truncate tw:rounded-md">
         {checkName}
       </Badge>
     ),

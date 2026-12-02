@@ -242,7 +242,7 @@ internal class DblResourcesDataProvider(
     private static List<InstallableResource> FetchAvailableDBLResources()
     {
         if (!RegistrationInfo.DefaultUser.IsValid)
-            throw new Exception(INVALID_USER_REGISTRATION_MESSAGE);
+            throw new InvalidOperationException(INVALID_USER_REGISTRATION_MESSAGE);
 
         return InstallableDBLResource.GetInstallableDBLResources(
             RegistrationInfo.DefaultUser,
@@ -275,12 +275,12 @@ internal class DblResourcesDataProvider(
     )
     {
         if (wasUnauthorized)
-            throw new Exception(INVALID_USER_REGISTRATION_MESSAGE);
+            throw new InvalidOperationException(INVALID_USER_REGISTRATION_MESSAGE);
         if (fetched.Count > 0)
             return fetched;
 
         var detail = string.Join(" ", alerts.Select(alert => alert.Text));
-        throw new Exception(
+        throw new InvalidOperationException(
             detail.Length == 0
                 ? DBL_UNREACHABLE_MESSAGE
                 : $"{DBL_UNREACHABLE_MESSAGE} {AlertCapture.RedactPathsForLog(detail)}"
@@ -324,7 +324,7 @@ internal class DblResourcesDataProvider(
             // catalog fetched, which stops install status answering from disk while the empty
             // catalog reports nothing installed.
             if (compatible.Count == 0)
-                throw new Exception(NO_COMPATIBLE_RESOURCES_MESSAGE);
+                throw new InvalidOperationException(NO_COMPATIBLE_RESOURCES_MESSAGE);
 
             _resources = compatible;
             _hasFetchedResources = true;
@@ -712,7 +712,7 @@ internal class DblResourcesDataProvider(
     {
         resource =
             _resources?.FirstOrDefault(r => r.DBLEntryUid.Id == dblEntryUid)
-            ?? throw new Exception(messageToThrowIfNotFound);
+            ?? throw new KeyNotFoundException(messageToThrowIfNotFound);
     }
 
     /// <summary>
@@ -813,7 +813,7 @@ internal class DblResourcesDataProvider(
         // be. Deliberately not IsPresent(InstalledScrText): RefreshScrTexts can replace the
         // collection's entries, leaving the captured instance absent after a good install.
         if (!didExtractFont && installableResource.ExistingScrText == null)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorInstallResource_installationFailed%",
@@ -862,7 +862,7 @@ internal class DblResourcesDataProvider(
         );
 
         if (!installableResource.Installed)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorUninstallResource_resourceNotInstalled%",
@@ -874,7 +874,7 @@ internal class DblResourcesDataProvider(
 
         var isPresent = ScrTextCollection.IsPresent(objectToBeDeleted);
         if (!isPresent)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorUninstallResource_localResourceNotFound%",
@@ -889,7 +889,7 @@ internal class DblResourcesDataProvider(
 
         isPresent = ScrTextCollection.IsPresent(objectToBeDeleted);
         if (isPresent)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorUninstallResource_localResourceStillPresent%",

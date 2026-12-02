@@ -60,6 +60,8 @@ public static class Program
         Console.WriteLine($"ParatextData app-data folder: {ParatextInfo.AppDataFolder}");
 
         using PapiClient papi = new();
+        // Created only in noisy dev mode; its timer runs until shutdown
+        TimeDataProvider? timeDataProvider = null;
         try
         {
             if (!await papi.ConnectAsync())
@@ -258,9 +260,9 @@ public static class Program
             var isNoisyDevMode = noisyDevModeEnvVar != null && noisyDevModeEnvVar == "true";
             if (isNoisyDevMode)
             {
-                var tdp = new TimeDataProvider(papi);
+                timeDataProvider = new TimeDataProvider(papi);
                 await Task.WhenAll(
-                    tdp.RegisterDataProviderAsync(),
+                    timeDataProvider.RegisterDataProviderAsync(),
                     //TODO: Delete this once we stop including test objects in the builds
                     papi.RegisterRequestHandlerAsync("command:test.addOne", RequestAddOne)
                 );
@@ -274,6 +276,8 @@ public static class Program
         }
         finally
         {
+            // Stop the timer before disconnecting, so it sends no updates over a closing connection
+            timeDataProvider?.Dispose();
             await papi.DisconnectAsync();
         }
 
