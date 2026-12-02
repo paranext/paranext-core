@@ -120,7 +120,7 @@ const makeItems = (count: number) => Array.from({ length: count }, (_, i) => i);
 describe('useProgressiveList', () => {
   it('returns the first pageSize items initially and reports hasMore', () => {
     const items = makeItems(120);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     expect(result.current.visibleItems).toHaveLength(50);
     expect(result.current.visibleItems[0]).toBe(0);
@@ -130,7 +130,7 @@ describe('useProgressiveList', () => {
 
   it('appends the next page when the sentinel intersects', () => {
     const items = makeItems(120);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     act(() => {
       ioCallback([{ isIntersecting: true }]);
@@ -140,28 +140,43 @@ describe('useProgressiveList', () => {
     expect(result.current.hasMore).toBe(true);
   });
 
-  it('resets to the first page when the items array reference changes', () => {
-    const first = makeItems(120);
-    const { result, rerender } = renderHook(({ items }) => useProgressiveList(items, 50), {
-      initialProps: { items: first },
-    });
+  it('resets to the first page when the reset key changes', () => {
+    const { result, rerender } = renderHook(
+      ({ items, resetKey }) => useProgressiveList(items, resetKey, 50),
+      { initialProps: { items: makeItems(120), resetKey: 'filters-a' } },
+    );
 
-    // Scroll to page 2
     act(() => {
       ioCallback([{ isIntersecting: true }]);
     });
     expect(result.current.visibleItems).toHaveLength(100);
 
-    // Simulate a filter change — new array reference
-    const second = makeItems(80);
-    rerender({ items: second });
+    rerender({ items: makeItems(80), resetKey: 'filters-b' });
 
     expect(result.current.visibleItems).toHaveLength(50);
   });
 
+  // A host that rebuilds the list on every render, or a catalog refresh, hands over a new array
+  // without the user having changed anything; snapping back to the first page would lose their place.
+  it('keeps the pages already shown when the items change but the reset key does not', () => {
+    const { result, rerender } = renderHook(
+      ({ items, resetKey }) => useProgressiveList(items, resetKey, 50),
+      { initialProps: { items: makeItems(120), resetKey: 'filters-a' } },
+    );
+
+    act(() => {
+      ioCallback([{ isIntersecting: true }]);
+    });
+    expect(result.current.visibleItems).toHaveLength(100);
+
+    rerender({ items: makeItems(119), resetKey: 'filters-a' });
+
+    expect(result.current.visibleItems).toHaveLength(100);
+  });
+
   it('sets hasMore to false and caps visibleItems at items.length when list is small', () => {
     const items = makeItems(20);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     expect(result.current.visibleItems).toHaveLength(20);
     expect(result.current.hasMore).toBe(false);
@@ -169,7 +184,7 @@ describe('useProgressiveList', () => {
 
   it('does not advance the page when the sentinel fires with isIntersecting false', () => {
     const items = makeItems(120);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     act(() => {
       ioCallback([{ isIntersecting: false }]);
