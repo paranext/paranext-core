@@ -6,8 +6,8 @@ import { resolveLocalizedString } from '@/utils/localization.util';
  * Model Text panel shows the same explanation in its empty state), so every consumer resolves them
  * from there.
  *
- * Each `...Term` key is the bold lead-in to the definition or note that follows it, and carries its
- * own punctuation so a translator controls it.
+ * Each `...Term` key is the bold lead-in to the definition that follows it, and carries its own
+ * punctuation so a translator controls it.
  *
  * @experimental This export is unstable and may change shape or disappear without notice
  */
@@ -18,8 +18,6 @@ export const BASE_OR_MODEL_TEXT_EXPLANATION_STRING_KEYS = Object.freeze([
   '%webView_modelTextPanel_emptyState_baseOrModel_modelTerm%',
   '%webView_modelTextPanel_emptyState_baseOrModel_modelDefinition%',
   '%webView_modelTextPanel_emptyState_baseOrModel_admin%',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%',
 ] as const);
 
 /** @experimental This export is unstable and may change shape or disappear without notice */
@@ -44,9 +42,6 @@ export const BASE_OR_MODEL_TEXT_EXPLANATION_ENGLISH_FALLBACKS: Readonly<
     'An idiomatic translation which expresses the meaning of the Hebrew or Greek text (a contextualized "functional equivalent," like GNB).',
   '%webView_modelTextPanel_emptyState_baseOrModel_admin%':
     'If you are not the project admin, you can choose a text to display as a Base or Model temporarily. When your admin makes a choice, your selection will be replaced. If you will be the only person on this project, you will need to make a selection.',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%': 'Note:',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%':
-    'Some copyright holders require that their texts are not used as a Base or Model text. These texts will display a clear warning.',
 });
 
 /** @experimental This export is unstable and may change shape or disappear without notice */
@@ -58,10 +53,10 @@ export type BaseOrModelTextExplanationProps = {
 };
 
 /**
- * What Base and Model texts are, who chooses one, and the copyright caveat, as five paragraphs with
- * each term in bold beside what it introduces. Shown behind a "More info" disclosure by both the
- * Model Text panel's empty state and the Team layout dialog, which each own their own toggle; one
- * component so the two can never explain Base and Model differently.
+ * What Base and Model texts are and who chooses one, as four paragraphs with each term in bold
+ * beside what it introduces. Shown behind a "More info" disclosure by both the Model Text panel's
+ * empty state and the Team layout dialog, which each own their own toggle; one component so the two
+ * can never explain Base and Model differently.
  *
  * @experimental This export is unstable and may change shape or disappear without notice
  */
@@ -96,10 +91,6 @@ export function BaseOrModelTextExplanation({
         '%webView_modelTextPanel_emptyState_baseOrModel_modelDefinition%',
       )}
       <p>{text('%webView_modelTextPanel_emptyState_baseOrModel_admin%')}</p>
-      {renderTermParagraph(
-        '%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%',
-        '%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%',
-      )}
     </div>
   );
 }
