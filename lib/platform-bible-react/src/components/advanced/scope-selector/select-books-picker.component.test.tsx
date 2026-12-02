@@ -48,6 +48,19 @@ const localizedStrings: SelectBooksLocalizedStrings = {
   '%webView_book_selector_no_book_found%': 'No book found',
 };
 
+/**
+ * `getBooksPresentFromBookIds`, but throwing on an id the canon does not recognize. The util
+ * ignores one, which would leave a mistyped fixture book silently absent and a test passing for the
+ * wrong reason.
+ */
+function booksPresentFor(bookIds: string[]): string {
+  bookIds.forEach((bookId) => {
+    if (Canon.bookIdToNumber(bookId) <= 0)
+      throw new Error(`booksPresentFor: '${bookId}' is not a canon book id`);
+  });
+  return getBooksPresentFromBookIds(bookIds);
+}
+
 async function renderOpenPicker(
   availableBookInfo: string,
   disabledSectionExplanations?: Partial<Record<Section, string>>,
@@ -97,7 +110,7 @@ describe('SelectBooksPicker — explanations for omitted sections', () => {
   test('Explains a section that renders no group, so a search for one of its books is not a dead end', async () => {
     // Only OT books are on offer, so the Extra group is absent entirely and searching "glossary"
     // otherwise lands on the bare "No book found" with nothing saying why.
-    const { user } = await renderOpenPicker(getBooksPresentFromBookIds(['GEN', 'EXO']), {
+    const { user } = await renderOpenPicker(booksPresentFor(['GEN', 'EXO']), {
       [Section.Extra]: "Find can't include extra material",
     });
 
@@ -110,7 +123,7 @@ describe('SelectBooksPicker — explanations for omitted sections', () => {
   });
 
   test('Stays quiet about a section that does have books', async () => {
-    await renderOpenPicker(getBooksPresentFromBookIds(['GEN', 'GLO']), {
+    await renderOpenPicker(booksPresentFor(['GEN', 'GLO']), {
       [Section.Extra]: "Find can't include extra material",
     });
 
@@ -126,9 +139,7 @@ describe('SelectBooksPicker — section separators', () => {
 
   test('Divides the rendered groups, and keeps doing so while the user is searching', async () => {
     // Two sections with books, so exactly one interior separator is warranted in both states.
-    const { user } = await renderOpenPicker(
-      getBooksPresentFromBookIds(['GEN', 'EXO', 'JHN', 'MRK']),
-    );
+    const { user } = await renderOpenPicker(booksPresentFor(['GEN', 'EXO', 'JHN', 'MRK']));
 
     expect(separatorCount()).toBe(1);
 
@@ -142,7 +153,7 @@ describe('SelectBooksPicker — section separators', () => {
   });
 
   test('Leaves no dangling rule when only one section has books', async () => {
-    await renderOpenPicker(getBooksPresentFromBookIds(['GEN', 'EXO']));
+    await renderOpenPicker(booksPresentFor(['GEN', 'EXO']));
 
     expect(separatorCount()).toBe(0);
   });
@@ -152,7 +163,7 @@ describe('SelectBooksPicker — trigger', () => {
   function renderPicker(props: Partial<ComponentProps<typeof SelectBooksPicker>> = {}) {
     render(
       <SelectBooksPicker
-        availableBookInfo={getBooksPresentFromBookIds(['GEN', 'EXO'])}
+        availableBookInfo={booksPresentFor(['GEN', 'EXO'])}
         selectedBookIds={[]}
         onChangeSelectedBookIds={vi.fn()}
         localizedStrings={localizedStrings}
