@@ -7,7 +7,7 @@ path() { # x0 y0 x1 y1 n
   for i in $(seq 1 "$5"); do step $(( $1 + ($3-$1)*i/$5 )) $(( $2 + ($4-$2)*i/$5 )); done
 }
 # the tab element sits at client (20..140, 20..58); xdotool geometry is offset by (-38,-32) here
-ax=$((sx+2)); ay=$((sy+3))
+ax=$((sx+${OX:-2})); ay=$((sy+${OY:-3}))
 echo "MARK scenario=$1 source=$sx,$sy target=$tx,$ty"
 xdotool mousemove $ax $ay; sleep 0.3
 xdotool mousedown 1; sleep 0.1

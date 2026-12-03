@@ -46,6 +46,9 @@ if (isCover) {
   let poll;
   let dragging = false;
   let probe; // { until, events: [] }
+  let dragCount = 0;
+  let ghostFromRenderer = false;
+  const rendererGhostDrags = (process.env.SPIKE_RENDERER_GHOST_DRAGS ?? '').split(',').map(Number);
 
   function windowAt(point) {
     // D9 stand-in: any app window whose bounds contain the point (ghost excluded).
@@ -88,7 +91,7 @@ if (isCover) {
       const p = screen.getCursorScreenPoint();
       if (!last || last.x !== p.x || last.y !== p.y) {
         const s0 = performance.now();
-        if (ghost) ghost.setPosition(p.x + 14, p.y + 14);
+        if (ghost && !ghostFromRenderer) ghost.setPosition(p.x + 14, p.y + 14);
         const setPosMs = performance.now() - s0;
         log('main', 'cursor', { p, over: windowAt(p), setPosMs: +setPosMs.toFixed(2) });
         last = p;
@@ -106,13 +109,22 @@ if (isCover) {
 
   ipcMain.on('spike-log', (e, role, event, data) => {
     log(role, event, data);
+    if (ghostFromRenderer && dragging && role === 'source' && event === 'mousemove')
+      ghost.setPosition(data.sx + 14, data.sy + 14);
     if (probe && role !== 'source' && performance.now() <= probe.until)
       probe.events.push({ role, event, dt: +(performance.now() - probe.start).toFixed(1) });
   });
 
   ipcMain.on('drag-begin', (e, data) => {
     dragging = true;
-    log('main', 'drag-begin', { ...data, cursor: screen.getCursorScreenPoint() });
+    dragCount += 1;
+    ghostFromRenderer = rendererGhostDrags.includes(dragCount);
+    log('main', 'drag-begin', {
+      ...data,
+      dragCount,
+      ghostFromRenderer,
+      cursor: screen.getCursorScreenPoint(),
+    });
     if (useGhost) {
       ghost.setPosition(data.screenX + 14, data.screenY + 14);
       ghost.showInactive();
@@ -155,7 +167,13 @@ if (isCover) {
         .map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scale: d.scaleFactor })),
     });
     makeWindow('source', 100, 100);
-    makeWindow('target', 700, 100);
+    let [targetX, targetY] = (process.env.SPIKE_TARGET_POS ?? '700,100').split(',').map(Number);
+    const second = screen.getAllDisplays().find((d) => d.id !== screen.getPrimaryDisplay().id);
+    if (process.env.SPIKE_TARGET_ON_SECOND && second) {
+      targetX = second.workArea.x + Math.round(second.workArea.width / 2) - 250;
+      targetY = second.workArea.y + Math.round(second.workArea.height / 2) - 190;
+    }
+    makeWindow('target', targetX, targetY);
     if (useGhost) {
       ghost = new BrowserWindow({
         width: 180,
@@ -170,6 +188,7 @@ if (isCover) {
         webPreferences: { preload: path.join(__dirname, 'preload.js') },
       });
       ghost.setIgnoreMouseEvents(true);
+      ghost.setAlwaysOnTop(true, 'screen-saver');
       ghost.loadURL(
         'data:text/html,<body style="margin:0;background:%23335;color:white;font:13px sans-serif;padding:6px;opacity:.9">⧉ Genesis 1 (ghost)</body>',
       );

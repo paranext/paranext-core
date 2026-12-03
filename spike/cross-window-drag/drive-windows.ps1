@@ -31,6 +31,7 @@ public static class U {
 $idle = [U]::IdleMs() / 1000
 if ($idle -lt $MinIdleSec) { "USER-ACTIVE idle=$idle s; not driving the mouse" | Out-File $status; exit 2 }
 "RUNNING idle=$idle s" | Out-File $status
+Start-Sleep -Seconds 4  # let the person who started it take their hands off
 
 function Mark($what) { Add-Content $log ('{"t":-1,"source":"driver","event":"' + $what + '","fg":"' + ([U]::Fg() -replace '"','') + '"}') }
 function Ph($d) { [int][Math]::Round($d * $script:scale) }
@@ -48,14 +49,14 @@ $env:SPIKE_LOG = $coverLog
 $env:SPIKE_COVER_BOUNDS = '100,420,1100,500'
 $cover = Start-Process $exe -ArgumentList "`"$app`" --cover" -PassThru
 for ($i = 0; $i -lt 40 -and -not ((Test-Path $log) -and ((Get-Content $log) -match 'main:target","event":"bounds')); $i++) { Start-Sleep -Milliseconds 250 }
-Start-Sleep -Milliseconds 800
+Start-Sleep -Milliseconds 2500
 $ready = (Get-Content $log | Where-Object { $_ -match '"event":"ready"' } | Select-Object -First 1) | ConvertFrom-Json
 $script:scale = ($ready.displays | Where-Object { $_.bounds.x -eq 0 -and $_.bounds.y -eq 0 } | Select-Object -First 1).scale
 $src = ((Get-Content $log | Where-Object { $_ -match 'main:source","event":"bounds' } | Select-Object -Last 1) | ConvertFrom-Json).cb
 "scale=$scale source=$($src.x),$($src.y)" | Add-Content $status
 
 # tab element at client (20..140, 20..58)
-$tx = $src.x + 60; $ty = $src.y + 38
+$tx = $src.x + 60; $ty = $src.y + 60
 foreach ($s in $Scenarios.Split(',')) {
   Mark "begin-$s"
   MoveTo $tx $ty; Start-Sleep -Milliseconds 300; Down; Start-Sleep -Milliseconds 120
@@ -63,10 +64,10 @@ foreach ($s in $Scenarios.Split(',')) {
     'inside'  { Path $tx $ty 400 300 10; Up }
     'outside' { Path $tx $ty 350 700 20; Start-Sleep -Milliseconds 300; Mark 'release'; Up }
     'target'  { Path $tx $ty 350 700 10; Path 350 700 950 250 20; Start-Sleep -Milliseconds 300; Mark 'release'; Up }
-    'covered' { Path $tx $ty 350 700 10; Path 350 700 950 455 20; Start-Sleep -Milliseconds 300; Mark 'release'; Up }
+    'covered' { Path $tx $ty 350 700 10; Path 350 700 950 470 20; Start-Sleep -Milliseconds 300; Mark 'release'; Up }
     'escape'  { Path $tx $ty 350 700 15; Start-Sleep -Milliseconds 200; Mark 'escape'; Key 0x1B $false; Key 0x1B $true; Start-Sleep -Milliseconds 300; Path 350 700 380 720 3; Mark 'release'; Up }
     'alttab'  { Path $tx $ty 350 700 15; Start-Sleep -Milliseconds 200; Mark 'alttab'; Key 0x12 $false; Key 0x09 $false; Key 0x09 $true; Key 0x12 $true; Start-Sleep -Milliseconds 500; Mark 'after-alttab'; Path 350 700 380 720 3; Start-Sleep -Milliseconds 200; Mark 'release'; Up }
-    'ghost'   { Path $tx $ty 350 700 20; Start-Sleep -Milliseconds 300
+    'ghost'   { Path $tx $ty 350 700 20; Path 350 700 1500 300 80; Path 1500 300 350 700 80; Start-Sleep -Milliseconds 300
                 Add-Type -AssemblyName System.Drawing
                 $bmp = New-Object System.Drawing.Bitmap 600, 300; $g = [System.Drawing.Graphics]::FromImage($bmp)
                 $g.CopyFromScreen((Ph 150), (Ph 600), 0, 0, $bmp.Size); $bmp.Save("$root\ghost.png"); Mark 'screenshot'; Up }
