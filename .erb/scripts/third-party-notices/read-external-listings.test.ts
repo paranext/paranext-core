@@ -126,15 +126,44 @@ describe('readExternalExtensionsSection', () => {
     'Its bundled npm packages, listed under "npm production dependencies" below, include';
 
   it.each([
-    ['a row without a version', `${include} \`left-pad\`.`],
-    ['a scoped row without a version', `${include} \`@scope/left-pad\`.`],
-    ['a row without backticks', `${include} left-pad@1.0.0.`],
-    ['a row repeated', `${include} \`a@1.0.0\`, \`a@1.0.0\`.`],
-    ['"Their" under one zip', `${include.replace('Its', 'Their')} \`a@1.0.0\`.`],
-    ['a different paragraph', 'Its bundled npm packages are `a@1.0.0`.'],
-    ['a rows paragraph that wraps', `${include}\n\`a@1.0.0\`.`],
-  ])('throws on %s', (_, paragraph) => {
-    expect(() => readExternalExtensionsSection(listingSection(paragraph))).toThrow();
+    ['a row without a version', `${include} \`left-pad\`.`, /not a name@version row/],
+    ['a scoped row without a version', `${include} \`@scope/left-pad\`.`, /not a name@version/],
+    ['a row without backticks', `${include} left-pad@1.0.0.`, /not a backticked row/],
+    ['a row repeated', `${include} \`a@1.0.0\`, \`a@1.0.0\`.`, /lists a@1.0.0 twice/],
+    [
+      '"Their" under one zip',
+      `${include.replace('Its', 'Their')} \`a@1.0.0\`.`,
+      /does not read back as the renderer writes a listing/,
+    ],
+    [
+      'a different paragraph',
+      'Its bundled npm packages are `a@1.0.0`.',
+      /not its list of packages/,
+    ],
+    ['a rows paragraph that wraps', `${include}\n\`a@1.0.0\`.`, /not its list of packages/],
+  ])('throws on %s', (_, paragraph, message) => {
+    expect(() => readExternalExtensionsSection(listingSection(paragraph))).toThrow(message);
+  });
+
+  it('throws when a reason holding a heading ends the section before later zips', () => {
+    const truncating = {
+      ...entries,
+      'checking-assistant': { ...entries['checking-assistant'], reason: 'See below.\n\n## Caveat' },
+    };
+    const markdown = renderSection(truncating, [internal, assistant]);
+    expect(() => readExternalExtensionsSection(markdown)).toThrow(
+      /section ends at "## Caveat", but a zip's paragraph follows it/,
+    );
+  });
+
+  it('accepts a reason holding a heading in the last block, which ends nothing early', () => {
+    const last = {
+      ...entries,
+      'lexical_database-extension': { itemized: false, reason: 'See below.\n\n## Caveat' },
+    };
+    expect(
+      readExternalExtensionsSection(renderSection(last, [internal, assistant]))?.notItemized,
+    ).toEqual(['lexical_database-extension']);
   });
 
   it('throws on a heading that is neither a listing nor a not-itemized zip', () => {
