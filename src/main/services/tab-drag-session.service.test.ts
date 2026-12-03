@@ -325,6 +325,30 @@ describe('tab drag session service', () => {
     await end(String(session.sessionId), 'cancelled');
   });
 
+  it('shows the label once its page loads when the pointer left, came back and left again meanwhile', async () => {
+    mocks.holdLoads.value = true;
+    mocks.isSourceTracked.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Samuel' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+
+    mocks.pointer.x = 100;
+    mocks.pointer.y = 100;
+    await vi.advanceTimersByTimeAsync(20);
+    mocks.pointer.x = 5000;
+    mocks.pointer.y = 5000;
+    await vi.advanceTimersByTimeAsync(20);
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.labelWindows[mocks.labelWindows.length - 1]).toBe(label);
+    expect(label.loads).toHaveLength(1);
+    expect(label.shown).toBe(true);
+    await end(String(session.sessionId), 'cancelled');
+  });
+
   it('moves the floating label without letting its size change', async () => {
     const session = await begin({ ...INFO, tabTitle: 'Numbers' });
     if (!session || typeof session !== 'object' || !('sessionId' in session))

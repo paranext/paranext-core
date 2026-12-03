@@ -138,7 +138,10 @@ function getLabelColors() {
 function createGhost(): TabDragGhost & { setTitle(title: string): void } {
   let window: BrowserWindow | undefined;
   let title = '';
-  /** The title the label's page was last loaded with, so a drag reloads it at most once */
+  /**
+   * The title the label's page was last loaded with, so a pointer that leaves the source window
+   * again within the same drag does not reload it
+   */
   let renderedTitle: string | undefined;
   /** Settles when the label's current page has loaded, or failed to */
   let pageLoad: Promise<void> = Promise.resolve();

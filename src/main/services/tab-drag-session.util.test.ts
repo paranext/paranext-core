@@ -475,6 +475,8 @@ describe('TabDragSessionController', () => {
 
       expect(controller.current).toBeUndefined();
       expect(deps.log.info).toHaveBeenCalledWith(expect.stringContaining('source-window-closed'));
+      // Else a label left behind would keep the app running once this was its last window
+      expect(deps.ghost.dispose).toHaveBeenCalled();
     });
 
     it('cancels when the window under the pointer closes, but not for an unrelated window', async () => {
