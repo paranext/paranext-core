@@ -58,6 +58,7 @@ import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
 import { getDockLayoutOuterInset } from '@renderer/components/docking/platform-dock-layout-positioning.util';
 import { updateWindowTitle } from '@renderer/components/docking/window-label.util';
 import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/platform-dock-layout-middle-click-handlers.util';
+import { registerCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 
 /**
  * Attribute set to `"true"` on the dock's root element (rc-dock's `.dock-layout`) once this
@@ -243,6 +244,13 @@ export function PlatformDockLayout() {
     rootElement?.setAttribute(LAYOUT_LOADED_ATTRIBUTE, 'true');
     return () => rootElement?.removeAttribute(LAYOUT_LOADED_ATTRIBUTE);
   }, [hasInitialLayoutLoadFinished]);
+
+  useEffect(() => {
+    const unregister = registerCrossWindowDock(dockLayoutRef.current);
+    return () => {
+      unregister();
+    };
+  }, []);
 
   useEffect(
     () =>

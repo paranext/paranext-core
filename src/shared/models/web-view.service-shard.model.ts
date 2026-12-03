@@ -20,6 +20,7 @@ import {
 } from '@shared/models/web-view.model';
 import { WebViewServiceType } from '@shared/services/web-view.service-model';
 import { SerializedVerseRef } from '@sillsdev/scripture';
+import { ClientPoint, TabDropPlacement, TabDropResolution } from '@shared/models/tab-drag.model';
 
 /**
  * The WebView service as one window serves it: everything public, plus what only that window can do
@@ -162,6 +163,9 @@ export interface WebViewServiceShard extends WebViewServiceType {
    *   window — latently, until the window is next activated — so it would still claim the caret for
    *   a window the move deliberately created in the background. Passed by the main process when it
    *   created this window without activating it and the user has not activated it since
+   * @param placement Where a tab dropped into this window from another one lands. Without it the
+   *   web view opens where a move from the tab menu puts it. A placement whose tab group is no
+   *   longer in this window is logged and the web view opens there instead
    * @returns Id of the web view this window now holds, or `undefined` if the provider declined
    * @throws If the definition does not carry a non-empty `id` and `webViewType`, or if `state` is
    *   present and is not a plain serializable object. Reachable from any process, so it checks
@@ -173,5 +177,56 @@ export interface WebViewServiceShard extends WebViewServiceType {
   adoptWebView(
     savedWebViewDefinition: SavedWebViewDefinition,
     activateWithoutDocumentFocus?: boolean,
+    placement?: TabDropPlacement,
   ): Promise<WebViewId | undefined>;
+
+  /**
+   * A tab being dragged from another window is over this one. Called repeatedly while the pointer
+   * moves over this window; the main process keeps at most one call in flight per window, so a call
+   * describes the newest point it had when it was sent.
+   *
+   * Shows where the tab would land without taking focus: this window stays in the background until
+   * the drop raises it.
+   *
+   * @param sessionId The drag session, as the main process named it
+   * @param point Where the pointer is, in this window's document coordinates
+   * @experimental
+   */
+  tabDragOver(sessionId: string, point: ClientPoint): Promise<void>;
+
+  /**
+   * The dragged tab left this window, or the drag ended without dropping here. Removes whatever
+   * {@link WebViewServiceShard.tabDragOver} showed. Safe to call for a session this window never
+   * saw.
+   *
+   * @param sessionId The drag session, as the main process named it
+   * @experimental
+   */
+  tabDragLeave(sessionId: string): Promise<void>;
+
+  /**
+   * The dragged tab was released over this window: say where it lands, and whether the pointer
+   * really reached this window. Computed from this window's dock as it is now, not from the last
+   * {@link WebViewServiceShard.tabDragOver}, so a layout that changed during the drag cannot produce
+   * a stale placement. Ends the session in this window the way `tabDragLeave` does.
+   *
+   * Whether the pointer reached this window is read from the OS pointer events this window received
+   * since `releasedAt`. While the source window holds the pointer, none reach any other window, so
+   * one arriving after the release is the OS handing the pointer to whichever window is on top at
+   * that point; an event arriving before this call does still counts.
+   *
+   * @param sessionId The drag session, as the main process named it
+   * @param point Where the tab was released, in this window's document coordinates
+   * @param releasedAt When the main process saw the release, in epoch ms (`Date.now()`); both
+   *   processes read the same system clock
+   * @param waitForPointerMs How long to wait for the OS pointer event before answering that none
+   *   came
+   * @experimental
+   */
+  resolveTabDrop(
+    sessionId: string,
+    point: ClientPoint,
+    releasedAt: number,
+    waitForPointerMs: number,
+  ): Promise<TabDropResolution>;
 }
