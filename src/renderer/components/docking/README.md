@@ -158,10 +158,9 @@ it from there (`src/main/services/tab-drag-session.util.ts`). The window's halve
   group, a floating group rc-dock drags as a group, and a tab that is not a web view are not
   tracked.
 - `cross-window-dock.util.ts` holds this window's rc-dock instance. It docks a tab dropped from
-  another window (`placeTabInDock`, with the same `dockMove` an in-window drop makes). The drop
-  target in `src/renderer/services/tab-drop-target.service.ts` is to read it to show where a tab
-  would land; that is open work (PT-5132). `PapiDockLayout` deliberately offers neither: it is
-  public API.
+  another window (`placeTabInDock`, with the same `dockMove` an in-window drop makes), and the drop
+  target in `src/renderer/services/tab-drop-target.service.ts` reads it to show where a tab would
+  land (`setDropRect`). `PapiDockLayout` deliberately offers neither: it is public API.
 
 See `adr-cross-window-tab-drag-coordinated-by-main` in `.context/standards/Architecture-Decisions.md`.
 
