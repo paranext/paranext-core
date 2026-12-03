@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DockDropEdge } from 'rc-dock/lib/DockDropEdge';
 import {
   getTabGroupDropRegion,
@@ -6,6 +6,7 @@ import {
   SPLIT_BAND_MAX_DEPTH,
   TabGroupDropRegionRect,
 } from './tab-group-drop-region.util';
+import { createDragState } from './__tests__/rc-dock.test-utils';
 
 /** A rect at (`left`, `top`) of the given size. */
 function rect(left: number, top: number, width: number, height: number): TabGroupDropRegionRect {
@@ -90,18 +91,18 @@ describe('getTabGroupDropRegion', () => {
         panelElement: document.createElement('div'),
         dropFromPanel: { id: 'q', tabs: [], group: 'g' },
       });
-      // eslint-disable-next-line no-underscore-dangle -- rc-dock reads its own element through `_ref`
-      edge._ref = {
-        getBoundingClientRect: () => ({
-          ...contentRect,
+      const element = document.createElement('div');
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(
+        DOMRect.fromRect({
+          x: contentRect.left,
+          y: contentRect.top,
           width: contentRect.right - contentRect.left,
           height: contentRect.bottom - contentRect.top,
         }),
-      } as unknown as HTMLDivElement;
+      );
+      edge.getRef(element);
       // `getDirection` reads only the pointer from its drag state.
-      const dragState = { clientX: x, clientY: y } as unknown as Parameters<
-        DockDropEdge['getDirection']
-      >[0];
+      const dragState = createDragState(undefined, undefined, { clientX: x, clientY: y });
       // `floatable: false` on every group in this app; with `true` the centre returns 'float', which
       // marks exactly the region this app turns into a join.
       return edge.getDirection(dragState, { floatable: true }, false, 2).direction;
