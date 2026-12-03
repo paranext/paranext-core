@@ -104,13 +104,14 @@ let droppedSessionId: string | undefined;
  */
 function clearDropIndicator(): void {
   if (shownSessionId === undefined) return;
-  shownSessionId = undefined;
   try {
     // rc-dock types `element` as non-nullable, but its own drop targets pass `null` with `'remove'`
     // (`DockDropEdge`, `TabCache`), and `'remove'` never reads it
     // @ts-expect-error ts(2345) - see the comment above
     // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
     getCrossWindowDock()?.setDropRect(null, 'remove', dropIndicatorSource);
+    // Only once removed: a removal that failed is tried again by the next clear
+    shownSessionId = undefined;
   } catch (e) {
     logger.warn(`Could not remove the drop indicator for a tab dragged in: ${getErrorMessage(e)}`);
   }
@@ -138,6 +139,8 @@ export async function tabDragOver(sessionId: string, point: ClientPoint): Promis
     // An indicator for a spot the pointer has left is worse than none. Logged at debug: hovers
     // arrive at the main process's pointer-poll rate, so a lasting fault would flood a warning log.
     logger.debug(`Could not show where tab drag ${sessionId} would land: ${getErrorMessage(e)}`);
+    // The failure may have come part-way through drawing, so remove whatever is there
+    shownSessionId ??= sessionId;
     clearDropIndicator();
   }
 }
