@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type DockLayout from 'rc-dock';
+import { TAB_TYPE_WEBVIEW } from '@shared/models/docking-framework.model';
+import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
+
+const rcDock = vi.hoisted(() => ({
+  listeners: new Set<(scope: unknown) => void>(),
+  dragData: undefined as unknown,
+}));
+
+vi.mock('rc-dock', () => ({
+  addDragStateListener: (listener: (scope: unknown) => void) => rcDock.listeners.add(listener),
+  removeDragStateListener: (listener: (scope: unknown) => void) =>
+    rcDock.listeners.delete(listener),
+  DragState: {
+    getData: (field: string) => (field === 'tab' ? rcDock.dragData : undefined),
+  },
+}));
+
+function startDrag() {
+  rcDock.listeners.forEach((listener) => listener({}));
+}
+
+function endDrag() {
+  // rc-dock calls its listeners with null at the end of a drag: drop, release, or Escape
+  // eslint-disable-next-line no-null/no-null
+  rcDock.listeners.forEach((listener) => listener(null));
+}
+
+const rect = (left: number, top: number, width: number, height: number): DOMRect => ({
+  left,
+  top,
+  width,
+  height,
+  right: left + width,
+  bottom: top + height,
+  x: left,
+  y: top,
+  toJSON: () => ({}),
+});
+
+function makeDock(otherTabIds: string[]) {
+  const tabs = ['tab-1', ...otherTabIds].map((id) => ({ id, title: id }));
+  // A stand-in for the three members the tracker reads; rc-dock's own class needs a mounted React
+  // tree and its overloaded `find` cannot be satisfied by a plain function
+  // eslint-disable-next-line no-type-assertion/no-type-assertion
+  return {
+    getDockId: () => 'dock',
+    getRootElement: () => ({ getBoundingClientRect: () => rect(8, 47, 984, 700) }),
+    find: (filter: (item: unknown) => boolean) => tabs.find(filter),
+  } as unknown as DockLayout;
+}
+
+describe('installTabDragTracker', () => {
+  let stop: () => void;
+  const sendBegin = vi.fn<() => Promise<{ sessionId: string } | undefined>>(async () => ({
+    sessionId: 'session-1',
+  }));
+  const sendEnd = vi.fn(async () => {});
+  const onError = vi.fn();
+
+  function install(dock = makeDock(['tab-2'])) {
+    stop = installTabDragTracker({
+      document,
+      getDock: () => dock,
+      getWindowId: () => 'window-1',
+      sendBegin,
+      sendEnd,
+      onError,
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sendBegin.mockClear();
+    sendEnd.mockClear();
+    onError.mockClear();
+    rcDock.dragData = {
+      id: 'tab-1',
+      title: 'Genesis',
+      tabType: TAB_TYPE_WEBVIEW,
+      parent: { id: 'group-1' },
+    };
+    document.body.innerHTML =
+      '<div class="dock-panel" data-dockid="group-1"></div><div class="dragging-layer"> Genesis 1 </div>';
+    const panel = document.querySelector('.dock-panel');
+    if (panel) panel.getBoundingClientRect = () => rect(100, 80, 600, 400);
+    Object.defineProperty(window, 'innerWidth', { value: 1000, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 760, configurable: true });
+  });
+
+  afterEach(() => {
+    stop?.();
+    vi.useRealTimers();
+  });
+
+  it('tells the main process a web-view tab started being dragged, with its tab group geometry', () => {
+    install();
+    document.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 130, clientY: 95 }));
+
+    startDrag();
+
+    expect(sendBegin).toHaveBeenCalledWith({
+      sourceWindowId: 'window-1',
+      webViewId: 'tab-1',
+      tabTitle: 'Genesis 1',
+      isOnlyTabInWindow: false,
+      tabGroupSize: { width: 600, height: 400 },
+      grabOffset: { x: 30, y: 15 },
+      dockOffset: { x: 8, y: 47 },
+      dockChrome: { width: 16, height: 60 },
+    });
+  });
+
+  it("says when the dragged tab is its window's only tab", () => {
+    install(makeDock([]));
+
+    startDrag();
+
+    expect(sendBegin).toHaveBeenCalledWith(expect.objectContaining({ isOnlyTabInWindow: true }));
+  });
+
+  it('reports a release once the drag ends', async () => {
+    install();
+    startDrag();
+
+    endDrag();
+    await vi.runAllTimersAsync();
+
+    expect(sendEnd).toHaveBeenCalledWith('session-1', 'released');
+  });
+
+  it('reports a cancel when Escape ended the drag, even if rc-dock saw the key first', async () => {
+    install();
+    startDrag();
+
+    // rc-dock ends the drag from its own keydown handler, before this tracker's listener runs
+    endDrag();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await vi.runAllTimersAsync();
+
+    expect(sendEnd).toHaveBeenCalledWith('session-1', 'cancelled');
+  });
+
+  it('does not track a whole tab group or a floating group (no single tab in the drag)', async () => {
+    rcDock.dragData = undefined;
+    install();
+
+    startDrag();
+    endDrag();
+    await vi.runAllTimersAsync();
+
+    expect(sendBegin).not.toHaveBeenCalled();
+    expect(sendEnd).not.toHaveBeenCalled();
+  });
+
+  it('does not track a tab that is not a web view', () => {
+    rcDock.dragData = {
+      id: 'settings',
+      title: 'Settings',
+      tabType: 'settings-tab',
+      parent: { id: 'group-1' },
+    };
+    install();
+
+    startDrag();
+
+    expect(sendBegin).not.toHaveBeenCalled();
+  });
+
+  it('sends no end for a drag the main process chose not to track', async () => {
+    sendBegin.mockResolvedValueOnce(undefined);
+    install();
+    startDrag();
+
+    endDrag();
+    await vi.runAllTimersAsync();
+
+    expect(sendEnd).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed request instead of throwing', async () => {
+    sendBegin.mockRejectedValueOnce(new Error('offline'));
+    install();
+    startDrag();
+
+    endDrag();
+    await vi.runAllTimersAsync();
+
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('offline'));
+    expect(sendEnd).not.toHaveBeenCalled();
+  });
+
+  it('stops listening once stopped', () => {
+    install();
+    stop();
+
+    startDrag();
+
+    expect(sendBegin).not.toHaveBeenCalled();
+  });
+});

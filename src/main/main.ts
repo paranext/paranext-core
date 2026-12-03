@@ -909,15 +909,14 @@ async function main() {
       restoreInfo?.kind === 'entry' || restoreInfo?.kind === 'preserved-entry'
         ? restoreInfo.entry
         : restoreInfo?.boundsState;
-    const boundsState = savedBoundsState
-      ? ensureBoundsVisibleOnSomeDisplay(
-          savedBoundsState,
-          screen.getAllDisplays(),
-          screen.getPrimaryDisplay(),
-        )
-      : creationOptions.initialBounds
-        ? { bounds: creationOptions.initialBounds }
-        : undefined;
+    let boundsState: WindowBoundsState | undefined;
+    if (savedBoundsState)
+      boundsState = ensureBoundsVisibleOnSomeDisplay(
+        savedBoundsState,
+        screen.getAllDisplays(),
+        screen.getPrimaryDisplay(),
+      );
+    else if (creationOptions.initialBounds) boundsState = { bounds: creationOptions.initialBounds };
 
     // If --window-size (or --windowSize) is specified, use those dimensions instead of the saved
     // window state. Useful for automation/headless runs on Windows where xvfb is unavailable.

@@ -60,11 +60,12 @@ export async function waitForPointerSince(since: number, waitMs: number): Promis
   if (lastPointerEventAt >= since) return true;
   if (waitMs <= 0) return false;
   return new Promise<boolean>((resolve) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     const wake = () => {
       clearTimeout(timeout);
       resolve(lastPointerEventAt >= since);
     };
-    const timeout = setTimeout(() => {
+    timeout = setTimeout(() => {
       pointerArrivalWaiters.delete(wake);
       resolve(lastPointerEventAt >= since);
     }, waitMs);

@@ -49,12 +49,10 @@ describe('pointer arrival for a cross-window tab drop', () => {
 
   it('waits for an event that has not come yet, and answers as soon as it does', async () => {
     const answer = waitForPointerSince(9_000, 100);
-    let settled = false;
-    answer.then(() => {
-      settled = true;
-    });
     await vi.advanceTimersByTimeAsync(5);
-    expect(settled).toBe(false);
+    await expect(Promise.race([answer, Promise.resolve('still waiting')])).resolves.toBe(
+      'still waiting',
+    );
 
     document.dispatchEvent(new Event('mousemove'));
 

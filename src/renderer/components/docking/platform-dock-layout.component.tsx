@@ -59,6 +59,14 @@ import { getDockLayoutOuterInset } from '@renderer/components/docking/platform-d
 import { updateWindowTitle } from '@renderer/components/docking/window-label.util';
 import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/platform-dock-layout-middle-click-handlers.util';
 import { registerCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
+import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
+import {
+  TAB_DRAG_BEGIN_REQUEST_TYPE,
+  TAB_DRAG_END_REQUEST_TYPE,
+  TabDragBeginInfo,
+  TabDragOutcome,
+} from '@shared/models/tab-drag.model';
+import { request as sendNetworkRequest } from '@shared/services/network.service';
 
 /**
  * Attribute set to `"true"` on the dock's root element (rc-dock's `.dock-layout`) once this
@@ -251,6 +259,29 @@ export function PlatformDockLayout() {
       unregister();
     };
   }, []);
+
+  // A tab dragged out of this window is followed by the main process; see `installTabDragTracker`
+  useEffect(
+    () =>
+      installTabDragTracker({
+        document,
+        getDock: () => dockLayoutRef.current,
+        getWindowId: () => globalThis.windowId,
+        sendBegin: (info) =>
+          sendNetworkRequest<[TabDragBeginInfo], { sessionId: string } | undefined>(
+            TAB_DRAG_BEGIN_REQUEST_TYPE,
+            info,
+          ),
+        sendEnd: (sessionId, outcome) =>
+          sendNetworkRequest<[string, TabDragOutcome], void>(
+            TAB_DRAG_END_REQUEST_TYPE,
+            sessionId,
+            outcome,
+          ),
+        onError: (message) => logger.warn(message),
+      }),
+    [],
+  );
 
   useEffect(
     () =>

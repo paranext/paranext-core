@@ -6,7 +6,15 @@
  * See `adr-cross-window-tab-drag-coordinated-by-main` in `Architecture-Decisions.md`.
  */
 
-import { app, BrowserWindow, nativeTheme, screen } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  nativeTheme,
+  screen,
+  type Event as ElectronEvent,
+  type Rectangle,
+  type WebContentsDidStartNavigationEventParams,
+} from 'electron';
 import { getErrorMessage, newGuid } from 'platform-bible-utils';
 import * as networkService from '@shared/services/network.service';
 import { logger } from '@shared/services/logger.service';
@@ -43,7 +51,7 @@ const GHOST_SIZE = { width: 220, height: 32 };
 const GHOST_OFFSET = { x: 16, y: 16 };
 
 /** Whether `point` lies within `bounds` */
-function contains(bounds: Electron.Rectangle, point: ScreenPoint): boolean {
+function contains(bounds: Rectangle, point: ScreenPoint): boolean {
   return (
     point.x >= bounds.x &&
     point.x < bounds.x + bounds.width &&
@@ -221,9 +229,7 @@ function attachSourceListeners(window: BrowserWindow): () => void {
   const onBlur = () => cancel('source-window-blurred');
   const onDestroyed = () => cancel('source-window-closed');
   const onGone = () => cancel('source-window-crashed');
-  const onNavigation = (
-    details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
-  ) => {
+  const onNavigation = (details: ElectronEvent<WebContentsDidStartNavigationEventParams>) => {
     if (details.isMainFrame && !details.isSameDocument) cancel('source-window-reloaded');
   };
   window.on('blur', onBlur);
