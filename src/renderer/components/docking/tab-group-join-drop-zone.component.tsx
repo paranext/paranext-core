@@ -6,6 +6,7 @@ import {
   DragDropDiv,
   DragState,
   PanelData,
+  TabData,
   removeDragStateListener,
 } from 'rc-dock';
 import { clearDropRect, resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
@@ -44,6 +45,21 @@ function findPanelElement(context: DockContext, panelData: PanelData): HTMLEleme
 }
 
 /**
+ * The tab or tab group a drop on `panelData`'s center would join, or `undefined` to refuse it: what
+ * `resolveTabBarDropZoneSource` accepts, minus a tab of `panelData` itself. Over its own tab
+ * group's center a tab offers no drop at all, even where the tab bar would move it to the end;
+ * reordering within a tab group is the tab bar's job.
+ */
+function resolveJoinSource(
+  context: DockContext,
+  panelData: PanelData,
+): TabData | PanelData | undefined {
+  const source = resolveTabBarDropZoneSource(context, panelData);
+  if (source && !('tabs' in source) && source.parent?.id === panelData.id) return undefined;
+  return source;
+}
+
+/**
  * Drop target over the center of a tab group's content: a dragged tab or tab group released there
  * joins `panelData`, appended as its last tab and activated (`dockMove(source, panel, 'middle')`).
  * The bands along each edge stay rc-dock's own edge-split layer (`.dock-drop-edge`), so dropping
@@ -59,10 +75,10 @@ function findPanelElement(context: DockContext, panelData: PanelData): HTMLEleme
  * `getTabGroupDropRegion` uses, so the center this zone covers is exactly what that function calls
  * `'join'`.
  *
- * Accepts the sources `resolveTabBarDropZoneSource` accepts, so the center and the tab bar's empty
- * remainder (`TabBarDropZone`) join under the same rules. A rejected drop (a tab that already is
- * its tab group's last tab, or a tab group over itself) shows no indicator and does nothing, the
- * same as releasing over no drop target.
+ * Accepts what the tab bar's empty remainder (`TabBarDropZone`) accepts, except a tab of this same
+ * tab group (see `resolveJoinSource`). A rejected drop (a tab over its own tab group, or a tab
+ * group over itself) shows no indicator and does nothing, the same as releasing over no drop
+ * target.
  *
  * Rendered through `TabGroup.panelExtra` (Power mode only), which gives it the tab group's
  * `panelData` and `context`; it renders nothing in the tab bar itself.
@@ -103,7 +119,7 @@ export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZon
   if (!panelElement) return undefined;
 
   const onDragOver = (state: DragState) => {
-    const source = resolveTabBarDropZoneSource(context, panelData);
+    const source = resolveJoinSource(context, panelData);
     if (!source) {
       state.reject();
       return;
@@ -118,7 +134,7 @@ export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZon
   };
 
   const onDrop = () => {
-    const source = resolveTabBarDropZoneSource(context, panelData);
+    const source = resolveJoinSource(context, panelData);
     if (!source) return;
     context.dockMove(source, panelData, 'middle');
   };

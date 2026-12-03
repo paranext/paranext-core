@@ -14,8 +14,9 @@
  *    over the whole tab group; the center target's rect is the edge layer's rect minus one band
  *    (30%, capped at 150 px) per side.
  * 2. A tab released in a band still splits: it lands in a new tab group, not in the one it was over.
- * 3. A tab group's only tab over its own center shows no drop indicator, and releasing it there
- *    changes nothing.
+ * 3. A tab over its own tab group's center shows no drop indicator, and releasing it there changes
+ *    nothing — both when it is the group's only tab and when it is one of several (the tab bar, not
+ *    the center, reorders tabs within a group).
  *
  * ## How to run
  *
@@ -239,32 +240,46 @@ test.describe('tab group center drop', () => {
     }).toPass({ timeout: 10_000 });
   });
 
-  test("a tab group's only tab over its own center offers no drop", async ({ mainPage: page }) => {
+  test('a tab over its own tab group center offers no drop', async ({ mainPage: page }) => {
     const { panelId: panelIdA, homeId } = await setUp(page);
     const { panelId: panelIdB, tabId: residentB } = await openPanelToTheRight(page);
 
-    await startDrag(page, residentB);
-    try {
-      const content = await contentRectOf(page, panelIdB);
-      await page.mouse.move(
-        (content.left + content.right) / 2,
-        (content.top + content.bottom) / 2,
-        { steps: 10 },
-      );
-      // Positive control: the center target is there, so the absent indicator below is its own
-      // refusal, not a target that never mounted.
-      await expect(page.locator(`${panelSelector(panelIdB)} ${JOIN_ZONE}`)).toHaveCount(1);
-      await page.waitForTimeout(500);
-      expect(
-        await readDropIndicator(page),
-        'no drop indicator over its own center',
-      ).toBeUndefined();
-    } finally {
-      await release(page);
+    /** Drag `webViewId` to `panelId`'s center, expect no indicator there, and release. */
+    async function dragOverOwnCenter(webViewId: string, panelId: string): Promise<void> {
+      await startDrag(page, webViewId);
+      try {
+        const content = await contentRectOf(page, panelId);
+        await page.mouse.move(
+          (content.left + content.right) / 2,
+          (content.top + content.bottom) / 2,
+          { steps: 10 },
+        );
+        // Positive control: the center target is there, so the absent indicator below is its own
+        // refusal, not a target that never mounted.
+        await expect(page.locator(`${panelSelector(panelId)} ${JOIN_ZONE}`)).toHaveCount(1);
+        await page.waitForTimeout(500);
+        expect(
+          await readDropIndicator(page),
+          'no drop indicator over its own center',
+        ).toBeUndefined();
+      } finally {
+        await release(page);
+      }
     }
 
-    const bars = await readBars(page);
-    expect(bars.map((bar) => bar.tabIds)).toEqual([[homeId], [residentB]]);
-    expect(bars.map((bar) => bar.panelId)).toEqual([panelIdA, panelIdB]);
+    await test.step('the only tab of its tab group', async () => {
+      await dragOverOwnCenter(residentB, panelIdB);
+      const bars = await readBars(page);
+      expect(bars.map((bar) => bar.tabIds)).toEqual([[homeId], [residentB]]);
+      expect(bars.map((bar) => bar.panelId)).toEqual([panelIdA, panelIdB]);
+    });
+
+    await test.step('one of several tabs, not the last', async () => {
+      const newB = await addNewTab(page, panelIdB);
+      expect(await tabIdsOf(page, panelIdB)).toEqual([residentB, newB]);
+      await dragOverOwnCenter(residentB, panelIdB);
+      expect(await tabIdsOf(page, panelIdB)).toEqual([residentB, newB]);
+      expect(await tabIdsOf(page, panelIdA)).toEqual([homeId]);
+    });
   });
 });

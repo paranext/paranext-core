@@ -12655,7 +12655,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   its frame covers the edge layer's rect, the target is inset from it by CSS
   `min(30%, 150px)` fed from the function's constants, and it is stacked one above the edge layer's
   z-index, so rc-dock's topmost-element hit test finds it in the center and the edge layer in the
-  bands. It accepts what `resolveTabBarDropZoneSource` accepts and drops with
+  bands. It accepts what `resolveTabBarDropZoneSource` accepts, except a tab over its own tab
+  group (reordering within a group stays the tab bar's job, decided 2026-12-03), and drops with
   `dockMove(source, panel, 'middle')`, which appends the tab as the last one and selects it — the
   same as the tab-bar drop zone, overriding PT-3330's "front of the tab group". rc-dock is not
   patched (`adr-tab-bar-drop-zone-app-side-target`: patch for bugs, build features app-side).
@@ -12670,9 +12671,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Consequences:** The app depends on `.dock-drop-edge`'s z-index (100) and rect, on
   `DockPanel` rendering its drop layer last, and on `getDirection`'s rule; the docking README lists
   them for upgrades, and the grid test fails if rc-dock's rule changes. A rejected center drop (a
-  tab group's only tab over its own center, or a tab group over itself) shows no indicator and does
+  tab over its own tab group's center, or a tab group over itself) shows no indicator and does
   nothing rather than splitting, because the hit test never reaches the edge layer beside the
-  target. A tab that is not the last of its own tab group is moved to the end of it. The function
+  target. Any tab over its own tab group's center is refused the same way, even one the tab bar's
+  empty space would move to the end, so the center and the tab bar answer a self-drop differently
+  on purpose. The function
   decides the side only: rc-dock's near-edge "depth" (splitting an ancestor row or column) stays
   in-window behaviour and is not modelled for cross-window drops. A floating tab group gets the
   center target too (it has no bands, as before). Simple mode has no `panelExtra`, so no target.
