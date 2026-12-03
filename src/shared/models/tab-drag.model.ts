@@ -86,7 +86,7 @@ export function isTabDropPlacement(value: unknown): value is TabDropPlacement {
       TAB_GROUP_SPLIT_SIDES.includes(value.side) &&
       (!('depth' in value) ||
         value.depth === undefined ||
-        (Number.isInteger(value.depth) && typeof value.depth === 'number' && value.depth >= 0))
+        (typeof value.depth === 'number' && Number.isInteger(value.depth) && value.depth >= 0))
     );
   if (value.kind !== 'join') return false;
   if (!('nextTo' in value) || value.nextTo === undefined) return true;

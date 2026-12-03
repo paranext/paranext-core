@@ -16,6 +16,10 @@ function place(element: Element, left: number, top: number, width: number, heigh
   );
 }
 
+// jsdom leaves `elementFromPoint` unimplemented; each test installs its own, and the original (if any)
+// is put back after it so no test reuses another's
+const originalElementFromPoint = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+
 describe('the drop indicator and placement of a tab dragged in from another window', () => {
   let panelElement: HTMLElement;
   let contentElement: HTMLElement;
@@ -67,6 +71,27 @@ describe('the drop indicator and placement of a tab dragged in from another wind
     unregister();
     document.body.innerHTML = '';
     vi.restoreAllMocks();
+    if (originalElementFromPoint)
+      Object.defineProperty(document, 'elementFromPoint', originalElementFromPoint);
+    else Reflect.deleteProperty(document, 'elementFromPoint');
+  });
+
+  it('drops with no placement, and removes the indicator, when the dock cannot be read at the release', async () => {
+    await tabDragOver('s1', { x: 300, y: 230 });
+    document.elementFromPoint = vi.fn(() => {
+      throw new Error('detached');
+    });
+
+    const resolution = await resolveTabDrop('s1', { x: 300, y: 230 }, 0, 0);
+
+    expect(resolution).toEqual({ pointerArrived: false });
+    expect(setDropRect).toHaveBeenLastCalledWith(
+      // rc-dock's clearing call passes `null`
+      // eslint-disable-next-line no-null/no-null
+      null,
+      'remove',
+      expect.anything(),
+    );
   });
 
   it('draws the in-window indicator for the spot under the pointer, and follows the pointer', async () => {
