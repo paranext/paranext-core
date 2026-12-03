@@ -212,6 +212,18 @@ describe('installTabDragTracker', () => {
     expect(sendEnd).not.toHaveBeenCalled();
   });
 
+  it('reports the text of a failed end request that rejects with a JSON-RPC error object', async () => {
+    // What a request racing its own window's close rejects with: a plain object, not an Error
+    sendEnd.mockRejectedValueOnce({ code: 0, message: 'The web socket has closed' });
+    install();
+    startDrag();
+
+    endDrag();
+    await vi.runAllTimersAsync();
+
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('The web socket has closed'));
+  });
+
   it('stops listening once stopped', () => {
     install();
     stop();
