@@ -31,3 +31,10 @@ $rc-dock-drop-edge-z-index: 100;
   inset: min(calc(var(--split-band-fraction) * 100%), var(--split-band-max-depth));
   pointer-events: auto;
 }
+
+// A floating tab group has no split bands: rc-dock registers no drag-over handler on a floating
+// `.dock-panel`, so no `.dock-drop-edge` ever mounts there. Its whole content joins instead, so a
+// release near its edge does not fall into a band that accepts nothing.
+.dock-fbox .platform-tab-group-join-drop-zone {
+  inset: 0;
+}
