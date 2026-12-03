@@ -6,7 +6,8 @@
  * See `adr-cross-window-tab-drag-coordinated-by-main` in `Architecture-Decisions.md`.
  */
 
-import { ClientPoint, TabDropResolution } from '@shared/models/tab-drag.model';
+import { getErrorMessage } from 'platform-bible-utils';
+import { ClientPoint, TabDropPlacement, TabDropResolution } from '@shared/models/tab-drag.model';
 import { logger } from '@shared/services/logger.service';
 import { getCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 import { resolveCrossWindowDrop } from '@renderer/components/docking/cross-window-drop-target.util';
@@ -146,7 +147,13 @@ export async function resolveTabDrop(
   waitForPointerMs: number,
 ): Promise<TabDropResolution> {
   const dock = getCrossWindowDock();
-  const placement = dock ? resolveCrossWindowDrop(dock, point)?.placement : undefined;
+  let placement: TabDropPlacement | undefined;
+  try {
+    placement = dock ? resolveCrossWindowDrop(dock, point)?.placement : undefined;
+  } catch (e) {
+    // A placement is never worth failing the drop: without one, the tab still lands in this window
+    logger.warn(`Could not read where tab drag ${sessionId} lands: ${getErrorMessage(e)}`);
+  }
   droppedSessionId = sessionId;
   clearDropIndicator();
   logger.debug(

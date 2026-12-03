@@ -171,6 +171,15 @@ function buildDock(options: { disableDock?: boolean } = {}) {
   return { dockLayout, q, panels };
 }
 
+// jsdom leaves `elementFromPoint` unimplemented; `pointAt` installs one per test, and the original (if
+// any) is put back after every test so no test reuses another's
+const originalElementFromPoint = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+afterEach(() => {
+  if (originalElementFromPoint)
+    Object.defineProperty(document, 'elementFromPoint', originalElementFromPoint);
+  else Reflect.deleteProperty(document, 'elementFromPoint');
+});
+
 /** Makes `document.elementFromPoint` return `element` */
 function pointAt(element: Element | undefined): void {
   // `elementFromPoint` answers `null` for nothing there
