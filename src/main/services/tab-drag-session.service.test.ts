@@ -5,7 +5,10 @@ import {
   TabDragBeginInfo,
 } from '@shared/models/tab-drag.model';
 
+type LabelWindowRecord = { destroyed: boolean; loads: string[] };
+
 const mocks = vi.hoisted(() => {
+  const labelWindows: LabelWindowRecord[] = [];
   const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const windowListeners = new Map<string, () => void>();
   const sourceWindow = {
@@ -24,7 +27,7 @@ const mocks = vi.hoisted(() => {
     pointer: { x: 5000, y: 5000 },
     moveWebView: vi.fn(async () => 'moved'),
     /** The floating label's windows, in creation order, with the pages each loaded */
-    labelWindows: [] as { destroyed: boolean; loads: string[] }[],
+    labelWindows,
   };
 });
 
@@ -32,7 +35,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: true, on: vi.fn() },
   // The floating label's window
   BrowserWindow: vi.fn(function makeLabelWindow() {
-    const record = { destroyed: false, loads: [] as string[] };
+    const record: LabelWindowRecord = { destroyed: false, loads: [] };
     mocks.labelWindows.push(record);
     return {
       isDestroyed: () => record.destroyed,
