@@ -4,7 +4,7 @@
     {
       "folder": "scripture-editors",
       "cloneUrl": "https://github.com/paranext/scripture-editors.git",
-      "revision": "release-prep",
+      "revision": "paratext-10/v0.4.0",
       "devPackages": [
         {
           "nxProject": "platform-editor",
