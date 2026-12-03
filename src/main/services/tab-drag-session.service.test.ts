@@ -6,7 +6,11 @@ import {
 } from '@shared/models/tab-drag.model';
 
 type LabelWindowRecord = {
-  options: { backgroundColor?: string };
+  options: {
+    backgroundColor?: string;
+    focusable?: boolean;
+    webPreferences?: { devTools?: boolean };
+  };
   destroyed: boolean;
   shown: boolean;
   loads: string[];
@@ -252,6 +256,20 @@ describe('tab drag session service', () => {
     expect(created.map((label) => label.loads.length)).toEqual([1, 1]);
     expect(decodeURIComponent(created[0].loads[0])).toContain('Exodus');
     expect(decodeURIComponent(created[1].loads[0])).toContain('Leviticus');
+  });
+
+  it('creates the label window so that it can never take focus from the source window', async () => {
+    const session = await begin({ ...INFO, tabTitle: 'Ruth' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+    await end(String(session.sessionId), 'cancelled');
+
+    expect(label.options.focusable).toBe(false);
+    // A dev build opens DevTools for every new window (`electron-debug`), and that DevTools window
+    // takes focus, which ends the drag as a blur of its source window
+    expect(label.options.webPreferences?.devTools).toBe(false);
   });
 
   it('shows the label only once its page has loaded, on the theme’s background meanwhile', async () => {
