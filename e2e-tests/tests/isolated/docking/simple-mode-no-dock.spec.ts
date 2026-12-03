@@ -299,9 +299,7 @@ test.describe('Power mode (control): the same drags are allowed', () => {
     try {
       const target = await visibleCenterOf(page, dockedPanelId);
       await page.mouse.move(target.x, target.y, { steps: 10 });
-      // The center of a Power-mode tab group joins a dropped float, so a drop is not just offered
-      // there but accepted: the indicator shows.
-      await expect(page.locator(DROP_INDICATOR)).toBeVisible({ timeout: 5_000 });
+      await expect(page.locator(DROP_OFFERS).first()).toBeAttached({ timeout: 5_000 });
     } finally {
       // Escape first, so the release cancels the drag instead of docking the float
       await page.keyboard.press('Escape');

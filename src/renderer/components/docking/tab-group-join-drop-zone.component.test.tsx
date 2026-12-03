@@ -241,6 +241,33 @@ describe('TabGroupJoinDropZone', () => {
     expect(context.dockMove).toHaveBeenCalledWith(dragged, panel, 'middle');
   });
 
+  it('refuses a floating tab group being moved, so moving a float never docks it', () => {
+    const float = createPanel({ id: 'float', parent: { mode: 'float', children: [] } });
+    float.tabs = [createTab({ id: 'in-float', parent: float })];
+    const { context } = renderZone(createPanel({ id: 'target' }));
+    const state = startDrag({ panel: float });
+    const reject = vi.spyOn(state, 'reject');
+
+    getHandlers().onDragOverT?.(state);
+    expect(reject).toHaveBeenCalled();
+    expect(context.setDropRect).not.toHaveBeenCalled();
+    getHandlers().onDropT?.(state);
+    expect(context.dockMove).not.toHaveBeenCalled();
+  });
+
+  it('joins a docked tab group dragged by its tab bar', () => {
+    const docked = createPanel({ id: 'docked', parent: { mode: 'horizontal', children: [] } });
+    docked.tabs = [createTab({ id: 'in-docked', parent: docked })];
+    const target = createPanel({ id: 'target' });
+    const { context } = renderZone(target);
+    const state = startDrag({ panel: docked });
+
+    getHandlers().onDragOverT?.(state);
+    expect(context.setDropRect).toHaveBeenCalled();
+    getHandlers().onDropT?.(state);
+    expect(context.dockMove).toHaveBeenCalledWith(docked, target, 'middle');
+  });
+
   it('follows its tab group into a new element when rc-dock replaces it mid-drag', () => {
     const panel = createPanel();
     const { root, panelElement, context, rerender } = renderZone(panel);

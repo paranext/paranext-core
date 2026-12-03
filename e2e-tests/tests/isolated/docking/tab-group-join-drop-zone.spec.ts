@@ -16,7 +16,8 @@
  * 2. A tab released in a band still splits: it lands in a new tab group, not in the one it was over.
  * 3. A tab over its own tab group's center shows no drop indicator, and releasing it there changes
  *    nothing — both when it is the group's only tab and when it is one of several (the tab bar, not
- *    the center, reorders tabs within a group).
+ *    the center, reorders tabs within a group). A floating tab group moved over a docked group's
+ *    center is not docked either: a float docks only through a tab bar.
  *
  * ## How to run
  *
@@ -30,9 +31,13 @@ import {
   DROP_INDICATOR,
   type TabBar,
   addNewTab,
+  emptyBarPoint,
+  floatPanelIds,
+  openFloat,
   panelSelector,
   readBars,
   startDrag,
+  startDragAt,
   tabIdsOf,
 } from '../../../fixtures/dock-tab-helpers';
 
@@ -240,7 +245,7 @@ test.describe('tab group center drop', () => {
     }).toPass({ timeout: 10_000 });
   });
 
-  test('a tab over its own tab group center offers no drop', async ({ mainPage: page }) => {
+  test('own tab group, and a moved float, get no center drop', async ({ mainPage: page }) => {
     const { panelId: panelIdA, homeId } = await setUp(page);
     const { panelId: panelIdB, tabId: residentB } = await openPanelToTheRight(page);
 
@@ -279,6 +284,32 @@ test.describe('tab group center drop', () => {
       expect(await tabIdsOf(page, panelIdB)).toEqual([residentB, newB]);
       await dragOverOwnCenter(residentB, panelIdB);
       expect(await tabIdsOf(page, panelIdB)).toEqual([residentB, newB]);
+      expect(await tabIdsOf(page, panelIdA)).toEqual([homeId]);
+    });
+
+    await test.step('a floating tab group moved over a docked group center', async () => {
+      const floatId = await openFloat(page, 'platform.openSettings');
+      const floatTabs = await tabIdsOf(page, floatId);
+      await startDragAt(page, await emptyBarPoint(page, floatId));
+      try {
+        const content = await contentRectOf(page, panelIdA);
+        await page.mouse.move(
+          (content.left + content.right) / 2,
+          (content.top + content.bottom) / 2,
+          { steps: 10 },
+        );
+        // Positive control, as above: the target is mounted in the docked group.
+        await expect(page.locator(`${panelSelector(panelIdA)} ${JOIN_ZONE}`)).toHaveCount(1);
+        await page.waitForTimeout(500);
+        expect(
+          await readDropIndicator(page),
+          'no drop indicator for a moved float',
+        ).toBeUndefined();
+      } finally {
+        await release(page);
+      }
+      expect(await floatPanelIds(page)).toContain(floatId);
+      expect(await tabIdsOf(page, floatId)).toEqual(floatTabs);
       expect(await tabIdsOf(page, panelIdA)).toEqual([homeId]);
     });
   });
