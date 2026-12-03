@@ -105,12 +105,30 @@ describe('TabDragSessionController', () => {
   });
 
   describe('beginning a drag', () => {
-    it('tracks one drag at a time', () => {
-      const { controller } = makeHarness();
+    it('replaces a drag that lost its end, clearing what it showed, rather than blocking the new one', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      deps.newSessionId.mockReturnValueOnce('session-1').mockReturnValueOnce('session-2');
+      controller.begin(START);
+      await moveTo(150);
 
-      expect(controller.begin(START)).toBe('session-1');
+      expect(controller.begin({ ...START, webViewId: 'web-view-2' })).toBe('session-2');
+
+      expect(controller.current).toEqual({ sessionId: 'session-2', sourceWindowId: 'source' });
+      expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
+      expect(deps.log.info).toHaveBeenCalledWith(expect.stringContaining('superseded'));
+      // The replaced drag's end no longer does anything
+      await expect(controller.end('session-1', 'released')).resolves.toBeUndefined();
+    });
+
+    it('does not begin a drag while the last one is being released', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      deps.moveToNewWindow.mockImplementationOnce(() => new Promise(() => {}));
+      controller.begin(START);
+      await moveTo(350);
+      controller.end('session-1', 'released');
+      await vi.advanceTimersByTimeAsync(0);
+
       expect(controller.begin({ ...START, webViewId: 'web-view-2' })).toBeUndefined();
-      expect(controller.current).toEqual({ sessionId: 'session-1', sourceWindowId: 'source' });
     });
   });
 

@@ -44,14 +44,11 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     purpose:
       'Cancel dragging a tab: nothing moves, in this window or in another, and no new window opens',
     category: 'Navigation',
-    // rc-dock ends its own drag on Escape; the tracker only watches the key, so that a drag that
-    // left the window is not dropped or torn off when the drag ends
+    // rc-dock ends its own drag on Escape (its DragManager); the tracker only watches the key, so
+    // that a drag that left the window is not dropped or torn off when the drag ends
     context: 'While a tab is being dragged (Power mode)',
     keys: { macOS: 'Esc', windows: 'Esc', linux: 'Esc' },
-    locations: [
-      'src/renderer/components/docking/tab-drag-tracker.util.ts',
-      'node_modules/rc-dock/es/dragdrop/DragManager.js',
-    ],
+    locations: ['src/renderer/components/docking/tab-drag-tracker.util.ts'],
   },
   {
     id: 'next-tab-group',

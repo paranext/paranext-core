@@ -45,10 +45,10 @@ function hasOtherTabs(dock: DockLayout, tabId: string): boolean {
  * The source-window half of a tab drag that may leave its window: tell the main process when a
  * web-view tab starts being dragged in this window, and how the drag ended.
  *
- * Only a single web-view tab is tracked (decision D8): a whole tab group dragged by its tab bar, or
- * a floating tab group rc-dock drags as a group, carries no tab in rc-dock's drag data and is left
- * to rc-dock alone. Everything inside this window stays rc-dock's: the main process acts only on a
- * release outside it.
+ * Only a single web-view tab is tracked: a whole tab group dragged by its tab bar, or a floating
+ * tab group rc-dock drags as a group, carries no tab in rc-dock's drag data and is left to rc-dock
+ * alone. Everything inside this window stays rc-dock's: the main process acts only on a release
+ * outside it.
  *
  * Rc-dock reports a drag's start and its end (drop, release over nothing, or Escape) through its
  * drag-state listeners, but not which of them ended it. Escape is the one that must not move the

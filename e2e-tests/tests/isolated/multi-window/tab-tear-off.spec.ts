@@ -15,7 +15,7 @@
  * 1. Escape while the tab is outside the window cancels: nothing moves, no window opens.
  * 2. Releasing outside every window opens the tab in a new window, and only that tab moves.
  * 3. The new window lies on the display, at least the minimum window size.
- * 4. Dragging a window's only tab out of it does nothing (decision D7).
+ * 4. Dragging a window's only tab out of it does nothing.
  *
  * Asserted on web view ids, never on tab counts alone (see
  * `web-view-move-between-windows.spec.ts`).

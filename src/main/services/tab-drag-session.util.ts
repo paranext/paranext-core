@@ -55,7 +55,8 @@ export type TabDragCancelReason =
   | 'source-window-reloaded'
   | 'source-window-crashed'
   | 'target-window-closed'
-  | 'timed-out';
+  | 'timed-out'
+  | 'superseded';
 
 /** What a drag's release did, for the log and for tests */
 export type TabDragResult =
@@ -106,7 +107,7 @@ export type TabDragSessionDeps = {
   getPointer: () => ScreenPoint;
   /**
    * The window of this app under `point`, or `undefined` over none. Where several are, the most
-   * recently focused one (decision D9).
+   * recently focused one.
    */
   findWindowAt: (point: ScreenPoint) => string | undefined;
   /** `point` in the given window's document coordinates, or `undefined` if the window is gone */
@@ -168,15 +169,21 @@ export class TabDragSessionController {
   /**
    * Start tracking a drag.
    *
-   * @returns The session id, or `undefined` when another drag is already tracked
+   * A drag still tracked when a new one begins has lost its end (its window cannot hold two drags
+   * at once, and only the focused window can begin one), so it is cancelled and replaced rather
+   * than left to block every drag until it times out. A drag whose release is being handled is the
+   * exception: that one finishes, and the new drag is not tracked.
+   *
+   * @returns The session id, or `undefined` while another drag's release is being handled
    */
   begin(start: TabDragStart): string | undefined {
-    if (this.active) {
+    if (this.active?.isReleasing) {
       this.deps.log.warn(
-        `Not tracking the drag of ${start.webViewId}: drag ${this.active.id} is still tracked`,
+        `Not tracking the drag of ${start.webViewId}: drag ${this.active.id} is still being released`,
       );
       return undefined;
     }
+    if (this.active) this.cancel('superseded');
     const id = this.deps.newSessionId();
     this.active = {
       id,
@@ -348,7 +355,10 @@ export class TabDragSessionController {
 
     if (windowId !== undefined) {
       const clientPoint = this.deps.toClientPoint(windowId, point);
-      if (clientPoint) {
+      // A window that cannot say where the point is in it is going away; whatever it showed for
+      // this drag still has to go
+      if (!clientPoint) this.leave(windowId, session.id);
+      else {
         const resolution = await this.deps.targets.resolveDrop(
           windowId,
           session.id,
@@ -360,14 +370,14 @@ export class TabDragSessionController {
           await this.deps.moveToWindow(start.webViewId, windowId, resolution.placement);
           return { kind: 'dropped-in-window', windowId, placement: resolution.placement };
         }
-        // Another application's window covers this one at the release point (decision D10)
+        // Another application's window covers this one at the release point
         this.deps.log.debug(
           `Drag ${session.id} released over window ${windowId}, but another application covers it there; tearing off instead`,
         );
       }
     }
 
-    // Tearing off a window's only tab would leave an empty window behind (decision D7)
+    // Tearing off a window's only tab would leave an empty window behind
     if (start.isOnlyTabInWindow) return { kind: 'tear-off-refused-only-tab' };
     const placement: NewWindowPlacement = {
       dropPoint: point,

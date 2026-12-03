@@ -2358,7 +2358,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   verified live. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an
   ancestor box): a `TabDropPlacement` names one tab group. Revisit if Electron gains a way to read
   z-order or the window at a point.
-- **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` (decisions D4–D15) and
+- **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
   its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
 
 ## adr-data-provider-waits-for-settings-service: The .NET data provider waits, bounded, for the settings service before reading persisted settings
