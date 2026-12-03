@@ -84,14 +84,11 @@ function resolveJoinSource(
  * `panelData` and `context`; it renders nothing in the tab bar itself.
  */
 export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZoneProps) {
+  const [isDragging, setIsDragging] = useState(false);
   const [panelElement, setPanelElement] = useState<HTMLElement | undefined>(undefined);
   // Stable identity for `DockContext.setDropRect`'s `source` param, which tells this zone's
   // indicator claim apart from another drop target's when clearing it.
   const dropRectSource = useRef({}).current;
-  // `panelExtra` re-renders with a fresh `panelData` object when the layout changes; the drag-state
-  // listener reads the latest one without re-registering mid-drag.
-  const panelDataRef = useRef(panelData);
-  panelDataRef.current = panelData;
 
   // rc-dock calls drag-state listeners with the drag's scope at drag start (after `setData`, so the
   // drag data is readable) and with `null` at drag end, including on drop and Escape. A divider drag
@@ -99,15 +96,20 @@ export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZon
   useEffect(() => {
     const dockId = context.getDockId();
     const onDragStateChange = (scope: unknown) => {
-      if (!scope || (!DragState.getData('tab', dockId) && !DragState.getData('panel', dockId))) {
-        setPanelElement(undefined);
-        return;
-      }
-      setPanelElement(findPanelElement(context, panelDataRef.current));
+      setIsDragging(
+        !!scope && !!(DragState.getData('tab', dockId) || DragState.getData('panel', dockId)),
+      );
     };
     addDragStateListener(onDragStateChange);
     return () => removeDragStateListener(onDragStateChange);
   }, [context]);
+
+  // Find the tab group's element at drag start, and again whenever `panelExtra` re-renders with a
+  // fresh `panelData` mid-drag: a layout change can make rc-dock replace the `.dock-panel` element,
+  // and a portal left in the detached one would never be hit again for the rest of the drag.
+  useEffect(() => {
+    setPanelElement(isDragging ? findPanelElement(context, panelData) : undefined);
+  }, [isDragging, context, panelData]);
 
   // Clear a claimed indicator if the zone unmounts mid-drag (the drag ends, or the tab group is
   // removed), matching `DockDropSquare.componentWillUnmount`.
