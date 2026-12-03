@@ -16,6 +16,8 @@ type LabelWindowRecord = {
   loads: string[];
   /** Finishes the last page load, while `holdLoads` is set */
   finishLoad: () => void;
+  /** Fails the last page load, while `holdLoads` is set */
+  failLoad: (error: Error) => void;
   bounds: { x: number; y: number; width: number; height: number }[];
 };
 
@@ -45,6 +47,7 @@ const mocks = vi.hoisted(() => {
     labelWindows,
     /** Whether a label page's load waits for its `finishLoad` instead of finishing at once */
     holdLoads: { value: false },
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     /** Whether the source window counts as an app window the pointer can be over */
     isSourceTracked: { value: false },
   };
@@ -60,6 +63,7 @@ vi.mock('electron', () => ({
       shown: false,
       loads: [],
       finishLoad: () => {},
+      failLoad: () => {},
       bounds: [],
     };
     mocks.labelWindows.push(record);
@@ -70,8 +74,9 @@ vi.mock('electron', () => ({
       loadURL: async (url: string) => {
         record.loads.push(url);
         if (!mocks.holdLoads.value) return;
-        await new Promise<void>((resolve) => {
+        await new Promise<void>((resolve, reject) => {
           record.finishLoad = resolve;
+          record.failLoad = reject;
         });
       },
       setBounds: (bounds: LabelWindowRecord['bounds'][number]) => {
@@ -92,6 +97,7 @@ vi.mock('electron', () => ({
   nativeTheme: { shouldUseDarkColors: true },
   screen: { getCursorScreenPoint: () => mocks.pointer },
 }));
+vi.mock('@shared/services/logger.service', () => ({ logger: mocks.logger }));
 vi.mock('@shared/services/network.service', () => ({
   registerRequestHandler: vi.fn(
     async (type: string, handler: (...args: unknown[]) => Promise<unknown>) => {
@@ -147,6 +153,7 @@ describe('tab drag session service', () => {
     mocks.moveWebView.mockClear();
     mocks.holdLoads.value = false;
     mocks.isSourceTracked.value = false;
+    mocks.logger.debug.mockClear();
     mocks.pointer.x = 5000;
     mocks.pointer.y = 5000;
     const { startTabDragSessionService } = await import('@main/services/tab-drag-session.service');
@@ -346,6 +353,58 @@ describe('tab drag session service', () => {
     expect(mocks.labelWindows[mocks.labelWindows.length - 1]).toBe(label);
     expect(label.loads).toHaveLength(1);
     expect(label.shown).toBe(true);
+    await end(String(session.sessionId), 'cancelled');
+  });
+
+  it('does not log a load that the end of its drag aborted, but logs one that failed in a label in use', async () => {
+    mocks.holdLoads.value = true;
+    const dragOut = async (tabTitle: string) => {
+      const session = await begin({ ...INFO, tabTitle });
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      await vi.advanceTimersByTimeAsync(20);
+      return {
+        sessionId: String(session.sessionId),
+        label: mocks.labelWindows[mocks.labelWindows.length - 1],
+      };
+    };
+    const loadLogs = () =>
+      mocks.logger.debug.mock.calls.filter(([message]) => String(message).includes('did not load'));
+
+    const aborted = await dragOut('Kings');
+    await end(aborted.sessionId, 'cancelled');
+    aborted.label.failLoad(new Error('ERR_ABORTED'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadLogs()).toHaveLength(0);
+
+    const failed = await dragOut('Chronicles');
+    failed.label.failLoad(new Error('ERR_FAILED'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadLogs()).toHaveLength(1);
+    await end(failed.sessionId, 'cancelled');
+  });
+
+  it('loads the title into a new label window when the one in use was destroyed mid-drag', async () => {
+    mocks.isSourceTracked.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Ezra' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const first = mocks.labelWindows[mocks.labelWindows.length - 1];
+    first.destroyed = true;
+
+    mocks.pointer.x = 100;
+    mocks.pointer.y = 100;
+    await vi.advanceTimersByTimeAsync(20);
+    mocks.pointer.x = 5000;
+    mocks.pointer.y = 5000;
+    await vi.advanceTimersByTimeAsync(20);
+
+    const replacement = mocks.labelWindows[mocks.labelWindows.length - 1];
+    expect(replacement).not.toBe(first);
+    expect(replacement.loads).toHaveLength(1);
+    expect(decodeURIComponent(replacement.loads[0])).toContain('Ezra');
+    expect(replacement.shown).toBe(true);
     await end(String(session.sessionId), 'cancelled');
   });
 
