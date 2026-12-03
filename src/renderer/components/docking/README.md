@@ -97,9 +97,13 @@ this window's dock (`getCrossWindowDock().setDropRect`), so it looks like a drag
 - **Mapping it:** a tab header joins before or after that tab by its hit area's midpoint; the rest of
   a tab bar appends; a tab group's content goes through `getTabGroupDropRegion` (center joins, edge
   bands split). A floating or maximized tab group has no split bands: its whole content joins.
-- **Where it differs from a drag inside the window:** a split is always beside the tab group under
-  the pointer (rc-dock's in-window edge drop can split an enclosing box near an edge; a placement
-  names a tab group, not a box). Over the last tab's trailing half the indicator is rc-dock's 30px
+- **Near an outer edge:** a split very close to an edge splits an enclosing box, as rc-dock's
+  in-window edge drop does (a full-width row along the bottom of the window, for example): the same
+  thresholds (`getRequestedSplitDepth`) and the same walk up the layout (`getActualSplitDepth`,
+  pinned against rc-dock's `DockDropEdge.getActualDepth`). The placement carries that `depth`, and
+  `placeTabInDock` walks that many boxes up from the tab group, stopping at the outermost one.
+- **Where it differs from a drag inside the window:** over the last tab's trailing half the
+  indicator is rc-dock's 30px
   `after-tab` one, not `TabBarDropZone`'s widened one, which only exists during a drag in its own
   window; both append the tab. On a crowded tab bar, whose drop zone has no width, the rest of the
   bar still appends, and the indicator covers the whole bar.

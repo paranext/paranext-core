@@ -38,7 +38,9 @@ export type TabGroupSplitSide = 'left' | 'right' | 'top' | 'bottom';
  * - `join` adds the tab to `tabGroupId`. With `nextTo`, it goes just before or after that tab (a drop
  *   on a tab header); without, it is appended as the last tab and activated (a drop on the center
  *   of the tab group's content, or on the empty remainder of its tab bar).
- * - `split` opens the tab in a new tab group on `side` of `tabGroupId`.
+ * - `split` opens the tab in a new tab group on `side` of `tabGroupId` — or, with `depth`, on that
+ *   side of the box `depth` levels above it, as rc-dock's own edge drop does for a drop very close
+ *   to an edge (a full-width row along the bottom of the window, for example).
  *
  * Its own type rather than the public `PanelLayout`, whose sides follow reading order and which
  * lands a tab elsewhere than the same drop inside the window would: see
@@ -50,7 +52,17 @@ export type TabDropPlacement =
       tabGroupId: string;
       nextTo?: { tabId: string; position: 'before-tab' | 'after-tab' };
     }
-  | { kind: 'split'; tabGroupId: string; side: TabGroupSplitSide };
+  | {
+      kind: 'split';
+      tabGroupId: string;
+      side: TabGroupSplitSide;
+      /**
+       * How many boxes above `tabGroupId` the split is made: absent or 0 splits beside the tab
+       * group, 1 splits the box that holds it, and so on. A depth past the outermost box splits the
+       * outermost box.
+       */
+      depth?: number;
+    };
 
 const TAB_GROUP_SPLIT_SIDES: readonly string[] = ['left', 'right', 'top', 'bottom'];
 
@@ -71,7 +83,10 @@ export function isTabDropPlacement(value: unknown): value is TabDropPlacement {
     return (
       'side' in value &&
       typeof value.side === 'string' &&
-      TAB_GROUP_SPLIT_SIDES.includes(value.side)
+      TAB_GROUP_SPLIT_SIDES.includes(value.side) &&
+      (!('depth' in value) ||
+        value.depth === undefined ||
+        (Number.isInteger(value.depth) && typeof value.depth === 'number' && value.depth >= 0))
     );
   if (value.kind !== 'join') return false;
   if (!('nextTo' in value) || value.nextTo === undefined) return true;

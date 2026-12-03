@@ -2381,8 +2381,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   release, as it gets a real one outside the window); a cross-window drop is verified live.
   DevTools docked in the source window lie outside its page's viewport, so a release over them
   counts as outside the window and can tear the tab off; accepted, as DevTools are a developer
-  tool. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an
-  ancestor box): a `TabDropPlacement` names one tab group. The
+  tool. A split near an outer edge reaches an enclosing box, as rc-dock's in-window "depth" split
+  does: the placement stays anchored on one tab group and carries how many boxes above it to split
+  (`depth`), so it still resolves after the adopt. The
   floating label costs a window of its own: a new focus-less window for each drag, destroyed when
   the drag ends rather than kept hidden for the next one, because a hidden window still counts as
   open and would keep the app running after the user closed every other window. It is created with

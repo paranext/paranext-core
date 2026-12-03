@@ -8,6 +8,9 @@ describe('isTabDropPlacement', () => {
     [{ kind: 'join', tabGroupId: 'group-1', nextTo: { tabId: 'tab-1', position: 'after-tab' } }],
     [{ kind: 'split', tabGroupId: 'group-1', side: 'left' }],
     [{ kind: 'split', tabGroupId: 'group-1', side: 'bottom' }],
+    [{ kind: 'split', tabGroupId: 'group-1', side: 'bottom', depth: 0 }],
+    [{ kind: 'split', tabGroupId: 'group-1', side: 'bottom', depth: 3 }],
+    [{ kind: 'split', tabGroupId: 'group-1', side: 'left', depth: undefined }],
   ])('accepts %j', (placement) => {
     expect(isTabDropPlacement(placement)).toBe(true);
   });
@@ -21,6 +24,10 @@ describe('isTabDropPlacement', () => {
     [{ kind: 'float', tabGroupId: 'group-1' }],
     [{ kind: 'split', tabGroupId: 'group-1' }],
     [{ kind: 'split', tabGroupId: 'group-1', side: 'middle' }],
+    [{ kind: 'split', tabGroupId: 'group-1', side: 'left', depth: -1 }],
+    [{ kind: 'split', tabGroupId: 'group-1', side: 'left', depth: 1.5 }],
+    [{ kind: 'split', tabGroupId: 'group-1', side: 'left', depth: '1' }],
+    [{ kind: 'split', tabGroupId: 'group-1', side: 'left', depth: Number.NaN }],
     [{ kind: 'join', tabGroupId: 'group-1', nextTo: { tabId: 'tab-1', position: 'middle' } }],
     [{ kind: 'join', tabGroupId: 'group-1', nextTo: { position: 'before-tab' } }],
     [{ kind: 'join', tabGroupId: 'group-1', nextTo: 'tab-1' }],
