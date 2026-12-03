@@ -12636,13 +12636,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   when the PT-3330 follow-up reshapes tab-bar dropping.
 - **Source:** Reported defect PT-3288; implemented in PR #2767 and its review.
 
-## adr-tab-group-centre-join-app-side-target: The centre of a tab group's content joins the group through an app-portalled drop target stacked above rc-dock's edge layer
+## adr-tab-group-center-join-app-side-target: The center of a tab group's content joins the group through an app-portalled drop target stacked above rc-dock's edge layer
 
 - **Date:** 2026-12-03
 - **Status:** Accepted
 - **Context:** In Power mode (`dropMode="edge"`, every group `floatable: false`), rc-dock's
   `DockDropEdge` offers only splits: past its 30% split threshold `getDirection` answers `'float'`,
-  and with floating disabled the centre of a tab group fell through to the nearest edge. The tab bar
+  and with floating disabled the center of a tab group fell through to the nearest edge. The tab bar
   was the only way to add a tab to an existing tab group (PT-3330). The same join/split decision is
   also needed for a drag that arrives from another window, where rc-dock is not running the drag.
 - **Decision:** Split the decision from the target. `getTabGroupDropRegion`
@@ -12654,14 +12654,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   drag, portalled into the tab group's `.dock-panel` as a sibling of rc-dock's `.dock-drop-edge`:
   its frame covers the edge layer's rect, the target is inset from it by CSS
   `min(30%, 150px)` fed from the function's constants, and it is stacked one above the edge layer's
-  z-index, so rc-dock's topmost-element hit test finds it in the centre and the edge layer in the
+  z-index, so rc-dock's topmost-element hit test finds it in the center and the edge layer in the
   bands. It accepts what `resolveTabBarDropZoneSource` accepts and drops with
   `dockMove(source, panel, 'middle')`, which appends the tab as the last one and selects it — the
   same as the tab-bar drop zone, overriding PT-3330's "front of the tab group". rc-dock is not
   patched (`adr-tab-bar-drop-zone-app-side-target`: patch for bugs, build features app-side).
 - **Alternatives:** Patch `DockDropEdge.getDirection` to answer `'middle'` past the threshold —
   rejected: a feature patch carried across every upgrade. Turn on `floatable` and intercept the
-  float drop — rejected: the centre would then promise a float, and the drop handler is rc-dock's.
+  float drop — rejected: the center would then promise a float, and the drop handler is rc-dock's.
   Portal the target into `.dock-drop-edge` itself, so a rejection falls through to the split —
   rejected: rc-dock mounts and unmounts that layer per panel as the pointer moves, so the target
   would have to follow it with a mutation observer. Render it inside the tab content — rejected: the
@@ -12669,14 +12669,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   target in JavaScript at drag start — rejected: CSS percentages track a resize mid-drag for free.
 - **Consequences:** The app depends on `.dock-drop-edge`'s z-index (100) and rect, on
   `DockPanel` rendering its drop layer last, and on `getDirection`'s rule; the docking README lists
-  them for upgrades, and the grid test fails if rc-dock's rule changes. A rejected centre drop (a
-  tab group's only tab over its own centre, or a tab group over itself) shows no indicator and does
+  them for upgrades, and the grid test fails if rc-dock's rule changes. A rejected center drop (a
+  tab group's only tab over its own center, or a tab group over itself) shows no indicator and does
   nothing rather than splitting, because the hit test never reaches the edge layer beside the
   target. A tab that is not the last of its own tab group is moved to the end of it. The function
   decides the side only: rc-dock's near-edge "depth" (splitting an ancestor row or column) stays
   in-window behaviour and is not modelled for cross-window drops. A floating tab group gets the
-  centre target too (it has no bands, as before). Simple mode has no `panelExtra`, so no target.
-- **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by centre drop,
+  center target too (it has no bands, as before). Simple mode has no `panelExtra`, so no target.
+- **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by center drop,
   tear-off, cross-window drag).
 
 ## adr-tab-menu-channel-and-window-naming: The tab context menu is a contribution channel, and a window is named by its content

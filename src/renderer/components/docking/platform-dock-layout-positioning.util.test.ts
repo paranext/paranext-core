@@ -72,7 +72,7 @@ describe('Dock Layout Component', () => {
       });
     });
 
-    it('power mode: panelExtra renders the new-tab button, then the tab-bar drop zone, and no visible centre join zone outside a drag', () => {
+    it('power mode: panelExtra renders the new-tab button, then the tab-bar drop zone, and no visible center join zone outside a drag', () => {
       const { panelExtra } = getGroups(true)[TAB_GROUP];
       if (!panelExtra) throw new Error('Expected power mode TAB_GROUP to define panelExtra');
 

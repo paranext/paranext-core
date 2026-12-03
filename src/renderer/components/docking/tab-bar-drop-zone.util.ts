@@ -1,5 +1,19 @@
 import { DockContext, DragState, PanelData, TabData } from 'rc-dock';
 
+/**
+ * Clears a drop target's claimed drop indicator. rc-dock's own `.d.ts` types `setDropRect`'s
+ * `element` param as non-nullable `HTMLElement`, but its own `DockDropSquare`
+ * (`node_modules/rc-dock/src/DockDropLayer.tsx`) calls `setDropRect(null, 'remove', this)` to clear
+ * its indicator — direction `'remove'` doesn't read `element` at all. This mirrors that established
+ * clearing call, centralizing the resulting type-declaration mismatch in one place.
+ */
+export function clearDropRect(context: DockContext, source: unknown): void {
+  // @ts-expect-error ts(2345) - see this function's TSDoc: rc-dock's own runtime usage passes
+  // `null` here, its `.d.ts` just doesn't say so.
+  // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
+  context.setDropRect(null, 'remove', source);
+}
+
 /** Whether `tab` already sits at the end of `panel`, so appending it there would change nothing. */
 function isLastTabOfPanel(tab: TabData, panel: PanelData): boolean {
   if (tab.parent?.id !== panel.id) return false;
