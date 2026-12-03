@@ -85,7 +85,10 @@ async function setTestPointer(
  */
 async function isDragLabelShown(electronApp: ElectronApplication): Promise<boolean> {
   return electronApp.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().some((win) => win.isVisible() && !win.isFocusable()),
+    BrowserWindow.getAllWindows().some(
+      (win) =>
+        win.isVisible() && !win.isFocusable() && win.webContents.getURL().startsWith('data:'),
+    ),
   );
 }
 
@@ -94,12 +97,13 @@ async function isDragLabelShown(electronApp: ElectronApplication): Promise<boole
  * would keep the app running once the user closed every other window.
  */
 async function hasDragLabelWindow(electronApp: ElectronApplication): Promise<boolean> {
-  // The label is the window that cannot take focus and shows an inline `data:` page; every app
-  // window loads the renderer from a URL
+  // The label is the window that cannot take focus and shows an inline `data:` page, or no page
+  // yet while it loads; every app window loads the renderer from a URL
   return electronApp.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().some(
-      (win) => !win.isFocusable() && win.webContents.getURL().startsWith('data:'),
-    ),
+    BrowserWindow.getAllWindows().some((win) => {
+      const url = win.webContents.getURL();
+      return !win.isFocusable() && (url === '' || url.startsWith('data:'));
+    }),
   );
 }
 

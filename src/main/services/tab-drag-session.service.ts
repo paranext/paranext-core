@@ -185,7 +185,10 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void } {
     try {
       await ghostWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     } catch (e) {
-      logger.debug(`Tab drag label did not load: ${getErrorMessage(e)}`);
+      // Removing the label (the drag ended) aborts a load still in flight; only a load that fails
+      // in the label still in use is worth a line
+      if (!ghostWindow.isDestroyed() && ghostWindow === window)
+        logger.debug(`Tab drag label did not load: ${getErrorMessage(e)}`);
     }
   };
 
