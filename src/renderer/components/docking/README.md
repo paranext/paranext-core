@@ -89,6 +89,25 @@ by `simple-mode-no-dock.test.tsx` and the `docking` e2e subset (`simple-mode-no-
 
 ---
 
+## Power mode: dragging a tab out of its window
+
+A single web-view tab can be dragged out of its window: released outside every window of the app it
+opens in a new window there (tear-off); released over another window it moves into that window.
+rc-dock runs the drag as long as the pointer is inside the source window; the main process follows
+it from there (`src/main/services/tab-drag-session.util.ts`). This folder holds the window's halves:
+
+- `tab-drag-tracker.util.ts` (`installTabDragTracker`, installed by `PlatformDockLayout`) tells the
+  main process when a tab starts and stops being dragged, with its tab group's geometry. A whole tab
+  group, a floating group rc-dock drags as a group, and a tab that is not a web view are not
+  tracked.
+- `cross-window-dock.util.ts` holds this window's rc-dock instance for the code that docks a tab
+  dropped from another window (`placeTabInDock`, with the same `dockMove` an in-window drop makes)
+  and draws where it would land. `PapiDockLayout` deliberately offers neither: it is public API.
+
+See `adr-cross-window-tab-drag-coordinated-by-main` in `.context/standards/Architecture-Decisions.md`.
+
+---
+
 ## Overflow
 
 - Overflow (more) menu is styled to match the rest of the UI.
@@ -148,12 +167,16 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `addDragStateListener`/`removeDragStateListener` (called with the drag's scope at start and `null`
   at end, including drop and Escape); `DockContext.setDropRect(element, 'middle', source)` (sizes the
   indicator from `element.getBoundingClientRect()`; `'remove'` clears only a matching `source`);
-  `DockContext.dockMove(source, panel, 'middle')` (appends);
+  `DockContext.dockMove(source, panel, 'middle')` (appends), and `dockMove(tab, panel, side)` /
+  `dockMove(tab, tab, 'before-tab' | 'after-tab')` for a tab dropped from another window;
+  `DockLayout.getRootElement()` and `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
   `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock` (read only by `DockDropLayer`
   and `DockDropEdge`, keyed on the dragged item's group, and never by `dockMove`).
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged
-  group's classes) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
-  `startDrag`; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
+  group's classes, and a copy of the dragged tab's header, whose text the drag tracker reads as the
+  tab's title) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
+  `startDrag`; rc-dock ends its own drag (listeners get `null`) on a release outside the window,
+  which the drag tracker relies on; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
   `pointer-events: none` elements) and walks up parents, first acceptor wins; `TabCache.onDragOver`
   picks `after-tab` past a tab's midpoint and draws a fixed 30px indicator; `DockPanel` mounts its
   drop layer (`.dock-drop-edge` in edge mode, positioned `top: 30px` by rc-dock — overridden by

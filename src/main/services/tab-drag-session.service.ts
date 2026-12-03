@@ -186,8 +186,25 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
 
 const ghost = createGhost();
 
+/**
+ * Name of the end-to-end test hook on `globalThis` in the main process. Present only in a dev build
+ * launched with `PT_E2E_TAB_DRAG_SEAM=true`, which only an e2e spec's launch environment sets.
+ */
+export const TAB_DRAG_TEST_POINTER_GLOBAL = '__ptTabDragTestPointer';
+
+/**
+ * Where an end-to-end test says the pointer is, in place of the OS pointer. Playwright's mouse
+ * drives one page and cannot leave it, so a spec drags inside the source window with its mouse and
+ * moves this pointer outside the window. `undefined` outside such a test run: a packaged app, or a
+ * dev launch without the flag, never creates it.
+ */
+const testPointer: { point: ScreenPoint | undefined } | undefined =
+  !app.isPackaged && process.env.PT_E2E_TAB_DRAG_SEAM === 'true' ? { point: undefined } : undefined;
+if (testPointer)
+  Object.defineProperty(globalThis, TAB_DRAG_TEST_POINTER_GLOBAL, { value: testPointer });
+
 const controller = new TabDragSessionController({
-  getPointer: () => screen.getCursorScreenPoint(),
+  getPointer: () => testPointer?.point ?? screen.getCursorScreenPoint(),
   findWindowAt,
   toClientPoint,
   targets: {
