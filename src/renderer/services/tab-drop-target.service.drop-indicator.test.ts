@@ -108,9 +108,28 @@ describe('the drop indicator and placement of a tab dragged in from another wind
     );
   });
 
-  it('ignores a hover that arrives after its session left, so no indicator is left behind', async () => {
+  it('keeps the indicator when a leave arrives for a different session', async () => {
+    await tabDragOver('s2', { x: 300, y: 230 });
+    setDropRect.mockClear();
+
+    await tabDragLeave('s1');
+
+    expect(setDropRect).not.toHaveBeenCalled();
+  });
+
+  it('shows the indicator again when the pointer comes back into this window during the same drag', async () => {
     await tabDragOver('s1', { x: 300, y: 230 });
     await tabDragLeave('s1');
+    setDropRect.mockClear();
+
+    await tabDragOver('s1', { x: 300, y: 230 });
+
+    expect(setDropRect).toHaveBeenLastCalledWith(panelElement, 'middle', expect.anything());
+  });
+
+  it('ignores a hover that arrives after its session was dropped here, so no indicator is left behind', async () => {
+    await tabDragOver('s1', { x: 300, y: 230 });
+    await resolveTabDrop('s1', { x: 300, y: 230 }, 0, 0);
     setDropRect.mockClear();
 
     await tabDragOver('s1', { x: 300, y: 230 });

@@ -83,31 +83,28 @@ export async function waitForPointerSince(since: number, waitMs: number): Promis
 const dropIndicatorSource = {};
 
 /**
- * Whether this module has an indicator drawn. Tracked so that a pointer moving over a spot that
- * accepts no tab does not ask rc-dock to clear nothing on every move: rc-dock re-renders the whole
- * dock on each `setDropRect` call that is not a repeat of the last.
+ * The session whose indicator this window has drawn, if any. Tracked so that a pointer moving over
+ * a spot that accepts no tab does not ask rc-dock to clear nothing on every move (rc-dock
+ * re-renders the whole dock on each `setDropRect` call that is not a repeat of the last), and so
+ * that a leave for another session never removes this one's indicator.
  */
-let isIndicatorShown = false;
+let shownSessionId: string | undefined;
 
 /**
- * The last session that left this window or was dropped on it. A `tabDragOver` for it that arrives
- * late is ignored, so it cannot draw an indicator nothing would remove.
+ * The last session dropped on this window. A `tabDragOver` for it that arrives late is ignored, so
+ * it cannot draw an indicator nothing would remove. Leaving does not end a session here: the
+ * pointer can come back into this window during the same drag, and then the indicator shows again.
  */
-let endedSessionId: string | undefined;
+let droppedSessionId: string | undefined;
 
 function clearDropIndicator(): void {
-  if (!isIndicatorShown) return;
-  isIndicatorShown = false;
+  if (shownSessionId === undefined) return;
+  shownSessionId = undefined;
   // rc-dock types `element` as non-nullable, but its own drop targets pass `null` with `'remove'`
   // (`DockDropEdge`, `TabCache`), and `'remove'` never reads it
   // @ts-expect-error ts(2345) - see the comment above
   // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
   getCrossWindowDock()?.setDropRect(null, 'remove', dropIndicatorSource);
-}
-
-function endSession(sessionId: string): void {
-  endedSessionId = sessionId;
-  clearDropIndicator();
 }
 
 /**
@@ -117,7 +114,7 @@ function endSession(sessionId: string): void {
  * (`adr-focus-in-a-background-window-is-latent`).
  */
 export async function tabDragOver(sessionId: string, point: ClientPoint): Promise<void> {
-  if (sessionId === endedSessionId) return;
+  if (sessionId === droppedSessionId) return;
   const dock = getCrossWindowDock();
   if (!dock) return;
   const drop = resolveCrossWindowDrop(dock, point);
@@ -126,12 +123,15 @@ export async function tabDragOver(sessionId: string, point: ClientPoint): Promis
     return;
   }
   dock.setDropRect(drop.indicatorElement, drop.indicatorDirection, dropIndicatorSource);
-  isIndicatorShown = true;
+  shownSessionId = sessionId;
 }
 
-/** The dragged tab left this window, or the drag ended elsewhere: remove the drop indicator */
+/**
+ * The dragged tab left this window, or the drag ended elsewhere: remove the drop indicator this
+ * session drew. The session may still come back here (see {@link tabDragOver})
+ */
 export async function tabDragLeave(sessionId: string): Promise<void> {
-  endSession(sessionId);
+  if (sessionId === shownSessionId) clearDropIndicator();
 }
 
 /**
@@ -147,7 +147,8 @@ export async function resolveTabDrop(
 ): Promise<TabDropResolution> {
   const dock = getCrossWindowDock();
   const placement = dock ? resolveCrossWindowDrop(dock, point)?.placement : undefined;
-  endSession(sessionId);
+  droppedSessionId = sessionId;
+  clearDropIndicator();
   logger.debug(
     `Tab drag ${sessionId} released over this window at ${point.x},${point.y}: ${
       placement ? JSON.stringify(placement) : 'no placement'
@@ -167,6 +168,6 @@ export function resetPointerArrivalForTesting(): void {
 
 /** For tests: forget which drag sessions this window has seen */
 export function resetDropIndicatorForTesting(): void {
-  isIndicatorShown = false;
-  endedSessionId = undefined;
+  shownSessionId = undefined;
+  droppedSessionId = undefined;
 }
