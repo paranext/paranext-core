@@ -255,6 +255,12 @@
   "%resources_type_ER%": {
     "fallbackKey": "%ProjectType_17%"
   },
+  "%restrictedModelOrBaseText_pendingReason%": {
+    "deprecationInfo": {
+      "date": "2026-12-01",
+      "message": "No longer used. No picker waits any more to learn whether licensing terms restrict a text before offering it, so nothing is shown as still being checked. No replacement key."
+    }
+  },
   "%scripture_section_dc_long%": {
     "fallbackKey": "%Paratext.Base.Filters.BookChooserControl.btnDC.Text%"
   },

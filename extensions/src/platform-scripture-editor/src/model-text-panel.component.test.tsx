@@ -103,8 +103,6 @@ const STRINGS = {
   '%webView_modelTextPanel_emptyState_baseOrModel_modelTerm%': 'Model:',
   '%webView_modelTextPanel_emptyState_baseOrModel_modelDefinition%': 'Model definition.',
   '%webView_modelTextPanel_emptyState_baseOrModel_admin%': 'Admin text.',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%': 'Note:',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%': 'Copyright text.',
 };
 
 const INSTALLED_RESOURCE: DblResourceData = {
@@ -997,11 +995,8 @@ describe('ModelTextPanel', () => {
       'Base: Base definition.',
       'Model: Model definition.',
       'Admin text.',
-      'Note: Copyright text.',
     ]);
-    ['Base:', 'Model:', 'Note:'].forEach((term) =>
-      expect(screen.getByText(term).tagName).toBe('STRONG'),
-    );
+    ['Base:', 'Model:'].forEach((term) => expect(screen.getByText(term).tagName).toBe('STRONG'));
   });
 
   it('renders the resource text in the direction its project declares', async () => {
