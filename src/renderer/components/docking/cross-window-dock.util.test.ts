@@ -98,6 +98,42 @@ describe('placeTabInDock', () => {
     expect(dockMove).toHaveBeenCalledWith(items['tab-1'], items[boxId], 'bottom');
   });
 
+  it.each(['float', 'maximize', 'window'])(
+    'moves nothing for a split with depth when the tab group now sits in a %s box',
+    (mode) => {
+      const { dock, dockMove, items } = makeDock();
+      const group = items['group-1'];
+      if (!group || typeof group !== 'object') throw new Error('test dock has no group-1');
+      Object.assign(group, { parent: { id: `${mode}-box`, mode, children: [group] } });
+
+      expect(
+        placeTabInDock(dock, 'tab-1', {
+          kind: 'split',
+          tabGroupId: 'group-1',
+          side: 'bottom',
+          depth: 1,
+        }),
+      ).toBe(false);
+      expect(dockMove).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stops the walk at the outermost docked box, below a floating box', () => {
+    const { dock, dockMove, items } = makeDock();
+    const root = items['root-box'];
+    if (!root || typeof root !== 'object') throw new Error('test dock has no root-box');
+    Object.assign(root, { parent: { id: 'float-box', mode: 'float' } });
+
+    placeTabInDock(dock, 'tab-1', {
+      kind: 'split',
+      tabGroupId: 'group-1',
+      side: 'bottom',
+      depth: 5,
+    });
+
+    expect(dockMove).toHaveBeenCalledWith(items['tab-1'], root, 'bottom');
+  });
+
   it.each([
     ['the tab', 'gone', { kind: 'join' as const, tabGroupId: 'group-1' }],
     [
