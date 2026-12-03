@@ -5,7 +5,11 @@ import {
   TabDragBeginInfo,
 } from '@shared/models/tab-drag.model';
 
-type LabelWindowRecord = { destroyed: boolean; loads: string[] };
+type LabelWindowRecord = {
+  destroyed: boolean;
+  loads: string[];
+  bounds: { x: number; y: number; width: number; height: number }[];
+};
 
 const mocks = vi.hoisted(() => {
   const labelWindows: LabelWindowRecord[] = [];
@@ -35,7 +39,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: true, on: vi.fn() },
   // The floating label's window
   BrowserWindow: vi.fn(function makeLabelWindow() {
-    const record: LabelWindowRecord = { destroyed: false, loads: [] };
+    const record: LabelWindowRecord = { destroyed: false, loads: [], bounds: [] };
     mocks.labelWindows.push(record);
     return {
       isDestroyed: () => record.destroyed,
@@ -44,7 +48,9 @@ vi.mock('electron', () => ({
       loadURL: async (url: string) => {
         record.loads.push(url);
       },
-      setPosition: () => {},
+      setBounds: (bounds: LabelWindowRecord['bounds'][number]) => {
+        record.bounds.push(bounds);
+      },
       showInactive: () => {},
       moveTop: () => {},
       hide: () => {},
@@ -216,6 +222,22 @@ describe('tab drag session service', () => {
     mocks.labelWindows[mocks.labelWindows.length - 1].destroyed = true;
     await dragOut('Leviticus');
     expect(loads().length - before).toBe(3);
+  });
+
+  it('moves the floating label without letting its size change', async () => {
+    const session = await begin({ ...INFO, tabTitle: 'Numbers' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    mocks.pointer.x = 6000;
+    await vi.advanceTimersByTimeAsync(20);
+    mocks.pointer.x = 6100;
+    await vi.advanceTimersByTimeAsync(20);
+    await end(String(session.sessionId), 'cancelled');
+    mocks.pointer.x = 5000;
+
+    const placed = mocks.labelWindows.flatMap((label) => label.bounds);
+    expect(placed.map(({ x }) => x)).toEqual(expect.arrayContaining([6016, 6116]));
+    placed.forEach((bounds) => expect(bounds).toMatchObject({ width: 220, height: 32 }));
   });
 
   it('ignores an end with an outcome it does not know', async () => {
