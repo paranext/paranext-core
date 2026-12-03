@@ -100,9 +100,10 @@ it from there (`src/main/services/tab-drag-session.util.ts`). This folder holds 
   main process when a tab starts and stops being dragged, with its tab group's geometry. A whole tab
   group, a floating group rc-dock drags as a group, and a tab that is not a web view are not
   tracked.
-- `cross-window-dock.util.ts` holds this window's rc-dock instance for the code that docks a tab
-  dropped from another window (`placeTabInDock`, with the same `dockMove` an in-window drop makes)
-  and draws where it would land. `PapiDockLayout` deliberately offers neither: it is public API.
+- `cross-window-dock.util.ts` holds this window's rc-dock instance. It docks a tab dropped from
+  another window (`placeTabInDock`, with the same `dockMove` an in-window drop makes), and the drop
+  target in `src/renderer/services/tab-drop-target.service.ts` reads the instance to show where a
+  tab would land. `PapiDockLayout` deliberately offers neither: it is public API.
 
 See `adr-cross-window-tab-drag-coordinated-by-main` in `.context/standards/Architecture-Decisions.md`.
 
