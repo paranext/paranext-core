@@ -16,6 +16,7 @@
  * 2. Releasing outside every window opens the tab in a new window, and only that tab moves.
  * 3. The new window lies on the display, at least the minimum window size.
  * 4. Dragging a window's only tab out of it does nothing.
+ * 5. No window of the floating label is left behind once a drag ends, hidden or not.
  *
  * Asserted on web view ids, never on tab counts alone (see
  * `web-view-move-between-windows.spec.ts`).
@@ -23,8 +24,9 @@
  * Not covered here: a release over another window of the app. The source window holds the OS
  * pointer during a real drag, so whether the window under the release point is covered by another
  * application is learned from the OS pointer event that window gets after the release — which a
- * synthetic pointer cannot produce. That path is verified live (see the PR) and by the unit tests
- * of `tab-drag-session.util.ts` and `tab-drop-target.service.ts`.
+ * synthetic pointer cannot produce. That path is not covered by this spec and needs a manual check;
+ * its pure logic is covered by the unit tests of `tab-drag-session.util.ts` and
+ * `tab-drop-target.service.ts`.
  *
  * ## How to run
  *
@@ -84,6 +86,16 @@ async function setTestPointer(
 async function isDragLabelShown(electronApp: ElectronApplication): Promise<boolean> {
   return electronApp.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().some((win) => win.isVisible() && !win.isFocusable()),
+  );
+}
+
+/**
+ * Whether a window of the floating label exists, shown or hidden. A hidden one left after a drag
+ * would keep the app running once the user closed every other window.
+ */
+async function hasDragLabelWindow(electronApp: ElectronApplication): Promise<boolean> {
+  return electronApp.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().some((win) => !win.isFocusable()),
   );
 }
 
@@ -169,6 +181,7 @@ test.describe('tearing a tab off', () => {
       // is after the mouse-up
       await setTestPointer(electronApp, undefined);
       expect((await getHeldWebViewIds(mainPage)).sort()).toEqual([homeId, newTabId].sort());
+      expect(await hasDragLabelWindow(electronApp)).toBe(false);
       logStep('Escape moved nothing');
     });
 
@@ -182,7 +195,7 @@ test.describe('tearing a tab off', () => {
       await waitForAppWindowCount(electronApp, 2, 120_000, 'the torn-off tab to get a window', {
         stableForMs: WINDOW_COUNT_STABLE_MS,
       });
-      expect(await isDragLabelShown(electronApp)).toBe(false);
+      expect(await hasDragLabelWindow(electronApp)).toBe(false);
       await setTestPointer(electronApp, undefined);
       createdPage = getAppPages(electronApp).find((page) => getWindowIdOfPage(page) !== window1Id);
       if (!createdPage) throw new Error('no second window');

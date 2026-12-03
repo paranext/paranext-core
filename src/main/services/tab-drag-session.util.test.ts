@@ -48,7 +48,7 @@ function makeHarness() {
     },
     moveToWindow: vi.fn(async () => 'moved'),
     moveToNewWindow: vi.fn(async () => 'moved'),
-    ghost: { show: vi.fn(), move: vi.fn(), hide: vi.fn() },
+    ghost: { show: vi.fn(), move: vi.fn(), hide: vi.fn(), dispose: vi.fn() },
     now: vi.fn(() => Date.now()),
     newSessionId: vi.fn(() => 'session-1'),
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
@@ -189,6 +189,7 @@ describe('TabDragSessionController', () => {
 
       expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
       expect(deps.ghost.hide).toHaveBeenCalled();
+      expect(deps.ghost.dispose).not.toHaveBeenCalled();
     });
 
     it('keeps one position update in flight, then sends only the newest point', async () => {
@@ -314,7 +315,7 @@ describe('TabDragSessionController', () => {
         dockChrome: START.dockChrome,
       });
       expect(result?.kind).toBe('torn-off');
-      expect(deps.ghost.hide).toHaveBeenCalled();
+      expect(deps.ghost.dispose).toHaveBeenCalled();
     });
 
     it('clears what the window under the release showed when the tab tears off from it', async () => {
@@ -439,7 +440,7 @@ describe('TabDragSessionController', () => {
 
       expect(result).toEqual({ kind: 'cancelled', reason: 'escape' });
       expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
-      expect(deps.ghost.hide).toHaveBeenCalled();
+      expect(deps.ghost.dispose).toHaveBeenCalled();
       expect(deps.moveToWindow).not.toHaveBeenCalled();
       expect(deps.moveToNewWindow).not.toHaveBeenCalled();
     });
@@ -458,7 +459,7 @@ describe('TabDragSessionController', () => {
       await vi.advanceTimersByTimeAsync(TAB_DRAG_POINTER_POLL_MS * 10);
 
       expect(deps.getPointer.mock.calls.length).toBe(reads);
-      expect(deps.ghost.hide).toHaveBeenCalled();
+      expect(deps.ghost.dispose).toHaveBeenCalled();
       expect(controller.current).toBeUndefined();
       // A late end from the source changes nothing
       await expect(controller.end('session-1', 'released')).resolves.toBeUndefined();
@@ -497,7 +498,7 @@ describe('TabDragSessionController', () => {
       await vi.advanceTimersByTimeAsync(TAB_DRAG_MAX_DURATION_MS);
 
       expect(controller.current).toBeUndefined();
-      expect(deps.ghost.hide).toHaveBeenCalled();
+      expect(deps.ghost.dispose).toHaveBeenCalled();
       expect(deps.log.info).toHaveBeenCalledWith(expect.stringContaining('timed-out'));
       expect(deps.moveToNewWindow).not.toHaveBeenCalled();
     });

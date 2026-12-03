@@ -6,8 +6,12 @@ import {
 } from '@shared/models/tab-drag.model';
 
 type LabelWindowRecord = {
+  options: { backgroundColor?: string };
   destroyed: boolean;
+  shown: boolean;
   loads: string[];
+  /** Finishes the last page load, while `holdLoads` is set */
+  finishLoad: () => void;
   bounds: { x: number; y: number; width: number; height: number }[];
 };
 
@@ -17,6 +21,9 @@ const mocks = vi.hoisted(() => {
   const windowListeners = new Map<string, () => void>();
   const sourceWindow = {
     isDestroyed: () => false,
+    isVisible: () => true,
+    isMinimized: () => false,
+    getContentBounds: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
     on: (event: string, listener: () => void) => windowListeners.set(event, listener),
     off: (event: string) => windowListeners.delete(event),
     webContents: { getZoomFactor: () => 1.5, on: () => {}, off: () => {} },
@@ -32,14 +39,25 @@ const mocks = vi.hoisted(() => {
     moveWebView: vi.fn(async () => 'moved'),
     /** The floating label's windows, in creation order, with the pages each loaded */
     labelWindows,
+    /** Whether a label page's load waits for its `finishLoad` instead of finishing at once */
+    holdLoads: { value: false },
+    /** Whether the source window counts as an app window the pointer can be over */
+    isSourceTracked: { value: false },
   };
 });
 
 vi.mock('electron', () => ({
   app: { isPackaged: true, on: vi.fn() },
   // The floating label's window
-  BrowserWindow: vi.fn(function makeLabelWindow() {
-    const record: LabelWindowRecord = { destroyed: false, loads: [], bounds: [] };
+  BrowserWindow: vi.fn(function makeLabelWindow(options: LabelWindowRecord['options']) {
+    const record: LabelWindowRecord = {
+      options,
+      destroyed: false,
+      shown: false,
+      loads: [],
+      finishLoad: () => {},
+      bounds: [],
+    };
     mocks.labelWindows.push(record);
     return {
       isDestroyed: () => record.destroyed,
@@ -47,19 +65,27 @@ vi.mock('electron', () => ({
       setAlwaysOnTop: () => {},
       loadURL: async (url: string) => {
         record.loads.push(url);
+        if (!mocks.holdLoads.value) return;
+        await new Promise<void>((resolve) => {
+          record.finishLoad = resolve;
+        });
       },
       setBounds: (bounds: LabelWindowRecord['bounds'][number]) => {
         record.bounds.push(bounds);
       },
-      showInactive: () => {},
+      showInactive: () => {
+        record.shown = true;
+      },
       moveTop: () => {},
-      hide: () => {},
+      hide: () => {
+        record.shown = false;
+      },
       destroy: () => {
         record.destroyed = true;
       },
     };
   }),
-  nativeTheme: { shouldUseDarkColors: false },
+  nativeTheme: { shouldUseDarkColors: true },
   screen: { getCursorScreenPoint: () => mocks.pointer },
 }));
 vi.mock('@shared/services/network.service', () => ({
@@ -72,7 +98,8 @@ vi.mock('@shared/services/network.service', () => ({
 }));
 vi.mock('@main/services/window-state.service', () => ({
   getFocusedWindowId: () => mocks.focusedWindowId.value,
-  getTrackedWindows: () => [],
+  getTrackedWindows: () =>
+    mocks.isSourceTracked.value ? [{ windowId: 'window-1', window: mocks.sourceWindow }] : [],
   getWindowById: (id: string) => (id === 'window-1' ? mocks.sourceWindow : undefined),
   getWindowIdsByFocusRecency: () => [],
   isWindowClosing: (id: string) => mocks.closingWindowIds.has(id),
@@ -114,6 +141,10 @@ describe('tab drag session service', () => {
     mocks.focusedWindowId.value = 'window-1';
     mocks.closingWindowIds.clear();
     mocks.moveWebView.mockClear();
+    mocks.holdLoads.value = false;
+    mocks.isSourceTracked.value = false;
+    mocks.pointer.x = 5000;
+    mocks.pointer.y = 5000;
     const { startTabDragSessionService } = await import('@main/services/tab-drag-session.service');
     await startTabDragSessionService();
   });
@@ -198,30 +229,82 @@ describe('tab drag session service', () => {
     expect(mocks.moveWebView).not.toHaveBeenCalled();
   });
 
-  it('loads the floating label once per title, and again in a window that replaced a destroyed one', async () => {
-    /** Drag a tab with this title outside the window, then cancel */
-    const dragOut = async (tabTitle: string) => {
+  it('gives each drag a label window of its own, with the dragged title, and removes it when the drag ends', async () => {
+    const firstNew = mocks.labelWindows.length;
+    /** Drag a tab with this title outside the window, then end the drag */
+    const dragOut = async (tabTitle: string, outcome: string) => {
       const session = await begin({ ...INFO, tabTitle });
       if (!session || typeof session !== 'object' || !('sessionId' in session))
         throw new Error('drag not tracked');
       await vi.advanceTimersByTimeAsync(20);
-      await end(String(session.sessionId), 'cancelled');
+      // Positive control: the label is on screen while the drag goes on
+      expect(mocks.labelWindows[mocks.labelWindows.length - 1].shown).toBe(true);
+      await end(String(session.sessionId), outcome);
     };
-    const loads = () => mocks.labelWindows.flatMap((label) => label.loads);
-    const before = loads().length;
 
-    await dragOut('Exodus');
-    await dragOut('Exodus');
-    expect(loads().length - before).toBe(1);
-    expect(decodeURIComponent(loads()[loads().length - 1])).toContain('Exodus');
+    await dragOut('Exodus', 'cancelled');
+    await dragOut('Leviticus', 'released');
 
-    await dragOut('Leviticus');
-    expect(loads().length - before).toBe(2);
+    const created = mocks.labelWindows.slice(firstNew);
+    expect(created).toHaveLength(2);
+    // A hidden window left behind would keep the app running after the user closes every window
+    created.forEach((label) => expect(label.destroyed).toBe(true));
+    expect(created.map((label) => label.loads.length)).toEqual([1, 1]);
+    expect(decodeURIComponent(created[0].loads[0])).toContain('Exodus');
+    expect(decodeURIComponent(created[1].loads[0])).toContain('Leviticus');
+  });
 
-    // Something else destroyed the label's window: the next drag loads the title into a new one
-    mocks.labelWindows[mocks.labelWindows.length - 1].destroyed = true;
-    await dragOut('Leviticus');
-    expect(loads().length - before).toBe(3);
+  it('shows the label only once its page has loaded, on the theme’s background meanwhile', async () => {
+    mocks.holdLoads.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Deuteronomy' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+
+    expect(label.loads).toHaveLength(1);
+    expect(label.shown).toBe(false);
+    expect(label.options.backgroundColor).toBe('#2b2b2b');
+
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(label.shown).toBe(true);
+    await end(String(session.sessionId), 'cancelled');
+  });
+
+  it('does not show a label whose page loads after its drag ended', async () => {
+    mocks.holdLoads.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Joshua' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+    await end(String(session.sessionId), 'cancelled');
+
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(label.shown).toBe(false);
+  });
+
+  it('does not show a label whose page loads after the pointer returned to the source window', async () => {
+    mocks.holdLoads.value = true;
+    mocks.isSourceTracked.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Judges' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+    expect(label.loads).toHaveLength(1);
+
+    mocks.pointer.x = 100;
+    mocks.pointer.y = 100;
+    await vi.advanceTimersByTimeAsync(20);
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(label.shown).toBe(false);
+    await end(String(session.sessionId), 'cancelled');
   });
 
   it('moves the floating label without letting its size change', async () => {

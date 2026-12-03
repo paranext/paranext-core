@@ -114,18 +114,36 @@ function escapeHtml(text: string): string {
 }
 
 /**
+ * The label's plain light or dark colors, from the OS setting rather than the app's theme: its
+ * window loads no app code (no scripts at all), so the theme's CSS variables are not available to
+ * it
+ */
+function getLabelColors() {
+  const isDark = nativeTheme.shouldUseDarkColors;
+  return {
+    background: isDark ? '#2b2b2b' : '#ffffff',
+    text: isDark ? '#f0f0f0' : '#1a1a1a',
+    border: isDark ? '#555' : '#c8c8c8',
+  };
+}
+
+/**
  * The floating label that follows the pointer once it leaves the source window, showing the dragged
  * tab's title. rc-dock's own drag image cannot leave the window that draws it.
  *
  * A window of its own that can never take focus, never shows in the taskbar or the task switcher,
  * and lets the pointer pass through it, so it can never become the drop target or intercept the
- * release.
+ * release. Each drag gets a new one, and `dispose` removes it when the drag ends.
  */
-function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(): void } {
+function createGhost(): TabDragGhost & { setTitle(title: string): void } {
   let window: BrowserWindow | undefined;
   let title = '';
   /** The title the label's page was last loaded with, so a drag reloads it at most once */
   let renderedTitle: string | undefined;
+  /** Settles when the label's current page has loaded, or failed to */
+  let pageLoad: Promise<void> = Promise.resolve();
+  /** Whether the drag wants the label on screen now */
+  let isWanted = false;
 
   const ensureWindow = (): BrowserWindow => {
     if (window && !window.isDestroyed()) return window;
@@ -138,6 +156,8 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
       resizable: false,
       movable: false,
       hasShadow: false,
+      // What shows before the page has painted, if anything does
+      backgroundColor: getLabelColors().background,
       // On Windows this makes it a tool window, which the task switcher leaves out
       ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),
       webPreferences: { javascript: false, sandbox: true },
@@ -146,19 +166,21 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
     window.setAlwaysOnTop(true, 'screen-saver');
     // A new window has no page yet, whatever the last one showed
     renderedTitle = undefined;
+    pageLoad = Promise.resolve();
     return window;
   };
 
-  const render = (ghostWindow: BrowserWindow) => {
-    // Plain light or dark colors from the OS setting, not the app's theme: this window loads no app
-    // code (no scripts at all), so the theme's CSS variables are not available to it
-    const isDark = nativeTheme.shouldUseDarkColors;
+  /** Load the title into the label. Never rejects: a failed load is logged */
+  const render = async (ghostWindow: BrowserWindow) => {
+    const colors = getLabelColors();
     // `dir="auto"` so a right-to-left title reads right to left; the title is in its own element
     // because `text-overflow` does not truncate text placed directly in a flex container
-    const html = `<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;padding:0 10px;box-sizing:border-box;font:13px system-ui,sans-serif;border-radius:6px;background:${isDark ? '#2b2b2b' : '#ffffff'};color:${isDark ? '#f0f0f0' : '#1a1a1a'};border:1px solid ${isDark ? '#555' : '#c8c8c8'}"><span dir="auto" style="min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${escapeHtml(title)}</span></body></html>`;
-    ghostWindow
-      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-      .catch((e) => logger.debug(`Tab drag label did not load: ${getErrorMessage(e)}`));
+    const html = `<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;padding:0 10px;box-sizing:border-box;font:13px system-ui,sans-serif;border-radius:6px;background:${colors.background};color:${colors.text};border:1px solid ${colors.border}"><span dir="auto" style="min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${escapeHtml(title)}</span></body></html>`;
+    try {
+      await ghostWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    } catch (e) {
+      logger.debug(`Tab drag label did not load: ${getErrorMessage(e)}`);
+    }
   };
 
   // Position and size together, every time. On Windows, `setPosition` alone on a display whose
@@ -171,28 +193,40 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
       ...GHOST_SIZE,
     });
 
+  // Shown only once its page has loaded, so it never appears empty, and only while still wanted
+  const reveal = (ghostWindow: BrowserWindow) => {
+    if (!isWanted || ghostWindow !== window || ghostWindow.isDestroyed()) return;
+    ghostWindow.showInactive();
+    // Above any always-on-top window another application raised since the last drag
+    ghostWindow.moveTop();
+  };
+
   return {
     setTitle(newTitle) {
       title = newTitle;
     },
     show(point) {
+      isWanted = true;
       const ghostWindow = ensureWindow();
+      place(ghostWindow, point);
       if (renderedTitle !== title) {
         renderedTitle = title;
-        render(ghostWindow);
+        pageLoad = render(ghostWindow);
       }
-      place(ghostWindow, point);
-      ghostWindow.showInactive();
-      // Above any always-on-top window another application raised since the last drag
-      ghostWindow.moveTop();
+      (async () => {
+        await pageLoad;
+        reveal(ghostWindow);
+      })();
     },
     move(point) {
       if (window && !window.isDestroyed()) place(window, point);
     },
     hide() {
+      isWanted = false;
       if (window && !window.isDestroyed()) window.hide();
     },
-    destroy() {
+    dispose() {
+      isWanted = false;
       if (window && !window.isDestroyed()) window.destroy();
       window = undefined;
       renderedTitle = undefined;
@@ -399,7 +433,7 @@ export function handleTabDragWindowClosed(windowId: string): void {
  * window is created.
  */
 export async function startTabDragSessionService(): Promise<void> {
-  app.on('will-quit', () => ghost.destroy());
+  app.on('will-quit', () => ghost.dispose());
   await Promise.all([
     networkService.registerRequestHandler(
       TAB_DRAG_BEGIN_REQUEST_TYPE,

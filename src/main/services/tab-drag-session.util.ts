@@ -86,7 +86,14 @@ export type TabDragStart = {
 export type TabDragGhost = {
   show(point: ScreenPoint): void;
   move(point: ScreenPoint): void;
+  /** Hide the label while the drag goes on, for when the pointer returns to the source window */
   hide(): void;
+  /**
+   * Remove the label at the end of a drag. Its window must not outlive the drag: a hidden window
+   * still counts as open, so Electron would never emit `window-all-closed` and the app would keep
+   * running after the user closed every window
+   */
+  dispose(): void;
 };
 
 /** The target-window half of the contract, addressed by window id */
@@ -321,7 +328,7 @@ export class TabDragSessionController {
   private stop(session: ActiveSession): void {
     clearInterval(session.poll);
     clearTimeout(session.watchdog);
-    this.deps.ghost.hide();
+    this.deps.ghost.dispose();
     if (this.active === session) this.active = undefined;
   }
 
@@ -329,7 +336,7 @@ export class TabDragSessionController {
     session.isReleasing = true;
     clearInterval(session.poll);
     clearTimeout(session.watchdog);
-    this.deps.ghost.hide();
+    this.deps.ghost.dispose();
     const { start } = session;
     const point = this.deps.getPointer();
     const windowId = this.deps.findWindowAt(point);
