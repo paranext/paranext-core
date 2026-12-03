@@ -28,7 +28,7 @@ export const SPLIT_BAND_FRACTION = 0.3;
 
 /**
  * Largest depth, in px, of a split band. rc-dock caps the length it normalizes by at 500 px, so on
- * a dimension longer than that the band stays `0.3 × 500` px deep and the centre grows instead.
+ * a dimension longer than that the band stays `0.3 × 500` px deep and the center grows instead.
  */
 export const SPLIT_BAND_MAX_DEPTH = SPLIT_BAND_FRACTION * 500;
 
@@ -42,7 +42,7 @@ export const SPLIT_BAND_MAX_DEPTH = SPLIT_BAND_FRACTION * 500;
  * point in a band splits toward that band's side; where bands overlap (the corners), the side the
  * point is proportionally closest to wins, ties resolving left, right, top, bottom — the same
  * choice rc-dock's `DockDropEdge.getDirection` makes, so a split chosen here matches the one
- * rc-dock draws. Everything else is the centre, which joins.
+ * rc-dock draws. Everything else is the center, which joins.
  *
  * @param contentRect The tab group's content area, excluding its tab bar — in the app, the rect of
  *   rc-dock's `.dock-drop-edge` layer, which starts below the tab bar.

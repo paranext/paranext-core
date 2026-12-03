@@ -299,7 +299,7 @@ test.describe('Power mode (control): the same drags are allowed', () => {
     try {
       const target = await visibleCenterOf(page, dockedPanelId);
       await page.mouse.move(target.x, target.y, { steps: 10 });
-      // The centre of a Power-mode tab group joins a dropped float, so a drop is not just offered
+      // The center of a Power-mode tab group joins a dropped float, so a drop is not just offered
       // there but accepted: the indicator shows.
       await expect(page.locator(DROP_INDICATOR)).toBeVisible({ timeout: 5_000 });
     } finally {

@@ -1,20 +1,20 @@
 /**
- * Dropping a dragged tab on the centre of a tab group's content, end to end with rc-dock's real
+ * Dropping a dragged tab on the center of a tab group's content, end to end with rc-dock's real
  * drag manager.
  *
- * Every Power-mode tab group mounts a centre drop target (`tab-group-join-drop-zone.component.tsx`)
+ * Every Power-mode tab group mounts a center drop target (`tab-group-join-drop-zone.component.tsx`)
  * while a tab is being dragged: releasing there joins that tab group, as its last and active tab.
- * The bands along each edge stay rc-dock's own edge-split layer. Whether the centre target really
+ * The bands along each edge stay rc-dock's own edge-split layer. Whether the center target really
  * sits above that layer, and whether its CSS inset matches the band rule, only shows in a real
  * window — unit tests have no layout.
  *
  * Three tests, each launching its own Electron instance:
  *
- * 1. A tab released on another tab group's centre joins it, last and active, with the drop indicator
- *    over the whole tab group; the centre target's rect is the edge layer's rect minus one band
+ * 1. A tab released on another tab group's center joins it, last and active, with the drop indicator
+ *    over the whole tab group; the center target's rect is the edge layer's rect minus one band
  *    (30%, capped at 150 px) per side.
  * 2. A tab released in a band still splits: it lands in a new tab group, not in the one it was over.
- * 3. A tab group's only tab over its own centre shows no drop indicator, and releasing it there
+ * 3. A tab group's only tab over its own center shows no drop indicator, and releasing it there
  *    changes nothing.
  *
  * ## How to run
@@ -37,7 +37,7 @@ import {
 
 const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 
-/** The centre target's class, from `tab-group-join-drop-zone.component.tsx`. */
+/** The center target's class, from `tab-group-join-drop-zone.component.tsx`. */
 const JOIN_ZONE = '.platform-tab-group-join-drop-zone';
 
 /**
@@ -141,7 +141,7 @@ test.use({
   electronLaunchOptions: { isolatedProjectRoot: true },
 });
 
-test.describe('tab group centre drop', () => {
+test.describe('tab group center drop', () => {
   test.setTimeout(300_000);
 
   /** Wait for the app and answer the single panel's id and its Home tab's id. */
@@ -156,7 +156,7 @@ test.describe('tab group centre drop', () => {
     return { panelId: bars[0].panelId, homeId: bars[0].tabIds[0] };
   }
 
-  test('a tab released on the centre joins that tab group, last and active', async ({
+  test('a tab released on the center joins that tab group, last and active', async ({
     mainPage: page,
   }) => {
     const { panelId: panelIdA, homeId } = await setUp(page);
@@ -166,15 +166,15 @@ test.describe('tab group centre drop', () => {
     await startDrag(page, homeId);
     try {
       const content = await contentRectOf(page, panelIdB);
-      const centre = {
+      const center = {
         x: (content.left + content.right) / 2,
         y: (content.top + content.bottom) / 2,
       };
-      await page.mouse.move(centre.x, centre.y, { steps: 10 });
+      await page.mouse.move(center.x, center.y, { steps: 10 });
 
-      await test.step('the centre target is the content minus one band per side', async () => {
+      await test.step('the center target is the content minus one band per side', async () => {
         const zone = await rectOf(page, `${panelSelector(panelIdB)} ${JOIN_ZONE}`);
-        expect(zone, 'centre target mounted during the drag').toBeDefined();
+        expect(zone, 'center target mounted during the drag').toBeDefined();
         if (!zone) return;
         const width = content.right - content.left;
         const height = content.bottom - content.top;
@@ -207,7 +207,7 @@ test.describe('tab group centre drop', () => {
       expect(await tabIdsOf(page, panelIdA)).toEqual([keepA]);
       expect(await activeTabOf(page, panelIdB)).toBe(homeId);
     }).toPass({ timeout: 10_000 });
-    await expect(page.locator(JOIN_ZONE), 'centre target unmounted after the drag').toHaveCount(0);
+    await expect(page.locator(JOIN_ZONE), 'center target unmounted after the drag').toHaveCount(0);
   });
 
   test('a tab released in a band still splits the tab group', async ({ mainPage: page }) => {
@@ -220,7 +220,7 @@ test.describe('tab group centre drop', () => {
     try {
       const content = await contentRectOf(page, panelIdB);
       const centreY = (content.top + content.bottom) / 2;
-      // Enter through the centre first, so the band is reached from inside the centre target, then
+      // Enter through the center first, so the band is reached from inside the center target, then
       // move into the right band, a few px inside the edge.
       await page.mouse.move((content.left + content.right) / 2, centreY, { steps: 10 });
       await page.mouse.move(content.right - 10, centreY, { steps: 10 });
@@ -239,7 +239,7 @@ test.describe('tab group centre drop', () => {
     }).toPass({ timeout: 10_000 });
   });
 
-  test("a tab group's only tab over its own centre offers no drop", async ({ mainPage: page }) => {
+  test("a tab group's only tab over its own center offers no drop", async ({ mainPage: page }) => {
     const { panelId: panelIdA, homeId } = await setUp(page);
     const { panelId: panelIdB, tabId: residentB } = await openPanelToTheRight(page);
 
@@ -251,13 +251,13 @@ test.describe('tab group centre drop', () => {
         (content.top + content.bottom) / 2,
         { steps: 10 },
       );
-      // Positive control: the centre target is there, so the absent indicator below is its own
+      // Positive control: the center target is there, so the absent indicator below is its own
       // refusal, not a target that never mounted.
       await expect(page.locator(`${panelSelector(panelIdB)} ${JOIN_ZONE}`)).toHaveCount(1);
       await page.waitForTimeout(500);
       expect(
         await readDropIndicator(page),
-        'no drop indicator over its own centre',
+        'no drop indicator over its own center',
       ).toBeUndefined();
     } finally {
       await release(page);

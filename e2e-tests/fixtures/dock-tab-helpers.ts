@@ -90,7 +90,7 @@ export function tabButton(page: Page, webViewId: string): Locator {
 
 /**
  * Every element drawn to offer a drop over a tab group's content: rc-dock's drop squares (the float
- * square among them), Power mode's edge layer, and the app's centre join target
+ * square among them), Power mode's edge layer, and the app's center join target
  * (`tab-group-join-drop-zone.component.tsx`), which Power mode mounts in every tab group for the
  * length of a drag.
  */

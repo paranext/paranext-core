@@ -8,7 +8,7 @@ import {
   PanelData,
   removeDragStateListener,
 } from 'rc-dock';
-import { resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
+import { clearDropRect, resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
 import { SPLIT_BAND_FRACTION, SPLIT_BAND_MAX_DEPTH } from './tab-group-drop-region.util';
 import './tab-group-join-drop-zone.component.scss';
 
@@ -19,7 +19,7 @@ export interface TabGroupJoinDropZoneProps {
 
 /** Class of the zone's frame, which covers the same rect as rc-dock's `.dock-drop-edge` layer. */
 export const TAB_GROUP_JOIN_DROP_ZONE_FRAME_CLASS = 'platform-tab-group-join-drop-zone-frame';
-/** Class of the zone itself: the centre of the frame, inset by one split band on every side. */
+/** Class of the zone itself: the center of the frame, inset by one split band on every side. */
 export const TAB_GROUP_JOIN_DROP_ZONE_CLASS = 'platform-tab-group-join-drop-zone';
 
 /**
@@ -31,18 +31,6 @@ const BAND_STYLE: CSSProperties &
   '--split-band-fraction': `${SPLIT_BAND_FRACTION}`,
   '--split-band-max-depth': `${SPLIT_BAND_MAX_DEPTH}px`,
 };
-
-/**
- * Clears this zone's claimed drop indicator. See `clearDropRect` in
- * `tab-bar-drop-zone.component.tsx` for why `null` is passed although rc-dock's `.d.ts` does not
- * allow it.
- */
-function clearDropRect(context: DockContext, source: unknown): void {
-  // @ts-expect-error ts(2345) - rc-dock's own `DockDropSquare` passes `null` with `'remove'`; its
-  // `.d.ts` just doesn't say so.
-  // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
-  context.setDropRect(null, 'remove', source);
-}
 
 /** The `.dock-panel` element rc-dock renders for `panelData`, inside this dock layout. */
 function findPanelElement(context: DockContext, panelData: PanelData): HTMLElement | undefined {
@@ -56,22 +44,22 @@ function findPanelElement(context: DockContext, panelData: PanelData): HTMLEleme
 }
 
 /**
- * Drop target over the centre of a tab group's content: a dragged tab or tab group released there
+ * Drop target over the center of a tab group's content: a dragged tab or tab group released there
  * joins `panelData`, appended as its last tab and activated (`dockMove(source, panel, 'middle')`).
  * The bands along each edge stay rc-dock's own edge-split layer (`.dock-drop-edge`), so dropping
  * there still splits the tab group.
  *
- * Rc-dock offers no centre target in edge mode: `DockDropEdge.getDirection` returns `'float'` past
- * its split threshold, and with `floatable: false` (every group in this app) the centre falls
+ * Rc-dock offers no center target in edge mode: `DockDropEdge.getDirection` returns `'float'` past
+ * its split threshold, and with `floatable: false` (every group in this app) the center falls
  * through to the nearest edge. Rather than patch that, this zone is rendered over it: while a tab
  * or tab group is being dragged, it is portalled into the tab group's `.dock-panel` and stacked
  * above the edge layer, and rc-dock's hit test (`DragManager._onMove`, which takes the topmost
  * registered element under the pointer) finds it first. Its frame covers the edge layer's rect and
  * the zone is inset from it by one split band per side, sized by CSS from the same constants
- * `getTabGroupDropRegion` uses, so the centre this zone covers is exactly what that function calls
+ * `getTabGroupDropRegion` uses, so the center this zone covers is exactly what that function calls
  * `'join'`.
  *
- * Accepts the sources `resolveTabBarDropZoneSource` accepts, so the centre and the tab bar's empty
+ * Accepts the sources `resolveTabBarDropZoneSource` accepts, so the center and the tab bar's empty
  * remainder (`TabBarDropZone`) join under the same rules. A rejected drop (a tab that already is
  * its tab group's last tab, or a tab group over itself) shows no indicator and does nothing, the
  * same as releasing over no drop target.

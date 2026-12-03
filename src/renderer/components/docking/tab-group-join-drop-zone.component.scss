@@ -23,7 +23,7 @@ $rc-dock-drop-edge-z-index: 100;
   z-index: $rc-dock-drop-edge-z-index + 1;
 }
 
-// The centre: the frame minus one split band per side. A band is `--split-band-fraction` of the
+// The center: the frame minus one split band per side. A band is `--split-band-fraction` of the
 // frame's width (left, right) or height (top, bottom) — absolute-position percentages resolve
 // against those — capped at `--split-band-max-depth`. Both come from tab-group-drop-region.util.ts.
 .platform-tab-group-join-drop-zone {

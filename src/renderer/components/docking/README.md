@@ -56,7 +56,7 @@ This document describes the customizations to rc-dock, expected behaviors, and k
 - The empty remainder of each Power-mode tab bar accepts dropped tabs (`TabBarDropZone`). During a
   drag, "+" slides to the bar's end and the drop target covers the last tab's trailing half, the
   gap, "+", and the bar's trailing padding.
-- The centre of each Power-mode tab group's content accepts dropped tabs too
+- The center of each Power-mode tab group's content accepts dropped tabs too
   (`TabGroupJoinDropZone`): a tab or tab group released there joins the group, appended as its
   last tab and selected, and the drop indicator covers the whole tab group. Only the band along
   each edge (30% of the side, at most 150 px — rc-dock's own edge-split rule) splits. The decision
