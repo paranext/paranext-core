@@ -1,7 +1,7 @@
 {
   "licenseeVersion": "10.1.0",
   "corpusVersion": "6.12.0",
-  "documentSha256": "795f9d2711302732f5d6b87b4a52820095015291e5cf3c604ba104b5de9f9ba8",
+  "documentSha256": "a05b174d92af450260dbde2247f0a2725a6335cf44e5fa4a01a4dd797f2ff878",
   "packages": [
     {
       "ecosystem": "npm",
@@ -1810,7 +1810,7 @@
     {
       "ecosystem": "npm",
       "name": "ws",
-      "version": "8.21.1",
+      "version": "8.23.0",
       "spdxId": "MIT",
       "confidence": 100,
       "matchedFile": "LICENSE",

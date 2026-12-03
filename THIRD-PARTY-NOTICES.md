@@ -2838,7 +2838,7 @@ instead: `@eten-tech-foundation/platform-editor@0.8.16`, `@eten-tech-foundation/
 | `util-deprecate` | 1.0.2 | MIT |
 | `vaul` | 1.1.2 | MIT |
 | `write-file-atomic` | 5.0.1 | ISC |
-| `ws` | 8.21.1 | MIT |
+| `ws` | 8.23.0 | MIT |
 | `yaku` | 0.16.7 | MIT |
 | `yjs` | 13.6.30 | MIT (reviewed exception) |
 
@@ -7780,7 +7780,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 94. ws@8.21.1
+### 94. ws@8.23.0
 
 ```text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
