@@ -241,6 +241,24 @@ describe('TabGroupJoinDropZone', () => {
     expect(context.dockMove).toHaveBeenCalledWith(dragged, panel, 'middle');
   });
 
+  it('follows its tab group into a new element when rc-dock replaces it mid-drag', () => {
+    const panel = createPanel();
+    const { root, panelElement, context, rerender } = renderZone(panel);
+    startDrag({ tab: createTab({ id: 'dragged' }) });
+    expect(panelElement.querySelector(`.${TAB_GROUP_JOIN_DROP_ZONE_CLASS}`)).not.toBeNull();
+
+    // A layout change: rc-dock renders the same tab group into a new element, and `panelExtra`
+    // re-renders with a fresh `panelData` object.
+    const replacement = document.createElement('div');
+    replacement.className = panelElement.className;
+    replacement.dataset.dockid = panel.id;
+    panelElement.replaceWith(replacement);
+    rerender(<TabGroupJoinDropZone panelData={{ ...panel }} context={context} />);
+
+    expect(root.contains(panelElement)).toBe(false);
+    expect(replacement.querySelector(`.${TAB_GROUP_JOIN_DROP_ZONE_CLASS}`)).not.toBeNull();
+  });
+
   it('mounts nothing when its tab group is not in the layout', () => {
     const { root } = renderZone(createPanel({ id: 'not-rendered' }), {});
     root
