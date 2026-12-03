@@ -422,14 +422,19 @@ export function formatReport(report: AuditShippedReport): string[] {
     report.notCovered.forEach(({ subject, reason }) => out.push(`  ${subject}: ${reason}`));
   }
   const notCovered = report.notCovered.length ? 'Also not covered' : 'Not covered';
+  // The first target is core's; any after it with results is a listing whose rows were audited.
+  const listingAudited = report.targets.slice(1).some((target) => target.found);
+  const listingClause = listingAudited
+    ? ", though the extension listings audit those packages' own versions"
+    : '';
   out.push(
     '',
     'Also run `dotnet list c-sharp/ParanextDataProvider.csproj package --vulnerable ' +
       '--include-transitive`.',
     report.studio
-      ? `${notCovered}: ${EDITORS_CAVEAT}, though the extension listings audit those packages' ` +
-          "own versions; and any package an extension zip bundles that Studio's notices do not " +
-          'list, such as one added since they were last regenerated.'
+      ? `${notCovered}: ${EDITORS_CAVEAT}${listingClause}; and any package an extension zip ` +
+          "bundles that Studio's notices do not list, such as one added since they were last " +
+          'regenerated.'
       : `${notCovered}: ${EDITORS_CAVEAT}; and the extension zips paratext-10-studio adds (the ` +
           "Checking Assistant, Marketplace and Send/Receive). To audit those zips as Studio's " +
           'notices list them, pass `-- --studio-notices <path> --studio-lock <path>` with ' +

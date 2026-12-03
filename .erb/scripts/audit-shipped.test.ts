@@ -408,6 +408,23 @@ describe('auditShipped', () => {
     ]);
     expect(report.notCovered).toEqual([]);
     expect(exitCodeFor(report)).toBe(1);
+    expect(formatReport(report).at(-1)).toContain(
+      "though the extension listings audit those packages' own versions",
+    );
+  });
+
+  it('claims no listing audited the editor packages when every zip is not itemized', () => {
+    writeStudio([
+      notItemized('checking-assistant'),
+      notItemized('paratext-bible-marketplace'),
+      notItemized('paratext-bible-send-receive'),
+    ]);
+    const report = auditShipped(repo, studio(), () => report2());
+    expect(report.notCovered).toHaveLength(3);
+    const closing = formatReport(report).at(-1);
+    expect(closing).toMatch(/^Also not covered: the scripture-editors packages/);
+    expect(closing).not.toContain('extension listings audit');
+    expect(exitCodeFor(report)).toBe(2);
   });
 
   it("marks every listing not covered when their audit fails, still printing core's block", () => {
@@ -435,6 +452,7 @@ describe('auditShipped', () => {
       '== paranext-core ==',
       'No shipped npm package version has a known advisory.',
     ]);
+    expect(lines.at(-1)).not.toContain('extension listings audit');
     expect(exitCodeFor(report)).toBe(2);
   });
 
