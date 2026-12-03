@@ -130,6 +130,41 @@ describe('the drop indicator and placement of a tab dragged in from another wind
     );
   });
 
+  it('tries again to remove an indicator whose removal failed', async () => {
+    await tabDragOver('s1', { x: 300, y: 230 });
+    setDropRect.mockImplementationOnce(() => {
+      throw new Error('dock in a bad state');
+    });
+    await tabDragOver('s1', { x: 300, y: 500 });
+    setDropRect.mockClear();
+
+    await tabDragOver('s1', { x: 310, y: 500 });
+
+    expect(setDropRect).toHaveBeenCalledWith(
+      // rc-dock's clearing call passes `null`
+      // eslint-disable-next-line no-null/no-null
+      null,
+      'remove',
+      expect.anything(),
+    );
+  });
+
+  it('removes whatever a failed first draw left, even with no indicator drawn before', async () => {
+    setDropRect.mockImplementationOnce(() => {
+      throw new Error('dock in a bad state');
+    });
+
+    await tabDragOver('s1', { x: 300, y: 230 });
+
+    expect(setDropRect).toHaveBeenLastCalledWith(
+      // rc-dock's clearing call passes `null`
+      // eslint-disable-next-line no-null/no-null
+      null,
+      'remove',
+      expect.anything(),
+    );
+  });
+
   it('still drops with its placement when removing the indicator fails at the release', async () => {
     await tabDragOver('s1', { x: 300, y: 230 });
     setDropRect.mockImplementation((_element: unknown, direction: string) => {
