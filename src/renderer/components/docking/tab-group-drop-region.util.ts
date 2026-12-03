@@ -32,6 +32,8 @@ export const SPLIT_BAND_FRACTION = 0.3;
  */
 export const SPLIT_BAND_MAX_DEPTH = SPLIT_BAND_FRACTION * 500;
 
+// TODO(PT-5132): its first production caller is the cross-window drop preview; in-window drops
+// use the same rule through the CSS inset in tab-group-join-drop-zone.component.scss.
 /**
  * Decides whether a drop at `point` over a tab group's content joins that tab group or splits it,
  * and toward which side. Pure: depends on geometry only, never on rc-dock's drag state, so it

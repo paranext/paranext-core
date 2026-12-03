@@ -17,7 +17,8 @@
  * 3. A tab over its own tab group's center shows no drop indicator, and releasing it there changes
  *    nothing — both when it is the group's only tab and when it is one of several (the tab bar, not
  *    the center, reorders tabs within a group). A floating tab group moved over a docked group's
- *    center is not docked either: a float docks only through a tab bar.
+ *    center is not docked either: a float docks only through a tab bar. A tab dropped just inside a
+ *    float's edge joins it, since a float has no split bands.
  *
  * ## How to run
  *
@@ -225,11 +226,11 @@ test.describe('tab group center drop', () => {
     await startDrag(page, homeId);
     try {
       const content = await contentRectOf(page, panelIdB);
-      const centreY = (content.top + content.bottom) / 2;
+      const centerY = (content.top + content.bottom) / 2;
       // Enter through the center first, so the band is reached from inside the center target, then
       // move into the right band, a few px inside the edge.
-      await page.mouse.move((content.left + content.right) / 2, centreY, { steps: 10 });
-      await page.mouse.move(content.right - 10, centreY, { steps: 10 });
+      await page.mouse.move((content.left + content.right) / 2, centerY, { steps: 10 });
+      await page.mouse.move(content.right - 10, centerY, { steps: 10 });
       await expect(page.locator(DROP_INDICATOR)).toBeVisible({ timeout: 3_000 });
     } finally {
       await release(page);
@@ -311,6 +312,26 @@ test.describe('tab group center drop', () => {
       expect(await floatPanelIds(page)).toContain(floatId);
       expect(await tabIdsOf(page, floatId)).toEqual(floatTabs);
       expect(await tabIdsOf(page, panelIdA)).toEqual([homeId]);
+    });
+
+    await test.step('a tab dropped just inside a floating tab group edge joins it', async () => {
+      const [floatId] = await floatPanelIds(page);
+      const floatTabs = await tabIdsOf(page, floatId);
+      const [movingTab] = await tabIdsOf(page, panelIdB);
+      await startDrag(page, movingTab);
+      try {
+        const content = await contentRectOf(page, floatId);
+        // A float has no split bands, so a point a few px inside its edge is still the join target.
+        await page.mouse.move(content.left + 12, (content.top + content.bottom) / 2, {
+          steps: 10,
+        });
+        await expect(page.locator(DROP_INDICATOR)).toBeVisible({ timeout: 3_000 });
+      } finally {
+        await release(page);
+      }
+      await expect(async () => {
+        expect(await tabIdsOf(page, floatId)).toEqual([...floatTabs, movingTab]);
+      }).toPass({ timeout: 10_000 });
     });
   });
 });

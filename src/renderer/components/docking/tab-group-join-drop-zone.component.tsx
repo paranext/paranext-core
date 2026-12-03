@@ -125,6 +125,10 @@ export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZon
 
   if (!panelElement) return undefined;
 
+  // Accepting here stops rc-dock's hit-test walk before `DockPanel.onDragOver` runs for this tab
+  // group, and that handler is what mounts the group's `.dock-drop-edge`. So when the pointer enters
+  // a group straight into its center, the first move into a band only mounts the edge layer, and
+  // the split indicator shows from the next move on.
   const onDragOver = (state: DragState) => {
     const source = resolveJoinSource(context, panelData);
     if (!source) {

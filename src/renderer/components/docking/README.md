@@ -60,7 +60,8 @@ This document describes the customizations to rc-dock, expected behaviors, and k
   (`TabGroupJoinDropZone`): a tab or tab group released there joins the group, appended as its
   last tab and selected, and the drop indicator covers the whole tab group. A tab over its own
   tab group's center is offered no drop (the tab bar reorders within a group), and neither is a
-  floating tab group being moved (a float docks only through a tab bar). Only the band along
+  floating tab group being moved (a float docks only through a tab bar). A floating tab group has
+  no split bands, so its whole content is the join target. Only the band along
   each edge (30% of the side, at most 150 px — rc-dock's own edge-split rule) splits. The decision
   is `getTabGroupDropRegion` (`tab-group-drop-region.util.ts`), a pure function of the content rect
   and the pointer, so a drop that rc-dock is not running can reuse it. The target is portalled into

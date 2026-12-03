@@ -12680,8 +12680,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   on purpose. The function
   decides the side only: rc-dock's near-edge "depth" (splitting an ancestor row or column) stays
   in-window behaviour and is not modelled for cross-window drops. A floating tab group gets the
-  center target too, so a single tab dropped in a float's middle joins it (a float has no bands, as
-  before). Simple mode has no `panelExtra`, so no target.
+  center target too, covering its whole content, so a single tab dropped anywhere on a float joins
+  it (rc-dock mounts no edge layer in a float, so it has no bands to keep). Simple mode has no `panelExtra`, so no target.
 - **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by center drop,
   tear-off, cross-window drag).
 
