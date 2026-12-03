@@ -103,31 +103,31 @@ export type TabDragTargets = {
 
 export type TabDragSessionDeps = {
   /** The pointer, in screen coordinates (DIP) */
-  getPointer(): ScreenPoint;
+  getPointer: () => ScreenPoint;
   /**
    * The window of this app under `point`, or `undefined` over none. Where several are, the most
    * recently focused one (decision D9).
    */
-  findWindowAt(point: ScreenPoint): string | undefined;
+  findWindowAt: (point: ScreenPoint) => string | undefined;
   /** `point` in the given window's document coordinates, or `undefined` if the window is gone */
-  toClientPoint(windowId: string, point: ScreenPoint): ClientPoint | undefined;
+  toClientPoint: (windowId: string, point: ScreenPoint) => ClientPoint | undefined;
   targets: TabDragTargets;
   /** Move the web view into an existing window (the same move the tab menu makes) */
-  moveToWindow(
+  moveToWindow: (
     webViewId: WebViewId,
     windowId: string,
     placement: TabDropPlacement | undefined,
-  ): Promise<unknown>;
+  ) => Promise<unknown>;
   /** Move the web view into a new window placed at the drop */
-  moveToNewWindow(webViewId: WebViewId, placement: NewWindowPlacement): Promise<unknown>;
+  moveToNewWindow: (webViewId: WebViewId, placement: NewWindowPlacement) => Promise<unknown>;
   ghost: TabDragGhost;
   /** Epoch ms, the clock the target windows stamp pointer events with */
-  now(): number;
-  newSessionId(): string;
+  now: () => number;
+  newSessionId: () => string;
   log: {
-    debug(message: string): void;
-    info(message: string): void;
-    warn(message: string): void;
+    debug: (message: string) => void;
+    info: (message: string) => void;
+    warn: (message: string) => void;
   };
 };
 
@@ -270,28 +270,30 @@ export class TabDragSessionController {
       return;
     }
     session.overInFlight = windowId;
-    this.deps.targets
-      .dragOver(windowId, session.id, point)
-      .catch((e) => {
+    const send = async () => {
+      try {
+        await this.deps.targets.dragOver(windowId, session.id, point);
+      } catch (e) {
         this.deps.log.debug(
           `Window ${windowId} did not take drag ${session.id}'s position: ${getErrorMessage(e)}`,
         );
-      })
-      .finally(() => {
-        session.overInFlight = undefined;
-        const next = session.pendingOver;
-        session.pendingOver = undefined;
-        // Only while the pointer is still over that window: a point queued before it left must
-        // not draw an indicator again after its `dragLeave`
-        if (
-          next &&
-          this.active === session &&
-          !session.isReleasing &&
-          session.where.kind === 'target' &&
-          session.where.windowId === next.windowId
-        )
-          this.over(session, next.windowId, next.point);
-      });
+      }
+      session.overInFlight = undefined;
+      const next = session.pendingOver;
+      session.pendingOver = undefined;
+      // Only while the pointer is still over that window: a point queued before it left must not
+      // draw an indicator again after its `dragLeave`
+      if (
+        next &&
+        this.active === session &&
+        !session.isReleasing &&
+        session.where.kind === 'target' &&
+        session.where.windowId === next.windowId
+      )
+        this.over(session, next.windowId, next.point);
+    };
+    // Never rejects: a failure is logged above
+    send();
   }
 
   private leave(windowId: string, sessionId: string): void {
