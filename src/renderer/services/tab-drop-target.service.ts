@@ -8,6 +8,8 @@
 
 import { ClientPoint, TabDropResolution } from '@shared/models/tab-drag.model';
 import { logger } from '@shared/services/logger.service';
+import { getCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
+import { resolveCrossWindowDrop } from '@renderer/components/docking/cross-window-drop-target.util';
 
 /**
  * OS pointer events that show the pointer is over this window. Any of them counts: which one the OS
@@ -74,30 +76,68 @@ export async function waitForPointerSince(since: number, waitMs: number): Promis
 }
 
 /**
- * A dragged tab from another window is over this one.
- *
- * TODO(PT-5132): show where the tab would land (the drop indicator, drawn through this window's own
- * dock with `setDropRect`).
+ * Identity this module claims rc-dock's drop indicator under (`setDropRect`'s `source`): clearing
+ * it never removes an indicator a drag inside this window drew, and that drag's clearing never
+ * removes this one
  */
-export async function tabDragOver(): Promise<void> {
-  // Nothing is shown until PT-5132 draws the drop indicator
+const dropIndicatorSource = {};
+
+/**
+ * Whether this module has an indicator drawn. Tracked so that a pointer moving over a spot that
+ * accepts no tab does not ask rc-dock to clear nothing on every move: rc-dock re-renders the whole
+ * dock on each `setDropRect` call that is not a repeat of the last.
+ */
+let isIndicatorShown = false;
+
+/**
+ * The last session that left this window or was dropped on it. A `tabDragOver` for it that arrives
+ * late is ignored, so it cannot draw an indicator nothing would remove.
+ */
+let endedSessionId: string | undefined;
+
+function clearDropIndicator(): void {
+  if (!isIndicatorShown) return;
+  isIndicatorShown = false;
+  // rc-dock types `element` as non-nullable, but its own drop targets pass `null` with `'remove'`
+  // (`DockDropEdge`, `TabCache`), and `'remove'` never reads it
+  // @ts-expect-error ts(2345) - see the comment above
+  // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
+  getCrossWindowDock()?.setDropRect(null, 'remove', dropIndicatorSource);
+}
+
+function endSession(sessionId: string): void {
+  endedSessionId = sessionId;
+  clearDropIndicator();
 }
 
 /**
- * The dragged tab left this window, or the drag ended elsewhere.
- *
- * TODO(PT-5132): remove the drop indicator `tabDragOver` drew.
+ * A dragged tab from another window is over this one: show where it would land, with the drop
+ * indicator a drag inside this window shows for that spot, drawn by this window's own dock. Changes
+ * only what rc-dock renders; it never takes focus or raises the window
+ * (`adr-focus-in-a-background-window-is-latent`).
  */
-export async function tabDragLeave(): Promise<void> {
-  // Nothing was shown, so there is nothing to remove until PT-5132 draws the drop indicator
+export async function tabDragOver(sessionId: string, point: ClientPoint): Promise<void> {
+  if (sessionId === endedSessionId) return;
+  const dock = getCrossWindowDock();
+  if (!dock) return;
+  const drop = resolveCrossWindowDrop(dock, point);
+  if (!drop) {
+    clearDropIndicator();
+    return;
+  }
+  dock.setDropRect(drop.indicatorElement, drop.indicatorDirection, dropIndicatorSource);
+  isIndicatorShown = true;
+}
+
+/** The dragged tab left this window, or the drag ended elsewhere: remove the drop indicator */
+export async function tabDragLeave(sessionId: string): Promise<void> {
+  endSession(sessionId);
 }
 
 /**
  * The dragged tab was released over this window: whether the pointer reached this window, and where
- * the tab lands.
- *
- * TODO(PT-5132): resolve the placement from this window's dock at `point` (tab header, tab bar
- * remainder, tab group center or side), and clear the drop indicator.
+ * the tab lands. The placement is read from the dock as it is at the release, before waiting for
+ * the pointer, never taken from the last `tabDragOver`.
  */
 export async function resolveTabDrop(
   sessionId: string,
@@ -105,14 +145,28 @@ export async function resolveTabDrop(
   pointerEventsSince: number,
   waitForPointerMs: number,
 ): Promise<TabDropResolution> {
-  logger.debug(`Tab drag ${sessionId} released over this window at ${point.x},${point.y}`);
+  const dock = getCrossWindowDock();
+  const placement = dock ? resolveCrossWindowDrop(dock, point)?.placement : undefined;
+  endSession(sessionId);
+  logger.debug(
+    `Tab drag ${sessionId} released over this window at ${point.x},${point.y}: ${
+      placement ? JSON.stringify(placement) : 'no placement'
+    }`,
+  );
   const pointerArrived = await waitForPointerSince(pointerEventsSince, waitForPointerMs);
-  // No placement yet: the tab lands where a move from the tab menu puts it
-  return { pointerArrived };
+  // Without a placement (a point over no tab group: title bar, toolbar) the tab lands where a move
+  // from the tab menu puts it
+  return placement ? { pointerArrived, placement } : { pointerArrived };
 }
 
 /** For tests: forget the last recorded pointer event and any waiters */
 export function resetPointerArrivalForTesting(): void {
   lastPointerEventAt = Number.NEGATIVE_INFINITY;
   pointerArrivalWaiters.clear();
+}
+
+/** For tests: forget which drag sessions this window has seen */
+export function resetDropIndicatorForTesting(): void {
+  isIndicatorShown = false;
+  endedSessionId = undefined;
 }
