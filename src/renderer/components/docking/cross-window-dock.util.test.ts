@@ -6,10 +6,21 @@ import {
   registerCrossWindowDock,
 } from '@renderer/components/docking/cross-window-dock.util';
 
-/** A dock holding one tab group with two tabs, recording each `dockMove` */
+/**
+ * A dock holding one tab group with two tabs, inside a box inside the outermost box, recording each
+ * `dockMove`
+ */
 function makeDock() {
-  const group: { id: string; tabs: unknown[] } = { id: 'group-1', tabs: [] };
+  const rootBox: { id: string; parent?: unknown } = { id: 'root-box' };
+  const innerBox = { id: 'inner-box', parent: rootBox };
+  const group: { id: string; tabs: unknown[]; parent: unknown } = {
+    id: 'group-1',
+    tabs: [],
+    parent: innerBox,
+  };
   const items: Record<string, unknown> = {
+    'root-box': rootBox,
+    'inner-box': innerBox,
     'group-1': group,
     'tab-1': { id: 'tab-1', title: 'one', parent: group },
     'tab-2': { id: 'tab-2', title: 'two', parent: group },
@@ -72,6 +83,19 @@ describe('placeTabInDock', () => {
     placeTabInDock(dock, 'tab-1', { kind: 'split', tabGroupId: 'group-1', side: 'left' });
 
     expect(dockMove).toHaveBeenCalledWith(items['tab-1'], items['group-1'], 'left');
+  });
+
+  it.each([
+    [1, 'inner-box'],
+    [2, 'root-box'],
+    // Past the outermost box: clamps to it, so the drop still splits the whole layout
+    [5, 'root-box'],
+  ])('splits the box %i level(s) above the tab group: %s', (depth, boxId) => {
+    const { dock, dockMove, items } = makeDock();
+
+    placeTabInDock(dock, 'tab-1', { kind: 'split', tabGroupId: 'group-1', side: 'bottom', depth });
+
+    expect(dockMove).toHaveBeenCalledWith(items['tab-1'], items[boxId], 'bottom');
   });
 
   it.each([

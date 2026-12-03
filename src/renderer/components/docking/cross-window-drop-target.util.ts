@@ -1,5 +1,5 @@
-import DockLayout, { DropDirection } from 'rc-dock';
-import { ClientPoint, TabDropPlacement } from '@shared/models/tab-drag.model';
+import DockLayout, { BoxData, DropDirection, PanelData } from 'rc-dock';
+import { ClientPoint, TabDropPlacement, TabGroupSplitSide } from '@shared/models/tab-drag.model';
 import { isPanel, isTab } from '@renderer/components/docking/docking-framework-internal.model';
 import {
   getTabGroupDropRegion,
@@ -47,9 +47,9 @@ export type CrossWindowDrop = {
  * A tab over its own tab group's center offers no drop inside one window. Across windows that case
  * cannot arise — the dragged tab is never in this window's dock — so nothing here tests for it.
  *
- * Splits are always beside the tab group under the point. rc-dock's in-window edge drop also splits
- * an enclosing box when the point is very close to an edge (its "depth"); a placement names a tab
- * group, not a box, so a cross-window drop does not do that.
+ * A split here is beside the tab group under the point. How far out a split very close to an edge
+ * reaches (rc-dock's "depth") depends on the layout around the tab group, not on geometry alone, so
+ * `resolveCrossWindowDrop` adds it.
  *
  * Pure: geometry only, no DOM and no rc-dock drag state.
  *
@@ -106,6 +106,8 @@ export type CrossWindowDockHitWithElement = {
    * the tab bar's drop zone (the tab bar itself if it has none), or the whole tab group
    */
   indicatorElement: HTMLElement;
+  /** The tab group the point is over, as rc-dock's layout data */
+  tabGroup: PanelData;
 };
 
 /**
@@ -154,6 +156,7 @@ export function hitTestCrossWindowDock(
       return {
         hit: { kind: 'tab', tabGroupId, tabId: tab.id, tabRect: hitArea.getBoundingClientRect() },
         indicatorElement: hitArea,
+        tabGroup: panelData,
       };
     }
     // The drop zone is the bar's empty remainder; on a crowded bar it has no width, and an
@@ -162,6 +165,7 @@ export function hitTestCrossWindowDock(
     return {
       hit: { kind: 'tabBar', tabGroupId },
       indicatorElement: zone && zone.getBoundingClientRect().width >= 1 ? zone : barElement,
+      tabGroup: panelData,
     };
   }
 
@@ -185,12 +189,82 @@ export function hitTestCrossWindowDock(
       hasSplitBands: !panelElement.closest('.dock-fbox, .dock-mbox'),
     },
     indicatorElement: panelElement,
+    tabGroup: panelData,
   };
+}
+
+/**
+ * How far out a split at `point` reaches, by how close the point is to the content's edge, with
+ * rc-dock's own thresholds (`DockDropEdge.getDirection`): within 7.5% of the length (normalized by
+ * at most 500 px, as rc-dock does) asks for depth 3, within 15% for depth 1, otherwise 0. These are
+ * requests: {@link getActualSplitDepth} turns them into how many boxes the layout really allows.
+ *
+ * @returns The requested depth; 0 for a point outside `contentRect` or a rect with no area
+ */
+export function getRequestedSplitDepth(
+  contentRect: TabGroupDropRegionRect,
+  point: ClientPoint,
+): number {
+  const width = contentRect.right - contentRect.left;
+  const height = contentRect.bottom - contentRect.top;
+  if (!(width > 0) || !(height > 0)) return 0;
+  const widthRate = Math.min(width, 500);
+  const heightRate = Math.min(height, 500);
+  const nearest = Math.min(
+    (point.x - contentRect.left) / widthRate,
+    (contentRect.right - point.x) / widthRate,
+    (point.y - contentRect.top) / heightRate,
+    (contentRect.bottom - point.y) / heightRate,
+  );
+  if (!(nearest >= 0)) return 0;
+  if (nearest < 0.075) return 3;
+  if (nearest < 0.15) return 1;
+  return 0;
+}
+
+/**
+ * How many boxes above `tabGroup` a split toward `side` really goes, given the depth the point
+ * asked for: rc-dock's own `DockDropEdge.getActualDepth`, so a drop from another window splits the
+ * same box a drop inside this window would. A box only counts when the tab group (or the box below
+ * it) sits on that side of it, and a box laid out along the split's direction counts one extra
+ * level.
+ *
+ * Pure: reads the layout data's `parent` and `children` links only.
+ */
+export function getActualSplitDepth(
+  tabGroup: PanelData,
+  requestedDepth: number,
+  side: TabGroupSplitSide,
+): number {
+  if (!requestedDepth) return 0;
+  const mode = side === 'left' || side === 'right' ? 'horizontal' : 'vertical';
+  const isAfter = side === 'right' || side === 'bottom';
+  let depth = requestedDepth;
+  if (tabGroup.parent?.mode === mode) depth += 1;
+  let previous: PanelData | BoxData = tabGroup;
+  let box: BoxData | undefined = tabGroup.parent;
+  let reached = 0;
+  while (box && reached < depth) {
+    if (box.mode === mode) {
+      const edgeChild = isAfter ? box.children[box.children.length - 1] : box.children[0];
+      if (edgeChild !== previous) break;
+    }
+    previous = box;
+    box = box.parent;
+    reached += 1;
+  }
+  while (depth > reached) depth -= 2;
+  return Math.max(0, depth);
 }
 
 /**
  * Where a tab dropped at `point` lands in `dockLayout`, with the element and direction its drop
  * indicator is drawn with; `undefined` for a point that accepts no tab.
+ *
+ * A split very close to an edge reaches out to an enclosing box, as rc-dock's edge drop does inside
+ * one window (a full-width row along the bottom, for example): the placement then carries that
+ * `depth`, and the indicator covers that box, which rc-dock renders as the element that many levels
+ * above the tab group.
  */
 export function resolveCrossWindowDrop(
   dockLayout: DockLayout,
@@ -200,5 +274,20 @@ export function resolveCrossWindowDrop(
   const found = hitTestCrossWindowDock(dockLayout, point, doc);
   if (!found) return undefined;
   const drop = getCrossWindowDrop(found.hit, point);
-  return drop && { ...drop, indicatorElement: found.indicatorElement };
+  if (!drop) return undefined;
+  if (drop.placement.kind !== 'split' || found.hit.kind !== 'content')
+    return { ...drop, indicatorElement: found.indicatorElement };
+  const depth = getActualSplitDepth(
+    found.tabGroup,
+    getRequestedSplitDepth(found.hit.contentRect, point),
+    drop.placement.side,
+  );
+  let { indicatorElement } = found;
+  for (let level = 0; level < depth && indicatorElement.parentElement; level += 1)
+    indicatorElement = indicatorElement.parentElement;
+  return {
+    placement: depth > 0 ? { ...drop.placement, depth } : drop.placement,
+    indicatorDirection: drop.indicatorDirection,
+    indicatorElement,
+  };
 }

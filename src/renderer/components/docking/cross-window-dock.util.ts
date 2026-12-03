@@ -1,4 +1,4 @@
-import DockLayout from 'rc-dock';
+import DockLayout, { BoxData, PanelData } from 'rc-dock';
 import { Unsubscriber } from 'platform-bible-utils';
 import { TabDropPlacement } from '@shared/models/tab-drag.model';
 import { logger } from '@shared/services/logger.service';
@@ -73,6 +73,16 @@ export function placeTabInDock(
     );
     return false;
   }
-  dockLayout.dockMove(tab, tabGroup, placement.kind === 'join' ? 'middle' : placement.side);
+  if (placement.kind === 'join') {
+    dockLayout.dockMove(tab, tabGroup, 'middle');
+    return true;
+  }
+  // A split with `depth` splits the box that many levels above the tab group, as rc-dock's edge drop
+  // does near an edge. A depth past the outermost box stops there: the drop still splits the whole
+  // layout on that side rather than doing nothing.
+  let target: PanelData | BoxData = tabGroup;
+  for (let level = 0; level < (placement.depth ?? 0) && target.parent; level += 1)
+    target = target.parent;
+  dockLayout.dockMove(tab, target, placement.side);
   return true;
 }

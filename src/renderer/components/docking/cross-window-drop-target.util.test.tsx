@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import DockLayout, { PanelData, TabGroup } from 'rc-dock';
+import DockLayout, { BoxData, PanelData, TabGroup } from 'rc-dock';
+import { DockDropEdge } from 'rc-dock/lib/DockDropEdge';
 import {
   CrossWindowDockHit,
+  getActualSplitDepth,
   getCrossWindowDrop,
+  getRequestedSplitDepth,
   hitTestCrossWindowDock,
   resolveCrossWindowDrop,
 } from './cross-window-drop-target.util';
@@ -165,7 +168,7 @@ function buildDock(options: { disableDock?: boolean } = {}) {
   // A stub with only the members the code under test reads: a real DockLayout needs a mounted dock
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   const dockLayout = stub as unknown as DockLayout;
-  return { dockLayout, q };
+  return { dockLayout, q, panels };
 }
 
 /** Makes `document.elementFromPoint` return `element` */
@@ -288,5 +291,127 @@ describe('hitTestCrossWindowDock and resolveCrossWindowDrop', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
 
     expect(hitTestCrossWindowDock(dockLayout, { x: 300, y: 230 })).toBeUndefined();
+  });
+});
+
+describe('getRequestedSplitDepth', () => {
+  // 400 × 400 at (0, 0): rc-dock normalizes by the length itself (under 500 px)
+  const square = rect(0, 0, 400, 400);
+
+  it.each([
+    ['inside 7.5% of an edge', { x: 20, y: 200 }, 3],
+    ['inside 15% of an edge', { x: 50, y: 200 }, 1],
+    ['further in', { x: 100, y: 200 }, 0],
+    ['outside the content', { x: -5, y: 200 }, 0],
+  ])("asks for rc-dock's depth %s", (_, point, depth) => {
+    expect(getRequestedSplitDepth(square, point)).toBe(depth);
+  });
+
+  it('normalizes a long side by at most 500 px, as rc-dock does', () => {
+    // 2000 px wide: 30 px is 30 / 500 = 6% of the normalized length
+    expect(getRequestedSplitDepth(rect(0, 0, 2000, 400), { x: 30, y: 200 })).toBe(3);
+  });
+
+  it('asks for nothing from content with no area', () => {
+    expect(getRequestedSplitDepth(rect(0, 0, 0, 0), { x: 0, y: 0 })).toBe(0);
+  });
+});
+
+describe('getActualSplitDepth', () => {
+  /**
+   * Two rows: the top row (`row`, horizontal) holds tab groups `a` and `b`; below it the outermost
+   * box (`root`, vertical) holds tab group `c`.
+   */
+  function layout() {
+    const root: BoxData = { mode: 'vertical', children: [] };
+    const row: BoxData = { mode: 'horizontal', children: [], parent: root };
+    const a: PanelData = { id: 'a', tabs: [], parent: row };
+    const b: PanelData = { id: 'b', tabs: [], parent: row };
+    const c: PanelData = { id: 'c', tabs: [], parent: root };
+    row.children = [a, b];
+    root.children = [row, c];
+    return { a, b, c };
+  }
+
+  it.each([
+    ['nothing asked for', 'a', 0, 'left', 0],
+    // The row runs along the split's direction, so it counts one extra level: past it, to `root`
+    ['the left edge of the leftmost tab group', 'a', 1, 'left', 2],
+    // `b` is not the row's leftmost child, so no box above it has `b` on its left edge
+    ['the left edge of a tab group with a neighbor to its left', 'b', 1, 'left', 0],
+    // The row lies across a bottom split, so it counts once: the whole top row splits
+    ['the bottom edge of a tab group in the top row', 'a', 1, 'bottom', 1],
+    // `c` is a direct child of the outermost box; splitting that box is splitting beside `c`
+    ['the bottom edge of the bottom tab group', 'c', 3, 'bottom', 0],
+  ] as const)('matches rc-dock for %s', (_, id, requested, side, expected) => {
+    expect(getActualSplitDepth(layout()[id], requested, side)).toBe(expected);
+  });
+
+  // The contract this function exists to keep: whatever rc-dock's in-window edge drop would split,
+  // a drop from another window splits too
+  it("agrees with rc-dock's DockDropEdge.getActualDepth everywhere in the layout", () => {
+    const groups = layout();
+    const sides = ['left', 'right', 'top', 'bottom'] as const;
+    const cases = (['a', 'b', 'c'] as const).flatMap((id) =>
+      [0, 1, 3].flatMap((requested) => sides.map((side) => ({ id, requested, side }))),
+    );
+
+    const ours = cases.map(({ id, requested, side }) => ({
+      id,
+      requested,
+      side,
+      depth: getActualSplitDepth(groups[id], requested, side),
+    }));
+    const rcDocks = cases.map(({ id, requested, side }) => {
+      const edge = new DockDropEdge({
+        panelData: groups[id],
+        panelElement: document.createElement('div'),
+        dropFromPanel: groups[id],
+      });
+      const mode = side === 'left' || side === 'right' ? 'horizontal' : 'vertical';
+      // rc-dock can answer a negative depth, which its drop treats as 0 (it walks up no levels)
+      return {
+        id,
+        requested,
+        side,
+        depth: Math.max(0, edge.getActualDepth(requested, mode, side)),
+      };
+    });
+
+    expect(ours).toEqual(rcDocks);
+  });
+});
+
+describe('resolveCrossWindowDrop near an outer edge', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  it('splits the enclosing box and draws the indicator over it', () => {
+    const { dockLayout, q, panels } = buildDock();
+    // The docked tab group sits alone in a horizontal box, which rc-dock renders as its `.dock-box`
+    panels.docked.parent = { mode: 'horizontal', children: [panels.docked] };
+    pointAt(q('#docked-frame'));
+
+    // 400 px of content height: y 420 is 10 px (2.5%) above the bottom edge
+    expect(resolveCrossWindowDrop(dockLayout, { x: 300, y: 420 })).toEqual({
+      placement: { kind: 'split', tabGroupId: 'docked', side: 'bottom', depth: 1 },
+      indicatorDirection: 'bottom',
+      indicatorElement: q('.dock-box'),
+    });
+  });
+
+  it('splits beside the tab group when the point is in the band but not that close to the edge', () => {
+    const { dockLayout, q, panels } = buildDock();
+    panels.docked.parent = { mode: 'horizontal', children: [panels.docked] };
+    pointAt(q('#docked-frame'));
+
+    // 80 px above the bottom: inside the 120 px band, past rc-dock's 15% (60 px)
+    expect(resolveCrossWindowDrop(dockLayout, { x: 300, y: 350 })).toEqual({
+      placement: { kind: 'split', tabGroupId: 'docked', side: 'bottom' },
+      indicatorDirection: 'bottom',
+      indicatorElement: q('[data-dockid="docked"]'),
+    });
   });
 });
