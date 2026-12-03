@@ -27,6 +27,7 @@ import {
   generateParagraphMenuListItems,
   getNextViewTypeInCycle,
   getSimpleModeRootClassNames,
+  CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
   createUnsupportedProjectIdsCache,
   getProjectUnsupportedReason,
   buildScriptureEditorWebViewState,
@@ -50,6 +51,7 @@ import {
   buildScriptureTextGridWebView,
   resolveGridProviderProjectId,
   updateRelatedChecksSidePanel,
+  updateRelatedFindAndChecksPanels,
   updateRelatedTextCollectionPanel,
   SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE,
   type OpenEditorDispatch,
@@ -5528,7 +5530,11 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple', 'character-marker-indicators']);
+    ).toEqual([
+      'editor-container-simple',
+      CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
+      'character-marker-indicators',
+    ]);
   });
 
   it('leaves the indicator off when the text cannot be typed into', () => {
@@ -5539,7 +5545,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: true,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until the interface mode is known', () => {
@@ -5551,7 +5557,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: true,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until edit permissions are known', () => {
@@ -5563,8 +5569,30 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: undefined,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
+
+  // The bar's own gate ignores read-only state and the interface-mode load, so the class that
+  // reserves its space must too: a bar without its reservation paints over project text.
+  it.each(
+    [false, true].flatMap((isInterfaceModeLoading) =>
+      [false, true, undefined].map((isDurablyReadOnly) => ({
+        isInterfaceModeLoading,
+        isDurablyReadOnly,
+      })),
+    ),
+  )(
+    'marks the root as hosting the character-marker bar wherever Simple shows it (interface mode loading $isInterfaceModeLoading, read-only $isDurablyReadOnly)',
+    ({ isInterfaceModeLoading, isDurablyReadOnly }) => {
+      expect(
+        getSimpleModeRootClassNames({
+          isPowerMode: false,
+          isInterfaceModeLoading,
+          isDurablyReadOnly,
+        }),
+      ).toContain(CHARACTER_MARKER_BAR_HOST_CLASS_NAME);
+    },
+  );
 
   it('adds no Simple-mode classes in Power mode', () => {
     expect(
@@ -6789,6 +6817,60 @@ describe('updateRelatedFindPanel', () => {
 });
 
 // #endregion updateRelatedFindPanel
+
+describe('updateRelatedFindAndChecksPanels', () => {
+  it('re-points Checks only once Find has finished', async () => {
+    const { papi, mockSendCommand } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    let finishFind: () => void = () => {};
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject')
+        await new Promise<void>((resolve) => {
+          finishFind = resolve;
+        });
+    });
+
+    const update = updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2');
+    await vi.waitFor(() =>
+      expect(mockSendCommand).toHaveBeenCalledWith(
+        'platformScripture.updateFindProject',
+        'proj-b',
+        'editor-2',
+      ),
+    );
+    expect(mockSendCommand).not.toHaveBeenCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      expect.anything(),
+      expect.anything(),
+    );
+
+    finishFind();
+    await update;
+
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+
+  it('re-points Checks even when Find fails, and resolves', async () => {
+    const { papi, mockSendCommand, mockWarn } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject') throw new Error('find is down');
+    });
+
+    await expect(
+      updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2'),
+    ).resolves.toBeUndefined();
+
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('find is down'));
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+});
 
 // #region resolveGridProviderProjectId
 

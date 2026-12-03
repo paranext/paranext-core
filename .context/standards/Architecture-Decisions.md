@@ -675,7 +675,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-biblica-license-notice-computed-setting: Biblica licensing restrictions are detected in C# and surfaced as a read-only computed project setting plus a restriction list for pickers
 
 - **Date:** 2026-09-22
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-01 — the model and base text pickers (Column 1, Team
+  layout) no longer disable restricted texts and the picker restriction list is removed; Manage
+  Books "Create based on" still disables them.
 - **Context:** Biblica asked that its traditionally licensed (non-Open) texts show a notice that
   they are for reference only and may not be used as the basis of a new translation, with a "More
   info" window of Biblica's terms for use outside Paratext, and (nice-to-have) that they cannot be
@@ -728,6 +730,31 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   language platform-scripture ships, so a change of meaning needs new keys and new translations. A
   later general licensing framework could replace `BiblicaLicensing` behind the same setting.
 - **Source:** PT-4731.
+- **Amended 2026-12-01 (PT-5108):** the model and base text pickers no longer enforce the
+  restriction, and the picker restriction list is removed. Column 1 and the Team layout dialog
+  offer a restricted text like any other, and the pane that shows it carries its banner. The banner
+  keeps its wording, which Biblica's license terms require, even though it can read as advice not
+  to pick the text; whether that holds teams back is to be watched. Manage Books "Create based on"
+  still disables restricted texts through `ProjectSummary.IsRestrictedAsBase`, which calls
+  `IsRestricted` directly and never read the list.
+  - With no picker reading it, the list's plumbing is removed rather than kept unused:
+    `listModelTextRestrictions` and `ModelTextRestrictions` in C#, platform-get-resources'
+    restriction cache and the refetch it ran after flag syncs and project changes,
+    `DblResourceData.isRestrictedAsModelText`, the resource picker's `disableRestrictedModelTexts`
+    option, the `shouldWaitForModelTextRestrictions` parameter of `getCachedResources` and
+    `getLocalNonDblResources`, `useModelTextRestrictionsCatchUp`, and the Team layout body's
+    `getModelTextDisabledReason` prop. `getLocalNonDblResources`' experimental `catalogWaitMs`
+    becomes its first parameter. `%restrictedModelOrBaseText_pendingReason%` is deprecated;
+    `%restrictedModelOrBaseText_disabledReason%` stays, because Manage Books shows it.
+  - The picker option, the `DblResourceData` field, the command parameter,
+    `IDblResourcesProvider.listModelTextRestrictions` and the `ModelTextRestrictions` type all
+    shipped as stable API in v0.6.0, and they are removed without a deprecation period: a deliberate
+    breaking change. No consumer is known in core or the sibling repositories, and a deprecated
+    option kept as a no-op would quietly hand a caller that asked for restricted texts to be
+    disabled a picker that offers them.
+  - Keeping the plumbing until Biblica's feedback on the change arrived was rejected: that feedback
+    concerns the banner, not the pickers, so blocking a picker again would be a new product
+    decision. `BiblicaLicensing.IsRestricted` remains the check to build it on.
 
 ## adr-blank-chapter-simple-mode-only: The blank-chapter view stays Simple-mode-only, because it removes the editing surface
 
@@ -5412,6 +5439,57 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Source:** PT-4262 implementation (PR #2632), where the review asked why the mandated dependency
   was not used.
 
+## adr-home-closes-after-opening-a-project: In Simple mode, the editor closes Home through a new `papi.webViews.closeWebView` once a project opened from it has opened, before the "Updating project view" cover lifts
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** Simple mode shows one project at a time, so a user who opens a project from Home was
+  left looking at Home with the project open behind it. The product owner asked for Home to close
+  once a project from it has opened — only Home, only in Simple, with no general "close after use"
+  mechanism for other windows. PAPI had no way to close a web view: `papi.webViews` could open,
+  reload and read web views, and the renderer's `closeTab` was not exposed.
+- **Decision:** Add `papi.webViews.closeWebView(webViewId)`, marked `@experimental`. The main
+  process's web view router sends it to the window that holds the web view, as it does
+  `reloadWebView`; with no such window it answers `false`, and with a window it could not ask it
+  throws rather than fall back to the focused window. That window's shard waits out a layout load
+  in flight, as the move's close half does, so the load cannot put the web view back, then removes
+  its tab, and `onDidCloseWebView` fires as for the user's own close. It refuses a tab the user
+  cannot close (`isClosable: false`), such as Simple mode's fixed columns. Home passes its own id
+  to `platformScriptureEditor.openScriptureEditor` as `webViewIdToCloseOnOpen` whenever it opens a
+  project. In Simple mode the editor closes that web view once its own open has succeeded and only
+  then lifts the "Updating project view" overlay (`finishOpenFromView`), so Home is gone before the
+  project shows; it does so whether or not a Get or Sync that Home started is still running. A
+  failed open, including an editor that answers with no web view, closes nothing and the user is
+  told. Because the closed Home can no longer record the project as recently opened, the editor
+  records it after closing Home; when the close fails Home is still open and records it itself.
+  The editor's open command also returns without waiting for Find and Checks to follow the new
+  project.
+- **Alternatives:** **Click Home's own tab close button in `window.top.document`** — no new API,
+  but it breaks silently with rc-dock's tab markup, has an extension reach into the host page's DOM,
+  and relies on same-origin web views reaching `window.top` (PT-2649). **Home closes itself once the
+  editor's open command answers** — the first version: the overlay lifts before the answer reaches
+  Home, so Home showed in front of the project for the round trips between the overlay lifting and
+  the close, which the product owner did not want. **Keep the overlay up until Home reports it has
+  closed** — the overlay is released by the editor's own did-finish event, so this needs a second
+  handshake across three processes for one caller. **Keep Home open while a Get or Sync it started
+  is running** — the product owner's first choice, reversed after seeing it: Home coming back once
+  the overlay lifted was unexpected. **Report a later failure of such a request as a
+  notification** — not now: the product owner is designing how sync status shows generally, and
+  asked for nothing more here. **Leave Home open while it is its window's last docked tab** — Home
+  cannot see the dock through PAPI, and closing it then does what the user's own close does (Home
+  is docked again, or the window closes).
+- **Consequences:** Any extension can now close an open web view by id, except one whose tab the
+  user cannot close, and any caller of `openScriptureEditor` can name the web view it opened from
+  to have it closed the same way. The overlay stays up for one close round trip longer; the project
+  is usable at about the same moment as before. With several opens from Home running at once, the
+  first to succeed closes Home; an open still running then goes on, but if it fails the user is not
+  told, since its failure would have shown from Home. A Get or Sync started from Home that fails
+  after Home closed is not reported unless its failure has a notification of its own, until that
+  sync status design lands. Find and Checks can still be following the previous project for about a
+  second after the open command answers; overlapping switches could already interleave these
+  updates, since the overlay lifts before them.
+- **Source:** PT-4829.
+
 ## adr-implied-paragraph-reports-p-and-bar-follows-top-level-block: Verses outside any paragraph marker report `p`, and the character-marker bar follows the caret's top-level block
 
 - **Date:** 2026-11-12
@@ -7221,6 +7299,50 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `platform-scripture-extender-pdpe.model.ts`. Revisit if the package ever ships its own Node
   fallback.
 - **Source:** PT-4412, review of #2714.
+
+## adr-node-version-follows-electron: Repos build and test on the shipped Electron's Node.js major, never a newer minor, and core's `engines.node` floor moves last
+
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Context:** The main process, the extension host and every extension run on the Node.js that
+  Electron bundles, whatever a repo's tooling says. The tooling — Volta, CI, npm, `@types/node` —
+  only decides what each repo builds and tests on, and what its code type-checks against. How far
+  the two may differ depends on the level. A different **major** changes runtime features and the
+  native ABI, and `@types/node` is versioned by major. A newer **minor** in development than at
+  runtime is the quiet hazard: Node.js minors add and unflag APIs, `@types/node` doesn't tell
+  minors apart, so code can pass typecheck and tests and then fail in the app (core's own floor was
+  once `>=22.18.0` for a minor-level feature, `--experimental-strip-types`). An older development
+  minor, or any **patch** difference, is harmless. Electron itself moves its Node.js minor within a
+  major, on its own minor releases: as of 2026-11-30, Electron 36 went from Node.js 22.14 to 22.19
+  and Electron 43 from 24.17 to 24.22 (Electron's `releases.json`). Separately, the repos that
+  install core in CI (`npm ci --ignore-scripts` of core `main`, on their own Node.js) see core's
+  `engines.node`.
+- **Decision:** Node.js moves only with Electron. Every repo that builds or runs our code uses the
+  same Node.js major as the shipped Electron, and never a newer minor. An Electron upgrade sets
+  every `volta.node` to the Node.js version the new Electron bundles (Volta's `package.json` field
+  needs an exact version; `volta pin node@<major>.<minor>` resolves the newest matching patch and
+  writes it). `@types/node` follows the major. A later Electron release in the same major doesn't
+  move the other pins, since its Node.js can only be the same or newer. The upgrade lands runtime
+  first: core's Electron upgrade merges before the templates hand extensions the new Node.js types.
+  Core's `engines.node` floor rises last, once every repo that installs core in CI has moved. The
+  process is in `Electron-Upgrade-Guide.md`.
+- **Alternatives:** **Upgrade Node.js on its own schedule** — a development minor or major ahead of
+  the runtime lets tooling and tests accept features the shipped app lacks. **Every pin exactly
+  equal to Electron's Node.js at all times** — no safer than "never a newer minor", and every
+  Electron patch or minor in the same major would touch every repo, since Electron changes Node.js
+  minors that often. **Templates first** (the Electron 45 design's original order) — changed on
+  2026-11-12 after Katherine's review of paranext-multi-extension-template #100: extensions would
+  have type-checked against Node.js 24 while the extension host still ran 22. **Raise
+  `engines.node` with the Electron upgrade** — every consumer still on the old Node.js prints
+  `EBADENGINE` mid-migration, or fails where engine checks are strict; TJ's review of #3059 found
+  two consumers (sneeze-board, biblical-terms) the plan had missed.
+- **Consequences:** Every Electron major upgrade touches every repo in the list, in a fixed order.
+  A repo may move its development Node.js to a newer patch, or a minor no newer than the shipped
+  Electron's, without coordinating; it should not move ahead. Nothing enforces the minor rule
+  automatically. The list of consumers comes from a search of the organizations' workflows, not
+  memory (the guide gives the command).
+- **Source:** PT-3111 (Electron 39.8.8 → 45, Node.js 22 → 24); paranext-multi-extension-template
+  #100 review; paranext-core #3059 review.
 
 ## adr-notices-derived-from-what-ships: Third-party notices are derived from what ships, and every admission path fails closed
 

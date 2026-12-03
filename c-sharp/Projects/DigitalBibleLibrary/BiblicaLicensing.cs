@@ -18,9 +18,7 @@ public static partial class BiblicaLicensing
     /// <summary>
     /// DBL ids of Biblica's traditionally licensed texts, lower case: DBL entries whose rights
     /// holder is Biblica and which are not open access (the fixture
-    /// <c>biblica-restricted-texts.json</c> holds the list this came from). A resource that is not
-    /// installed yet has no copyright to read, so pickers that list the DBL catalog rely on this
-    /// list alone.
+    /// <c>biblica-restricted-texts.json</c> holds the list this came from).
     /// </summary>
     // This list does not pick up new Biblica texts by itself: refresh it from the DBL (rights holder
     // Biblica, not open access) together with biblica-restricted-texts.json. Until then the
