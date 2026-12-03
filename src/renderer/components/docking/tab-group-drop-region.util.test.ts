@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DockDropEdge } from 'rc-dock/lib/DockDropEdge';
 import {
   getTabGroupDropRegion,
@@ -6,6 +6,7 @@ import {
   SPLIT_BAND_MAX_DEPTH,
   TabGroupDropRegionRect,
 } from './tab-group-drop-region.util';
+import { createDragState } from './__tests__/rc-dock.test-utils';
 
 /** A rect at (`left`, `top`) of the given size. */
 function rect(left: number, top: number, width: number, height: number): TabGroupDropRegionRect {
@@ -16,7 +17,7 @@ describe('getTabGroupDropRegion', () => {
   // 400 × 300 at (100, 50): bands are 120 px (left/right) and 90 px (top/bottom) deep.
   const small = rect(100, 50, 400, 300);
 
-  it('joins at the centre', () => {
+  it('joins at the center', () => {
     expect(getTabGroupDropRegion(small, { x: 300, y: 200 })).toBe('join');
   });
 
@@ -29,14 +30,14 @@ describe('getTabGroupDropRegion', () => {
     expect(getTabGroupDropRegion(small, point)).toBe(side);
   });
 
-  it('puts the band boundary in the centre: exactly one band deep joins, just short of it splits', () => {
+  it('puts the band boundary in the center: exactly one band deep joins, just short of it splits', () => {
     expect(getTabGroupDropRegion(small, { x: 100 + 120, y: 200 })).toBe('join');
     expect(getTabGroupDropRegion(small, { x: 100 + 119.9, y: 200 })).toBe('left');
     expect(getTabGroupDropRegion(small, { x: 300, y: 50 + 90 })).toBe('join');
     expect(getTabGroupDropRegion(small, { x: 300, y: 50 + 89.9 })).toBe('top');
   });
 
-  it('caps each band at SPLIT_BAND_MAX_DEPTH on a long dimension, growing the centre instead', () => {
+  it('caps each band at SPLIT_BAND_MAX_DEPTH on a long dimension, growing the center instead', () => {
     const wide = rect(0, 0, 2000, 1200);
     expect(SPLIT_BAND_MAX_DEPTH).toBe(150);
     expect(getTabGroupDropRegion(wide, { x: 149, y: 600 })).toBe('left');
@@ -78,7 +79,7 @@ describe('getTabGroupDropRegion', () => {
   });
 
   // The contract this function exists to keep: in-window drags hit-test rc-dock's own edge layer
-  // around the centre target, so wherever this says "split", rc-dock must agree on the side, and
+  // around the center target, so wherever this says "split", rc-dock must agree on the side, and
   // wherever this says "join", rc-dock must be past its split threshold (where, with this app's
   // `floatable: false`, it would otherwise have split toward the nearest edge).
   describe('agrees with rc-dock DockDropEdge.getDirection', () => {
@@ -90,19 +91,19 @@ describe('getTabGroupDropRegion', () => {
         panelElement: document.createElement('div'),
         dropFromPanel: { id: 'q', tabs: [], group: 'g' },
       });
-      // eslint-disable-next-line no-underscore-dangle -- rc-dock reads its own element through `_ref`
-      edge._ref = {
-        getBoundingClientRect: () => ({
-          ...contentRect,
+      const element = document.createElement('div');
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(
+        DOMRect.fromRect({
+          x: contentRect.left,
+          y: contentRect.top,
           width: contentRect.right - contentRect.left,
           height: contentRect.bottom - contentRect.top,
         }),
-      } as unknown as HTMLDivElement;
+      );
+      edge.getRef(element);
       // `getDirection` reads only the pointer from its drag state.
-      const dragState = { clientX: x, clientY: y } as unknown as Parameters<
-        DockDropEdge['getDirection']
-      >[0];
-      // `floatable: false` on every group in this app; with `true` the centre returns 'float', which
+      const dragState = createDragState(undefined, undefined, { clientX: x, clientY: y });
+      // `floatable: false` on every group in this app; with `true` the center returns 'float', which
       // marks exactly the region this app turns into a join.
       return edge.getDirection(dragState, { floatable: true }, false, 2).direction;
     }
