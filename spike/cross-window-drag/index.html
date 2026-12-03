@@ -1,0 +1,148 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        font: 14px sans-serif;
+        margin: 0;
+      }
+      #tab {
+        margin: 20px;
+        padding: 10px 16px;
+        background: #46a;
+        color: white;
+        display: inline-block;
+        cursor: grab;
+        user-select: none;
+      }
+      body.dragging,
+      body.dragging * {
+        cursor: grabbing !important;
+      }
+      #status {
+        margin: 20px;
+        white-space: pre;
+        font: 12px monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="tab">Drag me (tab)</div>
+    <div id="status"></div>
+    <script>
+      const role = new URLSearchParams(location.search).get('role');
+      document.title = role.toUpperCase();
+      const status = document.getElementById('status');
+      let dragging = false;
+      let moveCount = 0;
+      let outsideMoves = 0;
+      const pt = (e) => ({
+        cx: e.clientX,
+        cy: e.clientY,
+        sx: e.screenX,
+        sy: e.screenY,
+        b: e.buttons,
+      });
+      const inside = (e) =>
+        e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
+
+      // Same registration shape as rc-dock's DragDropDiv: capture listeners on the document.
+      document.addEventListener(
+        'mousedown',
+        (e) => {
+          spike.log(role, 'mousedown', {
+            ...pt(e),
+            target: e.target.id,
+            hasFocus: document.hasFocus(),
+          });
+          if (role === 'source' && e.target.id === 'tab') {
+            dragging = true;
+            moveCount = 0;
+            outsideMoves = 0;
+            document.body.classList.add('dragging');
+            spike.dragBegin({
+              screenX: e.screenX,
+              screenY: e.screenY,
+              devicePixelRatio,
+              zoom: devicePixelRatio,
+            });
+          }
+        },
+        true,
+      );
+      document.addEventListener(
+        'mousemove',
+        (e) => {
+          moveCount += 1;
+          if (!inside(e)) outsideMoves += 1;
+          // Log every move while dragging; outside drag log only the first after a quiet period.
+          if (dragging || role !== 'source')
+            spike.log(role, 'mousemove', { ...pt(e), inside: inside(e) });
+          status.textContent = `${role}\nmoves ${moveCount} outside ${outsideMoves}\nlast ${e.clientX},${e.clientY} b=${e.buttons}`;
+        },
+        true,
+      );
+      document.addEventListener(
+        'mouseup',
+        (e) => {
+          spike.log(role, 'mouseup', {
+            ...pt(e),
+            inside: inside(e),
+            hasFocus: document.hasFocus(),
+          });
+          if (dragging) {
+            dragging = false;
+            document.body.classList.remove('dragging');
+            spike.dragEnd({
+              reason: 'mouseup',
+              screenX: e.screenX,
+              screenY: e.screenY,
+              inside: inside(e),
+              outsideMoves,
+            });
+          }
+        },
+        true,
+      );
+      document.addEventListener(
+        'keydown',
+        (e) => {
+          spike.log(role, 'keydown', { key: e.key });
+          if (dragging && e.key === 'Escape') {
+            dragging = false;
+            document.body.classList.remove('dragging');
+            spike.dragEnd({ reason: 'escape' });
+          }
+        },
+        true,
+      );
+      for (const t of [
+        'pointerover',
+        'pointerenter',
+        'mouseover',
+        'mouseenter',
+        'pointerleave',
+        'mouseout',
+        'lostpointercapture',
+        'pointercancel',
+      ])
+        document.addEventListener(t, (e) => spike.log(role, t, pt(e)), true);
+      window.addEventListener('blur', () => {
+        spike.log(role, 'window-blur', { dragging });
+        // Observation only: does a mouseup still arrive after blur? (No cancel here on purpose.)
+      });
+      window.addEventListener('focus', () => spike.log(role, 'window-focus'));
+      document.addEventListener('visibilitychange', () =>
+        spike.log(role, 'visibility', { state: document.visibilityState }),
+      );
+      spike.log(role, 'loaded', {
+        dpr: devicePixelRatio,
+        innerWidth,
+        innerHeight,
+        screenX,
+        screenY,
+      });
+    </script>
+  </body>
+</html>
