@@ -15,11 +15,15 @@ on:
   push:
     branches: ['main', 'release-prep', 'hotfix-*']
 
-# One run per pull request, and one per pushed commit, so a newer push to a pull request cancels an
-# older run but back-to-back pushes to a base branch each keep their own check. An edit that does not
-# change the base gets a group of its own, so a title edit never cancels a real check.
+# One group per pull request and head commit, and one per pushed commit. A newer run at the same
+# commit (a base change, or the recheck re-running it) cancels the older one, whose result would be
+# for the old base. Runs at different commits never cancel each other: the recheck re-runs a commit's
+# run when the pull request may already have a newer head, and that re-run must not cancel the newer
+# head's own check. The pull request number keeps two pull requests that share a head commit apart.
+# An edit that does not change the base gets a group of its own, so a title edit never cancels a
+# real check.
 concurrency:
-  group: library-dist-${{ github.event_name == 'push' && github.sha || (github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id)) || github.event.pull_request.number }}
+  group: library-dist-${{ github.event_name == 'push' && github.sha || (github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id)) || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
   cancel-in-progress: true
 
 permissions:
@@ -104,6 +108,8 @@ jobs:
             exit 1
           fi
 
+      # `--no-renames` lists both paths of a move, so a file moved out of a library folder still counts
+      # as a library change (it can take Tailwind classes out of the build).
       - name: Classify the change
         id: classify
         env:
@@ -112,11 +118,11 @@ jobs:
           DIFF_FROM: ${{ steps.target.outputs.diff_from }}
         run: |
           if [ -n "$PR" ]; then
-            FILES=$(git diff --name-only "$(git merge-base HEAD^1 "$HEAD_SHA")" "$HEAD_SHA")
+            FILES=$(git diff --name-only --no-renames "$(git merge-base HEAD^1 "$HEAD_SHA")" "$HEAD_SHA")
           elif [ -z "$DIFF_FROM" ] || [ "$DIFF_FROM" = 0000000000000000000000000000000000000000 ]; then
             FILES=lib/platform-bible-react/
           else
-            FILES=$(git diff --name-only "$DIFF_FROM" HEAD)
+            FILES=$(git diff --name-only --no-renames "$DIFF_FROM" HEAD)
           fi
           LIBRARY=$(printf '%s\n' "$FILES" | node .erb/scripts/library-dist/classify-library-change.ts)
           [ "$LIBRARY" = true ] || [ "$LIBRARY" = false ] || { echo "Unexpected classification: $LIBRARY"; exit 1; }
@@ -133,8 +139,9 @@ jobs:
       - name: Rebuild and compare dist
         if: steps.classify.outputs.library == 'true'
         run: |
-          # Exit code 3 is DIST_DIFFERS_EXIT_CODE in .erb/scripts/library-dist/library-dist.util.ts; any
-          # other failure means the build or the comparison broke, and rebuilding would not help.
+          # Exit code 3 is STALE_BUILD_OUTPUT_EXIT_CODE in .erb/scripts/library-dist/library-dist.util.ts:
+          # the build changed files, in dist/ or elsewhere. Any other failure means the build or the
+          # comparison broke, and rebuilding would not help.
           npm run verify:library-dist && CODE=0 || CODE=$?
           if [ "$CODE" = 0 ]; then
             node .erb/scripts/library-dist/write-description.ts "dist matches a fresh build"

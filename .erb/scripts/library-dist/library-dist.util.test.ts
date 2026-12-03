@@ -7,7 +7,9 @@ import {
   isTargetForRun,
   NO_RESULT_DESCRIPTION,
   noResultFailureDescription,
-  parseChangedPaths,
+  splitNulTerminated,
+  changedSnapshotPaths,
+  DELETED_MARKER,
   parseTarget,
   PLACEHOLDER_DESCRIPTION,
   selectLibraryPullRequests,
@@ -37,6 +39,7 @@ describe('isLibraryPath', () => {
     '.erb/scripts/stage-dev-packages.ts',
     '.erb/scripts/stage-dev-packages.util.ts',
     'patches/rc-dock+3.3.2.patch',
+    'src/shared/data/themes.data.json',
   ])('treats %s as a library path', (filePath) => expect(isLibraryPath(filePath)).toBe(true));
 
   it.each([
@@ -232,41 +235,62 @@ describe('staleDistInstructions', () => {
     ));
 });
 
-describe('parseChangedPaths', () => {
-  it('returns nothing for a clean tree', () => {
-    expect(parseChangedPaths('')).toEqual([]);
-  });
+describe('splitNulTerminated', () => {
+  it('returns nothing for empty output', () => expect(splitNulTerminated('')).toEqual([]));
 
-  it('returns modified, deleted and untracked paths', () => {
-    const output = [
-      ' M lib/platform-bible-react/dist/index.js',
-      ' D lib/platform-bible-react/dist/resizable.js',
-      '?? lib/platform-bible-utils/dist/shared.js',
-      '',
-    ].join('\0');
-    expect(parseChangedPaths(output)).toEqual([
-      'lib/platform-bible-react/dist/index.js',
-      'lib/platform-bible-react/dist/resizable.js',
-      'lib/platform-bible-utils/dist/shared.js',
-    ]);
-  });
+  it('keeps paths with spaces and non-ASCII characters as written', () =>
+    expect(splitNulTerminated('lib/a b.js\0src/café.json\0')).toEqual([
+      'lib/a b.js',
+      'src/café.json',
+    ]));
+});
 
-  it('keeps a path with spaces and non-ASCII characters as written', () => {
-    expect(parseChangedPaths('?? lib/platform-bible-react/dist/my café.js\0')).toEqual([
-      'lib/platform-bible-react/dist/my café.js',
-    ]);
-  });
+describe('changedSnapshotPaths', () => {
+  it('reports nothing when the build changed nothing', () =>
+    expect(
+      changedSnapshotPaths(new Map([['notes.txt', 'h1']]), new Map([['notes.txt', 'h1']])),
+    ).toEqual([]));
 
-  it('reports a rename once, by its new path', () => {
-    const output = [
-      'R  lib/platform-bible-react/dist/new.js',
-      'lib/platform-bible-react/dist/old.js',
-      ' M lib/platform-bible-react/dist/index.js',
-      '',
-    ].join('\0');
-    expect(parseChangedPaths(output)).toEqual([
-      'lib/platform-bible-react/dist/new.js',
-      'lib/platform-bible-react/dist/index.js',
-    ]);
-  });
+  it('reports a file the build changed or created, inside dist or not', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map(),
+        new Map([
+          ['src/shared/data/themes.data.json', 'h2'],
+          ['lib/platform-bible-react/dist/new.js', 'h3'],
+        ]),
+      ),
+    ).toEqual(['lib/platform-bible-react/dist/new.js', 'src/shared/data/themes.data.json']));
+
+  it('reports a file that was already changed and that the build rewrote differently', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map([['src/shared/data/themes.data.json', 'mine']]),
+        new Map([['src/shared/data/themes.data.json', 'built']]),
+      ),
+    ).toEqual(['src/shared/data/themes.data.json']));
+
+  it('reports a changed file that the build rewrote back to the committed content', () =>
+    expect(
+      changedSnapshotPaths(new Map([['src/shared/data/themes.data.json', 'mine']]), new Map()),
+    ).toEqual(['src/shared/data/themes.data.json']));
+
+  it('reports a file the build deleted', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map(),
+        new Map([['lib/platform-bible-react/dist/old.js', DELETED_MARKER]]),
+      ),
+    ).toEqual(['lib/platform-bible-react/dist/old.js']));
+
+  it('ignores an unrelated edit the build did not touch', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map([['src/main/main.ts', 'mine']]),
+        new Map([
+          ['src/main/main.ts', 'mine'],
+          ['lib/platform-bible-react/dist/index.js', 'built'],
+        ]),
+      ),
+    ).toEqual(['lib/platform-bible-react/dist/index.js']));
 });

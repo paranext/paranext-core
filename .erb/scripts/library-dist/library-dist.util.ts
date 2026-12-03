@@ -4,11 +4,11 @@
 export const LIBRARY_DIRS = ['lib/platform-bible-react', 'lib/platform-bible-utils'] as const;
 
 /**
- * Exit code of `verify-library-dist.ts` when the committed `dist/` differs from a fresh build. Any
- * other failure (a broken build, a failed `git status`) exits differently. library-dist-check.yml
- * tests for this exact value.
+ * Exit code of `verify-library-dist.ts` when a fresh build changed files, meaning the committed
+ * build output is out of date. Any other failure (a broken build, a failed git command) exits
+ * differently. library-dist-check.yml tests for this exact value.
  */
-export const DIST_DIFFERS_EXIT_CODE = 3;
+export const STALE_BUILD_OUTPUT_EXIT_CODE = 3;
 
 /** Commit status context that branch protection requires. */
 export const STATUS_CONTEXT = 'Library dist current';
@@ -34,12 +34,14 @@ const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/;
  * - `dev-packages.json` and the scripts `npm ci` runs (`stage-dev-packages*.ts`, `postinstall.ts`):
  *   they decide which `@eten-tech-foundation/*` packages pbr builds against, and `patches/` changes
  *   the installed build tools.
- * - `.gitignore`, `.gitattributes`: they decide what the `git status` comparison sees, and Tailwind's
- *   class scan honors `.gitignore`.
- * - The check's own scripts and workflow, which run from the PR's copy.
+ * - `.gitignore`, `.gitattributes`: they decide what the build comparison sees, and Tailwind's class
+ *   scan honors `.gitignore`.
+ * - `src/shared/data/themes.data.json`: pbr's build writes it (`build:themes`), so a hand edit must
+ *   run the check like a stale `dist/` would.
+ * - The check's own scripts (all of `.erb/scripts/library-dist`, which also holds
+ *   `report-library-dist.ts`) and workflow, which run from the PR's copy.
  *
- * Not the report and recheck workflows or `report-library-dist.ts`: those run from the default
- * branch's copy.
+ * Not the report and recheck workflows: those run from the default branch's copy.
  */
 const ROOT_LIBRARY_INPUTS = [
   '.gitattributes',
@@ -51,6 +53,7 @@ const ROOT_LIBRARY_INPUTS = [
   'dev-packages.json',
   'package-lock.json',
   'package.json',
+  'src/shared/data/themes.data.json',
   'tsconfig.json',
 ];
 const LIBRARY_INPUT_DIRS = [...LIBRARY_DIRS, '.erb/scripts/library-dist', 'patches'];
@@ -198,33 +201,35 @@ export function buildStatus(
   };
 }
 
+/** Marks a listed file that does not exist, which `git hash-object` cannot hash. */
+export const DELETED_MARKER = 'deleted';
+
+/** Splits NUL-terminated output, such as `git ls-files -z`, into its entries. */
+export function splitNulTerminated(output: string): string[] {
+  return output.split('\0').filter((entry) => entry.length > 0);
+}
+
 /**
- * Paths changed according to `git status --porcelain -z` output. Each entry is two status
- * characters, a space and the path, ended by a NUL; `-z` leaves paths unquoted. A rename or copy
- * entry is followed by one more NUL-ended field holding the original path, which is skipped.
+ * Files a build changed, from snapshots taken before and after it. Each snapshot maps every file
+ * git then reported as modified, deleted or untracked to its content hash (or `DELETED_MARKER`);
+ * files git did not report match the commit. So a file listed in only one snapshot changed
+ * (including one the build rewrote back to the committed content), and a file in both changed if
+ * its hash did.
  */
-export function parseChangedPaths(porcelainZ: string): string[] {
-  const fields = porcelainZ.split('\0');
-  const paths: string[] = [];
-  let index = 0;
-  while (index < fields.length) {
-    const entry = fields[index];
-    if (entry.length > 0) {
-      paths.push(entry.slice(3));
-      // Status characters are ASCII, so native String methods are correct here.
-      if (entry.startsWith('R') || entry.startsWith('C')) index += 1;
-    }
-    index += 1;
-  }
-  return paths;
+export function changedSnapshotPaths(
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): string[] {
+  const paths = new Set([...before.keys(), ...after.keys()]);
+  return [...paths].filter((filePath) => before.get(filePath) !== after.get(filePath)).sort();
 }
 
 export function staleDistInstructions(changedFiles: readonly string[]): string {
   return [
-    'The committed dist/ of the libraries is out of date. These files differ from a fresh build:',
+    'The committed build output of the libraries is out of date. A fresh build changed these files:',
     ...changedFiles.map((file) => `  ${file}`),
     '',
-    'Merge the base branch into your branch, run `npm run build:pbu` and `npm run build:pbr`, commit the rebuilt dist/, and push.',
+    'Merge the base branch into your branch, run `npm run build:pbu` and `npm run build:pbr`, commit every file the build changed (dist/ and any others listed above), and push.',
     '',
     'If you rebuilt and it still differs, your operating system may build differently from CI (Linux).',
     'The library-dist-determinism.yml workflow builds on Windows, macOS and Linux and shows where they differ.',

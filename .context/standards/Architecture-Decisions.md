@@ -6012,15 +6012,20 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   code, so the build stays read-only and only its result file crosses over, treated as untrusted
   data. It does not protect against same-repo PRs, which already run with a write token in
   `test.yml` and could add a workflow of their own; their authors already have push access.
-  (4) After a library change lands on a base branch, each open library PR into it is marked pending
-  and its own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
+  (4) After a library change lands on a base branch, every open library PR into it is marked pending
+  first, and then each one's own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
   when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
   branch's context. A run still in progress is cancelled first, and a PR whose head moved since it
-  was listed is skipped, since the new head's own run checks it. A "library change" is anything that
-  can change the build output, fail the build or change the check (`isLibraryPath`: the library
-  folders, root build config, install inputs such as `dev-packages.json` and `patches/`, `.gitignore`
-  and `.gitattributes`, and the check's own scripts and workflow). The final check on the branch itself
-  goes red if its `dist/` is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
+  was listed is skipped, since the new head's own run checks it. Check runs are grouped per PR and
+  head commit, so a newer run at the same commit replaces an older one but nothing cancels a newer
+  commit's check. A "library change" is anything that can change the build output, fail the build or
+  change the check (`isLibraryPath`: the library folders, root build config, install inputs such as
+  `dev-packages.json` and `patches/`, `.gitignore` and `.gitattributes`, the generated
+  `themes.data.json`, and the check's own scripts and workflow), including a file moved out of a
+  library folder. Library builds may write outside `dist/` (pbr writes
+  `src/shared/data/themes.data.json`), and everything they write must be committed, so the comparison
+  covers every file the build changes anywhere in the working tree, not only `dist/`. The final check
+  on the branch itself goes red if its build output is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
   Windows, macOS and Linux and compares (`library-dist-determinism.yml`), after library changes
   reach `main` and, not required, on PRs that change build tooling. Local check:
   `npm run verify:library-dist`.

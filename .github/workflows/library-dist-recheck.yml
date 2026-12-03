@@ -50,7 +50,8 @@ jobs:
           if [ "$BEFORE_SHA" != 0000000000000000000000000000000000000000 ]; then
             if COMPARE=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE_SHA...$GITHUB_SHA?per_page=1"); then
               if [ "$(printf '%s' "$COMPARE" | jq '.files // [] | length')" -lt 300 ]; then
-                CHANGED=$(printf '%s' "$COMPARE" | jq -r '.files // [] | .[].filename' \
+                # A moved file's old path counts too: a move out of a library folder changes the build.
+                CHANGED=$(printf '%s' "$COMPARE" | jq -r '.files // [] | .[] | .filename, (.previous_filename // empty)' \
                   | node .erb/scripts/library-dist/classify-library-change.ts)
                 [ "$CHANGED" = true ] || { echo "No library changes; nothing to re-check"; exit 0; }
               fi
@@ -66,7 +67,7 @@ jobs:
           # pull request keeps its partial list and is re-checked to be safe.
           for N in $(printf '%s' "$OPEN_PULL_REQUESTS" | jq '.[] | select(.files | length >= 100) | .number'); do
             if FILES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$N/files?per_page=100" \
-              --jq '.[] | {path: .filename}' | jq -s .); then
+              --jq '.[] | {path: .filename}, ({path: .previous_filename} | select(.path))' | jq -s .); then
               OPEN_PULL_REQUESTS=$(printf '%s' "$OPEN_PULL_REQUESTS" | jq --argjson n "$N" --argjson files "$FILES" \
                 'map(if .number == $n then .files = $files | .filesComplete = (($files | length) < 3000) else . end)')
             else
@@ -140,11 +141,10 @@ jobs:
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/rerun" || return 1
           }
 
-          # Marks the pull request pending before anything that can fail, so an error never leaves
-          # it with a success checked against the old base tip: it ends pending or failed instead.
+          # Runs after every pull request was marked pending, so an error never leaves one with a
+          # success checked against the old base tip: it ends pending or failed instead.
           recheck() {
             local pr="$1" sha="$2"
-            set_status "$sha" pending "$PENDING_DESCRIPTION" || return 1
             if ! rerun_check "$pr" "$sha"; then
               echo "::warning::Could not re-run the check for pull request #$pr; marking it failed"
               set_status "$sha" failure "Could not re-check; push a commit to run the check again"
@@ -154,6 +154,15 @@ jobs:
 
           PENDING_DESCRIPTION="Re-checking after a library change on the base branch"
           FAILED=0
+          # First mark every pull request pending, one quick call each, so none keeps its old success
+          # while earlier pull requests' cancels are waited for in the second pass.
+          while read -r PR SHA; do
+            [ -n "$PR" ] || continue
+            if ! set_status "$SHA" pending "$PENDING_DESCRIPTION"; then
+              echo "::warning::Could not mark pull request #$PR pending"
+              FAILED=1
+            fi
+          done <<< "$PULL_REQUESTS"
           while read -r PR SHA; do
             [ -n "$PR" ] || continue
             if ! recheck "$PR" "$SHA"; then
