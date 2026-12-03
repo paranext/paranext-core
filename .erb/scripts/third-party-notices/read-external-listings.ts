@@ -36,8 +36,8 @@ const firstRepeat = (values: string[]) =>
 /**
  * Splits `joinNames` output (`a`, `a and b`, `a, b and c`) back into its names.
  *
- * A name that itself contains `, ` or `and` is split too; the zips are folder names, which hold
- * neither.
+ * A name that itself contains `, ` or a spaced `and` is split too; the zips are folder names, which
+ * hold neither.
  */
 function splitNames(joined: string): string[] {
   const lastAnd = joined.lastIndexOf(' and ');

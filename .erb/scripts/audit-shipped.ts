@@ -20,7 +20,10 @@ const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'];
 /** The synthetic lockfile's root package, and the prefix of its holder entries' names. */
 const SYNTHETIC_NAME = 'audit-shipped-listing';
 const HOLDER_PREFIX = `${SYNTHETIC_NAME}-holder-`;
-/** What no audit here reads, whatever the options. */
+/**
+ * What core's audit skips, whatever the options. The extension listings audit these packages by
+ * name and version, but no audit here reads the code they bundle.
+ */
 const EDITORS_CAVEAT =
   'the scripture-editors packages (@eten-tech-foundation/platform-editor and ' +
   'scripture-utilities), which paranext-core links, so its npm audit skips them and the code ' +
