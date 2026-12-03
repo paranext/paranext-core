@@ -85,8 +85,9 @@ export function placeTabInDock(
   // whole layout on that side rather than doing nothing. The walk never steps onto a floating,
   // maximized or window box, which rc-dock's edge drop does not split either.
   if (isUndockedBox(tabGroup.parent)) {
-    logger.warn(
-      `Cannot split around tab group ${placement.tabGroupId} for dropped tab ${tabId}: it is no longer docked`,
+    // Info, not a warning: a user who floats or maximizes the group right after the drop causes it
+    logger.info(
+      `Not splitting around tab group ${placement.tabGroupId} for dropped tab ${tabId}: it is no longer docked, so the tab stays in it`,
     );
     return false;
   }
