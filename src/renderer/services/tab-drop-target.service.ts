@@ -101,11 +101,11 @@ export async function tabDragLeave(): Promise<void> {
 export async function resolveTabDrop(
   sessionId: string,
   point: ClientPoint,
-  releasedAt: number,
+  pointerEventsSince: number,
   waitForPointerMs: number,
 ): Promise<TabDropResolution> {
   logger.debug(`Tab drag ${sessionId} released over this window at ${point.x},${point.y}`);
-  const pointerArrived = await waitForPointerSince(releasedAt, waitForPointerMs);
+  const pointerArrived = await waitForPointerSince(pointerEventsSince, waitForPointerMs);
   // No placement yet: the tab lands where a move from the tab menu puts it
   return { pointerArrived };
 }

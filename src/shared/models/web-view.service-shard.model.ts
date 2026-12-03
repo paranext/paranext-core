@@ -211,14 +211,16 @@ export interface WebViewServiceShard extends WebViewServiceType {
    * a stale placement. Ends the session in this window the way `tabDragLeave` does.
    *
    * Whether the pointer reached this window is read from the OS pointer events this window received
-   * since `releasedAt`. While the source window holds the pointer, none reach any other window, so
-   * one arriving after the release is the OS handing the pointer to whichever window is on top at
-   * that point; an event arriving before this call does still counts.
+   * since `pointerEventsSince`, which the main process sets to when the drag began. While the
+   * source window holds the pointer during the drag, no pointer event reaches any other window, so
+   * any event since the drag began is the OS handing the pointer, at the release, to whichever
+   * window is on top at that point — however its timestamp compares with the main process's own
+   * record of the release, and including one that arrived before this call.
    *
    * @param sessionId The drag session, as the main process named it
    * @param point Where the tab was released, in this window's document coordinates
-   * @param releasedAt When the main process saw the release, in epoch ms (`Date.now()`); both
-   *   processes read the same system clock
+   * @param pointerEventsSince When the drag began, in epoch ms (`Date.now()`); both processes read
+   *   the same system clock
    * @param waitForPointerMs How long to wait for the OS pointer event before answering that none
    *   came
    * @experimental
@@ -226,7 +228,7 @@ export interface WebViewServiceShard extends WebViewServiceType {
   resolveTabDrop(
     sessionId: string,
     point: ClientPoint,
-    releasedAt: number,
+    pointerEventsSince: number,
     waitForPointerMs: number,
   ): Promise<TabDropResolution>;
 }
