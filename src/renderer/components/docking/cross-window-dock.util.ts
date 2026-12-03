@@ -1,4 +1,4 @@
-import DockLayout from 'rc-dock';
+import DockLayout, { BoxData, PanelData } from 'rc-dock';
 import { Unsubscriber } from 'platform-bible-utils';
 import { TabDropPlacement } from '@shared/models/tab-drag.model';
 import { logger } from '@shared/services/logger.service';
@@ -6,12 +6,10 @@ import { isPanel, isTab } from '@renderer/components/docking/docking-framework-i
 
 /**
  * This window's rc-dock instance, for the cross-window tab drag. Docking a tab dropped from another
- * window (`placeTabInDock` below) needs rc-dock's own `dockMove`. The public `PapiDockLayout`
- * deliberately offers no such access, and widening it would put drag plumbing in `papi.d.ts`, so
- * the dock component registers the instance here instead.
- *
- * TODO(PT-5132): the drop target in `tab-drop-target.service.ts` is to read it too, for its
- * `setDropRect`, to show where a tab would land.
+ * window (`placeTabInDock` below) needs rc-dock's own `dockMove`, and the drop target in
+ * `tab-drop-target.service.ts`, which shows where a tab would land, needs its `setDropRect`. The
+ * public `PapiDockLayout` deliberately offers neither, and widening it would put drag plumbing in
+ * `papi.d.ts`, so the dock component registers the instance here instead.
  */
 let crossWindowDock: DockLayout | undefined;
 
@@ -33,6 +31,11 @@ export function registerCrossWindowDock(dockLayout: DockLayout): Unsubscriber {
 /** The dock layout this window shows, or `undefined` before the dock has mounted */
 export function getCrossWindowDock(): DockLayout | undefined {
   return crossWindowDock;
+}
+
+/** Whether `box` holds floating, maximized or window tab groups rather than docked ones */
+function isUndockedBox(box: BoxData | undefined): boolean {
+  return box?.mode === 'float' || box?.mode === 'maximize' || box?.mode === 'window';
 }
 
 /**
@@ -73,6 +76,28 @@ export function placeTabInDock(
     );
     return false;
   }
-  dockLayout.dockMove(tab, tabGroup, placement.kind === 'join' ? 'middle' : placement.side);
+  if (placement.kind === 'join') {
+    dockLayout.dockMove(tab, tabGroup, 'middle');
+    return true;
+  }
+  // A split with `depth` splits the box that many levels above the tab group, as rc-dock's edge drop
+  // does near an edge. A depth past the outermost docked box stops there: the drop still splits the
+  // whole layout on that side rather than doing nothing. The walk never steps onto a floating,
+  // maximized or window box, which rc-dock's edge drop does not split either.
+  if (isUndockedBox(tabGroup.parent)) {
+    // Info, not a warning: a user who floats or maximizes the group right after the drop causes it
+    logger.info(
+      `Not splitting around tab group ${placement.tabGroupId} for dropped tab ${tabId}: it is no longer docked, so the tab stays in it`,
+    );
+    return false;
+  }
+  let target: PanelData | BoxData = tabGroup;
+  for (
+    let level = 0;
+    level < (placement.depth ?? 0) && target.parent && !isUndockedBox(target.parent);
+    level += 1
+  )
+    target = target.parent;
+  dockLayout.dockMove(tab, target, placement.side);
   return true;
 }

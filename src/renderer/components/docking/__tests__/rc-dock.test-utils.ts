@@ -47,9 +47,10 @@ export function createDockContext(overrides: Partial<DockContext> = {}): DockCon
 export function createDragState(
   data: Record<string, unknown> | undefined,
   scope: unknown = DOCK_ID,
+  pointer: { clientX: number; clientY: number } = { clientX: 0, clientY: 0 },
 ): DragState {
   const state = new DragState(
-    new MouseEvent('mousemove', { clientX: 0, clientY: 0 }),
+    new MouseEvent('mousemove', pointer),
     {
       element: document.createElement('div'),
       ownerDocument: document,

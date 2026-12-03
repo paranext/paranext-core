@@ -2360,8 +2360,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   still tracked. A release over another window counts its OS pointer event, so a synthetic
   pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off through
   a test-only pointer hook (`PT_E2E_TAB_DRAG_SEAM`, dev builds only), and a cross-window drop is
-  verified live. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an
-  ancestor box): a `TabDropPlacement` names one tab group. Revisit if Electron gains a way to read
+  verified live. A split near an outer edge reaches an enclosing box, as rc-dock's in-window "depth"
+  split does: the placement stays anchored on one tab group and carries how many boxes above it to
+  split (`depth`), so it still resolves after the adopt. Revisit if Electron gains a way to read
   z-order or the window at a point.
 - **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
   its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
