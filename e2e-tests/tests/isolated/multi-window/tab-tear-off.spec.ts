@@ -94,8 +94,12 @@ async function isDragLabelShown(electronApp: ElectronApplication): Promise<boole
  * would keep the app running once the user closed every other window.
  */
 async function hasDragLabelWindow(electronApp: ElectronApplication): Promise<boolean> {
+  // The label is the window that cannot take focus and shows an inline `data:` page; every app
+  // window loads the renderer from a URL
   return electronApp.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().some((win) => !win.isFocusable()),
+    BrowserWindow.getAllWindows().some(
+      (win) => !win.isFocusable() && win.webContents.getURL().startsWith('data:'),
+    ),
   );
 }
 
