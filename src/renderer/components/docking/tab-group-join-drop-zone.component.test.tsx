@@ -211,13 +211,32 @@ describe('TabGroupJoinDropZone', () => {
     expect(context.dockMove).not.toHaveBeenCalled();
   });
 
-  it('moves a tab that is not last in its own tab group to the end of it', () => {
+  it('offers no drop for a tab over its own tab group, even one the tab bar would move to the end', () => {
     const panel = createPanel();
     const dragged = createTab({ id: 'dragged', parent: panel });
     panel.tabs = [dragged, createTab({ id: 'other', parent: panel })];
     const { context } = renderZone(panel);
     const state = startDrag({ tab: dragged });
+    const reject = vi.spyOn(state, 'reject');
 
+    getHandlers().onDragOverT?.(state);
+    expect(reject).toHaveBeenCalled();
+    expect(context.setDropRect).not.toHaveBeenCalled();
+
+    getHandlers().onDropT?.(state);
+    expect(context.dockMove).not.toHaveBeenCalled();
+  });
+
+  it('joins a tab that belongs to another tab group', () => {
+    const panel = createPanel({ id: 'target' });
+    const otherPanel = createPanel({ id: 'source' });
+    const dragged = createTab({ id: 'dragged', parent: otherPanel });
+    otherPanel.tabs = [dragged, createTab({ id: 'stays', parent: otherPanel })];
+    const { context } = renderZone(panel);
+    const state = startDrag({ tab: dragged });
+
+    getHandlers().onDragOverT?.(state);
+    expect(context.setDropRect).toHaveBeenCalled();
     getHandlers().onDropT?.(state);
     expect(context.dockMove).toHaveBeenCalledWith(dragged, panel, 'middle');
   });
