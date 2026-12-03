@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => {
     closingWindowIds: new Set<string>(),
     pointer: { x: 5000, y: 5000 },
     moveWebView: vi.fn(async () => 'moved'),
+    /** The floating label's windows, in creation order, with the pages each loaded */
+    labelWindows: [] as { destroyed: boolean; loads: string[] }[],
   };
 });
 
@@ -30,16 +32,22 @@ vi.mock('electron', () => ({
   app: { isPackaged: true, on: vi.fn() },
   // The floating label's window
   BrowserWindow: vi.fn(function makeLabelWindow() {
+    const record = { destroyed: false, loads: [] as string[] };
+    mocks.labelWindows.push(record);
     return {
-      isDestroyed: () => false,
+      isDestroyed: () => record.destroyed,
       setIgnoreMouseEvents: () => {},
       setAlwaysOnTop: () => {},
-      loadURL: async () => {},
+      loadURL: async (url: string) => {
+        record.loads.push(url);
+      },
       setPosition: () => {},
       showInactive: () => {},
       moveTop: () => {},
       hide: () => {},
-      destroy: () => {},
+      destroy: () => {
+        record.destroyed = true;
+      },
     };
   }),
   nativeTheme: { shouldUseDarkColors: false },
@@ -179,6 +187,32 @@ describe('tab drag session service', () => {
     await end(String(session.sessionId), 'released');
 
     expect(mocks.moveWebView).not.toHaveBeenCalled();
+  });
+
+  it('loads the floating label once per title, and again in a window that replaced a destroyed one', async () => {
+    /** Drag a tab with this title outside the window, then cancel */
+    const dragOut = async (tabTitle: string) => {
+      const session = await begin({ ...INFO, tabTitle });
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      await vi.advanceTimersByTimeAsync(20);
+      await end(String(session.sessionId), 'cancelled');
+    };
+    const loads = () => mocks.labelWindows.flatMap((label) => label.loads);
+    const before = loads().length;
+
+    await dragOut('Exodus');
+    await dragOut('Exodus');
+    expect(loads().length - before).toBe(1);
+    expect(decodeURIComponent(loads()[loads().length - 1])).toContain('Exodus');
+
+    await dragOut('Leviticus');
+    expect(loads().length - before).toBe(2);
+
+    // Something else destroyed the label's window: the next drag loads the title into a new one
+    mocks.labelWindows[mocks.labelWindows.length - 1].destroyed = true;
+    await dragOut('Leviticus');
+    expect(loads().length - before).toBe(3);
   });
 
   it('ignores an end with an outcome it does not know', async () => {

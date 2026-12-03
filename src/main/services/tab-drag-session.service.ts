@@ -144,6 +144,8 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
     });
     window.setIgnoreMouseEvents(true);
     window.setAlwaysOnTop(true, 'screen-saver');
+    // A new window has no page yet, whatever the last one showed
+    renderedTitle = undefined;
     return window;
   };
 

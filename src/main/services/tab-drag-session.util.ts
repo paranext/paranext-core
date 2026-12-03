@@ -349,13 +349,13 @@ export class TabDragSessionController {
     // Whatever the window under the release showed for this drag goes, unless the tab landed there
     // (the window that adopts it clears it itself): a covered window the tab tore off from, a window
     // that could not place the point, or a drop that failed
+    if (this.active === session) this.active = undefined;
     if (
       windowId !== undefined &&
       windowId !== start.sourceWindowId &&
       result.kind !== 'dropped-in-window'
     )
       this.leave(windowId, session.id);
-    if (this.active === session) this.active = undefined;
     return result;
   }
 
