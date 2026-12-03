@@ -86,7 +86,7 @@ export function placeTabInDock(
   // does near an edge. A depth past the outermost docked box stops there: the drop still splits the
   // whole layout on that side rather than doing nothing. The walk never steps onto a floating,
   // maximized or window box, which rc-dock's edge drop does not split either.
-  if ((placement.depth ?? 0) > 0 && isUndockedBox(tabGroup.parent)) {
+  if (isUndockedBox(tabGroup.parent)) {
     logger.warn(
       `Cannot split around tab group ${placement.tabGroupId} for dropped tab ${tabId}: it is no longer docked`,
     );

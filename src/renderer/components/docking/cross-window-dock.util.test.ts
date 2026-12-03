@@ -98,9 +98,15 @@ describe('placeTabInDock', () => {
     expect(dockMove).toHaveBeenCalledWith(items['tab-1'], items[boxId], 'bottom');
   });
 
-  it.each(['float', 'maximize', 'window'])(
-    'moves nothing for a split with depth when the tab group now sits in a %s box',
-    (mode) => {
+  it.each([
+    ['float', 1],
+    ['maximize', 1],
+    ['window', 1],
+    ['float', undefined],
+    ['maximize', 0],
+  ])(
+    'moves nothing for a split when the tab group now sits in a %s box (depth %s)',
+    (mode, depth) => {
       const { dock, dockMove, items } = makeDock();
       const group = items['group-1'];
       if (!group || typeof group !== 'object') throw new Error('test dock has no group-1');
@@ -111,7 +117,7 @@ describe('placeTabInDock', () => {
           kind: 'split',
           tabGroupId: 'group-1',
           side: 'bottom',
-          depth: 1,
+          depth,
         }),
       ).toBe(false);
       expect(dockMove).not.toHaveBeenCalled();
