@@ -20,6 +20,7 @@ import type {
   ExternalExtension,
   ExternalExtensionListing,
   NamedText,
+  NpmRow,
   ProductBlock,
   Report,
   ReportRow,
@@ -1093,10 +1094,7 @@ export function externalListingHeading(extensions: string[], checkoutName: strin
 }
 
 /** The paragraph under a listing's heading that names the packages the listing includes. */
-export function externalListingRowsParagraph(
-  extensionCount: number,
-  packages: { name: string; version: string }[],
-): string {
+export function externalListingRowsParagraph(extensionCount: number, packages: NpmRow[]): string {
   return (
     `${extensionCount === 1 ? 'Its' : 'Their'} bundled npm packages, listed under ` +
     `"npm production dependencies" below, include ${packages
