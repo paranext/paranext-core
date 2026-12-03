@@ -287,6 +287,50 @@ describe('AnnotationStyleDataProviderEngine stylesheet', () => {
     );
   });
 
+  it('picks the winner of each box property apart', async () => {
+    // `a` wins the padding (important), `b` the border (registered later).
+    const engine = new AnnotationStyleDataProviderEngine();
+    await engine.registerAnnotationStyle('a', {
+      padding: '1px !important',
+      border: '1px solid red',
+    });
+    await engine.registerAnnotationStyle('b', { padding: '2px', border: '2px solid blue' });
+    const a = '.editor-typed-mark-external-a';
+    const b = '.editor-typed-mark-external-b';
+    expect(await engine.getAnnotationStylesheet()).toBe(
+      [
+        rule(a, 'padding: 1px !important', 'border: 1px solid red'),
+        rule(b, 'padding: 2px', 'border: 2px solid blue'),
+        rule(
+          `${a}:where(:not(.editor-typed-markStart-external-a))`,
+          'padding-inline-start: 0 !important',
+        ),
+        rule(
+          `${a}:where(:not(.editor-typed-markStart-external-a, .editor-typed-markStart-external-b))`,
+          'border-inline-start: none',
+        ),
+        rule(
+          `${a}:where(:not(.editor-typed-markEnd-external-a))`,
+          'padding-inline-end: 0 !important',
+        ),
+        rule(
+          `${a}:where(:not(.editor-typed-markEnd-external-a, .editor-typed-markEnd-external-b))`,
+          'border-inline-end: none',
+        ),
+        rule(
+          `${b}:where(:not(.editor-typed-markStart-external-a, .editor-typed-markStart-external-b))`,
+          'padding-inline-start: 0',
+        ),
+        rule(`${b}:where(:not(.editor-typed-markStart-external-b))`, 'border-inline-start: none'),
+        rule(
+          `${b}:where(:not(.editor-typed-markEnd-external-a, .editor-typed-markEnd-external-b))`,
+          'padding-inline-end: 0',
+        ),
+        rule(`${b}:where(:not(.editor-typed-markEnd-external-b))`, 'border-inline-end: none'),
+      ].join('\n\n'),
+    );
+  });
+
   it('writes the rules again without a deleted type', async () => {
     const engine = new AnnotationStyleDataProviderEngine();
     const nonce = await engine.registerAnnotationStyle('outer', { padding: '1px' });

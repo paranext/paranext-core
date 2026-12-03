@@ -3106,13 +3106,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the same with `markEnd`, that zero the inline-start (or inline-end) padding and margin, set that
   side's border to `none`, and zero that side's two corner radii. The `:not()` lists that edge class
   of the type itself and of every registered type whose base rule wins that property over it (an
-  `!important` value against a normal one, otherwise the type registered later), so an element that
-  starts (or ends) an annotation drawn over this one keeps that annotation's side, and the box that
-  wins an element stays whole whichever type was registered first. The overrides have the base
-  rule's specificity, (0,1,0), and come after every base rule. A host value carrying `!important` gets an override carrying it too. No
-  value is parsed, so every form splits: a `var()`, three or four values, an elliptical radius, a
-  priority. Logical properties put the start on the right in right-to-left text. Core's hard-coded
-  Find current-result style and Enhanced Resources' marble-word rules
+  `!important` value against a normal one, otherwise the type registered later, also between two
+  `!important` values), so each property's sides follow the type that wins that property on the
+  element, in either registration order. The overrides have the base rule's specificity, (0,1,0),
+  and come after every base rule. A host value carrying `!important` gets an override carrying it
+  too. No value is parsed, so every form splits: a `var()`, three or four values, an elliptical
+  radius, a priority. Logical properties put the start on the right in right-to-left text. Core's
+  hard-coded Find current-result style and Enhanced Resources' marble-word rules
   (`scripture-pane.component.tsx`) round only their outer corners the same way, by hand; Find's
   corner rules name the base class with the edge class, so a registered normal-priority override
   does not square the corners of a match inside a registered annotation.
@@ -3151,8 +3151,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   host stylesheet that draws an annotation's edges itself, like Find's corners, needs more than
   (0,1,0) on its edge rules to keep them under a registered override. At (0,2,0) Find's corners also
   beat a registered type's normal base `borderRadius` on the element where the current match starts
-  or ends; a registered `!important` radius beats them instead, squaring them on that annotation's
-  middle elements and replacing the 2px with its own radius at its edges. Both are brief and
+  or ends; a registered `!important` radius beats them instead: a corner on a side where the element
+  is not that annotation's edge is squared, and one on a side where it is takes the annotation's
+  own radius. Both are brief and
   cosmetic.
   A line wrap inside an annotation leaves the line ends open, as one long inline element does. An
   element a collapsed note hides (anything in its content but its caller, decided from the tree so

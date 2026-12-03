@@ -615,10 +615,10 @@ declare module 'platform-scripture-editor' {
    * reads. A view's own rule that outranks the annotation's class keeps its value: outside Standard
    * view a verse number keeps its own padding and margin, unless the style's value is `!important`.
    * Where annotations of two registered types paint one element, the element shows one value per
-   * property: the `!important` one, or else the one of the type registered later. That property's
-   * sides follow the same type: the element keeps a side where it is that type's annotation's first
-   * or last element, and loses it in the middle. The type is picked property by property, so two
-   * types setting different box properties each draw their own there.
+   * property: the `!important` one, or else (also when both are) the one of the type registered
+   * later. That property's sides follow the same type: the element keeps a side where it is that
+   * type's annotation's first or last element, and loses it in the middle. The type is picked
+   * property by property, so two types setting different box properties each draw their own there.
    */
   export type AnnotationStyleProperties = {
     /**

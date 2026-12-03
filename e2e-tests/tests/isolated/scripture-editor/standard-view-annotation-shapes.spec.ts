@@ -8,9 +8,9 @@
  * come from the chapter's own USJ, read from the project data provider that feeds the editor — the
  * locations a real caller computes.
  *
- * Scenarios, one step each, each on paragraphs no other step edits, so no step moves another step's
- * locations (the two box steps share one paragraph and annotate different verses in it, editing
- * nothing):
+ * Scenarios, one step each. A step that edits a paragraph works on one no earlier step touched, and
+ * a step that only annotates reads its locations from the chapter as it is then, so no step moves
+ * another step's locations:
  *
  * - A comment from the last word of one verse to the first word of the next becomes one mark on each
  *   side of the verse number. The verse number stays outside both marks, exactly one space still
