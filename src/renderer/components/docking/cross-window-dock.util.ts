@@ -6,12 +6,10 @@ import { isPanel, isTab } from '@renderer/components/docking/docking-framework-i
 
 /**
  * This window's rc-dock instance, for the cross-window tab drag. Docking a tab dropped from another
- * window (`placeTabInDock` below) needs rc-dock's own `dockMove`. The public `PapiDockLayout`
- * deliberately offers no such access, and widening it would put drag plumbing in `papi.d.ts`, so
- * the dock component registers the instance here instead.
- *
- * TODO(PT-5132): the drop target in `tab-drop-target.service.ts` is to read it too, for its
- * `setDropRect`, to show where a tab would land.
+ * window (`placeTabInDock` below) needs rc-dock's own `dockMove`, and the drop target in
+ * `tab-drop-target.service.ts`, which shows where a tab would land, needs its `setDropRect`. The
+ * public `PapiDockLayout` deliberately offers neither, and widening it would put drag plumbing in
+ * `papi.d.ts`, so the dock component registers the instance here instead.
  */
 let crossWindowDock: DockLayout | undefined;
 
