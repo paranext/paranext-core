@@ -161,11 +161,15 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
       .catch((e) => logger.debug(`Tab drag label did not load: ${getErrorMessage(e)}`));
   };
 
+  // Position and size together, every time. On Windows, `setPosition` alone on a display whose
+  // scale factor differs from the primary's lets the window's size drift by the ratio of the two on
+  // each call, so a label moved every 8 ms over such a display keeps growing
   const place = (ghostWindow: BrowserWindow, point: ScreenPoint) =>
-    ghostWindow.setPosition(
-      Math.round(point.x + GHOST_OFFSET.x),
-      Math.round(point.y + GHOST_OFFSET.y),
-    );
+    ghostWindow.setBounds({
+      x: Math.round(point.x + GHOST_OFFSET.x),
+      y: Math.round(point.y + GHOST_OFFSET.y),
+      ...GHOST_SIZE,
+    });
 
   return {
     setTitle(newTitle) {
