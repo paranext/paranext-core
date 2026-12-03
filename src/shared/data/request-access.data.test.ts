@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { CommandNames, DataProviderNames, DataProviders } from 'papi-shared-types';
 import { REGISTRY_TOKEN_REQUEST_TYPE } from '@node/services/request-registry-tokens.service-model';
 import { dataProtectionServiceNetworkObjectName } from '@shared/models/data-protection.service-model';
+import {
+  TAB_DRAG_BEGIN_REQUEST_TYPE,
+  TAB_DRAG_END_REQUEST_TYPE,
+} from '@shared/models/tab-drag.model';
 import * as requestAccess from './request-access.data';
 import {
   getRequestAccessRule,
@@ -56,6 +60,10 @@ describe('request access table', () => {
     expect(isCallAllowed('command:platform.restartExtensionHost', 'dotnetDataProvider')).toBe(
       false,
     );
+    expect(isCallAllowed(TAB_DRAG_BEGIN_REQUEST_TYPE, 'renderer')).toBe(true);
+    expect(isCallAllowed(TAB_DRAG_BEGIN_REQUEST_TYPE, 'extensionHost')).toBe(false);
+    expect(isCallAllowed(TAB_DRAG_END_REQUEST_TYPE, 'renderer')).toBe(true);
+    expect(isCallAllowed(TAB_DRAG_END_REQUEST_TYPE, 'extensionHost')).toBe(false);
   });
 
   it('covers a new request type in a controlled category', () => {
@@ -161,6 +169,8 @@ describe('request access table', () => {
       getRequestAccessRule(`object:${internetSettingsProvider}-data.${internetSettingsSetter}`),
     ).toBeDefined();
     expect(getRequestAccessRule(REGISTRY_TOKEN_REQUEST_TYPE)).toBeDefined();
+    expect(getRequestAccessRule(TAB_DRAG_BEGIN_REQUEST_TYPE)).toBeDefined();
+    expect(getRequestAccessRule(TAB_DRAG_END_REQUEST_TYPE)).toBeDefined();
     expect(
       getRequestAccessRule(`object:${dataProtectionServiceNetworkObjectName}.encryptString`),
     ).toBeDefined();

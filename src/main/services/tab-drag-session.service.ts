@@ -75,9 +75,9 @@ function isWindowDroppable(windowId: string, window: BrowserWindow): boolean {
 }
 
 /**
- * The window of this app under `point`. Where several are, the most recently focused one wins
- * (decision D9): Electron cannot say which window is on top, and the most recently focused window
- * is the one most likely to be. Windows never focused come after, oldest first.
+ * The window of this app under `point`. Where several are, the most recently focused one wins:
+ * Electron cannot say which window is on top, and the most recently focused window is the one most
+ * likely to be. Windows never focused come after, oldest first.
  */
 function findWindowAt(point: ScreenPoint): string | undefined {
   const tracked = getTrackedWindows();
@@ -146,8 +146,12 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
   };
 
   const render = (ghostWindow: BrowserWindow) => {
+    // Plain light or dark colors from the OS setting, not the app's theme: this window loads no app
+    // code (no scripts at all), so the theme's CSS variables are not available to it
     const isDark = nativeTheme.shouldUseDarkColors;
-    const html = `<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;padding:0 10px;box-sizing:border-box;font:13px system-ui,sans-serif;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:6px;background:${isDark ? '#2b2b2b' : '#ffffff'};color:${isDark ? '#f0f0f0' : '#1a1a1a'};border:1px solid ${isDark ? '#555' : '#c8c8c8'}">${escapeHtml(title)}</body></html>`;
+    // `dir="auto"` so a right-to-left title reads right to left; the title is in its own element
+    // because `text-overflow` does not truncate text placed directly in a flex container
+    const html = `<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;padding:0 10px;box-sizing:border-box;font:13px system-ui,sans-serif;border-radius:6px;background:${isDark ? '#2b2b2b' : '#ffffff'};color:${isDark ? '#f0f0f0' : '#1a1a1a'};border:1px solid ${isDark ? '#555' : '#c8c8c8'}"><span dir="auto" style="min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${escapeHtml(title)}</span></body></html>`;
     ghostWindow
       .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
       .catch((e) => logger.debug(`Tab drag label did not load: ${getErrorMessage(e)}`));
@@ -238,7 +242,7 @@ function cancel(reason: TabDragCancelReason): void {
   controller.cancel(reason);
 }
 
-/** End the drag when its source window stops being a place a drag can come from (decision D11) */
+/** End the drag when its source window stops being a place a drag can come from */
 function attachSourceListeners(window: BrowserWindow): () => void {
   const { webContents } = window;
   // Windows never delivers the release to a window that lost focus mid-drag (Alt+Tab), so a blur

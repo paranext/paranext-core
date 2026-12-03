@@ -116,12 +116,11 @@ export type TearOffPlacement = {
 };
 
 /**
- * Bounds for the window a tear-off opens (decision D6): its tab group lands where the pointer
- * released the tab — the point the pointer held the tab at stays under the pointer — and it is as
- * large as the tab group the tab came from, plus the window's own toolbar and margins. Kept at
- * least `minSize` and moved, then shrunk if it must be, to lie within `workArea`, the work area of
- * the display the drop landed on, so the new window is never partly off screen or under the
- * taskbar.
+ * Bounds for the window a tear-off opens: its tab group lands where the pointer released the tab —
+ * the point the pointer held the tab at stays under the pointer — and it is as large as the tab
+ * group the tab came from, plus the window's own toolbar and margins. Kept at least `minSize` and
+ * moved, then shrunk if it must be, to lie within `workArea`, the work area of the display the drop
+ * landed on, so the new window is never partly off screen or under the taskbar.
  *
  * All in DIP.
  *
