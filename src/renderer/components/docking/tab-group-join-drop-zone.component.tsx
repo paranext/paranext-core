@@ -26,12 +26,11 @@ export const TAB_GROUP_JOIN_DROP_ZONE_CLASS = 'platform-tab-group-join-drop-zone
  * The band sizing `getTabGroupDropRegion` uses, handed to the stylesheet so the zone's CSS inset
  * and the pure function cannot drift apart.
  */
-const BAND_STYLE = {
+const BAND_STYLE: CSSProperties &
+  Record<'--split-band-fraction' | '--split-band-max-depth', string> = {
   '--split-band-fraction': `${SPLIT_BAND_FRACTION}`,
   '--split-band-max-depth': `${SPLIT_BAND_MAX_DEPTH}px`,
-  // CSS custom properties are not in `CSSProperties`' declared keys.
-  // eslint-disable-next-line no-type-assertion/no-type-assertion
-} as CSSProperties;
+};
 
 /**
  * Clears this zone's claimed drop indicator. See `clearDropRect` in

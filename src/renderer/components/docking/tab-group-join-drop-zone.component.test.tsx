@@ -40,9 +40,9 @@ vi.mock('rc-dock', async () => {
       addDragStateListenerMock(callback),
     removeDragStateListener: (callback: (scope: unknown) => void) =>
       removeDragStateListenerMock(callback),
-    DragDropDiv: (props: MockDragDropDivProps) => {
-      mockDragDropDivProps(props);
-      return <div className={props.className} />;
+    DragDropDiv: ({ className, onDragOverT, onDragLeaveT, onDropT }: MockDragDropDivProps) => {
+      mockDragDropDivProps({ className, onDragOverT, onDragLeaveT, onDropT });
+      return <div className={className} />;
     },
   };
 });
@@ -147,6 +147,8 @@ describe('TabGroupJoinDropZone', () => {
     endDrag();
 
     expect(panelElement).toBeEmptyDOMElement();
+    // rc-dock's own clearing contract passes `null`.
+    // eslint-disable-next-line no-null/no-null
     expect(context.setDropRect).toHaveBeenCalledWith(null, 'remove', expect.anything());
   });
 
@@ -172,6 +174,8 @@ describe('TabGroupJoinDropZone', () => {
     const claimSource = vi.mocked(context.setDropRect).mock.calls[0][2];
 
     getHandlers().onDragLeaveT?.(state);
+    // rc-dock's own clearing contract passes `null`.
+    // eslint-disable-next-line no-null/no-null
     expect(context.setDropRect).toHaveBeenLastCalledWith(null, 'remove', claimSource);
   });
 
