@@ -93,6 +93,9 @@ const ANNOTATION_TYPE = 'spelling';
 /** Box-styled annotation types the box steps register, an outer one and one painted inside it. */
 const BOX_TYPE = 'e2e-box';
 const INNER_BOX_TYPE = 'e2e-inner-box';
+/** The same pair registered the other way round: the inner type first, then the outer one. */
+const FIRST_INNER_BOX_TYPE = 'e2e-first-inner-box';
+const LATER_OUTER_BOX_TYPE = 'e2e-later-outer-box';
 /** The box-styled annotation type the Formatted view step registers. */
 const VERSE_BOX_TYPE = 'e2e-verse-box';
 
@@ -108,7 +111,7 @@ async function registerAnnotationStyle(typeName: string, style: Record<string, s
 
 /**
  * John 2 in the sample WEB project. Paragraph by paragraph: v1–3 · v4 · v5 · v6–11 · v12 · v13–17 ·
- * v18 · v19 · v20–22 · v23–25. The steps use v1–2, v4, v11, v12, v13–14, v18–19 and v22; v24 is
+ * v18 · v19 · v20–22 · v23–25. The steps use v1–2, v4, v11, v12, v13–16, v18–19 and v22; v24 is
  * where the caret goes to leave an edit, and v23 carries the save probes.
  */
 const CHAPTER_REFERENCE = 'John 2:1';
@@ -692,7 +695,7 @@ test.describe('scripture editor annotation shapes', () => {
       const inner = paragraph.locator('.annotationId-inside-box');
       await expect(inner).toHaveCount(1, { timeout: 30_000 });
       // Verse 13's text, the verse number's pieces, the inner annotation's element, the rest.
-      expect(await outer.count()).toBeGreaterThanOrEqual(4);
+      await expect.poll(async () => outer.count()).toBeGreaterThanOrEqual(4);
 
       // Computed styles, so the cascade is what is checked, not the rules' text.
       await expect(outer.first()).toHaveCSS('padding-inline-start', '5px', { timeout: 30_000 });
@@ -715,10 +718,59 @@ test.describe('scripture editor annotation shapes', () => {
       await expect(inner).toHaveClass(
         new RegExp(`(^|\\s)editor-typed-mark-external-${BOX_TYPE}(\\s|$)`),
       );
+      // Not an edge of the outer annotation: only the inner one's edge classes keep its sides.
+      await expect(inner).not.toHaveClass(
+        new RegExp(`editor-typed-markStart-external-${BOX_TYPE}`),
+      );
+      await expect(inner).not.toHaveClass(new RegExp(`editor-typed-markEnd-external-${BOX_TYPE}`));
       await expect(inner).toHaveCSS('padding-inline-start', '3px');
       await expect(inner).toHaveCSS('padding-inline-end', '3px');
       await expect(inner).toHaveCSS('border-inline-start-width', '1px');
       await expect(inner).toHaveCSS('border-inline-end-width', '1px');
+    });
+
+    await test.step('an outer box registered after the box inside it stays whole over the inner one', async () => {
+      // Registration order is extension activation order, so the outer type can come second: its
+      // base rule then wins the element both annotations paint.
+      await registerAnnotationStyle(FIRST_INNER_BOX_TYPE, { border: '1px solid green' });
+      await registerAnnotationStyle(LATER_OUTER_BOX_TYPE, { border: '2px solid blue' });
+      const verseFifteen = requireVerseText(chapterUsj, '15');
+      const verseSixteen = requireVerseText(chapterUsj, '16');
+      expect(paragraphIndexOf(verseSixteen)).toBe(paragraphIndexOf(verseFifteen));
+      expect(indexInParagraph(verseSixteen)).toBe(indexInParagraph(verseFifteen) + 2);
+
+      // As in the step before: the outer annotation across verse 16's number, the inner one on the
+      // first 2 characters of verse 16.
+      await sendToEditorController(editorId, 'setAnnotation', [
+        {
+          start: chapterLocation(
+            johnVerse(2, 15),
+            verseFifteen.jsonPath,
+            verseFifteen.text.length - 4,
+          ),
+          end: chapterLocation(johnVerse(2, 16), verseSixteen.jsonPath, 6),
+        },
+        LATER_OUTER_BOX_TYPE,
+        'later-outer-box',
+      ]);
+      await sendToEditorController(editorId, 'setAnnotation', [
+        {
+          start: chapterLocation(johnVerse(2, 16), verseSixteen.jsonPath, 0),
+          end: chapterLocation(johnVerse(2, 16), verseSixteen.jsonPath, 2),
+        },
+        FIRST_INNER_BOX_TYPE,
+        'first-inner-box',
+      ]);
+      const paragraph = paragraphWith(verseFifteen.text.slice(0, 20));
+      const inner = paragraph.locator('.annotationId-first-inner-box');
+      await expect(inner).toHaveCount(1, { timeout: 30_000 });
+      await expect(inner).toHaveClass(
+        new RegExp(`(^|\\s)editor-typed-mark-external-${LATER_OUTER_BOX_TYPE}(\\s|$)`),
+      );
+      // The outer box runs on across the inner annotation's element: its top and bottom, no sides.
+      await expect(inner).toHaveCSS('border-top-width', '2px', { timeout: 30_000 });
+      await expect(inner).toHaveCSS('border-inline-start-style', 'none');
+      await expect(inner).toHaveCSS('border-inline-end-style', 'none');
     });
 
     await test.step('a caret past a trailing footnote stays there when an earlier literal in the paragraph settles', async () => {

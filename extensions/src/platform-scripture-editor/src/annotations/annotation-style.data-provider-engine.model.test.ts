@@ -193,7 +193,7 @@ describe('AnnotationStyleDataProviderEngine stylesheet', () => {
     );
   });
 
-  it("exempts an element from a side's override where any type with that box property has that edge", async () => {
+  it("exempts an element from a side's override where a type that wins that box property has that edge", async () => {
     const engine = new AnnotationStyleDataProviderEngine();
     await engine.registerAnnotationStyle('outer', { padding: '0 4px', border: '1px solid red' });
     await engine.registerAnnotationStyle('inner', { padding: '0 2px' });
@@ -220,14 +220,51 @@ describe('AnnotationStyleDataProviderEngine stylesheet', () => {
           'border-inline-end: none',
         ),
         rule(
-          `${inner}:where(:not(.editor-typed-markStart-external-outer, .editor-typed-markStart-external-inner))`,
+          `${inner}:where(:not(.editor-typed-markStart-external-inner))`,
           'padding-inline-start: 0',
         ),
-        rule(
-          `${inner}:where(:not(.editor-typed-markEnd-external-outer, .editor-typed-markEnd-external-inner))`,
-          'padding-inline-end: 0',
-        ),
+        rule(`${inner}:where(:not(.editor-typed-markEnd-external-inner))`, 'padding-inline-end: 0'),
       ].join('\n\n'),
+    );
+  });
+
+  it("keeps the later type's box whole over an earlier type's edge", async () => {
+    // The outer box registered after the inner one: an element the inner annotation starts or ends
+    // on is still a middle element of the outer one, whose base rule wins it.
+    const engine = new AnnotationStyleDataProviderEngine();
+    await engine.registerAnnotationStyle('inner', { border: '1px solid green' });
+    await engine.registerAnnotationStyle('outer', { border: '2px solid blue' });
+    const stylesheet = await engine.getAnnotationStylesheet();
+    expect(stylesheet).toContain(
+      rule(
+        '.editor-typed-mark-external-outer:where(:not(.editor-typed-markStart-external-outer))',
+        'border-inline-start: none',
+      ),
+    );
+    expect(stylesheet).toContain(
+      rule(
+        '.editor-typed-mark-external-inner:where(:not(.editor-typed-markStart-external-inner, .editor-typed-markStart-external-outer))',
+        'border-inline-start: none',
+      ),
+    );
+  });
+
+  it('lets an important value win a box property over a type registered later', async () => {
+    const engine = new AnnotationStyleDataProviderEngine();
+    await engine.registerAnnotationStyle('loud', { padding: '0 4px !important' });
+    await engine.registerAnnotationStyle('quiet', { padding: '0 2px' });
+    const stylesheet = await engine.getAnnotationStylesheet();
+    expect(stylesheet).toContain(
+      rule(
+        '.editor-typed-mark-external-loud:where(:not(.editor-typed-markStart-external-loud))',
+        'padding-inline-start: 0 !important',
+      ),
+    );
+    expect(stylesheet).toContain(
+      rule(
+        '.editor-typed-mark-external-quiet:where(:not(.editor-typed-markStart-external-loud, .editor-typed-markStart-external-quiet))',
+        'padding-inline-start: 0',
+      ),
     );
   });
 

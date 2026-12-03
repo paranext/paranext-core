@@ -47,6 +47,23 @@ function isImportant(value: string | number): boolean {
 }
 
 /**
+ * Whether the base rule of the type registered at `index` with `value` wins a property on an
+ * element over the base rule of the type registered at `otherIndex` with `otherValue`: an
+ * `!important` value against a normal one, otherwise the rule registered later (the base rules have
+ * one specificity and are written in registration order).
+ */
+function winsOver(
+  value: string | number,
+  index: number,
+  otherValue: string | number,
+  otherIndex: number,
+): boolean {
+  const isValueImportant = isImportant(value);
+  if (isValueImportant !== isImportant(otherValue)) return isValueImportant;
+  return index > otherIndex;
+}
+
+/**
  * The class-name part of a registered type, as the editor writes it in an annotation's classes. The
  * regex replaces unexpected characters with hyphens to ensure class names are acceptable. Note that
  * the regex could result in consecutive and/or trailing hyphens.
@@ -79,10 +96,14 @@ function cssRule(selector: string, declarations: string[]): string | undefined {
  * The overrides do not outrank anything a base rule would not: each has the base rule's specificity
  * (0,1,0) (the `:not()` sits inside `:where()`) and comes after every base rule. So a stylesheet
  * rule that outranks a base rule (the formatted views' `.text-spacing .verse` spacing) also
- * outranks the override, and an element keeps a side that is the matching edge of any registered
- * annotation setting the same property: an override for a side skips every element carrying that
- * edge class of any type with that box property, not only its own. Where two such annotations paint
- * one element, that element shows one value per property, the base rule registered later.
+ * outranks the override. An override for a side skips an element carrying that edge class of its
+ * own type, or of any type whose base rule wins that property over its own ({@link winsOver}): an
+ * element that is the edge of an annotation drawn over this one keeps that annotation's side, so an
+ * inner box stays whole inside an outer one, while an element that is the edge only of an
+ * annotation this one is drawn over loses the side like any other middle element, so the winning
+ * box stays whole whichever type was registered first. Where two such annotations paint one
+ * element, that element shows one value per property: the `!important` one, or else the one of the
+ * type registered later.
  *
  * An annotation that paints one element carries both edge classes, so nothing is removed and it is
  * drawn exactly as the style reads. A middle element loses both inline sides. An element no edge
@@ -93,7 +114,7 @@ function stylesheetRules(entries: AnnotationStyleEntry[]): string[] {
   const bases: (string | undefined)[] = [];
   const overrides: (string | undefined)[] = [];
 
-  entries.forEach(({ typeName, definition }) => {
+  entries.forEach(({ typeName, definition }, index) => {
     const base = `.editor-typed-mark-${classType(typeName)}`;
     const every: string[] = [];
     Object.entries(definition).forEach(([key, value]) => {
@@ -109,7 +130,13 @@ function stylesheetRules(entries: AnnotationStyleEntry[]): string[] {
         const value = definition[key];
         if (value === undefined) return;
         const exemptions = entries
-          .filter((entry) => entry.definition[key] !== undefined)
+          .filter((entry, other) => {
+            const otherValue = entry.definition[key];
+            return (
+              otherValue !== undefined &&
+              (other === index || winsOver(otherValue, other, value, index))
+            );
+          })
           .map((entry) => `.${edgeClass}-${classType(entry.typeName)}`)
           .join(', ');
         const priority = isImportant(value) ? ' !important' : '';

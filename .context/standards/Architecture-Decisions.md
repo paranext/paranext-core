@@ -3105,9 +3105,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `.editor-typed-mark-external-<type>:where(:not(.editor-typed-markStart-external-<type>, …))` and
   the same with `markEnd`, that zero the inline-start (or inline-end) padding and margin, set that
   side's border to `none`, and zero that side's two corner radii. The `:not()` lists that edge class
-  of every registered type setting the same property, so an element that starts (or ends) any such
-  annotation keeps that side. The overrides have the base rule's specificity, (0,1,0), and come
-  after every base rule. A host value carrying `!important` gets an override carrying it too. No
+  of the type itself and of every registered type whose base rule wins that property over it (an
+  `!important` value against a normal one, otherwise the type registered later), so an element that
+  starts (or ends) an annotation drawn over this one keeps that annotation's side, and the box that
+  wins an element stays whole whichever type was registered first. The overrides have the base
+  rule's specificity, (0,1,0), and come after every base rule. A host value carrying `!important` gets an override carrying it too. No
   value is parsed, so every form splits: a `var()`, three or four values, an elliptical radius, a
   priority. Logical properties put the start on the right in right-to-left text. Core's hard-coded
   Find current-result style and Enhanced Resources' marble-word rules
@@ -3128,17 +3130,25 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (a bare `:not()`, specificity (0,2,0)) — rejected: on an element two annotation types paint, one
   type's override removed the sides the other type's base rule drew at its own edge, and beat rules
   the base rule loses to, such as the formatted views' verse-number spacing. **Overrides at the base
-  rule's specificity that exempt only their own type's edge** — rejected: where two types overlap,
-  which sides survive would depend on the order the types were registered.
+  rule's specificity that exempt only their own type's edge** — rejected: an element where an inner
+  box annotation starts or ends lost that side to the outer type's override, so the inner box was cut
+  wherever the outer type was registered first. **Exempting every registered type's edge** —
+  rejected: where the outer type was registered later, its base rule won the inner annotation's
+  element with all four sides, splitting the outer box there and hiding the inner one; registration
+  order is extension activation order, so neither order can be relied on.
 - **Consequences:** An annotation painting one element gets both classes, so nothing is removed and
   it draws exactly as the style reads; a middle element loses both inline sides; an element no edge
   class is put on keeps only the block sides. Every box value form splits. Because the overrides
   have the base rule's specificity, they remove only sides a base rule could draw: a stylesheet rule
   that outranks the base rule (`.text-spacing .verse`) keeps its own spacing, and an important host
-  value is matched only by an important override. An element at an edge of one registered annotation
-  keeps that side even where it is the middle of another, but it can show only one value per
-  property: the base rule of the type registered later. A host stylesheet that removes sides itself,
-  like Find's, needs more than (0,1,0) on its edge rules to keep them under a registered override. A
+  value is matched only by an important override (and an important value also outranks
+  `.text-spacing .verse`). An element two box annotations paint shows one value per property, the
+  winning type's (`!important`, else registered later): the winning box stays whole across it and
+  the losing box is hidden there. A host stylesheet that draws an
+  annotation's edges itself, like Find's corners, needs more than (0,1,0) on its edge rules to keep
+  them under a registered override; at (0,2,0) Find's corners also beat a registered type's base
+  `borderRadius` on the element where the current match starts or ends, and a registered
+  `!important` radius still squares them. Both are brief and cosmetic. A
   line wrap inside an annotation leaves the line ends open, as one long inline element does. An
   element a collapsed note hides (anything in its content but its caller, decided from the tree so
   it holds in a hidden tab) never counts as first or last: a box running into a collapsed footnote

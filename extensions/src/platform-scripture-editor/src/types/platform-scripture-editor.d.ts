@@ -613,9 +613,11 @@ declare module 'platform-scripture-editor' {
    * element's top and bottom follow its own font size and baseline, so over a raised, smaller verse
    * number they sit inside the text's. An annotation that paints one element is drawn as the style
    * reads. A view's own rule that outranks the annotation's class keeps its value: outside Standard
-   * view a verse number keeps its own padding and margin. Where annotations of two registered types
-   * paint one element, the element keeps a side that either annotation starts or ends on, and shows
-   * the values of the type registered later.
+   * view a verse number keeps its own padding and margin, unless the style's value is `!important`.
+   * Where annotations of two registered types paint one element, the element shows one value per
+   * property: the `!important` one, or else the one of the type registered later. That type's box
+   * stays whole across the element and the other type's box is hidden there, whichever type was
+   * registered first.
    */
   export type AnnotationStyleProperties = {
     /**
