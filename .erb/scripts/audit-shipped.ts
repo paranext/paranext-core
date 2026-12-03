@@ -9,26 +9,25 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import semver from 'semver';
-import { diffDocument, readLock } from './third-party-notices/lock';
+import { diffDocument, npmKey, readLock, sha256 } from './third-party-notices/lock';
 import { messageOf, readJsonFile } from './third-party-notices/read-json';
 import { readExternalExtensionsSection } from './third-party-notices/read-external-listings';
 import { EXTERNAL_EXTENSIONS_HEADING, joinNames } from './third-party-notices/render';
-import type {
-  ExternalExtensionListing,
-  LockPackage,
-  Lockfile,
-  LockfileEntry,
-} from './third-party-notices/types';
+import type { LockPackage, Lockfile, LockfileEntry, NpmRow } from './third-party-notices/types';
 
 const REPO = path.resolve(__dirname, '..', '..');
 const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'];
 /** The synthetic lockfile's root package, and the prefix of its holder entries' names. */
 const SYNTHETIC_NAME = 'audit-shipped-listing';
 const HOLDER_PREFIX = `${SYNTHETIC_NAME}-holder-`;
+/** What no audit here reads, whatever the options. */
+const EDITORS_CAVEAT =
+  'the scripture-editors packages (@eten-tech-foundation/platform-editor and ' +
+  'scripture-utilities), which paranext-core links, so its npm audit skips them and the code ' +
+  'they bundle';
 
 export type Advisory = { title: string; url: string; severity: string; range: string };
 type AuditEntry = { via?: (string | Advisory)[]; nodes?: string[] };
-type Row = { name: string; version: string };
 
 /** Absolute paths to Studio's notices document and the lock written beside it. */
 export interface StudioOptions {
@@ -41,8 +40,6 @@ export interface TargetResult {
   label: string;
   /** Each shipped `name@version` with advisories; absent when the audit could not complete. */
   found?: Map<string, Advisory[]>;
-  /** Listed rows npm audit cannot see, because core links them from its `dev-packages/`. */
-  linked: string[];
 }
 
 /** Something the run could not audit, and why. */
@@ -79,7 +76,6 @@ export type RunAudit = (cwd: string) => unknown;
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && !!value;
 const getSeverityRank = (severity: string) => SEVERITIES.indexOf(severity);
-const keyOf = (row: Row) => `${row.name}@${row.version}`;
 
 /** The shipped npm set as `name@version`: the notices lock's npm rows plus Electron. */
 export function getShippedSet(
@@ -90,7 +86,7 @@ export function getShippedSet(
   if (!npmRows.length) throw new Error('the notices lock has no npm rows');
   const electron = packageLock.packages?.['node_modules/electron']?.version;
   if (!electron) throw new Error('package-lock.json has no node_modules/electron version');
-  return new Set([...npmRows.map((p) => `${p.name}@${p.version}`), `electron@${electron}`]);
+  return new Set([...npmRows.map(npmKey), npmKey({ name: 'electron', version: electron })]);
 }
 
 /** Maps each shipped `name@version` with advisories to the advisories whose range covers it. */
@@ -114,7 +110,7 @@ export function findShippedAdvisories(
       const version = packageLock.packages?.[node]?.version;
       if (!version) return;
 
-      const key = `${name}@${version}`;
+      const key = npmKey({ name, version });
       if (!shipped.has(key)) return;
 
       // One entry covers every copy of a name, and each advisory has its own range, so keep only
@@ -170,23 +166,28 @@ export function parseArgs(argv: string[]): StudioOptions | undefined {
 }
 
 /**
- * The listed rows npm audit cannot see, as `name@version`: those core's lockfile installs as a link
- * to a folder under `dev-packages/` whose entry carries the listed version. A link entry has no
- * version of its own; its target folder's entry does.
+ * Reads the options as `main` receives them.
  *
- * A row linked from anywhere else is not exempt: it stays in the audit, so it cannot pass unseen.
+ * `npm run audit:shipped --studio-notices=<path>`, without `--`, makes npm take the option as its
+ * own config and hand the script nothing, which would audit core alone and could exit 0. npm leaves
+ * the option in the environment as `npm_config_studio_notices`, so its presence is refused.
+ *
+ * @throws When npm took an option meant for the script, or as `parseArgs` does.
  */
-export function findLinkedRows(rows: Row[], coreLock: Lockfile): Set<string> {
-  const packages = coreLock.packages ?? {};
-  const linked = rows.filter((row) => {
-    const link = packages[`node_modules/${row.name}`];
-    if (!link?.link || !link.resolved) return false;
-    const target = path.posix.normalize(link.resolved);
-    if (!target.startsWith('dev-packages/')) return false;
-    const folder = packages[target];
-    return folder?.version === row.version && (folder.name ?? row.name) === row.name;
-  });
-  return new Set(linked.map(keyOf));
+export function readOptions(
+  argv: string[],
+  env: Record<string, string | undefined>,
+): StudioOptions | undefined {
+  const taken = ['studio-notices', 'studio-lock'].filter(
+    (name) => env[`npm_config_${name.replace('-', '_')}`] !== undefined,
+  );
+  if (taken.length)
+    throw new Error(
+      `npm kept ${taken.map((name) => `--${name}`).join(' and ')} as its own config instead of ` +
+        `passing ${taken.length === 1 ? 'it' : 'them'} to this script. Pass the options after ` +
+        '`--`: `npm run audit:shipped -- --studio-notices <path> --studio-lock <path>`.',
+    );
+  return parseArgs(argv);
 }
 
 /**
@@ -197,7 +198,7 @@ export function findLinkedRows(rows: Row[], coreLock: Lockfile): Set<string> {
  * first version of a name goes at `node_modules/<name>`; each further version nests under a holder
  * entry of its own, because one folder holds one version.
  */
-export function buildSyntheticLockfile(rows: Row[]): SyntheticLockfile {
+export function buildSyntheticLockfile(rows: NpmRow[]): SyntheticLockfile {
   const dependencies: Record<string, string> = {};
   const packages: Record<string, LockfileEntry> = {
     '': { name: SYNTHETIC_NAME, version: '0.0.0', dependencies },
@@ -213,11 +214,13 @@ export function buildSyntheticLockfile(rows: Row[]): SyntheticLockfile {
       packages[`node_modules/${name}`] = { version };
       return;
     }
-    const holderKey = `node_modules/${HOLDER_PREFIX}${copy}`;
-    const holder = packages[holderKey] ?? { version: '0.0.0', dependencies: {} };
-    holder.dependencies = { ...holder.dependencies, [name]: version };
-    packages[holderKey] = holder;
-    dependencies[`${HOLDER_PREFIX}${copy}`] = '0.0.0';
+    const holder = `${HOLDER_PREFIX}${copy}`;
+    const holderKey = `node_modules/${holder}`;
+    if (!packages[holderKey]) {
+      dependencies[holder] = '0.0.0';
+      packages[holderKey] = { version: '0.0.0', dependencies: {} };
+    }
+    packages[holderKey].dependencies = { ...packages[holderKey].dependencies, [name]: version };
     packages[`${holderKey}/node_modules/${name}`] = { version };
   });
   return {
@@ -261,17 +264,10 @@ export function runNpmAudit(cwd: string): unknown {
   return audit;
 }
 
-/** Audits one listing's rows, apart from the linked ones, through a synthetic lockfile. */
-function auditListing(
-  listing: ExternalExtensionListing,
-  coreLock: Lockfile,
-  runAudit: RunAudit,
-): Pick<TargetResult, 'found' | 'linked'> {
-  const linked = findLinkedRows(listing.packages, coreLock);
-  const rows = listing.packages.filter((row) => !linked.has(keyOf(row)));
-  if (!rows.length) return { found: new Map(), linked: [...linked] };
-
-  const { packageJson, packageLock } = buildSyntheticLockfile(rows);
+/** Audits the given rows, once each, through one synthetic lockfile in a temporary folder. */
+function auditRows(rows: NpmRow[], runAudit: RunAudit): Map<string, Advisory[]> {
+  const unique = [...new Map(rows.map((row) => [npmKey(row), row])).values()];
+  const { packageJson, packageLock } = buildSyntheticLockfile(unique);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-shipped-'));
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(packageJson, undefined, 2));
@@ -279,8 +275,7 @@ function auditListing(
       path.join(dir, 'package-lock.json'),
       JSON.stringify(packageLock, undefined, 2),
     );
-    const found = findShippedAdvisories(runAudit(dir), packageLock, new Set(rows.map(keyOf)));
-    return { found, linked: [...linked] };
+    return findShippedAdvisories(runAudit(dir), packageLock, new Set(unique.map(npmKey)));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -294,14 +289,28 @@ function readStudioSection(studio: StudioOptions) {
   } catch (err) {
     throw new Error(`could not read Studio's notices at ${studio.notices}: ${messageOf(err)}`);
   }
-  const drift = diffDocument(readLock(studio.lock), studio.notices, text);
-  if (drift.length) throw new Error(drift.join('; '));
+  const lock = readLock(studio.lock);
+  const drift = diffDocument(lock, studio.notices, text);
+  if (drift.length) {
+    // The lock hashes the document as committed, with LF line endings, so a CRLF checkout of the
+    // same document differs only there. Take both files with `git show`, which writes them as is.
+    if (text.includes('\r\n') && sha256(text.replace(/\r\n/g, '\n')) === lock.documentSha256)
+      throw new Error(
+        `${studio.notices} has CRLF line endings, but its lock was written beside the same ` +
+          'document with LF endings. Take both files with `git show` instead.',
+      );
+    throw new Error(drift.join('; '));
+  }
   return readExternalExtensionsSection(text);
 }
 
 /**
  * Audits what core ships and, given Studio's notices, what each extension listing in them includes.
- * A failure in one audit is recorded as not covered, and the others still run.
+ * Every listing's rows go through one npm audit, and each listing reports the advisories on its own
+ * rows.
+ *
+ * Without Studio's notices, a failure to audit core throws, as the check has nothing else to
+ * report. With them, each failure is recorded as not covered, and the rest still runs.
  *
  * @param repo The paranext-core checkout whose lockfile and notices lock describe what core ships.
  */
@@ -313,7 +322,7 @@ export function auditShipped(
   const packageLock = readJsonFile<Lockfile>(path.join(repo, 'package-lock.json'), 'the lockfile');
   const report: AuditShippedReport = { targets: [], notCovered: [], studio: !!studio };
 
-  const core: TargetResult = { label: 'paranext-core', linked: [] };
+  const core: TargetResult = { label: 'paranext-core' };
   report.targets.push(core);
   try {
     const shipped = getShippedSet(
@@ -322,6 +331,7 @@ export function auditShipped(
     );
     core.found = findShippedAdvisories(runAudit(repo), packageLock, shipped);
   } catch (err) {
+    if (!studio) throw err;
     report.notCovered.push({ subject: core.label, reason: messageOf(err) });
   }
   if (!studio) return report;
@@ -342,22 +352,31 @@ export function auditShipped(
     return report;
   }
 
-  section.listings.forEach((listing) => {
+  const listings = section.listings.map((listing) => {
     const target: TargetResult = {
       label: `${listing.checkoutName} (${joinNames(listing.extensions)})`,
-      linked: [],
     };
     report.targets.push(target);
-    if (!listing.packages.length) {
+    if (!listing.packages.length)
       report.notCovered.push({ subject: target.label, reason: 'its listing names no package' });
-      return;
-    }
-    try {
-      Object.assign(target, auditListing(listing, packageLock, runAudit));
-    } catch (err) {
-      report.notCovered.push({ subject: target.label, reason: messageOf(err) });
-    }
+    return { target, keys: new Set(listing.packages.map(npmKey)), rows: listing.packages };
   });
+  const audited = listings.filter(({ rows }) => rows.length);
+  if (audited.length) {
+    try {
+      const found = auditRows(
+        audited.flatMap(({ rows }) => rows),
+        runAudit,
+      );
+      audited.forEach(({ target, keys }) => {
+        target.found = new Map([...found].filter(([key]) => keys.has(key)));
+      });
+    } catch (err) {
+      audited.forEach(({ target }) =>
+        report.notCovered.push({ subject: target.label, reason: messageOf(err) }),
+      );
+    }
+  }
   section.notItemized.forEach((zip) =>
     report.notCovered.push({
       subject: zip,
@@ -394,11 +413,6 @@ export function formatReport(report: AuditShippedReport): string[] {
       bySeverity.forEach((a) => out.push(`  ${a.severity}  ${a.title}  ${a.url}`));
     });
     if (!target.found.size) out.push('No shipped npm package version has a known advisory.');
-    if (target.linked.length)
-      out.push(
-        `Not audited, because paranext-core links them from its dev-packages: ` +
-          `${joinNames(target.linked)}.`,
-      );
   });
   if (report.notCovered.length) {
     out.push('', 'Not covered:');
@@ -410,22 +424,19 @@ export function formatReport(report: AuditShippedReport): string[] {
     'Also run `dotnet list c-sharp/ParanextDataProvider.csproj package --vulnerable ' +
       '--include-transitive`.',
     report.studio
-      ? `${notCovered}: the scripture-editors packages (@eten-tech-foundation/platform-editor ` +
-          'and scripture-utilities), which are linked, so npm audit skips them and the code they ' +
-          "bundle; and any package an extension zip bundles that Studio's notices do not list, " +
-          'such as one added since they were last regenerated.'
-      : `${notCovered}: the scripture-editors packages (@eten-tech-foundation/platform-editor and ` +
-          'scripture-utilities), which are linked, so npm audit skips them and the code they ' +
-          'bundle; and the extension zips paratext-10-studio adds (the Checking Assistant, ' +
-          "Marketplace and Send/Receive). To audit those zips as Studio's notices list them, " +
-          "pass --studio-notices and --studio-lock with absolute paths to Studio's " +
-          'THIRD-PARTY-NOTICES.md and THIRD-PARTY-NOTICES.lock.json.',
+      ? `${notCovered}: ${EDITORS_CAVEAT}, though the extension listings audit those packages' ` +
+          "own versions; and any package an extension zip bundles that Studio's notices do not " +
+          'list, such as one added since they were last regenerated.'
+      : `${notCovered}: ${EDITORS_CAVEAT}; and the extension zips paratext-10-studio adds (the ` +
+          "Checking Assistant, Marketplace and Send/Receive). To audit those zips as Studio's " +
+          'notices list them, pass `-- --studio-notices <path> --studio-lock <path>` with ' +
+          "absolute paths to Studio's THIRD-PARTY-NOTICES.md and THIRD-PARTY-NOTICES.lock.json.",
   );
   return out;
 }
 
 function main(): number {
-  const report = auditShipped(REPO, parseArgs(process.argv.slice(2)), runNpmAudit);
+  const report = auditShipped(REPO, readOptions(process.argv.slice(2), process.env), runNpmAudit);
   formatReport(report).forEach((line) => console.log(line));
   return exitCodeFor(report);
 }

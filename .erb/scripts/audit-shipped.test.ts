@@ -6,15 +6,14 @@ import {
   auditShipped,
   buildSyntheticLockfile,
   exitCodeFor,
-  findLinkedRows,
   findShippedAdvisories,
   formatReport,
   getShippedSet,
   parseArgs,
+  readOptions,
 } from './audit-shipped';
 import type { TargetResult } from './audit-shipped';
 import { sha256 } from './third-party-notices/lock';
-import type { Lockfile } from './third-party-notices/types';
 
 const advisory = (name: string, n = 1, range = '*') => ({
   title: `${name} problem ${n}`,
@@ -189,38 +188,24 @@ describe('parseArgs', () => {
   });
 });
 
-// The shape npm writes for a dev package: the link has no version; its target folder's entry does.
-// Parsed from text, as the lockfile is, because `LockfileEntry` types every entry with a version.
-const linkedCoreLock: Lockfile = JSON.parse(`{
-  "packages": {
-    "dev-packages/staging/platform-editor": {
-      "name": "@eten-tech-foundation/platform-editor",
-      "version": "0.8.16"
-    },
-    "node_modules/@eten-tech-foundation/platform-editor": {
-      "resolved": "dev-packages/staging/platform-editor",
-      "link": true
-    },
-    "lib/vendored": { "name": "vendored", "version": "1.0.0" },
-    "node_modules/vendored": { "resolved": "lib/vendored", "link": true },
-    "node_modules/electron": { "version": "39.8.8" }
-  }
-}`);
+describe('readOptions', () => {
+  const notices = path.resolve('/studio/THIRD-PARTY-NOTICES.md');
+  const lock = path.resolve('/studio/THIRD-PARTY-NOTICES.lock.json');
 
-describe('findLinkedRows', () => {
-  it('finds a row core links from dev-packages at the listed version', () => {
-    const rows = [
-      { name: '@eten-tech-foundation/platform-editor', version: '0.8.16' },
-      { name: '@eten-tech-foundation/platform-editor', version: '0.8.15' },
-      { name: 'electron', version: '39.8.8' },
-    ];
-    expect([...findLinkedRows(rows, linkedCoreLock)]).toEqual([
-      '@eten-tech-foundation/platform-editor@0.8.16',
-    ]);
+  it('reads the options npm passes on after --', () => {
+    expect(readOptions(['--studio-notices', notices, '--studio-lock', lock], {})).toEqual({
+      notices,
+      lock,
+    });
   });
 
-  it('does not exempt a row linked from outside dev-packages', () => {
-    expect(findLinkedRows([{ name: 'vendored', version: '1.0.0' }], linkedCoreLock).size).toBe(0);
+  it('refuses options npm took as its own config, which the script never receives', () => {
+    expect(() =>
+      readOptions([], { npm_config_studio_notices: notices, npm_config_studio_lock: lock }),
+    ).toThrow(/npm kept --studio-notices and --studio-lock .* passing them .* after `--`/);
+    expect(() => readOptions([], { npm_config_studio_lock: lock })).toThrow(
+      /npm kept --studio-lock as its own config instead of passing it/,
+    );
   });
 });
 
@@ -230,6 +215,8 @@ describe('buildSyntheticLockfile', () => {
       { name: '@scope/a', version: '1.0.0' },
       { name: 'lucide-react', version: '1.8.0' },
       { name: 'lucide-react', version: '1.47.0' },
+      { name: 'other', version: '1.0.0' },
+      { name: 'other', version: '2.0.0' },
     ]);
     expect(lock.lockfileVersion).toBe(3);
     expect(lock.packages).toEqual({
@@ -240,17 +227,20 @@ describe('buildSyntheticLockfile', () => {
           '@scope/a': '1.0.0',
           'lucide-react': '1.8.0',
           'audit-shipped-listing-holder-2': '0.0.0',
+          other: '1.0.0',
         },
       },
       'node_modules/@scope/a': { version: '1.0.0' },
       'node_modules/lucide-react': { version: '1.8.0' },
       'node_modules/audit-shipped-listing-holder-2': {
         version: '0.0.0',
-        dependencies: { 'lucide-react': '1.47.0' },
+        dependencies: { 'lucide-react': '1.47.0', other: '2.0.0' },
       },
       'node_modules/audit-shipped-listing-holder-2/node_modules/lucide-react': {
         version: '1.47.0',
       },
+      'node_modules/other': { version: '1.0.0' },
+      'node_modules/audit-shipped-listing-holder-2/node_modules/other': { version: '2.0.0' },
     });
     expect(packageJson.dependencies).toEqual(lock.packages[''].dependencies);
   });
@@ -290,6 +280,23 @@ describe('auditShipped', () => {
   let notices: string;
   let studioLock: string;
 
+  // The shape npm writes for a dev package: the link has no version; its target folder's entry
+  // does. Parsed from text, as the lockfile is, because `LockfileEntry` types every entry with a
+  // version.
+  const coreLock = `{
+    "packages": {
+      "dev-packages/staging/platform-editor": {
+        "name": "@eten-tech-foundation/platform-editor",
+        "version": "0.8.16"
+      },
+      "node_modules/@eten-tech-foundation/platform-editor": {
+        "resolved": "dev-packages/staging/platform-editor",
+        "link": true
+      },
+      "node_modules/electron": { "version": "39.8.8" }
+    }
+  }`;
+
   const listingOf = (checkout: string, zip: string, rows: string[]) =>
     [
       `### ${zip} (built in ${checkout})`,
@@ -300,8 +307,8 @@ describe('auditShipped', () => {
     ].join('\n');
   const notItemized = (zip: string) =>
     `### ${zip}\n\nIts bundled dependencies are **not itemized** in this document. Elsewhere.\n`;
-  const writeStudio = (blocks: string[], recordedText?: string) => {
-    const text = [
+  const studioText = (blocks: string[]) =>
+    [
       '# Notices',
       '',
       '## Extensions packed from other repositories',
@@ -312,6 +319,8 @@ describe('auditShipped', () => {
       '## .NET data provider (NuGet)',
       '',
     ].join('\n');
+  const writeStudio = (blocks: string[], recordedText?: string) => {
+    const text = studioText(blocks);
     fs.writeFileSync(notices, text);
     fs.writeFileSync(
       studioLock,
@@ -320,12 +329,14 @@ describe('auditShipped', () => {
   };
   const report2 = (vulnerabilities = {}) => ({ auditReportVersion: 2, vulnerabilities });
   const studio = () => ({ notices, lock: studioLock });
+  const listingKeys = (cwd: string) =>
+    Object.keys(JSON.parse(fs.readFileSync(path.join(cwd, 'package-lock.json'), 'utf8')).packages);
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-shipped-test-'));
     repo = path.join(dir, 'core');
     fs.mkdirSync(repo);
-    fs.writeFileSync(path.join(repo, 'package-lock.json'), JSON.stringify(linkedCoreLock));
+    fs.writeFileSync(path.join(repo, 'package-lock.json'), coreLock);
     fs.writeFileSync(
       path.join(repo, 'THIRD-PARTY-NOTICES.lock.json'),
       JSON.stringify({ packages: [{ ecosystem: 'npm', name: 'dompurify', version: '3.4.12' }] }),
@@ -345,32 +356,86 @@ describe('auditShipped', () => {
     expect(formatReport(report)[0]).toBe('No shipped npm package version has a known advisory.');
   });
 
-  it("audits each listing's rows through a lockfile that leaves out the linked ones", () => {
+  it("throws core's failure without Studio options, so it is reported as before", () => {
+    expect(() =>
+      auditShipped(repo, undefined, () => {
+        throw new Error('npm audit failed: offline');
+      }),
+    ).toThrow('npm audit failed: offline');
+  });
+
+  it('audits every listing in one npm audit, and gives each listing its own rows', () => {
     writeStudio([
       listingOf('paratext-assistant', 'checking-assistant', [
         '@eten-tech-foundation/platform-editor@0.8.16',
         'lodash@4.17.20',
-        'quiet@1.0.0',
+        'shared@1.0.0',
+      ]),
+      listingOf('paratext-bible-internal-extensions', 'paratext-bible-marketplace', [
+        'js-yaml@3.13.0',
+        'shared@1.0.0',
       ]),
     ]);
     const audited: string[][] = [];
     const runAudit = (cwd: string) => {
       if (cwd === repo) return report2();
-      const lock = JSON.parse(fs.readFileSync(path.join(cwd, 'package-lock.json'), 'utf8'));
-      audited.push(Object.keys(lock.packages));
+      audited.push(listingKeys(cwd));
       return report2({
         lodash: { via: [advisory('lodash', 1, '<4.17.21')], nodes: ['node_modules/lodash'] },
+        'js-yaml': { via: [advisory('js-yaml', 1, '<3.13.1')], nodes: ['node_modules/js-yaml'] },
+        shared: { via: [advisory('shared')], nodes: ['node_modules/shared'] },
         webpack: { via: [advisory('webpack')], nodes: ['node_modules/webpack'] },
       });
     };
     const report = auditShipped(repo, studio(), runAudit);
-    expect(audited).toEqual([['', 'node_modules/lodash', 'node_modules/quiet']]);
-    const listing = report.targets[1];
-    expect(listing.label).toBe('paratext-assistant (checking-assistant)');
-    expect([...(listing.found?.keys() ?? [])]).toEqual(['lodash@4.17.20']);
-    expect(listing.linked).toEqual(['@eten-tech-foundation/platform-editor@0.8.16']);
+    // The editor packages core links are ordinary rows here, audited by name and version.
+    expect(audited).toEqual([
+      [
+        '',
+        'node_modules/@eten-tech-foundation/platform-editor',
+        'node_modules/lodash',
+        'node_modules/shared',
+        'node_modules/js-yaml',
+      ],
+    ]);
+    expect(report.targets.map((t) => [t.label, [...(t.found?.keys() ?? [])]])).toEqual([
+      ['paranext-core', []],
+      ['paratext-assistant (checking-assistant)', ['lodash@4.17.20', 'shared@1.0.0']],
+      [
+        'paratext-bible-internal-extensions (paratext-bible-marketplace)',
+        ['js-yaml@3.13.0', 'shared@1.0.0'],
+      ],
+    ]);
     expect(report.notCovered).toEqual([]);
     expect(exitCodeFor(report)).toBe(1);
+  });
+
+  it("marks every listing not covered when their audit fails, still printing core's block", () => {
+    writeStudio([
+      listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0']),
+      listingOf('paratext-bible-internal-extensions', 'paratext-bible-marketplace', ['b@1.0.0']),
+    ]);
+    let listingDir = '';
+    const report = auditShipped(repo, studio(), (cwd) => {
+      if (cwd === repo) return report2();
+      listingDir = cwd;
+      throw new Error('npm audit failed: offline');
+    });
+    expect(fs.existsSync(listingDir)).toBe(false);
+    expect(report.targets[0].found?.size).toBe(0);
+    expect(report.notCovered).toEqual([
+      { subject: 'paratext-assistant (checking-assistant)', reason: 'npm audit failed: offline' },
+      {
+        subject: 'paratext-bible-internal-extensions (paratext-bible-marketplace)',
+        reason: 'npm audit failed: offline',
+      },
+    ]);
+    const lines = formatReport(report);
+    expect(lines.slice(0, 2)).toEqual([
+      '== paranext-core ==',
+      'No shipped npm package version has a known advisory.',
+    ]);
+    expect(exitCodeFor(report)).toBe(2);
   });
 
   it('reports a not-itemized zip and a listing with no rows as not covered', () => {
@@ -378,7 +443,9 @@ describe('auditShipped', () => {
       listingOf('paratext-assistant', 'checking-assistant', []),
       notItemized('paratext-bible-send-receive'),
     ]);
-    const report = auditShipped(repo, studio(), () => report2());
+    const runAudit = vi.fn(() => report2());
+    const report = auditShipped(repo, studio(), runAudit);
+    expect(runAudit).toHaveBeenCalledTimes(1);
     expect(report.notCovered.map((n) => n.subject)).toEqual([
       'paratext-assistant (checking-assistant)',
       'paratext-bible-send-receive',
@@ -398,6 +465,19 @@ describe('auditShipped', () => {
       },
     ]);
     expect(exitCodeFor(report)).toBe(2);
+  });
+
+  it('names line endings when a CRLF copy is otherwise the document its lock was written beside', () => {
+    const text = studioText([listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0'])]);
+    fs.writeFileSync(notices, text.replace(/\n/g, '\r\n'));
+    fs.writeFileSync(studioLock, JSON.stringify({ documentSha256: sha256(text), packages: [] }));
+    const report = auditShipped(repo, studio(), () => report2());
+    expect(report.notCovered).toEqual([
+      {
+        subject: "the extension zips Studio's notices describe",
+        reason: expect.stringMatching(/CRLF line endings/),
+      },
+    ]);
   });
 
   it('reports a document without the section as not covered', () => {
@@ -427,7 +507,7 @@ describe('auditShipped', () => {
 });
 
 describe('exitCodeFor', () => {
-  const clean: TargetResult = { label: 'paranext-core', found: new Map(), linked: [] };
+  const clean: TargetResult = { label: 'paranext-core', found: new Map() };
   const flagged: TargetResult = { ...clean, found: new Map([['a@1.0.0', [advisory('a')]]]) };
   const notCovered = [{ subject: 'checking-assistant', reason: 'not itemized' }];
 
