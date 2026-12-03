@@ -3,10 +3,10 @@
  *
  * `killDevServerProcess` is a one-line delegate to {@link killProcessTree}. The cross-platform kill
  * mechanics themselves — taskkill vs. process-group signalling, the ESRCH/EPERM liveness reads —
- * are pinned directly against `killProcessTree` in `fixtures/helpers.test.ts`. What stays here is
- * specific to this call site: that `killDevServerProcess` forwards its pid, SIGTERM, and platform
- * through unchanged, plus one integration case (EPERM-means-alive) that is not exercised anywhere
- * else, since `helpers.test.ts`'s own `killProcessTree` tests inject `isPidAlive` directly rather
+ * are pinned directly against `killProcessTree` in `.erb/scripts/process-tree.util.test.ts`. What
+ * stays here is specific to this call site: that `killDevServerProcess` forwards its pid, SIGTERM,
+ * and platform through unchanged, plus one integration case (EPERM-means-alive) that is not
+ * exercised anywhere else, since `process-tree.util.test.ts` injects `isPidAlive` directly rather
  * than going through its real EPERM interpretation.
  */
 import { execFileSync } from 'node:child_process';
@@ -69,11 +69,12 @@ describe('stopping the renderer dev server on the platform that spawned it', () 
 
   it('still calls taskkill when the liveness probe is refused with EPERM', () => {
     // A refused signal (Windows, or a pid owned by another user) proves the process EXISTS — the
-    // same EPERM-is-alive reading `isPidAlive` in fixtures/helpers.ts makes for the backup-ownership
-    // checks. Reading it as dead here would skip taskkill for a dev server that is actually still
-    // running under a different permission context, leaving it holding the port. This is the one
-    // case not already covered by killProcessTree's own tests in helpers.test.ts, which inject
-    // isPidAlive directly rather than exercising its real EPERM interpretation.
+    // same EPERM-is-alive reading `isPidAlive` in `.erb/scripts/process-tree.util.ts` makes for the
+    // backup-ownership checks. Reading it as dead here would skip taskkill for a dev server that is
+    // actually still running under a different permission context, leaving it holding the port.
+    // This is the one case not already covered by killProcessTree's own tests in
+    // `process-tree.util.test.ts`, which inject isPidAlive directly rather than exercising its real
+    // EPERM interpretation.
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
       const error: NodeJS.ErrnoException = new Error('operation not permitted');
       error.code = 'EPERM';

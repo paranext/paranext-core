@@ -8,7 +8,7 @@
  * Run via: npm run build:themes
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -156,6 +156,12 @@ if (process.argv[1] === scriptPath) {
   const cssContent = readFileSync(cssPath, 'utf-8');
   const themes = parseCssThemes(cssContent);
   const json = `${JSON.stringify(themes, undefined, 2)}\n`;
-  writeFileSync(outputPath, json);
-  console.log(`Generated ${outputPath}`);
+  // Written only when it changes: dev watchers (nodemon, webpack) restart or recompile on any write,
+  // and the library watcher runs this on every `npm start`
+  if (existsSync(outputPath) && readFileSync(outputPath, 'utf-8') === json) {
+    console.log(`${outputPath} is up to date`);
+  } else {
+    writeFileSync(outputPath, json);
+    console.log(`Generated ${outputPath}`);
+  }
 }

@@ -89,11 +89,12 @@ export function clearInheritedPidFile(pidFile: string): void {
  * via `process.kill(-pid)` — without it, the shell child inherits the parent's PGID and
  * `process.kill(-pid)` throws ESRCH. Windows has no addressable process group for `detached` to
  * create, so global-teardown reaches the tree there via `taskkill /t` instead (see
- * `killProcessTree` in `fixtures/helpers.ts`), and `detached` is left off there: combined with
- * `windowsHide`, Node would otherwise request DETACHED_PROCESS on Windows, and Windows silently
- * ignores CREATE_NO_WINDOW whenever DETACHED_PROCESS is also set — the two flags would lose to each
- * other, reopening the visible console window `windowsHide` exists to suppress. Splitting them by
- * platform keeps both properties: a killable tree on POSIX, no console window on Windows.
+ * `killProcessTree` in `.erb/scripts/process-tree.util.ts`), and `detached` is left off there:
+ * combined with `windowsHide`, Node would otherwise request DETACHED_PROCESS on Windows, and
+ * Windows silently ignores CREATE_NO_WINDOW whenever DETACHED_PROCESS is also set — the two flags
+ * would lose to each other, reopening the visible console window `windowsHide` exists to suppress.
+ * Splitting them by platform keeps both properties: a killable tree on POSIX, no console window on
+ * Windows.
  *
  * `windowsHide` is set on every platform regardless: a detached (and/or shell-wrapped) child gets
  * its own console window on Windows unless told otherwise — Node's own doc for `detached`: "On
@@ -295,7 +296,13 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
       // Must clear ELECTRON_RUN_AS_NODE for the env to be clean.
       // SKIP_START_MAIN tells the webpack dev server's setupMiddlewares to skip
       // spawning start:main — Playwright launches Electron directly via electron.launch().
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, SKIP_START_MAIN: '1' },
+      // PT_NO_LIBRARY_WATCH keeps the library watcher off: E2E tests the committed library dist/.
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: undefined,
+        SKIP_START_MAIN: '1',
+        PT_NO_LIBRARY_WATCH: 'true',
+      },
     });
 
     // The child holds its own copy of the descriptors now, so release the parent's. Leaving it open

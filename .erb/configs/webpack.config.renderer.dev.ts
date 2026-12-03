@@ -10,6 +10,7 @@ import ReactRefreshWebpackPlugin from '@pmmmwh/react-refresh-webpack-plugin';
 import baseConfig from './webpack.config.base';
 import webpackPaths from './webpack.paths';
 import checkNodeEnv from '../scripts/check-node-env';
+import { startLibraryWatcher } from '../scripts/library-watch/library-watcher-process';
 import { buildTailwindCssRule, tailwindEntryTest } from './tailwind-css-rule';
 
 // When an ESLint server is running, we can't set the NODE_ENV so we'll check if it's
@@ -258,6 +259,10 @@ const configuration: webpack.Configuration = {
         }),
         name: 'Extension Builder',
       });
+
+      // Not linked into `childProcessInfos`: when a linked process closes, all of them are killed
+      // and `npm start` exits, but the library watcher stopping should not end the app.
+      startLibraryWatcher(process.env);
 
       // When running E2E tests, Playwright launches Electron directly via electron.launch().
       // Skip spawning start:main to avoid a second Electron instance conflicting with the
