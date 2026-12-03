@@ -66,7 +66,8 @@ $find-current-result-highlight-bg: rgb(255 213 0 / 40%);
 // sides of a character style's edge) rounds only its outer corners: the leading corners of its
 // first element and the trailing corners of its last. Each selector names the base class too, so it
 // outranks the corner overrides a registered annotation style puts on its own middle elements
-// (specificity (0,1,0)) and a match inside such an annotation keeps its corners.
+// (specificity (0,1,0)) and a match inside such an annotation keeps its corners, unless that
+// style's `borderRadius` is `!important`.
 .editor-typed-mark-external-find-result-highlight.editor-typed-markStart-external-find-result-highlight {
   border-start-start-radius: 2px;
   border-end-start-radius: 2px;

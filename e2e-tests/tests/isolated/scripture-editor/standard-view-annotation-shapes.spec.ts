@@ -8,7 +8,9 @@
  * come from the chapter's own USJ, read from the project data provider that feeds the editor — the
  * locations a real caller computes.
  *
- * Scenarios, one step each, each on its own paragraph so no step moves another step's locations:
+ * Scenarios, one step each, each on paragraphs no other step edits, so no step moves another step's
+ * locations (the two box steps share one paragraph and annotate different verses in it, editing
+ * nothing):
  *
  * - A comment from the last word of one verse to the first word of the next becomes one mark on each
  *   side of the verse number. The verse number stays outside both marks, exactly one space still
@@ -28,6 +30,8 @@
  * - A registered box style draws one box over every element an annotation across a verse number
  *   paints, and an annotation of a second box-styled type inside it keeps both its sides on the
  *   element in the outer one's middle.
+ * - With the two types registered the other way round (the outer one later), the outer box runs on
+ *   unbroken across the inner annotation's element.
  * - A caret clicked past a paragraph's trailing footnote stays there when a marker literal typed
  *   earlier in the same paragraph settles, and is reported at the footnote's closer.
  * - An annotation on a collapsed footnote's text, styled with a box that carries its own

@@ -3114,8 +3114,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   priority. Logical properties put the start on the right in right-to-left text. Core's hard-coded
   Find current-result style and Enhanced Resources' marble-word rules
   (`scripture-pane.component.tsx`) round only their outer corners the same way, by hand; Find's
-  corner rules name the base class with the edge class, so a registered override does not square the
-  corners of a match inside a registered annotation.
+  corner rules name the base class with the edge class, so a registered normal-priority override
+  does not square the corners of a match inside a registered annotation.
 - **Alternatives:** **Sibling selectors** (`.x + .x`, `.x:has(+ .x)`) — rejected: they work only
   between adjacent siblings, not into or out of a char span or a note, and an extension cannot write
   a selector through the style API. **`data-` attributes** — rejected: these are per-type style
@@ -3143,13 +3143,18 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   that outranks the base rule (`.text-spacing .verse`) keeps its own spacing, and an important host
   value is matched only by an important override (and an important value also outranks
   `.text-spacing .verse`). An element two box annotations paint shows one value per property, the
-  winning type's (`!important`, else registered later): the winning box stays whole across it and
-  the losing box is hidden there. A host stylesheet that draws an
-  annotation's edges itself, like Find's corners, needs more than (0,1,0) on its edge rules to keep
-  them under a registered override; at (0,2,0) Find's corners also beat a registered type's base
-  `borderRadius` on the element where the current match starts or ends, and a registered
-  `!important` radius still squares them. Both are brief and cosmetic. A
-  line wrap inside an annotation leaves the line ends open, as one long inline element does. An
+  winning type's (`!important`, else registered later, also between two `!important` values), and
+  that property's sides follow the same winner: the element keeps the side where it is the winning
+  annotation's edge and loses it in the winner's middle, in either registration order. The winner is
+  picked property by property, so two types that set different box properties each draw their own
+  there (an inner border still shows where an outer type that sets only padding wins the padding). A
+  host stylesheet that draws an annotation's edges itself, like Find's corners, needs more than
+  (0,1,0) on its edge rules to keep them under a registered override. At (0,2,0) Find's corners also
+  beat a registered type's normal base `borderRadius` on the element where the current match starts
+  or ends; a registered `!important` radius beats them instead, squaring them on that annotation's
+  middle elements and replacing the 2px with its own radius at its edges. Both are brief and
+  cosmetic.
+  A line wrap inside an annotation leaves the line ends open, as one long inline element does. An
   element a collapsed note hides (anything in its content but its caller, decided from the tree so
   it holds in a hidden tab) never counts as first or last: a box running into a collapsed footnote
   ends on the last element still shown, its caller included, and moves into the note's content as it

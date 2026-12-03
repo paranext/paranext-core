@@ -268,6 +268,25 @@ describe('AnnotationStyleDataProviderEngine stylesheet', () => {
     );
   });
 
+  it('lets the later of two important values win a box property', async () => {
+    const engine = new AnnotationStyleDataProviderEngine();
+    await engine.registerAnnotationStyle('first', { border: '1px solid green !important' });
+    await engine.registerAnnotationStyle('second', { border: '2px solid blue !important' });
+    const stylesheet = await engine.getAnnotationStylesheet();
+    expect(stylesheet).toContain(
+      rule(
+        '.editor-typed-mark-external-second:where(:not(.editor-typed-markStart-external-second))',
+        'border-inline-start: none !important',
+      ),
+    );
+    expect(stylesheet).toContain(
+      rule(
+        '.editor-typed-mark-external-first:where(:not(.editor-typed-markStart-external-first, .editor-typed-markStart-external-second))',
+        'border-inline-start: none !important',
+      ),
+    );
+  });
+
   it('writes the rules again without a deleted type', async () => {
     const engine = new AnnotationStyleDataProviderEngine();
     const nonce = await engine.registerAnnotationStyle('outer', { padding: '1px' });

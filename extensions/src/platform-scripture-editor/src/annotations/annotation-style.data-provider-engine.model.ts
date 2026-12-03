@@ -46,21 +46,18 @@ function isImportant(value: string | number): boolean {
   return /!\s*important\s*$/i.test(String(value));
 }
 
+/** A registered type's value for one property, with the type's place in registration order. */
+type RegisteredValue = { value: string | number; index: number };
+
 /**
- * Whether the base rule of the type registered at `index` with `value` wins a property on an
- * element over the base rule of the type registered at `otherIndex` with `otherValue`: an
- * `!important` value against a normal one, otherwise the rule registered later (the base rules have
- * one specificity and are written in registration order).
+ * Whether `challenger`'s base rule wins a property on an element over `incumbent`'s: an
+ * `!important` value against a normal one, otherwise the type registered later (the base rules have
+ * one specificity and are written in registration order), also when both are `!important`.
  */
-function winsOver(
-  value: string | number,
-  index: number,
-  otherValue: string | number,
-  otherIndex: number,
-): boolean {
-  const isValueImportant = isImportant(value);
-  if (isValueImportant !== isImportant(otherValue)) return isValueImportant;
-  return index > otherIndex;
+function winsOver(challenger: RegisteredValue, incumbent: RegisteredValue): boolean {
+  const isChallengerImportant = isImportant(challenger.value);
+  if (isChallengerImportant !== isImportant(incumbent.value)) return isChallengerImportant;
+  return challenger.index > incumbent.index;
 }
 
 /**
@@ -97,13 +94,12 @@ function cssRule(selector: string, declarations: string[]): string | undefined {
  * (0,1,0) (the `:not()` sits inside `:where()`) and comes after every base rule. So a stylesheet
  * rule that outranks a base rule (the formatted views' `.text-spacing .verse` spacing) also
  * outranks the override. An override for a side skips an element carrying that edge class of its
- * own type, or of any type whose base rule wins that property over its own ({@link winsOver}): an
- * element that is the edge of an annotation drawn over this one keeps that annotation's side, so an
- * inner box stays whole inside an outer one, while an element that is the edge only of an
- * annotation this one is drawn over loses the side like any other middle element, so the winning
- * box stays whole whichever type was registered first. Where two such annotations paint one
- * element, that element shows one value per property: the `!important` one, or else the one of the
- * type registered later.
+ * own type, or of any type whose base rule wins that property over its own ({@link winsOver}). Where
+ * two annotations paint one element, the element shows one value per property, the winner's, and
+ * that property's sides follow the same winner: at an edge of the winning annotation the element
+ * keeps the side, and in its middle the side is removed, in either registration order. The winner
+ * is picked property by property, so two types that set different box properties each draw their
+ * own (an inner border can show inside an outer padding the outer type wins).
  *
  * An annotation that paints one element carries both edge classes, so nothing is removed and it is
  * drawn exactly as the style reads. A middle element loses both inline sides. An element no edge
@@ -123,22 +119,28 @@ function stylesheetRules(entries: AnnotationStyleEntry[]): string[] {
     });
     bases.push(cssRule(base, every));
 
+    // Per box property this type sets, the types whose edge spares an element from its overrides:
+    // this type, and every type whose base rule wins the property over this one's.
+    const sparing = new Map<BoxProperty, { value: string | number; types: string[] }>();
+    BOX_PROPERTIES.forEach((key) => {
+      const value = definition[key];
+      if (value === undefined) return;
+      const own: RegisteredValue = { value, index };
+      const types = entries
+        .filter((other, otherIndex) => {
+          const otherValue = other.definition[key];
+          if (otherValue === undefined) return false;
+          return otherIndex === index || winsOver({ value: otherValue, index: otherIndex }, own);
+        })
+        .map((other) => classType(other.typeName));
+      sparing.set(key, { value, types });
+    });
+
     SIDES.forEach(({ side, edgeClass }) => {
       // The overrides of one side, grouped by the edge classes that exempt an element from them.
       const removedByExemptions = new Map<string, string[]>();
-      BOX_PROPERTIES.forEach((key) => {
-        const value = definition[key];
-        if (value === undefined) return;
-        const exemptions = entries
-          .filter((entry, other) => {
-            const otherValue = entry.definition[key];
-            return (
-              otherValue !== undefined &&
-              (other === index || winsOver(otherValue, other, value, index))
-            );
-          })
-          .map((entry) => `.${edgeClass}-${classType(entry.typeName)}`)
-          .join(', ');
+      sparing.forEach(({ value, types }, key) => {
+        const exemptions = types.map((type) => `.${edgeClass}-${type}`).join(', ');
         const priority = isImportant(value) ? ' !important' : '';
         const removed = removedByExemptions.get(exemptions) ?? [];
         removed.push(
