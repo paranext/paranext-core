@@ -215,7 +215,9 @@ export interface WebViewServiceShard extends WebViewServiceType {
    * source window holds the pointer during the drag, no pointer event reaches any other window, so
    * any event since the drag began is the OS handing the pointer, at the release, to whichever
    * window is on top at that point — however its timestamp compares with the main process's own
-   * record of the release, and including one that arrived before this call.
+   * record of the release, and including one that arrived before this call. That the source holds
+   * the pointer was measured on Windows and X11 with a mouse; macOS, and pen or touch input, are
+   * unverified.
    *
    * @param sessionId The drag session, as the main process named it
    * @param point Where the tab was released, in this window's document coordinates

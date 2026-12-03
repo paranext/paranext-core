@@ -125,7 +125,7 @@ import mintFreshWebViewIds, {
   type MintedWebViewIdMap,
 } from '@renderer/components/docking/mint-web-view-ids.util';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
-import { TabDropPlacement } from '@shared/models/tab-drag.model';
+import { isTabDropPlacement, TabDropPlacement } from '@shared/models/tab-drag.model';
 import {
   getCrossWindowDock,
   placeTabInDock,
@@ -4213,6 +4213,16 @@ async function adoptWebView(
   // Ahead of everything, including the state seeding below: a move that lands in a window on its
   // way out loses the web view outright, since its source tab closed before this window was asked
   throwIfWindowIsClosing(`adopt web view ${savedWebViewDefinition.id}`);
+  // A malformed placement is not worth failing the move over: the web view opens where a move from
+  // the tab menu puts it
+  if (placement !== undefined && !isTabDropPlacement(placement)) {
+    logger.warn(
+      `Ignoring a malformed placement for adopted web view ${savedWebViewDefinition.id}: ${JSON.stringify(placement)}`,
+    );
+    // Parameter reassigned on purpose: everything below reads the checked value
+    // eslint-disable-next-line no-param-reassign
+    placement = undefined;
+  }
   await waitForInitialize();
   await waitForLayoutLoadToSettle();
   // Again, because the wait above parks for as long as a load takes and this window's close can be

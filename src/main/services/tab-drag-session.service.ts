@@ -124,6 +124,8 @@ function escapeHtml(text: string): string {
 function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(): void } {
   let window: BrowserWindow | undefined;
   let title = '';
+  /** The title the label's page was last loaded with, so a drag reloads it at most once */
+  let renderedTitle: string | undefined;
 
   const ensureWindow = (): BrowserWindow => {
     if (window && !window.isDestroyed()) return window;
@@ -169,7 +171,10 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
     },
     show(point) {
       const ghostWindow = ensureWindow();
-      render(ghostWindow);
+      if (renderedTitle !== title) {
+        renderedTitle = title;
+        render(ghostWindow);
+      }
       place(ghostWindow, point);
       ghostWindow.showInactive();
       // Above any always-on-top window another application raised since the last drag
@@ -184,6 +189,7 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(
     destroy() {
       if (window && !window.isDestroyed()) window.destroy();
       window = undefined;
+      renderedTitle = undefined;
     },
   };
 }
@@ -194,6 +200,8 @@ const ghost = createGhost();
  * Name of the end-to-end test hook on `globalThis` in the main process. Present only in a dev build
  * launched with `PT_E2E_TAB_DRAG_SEAM=true`, which only an e2e spec's launch environment sets.
  */
+// `e2e-tests/tests/isolated/multi-window/tab-tear-off.spec.ts` spells this name out (the e2e
+// project cannot import main-process code); rename both together
 export const TAB_DRAG_TEST_POINTER_GLOBAL = '__ptTabDragTestPointer';
 
 /**
@@ -288,7 +296,9 @@ function isSize(value: unknown): value is { width: number; height: number } {
     'width' in value &&
     'height' in value &&
     isFiniteNumber(value.width) &&
-    isFiniteNumber(value.height)
+    isFiniteNumber(value.height) &&
+    value.width >= 0 &&
+    value.height >= 0
   );
 }
 

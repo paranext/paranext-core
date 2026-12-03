@@ -76,6 +76,17 @@ async function setTestPointer(
   );
 }
 
+/**
+ * Whether the floating label that follows a dragged tab outside its window is showing: the one
+ * visible window of the app that cannot take focus. Shows that the main process is tracking the
+ * drag.
+ */
+async function isDragLabelShown(electronApp: ElectronApplication): Promise<boolean> {
+  return electronApp.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().some((win) => win.isVisible() && !win.isFocusable()),
+  );
+}
+
 /** A screen point outside every window of the app, on the display `windowId` is on */
 async function pointOutsideWindows(
   electronApp: ElectronApplication,
@@ -146,6 +157,9 @@ test.describe('tearing a tab off', () => {
       await startDrag(mainPage, newTabId);
       await setTestPointer(electronApp, outside);
       await mainPage.waitForTimeout(POINTER_SETTLE_MS);
+      // The control: the drag is tracked, so what Escape does below is the cancel, not a drag that
+      // never began
+      await expect.poll(() => isDragLabelShown(electronApp), { timeout: 10_000 }).toBe(true);
       await mainPage.keyboard.press('Escape');
       await mainPage.mouse.up();
       await waitForAppWindowCount(electronApp, 1, 30_000, 'Escape to open no window', {
@@ -163,11 +177,12 @@ test.describe('tearing a tab off', () => {
       await focusWindowAndWaitForRouting(electronApp, window1Id);
       await startDrag(mainPage, newTabId);
       await setTestPointer(electronApp, outside);
-      await mainPage.waitForTimeout(POINTER_SETTLE_MS);
+      await expect.poll(() => isDragLabelShown(electronApp), { timeout: 10_000 }).toBe(true);
       await mainPage.mouse.up();
       await waitForAppWindowCount(electronApp, 2, 120_000, 'the torn-off tab to get a window', {
         stableForMs: WINDOW_COUNT_STABLE_MS,
       });
+      expect(await isDragLabelShown(electronApp)).toBe(false);
       await setTestPointer(electronApp, undefined);
       createdPage = getAppPages(electronApp).find((page) => getWindowIdOfPage(page) !== window1Id);
       if (!createdPage) throw new Error('no second window');
@@ -207,7 +222,9 @@ test.describe('tearing a tab off', () => {
       const outsideBoth = await pointOutsideWindows(electronApp, createdId);
       await startDrag(createdPage, newTabId);
       await setTestPointer(electronApp, outsideBoth);
-      await createdPage.waitForTimeout(POINTER_SETTLE_MS);
+      // The control: the drag is tracked, so staying put below is the only-tab rule, not a drag
+      // the main process never saw
+      await expect.poll(() => isDragLabelShown(electronApp), { timeout: 10_000 }).toBe(true);
       await createdPage.mouse.up();
       await waitForAppWindowCount(electronApp, 2, 30_000, 'an only tab to stay put', {
         stableForMs: WINDOW_COUNT_STABLE_MS,

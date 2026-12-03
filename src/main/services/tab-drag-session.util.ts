@@ -286,21 +286,27 @@ export class TabDragSessionController {
         );
       }
       session.overInFlight = undefined;
-      const next = session.pendingOver;
-      session.pendingOver = undefined;
-      // Only while the pointer is still over that window: a point queued before it left must not
-      // draw an indicator again after its `dragLeave`
-      if (
-        next &&
-        this.active === session &&
-        !session.isReleasing &&
-        session.where.kind === 'target' &&
-        session.where.windowId === next.windowId
-      )
-        this.over(session, next.windowId, next.point);
+      this.sendPendingOver(session);
     };
-    // Never rejects: a failure is logged above
+    // Never rejects: `dragOver`'s failure is caught above, and `sendPendingOver` only starts another
+    // such call
     send();
+  }
+
+  /** Send the newest point queued while a `dragOver` was in flight, if it still applies */
+  private sendPendingOver(session: ActiveSession): void {
+    const next = session.pendingOver;
+    session.pendingOver = undefined;
+    // Only while the pointer is still over that window: a point queued before it left must not
+    // draw an indicator again after its `dragLeave`
+    if (
+      next &&
+      this.active === session &&
+      !session.isReleasing &&
+      session.where.kind === 'target' &&
+      session.where.windowId === next.windowId
+    )
+      this.over(session, next.windowId, next.point);
   }
 
   private leave(windowId: string, sessionId: string): void {
@@ -330,18 +336,27 @@ export class TabDragSessionController {
     const lastTarget = session.where.kind === 'target' ? session.where.windowId : undefined;
     if (lastTarget !== undefined && lastTarget !== windowId) this.leave(lastTarget, session.id);
 
+    let result: TabDragResult;
     try {
-      const result = await this.decideRelease(session, point, windowId);
+      result = await this.decideRelease(session, point, windowId);
       this.deps.log.info(`Drag ${session.id} of ${start.webViewId} ended: ${result.kind}`);
-      return result;
     } catch (e) {
       this.deps.log.warn(
         `Drag ${session.id} of ${start.webViewId} could not finish: ${getErrorMessage(e)}`,
       );
-      return { kind: 'failed', error: getErrorMessage(e) };
-    } finally {
-      if (this.active === session) this.active = undefined;
+      result = { kind: 'failed', error: getErrorMessage(e) };
     }
+    // Whatever the window under the release showed for this drag goes, unless the tab landed there
+    // (the window that adopts it clears it itself): a covered window the tab tore off from, a window
+    // that could not place the point, or a drop that failed
+    if (
+      windowId !== undefined &&
+      windowId !== start.sourceWindowId &&
+      result.kind !== 'dropped-in-window'
+    )
+      this.leave(windowId, session.id);
+    if (this.active === session) this.active = undefined;
+    return result;
   }
 
   private async decideRelease(
@@ -355,9 +370,10 @@ export class TabDragSessionController {
 
     if (windowId !== undefined) {
       const clientPoint = this.deps.toClientPoint(windowId, point);
-      // A window that cannot say where the point is in it is going away; whatever it showed for
-      // this drag still has to go
-      if (!clientPoint) this.leave(windowId, session.id);
+      if (!clientPoint)
+        this.deps.log.debug(
+          `Drag ${session.id} released over window ${windowId}, which can no longer place the point; tearing off instead`,
+        );
       else {
         const resolution = await this.deps.targets.resolveDrop(
           windowId,

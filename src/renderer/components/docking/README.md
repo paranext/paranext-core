@@ -202,8 +202,7 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged
   group's classes, and a copy of the dragged tab's header, whose text the drag tracker reads as the
   tab's title) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
-  `startDrag`; rc-dock ends its own drag (listeners get `null`) on a release outside the window,
-  which the drag tracker relies on; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
+  `startDrag`; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
   `pointer-events: none` elements) and walks up parents, first acceptor wins — so a target
   painted above `.dock-drop-edge` takes the drop there, and one that rejects never falls through
   to the edge layer beside it; `DockPanel` renders its drop layer after its other children, so a
@@ -217,6 +216,9 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   lose its splits silently); a `.dock-panel` element is replaced only by remounting its `DockPanel`
   (`DockBox` keys it by panel id, and `DragDropDiv` keeps its element), which remounts the join
   zone too, so `TabGroupJoinDropZone` looks the element up once per drag.
+- **A release outside the window:** rc-dock keeps receiving the pointer while its button is held
+  outside the window, and ends its drag normally (drag-state listeners get `null`) on a release
+  there. The drag tracker relies on that to report the end of a drag that left the window.
 
 ---
 

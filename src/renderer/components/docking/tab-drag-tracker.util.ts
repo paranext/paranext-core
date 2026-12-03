@@ -52,7 +52,9 @@ function hasOtherTabs(dock: DockLayout, tabId: string): boolean {
  *
  * Rc-dock reports a drag's start and its end (drop, release over nothing, or Escape) through its
  * drag-state listeners, but not which of them ended it. Escape is the one that must not move the
- * tab, so the tracker watches for it itself while a drag is tracked.
+ * tab, so the tracker watches for it itself while a drag is tracked. Escape reaches it only while
+ * this document has keyboard focus: pressing a tab header to drag it moves focus out of a web view
+ * into this document, so the key arrives here in practice.
  *
  * See `adr-cross-window-tab-drag-coordinated-by-main` in `Architecture-Decisions.md`.
  *
@@ -60,13 +62,17 @@ function hasOtherTabs(dock: DockLayout, tabId: string): boolean {
  */
 export function installTabDragTracker(options: TabDragTrackerOptions): () => void {
   const { document } = options;
-  /** Where the primary button last went down, which is where the pointer holds the dragged tab */
+  /**
+   * Where the primary button, pen or finger last went down, which is where the pointer holds the
+   * dragged tab. `pointerdown` rather than `mousedown`: rc-dock starts a touch drag from
+   * `touchstart`, which fires no `mousedown` first
+   */
   let lastPointerDown: ClientPoint | undefined;
   let tracked: TrackedDrag | undefined;
   /** A drag rc-dock has ended whose outcome is not read yet: the event that ended it may be Escape */
   let ending: TrackedDrag | undefined;
 
-  const onMouseDown = (event: MouseEvent) => {
+  const onPointerDown = (event: MouseEvent) => {
     if (event.button === 0) lastPointerDown = { x: event.clientX, y: event.clientY };
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -143,11 +149,11 @@ export function installTabDragTracker(options: TabDragTrackerOptions): () => voi
     else end();
   };
 
-  document.addEventListener('mousedown', onMouseDown, true);
+  document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('keydown', onKeyDown, true);
   addDragStateListener(onDragStateChange);
   return () => {
-    document.removeEventListener('mousedown', onMouseDown, true);
+    document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('keydown', onKeyDown, true);
     removeDragStateListener(onDragStateChange);
   };
