@@ -175,13 +175,15 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged
   group's classes, and a copy of the dragged tab's header, whose text the drag tracker reads as the
   tab's title) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
-  `startDrag`; rc-dock ends its own drag (listeners get `null`) on a release outside the window,
-  which the drag tracker relies on; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
+  `startDrag`; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
   `pointer-events: none` elements) and walks up parents, first acceptor wins; `TabCache.onDragOver`
   picks `after-tab` past a tab's midpoint and draws a fixed 30px indicator; `DockPanel` mounts its
   drop layer (`.dock-drop-edge` in edge mode, positioned `top: 30px` by rc-dock — overridden by
   this app, see `dock-layout-wrapper.component.scss`) only after its own `onDragOver` runs; rc-tabs
   11.16.1 never measures the operations box and keeps the active tab scrolled into view.
+- **A release outside the window:** rc-dock keeps receiving the pointer while its button is held
+  outside the window, and ends its drag normally (drag-state listeners get `null`) on a release
+  there. The drag tracker relies on that to report the end of a drag that left the window.
 
 ---
 

@@ -2351,8 +2351,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     running.
 - **Consequences:** Native Wayland is unsupported: there the drag never leaves the source window
   (Electron 45 runs this app under X11/XWayland by default on Linux, so this is not the default
-  path). A window covered by another application's always-on-top window is torn off from rather
-  than dropped into. A release over another window counts its OS pointer event, so a synthetic
+  path). That no pointer event reaches another window during a drag was measured on Windows and
+  X11 with a mouse; macOS, pen and touch are unverified. A release where another application's
+  window covers one of this app's windows tears off rather than dropping into the covered window.
+  The begin request is renderer-only but names its source window itself (main's request handlers
+  cannot tell which window sent a request), so main accepts it only from the focused window; a
+  renderer naming the focused window as its source is trusted, and a new begin replaces a drag
+  still tracked. A release over another window counts its OS pointer event, so a synthetic
   pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off through
   a test-only pointer hook (`PT_E2E_TAB_DRAG_SEAM`, dev builds only), and a cross-window drop is
   verified live. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an

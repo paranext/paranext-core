@@ -59,6 +59,15 @@ describe('pointer arrival for a cross-window tab drop', () => {
     await expect(answer).resolves.toBe(true);
   });
 
+  it('reports the pointer as arrived when its event comes while main is waiting for it', async () => {
+    const answer = resolveTabDrop('session', { x: 1, y: 2 }, 9_000, 100);
+    await vi.advanceTimersByTimeAsync(4);
+
+    document.dispatchEvent(new Event('pointerover'));
+
+    await expect(answer).resolves.toEqual({ pointerArrived: true });
+  });
+
   it('answers false once the wait is over with no event (another application covers the point)', async () => {
     const answer = resolveTabDrop('session', { x: 1, y: 2 }, 9_000, 100);
     await vi.advanceTimersByTimeAsync(100);

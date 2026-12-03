@@ -187,7 +187,11 @@ describe('tab drag session service', () => {
       throw new Error('drag not tracked');
 
     await end(String(session.sessionId), 'dropped');
-
+    await vi.advanceTimersByTimeAsync(20);
     expect(mocks.moveWebView).not.toHaveBeenCalled();
+
+    // Still tracked: the real end that follows tears the tab off
+    await end(String(session.sessionId), 'released');
+    expect(mocks.moveWebView).toHaveBeenCalledTimes(1);
   });
 });

@@ -78,6 +78,7 @@ describe('installTabDragTracker', () => {
     rcDock.dragData = {
       id: 'tab-1',
       title: 'Genesis',
+      tabTitle: 'Genesis',
       tabType: TAB_TYPE_WEBVIEW,
       parent: { id: 'group-1' },
     };
@@ -96,7 +97,7 @@ describe('installTabDragTracker', () => {
 
   it('tells the main process a web-view tab started being dragged, with its tab group geometry', () => {
     install();
-    document.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 130, clientY: 95 }));
+    document.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 130, clientY: 95 }));
 
     startDrag();
 
@@ -140,6 +141,26 @@ describe('installTabDragTracker', () => {
     await vi.runAllTimersAsync();
 
     expect(sendEnd).toHaveBeenCalledWith('session-1', 'cancelled');
+  });
+
+  it('reports a cancel when Escape comes while the drag is still going', async () => {
+    install();
+    startDrag();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    endDrag();
+    await vi.runAllTimersAsync();
+
+    expect(sendEnd).toHaveBeenCalledWith('session-1', 'cancelled');
+  });
+
+  it("falls back to the tab's own title when rc-dock's drag image has no text", () => {
+    document.querySelector('.dragging-layer')?.remove();
+    install();
+
+    startDrag();
+
+    expect(sendBegin).toHaveBeenCalledWith(expect.objectContaining({ tabTitle: 'Genesis' }));
   });
 
   it('does not track a whole tab group or a floating group (no single tab in the drag)', async () => {

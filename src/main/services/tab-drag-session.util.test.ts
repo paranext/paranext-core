@@ -317,6 +317,61 @@ describe('TabDragSessionController', () => {
       expect(deps.ghost.hide).toHaveBeenCalled();
     });
 
+    it('clears what the window under the release showed when the tab tears off from it', async () => {
+      const { controller, deps, moveTo, cover } = makeHarness();
+      cover('target');
+      controller.begin(START);
+      await moveTo(150);
+
+      await controller.end('session-1', 'released');
+
+      expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
+    });
+
+    it('clears what the window under the release showed when that window can no longer place the point', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(150);
+      deps.toClientPoint.mockReturnValue(undefined);
+
+      const result = await controller.end('session-1', 'released');
+
+      expect(deps.targets.resolveDrop).not.toHaveBeenCalled();
+      expect(deps.targets.dragLeave).toHaveBeenCalledTimes(1);
+      expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
+      expect(result?.kind).toBe('torn-off');
+    });
+
+    it.each([
+      ['asking where the tab lands fails', 'resolveDrop'],
+      ['the move fails', 'moveToWindow'],
+    ] as const)(
+      'clears what the window under the release showed when %s',
+      async (_case, failing) => {
+        const { controller, deps, moveTo } = makeHarness();
+        if (failing === 'resolveDrop')
+          deps.targets.resolveDrop.mockRejectedValueOnce(new Error('gone'));
+        else deps.moveToWindow.mockRejectedValueOnce(new Error('gone'));
+        controller.begin(START);
+        await moveTo(150);
+
+        const result = await controller.end('session-1', 'released');
+
+        expect(result).toEqual({ kind: 'failed', error: 'gone' });
+        expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
+      },
+    );
+
+    it('leaves clearing to the window the tab dropped into', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(150);
+
+      await controller.end('session-1', 'released');
+
+      expect(deps.targets.dragLeave).not.toHaveBeenCalled();
+    });
+
     it("does not tear off a window's only tab", async () => {
       const { controller, deps, moveTo } = makeHarness();
       controller.begin({ ...START, isOnlyTabInWindow: true });

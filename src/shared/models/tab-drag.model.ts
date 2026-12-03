@@ -45,6 +45,40 @@ export type TabDropPlacement =
     }
   | { kind: 'split'; tabGroupId: string; side: TabGroupSplitSide };
 
+const TAB_GROUP_SPLIT_SIDES: readonly string[] = ['left', 'right', 'top', 'bottom'];
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Whether a value that arrived over the wire is a well-formed {@link TabDropPlacement}. The methods
+ * that take one are reachable from any process, and rc-dock does not reject a malformed placement:
+ * it misplaces the tab instead.
+ */
+export function isTabDropPlacement(value: unknown): value is TabDropPlacement {
+  if (typeof value !== 'object' || !value || !('kind' in value) || !('tabGroupId' in value))
+    return false;
+  if (!isNonEmptyString(value.tabGroupId)) return false;
+  if (value.kind === 'split')
+    return (
+      'side' in value &&
+      typeof value.side === 'string' &&
+      TAB_GROUP_SPLIT_SIDES.includes(value.side)
+    );
+  if (value.kind !== 'join') return false;
+  if (!('nextTo' in value) || value.nextTo === undefined) return true;
+  const { nextTo } = value;
+  return (
+    typeof nextTo === 'object' &&
+    !!nextTo &&
+    'tabId' in nextTo &&
+    isNonEmptyString(nextTo.tabId) &&
+    'position' in nextTo &&
+    (nextTo.position === 'before-tab' || nextTo.position === 'after-tab')
+  );
+}
+
 /**
  * Where a new window opened by a tear-off goes. The main process turns this into window bounds: the
  * new window's tab area under `dropPoint`, offset by where the pointer held the tab, sized like the
