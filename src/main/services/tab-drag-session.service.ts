@@ -160,7 +160,10 @@ function createGhost(): TabDragGhost & { setTitle(title: string): void } {
       backgroundColor: getLabelColors().background,
       // On Windows this makes it a tool window, which the task switcher leaves out
       ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),
-      webPreferences: { javascript: false, sandbox: true },
+      // No DevTools: a dev build opens DevTools for every new window (`electron-debug` in
+      // `main.ts`), and that DevTools window takes focus, which ends the drag as a blur of its
+      // source window
+      webPreferences: { javascript: false, sandbox: true, devTools: false },
     });
     window.setIgnoreMouseEvents(true);
     window.setAlwaysOnTop(true, 'screen-saver');
