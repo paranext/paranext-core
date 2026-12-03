@@ -98,14 +98,22 @@ let shownSessionId: string | undefined;
  */
 let droppedSessionId: string | undefined;
 
+/**
+ * Remove the indicator this module drew. Never throws: the indicator is only an overlay, and a
+ * failure to remove it must not fail the drop or the leave that asked for it.
+ */
 function clearDropIndicator(): void {
   if (shownSessionId === undefined) return;
   shownSessionId = undefined;
-  // rc-dock types `element` as non-nullable, but its own drop targets pass `null` with `'remove'`
-  // (`DockDropEdge`, `TabCache`), and `'remove'` never reads it
-  // @ts-expect-error ts(2345) - see the comment above
-  // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
-  getCrossWindowDock()?.setDropRect(null, 'remove', dropIndicatorSource);
+  try {
+    // rc-dock types `element` as non-nullable, but its own drop targets pass `null` with `'remove'`
+    // (`DockDropEdge`, `TabCache`), and `'remove'` never reads it
+    // @ts-expect-error ts(2345) - see the comment above
+    // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
+    getCrossWindowDock()?.setDropRect(null, 'remove', dropIndicatorSource);
+  } catch (e) {
+    logger.warn(`Could not remove the drop indicator for a tab dragged in: ${getErrorMessage(e)}`);
+  }
 }
 
 /**
@@ -118,13 +126,20 @@ export async function tabDragOver(sessionId: string, point: ClientPoint): Promis
   if (sessionId === droppedSessionId) return;
   const dock = getCrossWindowDock();
   if (!dock) return;
-  const drop = resolveCrossWindowDrop(dock, point);
-  if (!drop) {
+  try {
+    const drop = resolveCrossWindowDrop(dock, point);
+    if (!drop) {
+      clearDropIndicator();
+      return;
+    }
+    dock.setDropRect(drop.indicatorElement, drop.indicatorDirection, dropIndicatorSource);
+    shownSessionId = sessionId;
+  } catch (e) {
+    // An indicator for a spot the pointer has left is worse than none. Logged at debug: hovers
+    // arrive at the main process's pointer-poll rate, so a lasting fault would flood a warning log.
+    logger.debug(`Could not show where tab drag ${sessionId} would land: ${getErrorMessage(e)}`);
     clearDropIndicator();
-    return;
   }
-  dock.setDropRect(drop.indicatorElement, drop.indicatorDirection, dropIndicatorSource);
-  shownSessionId = sessionId;
 }
 
 /**

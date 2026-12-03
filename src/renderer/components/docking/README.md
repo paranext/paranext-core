@@ -101,7 +101,9 @@ this window's dock (`getCrossWindowDock().setDropRect`), so it looks like a drag
   in-window edge drop does (a full-width row along the bottom of the window, for example): the same
   thresholds (`getRequestedSplitDepth`) and the same walk up the layout (`getActualSplitDepth`,
   pinned against rc-dock's `DockDropEdge.getActualDepth`). The placement carries that `depth`, and
-  `placeTabInDock` walks that many boxes up from the tab group, stopping at the outermost one.
+  `placeTabInDock` walks that many boxes up from the tab group, stopping at the outermost docked
+  box; a tab group that is no longer docked (floated or maximized since the release) gets no split,
+  and the tab stays in the tab group it opened into.
 - **Where it differs from a drag inside the window:** over the last tab's trailing half the
   indicator is rc-dock's 30px
   `after-tab` one, not `TabBarDropZone`'s widened one, which only exists during a drag in its own
@@ -223,7 +225,8 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `body.dock-dragging` (set for the length of every drag). The cross-window
   drop target also reads `.dock-fbox` and `.dock-mbox` (floating and maximized tab groups), and
   relies on rc-tabs rendering a tab group's `.dock-tab` elements in `.dock-nav-list` in the order of
-  `PanelData.tabs`.
+  `PanelData.tabs` (pinned against a real rc-dock render by
+  `cross-window-drop-target.dom-contract.test.tsx`).
 - **APIs:** `DragDropDiv` (`getRef`, `onDragOverT`/`onDragLeaveT`/`onDropT`; `reject()` lets the
   hit-test walk keep going up, `accept('')` stops it); `DragState.getData('tab' | 'panel', dockId)`;
   `addDragStateListener`/`removeDragStateListener` (called with the drag's scope at start and `null`

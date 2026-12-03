@@ -113,6 +113,37 @@ describe('the drop indicator and placement of a tab dragged in from another wind
     expect(setDropRect).toHaveBeenLastCalledWith(null, 'remove', source);
   });
 
+  it('removes the indicator when the dock cannot be read during a hover', async () => {
+    await tabDragOver('s1', { x: 300, y: 230 });
+    document.elementFromPoint = vi.fn(() => {
+      throw new Error('detached');
+    });
+
+    await tabDragOver('s1', { x: 310, y: 230 });
+
+    expect(setDropRect).toHaveBeenLastCalledWith(
+      // rc-dock's clearing call passes `null`
+      // eslint-disable-next-line no-null/no-null
+      null,
+      'remove',
+      expect.anything(),
+    );
+  });
+
+  it('still drops with its placement when removing the indicator fails at the release', async () => {
+    await tabDragOver('s1', { x: 300, y: 230 });
+    setDropRect.mockImplementation((_element: unknown, direction: string) => {
+      if (direction === 'remove') throw new Error('dock in a bad state');
+    });
+
+    const resolution = await resolveTabDrop('s1', { x: 300, y: 230 }, 0, 0);
+
+    expect(resolution).toEqual({
+      pointerArrived: false,
+      placement: { kind: 'join', tabGroupId: 'group' },
+    });
+  });
+
   it('does not touch the dock while the pointer stays over spots that take no tab', async () => {
     await tabDragOver('s1', { x: 300, y: 500 });
     await tabDragOver('s1', { x: 310, y: 500 });

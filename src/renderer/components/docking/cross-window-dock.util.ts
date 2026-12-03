@@ -35,6 +35,11 @@ export function getCrossWindowDock(): DockLayout | undefined {
   return crossWindowDock;
 }
 
+/** Whether `box` holds floating, maximized or window tab groups rather than docked ones */
+function isUndockedBox(box: BoxData | undefined): boolean {
+  return box?.mode === 'float' || box?.mode === 'maximize' || box?.mode === 'window';
+}
+
 /**
  * Move a tab already docked in this window to where a cross-window drop put it, with the same
  * `dockMove` call rc-dock makes for the same drop inside one window.
@@ -78,10 +83,21 @@ export function placeTabInDock(
     return true;
   }
   // A split with `depth` splits the box that many levels above the tab group, as rc-dock's edge drop
-  // does near an edge. A depth past the outermost box stops there: the drop still splits the whole
-  // layout on that side rather than doing nothing.
+  // does near an edge. A depth past the outermost docked box stops there: the drop still splits the
+  // whole layout on that side rather than doing nothing. The walk never steps onto a floating,
+  // maximized or window box, which rc-dock's edge drop does not split either.
+  if ((placement.depth ?? 0) > 0 && isUndockedBox(tabGroup.parent)) {
+    logger.warn(
+      `Cannot split around tab group ${placement.tabGroupId} for dropped tab ${tabId}: it is no longer docked`,
+    );
+    return false;
+  }
   let target: PanelData | BoxData = tabGroup;
-  for (let level = 0; level < (placement.depth ?? 0) && target.parent; level += 1)
+  for (
+    let level = 0;
+    level < (placement.depth ?? 0) && target.parent && !isUndockedBox(target.parent);
+    level += 1
+  )
     target = target.parent;
   dockLayout.dockMove(tab, target, placement.side);
   return true;
