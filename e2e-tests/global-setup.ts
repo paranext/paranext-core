@@ -296,7 +296,13 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
       // Must clear ELECTRON_RUN_AS_NODE for the env to be clean.
       // SKIP_START_MAIN tells the webpack dev server's setupMiddlewares to skip
       // spawning start:main — Playwright launches Electron directly via electron.launch().
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, SKIP_START_MAIN: '1' },
+      // PT_NO_LIBRARY_WATCH keeps the library watcher off: E2E tests the committed library dist/.
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: undefined,
+        SKIP_START_MAIN: '1',
+        PT_NO_LIBRARY_WATCH: 'true',
+      },
     });
 
     // The child holds its own copy of the descriptors now, so release the parent's. Leaving it open

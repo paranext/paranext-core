@@ -2,8 +2,9 @@
  * Rebuilds the in-repo libraries' `dist/` while `npm start` runs, so their changes reach the
  * running app. Each rebuild runs the library's own `vite build` and then removes what it did not
  * write, so a settled `dist/` matches `npm run build:pbr` and `build:pbu`; run with
- * NODE_ENV=production, as `build:basic` is. Type bundles are rebuilt, debounced, after each
- * rebuild.
+ * NODE_ENV=production, as `build:basic` is. Type bundles are rebuilt, debounced, after each rebuild
+ * that follows a source change. platform-bible-react's bundle embeds code from
+ * platform-bible-utils, so a utils rebuild that changes its `dist/` rebuilds react's too.
  */
 import fs from 'fs';
 import os from 'os';
@@ -16,12 +17,19 @@ import {
   findStaleDistFiles,
   formatInterruptedStepsWarning,
   listDist,
+  readDistScripts,
   readFileContents,
   readWrittenFiles,
+  PARENT_PID_ENV,
   SerialDebouncedRunner,
+  watchForParentExit,
 } from './library-watch.util';
 import { WRITTEN_FILES_LIST_ENV } from './record-written-files.vite-plugin';
-import { killProcessTree } from '../process-tree.util';
+import { isPidAlive, killProcessTree } from '../process-tree.util';
+
+function areMapsEqual(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
+  return a.size === b.size && [...a].every(([key, value]) => b.get(key) === value);
+}
 
 type WatchedLibrary = {
   name: string;
@@ -39,6 +47,7 @@ type WatchedLibrary = {
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const REBUILD_DEBOUNCE_MS = 200;
 const TYPES_DEBOUNCE_MS = 2000;
+const PARENT_CHECK_INTERVAL_MS = 2000;
 /** What `dts-bundle-generator.config.cts` writes in each library, relative to its `dist/`. */
 const TYPE_BUNDLES = ['index.d.ts', 'experimental.d.ts'];
 
@@ -76,26 +85,52 @@ function killRunningChildren(): void {
   runningChildren.clear();
 }
 
+let viteBuildQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Runs `build` once every `vite build` queued before it has finished, so platform-bible-react never
+ * bundles platform-bible-utils' `dist/` while utils is rewriting it.
+ */
+function queueViteBuild(build: () => Promise<void>): Promise<void> {
+  const result = viteBuildQueue.then(build);
+  viteBuildQueue = result.catch(() => {});
+  return result;
+}
+
 /** Every step the watcher runs, so stopping can say which ones it cut short. */
 const steps: { description: string; library: WatchedLibrary; runner: SerialDebouncedRunner }[] = [];
 
-['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) =>
-  process.on(signal, () => {
-    // Killing a build mid-write is deliberate: one left running could write `dist/` after the
-    // watcher is gone (for example after a branch switch). Say what was cut short instead.
-    const interrupted = steps.filter(({ runner }) => runner.isBusy());
-    const warning = formatInterruptedStepsWarning(
-      interrupted.map(({ description }) => description),
-      FULL_BUILD_COMMANDS.filter((command) =>
-        interrupted.some(({ library }) => library.fullBuildCommands.includes(command)),
-      ),
-    );
-    if (warning) console.warn(warning);
-    killRunningChildren();
-    process.exit(0);
-  }),
-);
+function shutDown(): void {
+  // Killing a build mid-write is deliberate: one left running could write `dist/` after the watcher
+  // is gone (for example after a branch switch). Say what was cut short instead.
+  const interrupted = steps.filter(({ runner }) => runner.isBusy());
+  const warning = formatInterruptedStepsWarning(
+    interrupted.map(({ description }) => description),
+    FULL_BUILD_COMMANDS.filter((command) =>
+      interrupted.some(({ library }) => library.fullBuildCommands.includes(command)),
+    ),
+  );
+  if (warning) console.warn(warning);
+  killRunningChildren();
+  process.exit(0);
+}
+
+['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) => process.on(signal, shutDown));
 process.on('exit', killRunningChildren);
+
+// `npm start` stops the watcher when it ends normally; this covers it being killed outright, which
+// would otherwise leave the watcher rebuilding `dist/` (for example after a branch switch)
+const parentPid = Number(process.env[PARENT_PID_ENV]);
+if (Number.isInteger(parentPid) && parentPid > 0)
+  watchForParentExit(
+    parentPid,
+    isPidAlive,
+    () => {
+      console.warn(`Library watcher stopping: npm start (process ${parentPid}) is gone.`);
+      shutDown();
+    },
+    PARENT_CHECK_INTERVAL_MS,
+  );
 
 /**
  * Runs `command` through a shell. One command string rather than an args array: with `shell: true`
@@ -125,17 +160,30 @@ function runCommand(cwd: string, command: string, env: Record<string, string> = 
   });
 }
 
+type LibraryWatch = {
+  /** Builds the library now, then again after every change under its `src/`. */
+  start: () => void;
+  /** Rebuilds `dist/` without its type bundle, for a change in a library this one bundles. */
+  rebuildDist: () => void;
+  /** Rebuilds the type bundle, for a change in types this one is checked against. */
+  rebuildTypes: () => void;
+};
+
 /**
- * Builds `library` now and again after every change under its `src/`, so its `dist/` matches a full
- * build, then rebuilds its type bundle once the changes settle. At startup the type bundle is
- * rebuilt only if `src/` changed after it was last written, because it takes about a minute.
+ * Watches `library`: once started, builds it and again after every change under its `src/`, so its
+ * `dist/` matches a full build, then rebuilds its type bundle once the changes settle. At startup
+ * the type bundle is rebuilt only if `src/` changed after it was last written, because it takes
+ * about a minute.
  *
  * @param library The library to watch
+ * @param onDistChanged Called after a rebuild that changed `dist/`'s JavaScript
  * @param onTypesChanged Called after a type-bundle rebuild that changed the bundle's contents
- * @returns The runner for this library's type-bundle rebuild. Calling `request()` on it rebuilds
- *   the types, so another library's type changes can trigger this one's.
  */
-function watchLibrary(library: WatchedLibrary, onTypesChanged?: () => void): SerialDebouncedRunner {
+function watchLibrary(
+  library: WatchedLibrary,
+  onDistChanged?: () => void,
+  onTypesChanged?: () => void,
+): LibraryWatch {
   const libraryDir = path.join(REPO_ROOT, library.dir);
   const srcDir = path.join(libraryDir, 'src');
   const distDir = path.join(libraryDir, 'dist');
@@ -192,17 +240,29 @@ function watchLibrary(library: WatchedLibrary, onTypesChanged?: () => void): Ser
     `pt-library-watch-${process.pid}-${library.name}-written.txt`,
   );
   let isStartupBuild = true;
+  // Whether a file under `src/` changed since the last build started. A rebuild for another
+  // library's change leaves this library's types alone.
+  let isSrcChanged = false;
   const rebuild = createSerialDebouncedRunner(async () => {
-    const startedAt = Date.now();
-    fs.rmSync(writtenFilesList, { force: true });
+    const isAfterSrcChange = isSrcChanged;
+    isSrcChanged = false;
+    let startedAt = 0;
+    let scriptsBefore = new Map<string, string>();
     try {
-      // `dist/` is kept between rebuilds so the type bundles, written by a separate step, never
-      // disappear while the JavaScript is rebuilt. A full build still empties it.
-      await runCommand(libraryDir, 'npx vite build --emptyOutDir false', {
-        [WRITTEN_FILES_LIST_ENV]: writtenFilesList,
+      await queueViteBuild(async () => {
+        startedAt = Date.now();
+        scriptsBefore = readDistScripts(distDir);
+        fs.rmSync(writtenFilesList, { force: true });
+        // `dist/` is kept between rebuilds so the type bundles, written by a separate step, never
+        // disappear while the JavaScript is rebuilt. A full build still empties it.
+        await runCommand(libraryDir, 'npx vite build --emptyOutDir false', {
+          [WRITTEN_FILES_LIST_ENV]: writtenFilesList,
+        });
       });
     } catch (error) {
       console.error(`${label} build failed: ${error}`);
+      // The change still needs its types rebuilt once a build succeeds
+      if (isAfterSrcChange) isSrcChanged = true;
       return;
     }
 
@@ -221,10 +281,11 @@ function watchLibrary(library: WatchedLibrary, onTypesChanged?: () => void): Ser
       );
     }
     console.log(`${label} dist rebuilt in ${Date.now() - startedAt} ms`);
-    // Every later build follows a source change, which may have changed the types
-    if (!isStartupBuild || areTypeBundlesStale(typeBundlePaths, srcDir)) types.request();
-    else console.log(`${label} types are up to date with src/`);
+    if (isAfterSrcChange || (isStartupBuild && areTypeBundlesStale(typeBundlePaths, srcDir)))
+      types.request();
+    else if (isStartupBuild) console.log(`${label} types are up to date with src/`);
     isStartupBuild = false;
+    if (!areMapsEqual(scriptsBefore, readDistScripts(distDir))) onDistChanged?.();
   }, REBUILD_DEBOUNCE_MS);
   steps.push({
     description: `${label} dist/ JavaScript`,
@@ -232,20 +293,30 @@ function watchLibrary(library: WatchedLibrary, onTypesChanged?: () => void): Ser
     runner: rebuild,
   });
 
-  rebuild.request();
-  chokidarWatch(srcDir, { ignoreInitial: true })
-    .on('all', () => rebuild.request())
-    // Without a listener, a watch error (for example an unreadable file) would end the watcher
-    .on('error', (error) => console.error(`${label} watching src/ failed: ${error}`));
-
-  return types;
+  return {
+    start: () => {
+      rebuild.request();
+      chokidarWatch(srcDir, { ignoreInitial: true })
+        .on('all', () => {
+          isSrcChanged = true;
+          rebuild.request();
+        })
+        // Without a listener, a watch error (for example an unreadable file) would end the watcher
+        .on('error', (error) => console.error(`${label} watching src/ failed: ${error}`));
+    },
+    rebuildDist: () => rebuild.request(),
+    rebuildTypes: () => types.request(),
+  };
 }
 
 function watchAll(): void {
-  const reactTypes = watchLibrary(PLATFORM_BIBLE_REACT);
-  // platform-bible-react's type bundle is checked against platform-bible-utils' types, so a rebuild
-  // that changes platform-bible-utils' type bundle rebuilds it too.
-  watchLibrary(PLATFORM_BIBLE_UTILS, () => reactTypes.request());
+  const react = watchLibrary(PLATFORM_BIBLE_REACT);
+  // platform-bible-react bundles part of platform-bible-utils (its `experimental` entry) and its
+  // type bundle is checked against utils' types, so a utils change that reaches either rebuilds it.
+  const utils = watchLibrary(PLATFORM_BIBLE_UTILS, react.rebuildDist, react.rebuildTypes);
+  // utils first, so its startup build takes the vite build queue before react's
+  utils.start();
+  react.start();
 }
 
 watchAll();

@@ -9,17 +9,20 @@ function isFlagSet(value: string | undefined): boolean {
 }
 
 /**
+ * Environment variable through which `npm start` tells the watcher its process id, so the watcher
+ * can exit if that process dies without stopping it (for example when it is killed outright).
+ */
+export const PARENT_PID_ENV = 'PT_LIBRARY_WATCH_PARENT_PID';
+
+/**
  * Why `npm start` should not start the library watcher, naming the variable that turned it off, or
- * `undefined` when it should start. E2E and CI never start it: they must test the committed
- * `dist/`, and a fresh build would hide a stale one.
+ * `undefined` when it should start. CI never starts it, and the E2E setup sets
+ * `PT_NO_LIBRARY_WATCH`: both must test the committed `dist/`, and a fresh build would hide a stale
+ * one.
  */
 export function getLibraryWatcherSkipReason(
   env: Record<string, string | undefined>,
 ): string | undefined {
-  // Any non-empty value, as `webpack.config.renderer.dev.ts` reads it when deciding whether to skip
-  // `start:main`, so the watcher never runs when the app under test is the committed `dist/`
-  if (env.SKIP_START_MAIN) return 'SKIP_START_MAIN is set (E2E)';
-
   if (isFlagSet(env.CI)) return `CI=${env.CI}`;
 
   if (env.PT_NO_LIBRARY_WATCH === 'true') return 'PT_NO_LIBRARY_WATCH=true';
@@ -186,4 +189,41 @@ export function readFileContents(filePaths: readonly string[]): (string | undefi
       return undefined;
     }
   });
+}
+
+/**
+ * The JavaScript in `dist/`, each file's path relative to it mapped to its contents, to tell
+ * whether a build changed it. Type bundles and source maps are left out.
+ */
+export function readDistScripts(distDir: string): Map<string, string> {
+  const scripts = new Map<string, string>();
+  listDist(distDir)
+    .filter((file) => !file.endsWith('.d.ts') && !file.endsWith('.map'))
+    .forEach((file) => {
+      const [contents] = readFileContents([path.join(distDir, file)]);
+      if (contents !== undefined) scripts.set(file, contents);
+    });
+  return scripts;
+}
+
+/**
+ * Calls `onGone` once `isAlive(parentPid)` turns false, checking every `intervalMs`. The timer does
+ * not keep the process running.
+ *
+ * @returns A function that stops checking
+ */
+export function watchForParentExit(
+  parentPid: number,
+  isAlive: (pid: number) => boolean,
+  onGone: () => void,
+  intervalMs: number,
+): () => void {
+  const timer = setInterval(() => {
+    if (isAlive(parentPid)) return;
+
+    clearInterval(timer);
+    onGone();
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }

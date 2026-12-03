@@ -5970,6 +5970,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
   check on `main` is a repository-settings change outside the code.
 - **Source:** PT-2631
+- **Amended 2026-12-02 (PT-2631):** hot reload did not turn out to be a library `vite build
+  --watch`: Vite's watch mode could not produce output identical to a full build, so `npm start`
+  runs a fresh `vite build` per save instead. See `adr-library-hot-reload-watcher`.
 
 ## adr-library-hot-reload-watcher: `npm start` rebuilds the in-repo libraries' dist/ with a fresh Vite build per save
 
@@ -5980,11 +5983,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   took a full `npm run build:pbr` or `build:pbu` and a restart. Reading the libraries' source
   directly through webpack aliases was rejected in `adr-library-dist-merge-friendly`: development
   would no longer run the Vite output consumers get.
-- **Decision:** (1) The renderer's dev DLL leaves out root `file:` packages, and `build:dll` fails
-  if one gets in, so the DLL can never serve a stale copy of a library. As of 2026-11-30 the dev
-  renderer resolves no module from the DLL at all (its `DllReferencePlugin` context does not match
-  the manifest's paths, and its bundle is byte-identical with and without the plugin), so this is a
-  guard, not what makes reloads reach the renderer. (2) `npm start` starts `npm run start:libraries`
+- **Decision:** (1) The renderer's dev DLL is left as it is. It bundles the root `dependencies`, the
+  libraries included, but as of 2026-11-30 the dev renderer resolves no module from it (its
+  `DllReferencePlugin` context does not match the manifest's paths, and the renderer bundle is
+  byte-identical with and without the plugin), so the renderer reads the libraries from the `dist/`
+  the watcher rebuilds. Whoever makes the DLL work, or deletes it, must keep the root `file:`
+  packages out of it: a DLL is built once, so the renderer would serve a frozen copy and hot reload
+  would silently stop reaching it. (2) `npm start` starts `npm run start:libraries`
   (NODE_ENV=production): chokidar watches `lib/platform-bible-react/src` and
   `lib/platform-bible-utils/src`, and each change (200 ms debounce, one build at a time) runs a
   fresh `vite build --emptyOutDir false` with the library's own config, then deletes the files in
@@ -5993,11 +5998,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   can leave unchanged), so a settled `dist/` is what a full build writes; 2 s after the last
   rebuild it runs `dts-bundle-generator` for the type bundle. At startup it does so only when a
   file under `src/` is at least as new as the type bundle, so a start with nothing changed runs no
-  type rebuild.
-  (3) On by default, opt-out `PT_NO_LIBRARY_WATCH=true` (provisional, see Status); never under E2E
-  or CI, which test the committed `dist/`. (4) The watcher is not linked into `npm start`'s process
-  lifecycle: if it stops, the app keeps running. It leads its own process group, which `npm start`
-  and the watcher itself end on exit or signal, without replacing webpack-dev-server's own shutdown.
+  type rebuild. The two libraries' `vite build`s run one at a time from one queue, and a utils
+  rebuild that changes utils' JavaScript rebuilds `platform-bible-react`'s `dist/` too, because
+  react's build bundles utils' `experimental` entry (react's externals are exact package names,
+  which do not match a subpath). (3) On by default, opt-out `PT_NO_LIBRARY_WATCH=true`
+  (provisional, see Status); never under CI or E2E (whose setup sets `PT_NO_LIBRARY_WATCH`), which
+  test the committed `dist/`. (4) The watcher is not linked into `npm start`'s process lifecycle:
+  if it stops, the app keeps running. It leads its own process group, which `npm start` and the
+  watcher itself end on exit or signal, without replacing webpack-dev-server's own shutdown; it
+  also exits within about 2 s of the `npm start` process that started it being killed outright.
 - **Alternatives:** Webpack aliases to library source (faster, about 1 s with state kept; rejected
   for the reason above, to be revisited only if the watcher proves too slow). Vite's in-process
   watch mode was tried and could not produce output identical to a full build: Tailwind scanned the
@@ -6016,7 +6025,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   paint 23.6 s and 25.2 s with the watcher against 19.6 s and 19.6 s without it; the watcher idles
   at 0% CPU with about 198 MB resident across its four processes. Every test or story save rebuilds,
   because Tailwind scans all of `src/`. Sibling extension repos get the watcher but their reload is
-  not covered.
+  not covered. Every start still runs both libraries' `vite build` (about 1 s for utils and 2 s
+  for react, measured 2026-12-01) and the themes build, which writes `themes.data.json` only when it
+  changes; the type bundles (about 50 s of CPU each) run at startup only when `src/` is newer.
 - **Source:** PT-2631
 
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default

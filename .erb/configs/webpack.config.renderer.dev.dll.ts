@@ -5,8 +5,7 @@ import path from 'path';
 import { merge } from 'webpack-merge';
 import baseConfig from './webpack.config.base';
 import webpackPaths from './webpack.paths';
-import packageJson from '../../package.json';
-import { getDllEntryPackages } from '../scripts/dev-dll.util';
+import { dependencies } from '../../package.json';
 import checkNodeEnv from '../scripts/check-node-env';
 
 checkNodeEnv('development');
@@ -28,8 +27,7 @@ const configuration: webpack.Configuration = {
   module: require('./webpack.config.renderer.dev').default.module,
 
   entry: {
-    // `file:` packages (the in-repo libraries) are left out so the DLL never holds a stale copy.
-    renderer: getDllEntryPackages(packageJson),
+    renderer: Object.keys(dependencies || {}),
   },
 
   output: {

@@ -19,6 +19,7 @@ function fakeDeps(platform: typeof process.platform = 'linux') {
   const processListeners = new Map<LibraryWatcherStopEvent, () => void>();
   const deps = {
     platform,
+    pid: 1234,
     spawn: vi.fn(() => child),
     killProcessTree: vi.fn(),
     onProcessEvent: vi.fn((event: LibraryWatcherStopEvent, listener: () => void) => {
@@ -34,7 +35,7 @@ function fakeDeps(platform: typeof process.platform = 'linux') {
   return { child, deps, emitProcessEvent };
 }
 
-const DEV_ENV = {};
+const DEV_ENV = { HOME: '/home/dev' };
 
 describe('startLibraryWatcher', () => {
   it('does not start when the environment turns it off', () => {
@@ -53,6 +54,7 @@ describe('startLibraryWatcher', () => {
     startLibraryWatcher(DEV_ENV, deps);
 
     expect(deps.spawn).toHaveBeenCalledExactlyOnceWith('npm run start:libraries', {
+      env: { HOME: '/home/dev', PT_LIBRARY_WATCH_PARENT_PID: '1234' },
       shell: true,
       stdio: 'inherit',
       detached: true,

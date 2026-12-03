@@ -9,9 +9,11 @@ import {
   formatInterruptedStepsWarning,
   getLibraryWatcherSkipReason,
   listDist,
+  readDistScripts,
   readFileContents,
   readWrittenFiles,
   shouldStartLibraryWatcher,
+  watchForParentExit,
 } from './library-watch.util';
 
 describe('shouldStartLibraryWatcher', () => {
@@ -19,14 +21,15 @@ describe('shouldStartLibraryWatcher', () => {
     expect(shouldStartLibraryWatcher({})).toBe(true);
   });
 
-  it.each([
-    { SKIP_START_MAIN: '1' },
-    { SKIP_START_MAIN: '0' },
-    { CI: 'true' },
-    { CI: '1' },
-    { PT_NO_LIBRARY_WATCH: 'true' },
-  ])('does not start with %o', (env) => {
-    expect(shouldStartLibraryWatcher(env)).toBe(false);
+  it.each([{ CI: 'true' }, { CI: '1' }, { PT_NO_LIBRARY_WATCH: 'true' }])(
+    'does not start with %o',
+    (env) => {
+      expect(shouldStartLibraryWatcher(env)).toBe(false);
+    },
+  );
+
+  it('starts when only start:main is skipped, as when Electron is launched by hand', () => {
+    expect(shouldStartLibraryWatcher({ SKIP_START_MAIN: '1' })).toBe(true);
   });
 
   it.each([{ CI: 'false' }, { CI: '0' }, { CI: '' }, { CI: 'FALSE' }])(
@@ -40,9 +43,6 @@ describe('shouldStartLibraryWatcher', () => {
 describe('getLibraryWatcherSkipReason', () => {
   it('names the variable that turned the watcher off', () => {
     expect(getLibraryWatcherSkipReason({ CI: 'true' })).toBe('CI=true');
-    expect(getLibraryWatcherSkipReason({ SKIP_START_MAIN: '1' })).toBe(
-      'SKIP_START_MAIN is set (E2E)',
-    );
     expect(getLibraryWatcherSkipReason({ PT_NO_LIBRARY_WATCH: 'true' })).toBe(
       'PT_NO_LIBRARY_WATCH=true',
     );
@@ -324,5 +324,69 @@ describe('readFileContents', () => {
     expect(
       readFileContents([path.join(tempDir, 'index.d.ts'), path.join(tempDir, 'missing.d.ts')]),
     ).toEqual(['export {};\n', undefined]);
+  });
+});
+
+describe('readDistScripts', () => {
+  let distDir: string;
+
+  beforeEach(() => {
+    distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-watch-scripts-'));
+  });
+  afterEach(() => {
+    fs.rmSync(distDir, { recursive: true, force: true });
+  });
+
+  it('maps each script to its contents, leaving out type bundles and source maps', () => {
+    fs.mkdirSync(path.join(distDir, 'nested'));
+    fs.writeFileSync(path.join(distDir, 'index.js'), 'esm');
+    fs.writeFileSync(path.join(distDir, 'nested', 'chunk.cjs'), 'cjs');
+    fs.writeFileSync(path.join(distDir, 'index.js.map'), '{}');
+    fs.writeFileSync(path.join(distDir, 'index.d.ts'), 'export {};');
+
+    expect(readDistScripts(distDir)).toEqual(
+      new Map([
+        ['index.js', 'esm'],
+        [path.join('nested', 'chunk.cjs'), 'cjs'],
+      ]),
+    );
+  });
+});
+
+describe('watchForParentExit', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('calls onGone once, at the first check that finds the parent gone', () => {
+    let isParentAlive = true;
+    const isAlive = vi.fn(() => isParentAlive);
+    const onGone = vi.fn();
+    watchForParentExit(1234, isAlive, onGone, 2000);
+
+    vi.advanceTimersByTime(4000);
+    expect(isAlive).toHaveBeenCalledWith(1234);
+    expect(onGone).not.toHaveBeenCalled();
+
+    isParentAlive = false;
+    vi.advanceTimersByTime(2000);
+    expect(onGone).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(10000);
+    expect(onGone).toHaveBeenCalledOnce();
+  });
+
+  it('stops checking when told to', () => {
+    const isAlive = vi.fn(() => false);
+    const onGone = vi.fn();
+    const stop = watchForParentExit(1234, isAlive, onGone, 2000);
+
+    stop();
+    vi.advanceTimersByTime(10000);
+
+    expect(isAlive).not.toHaveBeenCalled();
+    expect(onGone).not.toHaveBeenCalled();
   });
 });
