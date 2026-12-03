@@ -1,5 +1,6 @@
 import DockLayout, { addDragStateListener, DragState, removeDragStateListener } from 'rc-dock';
 import { Filter } from 'rc-dock/lib/Algorithm';
+import { getErrorMessage } from 'platform-bible-utils';
 import { TabDragBeginInfo, TabDragOutcome, ClientPoint } from '@shared/models/tab-drag.model';
 import { TAB_TYPE_WEBVIEW } from '@shared/models/docking-framework.model';
 import {
@@ -118,7 +119,9 @@ export function installTabDragTracker(options: TabDragTrackerOptions): () => voi
           },
         })
         .catch((e) => {
-          options.onError(`Could not tell the main process a tab drag began: ${e}`);
+          options.onError(
+            `Could not tell the main process a tab drag began: ${getErrorMessage(e)}`,
+          );
           return undefined;
         }),
     };
@@ -139,7 +142,7 @@ export function installTabDragTracker(options: TabDragTrackerOptions): () => voi
       try {
         await options.sendEnd(session.sessionId, outcome);
       } catch (e) {
-        options.onError(`Could not tell the main process a tab drag ended: ${e}`);
+        options.onError(`Could not tell the main process a tab drag ended: ${getErrorMessage(e)}`);
       }
     });
   };
