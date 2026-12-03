@@ -242,6 +242,17 @@ describe('hitTestCrossWindowDock and resolveCrossWindowDrop', () => {
     });
   });
 
+  it('gives a maximized tab group no split bands: its left band joins', () => {
+    const { dockLayout, q } = buildDock();
+    q('.dock-box').className = 'dock-mbox';
+    pointAt(q('#docked-frame'));
+
+    expect(resolveCrossWindowDrop(dockLayout, { x: 20, y: 230 })?.placement).toEqual({
+      kind: 'join',
+      tabGroupId: 'docked',
+    });
+  });
+
   it('gives a floating tab group no split bands', () => {
     const { dockLayout, q } = buildDock();
     pointAt(q('#floating-content'));
