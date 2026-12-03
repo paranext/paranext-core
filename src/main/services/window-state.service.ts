@@ -805,6 +805,14 @@ export function removeWindow(window: BrowserWindow, windowId: string): RemovedWi
   return { wasAbandoned };
 }
 
+/**
+ * The windows that have held focus, most recently focused first. A copy: the order is this module's
+ * to keep. Windows never focused since they opened are not in it.
+ */
+export function getWindowIdsByFocusRecency(): string[] {
+  return [...mostRecentlyFocusedWindowIds];
+}
+
 /** Set the focused window ID (called from BrowserWindow focus events) */
 export function setFocusedWindowId(windowId: string | undefined): void {
   const didFocusedWindowIdChange = windowId !== focusedWindowId;

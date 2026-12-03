@@ -1,0 +1,380 @@
+/**
+ * A tab drag whose pointer may leave its window, coordinated by the main process: the only process
+ * that can see the pointer over every window and outside all of them.
+ *
+ * The source window's rc-dock runs the drag as long as the pointer stays inside it. This tracks
+ * where the pointer goes from the moment the drag begins: over another window of this app (that
+ * window is told, so it can show where the tab would land), or over no window of it. On release, it
+ * docks the tab in the window under the pointer, opens it in a new window there (tear-off), or does
+ * nothing because the release was inside the source window and rc-dock already handled it.
+ *
+ * Electron-free: everything it touches comes in through {@link TabDragSessionDeps}, so the whole
+ * state machine is unit-tested with a fake screen and fake windows. `tab-drag-session.service.ts`
+ * wires it to Electron and the network.
+ *
+ * See `adr-cross-window-tab-drag-coordinated-by-main` in `Architecture-Decisions.md`.
+ */
+
+import {
+  ClientPoint,
+  NewWindowPlacement,
+  ScreenPoint,
+  Size,
+  TabDragOutcome,
+  TabDropPlacement,
+  TabDropResolution,
+} from '@shared/models/tab-drag.model';
+import { WebViewId } from '@shared/models/web-view.model';
+import { getErrorMessage } from 'platform-bible-utils';
+
+/**
+ * How often the pointer is read while a drag is tracked. Asked for at 8 ms because Windows rounds a
+ * timer to its own tick: 16 ms delivered only about 30 reads a second in the spike, 8 ms about 64.
+ */
+export const TAB_DRAG_POINTER_POLL_MS = 8;
+
+/**
+ * How long a target window may take to report the OS pointer event that proves it is on top at the
+ * release point. Measured at 1–6 ms on Windows and X11; a window covered by another application
+ * gets none at all.
+ */
+export const TAB_DROP_POINTER_WAIT_MS = 100;
+
+/**
+ * Longest a drag can stay tracked. A drag that never reports its end (its window hung, or the end
+ * request was lost) would otherwise keep the pointer poll and the floating label running for good.
+ * No real drag holds the mouse button for two minutes.
+ */
+export const TAB_DRAG_MAX_DURATION_MS = 2 * 60 * 1000;
+
+/** Why a tracked drag ended without a drop */
+export type TabDragCancelReason =
+  | 'escape'
+  | 'source-window-blurred'
+  | 'source-window-closed'
+  | 'source-window-reloaded'
+  | 'source-window-crashed'
+  | 'target-window-closed'
+  | 'timed-out';
+
+/** What a drag's release did, for the log and for tests */
+export type TabDragResult =
+  | { kind: 'released-in-source' }
+  | { kind: 'dropped-in-window'; windowId: string; placement?: TabDropPlacement }
+  | { kind: 'torn-off'; placement: NewWindowPlacement }
+  | { kind: 'tear-off-refused-only-tab' }
+  | { kind: 'cancelled'; reason: TabDragCancelReason }
+  | { kind: 'failed'; error: string };
+
+/** What a tracked drag starts from, already checked and converted to DIP by the caller */
+export type TabDragStart = {
+  sourceWindowId: string;
+  webViewId: WebViewId;
+  isOnlyTabInWindow: boolean;
+  /** Size of the dragged tab's tab group, in DIP */
+  tabGroupSize: Size;
+  /** Where the pointer held the tab, relative to its tab group's top-left corner, in DIP */
+  grabOffset: ClientPoint;
+  /** Where the dock area starts in the source window's content, in DIP */
+  dockOffset: ClientPoint;
+  /** How much larger the source window's content is than its dock area, in DIP */
+  dockChrome: Size;
+};
+
+/** The floating label that follows the pointer once it is outside the source window */
+export type TabDragGhost = {
+  show(point: ScreenPoint): void;
+  move(point: ScreenPoint): void;
+  hide(): void;
+};
+
+/** The target-window half of the contract, addressed by window id */
+export type TabDragTargets = {
+  dragOver(windowId: string, sessionId: string, point: ClientPoint): Promise<void>;
+  dragLeave(windowId: string, sessionId: string): Promise<void>;
+  resolveDrop(
+    windowId: string,
+    sessionId: string,
+    point: ClientPoint,
+    pointerEventsSince: number,
+    waitForPointerMs: number,
+  ): Promise<TabDropResolution>;
+};
+
+export type TabDragSessionDeps = {
+  /** The pointer, in screen coordinates (DIP) */
+  getPointer(): ScreenPoint;
+  /**
+   * The window of this app under `point`, or `undefined` over none. Where several are, the most
+   * recently focused one (decision D9).
+   */
+  findWindowAt(point: ScreenPoint): string | undefined;
+  /** `point` in the given window's document coordinates, or `undefined` if the window is gone */
+  toClientPoint(windowId: string, point: ScreenPoint): ClientPoint | undefined;
+  targets: TabDragTargets;
+  /** Move the web view into an existing window (the same move the tab menu makes) */
+  moveToWindow(
+    webViewId: WebViewId,
+    windowId: string,
+    placement: TabDropPlacement | undefined,
+  ): Promise<unknown>;
+  /** Move the web view into a new window placed at the drop */
+  moveToNewWindow(webViewId: WebViewId, placement: NewWindowPlacement): Promise<unknown>;
+  ghost: TabDragGhost;
+  /** Epoch ms, the clock the target windows stamp pointer events with */
+  now(): number;
+  newSessionId(): string;
+  log: {
+    debug(message: string): void;
+    info(message: string): void;
+    warn(message: string): void;
+  };
+};
+
+type Where = { kind: 'source' } | { kind: 'target'; windowId: string } | { kind: 'outside' };
+
+type ActiveSession = {
+  id: string;
+  start: TabDragStart;
+  startedAt: number;
+  where: Where;
+  poll: ReturnType<typeof setInterval>;
+  watchdog: ReturnType<typeof setTimeout>;
+  /** A `dragOver` call is on its way to this window; newer points wait in `pendingOver` */
+  overInFlight?: string;
+  pendingOver?: { windowId: string; point: ClientPoint };
+  /** Set once the release is being handled, so a second end or a cancel cannot race it */
+  isReleasing: boolean;
+};
+
+/**
+ * The one tracked drag of this app, and what to do as its pointer moves and when it ends.
+ *
+ * One drag at a time: a second begin while one is tracked is refused, since the pointer can only be
+ * doing one thing.
+ */
+export class TabDragSessionController {
+  private active: ActiveSession | undefined;
+
+  constructor(private readonly deps: TabDragSessionDeps) {}
+
+  /** The tracked drag's id and source window, if any */
+  get current(): { sessionId: string; sourceWindowId: string } | undefined {
+    return this.active
+      ? { sessionId: this.active.id, sourceWindowId: this.active.start.sourceWindowId }
+      : undefined;
+  }
+
+  /**
+   * Start tracking a drag.
+   *
+   * @returns The session id, or `undefined` when another drag is already tracked
+   */
+  begin(start: TabDragStart): string | undefined {
+    if (this.active) {
+      this.deps.log.warn(
+        `Not tracking the drag of ${start.webViewId}: drag ${this.active.id} is still tracked`,
+      );
+      return undefined;
+    }
+    const id = this.deps.newSessionId();
+    this.active = {
+      id,
+      start,
+      startedAt: this.deps.now(),
+      where: { kind: 'source' },
+      poll: setInterval(() => this.track(), TAB_DRAG_POINTER_POLL_MS),
+      watchdog: setTimeout(() => {
+        this.cancel('timed-out');
+      }, TAB_DRAG_MAX_DURATION_MS),
+      isReleasing: false,
+    };
+    this.deps.log.debug(`Tracking drag ${id} of ${start.webViewId} from ${start.sourceWindowId}`);
+    return id;
+  }
+
+  /**
+   * The source window says the drag ended.
+   *
+   * @returns What the release did, or `undefined` when `sessionId` is not the tracked drag
+   */
+  async end(sessionId: string, outcome: TabDragOutcome): Promise<TabDragResult | undefined> {
+    const session = this.active;
+    if (!session || session.id !== sessionId || session.isReleasing) return undefined;
+    if (outcome === 'cancelled') return this.cancel('escape');
+    return this.release(session);
+  }
+
+  /**
+   * End the tracked drag without a drop: nothing moves, and any window showing where the tab would
+   * land stops showing it. Safe to call with no drag tracked, and during a release (which then
+   * finishes as it was going to).
+   */
+  cancel(reason: TabDragCancelReason): TabDragResult | undefined {
+    const session = this.active;
+    if (!session || session.isReleasing) return undefined;
+    this.deps.log.info(`Drag ${session.id} of ${session.start.webViewId} cancelled: ${reason}`);
+    const { where } = session;
+    this.stop(session);
+    if (where.kind === 'target') this.leave(where.windowId, session.id);
+    return { kind: 'cancelled', reason };
+  }
+
+  /** A window closed: a drag from it, or over it, is over */
+  handleWindowClosed(windowId: string): void {
+    const session = this.active;
+    if (!session) return;
+    if (session.start.sourceWindowId === windowId) this.cancel('source-window-closed');
+    else if (session.where.kind === 'target' && session.where.windowId === windowId)
+      this.cancel('target-window-closed');
+  }
+
+  /** Read the pointer and follow it: called by the poll */
+  private track(): void {
+    const session = this.active;
+    if (!session || session.isReleasing) return;
+    const point = this.deps.getPointer();
+    const windowId = this.deps.findWindowAt(point);
+    const previous = session.where;
+
+    if (windowId === session.start.sourceWindowId) {
+      if (previous.kind === 'target') this.leave(previous.windowId, session.id);
+      if (previous.kind !== 'source') this.deps.ghost.hide();
+      session.where = { kind: 'source' };
+      return;
+    }
+
+    if (previous.kind === 'source') this.deps.ghost.show(point);
+    else this.deps.ghost.move(point);
+
+    if (windowId === undefined) {
+      if (previous.kind === 'target') this.leave(previous.windowId, session.id);
+      session.where = { kind: 'outside' };
+      return;
+    }
+
+    if (previous.kind === 'target' && previous.windowId !== windowId)
+      this.leave(previous.windowId, session.id);
+    session.where = { kind: 'target', windowId };
+    const clientPoint = this.deps.toClientPoint(windowId, point);
+    if (clientPoint) this.over(session, windowId, clientPoint);
+  }
+
+  /**
+   * Tell a target window where the pointer is, keeping at most one call in flight per drag: a
+   * window that answers slowly gets the newest point next, never a backlog of stale ones.
+   */
+  private over(session: ActiveSession, windowId: string, point: ClientPoint): void {
+    if (session.overInFlight !== undefined) {
+      session.pendingOver = { windowId, point };
+      return;
+    }
+    session.overInFlight = windowId;
+    this.deps.targets
+      .dragOver(windowId, session.id, point)
+      .catch((e) => {
+        this.deps.log.debug(
+          `Window ${windowId} did not take drag ${session.id}'s position: ${getErrorMessage(e)}`,
+        );
+      })
+      .finally(() => {
+        session.overInFlight = undefined;
+        const next = session.pendingOver;
+        session.pendingOver = undefined;
+        // Only while the pointer is still over that window: a point queued before it left must
+        // not draw an indicator again after its `dragLeave`
+        if (
+          next &&
+          this.active === session &&
+          !session.isReleasing &&
+          session.where.kind === 'target' &&
+          session.where.windowId === next.windowId
+        )
+          this.over(session, next.windowId, next.point);
+      });
+  }
+
+  private leave(windowId: string, sessionId: string): void {
+    if (this.active?.pendingOver?.windowId === windowId) this.active.pendingOver = undefined;
+    this.deps.targets.dragLeave(windowId, sessionId).catch((e) => {
+      this.deps.log.debug(
+        `Window ${windowId} did not take the end of drag ${sessionId}: ${getErrorMessage(e)}`,
+      );
+    });
+  }
+
+  private stop(session: ActiveSession): void {
+    clearInterval(session.poll);
+    clearTimeout(session.watchdog);
+    this.deps.ghost.hide();
+    if (this.active === session) this.active = undefined;
+  }
+
+  private async release(session: ActiveSession): Promise<TabDragResult> {
+    session.isReleasing = true;
+    clearInterval(session.poll);
+    clearTimeout(session.watchdog);
+    this.deps.ghost.hide();
+    const { start } = session;
+    const point = this.deps.getPointer();
+    const windowId = this.deps.findWindowAt(point);
+    const lastTarget = session.where.kind === 'target' ? session.where.windowId : undefined;
+    if (lastTarget !== undefined && lastTarget !== windowId) this.leave(lastTarget, session.id);
+
+    try {
+      const result = await this.decideRelease(session, point, windowId);
+      this.deps.log.info(`Drag ${session.id} of ${start.webViewId} ended: ${result.kind}`);
+      return result;
+    } catch (e) {
+      this.deps.log.warn(
+        `Drag ${session.id} of ${start.webViewId} could not finish: ${getErrorMessage(e)}`,
+      );
+      return { kind: 'failed', error: getErrorMessage(e) };
+    } finally {
+      if (this.active === session) this.active = undefined;
+    }
+  }
+
+  private async decideRelease(
+    session: ActiveSession,
+    point: ScreenPoint,
+    windowId: string | undefined,
+  ): Promise<TabDragResult> {
+    const { start } = session;
+    // rc-dock has already handled a release inside the window the drag started in
+    if (windowId === start.sourceWindowId) return { kind: 'released-in-source' };
+
+    if (windowId !== undefined) {
+      const clientPoint = this.deps.toClientPoint(windowId, point);
+      if (clientPoint) {
+        const resolution = await this.deps.targets.resolveDrop(
+          windowId,
+          session.id,
+          clientPoint,
+          session.startedAt,
+          TAB_DROP_POINTER_WAIT_MS,
+        );
+        if (resolution.pointerArrived) {
+          await this.deps.moveToWindow(start.webViewId, windowId, resolution.placement);
+          return { kind: 'dropped-in-window', windowId, placement: resolution.placement };
+        }
+        // Another application's window covers this one at the release point (decision D10)
+        this.deps.log.debug(
+          `Drag ${session.id} released over window ${windowId}, but another application covers it there; tearing off instead`,
+        );
+      }
+    }
+
+    // Tearing off a window's only tab would leave an empty window behind (decision D7)
+    if (start.isOnlyTabInWindow) return { kind: 'tear-off-refused-only-tab' };
+    const placement: NewWindowPlacement = {
+      dropPoint: point,
+      tabGroupSize: start.tabGroupSize,
+      grabOffset: start.grabOffset,
+      dockOffset: start.dockOffset,
+      dockChrome: start.dockChrome,
+    };
+    await this.deps.moveToNewWindow(start.webViewId, placement);
+    return { kind: 'torn-off', placement };
+  }
+}
