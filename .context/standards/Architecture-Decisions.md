@@ -12197,7 +12197,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `min(30%, 150px)` fed from the function's constants, and it is stacked one above the edge layer's
   z-index, so rc-dock's topmost-element hit test finds it in the center and the edge layer in the
   bands. It accepts what `resolveTabBarDropZoneSource` accepts, except a tab over its own tab
-  group (reordering within a group stays the tab bar's job, decided 2026-12-03), and drops with
+  group (reordering within a group stays the tab bar's job) and a floating tab group being moved
+  (a float would otherwise dock at the first center it passes over; it docks only through a tab
+  bar) — both decided 2026-12-03 — and drops with
   `dockMove(source, panel, 'middle')`, which appends the tab as the last one and selects it — the
   same as the tab-bar drop zone, overriding PT-3330's "front of the tab group". rc-dock is not
   patched (`adr-tab-bar-drop-zone-app-side-target`: patch for bugs, build features app-side).
@@ -12219,7 +12221,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   on purpose. The function
   decides the side only: rc-dock's near-edge "depth" (splitting an ancestor row or column) stays
   in-window behaviour and is not modelled for cross-window drops. A floating tab group gets the
-  center target too (it has no bands, as before). Simple mode has no `panelExtra`, so no target.
+  center target too, so a single tab dropped in a float's middle joins it (a float has no bands, as
+  before). Simple mode has no `panelExtra`, so no target.
 - **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by center drop,
   tear-off, cross-window drag).
 

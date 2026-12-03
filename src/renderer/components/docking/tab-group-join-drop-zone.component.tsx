@@ -46,17 +46,23 @@ function findPanelElement(context: DockContext, panelData: PanelData): HTMLEleme
 
 /**
  * The tab or tab group a drop on `panelData`'s center would join, or `undefined` to refuse it: what
- * `resolveTabBarDropZoneSource` accepts, minus a tab of `panelData` itself. Over its own tab
- * group's center a tab offers no drop at all, even where the tab bar would move it to the end;
- * reordering within a tab group is the tab bar's job.
+ * `resolveTabBarDropZoneSource` accepts, minus two cases.
+ *
+ * - A tab of `panelData` itself: over its own tab group's center a tab offers no drop at all, even
+ *   where the tab bar would move it to the end; reordering within a tab group is the tab bar's
+ *   job.
+ * - A floating tab group being moved (rc-dock drags a float as a whole tab group, a single-tab float
+ *   included): moving a float around passes over the center of many tab groups, and joining at any
+ *   of them would make keeping it afloat hard. A float docks only through a tab bar.
  */
 function resolveJoinSource(
   context: DockContext,
   panelData: PanelData,
 ): TabData | PanelData | undefined {
   const source = resolveTabBarDropZoneSource(context, panelData);
-  if (source && !('tabs' in source) && source.parent?.id === panelData.id) return undefined;
-  return source;
+  if (!source) return undefined;
+  if ('tabs' in source) return source.parent?.mode === 'float' ? undefined : source;
+  return source.parent?.id === panelData.id ? undefined : source;
 }
 
 /**
@@ -76,9 +82,8 @@ function resolveJoinSource(
  * `'join'`.
  *
  * Accepts what the tab bar's empty remainder (`TabBarDropZone`) accepts, except a tab of this same
- * tab group (see `resolveJoinSource`). A rejected drop (a tab over its own tab group, or a tab
- * group over itself) shows no indicator and does nothing, the same as releasing over no drop
- * target.
+ * tab group and a floating tab group being moved (see `resolveJoinSource`). A rejected drop shows
+ * no indicator and does nothing, the same as releasing over no drop target.
  *
  * Rendered through `TabGroup.panelExtra` (Power mode only), which gives it the tab group's
  * `panelData` and `context`; it renders nothing in the tab bar itself.

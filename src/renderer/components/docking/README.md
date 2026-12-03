@@ -59,7 +59,8 @@ This document describes the customizations to rc-dock, expected behaviors, and k
 - The center of each Power-mode tab group's content accepts dropped tabs too
   (`TabGroupJoinDropZone`): a tab or tab group released there joins the group, appended as its
   last tab and selected, and the drop indicator covers the whole tab group. A tab over its own
-  tab group's center is offered no drop (the tab bar reorders within a group). Only the band along
+  tab group's center is offered no drop (the tab bar reorders within a group), and neither is a
+  floating tab group being moved (a float docks only through a tab bar). Only the band along
   each edge (30% of the side, at most 150 px — rc-dock's own edge-split rule) splits. The decision
   is `getTabGroupDropRegion` (`tab-group-drop-region.util.ts`), a pure function of the content rect
   and the pointer, so a drop that rc-dock is not running can reuse it. The target is portalled into
