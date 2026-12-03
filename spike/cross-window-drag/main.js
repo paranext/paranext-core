@@ -72,7 +72,11 @@ if (isCover) {
       title: name.toUpperCase(),
       webPreferences: { preload: path.join(__dirname, 'preload.js') },
     });
-    win.loadFile(path.join(__dirname, 'index.html'), { query: { role: name } });
+    win.webContents.on('console-message', (event) =>
+      log(`console:${name}`, event.level, { message: event.message }),
+    );
+    const page = name === 'source' && process.env.SPIKE_RCDOCK ? 'rcdock.html' : 'index.html';
+    win.loadFile(path.join(__dirname, page), { query: { role: name } });
     for (const ev of ['focus', 'blur', 'move']) win.on(ev, () => log(`main:${name}`, `bw-${ev}`));
     windows[name] = win;
     return win;
@@ -189,8 +193,16 @@ if (isCover) {
       });
       ghost.setIgnoreMouseEvents(true);
       ghost.setAlwaysOnTop(true, 'screen-saver');
+      if (process.env.SPIKE_GHOST_ONLY)
+        ghost.webContents.once('did-finish-load', () => {
+          ghost.setPosition(300, 300);
+          ghost.showInactive();
+          log('main', 'ghost-shown', {
+            focused: BrowserWindow.getFocusedWindow()?.getTitle() ?? null,
+          });
+        });
       ghost.loadURL(
-        'data:text/html,<body style="margin:0;background:%23335;color:white;font:13px sans-serif;padding:6px;opacity:.9">⧉ Genesis 1 (ghost)</body>',
+        'data:text/html,<title>SPIKE-GHOST</title><body style="margin:0;background:%23335;color:white;font:13px sans-serif;padding:6px;opacity:.9">⧉ Genesis 1 (ghost)</body>',
       );
     }
     setInterval(() => {
