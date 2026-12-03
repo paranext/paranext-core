@@ -57,6 +57,13 @@ export type NewWindowPlacement = {
   tabGroupSize: Size;
   /** Where the pointer held the tab, relative to its tab group's top-left corner, in DIP */
   grabOffset: ClientPoint;
+  /**
+   * Where the dock area starts in a window, relative to the window's content, in DIP. A new
+   * window's only tab group fills its dock area, so this is where that tab group will be.
+   */
+  dockOffset: ClientPoint;
+  /** How much larger a window's content is than its dock area, in DIP (toolbar, margins) */
+  dockChrome: Size;
 };
 
 /** What the source window tells the main process when one of its tabs starts being dragged */
@@ -65,12 +72,18 @@ export type TabDragBeginInfo = {
   sourceWindowId: string;
   /** The web view the dragged tab shows */
   webViewId: WebViewId;
+  /** The dragged tab's title as its tab header shows it, for the label that follows the pointer */
+  tabTitle: string;
   /** Whether the dragged tab is the only tab in its window, floating tabs included */
   isOnlyTabInWindow: boolean;
   /** Size of the dragged tab's tab group, in CSS px of the source window */
   tabGroupSize: Size;
   /** Where the pointer held the tab, relative to its tab group's top-left corner, in CSS px */
   grabOffset: ClientPoint;
+  /** Where the dock area starts in the source window, relative to its viewport, in CSS px */
+  dockOffset: ClientPoint;
+  /** How much larger the source window's viewport is than its dock area, in CSS px */
+  dockChrome: Size;
 };
 
 /** How a drag ended, as the source window saw it */

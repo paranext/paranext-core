@@ -69,6 +69,10 @@ const REQUEST_TYPE_RULES: ReadonlyMap<string, RequestAccessRule> = new Map([
   ['object:DataProtectionService.encryptString', rule(['extensionHost'], 'main')],
   ['object:DataProtectionService.decryptString', rule(['extensionHost'], 'main')],
   ['command:platform.getLogFileContent', rule(['renderer'], 'main')],
+  // A tab drag between windows is begun and ended by the window it started in. An extension that
+  // could call these could start a tracked drag of any web view and move it on its own "release"
+  ['tabDrag:begin', rule(['renderer'], 'main')],
+  ['tabDrag:end', rule(['renderer'], 'main')],
   // A restart drops every request type the extension host registered, leaving each one open to
   // whoever registers it first until the new host does
   ['command:platform.restartExtensionHost', rule(['renderer', 'extensionHost'], 'main')],

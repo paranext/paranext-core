@@ -1,0 +1,425 @@
+/**
+ * Wires the cross-window tab drag (`tab-drag-session.util.ts`) to Electron and the network: the two
+ * requests a source window sends, the pointer and window geometry, the target windows' shards, the
+ * move, the floating label, and the window events that end a drag.
+ *
+ * See `adr-cross-window-tab-drag-coordinated-by-main` in `Architecture-Decisions.md`.
+ */
+
+import { app, BrowserWindow, nativeTheme, screen } from 'electron';
+import { getErrorMessage, newGuid } from 'platform-bible-utils';
+import * as networkService from '@shared/services/network.service';
+import { logger } from '@shared/services/logger.service';
+import {
+  ClientPoint,
+  ScreenPoint,
+  Size,
+  TAB_DRAG_BEGIN_REQUEST_TYPE,
+  TAB_DRAG_END_REQUEST_TYPE,
+  TabDragBeginInfo,
+  TabDragOutcome,
+} from '@shared/models/tab-drag.model';
+import {
+  TabDragCancelReason,
+  TabDragGhost,
+  TabDragSessionController,
+  TabDragStart,
+} from '@main/services/tab-drag-session.util';
+import {
+  getFocusedWindowId,
+  getTrackedWindows,
+  getWindowById,
+  getWindowIdsByFocusRecency,
+  isWindowClosing,
+  isWindowReady,
+} from '@main/services/window-state.service';
+import { getCachedInterfaceMode } from '@main/services/interface-mode-windows.service';
+import { getWebViewShard } from '@main/services/web-view-shard-index';
+import { moveWebView } from '@main/services/web-view-move.util';
+
+/** Size of the floating label, in DIP */
+const GHOST_SIZE = { width: 220, height: 32 };
+/** Where the floating label sits relative to the pointer, so it never covers the release point */
+const GHOST_OFFSET = { x: 16, y: 16 };
+
+/** Whether `point` lies within `bounds` */
+function contains(bounds: Electron.Rectangle, point: ScreenPoint): boolean {
+  return (
+    point.x >= bounds.x &&
+    point.x < bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y < bounds.y + bounds.height
+  );
+}
+
+/**
+ * Whether a window can take part in a drag: on screen, not on its way out, and serving its shard. A
+ * minimized or hidden window has bounds that still contain points it does not show.
+ */
+function isWindowDroppable(windowId: string, window: BrowserWindow): boolean {
+  return (
+    !window.isDestroyed() &&
+    window.isVisible() &&
+    !window.isMinimized() &&
+    !isWindowClosing(windowId) &&
+    isWindowReady(windowId)
+  );
+}
+
+/**
+ * The window of this app under `point`. Where several are, the most recently focused one wins
+ * (decision D9): Electron cannot say which window is on top, and the most recently focused window
+ * is the one most likely to be. Windows never focused come after, oldest first.
+ */
+function findWindowAt(point: ScreenPoint): string | undefined {
+  const tracked = getTrackedWindows();
+  const recency = getWindowIdsByFocusRecency();
+  const ordered = [
+    ...recency.flatMap((id) => tracked.filter((window) => window.windowId === id)),
+    ...tracked.filter((window) => !recency.includes(window.windowId)),
+  ];
+  return ordered.find(
+    ({ windowId, window }) =>
+      isWindowDroppable(windowId, window) && contains(window.getContentBounds(), point),
+  )?.windowId;
+}
+
+/**
+ * `point` in a window's document coordinates: relative to its content, and divided by its interface
+ * scaling, which zooms its document (see `adr-interface-scaling-is-per-window-zoom`)
+ */
+function toClientPoint(windowId: string, point: ScreenPoint): ClientPoint | undefined {
+  const window = getWindowById(windowId);
+  if (!window) return undefined;
+  const content = window.getContentBounds();
+  const zoom = window.webContents.getZoomFactor() || 1;
+  return { x: (point.x - content.x) / zoom, y: (point.y - content.y) / zoom };
+}
+
+/** Escape text for an HTML text node */
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+/**
+ * The floating label that follows the pointer once it leaves the source window, showing the dragged
+ * tab's title. rc-dock's own drag image cannot leave the window that draws it.
+ *
+ * A window of its own that can never take focus, never shows in the taskbar or the task switcher,
+ * and lets the pointer pass through it, so it can never become the drop target or intercept the
+ * release.
+ */
+function createGhost(): TabDragGhost & { setTitle(title: string): void; destroy(): void } {
+  let window: BrowserWindow | undefined;
+  let title = '';
+
+  const ensureWindow = (): BrowserWindow => {
+    if (window && !window.isDestroyed()) return window;
+    window = new BrowserWindow({
+      ...GHOST_SIZE,
+      show: false,
+      frame: false,
+      focusable: false,
+      skipTaskbar: true,
+      resizable: false,
+      movable: false,
+      hasShadow: false,
+      // On Windows this makes it a tool window, which the task switcher leaves out
+      ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),
+      webPreferences: { javascript: false, sandbox: true },
+    });
+    window.setIgnoreMouseEvents(true);
+    window.setAlwaysOnTop(true, 'screen-saver');
+    return window;
+  };
+
+  const render = (ghostWindow: BrowserWindow) => {
+    const isDark = nativeTheme.shouldUseDarkColors;
+    const html = `<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;padding:0 10px;box-sizing:border-box;font:13px system-ui,sans-serif;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:6px;background:${isDark ? '#2b2b2b' : '#ffffff'};color:${isDark ? '#f0f0f0' : '#1a1a1a'};border:1px solid ${isDark ? '#555' : '#c8c8c8'}">${escapeHtml(title)}</body></html>`;
+    ghostWindow
+      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      .catch((e) => logger.debug(`Tab drag label did not load: ${getErrorMessage(e)}`));
+  };
+
+  const place = (ghostWindow: BrowserWindow, point: ScreenPoint) =>
+    ghostWindow.setPosition(
+      Math.round(point.x + GHOST_OFFSET.x),
+      Math.round(point.y + GHOST_OFFSET.y),
+    );
+
+  return {
+    setTitle(newTitle) {
+      title = newTitle;
+    },
+    show(point) {
+      const ghostWindow = ensureWindow();
+      render(ghostWindow);
+      place(ghostWindow, point);
+      ghostWindow.showInactive();
+      // Above any always-on-top window another application raised since the last drag
+      ghostWindow.moveTop();
+    },
+    move(point) {
+      if (window && !window.isDestroyed()) place(window, point);
+    },
+    hide() {
+      if (window && !window.isDestroyed()) window.hide();
+    },
+    destroy() {
+      if (window && !window.isDestroyed()) window.destroy();
+      window = undefined;
+    },
+  };
+}
+
+const ghost = createGhost();
+
+const controller = new TabDragSessionController({
+  getPointer: () => screen.getCursorScreenPoint(),
+  findWindowAt,
+  toClientPoint,
+  targets: {
+    dragOver: async (windowId, sessionId, point) =>
+      (await getWebViewShard(windowId))?.tabDragOver(sessionId, point),
+    dragLeave: async (windowId, sessionId) =>
+      (await getWebViewShard(windowId))?.tabDragLeave(sessionId),
+    resolveDrop: async (windowId, sessionId, point, pointerEventsSince, waitForPointerMs) => {
+      const shard = await getWebViewShard(windowId);
+      if (!shard) return { pointerArrived: false };
+      return shard.resolveTabDrop(sessionId, point, pointerEventsSince, waitForPointerMs);
+    },
+  },
+  // Both moves are the user's own act, so the window the tab lands in comes to the front
+  moveToWindow: (webViewId, windowId, placement) =>
+    moveWebView(webViewId, { kind: 'window', windowId, placement }, true),
+  moveToNewWindow: (webViewId, placement) =>
+    moveWebView(webViewId, { kind: 'new', placement }, true),
+  ghost,
+  now: () => Date.now(),
+  newSessionId: () => newGuid(),
+  log: logger,
+});
+
+/** Undoes the window event listeners the tracked drag attached to its source window */
+let detachSourceListeners: (() => void) | undefined;
+
+function cancel(reason: TabDragCancelReason): void {
+  detachSourceListeners?.();
+  detachSourceListeners = undefined;
+  controller.cancel(reason);
+}
+
+/** End the drag when its source window stops being a place a drag can come from (decision D11) */
+function attachSourceListeners(window: BrowserWindow): () => void {
+  const { webContents } = window;
+  // Windows never delivers the release to a window that lost focus mid-drag (Alt+Tab), so a blur
+  // has to end the drag; without this it would be tracked until the watchdog
+  const onBlur = () => cancel('source-window-blurred');
+  const onDestroyed = () => cancel('source-window-closed');
+  const onGone = () => cancel('source-window-crashed');
+  const onNavigation = (
+    details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+  ) => {
+    if (details.isMainFrame && !details.isSameDocument) cancel('source-window-reloaded');
+  };
+  window.on('blur', onBlur);
+  webContents.on('destroyed', onDestroyed);
+  webContents.on('render-process-gone', onGone);
+  webContents.on('did-start-navigation', onNavigation);
+  return () => {
+    if (window.isDestroyed()) return;
+    window.off('blur', onBlur);
+    webContents.off('destroyed', onDestroyed);
+    webContents.off('render-process-gone', onGone);
+    webContents.off('did-start-navigation', onNavigation);
+  };
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isPoint(value: unknown): value is ClientPoint {
+  return (
+    typeof value === 'object' &&
+    !!value &&
+    'x' in value &&
+    'y' in value &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y)
+  );
+}
+
+function isSize(value: unknown): value is { width: number; height: number } {
+  return (
+    typeof value === 'object' &&
+    !!value &&
+    'width' in value &&
+    'height' in value &&
+    isFiniteNumber(value.width) &&
+    isFiniteNumber(value.height)
+  );
+}
+
+/**
+ * Why a begin request is not tracked, or `undefined` to track it. Reachable from any renderer, so
+ * nothing in it is trusted: the window has to exist, be focused (it is the window the user is
+ * dragging in), and not be closing.
+ */
+function getBeginRefusal(info: TabDragBeginInfo): string | undefined {
+  if (getCachedInterfaceMode() !== 'power') return 'tabs move between windows only in Power mode';
+  if (
+    typeof info !== 'object' ||
+    !info ||
+    typeof info.sourceWindowId !== 'string' ||
+    typeof info.webViewId !== 'string' ||
+    !info.webViewId ||
+    typeof info.tabTitle !== 'string' ||
+    typeof info.isOnlyTabInWindow !== 'boolean' ||
+    !isSize(info.tabGroupSize) ||
+    !isPoint(info.grabOffset) ||
+    !isPoint(info.dockOffset) ||
+    !isSize(info.dockChrome)
+  )
+    return 'the request is malformed';
+  const window = getWindowById(info.sourceWindowId);
+  if (!window) return `window ${info.sourceWindowId} does not exist`;
+  if (isWindowClosing(info.sourceWindowId)) return `window ${info.sourceWindowId} is closing`;
+  if (getFocusedWindowId() !== info.sourceWindowId)
+    return `window ${info.sourceWindowId} is not the focused window`;
+  return undefined;
+}
+
+/** A point in CSS px of the source window, in DIP */
+function pointToDip(point: ClientPoint, zoom: number): ClientPoint {
+  return { x: point.x * zoom, y: point.y * zoom };
+}
+
+/** A size in CSS px of the source window, in DIP */
+function sizeToDip(size: Size, zoom: number): Size {
+  return { width: size.width * zoom, height: size.height * zoom };
+}
+
+async function handleBegin(info: TabDragBeginInfo): Promise<{ sessionId: string } | undefined> {
+  const refusal = getBeginRefusal(info);
+  if (refusal) {
+    logger.debug(`Not tracking a tab drag: ${refusal}`);
+    return undefined;
+  }
+  const window = getWindowById(info.sourceWindowId);
+  if (!window) return undefined;
+  const zoom = window.webContents.getZoomFactor() || 1;
+  const start: TabDragStart = {
+    sourceWindowId: info.sourceWindowId,
+    webViewId: info.webViewId,
+    isOnlyTabInWindow: info.isOnlyTabInWindow,
+    tabGroupSize: sizeToDip(info.tabGroupSize, zoom),
+    grabOffset: pointToDip(info.grabOffset, zoom),
+    dockOffset: pointToDip(info.dockOffset, zoom),
+    dockChrome: sizeToDip(info.dockChrome, zoom),
+  };
+  const sessionId = controller.begin(start);
+  if (!sessionId) return undefined;
+  ghost.setTitle(info.tabTitle);
+  // A drag the controller ended on its own (the watchdog) leaves its listeners behind until here
+  detachSourceListeners?.();
+  detachSourceListeners = attachSourceListeners(window);
+  return { sessionId };
+}
+
+async function handleEnd(sessionId: string, outcome: TabDragOutcome): Promise<void> {
+  if (typeof sessionId !== 'string' || (outcome !== 'released' && outcome !== 'cancelled')) return;
+  if (controller.current?.sessionId !== sessionId) return;
+  detachSourceListeners?.();
+  detachSourceListeners = undefined;
+  await controller.end(sessionId, outcome);
+}
+
+/**
+ * A window closed: a drag from it, or over it, ends. Called from the window's `closed` handler in
+ * `main.ts`.
+ */
+export function handleTabDragWindowClosed(windowId: string): void {
+  if (controller.current?.sourceWindowId === windowId) {
+    detachSourceListeners?.();
+    detachSourceListeners = undefined;
+  }
+  controller.handleWindowClosed(windowId);
+}
+
+/**
+ * Register the two requests a source window sends. Call during main-process startup, before any
+ * window is created.
+ */
+export async function startTabDragSessionService(): Promise<void> {
+  app.on('will-quit', () => ghost.destroy());
+  await Promise.all([
+    networkService.registerRequestHandler(
+      TAB_DRAG_BEGIN_REQUEST_TYPE,
+      async (...args) => handleBegin(args[0]),
+      {
+        method: {
+          // Internal plumbing between a window's renderer and the main process, but a registered
+          // name in the OpenRPC document. Experimental: the cross-window drag is new and its
+          // shape is still moving.
+          'x-experimental': true,
+          summary:
+            'A tab started being dragged in a window: track it, in case it leaves the window',
+          params: [
+            {
+              name: 'info',
+              required: true,
+              summary: 'The source window, the dragged web view, and the geometry of its tab group',
+              schema: { type: 'object' },
+            },
+          ],
+          result: {
+            name: 'return value',
+            summary: 'The drag session id, or nothing when this drag is not tracked',
+            schema: {
+              oneOf: [
+                {
+                  type: 'object',
+                  properties: { sessionId: { type: 'string' } },
+                  required: ['sessionId'],
+                },
+                { type: 'null' },
+              ],
+            },
+          },
+        },
+      },
+      { allowedCallers: ['renderer'] },
+    ),
+    networkService.registerRequestHandler(
+      TAB_DRAG_END_REQUEST_TYPE,
+      async (...args) => handleEnd(args[0], args[1]),
+      {
+        method: {
+          'x-experimental': true,
+          summary: 'A tracked tab drag ended: drop or tear off the tab, or do nothing if cancelled',
+          params: [
+            {
+              name: 'sessionId',
+              required: true,
+              summary: 'The drag session id the begin request returned',
+              schema: { type: 'string' },
+            },
+            {
+              name: 'outcome',
+              required: true,
+              summary: 'Whether the tab was released or the drag was cancelled',
+              schema: { type: 'string', enum: ['released', 'cancelled'] },
+            },
+          ],
+          result: { name: 'return value', schema: { type: 'null' } },
+        },
+      },
+      { allowedCallers: ['renderer'] },
+    ),
+  ]);
+}

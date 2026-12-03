@@ -425,6 +425,40 @@ describe('moveWebView', () => {
     expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true);
   });
 
+  test("a torn-off tab's window is created where the drag dropped it", async () => {
+    const owner = windowShard(['view-1']);
+    const created = windowShard([]);
+    withWindows({ 2: owner, 7: created });
+    const creator = { createPendingContentWindow: vi.fn(async () => '7'), closeWindow: vi.fn() };
+    setWebViewWindowCreator(creator);
+    const placement = {
+      dropPoint: { x: 500, y: 400 },
+      tabGroupSize: { width: 800, height: 600 },
+      grabOffset: { x: 30, y: 10 },
+      dockOffset: { x: 8, y: 47 },
+      dockChrome: { width: 16, height: 55 },
+    };
+
+    await moveWebView('view-1', { kind: 'new', placement }, true);
+
+    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true, placement);
+  });
+
+  test('a tab dropped into another window lands where it was dropped', async () => {
+    const owner = windowShard(['view-1']);
+    const target = windowShard([]);
+    withWindows({ 2: owner, 3: target });
+    const placement = { kind: 'split' as const, tabGroupId: 'group-1', side: 'left' as const };
+
+    await moveWebView('view-1', { kind: 'window', windowId: '3', placement }, true);
+
+    expect(target.adoptWebView).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'view-1' }),
+      undefined,
+      placement,
+    );
+  });
+
   test('a move nobody asked for creates a window that does not', async () => {
     // The positive control for the case above: omitting the flag must not silently activate.
     const owner = windowShard(['view-1']);

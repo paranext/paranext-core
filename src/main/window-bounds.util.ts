@@ -100,6 +100,62 @@ export function ensureBoundsVisibleOnSomeDisplay(
 }
 
 /**
+ * Shortest a window opened by a tear-off may be. A tab group dragged out of a short pane would
+ * otherwise open a window too short to show its tab content; the width already has a minimum on
+ * every window (`WINDOW_MIN_WIDTH_PX`).
+ */
+export const TEAR_OFF_MIN_HEIGHT = 400;
+
+/** The fields of a `NewWindowPlacement` this module reads, so tests can pass plain objects */
+export type TearOffPlacement = {
+  dropPoint: { x: number; y: number };
+  tabGroupSize: { width: number; height: number };
+  grabOffset: { x: number; y: number };
+  dockOffset: { x: number; y: number };
+  dockChrome: { width: number; height: number };
+};
+
+/**
+ * Bounds for the window a tear-off opens (decision D6): its tab group lands where the pointer
+ * released the tab — the point the pointer held the tab at stays under the pointer — and it is as
+ * large as the tab group the tab came from, plus the window's own toolbar and margins. Kept at
+ * least `minSize` and moved, then shrunk if it must be, to lie within `workArea`, the work area of
+ * the display the drop landed on, so the new window is never partly off screen or under the
+ * taskbar.
+ *
+ * All in DIP.
+ *
+ * @param placement Where and how large, from the drag
+ * @param workArea Work area of the display nearest the drop point
+ * @param minSize The smallest window allowed
+ */
+export function getTearOffWindowBounds(
+  placement: TearOffPlacement,
+  workArea: WindowRectangle,
+  minSize: { width: number; height: number },
+): WindowRectangle {
+  const width = Math.min(
+    Math.max(Math.round(placement.tabGroupSize.width + placement.dockChrome.width), minSize.width),
+    workArea.width,
+  );
+  const height = Math.min(
+    Math.max(
+      Math.round(placement.tabGroupSize.height + placement.dockChrome.height),
+      minSize.height,
+    ),
+    workArea.height,
+  );
+  const x = Math.round(placement.dropPoint.x - placement.grabOffset.x - placement.dockOffset.x);
+  const y = Math.round(placement.dropPoint.y - placement.grabOffset.y - placement.dockOffset.y);
+  return {
+    x: Math.min(Math.max(x, workArea.x), workArea.x + workArea.width - width),
+    y: Math.min(Math.max(y, workArea.y), workArea.y + workArea.height - height),
+    width,
+    height,
+  };
+}
+
+/**
  * How long after a window reaches a different display its placement stays untrusted.
  *
  * Longer than the capture debounce on purpose. The debounce answers "has the user stopped moving
