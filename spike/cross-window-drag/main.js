@@ -31,10 +31,12 @@ if (isCover) {
       height: h,
       title: 'COVER (other app)',
       alwaysOnTop: true,
+      backgroundColor: '#cc3333',
+      webPreferences: { preload: path.join(__dirname, 'preload.js') },
     });
-    win.loadURL(
-      'data:text/html,<body style="background:%23c33;color:white;font:20px sans-serif">COVER — another application</body>',
-    );
+    // Instrumented too: a release that escapes the source's capture would land here.
+    ipcMain.on('spike-log', (e, role, event, data) => log(role, event, data));
+    win.loadFile(path.join(__dirname, 'index.html'), { query: { role: 'cover' } });
     log('cover', 'ready', { bounds: win.getBounds() });
   });
 } else {
