@@ -16,6 +16,7 @@
  */
 import { test, expect } from '../../../fixtures/isolated.fixture';
 import { tabButton } from '../../../fixtures/dock-tab-helpers';
+import { getWebViewTabMenu, openWebViewTabMenu } from '../../../fixtures/helpers';
 import {
   EDITOR_HAMBURGER_SELECTOR,
   getEditorFrame,
@@ -51,19 +52,20 @@ test.describe('Dynamic menu items', () => {
     await editorFrame.locator('.editor-container').first().waitFor({ timeout: 60_000 });
 
     const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
+    // The tab menu renders in the main window's document, not in the editor's iframe.
+    const tabMenu = getWebViewTabMenu(mainPage);
     const openMenu = async () => {
       await expect(hamburger).toBeVisible({ timeout: 15_000 });
-      await hamburger.click();
-      await expect(editorFrame.getByRole('menu').first()).toBeVisible({ timeout: 5_000 });
+      await openWebViewTabMenu(mainPage, hamburger);
     };
     const closeMenu = async () => {
       await mainPage.keyboard.press('Escape');
-      await expect(editorFrame.getByRole('menu')).toHaveCount(0, { timeout: 5_000 });
+      await expect(tabMenu).toHaveCount(0, { timeout: 5_000 });
     };
     // The accessible name is the label followed by its keyboard shortcut hint, so match the start.
     const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const insertItem = (name: string) =>
-      editorFrame.getByRole('menuitem', { name: new RegExp(`^${escapeRegExp(name)}(\\s|$)`) });
+      tabMenu.getByRole('menuitem', { name: new RegExp(`^${escapeRegExp(name)}(\\s|$)`) });
 
     await test.step('Insert items are disabled, not hidden, in a read-only project', async () => {
       await openMenu();
@@ -99,7 +101,7 @@ test.describe('Dynamic menu items', () => {
       const secondFrame = await getEditorFrame(mainPage, secondEditorId);
       await secondFrame.locator('.editor-container').first().waitFor({ timeout: 60_000 });
       const secondHamburger = secondFrame.locator(EDITOR_HAMBURGER_SELECTOR);
-      const secondFootnoteItem = secondFrame.getByRole('menuitem', {
+      const secondFootnoteItem = tabMenu.getByRole('menuitem', {
         name: /^Insert footnote(\s|$)/,
       });
       await expect
@@ -107,12 +109,11 @@ test.describe('Dynamic menu items', () => {
           async () => {
             try {
               await expect(secondHamburger).toBeVisible({ timeout: 15_000 });
-              await secondHamburger.click();
-              await expect(secondFrame.getByRole('menu').first()).toBeVisible({ timeout: 5_000 });
+              await openWebViewTabMenu(mainPage, secondHamburger);
               return await secondFootnoteItem.getAttribute('aria-disabled');
             } finally {
               await mainPage.keyboard.press('Escape');
-              await expect(secondFrame.getByRole('menu')).toHaveCount(0, { timeout: 5_000 });
+              await expect(tabMenu).toHaveCount(0, { timeout: 5_000 });
             }
           },
           { timeout: 30_000 },
@@ -131,7 +132,7 @@ test.describe('Dynamic menu items', () => {
 
     await test.step('Show footnotes flips its checkmark when toggled', async () => {
       const showFootnotes = () =>
-        editorFrame.getByRole('menuitemcheckbox', { name: /Show footnotes/i });
+        tabMenu.getByRole('menuitemcheckbox', { name: /Show footnotes/i });
       await openMenu();
       await expect(showFootnotes()).toBeVisible({ timeout: 10_000 });
       const before = await showFootnotes().getAttribute('aria-checked');

@@ -34,6 +34,7 @@ import {
   WEB_COPY_PROJECT_ID,
 } from '../../../fixtures/find.fixture';
 import {
+  openWebViewTabMenu,
   resolveWebViewFrame,
   waitForAppReady,
   PROCESS_READY_TIMEOUT,
@@ -115,8 +116,8 @@ function findTab(mainPage: Page): Locator {
 /**
  * Open the Find panel the way a user does, from the scripture editor's hamburger ("Project") menu.
  *
- * The hamburger and its Radix menu both render INSIDE the editor's iframe (the menu portals to the
- * iframe body), while Find opens as a tab at main-page level.
+ * The hamburger renders inside the editor's iframe, its menu in the main window's document (see
+ * `getWebViewTabMenu`), and Find opens as a tab at main-page level.
  *
  * Returns the panel's iframe resolved once to a `Frame` — see {@link resolveWebViewFrame} for why
  * not a `FrameLocator`. Each open is a new web view with a new iframe, so the frame is good until
@@ -127,10 +128,10 @@ async function openFindPanel(mainPage: Page): Promise<Frame> {
 
   const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
   await expect(hamburger).toBeVisible({ timeout: 15_000 });
-  await hamburger.click();
+  const menu = await openWebViewTabMenu(mainPage, hamburger);
 
   // Power's Find item sits inside the Edit ▸ submenu, so open the submenu first.
-  await editorFrame.getByRole('menuitem', { name: /^edit/i }).click();
+  await menu.getByRole('menuitem', { name: /^edit/i }).click();
 
   // The item's accessible name is its label "Find" (%webView_platformScriptureEditor_openFind%)
   // followed by a keyboard shortcut hint, so the match cannot be anchored to the end of the name.
@@ -138,7 +139,7 @@ async function openFindPanel(mainPage: Page): Promise<Frame> {
   // label begins "Find " — "Find and replace…" — matches too, and the click then fails with a
   // strict-mode violation rather than opening the wrong panel. That failure is the signal to narrow
   // this locator to the label element instead of the whole accessible name.
-  const findMenuItem = editorFrame.getByRole('menuitem', { name: /^find(\s|$)/i });
+  const findMenuItem = menu.getByRole('menuitem', { name: /^find(\s|$)/i });
   await expect(findMenuItem).toBeVisible({ timeout: 5_000 });
   await findMenuItem.click();
 
