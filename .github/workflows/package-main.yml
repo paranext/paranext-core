@@ -6,7 +6,7 @@ name: Package
 
 on:
   push:
-    branches: [main, release-prep, hotfix-*, ai/main]
+    branches: [main, release-prep, hotfix-*]
   workflow_dispatch:
     inputs:
       debug_enabled:

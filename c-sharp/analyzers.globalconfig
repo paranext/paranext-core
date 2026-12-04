@@ -1,5 +1,4 @@
-# AI branch analyzer severity configuration
-# Only included on ai/* branches via Directory.Build.props (PARANEXT_AI_BRANCH=true).
+# Analyzer severity configuration for every project under c-sharp/, included by Directory.Build.props.
 # See: .context/standards/Paranext-Core-Patterns.md
 
 is_global = true
@@ -34,7 +33,8 @@ dotnet_diagnostic.CA1805.severity = none
 
 # ==============================================================================
 # Custom Paranext Analyzers (PNX001, PNX004-PNX005, PNX007-PNX008)
-# Set to warnings by default. AI pre-commit hook uses -warnaserror to enforce.
+# Set to warnings so existing code still builds. Nothing fails a build on them yet.
+# TODO(PT-5126): Fix the existing warnings, then make CI treat them as errors.
 # ==============================================================================
 
 # PNX001: Ban System.Diagnostics.Trace - use Console.WriteLine instead
@@ -49,5 +49,5 @@ dotnet_diagnostic.PNX005.severity = warning
 # PNX007: DataProvider/NetworkObject methods should not return tuples
 dotnet_diagnostic.PNX007.severity = warning
 
-# PNX008: DataProvider/NetworkObject methods should return concrete types
+# PNX008: Ban the 'dynamic' keyword everywhere - use concrete types instead
 dotnet_diagnostic.PNX008.severity = warning

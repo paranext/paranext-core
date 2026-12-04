@@ -204,7 +204,7 @@ const NON_RUNTIME = new RegExp(
     // writes.
     String.raw`^(?!c-sharp\/ParanextDataProvider\.csproj$).*\.csproj$|\.props$|\.sln$|\.DotSettings$`,
     // Analyzer configuration. `.globalconfig` files have arbitrary names
-    // (`ai-analyzers.globalconfig`), so only the suffix is matched.
+    // (`analyzers.globalconfig`), so only the suffix is matched.
     String.raw`\.globalconfig$`,
     // Roslyn analyzers run at build time; the app never loads them.
     String.raw`(^|\/)c-sharp\/Paranext\.Analyzers\/`,
@@ -261,9 +261,11 @@ const isE2eSpecSupport = (file: string) => {
   );
 };
 
+const CORE_MENU_DATA_FILE = 'src/extension-host/data/menu.data.json';
+
 /** Menu contributions of the extensions and the core menu data. */
 const isMenuFile = (file: string) =>
-  file.endsWith('contributions/menus.json') || file === 'src/extension-host/data/menu.data.json';
+  file.endsWith('contributions/menus.json') || file === CORE_MENU_DATA_FILE;
 
 function matchesPrefix(file: string, prefix: string): boolean {
   return file === prefix || (prefix.endsWith('/') && file.startsWith(prefix));
