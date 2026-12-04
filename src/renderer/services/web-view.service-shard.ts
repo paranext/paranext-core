@@ -33,6 +33,11 @@ import {
   setContentZoomAreas,
 } from '@renderer/services/web-view-content-zoom.service';
 import { registerWebViewRoot } from '@renderer/services/web-view-root.registry';
+import {
+  forgetWebViewDocuments,
+  isWebViewDocumentSuperseded,
+  recordDockedWebViewDocument,
+} from '@renderer/services/web-view-document-supersession.util';
 import { spliceIntoWebViewHead } from '@renderer/services/web-view-head.util';
 import { installCreateElementGuard } from '@renderer/services/renderer-create-element-guard.util';
 import { localThemeService } from '@renderer/services/theme.service';
@@ -2716,6 +2721,9 @@ globalThis.reportContentZoomActiveAreaById = (webViewId, areaId) => {
 };
 // The bootstrap reports each React root it creates so the web view component can unmount it
 globalThis.registerWebViewRootById = registerWebViewRoot;
+// The bootstrap asks this before rendering an update, so a document a reload replaced stays quiet
+// until its iframe navigates away
+globalThis.isWebViewDocumentSupersededById = isWebViewDocumentSuperseded;
 
 // #endregion Set up global variables to use in `openWebView`'s `imports` below
 
@@ -3027,6 +3035,7 @@ export async function openOrReloadWebView(
   var reportContentZoomAreasById = window.parent.reportContentZoomAreasById;
   var reportContentZoomActiveAreaById = window.parent.reportContentZoomActiveAreaById;
   var registerWebViewRootById = window.parent.registerWebViewRootById;
+  var isWebViewDocumentSupersededById = window.parent.isWebViewDocumentSupersededById;
   window.fetch = papi.fetch;
   window.WebSocket = papi.WebSocket;
   window.XMLHttpRequest = papi.XMLHttpRequest;
@@ -3229,9 +3238,14 @@ export async function openOrReloadWebView(
                   );
                 }
 
+                // A reload emits its update while the iframe still shows this document, before it
+                // navigates to the replacement; once replaced, this document renders nothing more
                 const unsubscribeUpdateWebView = window.papi.webViews.onDidUpdateWebView(
                   ({ webView }) => {
-                    if (webView.id === '${webView.id}')
+                    if (
+                      webView.id === '${webView.id}' &&
+                      !isWebViewDocumentSupersededById?.('${webView.id}', '${srcNonce}')
+                    )
                       renderRoot(webView);
                   },
                 );
@@ -3519,6 +3533,10 @@ export async function openOrReloadWebView(
     deleteFullWebViewStateById(webView.id);
     throw e;
   }
+  // Recorded after the add succeeds and before the update event below, which the document this
+  // replaces still receives
+  recordDockedWebViewDocument(webView.id, srcNonce);
+
   // See `trackSimpleEditorReplaceTab`'s doc: keeps the last-opened-project cache's id tracking
   // current the instant a `replace-tab` placement lands, regardless of webview type — the function
   // itself no-ops unless `layout.targetTabId` is already a tracked Simple editor id. Below the add
@@ -3982,6 +4000,7 @@ export const initialize = () => {
     // #endregion
 
     onDidCloseWebView(({ webView: { id, webViewType } }) => {
+      forgetWebViewDocuments(id);
       if (!deleteWebViewNonce(id))
         logger.warn(
           `Tried to delete webViewNonce for web view with id ${id} (type ${webViewType}), but a nonce was not found. May not be an issue, but worth investigating`,

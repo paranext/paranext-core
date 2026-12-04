@@ -151,6 +151,9 @@ declare global {
   // Called by each React web view's bootstrap with the root it created, so the web view component
   // can unmount the root once its document is replaced
   var registerWebViewRootById: (webViewId: string, root: RegisteredWebViewRoot) => void;
+  // Asked by each React web view's bootstrap before it renders a definition update, so a document a
+  // reload has replaced does not render the replacement's definition before its iframe navigates
+  var isWebViewDocumentSupersededById: (webViewId: string, documentNonce: string) => boolean;
 }
 /* eslint-enable */
 
