@@ -217,17 +217,43 @@ jobs:
       - name: Code signing - Windows
         if: ${{ runner.os == 'Windows' }}
         timeout-minutes: 90
-        # See https://github.com/cognitedata/code-sign-action/blob/main/README.md for descriptions
+        # See https://github.com/cognitedata/code-sign-action/blob/a29458b69495966f90920f07aeed5acfe03e1f45/README.md
+        # for descriptions. The action handles the signing secrets, so it is pinned to a reviewed
+        # commit rather than a tag its owner could move. Review the new code before bumping.
+        # The secrets are not confined to this step: the action writes them to $GITHUB_ENV as SM_*
+        # and leaves the decoded client certificate at D:\cognite_code_signing_github_actions.p12,
+        # so every later step on this leg can read them. TODO(PT-5030): clear both after signing.
         env:
           CERTIFICATE_HOST: ${{ secrets.WIN_CODE_SIGNING_CERT_HOST }}
           CERTIFICATE_HOST_API_KEY: ${{ secrets.WIN_CODE_SIGNING_CERT_HOST_API_KEY }}
-          CERTIFICATE_SHA1_HASH: ${{ secrets.WIN_CERTIFICATE_SHA1_HASH }}
           CLIENT_CERTIFICATE: ${{ secrets.WIN_CODE_SIGNING_CLIENT_CERT }}
           CLIENT_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CODE_SIGNING_CLIENT_CERT_PASSWORD }}
           KEYPAIR_ALIAS: ${{ secrets.WIN_CODE_SIGNING_KEYPAIR_ALIAS }}
-        uses: cognitedata/code-sign-action/@v3
+        uses: cognitedata/code-sign-action@a29458b69495966f90920f07aeed5acfe03e1f45 # v5
         with:
           path-to-binary: 'release\\staged'
+
+      # smctl can report a failed signing and still exit 0, which leaves the step above green. Check
+      # the signatures themselves so an unsigned installer never reaches the S3 upload.
+      - name: Verify code signatures - Windows
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path release\staged -File -Recurse)
+          if ($files.Count -eq 0) {
+            Write-Output '::error::release\staged has no files to verify'
+            exit 1
+          }
+          $invalid = 0
+          foreach ($f in $files) {
+            $signature = Get-AuthenticodeSignature -FilePath $f.FullName
+            Write-Output "$($signature.Status): $($f.Name) (signer: $($signature.SignerCertificate.Subject))"
+            if ($signature.Status -ne 'Valid') { $invalid++ }
+          }
+          if ($invalid -gt 0) {
+            Write-Output "::error::$invalid of $($files.Count) files in release\staged lack a valid signature"
+            exit 1
+          }
 
       - name: Prepare release - macOS
         if: ${{ runner.os == 'macOS' }}
@@ -326,22 +352,34 @@ jobs:
           updateOnlyUnreleased: true
 
       - name: Upload release assets to S3
-        id: upload_s3
         if: ${{ inputs.uploadReleaseAssets && runner.os != 'Linux' }}
         timeout-minutes: 90
-        uses: shallwefootball/upload-s3-action@v1.3.3
-        with:
-          aws_key_id: ${{ secrets.AWS_S3_RELEASE_ACCESS_KEY_ID }}
-          aws_secret_access_key: ${{ secrets.AWS_S3_RELEASE_SECRET_ACCESS_KEY}}
-          aws_bucket: ${{ vars.AWS_S3_RELEASE_BUCKET_NAME }}
-          source_dir: release/staged
-          # runner.os is Windows or macOS
-          destination_dir: ${{ vars.AWS_S3_RELEASE_DIRECTORY }}/${{ inputs.version}}/${{ runner.os }}
-
-      - name: Print S3 upload result
-        if: ${{ inputs.uploadReleaseAssets && runner.os != 'Linux' }}
+        # The S3 keys go to the preinstalled AWS CLI rather than to a third-party action. That does
+        # not isolate them from the rest of the job, which still runs actions referenced by tag
+        # (zoexx/github-action-json-file-properties, volta-cli/action, mxschmitt/action-tmate).
+        # TODO(PT-5030): pin those by SHA.
+        #
+        # Objects are uploaded public-read, but `adr-core-does-not-distribute-a-binary` and
+        # LICENSING.md describe this bucket as access-controlled. Confirm with the bucket's owner
+        # which is intended before changing either.
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_S3_RELEASE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_S3_RELEASE_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ vars.AWS_S3_RELEASE_BUCKET_NAME }}
+          S3_DIRECTORY: ${{ vars.AWS_S3_RELEASE_DIRECTORY }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          # On Windows this runs under Git Bash, which rewrites any environment value that looks
+          # like a POSIX path before starting aws.exe. A secret key can start with `/`.
+          MSYS2_ENV_CONV_EXCL: AWS_
+        # RUNNER_OS is Windows or macOS
         run: |
-          echo "S3 upload object_key: ${{ steps.upload_s3.outputs.object_key }}; object_locations: ${{ steps.upload_s3.outputs.object_locations }}"
+          set -euo pipefail
+          # Whitespace saved with a secret would break request signing.
+          AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID//[[:space:]]/}"
+          AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY//[[:space:]]/}"
+          aws s3 cp release/staged "s3://$S3_BUCKET/$S3_DIRECTORY/$RELEASE_VERSION/$RUNNER_OS/" \
+            --recursive --acl public-read --no-progress
 
       - name: Checkout bump ref
         if: ${{ runner.os == 'Linux' && inputs.newVersionAfterPublishing != '' && inputs.bumpRef != '' && inputs.bumpRef != (github.head_ref || github.ref_name) }}
