@@ -64,6 +64,7 @@ function booksPresentFor(bookIds: string[]): string {
 async function renderOpenPicker(
   availableBookInfo: string,
   disabledSectionExplanations?: Partial<Record<Section, string>>,
+  props: Partial<ComponentProps<typeof SelectBooksPicker>> = {},
 ) {
   const onChangeSelectedBookIds = vi.fn();
   const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -74,6 +75,7 @@ async function renderOpenPicker(
       onChangeSelectedBookIds={onChangeSelectedBookIds}
       localizedStrings={localizedStrings}
       disabledSectionExplanations={disabledSectionExplanations}
+      {...props}
     />,
   );
   await user.click(screen.getByRole('combobox'));
@@ -198,9 +200,26 @@ describe('SelectBooksPicker — trigger', () => {
   });
 
   test("Keeps its own classes alongside the caller's, the caller winning a conflict", () => {
-    const trigger = renderPicker({ buttonClassName: 'tw:max-w-none tw:w-full', id: 'books' });
+    const trigger = renderPicker({ buttonClassName: 'tw:max-w-none tw:w-full' });
     expect(trigger).toHaveClass('tw:justify-between', 'tw:max-w-none', 'tw:w-full');
     expect(trigger).not.toHaveClass('tw:max-w-64');
-    expect(trigger).toHaveAttribute('id', 'books');
+  });
+
+  test("Puts the caller's id on the trigger", () => {
+    expect(renderPicker({ id: 'books' })).toHaveAttribute('id', 'books');
+  });
+});
+
+describe('SelectBooksPicker — dropdown', () => {
+  test("Keeps its height cap when the caller narrows it, the caller's width winning", async () => {
+    // The point of merging rather than replacing: a caller fitting the dropdown somewhere tight must
+    // not lose the height cap that keeps the search input on screen.
+    await renderOpenPicker(booksPresentFor(['GEN', 'EXO']), undefined, {
+      popoverContentClassName: 'tw:w-80',
+    });
+
+    const dropdown = screen.getByRole('dialog');
+    expect(dropdown).toHaveClass('tw:w-80', 'tw:max-h-(--radix-popover-content-available-height)');
+    expect(dropdown).not.toHaveClass('tw:w-[500px]');
   });
 });

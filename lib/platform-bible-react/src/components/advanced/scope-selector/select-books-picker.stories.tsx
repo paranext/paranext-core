@@ -4,6 +4,7 @@ import { Canon } from '@sillsdev/scripture';
 import { getBooksPresentFromBookIds } from 'platform-bible-utils/experimental';
 import { expect, within } from 'storybook/test';
 import { SelectBooksPicker } from './select-books-picker.component';
+import { getAvailableBookIds, summarizeSelectedBooks } from './scope-selector.utils';
 
 // Mock book information - represents which books are available (all books available in this case)
 const allBooksAvailable = '1'.repeat(Canon.allBookIds.length);
@@ -81,6 +82,8 @@ export const Default: Story = {
   },
 };
 
+const booksOutsideAProject = getBooksPresentFromBookIds(['RUT', 'JON', 'MRK', 'PHM']);
+
 function BooksOutsideAProjectExample(args: ComponentProps<typeof SelectBooksPicker>) {
   const [selectedBookIds, setSelectedBookIds] = useState<string[]>([]);
 
@@ -88,11 +91,15 @@ function BooksOutsideAProjectExample(args: ComponentProps<typeof SelectBooksPick
     <div className="tw:w-80 tw:p-4">
       <SelectBooksPicker
         {...args}
-        availableBookInfo={getBooksPresentFromBookIds(['RUT', 'JON', 'MRK', 'PHM'])}
+        availableBookInfo={booksOutsideAProject}
         selectedBookIds={selectedBookIds}
         onChangeSelectedBookIds={setSelectedBookIds}
         placeholder="All books"
-        customSelectedText={`Books: ${selectedBookIds.join(', ')}`}
+        customSelectedText={summarizeSelectedBooks(
+          selectedBookIds,
+          getAvailableBookIds(booksOutsideAProject),
+          'All books',
+        )}
         buttonClassName="tw:w-full tw:max-w-none"
         popoverContentClassName="tw:w-80"
       />
@@ -108,7 +115,7 @@ export const BooksOutsideAProject: Story = {
         story:
           "A filter over the books some data spans rather than a project's books. The offered " +
           'books come from `getBooksPresentFromBookIds`, the trigger names the selection instead ' +
-          'of counting it, and both the trigger and the dropdown are sized to their container.',
+          'of counting it, the trigger fills its container, and the dropdown is narrowed to fit.',
       },
     },
   },

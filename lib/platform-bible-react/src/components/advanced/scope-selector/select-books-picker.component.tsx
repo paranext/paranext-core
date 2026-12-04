@@ -21,7 +21,8 @@ import { SelectBooksLocalizedStrings } from './select-books.types';
 type SelectBooksPickerProps = {
   /**
    * Information about available books, formatted as a 123 character long string as defined in a
-   * projects BooksPresent setting
+   * project's BooksPresent setting. For a list of books that isn't a project's, build it with
+   * `getBooksPresentFromBookIds`.
    */
   availableBookInfo: string;
   /** Array of currently selected book IDs */
@@ -47,16 +48,19 @@ type SelectBooksPickerProps = {
   /** Trigger text while no book is selected. Defaults to the localized "Select books". */
   placeholder?: string;
   /**
-   * Trigger text while books are selected, such as a list of their names. Defaults to the localized
-   * "Books selected" followed by the count.
+   * Trigger text while books are selected, such as a `summarizeSelectedBooks` summary. Defaults to
+   * the localized "Books selected" followed by the count.
    */
   customSelectedText?: string;
-  /** Classes merged onto the trigger button's own, a conflicting class here winning. */
+  /**
+   * Classes merged over the trigger's `tw:max-w-64 tw:justify-between`; yours win on conflict. Add
+   * `tw:max-w-none` with `tw:w-full`.
+   */
   buttonClassName?: string;
   /**
-   * Classes merged onto the dropdown's own, a conflicting class here winning. The dropdown is a
-   * fixed 500px wide so the book grid lays out the same wherever it is used; narrow it here only
-   * where it has to fit somewhere tighter, such as inside another popover.
+   * Classes merged over the dropdown's built-ins (500px wide, clamped to the viewport,
+   * height-capped so the search input stays visible); yours win on conflict. Narrow it only to fit
+   * somewhere tight, such as inside another popover, and keep the height cap.
    */
   popoverContentClassName?: string;
   /** Variant of the trigger button. Defaults to `outline`. */
@@ -234,13 +238,15 @@ export function SelectBooksPicker({
           aria-expanded={isBooksSelectorOpen}
           className={cn('tw:max-w-64 tw:justify-between', buttonClassName)}
         >
-          {selectedBookIds.length > 0
-            ? (customSelectedText ?? `${booksSelectedText}: ${selectedBookIds.length}`)
-            : (placeholder ?? selectBooksText)}
+          <span className="tw:min-w-0 tw:truncate">
+            {selectedBookIds.length > 0
+              ? (customSelectedText ?? `${booksSelectedText}: ${selectedBookIds.length}`)
+              : (placeholder ?? selectBooksText)}
+          </span>
           <ChevronsUpDown className="tw:ml-2 tw:h-4 tw:w-4 tw:shrink-0 tw:opacity-50" />
         </Button>
       </PopoverTrigger>
-      {/* Fixed 500px width (clamped to the viewport) so the book grid lays out
+      {/* Fixed 500px width (clamped to the viewport) so the book list lays out
           consistently instead of tracking the trigger width — carried over from
           the pre-refactor BookSelector (markers-checklist work).
 
