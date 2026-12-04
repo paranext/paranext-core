@@ -72,6 +72,7 @@ type RegisteredThemeEngine = {
   getAllThemes: () => Promise<ThemeFamiliesByIdExpanded>;
   setAllThemes: (userThemes: ThemeFamiliesById) => Promise<unknown>;
   migrateStoredThemeState: (state: PersistedThemeState) => Promise<boolean>;
+  dispose: () => Promise<boolean>;
 };
 
 function makeTheme(themeFamilyId: string, type: string): ThemeDefinitionExpanded {
@@ -788,5 +789,26 @@ describe('rebuilding the served theme list around adopted state', () => {
     // The adoption writes every value itself, in an order chosen so an interrupted migration is
     // retried rather than stranded; a debounced write landing afterwards would undo that ordering
     expect(setItem.mock.calls.filter(([key]) => key === CURRENT_THEME_STORAGE_KEY)).toHaveLength(1);
+  });
+});
+
+describe('disposing', () => {
+  it('drops a theme list subscription that lands while it is disposing', async () => {
+    const unsubscribe = vi.fn(async () => true);
+    let finishSubscribing: (value: typeof unsubscribe) => void = () => {};
+    subscribeAllThemes.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finishSubscribing = resolve;
+        }),
+    );
+    const { engine } = await startHost();
+
+    const disposing = engine.dispose();
+    finishSubscribing(unsubscribe);
+    await disposing;
+    await settlePendingWork();
+
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 });
