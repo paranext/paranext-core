@@ -128,6 +128,13 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   /**
    * Gets an extension's project data identified by `dataScope` in this project
    *
+   * A stored document that cannot be decoded as text is never returned with characters replaced:
+   * the call rejects instead, so a caller cannot mistake a corrupt document for a good one. Do not
+   * answer that rejection by writing a fresh value, which would overwrite whatever the document
+   * still holds. The Paratext project's PDP rejects a document that is not valid UTF-8 with a
+   * `PlatformError` whose `code` is `DATA_LOSS` and whose message names the `extensionName` and
+   * `dataQualifier`.
+   *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider
    * @returns Extension project data in this project for an extension to use in serving its
@@ -136,6 +143,10 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   getExtensionData(dataScope: ExtensionDataScope): Promise<string | undefined>;
   /**
    * Sets an extension's project data identified by `dataScope` in this project
+   *
+   * The Paratext project's PDP rejects `data` holding an unpaired surrogate, which has no UTF-8
+   * encoding, rather than storing it with a replacement character, and leaves the stored document
+   * unchanged.
    *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider

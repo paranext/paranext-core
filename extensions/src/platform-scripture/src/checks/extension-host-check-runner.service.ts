@@ -278,6 +278,34 @@ class CheckRunnerEngine
     };
   }
 
+  /**
+   * Loads a project's denied results for a check job, or returns `undefined` when they cannot be
+   * read (a corrupt document, for one), so the job's results go out unmarked instead of every check
+   * on the project failing. Nothing is cached for such a project, so a later deny or allow fails
+   * too rather than saving a list that would overwrite the unreadable one.
+   *
+   * @param projectId Project whose denied results to load
+   * @param unreadableProjectIds Projects this job already failed to read, which are not asked again
+   *   and are logged once; updated with `projectId` when its read fails
+   */
+  async #loadDeniedResultsForJob(
+    projectId: string,
+    unreadableProjectIds: Set<string>,
+  ): Promise<PersistedCheckRunResults | undefined> {
+    if (unreadableProjectIds.has(projectId)) return undefined;
+    try {
+      return await this.loadDeniedResults(projectId);
+    } catch (error) {
+      unreadableProjectIds.add(projectId);
+      logger.warn(
+        `Denied check results for project ${projectId} could not be read, so none are marked denied: ${getErrorMessage(
+          error,
+        )}`,
+      );
+      return undefined;
+    }
+  }
+
   async #processCheckJob(job: CheckJob): Promise<void> {
     job.status = 'running';
     let stepsCompleted = 0;
@@ -287,6 +315,7 @@ class CheckRunnerEngine
     const incrementStepsCompleted = () => {
       stepsCompleted += 1;
     };
+    const projectsWithUnreadableDeniedResults = new Set<string>();
 
     try {
       totalSteps = job.jobScope.checkIds.length * job.jobScope.inputRanges.length;
@@ -349,10 +378,13 @@ class CheckRunnerEngine
               if (initializationErrors.length > 0) throw new Error(initializationErrors.join('; '));
 
               const results = await check.getCheckResults(range);
-              const deniedResults = await this.loadDeniedResults(range.projectId);
+              const deniedResults = await this.#loadDeniedResultsForJob(
+                range.projectId,
+                projectsWithUnreadableDeniedResults,
+              );
               results.forEach((result) => {
                 result.checkId = checkId;
-                if (deniedResults.containsResult(result)) result.isDenied = true;
+                if (deniedResults?.containsResult(result)) result.isDenied = true;
               });
               job.results.push(...results);
               job.totalResultsCount += results.length;

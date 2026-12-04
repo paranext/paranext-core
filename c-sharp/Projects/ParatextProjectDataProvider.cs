@@ -481,6 +481,30 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
     #region Extension Data
 
+    /// <summary>
+    /// The encoding extension data is stored in: UTF-8 written with a byte order mark, and strict in
+    /// both directions, so nothing is ever silently replaced with U+FFFD. A replaced character in a
+    /// document an extension reads, modifies and writes back would be saved for good and spread to
+    /// every clone by Send/Receive.
+    /// </summary>
+    /// <remarks>
+    /// The byte order mark must stay in this encoding's preamble for reads to be strict:
+    /// <see cref="StreamReader"/> strips a preamble that matches its encoding and keeps that
+    /// encoding, but for an encoding without one, its byte order mark detection swaps in the lenient
+    /// <see cref="Encoding.UTF8"/> - and every document this provider writes starts with the mark.
+    /// That detection still decodes a document starting with a UTF-16 or UTF-32 byte order mark
+    /// leniently as that encoding; this provider never writes one.
+    /// </remarks>
+    private static readonly UTF8Encoding s_extensionDataEncoding =
+        new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// Gets an extension's document. An absent document reads as "".
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The document is not valid UTF-8. Carries <see cref="PlatformErrorCodes.DataLoss"/>, and its
+    /// message names the extension and data qualifier.
+    /// </exception>
     public override object? GetExtensionData(ProjectDataScope scope)
     {
         if (string.IsNullOrWhiteSpace(scope.ExtensionName))
@@ -499,10 +523,33 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
         using (dataStream)
         {
-            return new StreamReader(dataStream, Encoding.UTF8).ReadToEnd();
+            try
+            {
+                return new StreamReader(dataStream, s_extensionDataEncoding).ReadToEnd();
+            }
+            catch (DecoderFallbackException e)
+            {
+                // Names the document as the caller does, never by file path, which can hold the
+                // user's name
+                var corrupt = new InvalidDataException(
+                    $"Extension data '{scope.DataQualifier}' of extension '{scope.ExtensionName}' "
+                        + "is not valid UTF-8 text, so it cannot be read without losing data",
+                    e
+                );
+                corrupt.Data[PlatformErrorCodes.PlatformErrorCodeDataKey] =
+                    PlatformErrorCodes.DataLoss;
+                throw corrupt;
+            }
         }
     }
 
+    /// <summary>
+    /// Replaces an extension's document with <paramref name="data"/>, creating it if needed.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="data"/> holds an unpaired surrogate, so it has no UTF-8 encoding. Carries
+    /// <see cref="PlatformErrorCodes.InvalidArgument"/>; the stored document is left as it was.
+    /// </exception>
     public override bool SetExtensionData(ProjectDataScope scope, string data)
     {
         using var _ = EnterSyncWriteScope();
@@ -510,6 +557,30 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             throw new InvalidDataException("Must provide an extension name");
         if (string.IsNullOrEmpty(scope.DataQualifier))
             throw new InvalidDataException("Must provide a data qualifier");
+
+        // Encoded before the document is opened, so text that cannot be encoded fails the write
+        // without truncating what is already stored
+        byte[] encodedData;
+        try
+        {
+            encodedData =
+            [
+                .. s_extensionDataEncoding.Preamble,
+                .. s_extensionDataEncoding.GetBytes(data),
+            ];
+        }
+        catch (EncoderFallbackException e)
+        {
+            var unencodable = new ArgumentException(
+                $"Extension data '{scope.DataQualifier}' of extension '{scope.ExtensionName}' "
+                    + "contains an unpaired surrogate, so it cannot be stored as UTF-8 text",
+                nameof(data),
+                e
+            );
+            unencodable.Data[PlatformErrorCodes.PlatformErrorCodeDataKey] =
+                PlatformErrorCodes.InvalidArgument;
+            throw unencodable;
+        }
 
         ScrText scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
         // Refused before the lock is taken: a resource's extension data is what it was published
@@ -530,9 +601,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     GetExtensionStream(scope, createIfNotExists: true)
                     ?? throw new InvalidDataException("Unable to create extension data");
                 dataStream.SetLength(0);
-                using TextWriter textWriter = new StreamWriter(dataStream, Encoding.UTF8);
-                textWriter.Write(data);
-                textWriter.Flush();
+                dataStream.Write(encodedData);
             }
         );
         SendDataUpdateEvent(ProjectDataType.EXTENSION_DATA, "extension data update event");

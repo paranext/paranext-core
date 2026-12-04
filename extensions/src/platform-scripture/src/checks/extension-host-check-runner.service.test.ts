@@ -5,6 +5,7 @@ import type {
   CheckDetails,
   CheckCreatorFunction,
   CheckJobScope,
+  CheckRunResult,
   ICheckRunner,
 } from 'platform-scripture';
 import { checkHostingService } from './extension-host-check-runner.service';
@@ -17,6 +18,9 @@ type RegisterCheckHandler = (
 // The runner registers itself and its registerCheck command through PAPI; capture both so the test
 // can drive the engine directly.
 const registered: { engine?: ICheckRunner; registerCheck?: RegisterCheckHandler } = {};
+
+// PDPs a test supplies for its own project; every other project gets a PDP with no denied results
+const pdpsByProjectId = vi.hoisted(() => new Map<string, unknown>());
 
 vi.mock('@papi/backend', () => {
   class DataProviderEngine {
@@ -31,10 +35,13 @@ vi.mock('@papi/backend', () => {
         }),
       },
       projectDataProviders: {
-        get: vi.fn(async () => ({
-          getExtensionData: vi.fn(async () => undefined),
-          setExtensionData: vi.fn(async () => true),
-        })),
+        get: vi.fn(
+          async (_projectInterface: string, projectId: string) =>
+            pdpsByProjectId.get(projectId) ?? {
+              getExtensionData: vi.fn(async () => undefined),
+              setExtensionData: vi.fn(async () => true),
+            },
+        ),
       },
     },
     DataProviderEngine,
@@ -66,6 +73,32 @@ async function register(name: string, create: CheckCreatorFunction): Promise<str
   const details: CheckDetails = { checkName: name, checkDescription: name };
   await registered.registerCheck?.(details, create);
   return `registered-${name}-${name}`;
+}
+
+function makeResult(projectId: string, itemText: string): CheckRunResult {
+  return {
+    projectId,
+    checkResultType: 't',
+    verseText: '',
+    itemText,
+    messageFormatString: 'found',
+    isDenied: false,
+    verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 },
+    start: { book: 'GEN', chapterNum: 1, verseNum: 1, offset: 0 },
+    end: { book: 'GEN', chapterNum: 1, verseNum: 1, offset: 1 },
+  };
+}
+
+/** A PDP whose denied-results document cannot be read, as a corrupt document cannot */
+function addPdpWithUnreadableDeniedResults(projectId: string) {
+  const pdp = {
+    getExtensionData: vi.fn(async () => {
+      throw new Error('deniedResultsList is not valid UTF-8 text');
+    }),
+    setExtensionData: vi.fn(async () => true),
+  };
+  pdpsByProjectId.set(projectId, pdp);
+  return pdp;
 }
 
 async function runToEnd(
@@ -218,6 +251,51 @@ describe('extension-host check runner', () => {
     expect(report.status).toBe('completed');
     expect(report.checkErrors).toBeUndefined();
     expect(report.totalResultsCount).toBe(2);
+  });
+
+  it('delivers results unmarked and logs once when the denied results cannot be read', async () => {
+    const runner = await checkHostingService.getCheckRunner();
+    const pdp = addPdpWithUnreadableDeniedResults('P-unreadable');
+    const first = await register(
+      'unreadable-first',
+      makeCheck('unreadable-first', async () => [makeResult('P-unreadable', 'x')]),
+    );
+    const second = await register(
+      'unreadable-second',
+      makeCheck('unreadable-second', async () => [makeResult('P-unreadable', 'y')]),
+    );
+    vi.mocked(logger.warn).mockClear();
+
+    const report = await runToEnd(
+      runner,
+      [first, second],
+      [{ ...RANGE, projectId: 'P-unreadable' }],
+    );
+
+    expect(report.status).toBe('completed');
+    expect(report.checkErrors).toBeUndefined();
+    expect(report.nextResults.map((result) => result.isDenied)).toEqual([false, false]);
+    expect(pdp.getExtensionData).toHaveBeenCalledTimes(1);
+    expect(pdp.setExtensionData).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    const [warning] = vi.mocked(logger.warn).mock.calls[0];
+    expect(warning).toContain('P-unreadable');
+    expect(warning).toContain('not valid UTF-8');
+  });
+
+  it('refuses to deny a result while the denied results cannot be read, saving nothing', async () => {
+    const runner = await checkHostingService.getCheckRunner();
+    const pdp = addPdpWithUnreadableDeniedResults('P-unreadable-deny');
+    const check = await register(
+      'unreadable-deny',
+      makeCheck('unreadable-deny', async () => [makeResult('P-unreadable-deny', 'x')]),
+    );
+    await runToEnd(runner, [check], [{ ...RANGE, projectId: 'P-unreadable-deny' }]);
+
+    await expect(
+      runner.denyCheckResult(check, 't', 'P-unreadable-deny', RANGE.start, 'x'),
+    ).rejects.toThrow('not valid UTF-8');
+    expect(pdp.setExtensionData).not.toHaveBeenCalled();
   });
 
   it('records an unregistered check as a check error and completes', async () => {
