@@ -1,0 +1,440 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  TAB_DRAG_BEGIN_REQUEST_TYPE,
+  TAB_DRAG_END_REQUEST_TYPE,
+  TabDragBeginInfo,
+} from '@shared/models/tab-drag.model';
+
+type LabelWindowRecord = {
+  options: {
+    backgroundColor?: string;
+    focusable?: boolean;
+    webPreferences?: { devTools?: boolean };
+  };
+  destroyed: boolean;
+  shown: boolean;
+  loads: string[];
+  /** Finishes the last page load, while `holdLoads` is set */
+  finishLoad: () => void;
+  /** Fails the last page load, while `holdLoads` is set */
+  failLoad: (error: Error) => void;
+  bounds: { x: number; y: number; width: number; height: number }[];
+};
+
+const mocks = vi.hoisted(() => {
+  const labelWindows: LabelWindowRecord[] = [];
+  const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+  const windowListeners = new Map<string, () => void>();
+  const sourceWindow = {
+    isDestroyed: () => false,
+    isVisible: () => true,
+    isMinimized: () => false,
+    getContentBounds: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
+    on: (event: string, listener: () => void) => windowListeners.set(event, listener),
+    off: (event: string) => windowListeners.delete(event),
+    webContents: { getZoomFactor: () => 1.5, on: () => {}, off: () => {} },
+  };
+  return {
+    handlers,
+    windowListeners,
+    sourceWindow,
+    interfaceMode: { value: 'power' },
+    focusedWindowId: { value: 'window-1' },
+    closingWindowIds: new Set<string>(),
+    pointer: { x: 5000, y: 5000 },
+    moveWebView: vi.fn(async () => 'moved'),
+    /** The floating label's windows, in creation order, with the pages each loaded */
+    labelWindows,
+    /** Whether a label page's load waits for its `finishLoad` instead of finishing at once */
+    holdLoads: { value: false },
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    /** Whether the source window counts as an app window the pointer can be over */
+    isSourceTracked: { value: false },
+  };
+});
+
+vi.mock('electron', () => ({
+  app: { isPackaged: true, on: vi.fn() },
+  // The floating label's window
+  BrowserWindow: vi.fn(function makeLabelWindow(options: LabelWindowRecord['options']) {
+    const record: LabelWindowRecord = {
+      options,
+      destroyed: false,
+      shown: false,
+      loads: [],
+      finishLoad: () => {},
+      failLoad: () => {},
+      bounds: [],
+    };
+    mocks.labelWindows.push(record);
+    return {
+      isDestroyed: () => record.destroyed,
+      setIgnoreMouseEvents: () => {},
+      setAlwaysOnTop: () => {},
+      loadURL: async (url: string) => {
+        record.loads.push(url);
+        if (!mocks.holdLoads.value) return;
+        await new Promise<void>((resolve, reject) => {
+          record.finishLoad = resolve;
+          record.failLoad = reject;
+        });
+      },
+      setBounds: (bounds: LabelWindowRecord['bounds'][number]) => {
+        record.bounds.push(bounds);
+      },
+      showInactive: () => {
+        record.shown = true;
+      },
+      moveTop: () => {},
+      hide: () => {
+        record.shown = false;
+      },
+      destroy: () => {
+        record.destroyed = true;
+      },
+    };
+  }),
+  nativeTheme: { shouldUseDarkColors: true },
+  screen: { getCursorScreenPoint: () => mocks.pointer },
+}));
+vi.mock('@shared/services/logger.service', () => ({ logger: mocks.logger }));
+vi.mock('@shared/services/network.service', () => ({
+  registerRequestHandler: vi.fn(
+    async (type: string, handler: (...args: unknown[]) => Promise<unknown>) => {
+      mocks.handlers.set(type, handler);
+      return async () => true;
+    },
+  ),
+}));
+vi.mock('@main/services/window-state.service', () => ({
+  getFocusedWindowId: () => mocks.focusedWindowId.value,
+  getTrackedWindows: () =>
+    mocks.isSourceTracked.value ? [{ windowId: 'window-1', window: mocks.sourceWindow }] : [],
+  getWindowById: (id: string) => (id === 'window-1' ? mocks.sourceWindow : undefined),
+  getWindowIdsByFocusRecency: () => [],
+  isWindowClosing: (id: string) => mocks.closingWindowIds.has(id),
+  isWindowReady: () => true,
+}));
+vi.mock('@main/services/interface-mode-windows.service', () => ({
+  getCachedInterfaceMode: () => mocks.interfaceMode.value,
+}));
+vi.mock('@main/services/web-view-shard-index', () => ({ getWebViewShard: vi.fn() }));
+vi.mock('@main/services/web-view-move.util', () => ({ moveWebView: mocks.moveWebView }));
+
+const INFO: TabDragBeginInfo = {
+  sourceWindowId: 'window-1',
+  webViewId: 'web-view-1',
+  tabTitle: 'Genesis',
+  isOnlyTabInWindow: false,
+  tabGroupSize: { width: 400, height: 300 },
+  grabOffset: { x: 20, y: 10 },
+  dockOffset: { x: 8, y: 40 },
+  dockChrome: { width: 16, height: 48 },
+};
+
+async function begin(info: unknown) {
+  const handler = mocks.handlers.get(TAB_DRAG_BEGIN_REQUEST_TYPE);
+  if (!handler) throw new Error('begin handler not registered');
+  return handler(info);
+}
+
+async function end(sessionId: string, outcome: string) {
+  const handler = mocks.handlers.get(TAB_DRAG_END_REQUEST_TYPE);
+  if (!handler) throw new Error('end handler not registered');
+  return handler(sessionId, outcome);
+}
+
+describe('tab drag session service', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    mocks.interfaceMode.value = 'power';
+    mocks.focusedWindowId.value = 'window-1';
+    mocks.closingWindowIds.clear();
+    mocks.moveWebView.mockClear();
+    mocks.holdLoads.value = false;
+    mocks.isSourceTracked.value = false;
+    mocks.logger.debug.mockClear();
+    mocks.pointer.x = 5000;
+    mocks.pointer.y = 5000;
+    const { startTabDragSessionService } = await import('@main/services/tab-drag-session.service');
+    await startTabDragSessionService();
+  });
+
+  afterEach(async () => {
+    // Leave no drag tracked for the next test
+    mocks.windowListeners.get('blur')?.();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    [
+      'in Simple mode',
+      () => {
+        mocks.interfaceMode.value = 'simple';
+      },
+      INFO,
+    ],
+    [
+      'before the interface mode is known',
+      () => {
+        mocks.interfaceMode.value = '';
+      },
+      INFO,
+    ],
+    ['from a window that does not exist', () => {}, { ...INFO, sourceWindowId: 'window-9' }],
+    [
+      'from a closing window',
+      () => {
+        mocks.closingWindowIds.add('window-1');
+      },
+      INFO,
+    ],
+    [
+      'from a window that is not focused',
+      () => {
+        mocks.focusedWindowId.value = 'window-2';
+      },
+      INFO,
+    ],
+    ['for a malformed request', () => {}, { ...INFO, tabGroupSize: { width: 'wide' } }],
+    ['for no request at all', () => {}, undefined],
+  ])('does not track a drag %s', async (_case, arrange, info) => {
+    arrange();
+
+    await expect(begin(info)).resolves.toBeUndefined();
+  });
+
+  it('tears off with the geometry converted from the source window’s CSS px to DIP', async () => {
+    const session = await begin(INFO);
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    // The pointer is outside every window (there are none), so the release tears off
+    await vi.advanceTimersByTimeAsync(20);
+
+    await end(String(session.sessionId), 'released');
+
+    expect(mocks.moveWebView).toHaveBeenCalledWith(
+      'web-view-1',
+      {
+        kind: 'new',
+        placement: {
+          dropPoint: { x: 5000, y: 5000 },
+          tabGroupSize: { width: 600, height: 450 },
+          grabOffset: { x: 30, y: 15 },
+          dockOffset: { x: 12, y: 60 },
+          dockChrome: { width: 24, height: 72 },
+        },
+      },
+      true,
+    );
+  });
+
+  it('ends a drag without moving anything when its source window loses focus', async () => {
+    const session = await begin(INFO);
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+
+    mocks.windowListeners.get('blur')?.();
+    await end(String(session.sessionId), 'released');
+
+    expect(mocks.moveWebView).not.toHaveBeenCalled();
+  });
+
+  it('gives each drag a label window of its own, with the dragged title, and removes it when the drag ends', async () => {
+    const firstNew = mocks.labelWindows.length;
+    /** Drag a tab with this title outside the window, then end the drag */
+    const dragOut = async (tabTitle: string, outcome: string) => {
+      const session = await begin({ ...INFO, tabTitle });
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      await vi.advanceTimersByTimeAsync(20);
+      // Positive control: the label is on screen while the drag goes on
+      expect(mocks.labelWindows[mocks.labelWindows.length - 1].shown).toBe(true);
+      await end(String(session.sessionId), outcome);
+    };
+
+    await dragOut('Exodus', 'cancelled');
+    await dragOut('Leviticus', 'released');
+
+    const created = mocks.labelWindows.slice(firstNew);
+    expect(created).toHaveLength(2);
+    // A hidden window left behind would keep the app running after the user closes every window
+    created.forEach((label) => expect(label.destroyed).toBe(true));
+    expect(created.map((label) => label.loads.length)).toEqual([1, 1]);
+    expect(decodeURIComponent(created[0].loads[0])).toContain('Exodus');
+    expect(decodeURIComponent(created[1].loads[0])).toContain('Leviticus');
+  });
+
+  it('creates the label window so that it can never take focus from the source window', async () => {
+    const session = await begin({ ...INFO, tabTitle: 'Ruth' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+    await end(String(session.sessionId), 'cancelled');
+
+    expect(label.options.focusable).toBe(false);
+    // A dev build opens DevTools for every new window (`electron-debug`), and that DevTools window
+    // takes focus, which ends the drag as a blur of its source window
+    expect(label.options.webPreferences?.devTools).toBe(false);
+  });
+
+  it('shows the label only once its page has loaded, on the theme’s background meanwhile', async () => {
+    mocks.holdLoads.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Deuteronomy' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+
+    expect(label.loads).toHaveLength(1);
+    expect(label.shown).toBe(false);
+    expect(label.options.backgroundColor).toBe('#2b2b2b');
+
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(label.shown).toBe(true);
+    await end(String(session.sessionId), 'cancelled');
+  });
+
+  it('does not show a label whose page loads after its drag ended', async () => {
+    mocks.holdLoads.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Joshua' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+    await end(String(session.sessionId), 'cancelled');
+
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(label.shown).toBe(false);
+  });
+
+  it('does not show a label whose page loads after the pointer returned to the source window', async () => {
+    mocks.holdLoads.value = true;
+    mocks.isSourceTracked.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Judges' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+    expect(label.loads).toHaveLength(1);
+
+    mocks.pointer.x = 100;
+    mocks.pointer.y = 100;
+    await vi.advanceTimersByTimeAsync(20);
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(label.shown).toBe(false);
+    await end(String(session.sessionId), 'cancelled');
+  });
+
+  it('shows the label once its page loads when the pointer left, came back and left again meanwhile', async () => {
+    mocks.holdLoads.value = true;
+    mocks.isSourceTracked.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Samuel' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+
+    mocks.pointer.x = 100;
+    mocks.pointer.y = 100;
+    await vi.advanceTimersByTimeAsync(20);
+    mocks.pointer.x = 5000;
+    mocks.pointer.y = 5000;
+    await vi.advanceTimersByTimeAsync(20);
+    label.finishLoad();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.labelWindows[mocks.labelWindows.length - 1]).toBe(label);
+    expect(label.loads).toHaveLength(1);
+    expect(label.shown).toBe(true);
+    await end(String(session.sessionId), 'cancelled');
+  });
+
+  it('does not log a load that the end of its drag aborted, but logs one that failed in a label in use', async () => {
+    mocks.holdLoads.value = true;
+    const dragOut = async (tabTitle: string) => {
+      const session = await begin({ ...INFO, tabTitle });
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      await vi.advanceTimersByTimeAsync(20);
+      return {
+        sessionId: String(session.sessionId),
+        label: mocks.labelWindows[mocks.labelWindows.length - 1],
+      };
+    };
+    const loadLogs = () =>
+      mocks.logger.debug.mock.calls.filter(([message]) => String(message).includes('did not load'));
+
+    const aborted = await dragOut('Kings');
+    await end(aborted.sessionId, 'cancelled');
+    aborted.label.failLoad(new Error('ERR_ABORTED'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadLogs()).toHaveLength(0);
+
+    const failed = await dragOut('Chronicles');
+    failed.label.failLoad(new Error('ERR_FAILED'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadLogs()).toHaveLength(1);
+    await end(failed.sessionId, 'cancelled');
+  });
+
+  it('loads the title into a new label window when the one in use was destroyed mid-drag', async () => {
+    mocks.isSourceTracked.value = true;
+    const session = await begin({ ...INFO, tabTitle: 'Ezra' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const first = mocks.labelWindows[mocks.labelWindows.length - 1];
+    first.destroyed = true;
+
+    mocks.pointer.x = 100;
+    mocks.pointer.y = 100;
+    await vi.advanceTimersByTimeAsync(20);
+    mocks.pointer.x = 5000;
+    mocks.pointer.y = 5000;
+    await vi.advanceTimersByTimeAsync(20);
+
+    const replacement = mocks.labelWindows[mocks.labelWindows.length - 1];
+    expect(replacement).not.toBe(first);
+    expect(replacement.loads).toHaveLength(1);
+    expect(decodeURIComponent(replacement.loads[0])).toContain('Ezra');
+    expect(replacement.shown).toBe(true);
+    await end(String(session.sessionId), 'cancelled');
+  });
+
+  it('moves the floating label without letting its size change', async () => {
+    const session = await begin({ ...INFO, tabTitle: 'Numbers' });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    mocks.pointer.x = 6000;
+    await vi.advanceTimersByTimeAsync(20);
+    mocks.pointer.x = 6100;
+    await vi.advanceTimersByTimeAsync(20);
+    await end(String(session.sessionId), 'cancelled');
+    mocks.pointer.x = 5000;
+
+    const placed = mocks.labelWindows.flatMap((label) => label.bounds);
+    expect(placed.map(({ x }) => x)).toEqual(expect.arrayContaining([6016, 6116]));
+    placed.forEach((bounds) => expect(bounds).toMatchObject({ width: 220, height: 32 }));
+  });
+
+  it('ignores an end with an outcome it does not know', async () => {
+    const session = await begin(INFO);
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+
+    await end(String(session.sessionId), 'dropped');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(mocks.moveWebView).not.toHaveBeenCalled();
+
+    // Still tracked: the real end that follows tears the tab off
+    await end(String(session.sessionId), 'released');
+    expect(mocks.moveWebView).toHaveBeenCalledTimes(1);
+  });
+});
