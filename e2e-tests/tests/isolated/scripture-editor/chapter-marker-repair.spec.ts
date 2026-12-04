@@ -301,6 +301,43 @@ test.describe('scripture editor chapter-marker repair', () => {
       await mainPage.keyboard.press('Escape');
     });
 
+    await test.step("a marker corrected when focus moves to a control in the editor's own web view is put right there and then", async () => {
+      // The other way out of the editor: focus stays in this web view's window, so it never loses
+      // focus, but the keys stop coming to the editor all the same. The save sent then is the last
+      // one before the user moves on, so it has to put the correction on screen and say so.
+      await clearRecordedToasts(mainPage);
+      await retypeChapterNumber('7');
+      // Moved in the page rather than with a Playwright click, which takes long enough for the
+      // ordinary trailing save to fire first and carry this step through the path it is meant to
+      // leave out (as the step above explains).
+      const movedToControl = await editorEvalFrame.evaluate(() => {
+        // A button the user could move to: enabled, on screen, and in neither the editor nor the
+        // footnotes pane (focus in the pane counts as still typing in this document).
+        const control = [...document.querySelectorAll('button')].find(
+          (button) =>
+            !button.disabled &&
+            button.getClientRects().length > 0 &&
+            !button.closest('.editor-container') &&
+            !button.closest('[data-footnotes-pane]'),
+        );
+        // Marks the control for the focus check the TODO below describes.
+        control?.setAttribute('data-e2e-focus-target', '');
+        control?.focus();
+        return document.activeElement === control;
+      });
+      expect(movedToControl, 'focus moved to a control outside the editor').toBe(true);
+
+      await expect
+        .poll(() => recordedToasts(mainPage), { timeout: 20_000 })
+        .toEqual(expect.arrayContaining([expect.stringContaining(JONAH_1_CORRECTION_MESSAGE)]));
+      await expect.poll(() => chapterGlyph.textContent(), { timeout: 20_000 }).toBe('\\c\u00A01 ');
+      // TODO(PT-5122): also assert that the control keeps focus (`document.activeElement` still
+      // carries `data-e2e-focus-target`). The editor places its caret after the push-back, which
+      // writes the DOM selection and takes focus back into the text, so that check cannot pass
+      // until the editor (the scripture-editors repository) skips the selection while it is
+      // unfocused.
+    });
+
     await test.step('accepts a chapter whose markers disagree with it, and stores it corrected', async () => {
       // The provider's own half, on Jonah 2: the editor above only viewed that chapter, so its
       // document on disk is still the sample's.
