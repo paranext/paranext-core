@@ -40,6 +40,8 @@ Closable tabs can be closed with a middle click anywhere on the tab header, not 
 
 In Power mode, tabs can be rearranged by dragging and dropping them into the desired position, and a dragged tab or tab group can also be dropped anywhere in the empty space of a tab header bar to append it as that bar's last tab.
 
+In Power mode, a dragged tab or tab group dropped on the center of a tab group's tab content joins that tab group: it is appended as the last tab and becomes the selected tab, and the drop indicator covers the whole tab group while it is over the center. A drop in the band along one of the tab content's edges splits the tab group instead, placing the dragged tab in a new tab group on that side. Each band is 30% of the tab content's width (left and right) or height (top and bottom), and at most 150 pixels deep; a drop very close to an edge can split a whole row or column of tab groups instead of just the one under the pointer. A tab dropped on the center of its own tab group stays where it is; to reorder tabs within a tab group, drop on its tab header bar. A floating tab group has no edge bands: a tab dropped anywhere on its tab content joins it. A floating tab group being moved is never docked by the center of a tab group it passes over: to dock it, drop it on a tab header bar.
+
 In Power mode, tabs can be floated by right clicking on the tab header and selecting `Float Tab` from the context menu.
 
 In Power mode, floating tabs can be docked back into the dock layout of the window they are floating above by dragging and dropping them back into the tab header bar. In Simple mode, a floating tab group can be moved by its tab header bar but never docked or merged into another tab group, and no drag moves a docked column or any of its tabs.

@@ -7,7 +7,7 @@ import {
   PanelData,
   removeDragStateListener,
 } from 'rc-dock';
-import { resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
+import { clearDropRect, resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
 import './tab-bar-drop-zone.component.scss';
 
 export interface TabBarDropZoneProps {
@@ -52,20 +52,6 @@ const MIN_DRAWN_INDICATOR_WIDTH = 30;
  * the zone claiming a region and `onDragOver` accepting a drop there always agree.
  */
 const MIN_VISIBLE_INDICATOR_WIDTH = 1;
-
-/**
- * Clears a zone's claimed drop indicator. rc-dock's own `.d.ts` types `setDropRect`'s `element`
- * param as non-nullable `HTMLElement`, but its own `DockDropSquare`
- * (`node_modules/rc-dock/src/DockDropLayer.tsx`) calls `setDropRect(null, 'remove', this)` to clear
- * its indicator — direction `'remove'` doesn't read `element` at all. This mirrors that established
- * clearing call, centralizing the resulting type-declaration mismatch in one place.
- */
-function clearDropRect(context: DockContext, source: unknown): void {
-  // @ts-expect-error ts(2345) - see this function's TSDoc: rc-dock's own runtime usage passes
-  // `null` here, its `.d.ts` just doesn't say so.
-  // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
-  context.setDropRect(null, 'remove', source);
-}
 
 /** Ends `zone`'s drag-time state, undoing whatever {@link claimLastTabOverlap} last set. */
 function clearLastTabOverlap(zone: HTMLElement): void {
