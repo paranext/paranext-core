@@ -39,6 +39,7 @@ import {
   getServiceShardAttributes,
 } from '@shared/models/service-shard.model';
 import {
+  createCachedInitializer,
   isLocalizeKey,
   LocalizeKey,
   newGuid,
@@ -71,16 +72,10 @@ type DialogRequest<DialogTabType extends DialogTabTypes> = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const dialogRequests = new Map<string, DialogRequest<any>>();
 
-let initializationPromise: Promise<void>;
-/** Sets up the dialog service. Runs only once */
-async function initialize(): Promise<void> {
-  if (!initializationPromise) {
-    initializationPromise = (async () => {
-      await webViewService.initialize();
-    })();
-  }
-  return initializationPromise;
-}
+/** Sets up the dialog service. Runs once, retrying on the next call if it fails */
+const initialize = createCachedInitializer(async () => {
+  await webViewService.initialize();
+});
 
 /**
  * Determine whether there is an unresolved dialog request for a specified dialog id

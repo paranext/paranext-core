@@ -34,6 +34,7 @@ const {
   getSavedWebViewDefinitionSyncMock,
   getAllOpenWebViewDefinitionsSyncMock,
   readDirectionMock,
+  registerEngineMock,
 } = vi.hoisted(() => {
   const callbacks: CloseWebViewCallback[] = [];
   const openCallbacks: WebViewLifecycleCallback[] = [];
@@ -69,6 +70,8 @@ const {
     getSavedWebViewDefinitionSyncMock: definitionMock,
     getAllOpenWebViewDefinitionsSyncMock: allOpenDefinitionsMock,
     readDirectionMock: directionMock,
+    // Hands back the engine it is given, as the real one does; initialize tests queue failures on it
+    registerEngineMock: vi.fn(async (_name: string, engine: unknown) => engine),
   };
 });
 
@@ -113,7 +116,7 @@ vi.mock('@shared/services/data-provider.service', async (importOriginal) => {
     await importOriginal<typeof import('@shared/services/data-provider.service')>();
   return {
     dataProviderService: {
-      registerEngine: vi.fn(async (_name, engine) => engine),
+      registerEngine: registerEngineMock,
       // The REAL decorator, not a stub. `getNavigationContext` carries it, and it is the only
       // thing standing between this engine and a registration that fails for want of a
       // `setNavigationContext`. Stubbing it out would hide a decorator dropped from the shard —
@@ -972,5 +975,45 @@ describe('active editor project id', () => {
     await emitOpenWebView();
 
     expect(notifyUpdate).not.toHaveBeenCalledWith('ActiveEditorProjectId');
+  });
+});
+
+describe('initialize', () => {
+  const originalWindowId = globalThis.windowId;
+
+  beforeEach(() => {
+    registerEngineMock.mockClear();
+    // Each test needs its own module instance: a successful initialize stays cached for the module
+    vi.resetModules();
+    globalThis.windowId = 'window-1';
+  });
+
+  afterEach(() => {
+    globalThis.windowId = originalWindowId;
+    vi.restoreAllMocks();
+  });
+
+  test('disposes the failed attempt so its window focus listeners do not leak', async () => {
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    registerEngineMock.mockRejectedValueOnce(new Error('simulated failure'));
+
+    const { initialize } = await import('@renderer/services/window.service-shard');
+    await expect(initialize()).rejects.toThrow('simulated failure');
+
+    const added = addSpy.mock.calls.filter(([type]) => type === 'focusin' || type === 'focusout');
+    expect(added).toHaveLength(2);
+    added.forEach(([type, listener]) => expect(removeSpy).toHaveBeenCalledWith(type, listener));
+  });
+
+  test('registers again on the next call after a failed attempt', async () => {
+    registerEngineMock.mockRejectedValueOnce(new Error('first failure'));
+
+    const { initialize } = await import('@renderer/services/window.service-shard');
+    await expect(initialize()).rejects.toThrow('first failure');
+    await initialize();
+    await initialize();
+
+    expect(registerEngineMock).toHaveBeenCalledTimes(2);
   });
 });
