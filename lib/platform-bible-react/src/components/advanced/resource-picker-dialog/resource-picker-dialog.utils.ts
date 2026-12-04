@@ -19,7 +19,11 @@ export function matchesResourceType(
   return resourceType.length === 0 || resourceType.includes(resource.type);
 }
 
-/** Shared by the row sort and the language filter, so both put languages in the same order. */
+/**
+ * Orders the picker's rows and the array {@link buildLanguageFilterOptions} returns. The rendered
+ * language filter does not follow it: `MultiSelectComboBox` re-sorts its options itself when
+ * `sortSelected` is set.
+ */
 const resourceTextCollator = new Intl.Collator();
 
 /**

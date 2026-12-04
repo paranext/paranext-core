@@ -1,7 +1,7 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import { vi, beforeAll, afterAll } from 'vitest';
+import { vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { Dialog, DialogContent } from '@/components/shadcn-ui/dialog';
 import ResourcePickerDialog, {
   ResourcePickerDialogLocalizedStrings,
@@ -19,11 +19,9 @@ import {
 // ResizeObserver take a different path when one exists, so defining it for every suite would
 // change what unrelated tests measure.
 const originalScrollIntoView = Element.prototype.scrollIntoView;
+const noOpIntersectionObserver = () => ({ observe: vi.fn(), disconnect: vi.fn() });
 beforeAll(() => {
-  vi.stubGlobal(
-    'IntersectionObserver',
-    vi.fn(() => ({ observe: vi.fn(), disconnect: vi.fn() })),
-  );
+  vi.stubGlobal('IntersectionObserver', vi.fn(noOpIntersectionObserver));
   vi.stubGlobal(
     'ResizeObserver',
     vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
@@ -608,6 +606,12 @@ describe('ResourcePickerDialog', () => {
       return () => showNextPage();
     }
 
+    // Puts back the file-wide stub so later tests do not inherit this block's callback-capturing
+    // one. Not `vi.unstubAllGlobals`, which would also drop the ResizeObserver stub they rely on.
+    afterEach(() => {
+      vi.stubGlobal('IntersectionObserver', vi.fn(noOpIntersectionObserver));
+    });
+
     // Share Layout's picker stays open while the user picks, and hands over a new
     // `selectedResourceIds` array on every render.
     it('keeps the rows already shown when a pick changes the selection', () => {
@@ -637,7 +641,43 @@ describe('ResourcePickerDialog', () => {
       expect(screen.getByText('RES-049')).toBeInTheDocument();
       expect(screen.queryByText('RES-050')).not.toBeInTheDocument();
     });
+
+    // Every row is a ScriptureResource, so the type change keeps all 120 rows: only a reset can
+    // take the second page away.
+    it('returns to the first page when the resource type changes', () => {
+      const showNextPage = stubIntersectionObserver();
+      const { rerender } = renderDialogForRerender({
+        allResources: downloadable,
+        selectedResourceIds: [],
+      });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      rerender({ resourceType: 'ScriptureResource' });
+
+      expect(screen.getByText('RES-049')).toBeInTheDocument();
+      expect(screen.queryByText('RES-050')).not.toBeInTheDocument();
+    });
+
+    // Every row is English, so picking English keeps all 120 rows: only a reset can take the
+    // second page away.
+    it('returns to the first page when the language filter changes', async () => {
+      const showNextPage = stubIntersectionObserver();
+      renderDialog({ allResources: downloadable, selectedResourceIds: [] });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('combobox'));
+      // Async so the option list's scroll-cue MutationObserver callback lands inside `act`.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('option', { name: languageOptionName('English') }));
+      });
+
+      expect(screen.getByText('RES-049')).toBeInTheDocument();
+      expect(screen.queryByText('RES-050')).not.toBeInTheDocument();
+    });
   });
+
   it('selects an installed resource by default', () => {
     const { onSelect } = renderDialog();
     const esvRow = screen.getByText('ESV').closest('tr');
