@@ -86,8 +86,8 @@ const MIN_TITLE_TO_CLOSE_GAP_PX = 12;
 /** What one header shows: its web view id, width, and whether its title is cut short */
 type HeaderState = { id: string; width: number; isShortened: boolean; isInBar: boolean };
 
-/** What one tab bar shows */
-type BarState = { headers: HeaderState[]; hasOverflowButton: boolean };
+/** What one tab bar shows; `overflowButtonWidth` includes the gap before the button */
+type BarState = { headers: HeaderState[]; hasOverflowButton: boolean; overflowButtonWidth: number };
 
 // #region probes
 
@@ -110,11 +110,18 @@ async function readBar(page: Page, panelId: string): Promise<BarState> {
         };
       },
     );
+    const overflowButton = panel.querySelector(
+      '.dock-nav-operations:not(.dock-nav-operations-hidden)',
+    );
+    const overflowButtonRect = overflowButton?.getBoundingClientRect();
+    const barGap = parseFloat(
+      getComputedStyle(panel.querySelector('.dock-extra-content') ?? panel).columnGap,
+    );
     return {
       headers,
-      hasOverflowButton: !!panel.querySelector(
-        '.dock-nav-operations:not(.dock-nav-operations-hidden)',
-      ),
+      hasOverflowButton: !!overflowButton,
+      // The button's box plus the gap the bar puts before it (`$tab-bar-extra-gap`)
+      overflowButtonWidth: overflowButtonRect ? overflowButtonRect.width + barGap : 0,
     };
   }, panelSelector(panelId));
 }
@@ -323,8 +330,13 @@ test.describe('crowded Power-mode tab bar', () => {
       }
     });
 
+    expect(steps[0].bar.hasOverflowButton, `no overflow list at ${steps[0].width}px`).toBe(false);
     const overflowIndex = steps.findIndex((step) => step.bar.hasOverflowButton);
-    expect(overflowIndex, 'some width moved a tab into the overflow list').toBeGreaterThan(0);
+    expect(
+      overflowIndex,
+      `some width down to ${steps[steps.length - 1].width}px moved a tab into the overflow list ` +
+        `(a floating group that stops shrinking above that would also fail here)`,
+    ).toBeGreaterThan(0);
 
     await test.step('both headers stay in the bar, shortened, before the list appears', async () => {
       const beforeOverflow = steps.slice(0, overflowIndex);
@@ -366,13 +378,15 @@ test.describe('crowded Power-mode tab bar', () => {
     await test.step('widening brings the hidden tab back into the bar', async () => {
       const hiddenAt = steps[overflowIndex].width;
       await resizeFloat(page, panelId, hiddenAt);
-      expect((await readBar(page, panelId)).hasOverflowButton, 'list shown again').toBe(true);
+      const hiddenBar = await readBar(page, panelId);
+      expect(hiddenBar.hasOverflowButton, 'list shown again').toBe(true);
       // Known gap, open for a product decision: the overflow button takes its own width out of the
       // bar while it shows, so today a hidden tab returns only once the group is wider, by about
-      // that width, than where it was hidden. This step pins that it does return; a fix would let
-      // it return at the width where it was hidden.
+      // that width, than where it was hidden. This step pins that it does return within that
+      // width; a fix would let it return at the width where it was hidden.
+      const latestReturnAt = hiddenAt + hiddenBar.overflowButtonWidth + RESIZE_STEP_PX;
       let returnedAt: number | undefined;
-      for (let width = hiddenAt + 10; width <= hiddenAt + 80; width += 10) {
+      for (let width = hiddenAt + 10; width <= latestReturnAt + 10; width += 10) {
         // Sequential on purpose: each resize must settle before the next one is read
         // eslint-disable-next-line no-await-in-loop
         const settled = await resizeFloat(page, panelId, width);
@@ -386,7 +400,8 @@ test.describe('crowded Power-mode tab bar', () => {
       }
       expect(
         returnedAt,
-        'the hidden tab came back within 80px of where it was hidden',
+        `the hidden tab came back by ${latestReturnAt}px: where it was hidden (${hiddenAt}px) ` +
+          `plus the overflow button (${hiddenBar.overflowButtonWidth}px)`,
       ).toBeDefined();
     });
   });
@@ -501,7 +516,12 @@ test.describe('crowded Power-mode tab bar', () => {
           (candidate) => {
             const rect = candidate.getBoundingClientRect();
             const close = candidate.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
-            return rect.left < wrap.left - 1 && !!close && close.left > wrap.left;
+            return (
+              rect.left < wrap.left - 1 &&
+              !!close &&
+              close.left > wrap.left &&
+              close.right <= wrap.right + 1
+            );
           },
         );
         return (
