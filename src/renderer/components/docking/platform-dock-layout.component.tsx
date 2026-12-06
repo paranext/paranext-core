@@ -1,6 +1,5 @@
 import { useCallback, useRef, useEffect, useState } from 'react';
 import DockLayout from 'rc-dock';
-import { Filter } from 'rc-dock/lib/Algorithm';
 
 import {
   WebViewDefinition,
@@ -61,6 +60,7 @@ import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/p
 import { registerCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
 import { sendTabDragBegin, sendTabDragEnd } from '@renderer/services/tab-drag-request.service';
+import { didLayoutChangeEmptyDockedArea } from '@renderer/components/docking/docked-area-emptied.util';
 
 /**
  * Attribute set to `"true"` on the dock's root element (rc-dock's `.dock-layout`) once this
@@ -322,32 +322,6 @@ export function PlatformDockLayout() {
               }
             }
 
-            // If there are no more docked tabs, hand off the decision of what happens next
-            if (direction === 'float' || direction === 'remove') {
-              if (layout.dockbox.children.length === 1) {
-                const hasNoDockedTabs = !dockLayoutRef.current.find(
-                  // Still have to check isTab because of a bug https://github.com/ticlo/rc-dock/pull/253
-                  (item) => isTab(item) && item.id !== currentTabId,
-                  // Search through the docked tabs. This is the API for rc-dock, so we must use it
-                  // eslint-disable-next-line no-bitwise
-                  Filter.Docked | Filter.Tab,
-                );
-                if (hasNoDockedTabs) {
-                  // An empty dock is not the same as an empty window: a tab the user just floated
-                  // (or a dialog, which opens as a float) has not gone away. Only a window with
-                  // nothing left anywhere is reported, and whether such a window closes or docks
-                  // Home is the main process's call — it is the only place that knows how many
-                  // windows exist. Otherwise Home simply fills the dock sitting empty behind the
-                  // tabs that are still there.
-                  // `layout` is rc-dock's `LayoutBase`, and it is the layout the dock is changing
-                  // to, where `dockLayoutRef.current` still holds the one it is changing from.
-                  // Cross to the opaque `LayoutInfo` here, as elsewhere in this file.
-                  // eslint-disable-next-line no-type-assertion/no-type-assertion
-                  handleDockEmptiedByRemoval(layout as unknown as LayoutInfo);
-                }
-              }
-            }
-
             if (currentTab.tabType === TAB_TYPE_WEBVIEW)
               try {
                 webViewDefinition = currentTabId
@@ -360,6 +334,21 @@ export function PlatformDockLayout() {
               }
           }
         }
+
+        // If this change left the docked area with no tabs, hand off the decision of what happens
+        // next — whatever the change was: floating or closing the last docked tab, dropping it or
+        // its whole tab group onto a floating tab group, or moving it to another window. An empty
+        // docked area is not the same as an empty window: a tab the user just floated (or a dialog,
+        // which opens as a float) has not gone away. Only a window with nothing left anywhere is
+        // reported, and whether such a window closes or docks Home is the main process's call — it
+        // is the only place that knows how many windows exist. Otherwise Home simply fills the
+        // docked area sitting empty behind the tabs that are still there.
+        if (didLayoutChangeEmptyDockedArea(dockLayoutRef.current, layout))
+          // `layout` is rc-dock's `LayoutBase`, and it is the layout the dock is changing to, where
+          // `dockLayoutRef.current` still holds the one it is changing from. Cross to the opaque
+          // `LayoutInfo` here, as elsewhere in this file.
+          // eslint-disable-next-line no-type-assertion/no-type-assertion
+          handleDockEmptiedByRemoval(layout as unknown as LayoutInfo);
 
         // What this window is called follows what it is showing, so it is recomputed whenever the
         // layout moves: a tab switch, or a tab opening, closing or moving between windows.
