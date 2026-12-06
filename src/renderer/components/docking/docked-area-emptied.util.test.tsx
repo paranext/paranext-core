@@ -108,6 +108,14 @@ describe('shouldHandleEmptyDockedArea', () => {
     expect(answers).toEqual([true]);
   });
 
+  it('answers true when the tab of a maximized tab group is dropped onto a floating tab group', () => {
+    const { dock, answers } = renderDock(['T']);
+    move(dock, find(dock, 'docked'), NO_TARGET, 'maximize');
+    move(dock, find(dock, 'T'), find(dock, 'F'), 'after-tab');
+    // Maximizing leaves the docked area holding the maximized group, so it empties nothing
+    expect(answers).toEqual([false, true]);
+  });
+
   it('answers false when docked tabs are left behind', () => {
     const { dock, answers } = renderDock(['T', 'U']);
     move(dock, find(dock, 'T'), find(dock, 'F'), 'after-tab');
