@@ -8,13 +8,13 @@
  * sits above that layer, and whether its CSS inset matches the band rule, only shows in a real
  * window — unit tests have no layout.
  *
- * Three tests, each launching its own Electron instance:
+ * Two tests, each launching its own Electron instance:
  *
  * 1. A tab released on another tab group's center joins it, last and active, with the drop indicator
  *    over the whole tab group; the center target's rect is the edge layer's rect minus one band
- *    (30%, capped at 150 px) per side.
- * 2. A tab released in a band still splits: it lands in a new tab group, not in the one it was over.
- * 3. A tab over its own tab group's center shows no drop indicator, and releasing it there changes
+ *    (30%, capped at 150 px) per side. Then a tab released in a band of that tab group still
+ *    splits: it lands in a new tab group, not in the one it was over.
+ * 2. A tab over its own tab group's center shows no drop indicator, and releasing it there changes
  *    nothing — both when it is the group's only tab and when it is one of several (the tab bar, not
  *    the center, reorders tabs within a group). A floating tab group moved over a docked group's
  *    center is not docked either: a float docks only through a tab bar. A tab dropped just inside a
@@ -43,6 +43,9 @@ import {
 } from '../../../fixtures/dock-tab-helpers';
 
 const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
+
+/** Rc-dock's not-allowed badge on the drag icon, shown while the pointer is over a refused drop. */
+const NOT_ALLOWED_BADGE = 'body > .dragging-layer .drag-accept-reject';
 
 /** The center target's class, from `tab-group-join-drop-zone.component.tsx`. */
 const JOIN_ZONE = '.platform-tab-group-join-drop-zone';
@@ -163,87 +166,91 @@ test.describe('tab group center drop', () => {
     return { panelId: bars[0].panelId, homeId: bars[0].tabIds[0] };
   }
 
-  test('a tab released on the center joins that tab group, last and active', async ({
+  test('a tab released on the center joins that tab group; one released in a band still splits it', async ({
     mainPage: page,
   }) => {
     const { panelId: panelIdA, homeId } = await setUp(page);
     const keepA = await addNewTab(page, panelIdA);
+    const splitA = await addNewTab(page, panelIdA);
     const { panelId: panelIdB, tabId: residentB } = await openPanelToTheRight(page);
 
-    await startDrag(page, homeId);
-    try {
-      const content = await contentRectOf(page, panelIdB);
-      const center = {
-        x: (content.left + content.right) / 2,
-        y: (content.top + content.bottom) / 2,
-      };
-      await page.mouse.move(center.x, center.y, { steps: 10 });
+    await test.step('a tab released on the center joins, last and active', async () => {
+      await startDrag(page, homeId);
+      try {
+        const content = await contentRectOf(page, panelIdB);
+        const center = {
+          x: (content.left + content.right) / 2,
+          y: (content.top + content.bottom) / 2,
+        };
+        await page.mouse.move(center.x, center.y, { steps: 10 });
 
-      await test.step('the center target is the content minus one band per side', async () => {
-        const zone = await rectOf(page, `${panelSelector(panelIdB)} ${JOIN_ZONE}`);
-        expect(zone, 'center target mounted during the drag').toBeDefined();
-        if (!zone) return;
-        const width = content.right - content.left;
-        const height = content.bottom - content.top;
-        const horizontalBand = Math.min(BAND_FRACTION * width, BAND_MAX_DEPTH_PX);
-        const verticalBand = Math.min(BAND_FRACTION * height, BAND_MAX_DEPTH_PX);
-        expect.soft(Math.abs(zone.left - (content.left + horizontalBand))).toBeLessThan(1.5);
-        expect.soft(Math.abs(zone.right - (content.right - horizontalBand))).toBeLessThan(1.5);
-        expect.soft(Math.abs(zone.top - (content.top + verticalBand))).toBeLessThan(1.5);
-        expect.soft(Math.abs(zone.bottom - (content.bottom - verticalBand))).toBeLessThan(1.5);
-      });
+        await test.step('the center target is the content minus one band per side', async () => {
+          const zone = await rectOf(page, `${panelSelector(panelIdB)} ${JOIN_ZONE}`);
+          expect(zone, 'center target mounted during the drag').toBeDefined();
+          if (!zone) return;
+          const width = content.right - content.left;
+          const height = content.bottom - content.top;
+          const horizontalBand = Math.min(BAND_FRACTION * width, BAND_MAX_DEPTH_PX);
+          const verticalBand = Math.min(BAND_FRACTION * height, BAND_MAX_DEPTH_PX);
+          expect.soft(Math.abs(zone.left - (content.left + horizontalBand))).toBeLessThan(1.5);
+          expect.soft(Math.abs(zone.right - (content.right - horizontalBand))).toBeLessThan(1.5);
+          expect.soft(Math.abs(zone.top - (content.top + verticalBand))).toBeLessThan(1.5);
+          expect.soft(Math.abs(zone.bottom - (content.bottom - verticalBand))).toBeLessThan(1.5);
+        });
 
-      await test.step('the drop indicator covers the whole tab group', async () => {
-        const panel = await rectOf(page, panelSelector(panelIdB));
-        await expect(async () => {
-          const indicator = await readDropIndicator(page);
-          expect(indicator).toBeDefined();
-          if (!indicator || !panel) return;
-          expect(Math.abs(indicator.left - panel.left)).toBeLessThan(2);
-          expect(Math.abs(indicator.right - panel.right)).toBeLessThan(2);
-          expect(Math.abs(indicator.top - panel.top)).toBeLessThan(2);
-          expect(Math.abs(indicator.bottom - panel.bottom)).toBeLessThan(2);
-        }).toPass({ timeout: 5_000 });
-      });
-    } finally {
-      await release(page);
-    }
+        await test.step('the drop indicator covers the whole tab group', async () => {
+          const panel = await rectOf(page, panelSelector(panelIdB));
+          await expect(async () => {
+            const indicator = await readDropIndicator(page);
+            expect(indicator).toBeDefined();
+            if (!indicator || !panel) return;
+            expect(Math.abs(indicator.left - panel.left)).toBeLessThan(2);
+            expect(Math.abs(indicator.right - panel.right)).toBeLessThan(2);
+            expect(Math.abs(indicator.top - panel.top)).toBeLessThan(2);
+            expect(Math.abs(indicator.bottom - panel.bottom)).toBeLessThan(2);
+          }).toPass({ timeout: 5_000 });
+        });
+      } finally {
+        await release(page);
+      }
 
-    await expect(async () => {
-      expect(await tabIdsOf(page, panelIdB)).toEqual([residentB, homeId]);
-      expect(await tabIdsOf(page, panelIdA)).toEqual([keepA]);
-      expect(await activeTabOf(page, panelIdB)).toBe(homeId);
-    }).toPass({ timeout: 10_000 });
-    await expect(page.locator(JOIN_ZONE), 'center target unmounted after the drag').toHaveCount(0);
-  });
+      await expect(async () => {
+        expect(await tabIdsOf(page, panelIdB)).toEqual([residentB, homeId]);
+        expect(await tabIdsOf(page, panelIdA)).toEqual([keepA, splitA]);
+        expect(await activeTabOf(page, panelIdB)).toBe(homeId);
+      }).toPass({ timeout: 10_000 });
+      await expect(page.locator(JOIN_ZONE), 'center target unmounted after the drag').toHaveCount(
+        0,
+      );
+    });
 
-  test('a tab released in a band still splits the tab group', async ({ mainPage: page }) => {
-    const { panelId: panelIdA, homeId } = await setUp(page);
-    await addNewTab(page, panelIdA);
-    const { panelId: panelIdB, tabId: residentB } = await openPanelToTheRight(page);
-    const panelCountBefore = (await readBars(page)).length;
+    await test.step('a tab released in a band still splits the tab group', async () => {
+      const panelCountBefore = (await readBars(page)).length;
 
-    await startDrag(page, homeId);
-    try {
-      const content = await contentRectOf(page, panelIdB);
-      const centerY = (content.top + content.bottom) / 2;
-      // Enter through the center first, so the band is reached from inside the center target, then
-      // move into the right band, a few px inside the edge.
-      await page.mouse.move((content.left + content.right) / 2, centerY, { steps: 10 });
-      await page.mouse.move(content.right - 10, centerY, { steps: 10 });
-      await expect(page.locator(DROP_INDICATOR)).toBeVisible({ timeout: 3_000 });
-    } finally {
-      await release(page);
-    }
+      await startDrag(page, keepA);
+      try {
+        const content = await contentRectOf(page, panelIdB);
+        const centerY = (content.top + content.bottom) / 2;
+        // Enter through the center first, so the band is reached from inside the center target, then
+        // move into the right band, a few px inside the edge.
+        await page.mouse.move((content.left + content.right) / 2, centerY, { steps: 10 });
+        await page.mouse.move(content.right - 10, centerY, { steps: 10 });
+        await expect(page.locator(DROP_INDICATOR)).toBeVisible({ timeout: 3_000 });
+      } finally {
+        await release(page);
+      }
 
-    await expect(async () => {
-      const bars = await readBars(page);
-      expect(bars.length).toBe(panelCountBefore + 1);
-      expect(await tabIdsOf(page, panelIdB)).toEqual([residentB]);
-      const homePanel = bars.find((bar) => bar.tabIds.includes(homeId));
-      expect(homePanel?.panelId).not.toBe(panelIdA);
-      expect(homePanel?.tabIds).toEqual([homeId]);
-    }).toPass({ timeout: 10_000 });
+      await expect(async () => {
+        const bars = await readBars(page);
+        expect(bars.length).toBe(panelCountBefore + 1);
+        expect(await tabIdsOf(page, panelIdB)).toEqual([residentB, homeId]);
+        expect(await tabIdsOf(page, panelIdA)).toEqual([splitA]);
+        const keepPanel = bars.find((bar) => bar.tabIds.includes(keepA));
+        expect(keepPanel?.panelId).not.toBe(panelIdA);
+        expect(keepPanel?.panelId).not.toBe(panelIdB);
+        expect(keepPanel?.tabIds).toEqual([keepA]);
+      }).toPass({ timeout: 10_000 });
+    });
   });
 
   test('own tab group, and a moved float, get no center drop', async ({ mainPage: page }) => {
@@ -268,6 +275,8 @@ test.describe('tab group center drop', () => {
           await readDropIndicator(page),
           'no drop indicator over its own center',
         ).toBeUndefined();
+        // A refusal shows rc-dock's not-allowed badge on the drag icon.
+        await expect(page.locator(NOT_ALLOWED_BADGE)).toHaveCount(1);
       } finally {
         await release(page);
       }
@@ -306,6 +315,8 @@ test.describe('tab group center drop', () => {
           await readDropIndicator(page),
           'no drop indicator for a moved float',
         ).toBeUndefined();
+        // A moved float passes through silently: no not-allowed badge either.
+        await expect(page.locator(NOT_ALLOWED_BADGE)).toHaveCount(0);
       } finally {
         await release(page);
       }
