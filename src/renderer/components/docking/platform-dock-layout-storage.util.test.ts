@@ -512,6 +512,8 @@ describe('where a float opens', () => {
     });
   });
 
+  // A cascade continues from wherever the previous float in this module opened, so these start from
+  // the position the tests above left behind: the header must be in reach from any starting point.
   describe('cascaded floats', () => {
     it.each(DOCKED_AREA_SIZES)('keep the header inside a $width x $height docked area', (size) => {
       const { dock, floatedAt } = dockOfSize(size);

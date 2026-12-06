@@ -228,6 +228,23 @@ export async function openFloat(page: Page, command: string): Promise<string> {
   return added;
 }
 
+/**
+ * Float the tab showing `webViewId` with "Float tab" from its tab menu, and answer the id of the
+ * floating panel that holds it.
+ */
+export async function floatTabFromMenu(page: Page, webViewId: string): Promise<string> {
+  const before = await floatPanelIds(page);
+  await tabButton(page, webViewId).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Float tab' }).click();
+  let added: string | undefined;
+  await expect(async () => {
+    added = (await floatPanelIds(page)).find((id) => !before.includes(id));
+    expect(added).toBeDefined();
+  }).toPass({ timeout: 30_000 });
+  if (!added) throw new Error(`"Float tab" floated no panel for ${webViewId}`);
+  return added;
+}
+
 /** Click a panel's "+" and return the id of the tab it added. */
 export async function addNewTab(page: Page, panelId: string): Promise<string> {
   const before = await tabIdsOf(page, panelId);

@@ -5,7 +5,8 @@
  * Whatever empties the docked area — "Float tab", closing a tab, or dragging a tab or a whole tab
  * group onto a floating tab group — must leave the window with Home docked, not a blank docked area
  * holding an empty tab group. Each step below empties the docked area a different way and checks
- * that exactly one new Home lands there while the moved tab stays in the float.
+ * that exactly one new Home lands there while the moved tab stays in the float. "Float tab" and
+ * closing the last docked tab are the controls: both refilled the docked area before drops did.
  *
  * The drops are real pointer drags because rc-dock reports each kind of drop as a different layout
  * change, and only a drop in a real window produces the change rc-dock reports for it.
@@ -24,6 +25,7 @@ import {
   type TabBar,
   emptyBarPoint,
   floatPanelIds,
+  floatTabFromMenu,
   panelSelector,
   readBars,
   startDrag,
@@ -50,11 +52,6 @@ function dockedTabIds(state: DockState): string[] {
   return state.docked.flatMap((bar) => bar.tabIds);
 }
 
-/** The title shown on a tab's header. */
-async function tabTitle(page: Page, webViewId: string): Promise<string> {
-  return (await tabButton(page, webViewId).innerText()).trim();
-}
-
 /**
  * Wait until the docked area holds exactly one tab that is a Home tab not in `knownIds`, and the
  * float `floatPanelId` holds every tab in `expectedFloatTabs`. Answers the new Home's id.
@@ -78,7 +75,11 @@ async function expectHomeRefilled(
     );
     [newHomeId] = docked;
   }).toPass({ timeout: 30_000 });
-  expect(await tabTitle(page, newHomeId), `${label}: the new docked tab is Home`).toContain('Home');
+  // Retried: a new tab shows its title's `%key%` placeholder until localization answers
+  await expect(tabButton(page, newHomeId), `${label}: the new docked tab is Home`).toContainText(
+    'Home',
+    { timeout: 30_000 },
+  );
   // Exactly one Home was added: nothing else appeared anywhere
   const all = (await readBars(page)).flatMap((bar) => bar.tabIds);
   expect(all.sort(), `${label}: no other tab appeared`).toEqual(
@@ -88,8 +89,8 @@ async function expectHomeRefilled(
 }
 
 /**
- * Drag from `from` (computed before the drag starts) to `target` (computed after it has started,
- * since a drag moves the tab bar's "+"), wait for a drop indicator, and release.
+ * Start a drag with `start`, move to the point `target` computes (after the drag has started, since
+ * a drag moves the tab bar's "+"), wait for a drop indicator, and release.
  */
 async function dragTo(
   page: Page,
@@ -133,18 +134,8 @@ test.describe('the last docked tab moved into a float', () => {
       [firstHomeId] = dockedTabIds(state);
     }).toPass({ timeout: 60_000 });
 
-    const floatPanelId =
-      await test.step('"Float tab" on Home docks a new Home (control)', async () => {
-        await tabButton(page, firstHomeId).click({ button: 'right' });
-        await page.getByRole('menuitem', { name: 'Float tab' }).click();
-        let floatId = '';
-        await expect(async () => {
-          const ids = await floatPanelIds(page);
-          expect(ids).toHaveLength(1);
-          [floatId] = ids;
-        }).toPass({ timeout: 30_000 });
-        return floatId;
-      });
+    const floatPanelId = await test.step('"Float tab" on Home', async () =>
+      floatTabFromMenu(page, firstHomeId));
     const floatTabs = [firstHomeId];
     let dockedHomeId = await expectHomeRefilled(
       page,
@@ -157,51 +148,44 @@ test.describe('the last docked tab moved into a float', () => {
     // before measuring the tab bars the drags below aim at
     await waitForFirstLayoutLoad(page);
 
-    await test.step("drop the last docked tab on the float's empty tab bar", async () => {
+    /**
+     * Move the docked Home into the float with a drag `start` begins and that ends at the point
+     * `target` computes, then expect a new Home docked in its place.
+     */
+    const moveDockedHomeIntoFloat = async (
+      label: string,
+      start: (moved: string) => Promise<void>,
+      target: () => Promise<Point>,
+    ) => {
       const moved = dockedHomeId;
-      await dragTo(
-        page,
-        () => startDrag(page, moved),
-        () => emptyBarPoint(page, floatPanelId),
-      );
+      await dragTo(page, () => start(moved), target);
       floatTabs.push(moved);
-      dockedHomeId = await expectHomeRefilled(
-        page,
-        floatTabs,
-        floatPanelId,
-        floatTabs,
-        'empty tab bar',
-      );
+      dockedHomeId = await expectHomeRefilled(page, floatTabs, floatPanelId, floatTabs, label);
       await waitForFirstLayoutLoad(page);
-    });
+    };
 
-    await test.step("drop the last docked tab before the float's first tab", async () => {
-      const moved = dockedHomeId;
-      await dragTo(
-        page,
-        () => startDrag(page, moved),
+    await test.step("drop the last docked tab on the float's empty tab bar", async () =>
+      moveDockedHomeIntoFloat(
+        'empty tab bar',
+        (moved) => startDrag(page, moved),
+        () => emptyBarPoint(page, floatPanelId),
+      ));
+
+    await test.step("drop the last docked tab before the float's first tab", async () =>
+      moveDockedHomeIntoFloat(
+        'before a tab',
+        (moved) => startDrag(page, moved),
         async () => {
           const box = await tabButton(page, floatTabs[0]).boundingBox();
           if (!box) throw new Error(`tab ${floatTabs[0]} has no box`);
           return { x: box.x + 0.25 * box.width, y: box.y + box.height / 2 };
         },
-      );
-      floatTabs.push(moved);
-      dockedHomeId = await expectHomeRefilled(
-        page,
-        floatTabs,
-        floatPanelId,
-        floatTabs,
-        'before a tab',
-      );
-      await waitForFirstLayoutLoad(page);
-    });
+      ));
 
-    await test.step("drop the last docked tab on the float's content", async () => {
-      const moved = dockedHomeId;
-      await dragTo(
-        page,
-        () => startDrag(page, moved),
+    await test.step("drop the last docked tab on the float's content", async () =>
+      moveDockedHomeIntoFloat(
+        'float content',
+        (moved) => startDrag(page, moved),
         async () => {
           // rc-dock's center drop square, which appears over a panel's middle during a drag
           const square = page.locator(`${panelSelector(floatPanelId)} .dock-drop-square-center`);
@@ -211,30 +195,31 @@ test.describe('the last docked tab moved into a float', () => {
           }
           return visibleCenterOf(page, floatPanelId);
         },
-      );
-      floatTabs.push(moved);
-      dockedHomeId = await expectHomeRefilled(
+      ));
+
+    await test.step("drag the whole last docked tab group onto the float's tab bar", async () =>
+      moveDockedHomeIntoFloat(
+        'whole tab group',
+        async () => {
+          const dockedPanelId = (await readDockState(page)).docked[0]?.panelId;
+          if (!dockedPanelId) throw new Error('no docked tab group to drag');
+          await startDragAt(page, await emptyBarPoint(page, dockedPanelId));
+        },
+        () => emptyBarPoint(page, floatPanelId),
+      ));
+
+    await test.step('close the last docked tab (control)', async () => {
+      const closed = dockedHomeId;
+      const tab = page.locator('.dock-tab', { has: tabButton(page, closed) });
+      await tab.hover();
+      await tab.locator('.dock-tab-close-btn').click();
+      await expectHomeRefilled(
         page,
-        floatTabs,
+        [...floatTabs, closed],
         floatPanelId,
         floatTabs,
-        'float content',
+        'close last docked tab',
       );
-      await waitForFirstLayoutLoad(page);
-    });
-
-    await test.step("drag the whole last docked tab group onto the float's tab bar", async () => {
-      const moved = dockedHomeId;
-      const dockedPanelId = (await readDockState(page)).docked[0]?.panelId;
-      if (!dockedPanelId) throw new Error('no docked tab group to drag');
-      const grab = await emptyBarPoint(page, dockedPanelId);
-      await dragTo(
-        page,
-        () => startDragAt(page, grab),
-        () => emptyBarPoint(page, floatPanelId),
-      );
-      floatTabs.push(moved);
-      await expectHomeRefilled(page, floatTabs, floatPanelId, floatTabs, 'whole tab group');
     });
   });
 });

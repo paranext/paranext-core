@@ -15,11 +15,11 @@ import { test, expect } from '../../../fixtures/isolated.fixture';
 import { waitForAppReady } from '../../../fixtures/helpers';
 import {
   floatPanelIds,
+  floatTabFromMenu,
   openFloat,
   panelLocator,
   panelSelector,
   readBars,
-  tabButton,
   waitForFirstLayoutLoad,
 } from '../../../fixtures/dock-tab-helpers';
 
@@ -52,6 +52,9 @@ async function expectHeaderInReach(page: Page, panelId: string, label: string): 
       header.windowHeight,
     );
     expect(header.left, `${label}: header left inside the window`).toBeGreaterThanOrEqual(0);
+    expect(header.right, `${label}: header right inside the window`).toBeLessThanOrEqual(
+      header.windowWidth,
+    );
     expect(header.isOnTop, `${label}: nothing covers the header`).toBe(true);
   }).toPass({ timeout: 10_000 });
 }
@@ -89,14 +92,7 @@ test.describe('a float opened in a short window', () => {
     }).toPass({ timeout: 60_000 });
 
     await test.step('"Float tab"', async () => {
-      await tabButton(page, homeId).click({ button: 'right' });
-      await page.getByRole('menuitem', { name: 'Float tab' }).click();
-      let floatId = '';
-      await expect(async () => {
-        const ids = await floatPanelIds(page);
-        expect(ids).toHaveLength(1);
-        [floatId] = ids;
-      }).toPass({ timeout: 30_000 });
+      const floatId = await floatTabFromMenu(page, homeId);
       await expectHeaderInReach(page, floatId, 'Float tab');
       await closeWithButton(page, floatId);
     });
