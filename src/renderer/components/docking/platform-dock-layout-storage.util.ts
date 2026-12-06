@@ -15,6 +15,7 @@ import {
   DIRECTION_PREVIOUS_TAB_OR_GROUP,
   DirectionFromTab,
   DirectionFromTabAdjacent,
+  FloatLayout,
   Layout,
   LayoutInfo,
   PanelDirection,
@@ -1805,6 +1806,13 @@ function setDocumentFocusToTab(dockLayout: DockLayout, tabId: string) {
     elementToFocus.tabIndex = elementToFocusTabIndexOriginal;
 }
 
+/** Where "Float tab" puts a tab: centered, as large as the docked area allows up to 800 x 600 */
+const FLOAT_TAB_LAYOUT: FloatLayout = {
+  type: 'float',
+  position: 'center',
+  floatSize: { width: 800, height: 600 },
+};
+
 /**
  * Floats the tab with the specified ID
  *
@@ -1820,14 +1828,13 @@ export function floatTabById(tabId: string, dockLayout: DockLayout): void {
     throw new Error(`floatTabById: Tab with id '${tabId}' not found`);
   }
 
-  // Use a simple centered position with reasonable default size
-  const layoutSize = dockLayout.getLayoutSize();
-  const floatPosition: FloatPosition = {
-    left: layoutSize.width / 2 - 400,
-    top: layoutSize.height / 2 - 300,
-    width: 800,
-    height: 600,
-  };
+  // Centered, positioned and limited in size the way any other float opens, so a docked area
+  // shorter or narrower than the requested size still gets a float whose tab header is in reach
+  const floatPosition = getFloatPosition(
+    FLOAT_TAB_LAYOUT,
+    previousFloatPosition,
+    dockLayout.getLayoutSize(),
+  );
 
   // Float the tab using rc-dock's dockMove function
   // Null required by the external API
