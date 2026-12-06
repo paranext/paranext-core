@@ -111,9 +111,10 @@ rc-dock is pinned to exactly `3.3.2` (`package.json`). `patches/rc-dock+3.3.2.pa
 that version, and the code below relies on rc-dock internals, so any upgrade must re-check the list
 in "rc-dock internals we depend on".
 
-The patch edits only rc-dock's `es/` build (the one webpack bundles). Vitest loads `lib/`, so unit
-tests don't see the patch unless they import `rc-dock/es/...` directly
-(`rc-dock-tab-cache-patch.test.ts` and `rc-dock-dock-move-patch.test.tsx` do).
+The patch edits rc-dock's `es/` build (the one webpack bundles). Vitest loads `lib/`, so unit
+tests don't see an `es/`-only hunk unless they import `rc-dock/es/...` directly
+(`rc-dock-tab-cache-patch.test.ts` and `rc-dock-dock-move-patch.test.tsx` do). The close-button
+hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself, pins it.
 
 - `DockLayout.dockMove`: looks the source and target up by id in the current layout before moving,
   and treats a drop onto itself, or a whole tab group dropped next to one of its own tabs, as a
@@ -125,6 +126,10 @@ tests don't see the patch unless they import `rc-dock/es/...` directly
 - `DockTabs` `isPopupDiv`: tells the overflow dropdown's hidden tab copies apart from the real strip
   by walking to the nearest `<li>` (stopping at `.dock-nav-list`) instead of counting two levels, so
   the dropdown's zero-size hit area can't overwrite the real one (ticlo/rc-dock#161).
+- `DockTabs` close button (`es/` and `lib/`): carries `drag-ignore`, rc-dock's own opt-out, so a
+  press on a tab's "x" (in the bar or in the overflow list) never arms a drag of the tab or its
+  group, and a click whose pointer moves a little still closes the tab
+  (`platform-dock-layout-middle-click.dom-contract.test.tsx`).
 
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
 `adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`).
