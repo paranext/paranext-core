@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
-import DockLayout, { LayoutBase, LayoutData, TabData } from 'rc-dock';
+import { createElement } from 'react';
+import DockLayout, { FloatPosition, LayoutBase, LayoutData, TabData } from 'rc-dock';
 import { Filter } from 'rc-dock/lib/Algorithm';
 import { anything, capture, deepEqual, instance, mock, verify, when } from 'ts-mockito';
 import {
@@ -11,10 +12,12 @@ import {
 } from '@shared/models/docking-framework.model';
 import { WebViewDefinition } from '@shared/models/web-view.model';
 import { logger } from '@shared/services/logger.service';
+import { TAB_TYPE_BUTTONS } from '@renderer/testing/test-buttons-panel.component';
 import {
   addTabToDock,
   addWebViewToDock,
   findFirstWebViewDefinitionByType,
+  floatTabById,
   getAllWebViewDefinitions,
   getOpenTabCount,
   loadLayout,
@@ -412,6 +415,111 @@ describe('Dock Layout Component', () => {
       const layout: Layout = { type: 'replace-tab', targetTabId: 'unknownTabId' };
 
       expect(() => addWebViewToDock(webView, layout, false, dockLayout)).toThrow();
+    });
+  });
+});
+
+/**
+ * Height of a floating tab group's tab header row in px, as drawn (`.dock-bar`). A float whose top
+ * is inside the docked area and whose header row ends above the docked area's bottom can always be
+ * dragged and closed.
+ */
+const FLOAT_HEADER_ROW_HEIGHT = 30;
+
+/**
+ * Docked-area sizes from a full-size window down to one too short to hold any float at its
+ * requested height. The docked area is the window less the toolbar and the dock's outer inset, so a
+ * 450px window leaves a docked area about 390px high.
+ */
+const DOCKED_AREA_SIZES = [
+  { width: 1264, height: 740 },
+  { width: 1264, height: 390 },
+  { width: 1264, height: 250 },
+  { width: 600, height: 300 },
+];
+
+/** Each condition that keeps a float's tab header in reach, and whether `position` meets it */
+function headerPlacement(position: FloatPosition, size: { width: number; height: number }) {
+  return {
+    topNotAboveDockedArea: position.top >= 0,
+    leftNotLeftOfDockedArea: position.left >= 0,
+    headerRowEndsInsideDockedArea: position.top + FLOAT_HEADER_ROW_HEIGHT <= size.height,
+    notWiderThanDockedArea: position.left + position.width <= size.width,
+  };
+}
+
+const HEADER_IN_REACH = {
+  topNotAboveDockedArea: true,
+  leftNotLeftOfDockedArea: true,
+  headerRowEndsInsideDockedArea: true,
+  notWiderThanDockedArea: true,
+};
+
+describe('where a float opens', () => {
+  const tabToFloat: TabData = { id: 'tab-to-float', title: 'Tab', content: createElement('div') };
+
+  /** A dock of `size` holding `tabToFloat`, answering the position it is asked to float a tab at */
+  function dockOfSize(size: { width: number; height: number }) {
+    const mockDock = mock(DockLayout);
+    when(mockDock.find('tab-to-float')).thenReturn(tabToFloat);
+    when(mockDock.getLayoutSize()).thenReturn(size);
+    const layout: LayoutData = {
+      dockbox: { mode: 'horizontal', children: [{ tabs: [tabToFloat] }] },
+      floatbox: { mode: 'float', children: [] },
+    };
+    when(mockDock.getLayout()).thenReturn(layout);
+    const floatedAt = (): FloatPosition => {
+      const [, , direction, position] = capture(mockDock.dockMove).last();
+      expect(direction).toBe('float');
+      if (!position) throw new Error('floated without a position');
+      return position;
+    };
+    return { dock: instance(mockDock), floatedAt };
+  }
+
+  describe('"Float tab"', () => {
+    it.each(DOCKED_AREA_SIZES)('keeps the header inside a $width x $height docked area', (size) => {
+      const { dock, floatedAt } = dockOfSize(size);
+      floatTabById('tab-to-float', dock);
+      expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
+    });
+
+    it('opens 800 x 600 and centered when the docked area has room', () => {
+      const { dock, floatedAt } = dockOfSize({ width: 1264, height: 740 });
+      floatTabById('tab-to-float', dock);
+      expect(floatedAt()).toEqual({ left: 232, top: 70, width: 800, height: 600 });
+    });
+
+    it('limits its size the way a float opened for a new tab is limited', () => {
+      const { dock, floatedAt } = dockOfSize({ width: 900, height: 390 });
+      floatTabById('tab-to-float', dock);
+      // 80% of the width would be 720, so the requested 800 is limited; 85% of the height is 331
+      expect(floatedAt()).toEqual({ left: 90, top: 29.5, width: 720, height: 331 });
+    });
+  });
+
+  describe('a dialog-like tab that opens floating and centered', () => {
+    it.each(DOCKED_AREA_SIZES)('keeps the header inside a $width x $height docked area', (size) => {
+      const { dock, floatedAt } = dockOfSize(size);
+      // Settings asks for this layout; the tab type is any one the tab loader knows
+      const layout: FloatLayout = {
+        type: 'float',
+        position: 'center',
+        floatSize: { width: 1000, height: 600 },
+      };
+      addTabToDock({ id: 'settings', tabType: TAB_TYPE_BUTTONS }, layout, true, dock);
+      expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
+    });
+  });
+
+  describe('cascaded floats', () => {
+    it.each(DOCKED_AREA_SIZES)('keep the header inside a $width x $height docked area', (size) => {
+      const { dock, floatedAt } = dockOfSize(size);
+      const layout: FloatLayout = { type: 'float', floatSize: { width: 700, height: 800 } };
+      for (let i = 0; i < 4; i++) {
+        addTabToDock({ id: `cascaded-${i}`, tabType: TAB_TYPE_BUTTONS }, layout, true, dock);
+        expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
+      }
     });
   });
 });
