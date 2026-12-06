@@ -1,4 +1,4 @@
-import { DockContext, DragState, PanelData, TabData } from 'rc-dock';
+import { DockContext, DragState, isDragging, PanelData, TabData } from 'rc-dock';
 
 /**
  * Clears a drop target's claimed drop indicator. rc-dock's own `.d.ts` types `setDropRect`'s
@@ -12,6 +12,22 @@ export function clearDropRect(context: DockContext, source: unknown): void {
   // `null` here, its `.d.ts` just doesn't say so.
   // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
   context.setDropRect(null, 'remove', source);
+}
+
+/**
+ * Whether a drag that carries a tab or a tab group of this dock is running. A drag that carries
+ * neither (a divider, a floating tab group's corner resize) is not one.
+ *
+ * Rc-dock marks the drag as running and holds its data before it calls the drag-state listeners at
+ * drag start, and clears both before it calls them with `null` at drag end. So this is true from
+ * the moment a listener hears about the drag and false by the time it hears the drag ended, which
+ * lets the same check answer inside a listener and when a component mounts while a drag is already
+ * running (rc-dock does not replay a running drag to a new listener).
+ */
+export function isTabOrTabGroupDragRunning(context: DockContext): boolean {
+  if (!isDragging()) return false;
+  const dockId = context.getDockId();
+  return !!(DragState.getData('tab', dockId) || DragState.getData('panel', dockId));
 }
 
 /** Whether `tab` already sits at the end of `panel`, so appending it there would change nothing. */
