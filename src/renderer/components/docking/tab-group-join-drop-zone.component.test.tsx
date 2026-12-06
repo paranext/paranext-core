@@ -10,12 +10,12 @@ import {
 import { SPLIT_BAND_FRACTION, SPLIT_BAND_MAX_DEPTH } from './tab-group-drop-region.util';
 import {
   createDockContext,
-  createDragState,
   createPanel,
   createTab,
-  DOCK_ID,
+  endRealDrag,
   OTHER_GROUP,
   resetDragStateStore,
+  startRealDrag,
 } from './__tests__/rc-dock.test-utils';
 
 interface MockDragDropDivProps {
@@ -26,20 +26,14 @@ interface MockDragDropDivProps {
 }
 
 // Captures the handlers the zone passes to `DragDropDiv`, so tests drive them directly instead of
-// simulating mouse events through rc-dock's DragManager. `DragState` stays real, so seeded drag data
-// is read back through rc-dock's own store.
+// simulating mouse events through rc-dock's DragManager. `DragState` and the drag-state listeners
+// stay real: tests start and end drags through rc-dock's own drag start and teardown.
 const mockDragDropDivProps = vi.fn<(props: MockDragDropDivProps) => void>();
-const addDragStateListenerMock = vi.fn<(callback: (scope: unknown) => void) => void>();
-const removeDragStateListenerMock = vi.fn<(callback: (scope: unknown) => void) => void>();
 
 vi.mock('rc-dock', async () => {
   const actual = await vi.importActual<object>('rc-dock');
   return {
     ...actual,
-    addDragStateListener: (callback: (scope: unknown) => void) =>
-      addDragStateListenerMock(callback),
-    removeDragStateListener: (callback: (scope: unknown) => void) =>
-      removeDragStateListenerMock(callback),
     DragDropDiv: ({ className, onDragOverT, onDragLeaveT, onDropT }: MockDragDropDivProps) => {
       mockDragDropDivProps({ className, onDragOverT, onDragLeaveT, onDropT });
       return <div className={className} />;
@@ -50,12 +44,6 @@ vi.mock('rc-dock', async () => {
 function getHandlers(): MockDragDropDivProps {
   const lastCall = mockDragDropDivProps.mock.calls.at(-1);
   if (!lastCall) throw new Error('DragDropDiv was not rendered');
-  return lastCall[0];
-}
-
-function getDragStateListener(): (scope: unknown) => void {
-  const lastCall = addDragStateListenerMock.mock.calls.at(-1);
-  if (!lastCall) throw new Error('addDragStateListener was not called');
   return lastCall[0];
 }
 
@@ -80,27 +68,27 @@ function renderZone(panel: PanelData, contextOverrides: Partial<DockContext> = {
   return { ...result, context, root, panelElement, otherPanelElement };
 }
 
-/** Starts a drag carrying `data`, as rc-dock does: data first, then the drag-state listeners. */
+/** Starts a drag carrying `data` through rc-dock's real drag start, inside `act`. */
 function startDrag(data: Record<string, unknown> | undefined) {
-  const state = createDragState(data);
-  act(() => getDragStateListener()(DOCK_ID));
+  let state: DragState | undefined;
+  act(() => {
+    state = startRealDrag(data);
+  });
+  if (!state) throw new Error('drag did not start');
   return state;
 }
 
 function endDrag() {
-  // rc-dock calls the listeners with `null` at drag end.
-  // eslint-disable-next-line no-null/no-null
-  act(() => getDragStateListener()(null));
+  act(() => endRealDrag());
 }
 
 describe('TabGroupJoinDropZone', () => {
   beforeEach(() => {
     mockDragDropDivProps.mockClear();
-    addDragStateListenerMock.mockClear();
-    removeDragStateListenerMock.mockClear();
     resetDragStateStore();
   });
   afterEach(() => {
+    endDrag();
     document.body.innerHTML = '';
   });
 
@@ -241,18 +229,40 @@ describe('TabGroupJoinDropZone', () => {
     expect(context.dockMove).toHaveBeenCalledWith(dragged, panel, 'middle');
   });
 
-  it('refuses a floating tab group being moved, so moving a float never docks it', () => {
-    const float = createPanel({ id: 'float', parent: { mode: 'float', children: [] } });
+  it.each<[string, Partial<PanelData>]>([
+    ['a floating tab group', {}],
+    ['a floating tab group of another group', { group: OTHER_GROUP }],
+    ['a locked floating tab group', { panelLock: {} }],
+  ])('passes %s being moved through without refusing it', (_, overrides) => {
+    const float = createPanel({
+      id: 'float',
+      parent: { mode: 'float', children: [] },
+      ...overrides,
+    });
     float.tabs = [createTab({ id: 'in-float', parent: float })];
     const { context } = renderZone(createPanel({ id: 'target' }));
     const state = startDrag({ panel: float });
     const reject = vi.spyOn(state, 'reject');
 
     getHandlers().onDragOverT?.(state);
-    expect(reject).toHaveBeenCalled();
+    expect(reject).not.toHaveBeenCalled();
     expect(context.setDropRect).not.toHaveBeenCalled();
+
     getHandlers().onDropT?.(state);
     expect(context.dockMove).not.toHaveBeenCalled();
+  });
+
+  it('turns on when mounted while a tab drag is already running', () => {
+    startDrag({ tab: createTab({ id: 'dragged' }) });
+
+    const { panelElement } = renderZone(createPanel());
+
+    const frame = panelElement.querySelector(`:scope > .${TAB_GROUP_JOIN_DROP_ZONE_FRAME_CLASS}`);
+    expect(frame).not.toBeNull();
+    expect(frame?.querySelector(`.${TAB_GROUP_JOIN_DROP_ZONE_CLASS}`)).not.toBeNull();
+
+    endDrag();
+    expect(panelElement).toBeEmptyDOMElement();
   });
 
   it('joins a docked tab group dragged by its tab bar', () => {
@@ -268,24 +278,6 @@ describe('TabGroupJoinDropZone', () => {
     expect(context.dockMove).toHaveBeenCalledWith(docked, target, 'middle');
   });
 
-  it('follows its tab group into a new element when rc-dock replaces it mid-drag', () => {
-    const panel = createPanel();
-    const { root, panelElement, context, rerender } = renderZone(panel);
-    startDrag({ tab: createTab({ id: 'dragged' }) });
-    expect(panelElement.querySelector(`.${TAB_GROUP_JOIN_DROP_ZONE_CLASS}`)).not.toBeNull();
-
-    // A layout change: rc-dock renders the same tab group into a new element, and `panelExtra`
-    // re-renders with a fresh `panelData` object.
-    const replacement = document.createElement('div');
-    replacement.className = panelElement.className;
-    replacement.dataset.dockid = panel.id;
-    panelElement.replaceWith(replacement);
-    rerender(<TabGroupJoinDropZone panelData={{ ...panel }} context={context} />);
-
-    expect(root.contains(panelElement)).toBe(false);
-    expect(replacement.querySelector(`.${TAB_GROUP_JOIN_DROP_ZONE_CLASS}`)).not.toBeNull();
-  });
-
   it('mounts nothing when its tab group is not in the layout', () => {
     const { root } = renderZone(createPanel({ id: 'not-rendered' }), {});
     root
@@ -296,9 +288,11 @@ describe('TabGroupJoinDropZone', () => {
   });
 
   it('stops listening when unmounted', () => {
-    const { unmount } = renderZone(createPanel());
-    const listener = getDragStateListener();
+    const { unmount, panelElement } = renderZone(createPanel());
     unmount();
-    expect(removeDragStateListenerMock).toHaveBeenCalledWith(listener);
+
+    startDrag({ tab: createTab({ id: 'dragged' }) });
+
+    expect(panelElement).toBeEmptyDOMElement();
   });
 });

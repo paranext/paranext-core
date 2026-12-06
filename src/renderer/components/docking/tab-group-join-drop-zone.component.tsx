@@ -9,7 +9,11 @@ import {
   TabData,
   removeDragStateListener,
 } from 'rc-dock';
-import { clearDropRect, resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
+import {
+  clearDropRect,
+  isTabOrTabGroupDragRunning,
+  resolveTabBarDropZoneSource,
+} from './tab-bar-drop-zone.util';
 import { SPLIT_BAND_FRACTION, SPLIT_BAND_MAX_DEPTH } from './tab-group-drop-region.util';
 import './tab-group-join-drop-zone.component.scss';
 
@@ -24,8 +28,8 @@ export const TAB_GROUP_JOIN_DROP_ZONE_FRAME_CLASS = 'platform-tab-group-join-dro
 export const TAB_GROUP_JOIN_DROP_ZONE_CLASS = 'platform-tab-group-join-drop-zone';
 
 /**
- * The band sizing `getTabGroupDropRegion` uses, handed to the stylesheet so the zone's CSS inset
- * and the pure function cannot drift apart.
+ * The band sizing `getTabGroupDropRegion` uses, handed to the stylesheet so the zone's CSS inset is
+ * fed from the same constants.
  */
 const BAND_STYLE: CSSProperties &
   Record<'--split-band-fraction' | '--split-band-max-depth', string> = {
@@ -33,15 +37,23 @@ const BAND_STYLE: CSSProperties &
   '--split-band-max-depth': `${SPLIT_BAND_MAX_DEPTH}px`,
 };
 
-/** The `.dock-panel` element rc-dock renders for `panelData`, inside this dock layout. */
-function findPanelElement(context: DockContext, panelData: PanelData): HTMLElement | undefined {
+/** The `.dock-panel` element rc-dock renders for the tab group `panelId`, inside this dock layout. */
+function findPanelElement(
+  context: DockContext,
+  panelId: string | undefined,
+): HTMLElement | undefined {
   const root = context.getRootElement();
   if (!root) return undefined;
   return (
-    root.querySelector<HTMLElement>(
-      `.dock-panel[data-dockid="${CSS.escape(panelData.id ?? '')}"]`,
-    ) ?? undefined
+    root.querySelector<HTMLElement>(`.dock-panel[data-dockid="${CSS.escape(panelId ?? '')}"]`) ??
+    undefined
   );
+}
+
+/** Whether the running drag moves a floating tab group (rc-dock drags a float as a whole group). */
+function isMovingFloat(context: DockContext): boolean {
+  const panel: PanelData | null = DragState.getData('panel', context.getDockId());
+  return panel?.parent?.mode === 'float';
 }
 
 /**
@@ -69,7 +81,8 @@ function resolveJoinSource(
  * Drop target over the center of a tab group's content: a dragged tab or tab group released there
  * joins `panelData`, appended as its last tab and activated (`dockMove(source, panel, 'middle')`).
  * The bands along each edge stay rc-dock's own edge-split layer (`.dock-drop-edge`), so dropping
- * there still splits the tab group.
+ * there still splits the tab group. A floating tab group has no split bands: its frame is `inset:
+ * 0`, so a tab dropped anywhere on a float joins it.
  *
  * Rc-dock offers no center target in edge mode: `DockDropEdge.getDirection` returns `'float'` past
  * its split threshold, and with `floatable: false` (every group in this app) the center falls
@@ -78,12 +91,14 @@ function resolveJoinSource(
  * above the edge layer, and rc-dock's hit test (`DragManager._onMove`, which takes the topmost
  * registered element under the pointer) finds it first. Its frame covers the edge layer's rect and
  * the zone is inset from it by one split band per side, sized by CSS from the same constants
- * `getTabGroupDropRegion` uses, so the center this zone covers is exactly what that function calls
- * `'join'`.
+ * `getTabGroupDropRegion` uses.
  *
  * Accepts what the tab bar's empty remainder (`TabBarDropZone`) accepts, except a tab of this same
- * tab group and a floating tab group being moved (see `resolveJoinSource`). A rejected drop shows
- * no indicator and does nothing, the same as releasing over no drop target.
+ * tab group and a floating tab group being moved (see `resolveJoinSource`). Refusing a drop does
+ * nothing on release. Every refusal but the moved float also shows rc-dock's not-allowed badge on
+ * the drag icon (`state.reject()`), as `TabBarDropZone` does for a drop that would change nothing.
+ * A moved float passes through with no indicator and no badge, like `DockDropEdge` ignoring a
+ * float, so the float keeps moving and releasing it still moves it.
  *
  * Rendered through `TabGroup.panelExtra` (Power mode only), which gives it the tab group's
  * `panelData` and `context`; it renders nothing in the tab bar itself.
@@ -95,26 +110,25 @@ export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZon
   // indicator claim apart from another drop target's when clearing it.
   const dropRectSource = useRef({}).current;
 
-  // rc-dock calls drag-state listeners with the drag's scope at drag start (after `setData`, so the
-  // drag data is readable) and with `null` at drag end, including on drop and Escape. A divider drag
-  // carries neither tab nor panel data, so it mounts nothing.
+  // rc-dock calls drag-state listeners at drag start (after `setData`, so the drag data is
+  // readable) and with `null` at drag end, including on drop and Escape. It does not replay a
+  // running drag to a new listener, so the effect also seeds the state once after subscribing, for
+  // a zone that mounts mid-drag. A divider drag carries neither tab nor panel data, so it mounts
+  // nothing.
   useEffect(() => {
-    const dockId = context.getDockId();
-    const onDragStateChange = (scope: unknown) => {
-      setIsDragging(
-        !!scope && !!(DragState.getData('tab', dockId) || DragState.getData('panel', dockId)),
-      );
-    };
-    addDragStateListener(onDragStateChange);
-    return () => removeDragStateListener(onDragStateChange);
+    const syncDragging = () => setIsDragging(isTabOrTabGroupDragRunning(context));
+    addDragStateListener(syncDragging);
+    syncDragging();
+    return () => removeDragStateListener(syncDragging);
   }, [context]);
 
-  // Find the tab group's element at drag start, and again whenever `panelExtra` re-renders with a
-  // fresh `panelData` mid-drag: a layout change can make rc-dock replace the `.dock-panel` element,
-  // and a portal left in the detached one would never be hit again for the rest of the drag.
+  // Finds the tab group's element when a drag starts. rc-dock only replaces a `.dock-panel` element
+  // by remounting its `DockPanel`, which remounts this zone too, so the element found at drag start
+  // stays the right one for the rest of the drag.
+  const panelId = panelData.id;
   useEffect(() => {
-    setPanelElement(isDragging ? findPanelElement(context, panelData) : undefined);
-  }, [isDragging, context, panelData]);
+    setPanelElement(isDragging ? findPanelElement(context, panelId) : undefined);
+  }, [isDragging, context, panelId]);
 
   // Clear a claimed indicator if the zone unmounts mid-drag (the drag ends, or the tab group is
   // removed), matching `DockDropSquare.componentWillUnmount`.
@@ -130,6 +144,9 @@ export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZon
   // a group straight into its center, the first move into a band only mounts the edge layer, and
   // the split indicator shows from the next move on.
   const onDragOver = (state: DragState) => {
+    // A moved float passes through silently (see the component's TSDoc); `resolveJoinSource` still
+    // refuses it on release.
+    if (isMovingFloat(context)) return;
     const source = resolveJoinSource(context, panelData);
     if (!source) {
       state.reject();
