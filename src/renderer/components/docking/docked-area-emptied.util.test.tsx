@@ -140,6 +140,20 @@ describe('shouldHandleEmptyDockedArea', () => {
     expect(answers).toEqual([true]);
   });
 
+  it('answers true when a floating tab is floated again while the docked area is already empty', () => {
+    const { dock, answers } = renderDock([]);
+    move(dock, find(dock, 'F'), NO_TARGET, 'float', { left: 0, top: 0, width: 100, height: 100 });
+    expect(answers).toEqual([true]);
+  });
+
+  it('answers false when a tab joins or moves within a float while the docked area is already empty', () => {
+    const { dock, answers } = renderDock([]);
+    // A new tab joins the float, then moves ahead of the float's other tab
+    move(dock, tab('G'), find(dock, 'float'), 'middle');
+    move(dock, find(dock, 'G'), find(dock, 'F'), 'before-tab');
+    expect(answers).toEqual([false, false]);
+  });
+
   it('answers false when a tab lands in the emptied docked area, so a refill does not loop', () => {
     const { dock, answers } = renderDock(['T']);
     move(dock, find(dock, 'T'), find(dock, 'F'), 'after-tab');
