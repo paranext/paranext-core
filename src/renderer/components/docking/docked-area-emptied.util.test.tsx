@@ -37,7 +37,10 @@ function createLayout(dockedTabIds: string[]): LayoutData {
  * Render a real dock and answer it with the list of what `shouldHandleEmptyDockedArea` said about
  * each layout change, asked from `onLayoutChange` as the app asks it.
  */
-function renderDock(dockedTabIds: string[]): { dock: DockLayout; answers: boolean[] } {
+function renderDock(dockedTabIdsOrLayout: string[] | LayoutData): {
+  dock: DockLayout;
+  answers: boolean[];
+} {
   const ref = createRef<DockLayout>();
   const answers: boolean[] = [];
   const onLayoutChange = (
@@ -51,7 +54,11 @@ function renderDock(dockedTabIds: string[]): { dock: DockLayout; answers: boolea
   render(
     <DockLayout
       ref={ref}
-      defaultLayout={createLayout(dockedTabIds)}
+      defaultLayout={
+        Array.isArray(dockedTabIdsOrLayout)
+          ? createLayout(dockedTabIdsOrLayout)
+          : dockedTabIdsOrLayout
+      }
       groups={{ [GROUP]: {} }}
       onLayoutChange={onLayoutChange}
     />,
@@ -114,6 +121,28 @@ describe('shouldHandleEmptyDockedArea', () => {
     move(dock, find(dock, 'T'), find(dock, 'F'), 'after-tab');
     // Maximizing leaves the docked area holding the maximized group, so it empties nothing
     expect(answers).toEqual([false, true]);
+  });
+
+  it('answers true when the last docked tab leaves a docked area of several tab groups', () => {
+    const { dock, answers } = renderDock({
+      dockbox: {
+        mode: 'horizontal',
+        // A locked tab group stays in the docked area when its last tab leaves
+        children: [{ ...panel('locked', []), panelLock: {} }, panel('docked', ['T'])],
+      },
+      floatbox: createLayout([]).floatbox,
+    });
+    move(dock, find(dock, 'T'), find(dock, 'F'), 'after-tab');
+    expect(answers).toEqual([true]);
+  });
+
+  it('answers true when a floating tab is closed over a docked area with no tab groups', () => {
+    const { dock, answers } = renderDock({
+      dockbox: { mode: 'horizontal', children: [] },
+      floatbox: createLayout([]).floatbox,
+    });
+    move(dock, find(dock, 'F'), NO_TARGET, 'remove');
+    expect(answers).toEqual([true]);
   });
 
   it('answers false when docked tabs are left behind', () => {
