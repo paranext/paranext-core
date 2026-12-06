@@ -4,9 +4,11 @@
  *
  * Whatever empties the docked area — "Float tab", closing a tab, or dragging a tab or a whole tab
  * group onto a floating tab group — must leave the window with Home docked, not a blank docked area
- * holding an empty tab group. Each step below empties the docked area a different way and checks
- * that exactly one new Home lands there while the moved tab stays in the float. "Float tab" and
- * closing the last docked tab are the controls: both refilled the docked area before drops did.
+ * holding an empty tab group. In Power mode's edge drop mode the center of a floating tab group
+ * accepts no drop, so the drops here land on its tab bar. Each step below empties the docked area a
+ * different way and checks that exactly one new Home lands there while the moved tab stays in the
+ * float. "Float tab" and closing the last docked tab are the controls: they empty the docked area
+ * without any drop.
  *
  * The drops are real pointer drags because rc-dock reports each kind of drop as a different layout
  * change, and only a drop in a real window produces the change rc-dock reports for it.
@@ -26,12 +28,10 @@ import {
   emptyBarPoint,
   floatPanelIds,
   floatTabFromMenu,
-  panelSelector,
   readBars,
   startDrag,
   startDragAt,
   tabButton,
-  visibleCenterOf,
   waitForFirstLayoutLoad,
 } from '../../../fixtures/dock-tab-helpers';
 
@@ -179,21 +179,6 @@ test.describe('the last docked tab moved into a float', () => {
           const box = await tabButton(page, floatTabs[0]).boundingBox();
           if (!box) throw new Error(`tab ${floatTabs[0]} has no box`);
           return { x: box.x + 0.25 * box.width, y: box.y + box.height / 2 };
-        },
-      ));
-
-    await test.step("drop the last docked tab on the float's content", async () =>
-      moveDockedHomeIntoFloat(
-        'float content',
-        (moved) => startDrag(page, moved),
-        async () => {
-          // rc-dock's center drop square, which appears over a panel's middle during a drag
-          const square = page.locator(`${panelSelector(floatPanelId)} .dock-drop-square-center`);
-          if ((await square.count()) > 0) {
-            const box = await square.first().boundingBox();
-            if (box) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-          }
-          return visibleCenterOf(page, floatPanelId);
         },
       ));
 

@@ -1829,9 +1829,9 @@ export function floatTabById(tabId: string, dockLayout: DockLayout): void {
   }
 
   // Centered, positioned and limited in size the way any other float opens, so a docked area
-  // shorter or narrower than the requested size still gets a float whose tab header is in reach
+  // shorter or narrower than the requested size still gets a float whose tab header is in reach.
   // A centered float ignores the previous float's position, and opening it does not move where
-  // the next cascaded float goes
+  // the next cascaded float goes.
   const floatPosition = getFloatPosition(
     FLOAT_TAB_LAYOUT,
     previousFloatPosition,

@@ -335,14 +335,12 @@ export function PlatformDockLayout() {
           }
         }
 
-        // If this change left the docked area with no tabs, hand off the decision of what happens
-        // next — whatever the change was: floating or closing the last docked tab, dropping it or
-        // its whole tab group onto a floating tab group, or moving it to another window. An empty
-        // docked area is not the same as an empty window: a tab the user just floated (or a dialog,
-        // which opens as a float) has not gone away. Only a window with nothing left anywhere is
-        // reported, and whether such a window closes or docks Home is the main process's call — it
-        // is the only place that knows how many windows exist. Otherwise Home simply fills the
-        // docked area sitting empty behind the tabs that are still there.
+        // If this change left the docked area with no tabs (see `shouldHandleEmptyDockedArea` for
+        // which changes count), hand off what happens next. An empty docked area is not an empty
+        // window: a tab the user just floated (or a dialog, which opens as a float) has not gone
+        // away. Only a window with nothing left anywhere is reported, and whether it closes or docks
+        // Home is the main process's call — the only place that knows how many windows exist.
+        // Otherwise Home fills the docked area behind the tabs that are still there.
         if (shouldHandleEmptyDockedArea(dockLayoutRef.current, layout, direction))
           // `layout` is rc-dock's `LayoutBase`, and it is the layout the dock is changing to, where
           // `dockLayoutRef.current` still holds the one it is changing from. Cross to the opaque
