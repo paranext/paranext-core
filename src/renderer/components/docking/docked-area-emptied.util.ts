@@ -19,7 +19,10 @@ import { isTab } from './docking-framework-internal.model';
  * Any other change made while the docked area is already empty answers `false` — a floating tab
  * updating itself while Home is on its way, or a tab moving between floats — so one emptying asks
  * for one refill, and the tab that docking Home adds ends the empty state rather than starting
- * another. A layout load never reaches this: rc-dock does not report a loaded layout as a change.
+ * another. A float closed or floated in the moment before that Home lands still asks again, so it
+ * can add a second Home; that is how floating and closing a tab over an empty docked area have
+ * always behaved. A layout load never reaches this: rc-dock does not report a loaded layout as a
+ * change.
  *
  * Asked from rc-dock's `onLayoutChange`, which runs before the dock adopts the layout it reports:
  * `nextLayout` is the layout the dock is changing to, while `dockLayout` still holds the one it is
