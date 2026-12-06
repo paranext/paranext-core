@@ -1,7 +1,7 @@
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DockContext, DragState, DropDirection, PanelData } from 'rc-dock';
 import {
   TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE,
@@ -13,8 +13,10 @@ import {
   createPanel,
   createTab,
   DOCK_ID,
+  endRealDrag,
   OTHER_GROUP,
   resetDragStateStore,
+  startRealDrag,
 } from './__tests__/rc-dock.test-utils';
 
 interface MockDragDropDivProps {
@@ -33,26 +35,13 @@ interface MockDragDropDivProps {
 // `MockDragDropDivProps` without a cast.
 const mockDragDropDivProps = vi.fn<(props: MockDragDropDivProps) => void>();
 
-// `addDragStateListener`/`removeDragStateListener` are plain module-level functions (not part of
-// `DragDropDiv`), so they're mocked separately here to capture the callback `TabBarDropZone`
-// registers, letting tests drive drag start/end directly instead of going through rc-dock's real
-// `DragManager` (which only fires them from real `createDraggingElement`/`destroyDraggingElement`
-// calls, themselves reachable only via simulated mouse events).
-const addDragStateListenerMock = vi.fn<(callback: (scope: unknown) => void) => void>();
-const removeDragStateListenerMock = vi.fn<(callback: (scope: unknown) => void) => void>();
-
-// Only `DragDropDiv` and the drag-state listener functions are replaced — `DragState` and
-// everything else stay the real rc-dock implementation, so seeding drag data via
-// `DragState.setData` and reading it back inside the component under test exercises the real
-// mechanism.
+// Only `DragDropDiv` is replaced — `DragState` and the drag-state listeners stay the real rc-dock
+// implementation, so tests start and end drags through rc-dock's own drag start and teardown and the
+// component reads the drag data back through the real mechanism.
 vi.mock('rc-dock', async () => {
   const actual = await vi.importActual<object>('rc-dock');
   return {
     ...actual,
-    addDragStateListener: (callback: (scope: unknown) => void) =>
-      addDragStateListenerMock(callback),
-    removeDragStateListener: (callback: (scope: unknown) => void) =>
-      removeDragStateListenerMock(callback),
     DragDropDiv: ({
       getRef,
       onDragOverT,
@@ -87,20 +76,22 @@ function getAllCapturedHandlers(): MockDragDropDivProps[] {
   return mockDragDropDivProps.mock.calls.map(([props]) => props);
 }
 
-/** Clears the mocked rc-dock hooks and drag-data store between tests. */
+/** Clears the mocked `DragDropDiv` and the drag-data store between tests. */
 function resetTestDoubles(): void {
   mockDragDropDivProps.mockClear();
-  addDragStateListenerMock.mockClear();
-  removeDragStateListenerMock.mockClear();
   resetDragStateStore();
 }
 
-/** The callback `TabBarDropZone` most recently passed to `addDragStateListener`. */
-function getCapturedDragStateListener(): (scope: unknown) => void {
-  const lastCall = addDragStateListenerMock.mock.calls.at(-1);
-  if (!lastCall) throw new Error('addDragStateListener was not called');
-  const [callback] = lastCall;
-  return callback;
+/** Starts a drag carrying `data` through rc-dock's real drag start, inside `act`. */
+function startDrag(data: Record<string, unknown> | undefined): void {
+  act(() => {
+    startRealDrag(data);
+  });
+}
+
+/** Ends the running drag through rc-dock's real teardown, inside `act`. */
+function endDrag(): void {
+  act(() => endRealDrag());
 }
 
 /** The inner indicator element `TabBarDropZone` renders inside the zone, per `setDropRect`. */
@@ -173,6 +164,7 @@ function renderTabBarFixture(
 
 describe('TabBarDropZone', () => {
   beforeEach(resetTestDoubles);
+  afterEach(endDrag);
 
   it('accepts a same-group tab drag and shows the indicator on the inner indicator element', () => {
     const panel = createPanel();
@@ -484,6 +476,7 @@ describe('TabBarDropZone', () => {
 
 describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
   beforeEach(resetTestDoubles);
+  afterEach(endDrag);
 
   /**
    * Renders one tab bar whose last tab spans x:[500, 600] (midpoint 550) and whose zone spans
@@ -502,9 +495,7 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     const { tabs, zoneElement } = renderTabBarFixture(createPanel(), createDockContext());
     stubRect(tabs[1], { left: 500, right: 600, width: 100 });
     stubRect(zoneElement, { left: zoneStart, right: zoneEnd, width: zoneEnd - zoneStart });
-    const onDragStateChange = getCapturedDragStateListener();
-    createDragState(dragData, DOCK_ID);
-    onDragStateChange(DOCK_ID);
+    startDrag(dragData);
     return zoneElement;
   }
 
@@ -594,10 +585,7 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     const { tabs, zoneElement } = renderTabBarFixture(createPanel(), createDockContext());
     stubRect(tabs[1], { left: 500, right: 510, width: 10 });
     stubRect(zoneElement, { left: 510, right: 510, width: 0 });
-    const onDragStateChange = getCapturedDragStateListener();
-    createDragState({ tab: createTab() }, DOCK_ID);
-
-    onDragStateChange(DOCK_ID);
+    startDrag({ tab: createTab() });
 
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('5px');
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-indicator-lead')).toBe('5px');
@@ -613,10 +601,7 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     const { tabs, zoneElement } = renderTabBarFixture(createPanel(), createDockContext());
     stubRect(tabs[1], { left: 500, right: 501, width: 1 });
     stubRect(zoneElement, { left: 501, right: 501, width: 0 });
-    const onDragStateChange = getCapturedDragStateListener();
-    createDragState({ tab: createTab() }, DOCK_ID);
-
-    onDragStateChange(DOCK_ID);
+    startDrag({ tab: createTab() });
 
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('0px');
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-indicator-lead')).toBe('0px');
@@ -629,10 +614,7 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     // is at x:410 — inside the tab, past its midpoint — with no width left.
     stubRect(tabs[1], { left: 400, right: 500, width: 100 });
     stubRect(zoneElement, { left: 410, right: 410, width: 0 });
-    const onDragStateChange = getCapturedDragStateListener();
-    createDragState({ tab: createTab() }, DOCK_ID);
-
-    onDragStateChange(DOCK_ID);
+    startDrag({ tab: createTab() });
 
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('0px');
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-indicator-lead')).toBe('0px');
@@ -655,10 +637,7 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     // is at x:392 — 8px before the tab's left edge and 58px before its midpoint.
     stubRect(tabs[1], { left: 400, right: 500, width: 100 });
     stubRect(zoneElement, { left: 200, right: 392, width: 192 });
-    const onDragStateChange = getCapturedDragStateListener();
-    createDragState({ tab: createTab() }, DOCK_ID);
-
-    onDragStateChange(DOCK_ID);
+    startDrag({ tab: createTab() });
 
     expect(zoneElement).toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('58px');
@@ -672,9 +651,7 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     const second = renderTabBarFixture(createPanel({ id: 'panel-2' }), createDockContext());
     stubRect(second.tabs[1], { left: 1000, right: 1040, width: 40 });
     stubRect(second.zoneElement, { left: 1044, right: 1400, width: 356 });
-    createDragState({ tab: createTab() }, DOCK_ID);
-
-    addDragStateListenerMock.mock.calls.forEach(([listener]) => listener(DOCK_ID));
+    startDrag({ tab: createTab() });
 
     expect(first.zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('58px');
     expect(first.zoneElement.style.getPropertyValue('--tab-bar-drop-zone-indicator-lead')).toBe(
@@ -692,10 +669,9 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     const { tabs, zoneElement } = renderTabBarFixture(panel, context);
     stubRect(tabs[1], { left: 500, right: 600, width: 100 });
     stubRect(zoneElement, { left: 650, right: 900, width: 250 });
-    const onDragStateChange = getCapturedDragStateListener();
     // No tab/panel seeded for DOCK_ID — matches a divider drag, which carries neither.
 
-    onDragStateChange(DOCK_ID);
+    startDrag(undefined);
 
     expect(zoneElement).not.toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('');
@@ -717,10 +693,7 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     );
     const zoneElement = screen.getByTestId('drop-zone');
     stubRect(zoneElement, { left: 650, right: 900, width: 250 });
-    const onDragStateChange = getCapturedDragStateListener();
-    createDragState({ tab: createTab() }, DOCK_ID);
-
-    onDragStateChange(DOCK_ID);
+    startDrag({ tab: createTab() });
 
     expect(zoneElement).not.toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('');
@@ -732,29 +705,38 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
     const { tabs, zoneElement } = renderTabBarFixture(panel, context);
     stubRect(tabs[1], { left: 500, right: 600, width: 100 });
     stubRect(zoneElement, { left: 650, right: 900, width: 250 });
-    const onDragStateChange = getCapturedDragStateListener();
-    createDragState({ tab: createTab() }, DOCK_ID);
-    onDragStateChange(DOCK_ID);
+    startDrag({ tab: createTab() });
     expect(zoneElement).toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
 
     // rc-dock's own `destroyDraggingElement` (DragManager.ts) calls every listener with `null` at
     // drag end.
-    // eslint-disable-next-line no-null/no-null -- matches rc-dock's own drag-end call
-    onDragStateChange(null);
+    endDrag();
 
     expect(zoneElement).not.toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-overlap')).toBe('');
     expect(zoneElement.style.getPropertyValue('--tab-bar-drop-zone-indicator-lead')).toBe('');
   });
 
-  it('removes the drag-state listener on unmount, using the same callback that was added', () => {
-    const panel = createPanel();
-    const context = createDockContext();
-    const { unmount } = render(<TabBarDropZone panelData={panel} context={context} />);
-    const listener = getCapturedDragStateListener();
+  it('claims its drag-time state when mounted while a tab drag is already running', () => {
+    startDrag({ tab: createTab() });
 
+    const { zoneElement } = renderTabBarFixture(createPanel(), createDockContext());
+
+    expect(zoneElement).toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
+
+    endDrag();
+    expect(zoneElement).not.toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
+  });
+
+  it('stops listening when unmounted', () => {
+    const { unmount } = render(
+      <TabBarDropZone panelData={createPanel()} context={createDockContext()} />,
+    );
+    const zoneElement = screen.getByTestId('drop-zone');
     unmount();
 
-    expect(removeDragStateListenerMock).toHaveBeenCalledWith(listener);
+    startDrag({ tab: createTab() });
+
+    expect(zoneElement).not.toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
   });
 });
