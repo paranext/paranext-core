@@ -1,4 +1,4 @@
-import type { Frame, Page } from '@playwright/test';
+import type { Frame, Locator, Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/comment.fixture';
 import {
   openWebViewTabMenu,
@@ -38,6 +38,10 @@ const TOOLBAR_CONTENT_AREA = '[data-testid="toolbar-content-area"]';
 const TOOLBAR_CONTENT_AREA_INSET_PX = 3;
 // Long enough for a late close or focus return to land before a "stays open" assertion repeats
 const SETTLE_MS = 300;
+// Longer than the overlay service's creation grace (`OVERLAY_CREATION_GRACE_MS` in
+// overlay.service-host.ts): a click-away signal that arrives within it does not dismiss the
+// overlay just opened, and a click inside a web view reaches the overlay only as that signal
+const OVERLAY_CREATION_GRACE_SETTLE_MS = 500;
 // Fixed web view type of the Simple layout's Column 3 Comments tab (its id is minted per launch)
 const COMMENT_LIST_PANEL_WEBVIEW_TYPE = 'legacyCommentManager.commentListPanel';
 // The Comments tab's "All comments" preset filter: a Select trigger inside the Comments web view
@@ -52,15 +56,34 @@ interface Point {
 }
 
 /**
- * A point inside the editor iframe: horizontal centre, 75 % down. Low in the frame so an open
- * top-toolbar popper (which hangs over the upper part of the editor column) cannot cover it;
- * asserted to hit the iframe itself rather than a popper in the main document.
+ * A point inside the editor iframe, 75 % down. Low in the frame so an open top-toolbar popper
+ * (which hangs over the upper part of the editor column) cannot cover it; asserted to hit the
+ * iframe itself rather than a popper in the main document.
+ *
+ * Horizontally it is the iframe's centre, or, given `clearOf`, the middle of the wider strip of the
+ * iframe beside that element: the editor's own tab menu is drawn over the editor and is tall enough
+ * to cover the centre.
  */
-async function getEditorClickPoint(mainPage: Page, editorFrame: Frame): Promise<Point> {
+async function getEditorClickPoint(
+  mainPage: Page,
+  editorFrame: Frame,
+  clearOf?: Locator,
+): Promise<Point> {
   const iframeElement = await editorFrame.frameElement();
   const box = await iframeElement.boundingBox();
   if (!box) throw new Error('Editor iframe has no bounding box');
-  const point = { x: box.x + box.width / 2, y: box.y + box.height * 0.75 };
+  let pointX = box.x + box.width / 2;
+  if (clearOf) {
+    const avoid = await clearOf.boundingBox();
+    if (!avoid) throw new Error('Element to keep clear of has no bounding box');
+    const leftStrip = avoid.x - box.x;
+    const rightStrip = box.x + box.width - (avoid.x + avoid.width);
+    pointX =
+      rightStrip >= leftStrip
+        ? (avoid.x + avoid.width + box.x + box.width) / 2
+        : (box.x + avoid.x) / 2;
+  }
+  const point = { x: pointX, y: box.y + box.height * 0.75 };
   const hit = await mainPage.evaluate(({ x, y }) => {
     const element = document.elementFromPoint(x, y);
     return {
@@ -151,12 +174,23 @@ test.describe('menus dismiss when the click lands in another frame', () => {
     cleanupCommentTestProject(project);
   });
 
-  /** Opens the editable editor and returns its frame */
+  /**
+   * Opens the editable editor and returns its frame, with the pointer parked on plain toolbar
+   * chrome. The tests share one app, so the pointer starts wherever the previous test left it,
+   * often resting on the editor's text after a click there. Resting on a paragraph keeps its marker
+   * tooltip open, and when that paragraph is at the top of the text the tooltip covers the editor's
+   * toolbar and takes the click meant for the hamburger. A user's pointer leaves the text on its
+   * way to the button, which closes the tooltip; parking the pointer does the same.
+   */
   async function openEditor(mainPage: Page): Promise<Frame> {
     await waitForAppReady(mainPage);
     await openEditableScriptureEditorForProject(mainPage, project.projectId);
     await expect(mainPage.locator(BCV_TRIGGER).first()).toBeEnabled({ timeout: 15_000 });
-    return findScriptureEditorFrame(mainPage);
+    const editorFrame = await findScriptureEditorFrame(mainPage);
+    const toolbarPoint = await getToolbarNeutralPoint(mainPage);
+    await mainPage.mouse.move(toolbarPoint.x, toolbarPoint.y);
+    await expect(editorFrame.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
+    return editorFrame;
   }
 
   test('top toolbar BCV picker closes on a click inside the editor', async ({ mainPage }) => {
@@ -207,6 +241,22 @@ test.describe('menus dismiss when the click lands in another frame', () => {
 
     await mainPage.mouse.click(editorPoint.x, editorPoint.y);
     await expect(mainPage.locator(OPEN_MENU)).toHaveCount(0);
+  });
+
+  test('editor hamburger closes on a click inside the editor', async ({ mainPage }) => {
+    const editorFrame = await openEditor(mainPage);
+
+    const tabMenu = await openWebViewTabMenu(
+      mainPage,
+      editorFrame.locator(EDITOR_HAMBURGER_SELECTOR).first(),
+    );
+    await expect(tabMenu).toHaveCount(1);
+    // Beside the open menu, which is drawn over the editor; the guard proves the point is clear of it
+    const editorPoint = await getEditorClickPoint(mainPage, editorFrame, tabMenu.first());
+    await mainPage.waitForTimeout(OVERLAY_CREATION_GRACE_SETTLE_MS);
+
+    await mainPage.mouse.click(editorPoint.x, editorPoint.y);
+    await expect(tabMenu).toHaveCount(0);
   });
 
   test('editor hamburger closes on a click on the main toolbar', async ({ mainPage }) => {
