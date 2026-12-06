@@ -81,8 +81,8 @@ function resolveJoinSource(
  * Drop target over the center of a tab group's content: a dragged tab or tab group released there
  * joins `panelData`, appended as its last tab and activated (`dockMove(source, panel, 'middle')`).
  * The bands along each edge stay rc-dock's own edge-split layer (`.dock-drop-edge`), so dropping
- * there still splits the tab group. A floating tab group has no split bands: its frame is `inset:
- * 0`, so a tab dropped anywhere on a float joins it.
+ * there still splits the tab group. A floating tab group has no split bands: there the zone covers
+ * its whole frame (`inset: 0`), so a tab dropped anywhere on a float joins it.
  *
  * Rc-dock offers no center target in edge mode: `DockDropEdge.getDirection` returns `'float'` past
  * its split threshold, and with `floatable: false` (every group in this app) the center falls
