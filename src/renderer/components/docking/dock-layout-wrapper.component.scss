@@ -442,6 +442,38 @@ can currently reach. */
   gap: vars.$space--sm;
 }
 
+// Power mode: tab headers shrink, all in proportion, and shorten their titles with an ellipsis
+// before rc-tabs moves any tab into the overflow list. rc-tabs decides what overflows from the
+// headers' rendered widths, so narrower headers delay the overflow by themselves.
+//
+// The floor is the icon plus about eight characters of title and the ellipsis. It is set as the
+// title text's grid column, `minmax(floor, max-content)`, rather than as a `min-width` on the
+// header: a grid column with a fixed minimum adds only that minimum to its container's min-content
+// width, so every box from the title up to `.dock-nav-list` gets the floor as its automatic
+// minimum (`min-width: auto`) while its natural width still fits the whole title. That keeps
+// `.dock-nav-list` at least as wide as its headers once they all reach the floor, which rc-tabs
+// needs: it reads the list's `offsetWidth` as the width of its content when it scrolls the active
+// tab into view and decides which tabs overflow.
+$power-tab-title-text-min-width: 4.75em;
+
+[data-interface-mode='power'] .dock-layout .dock-panel.dock-style-platform-bible {
+  .dock-tab {
+    flex: 1 1 auto;
+  }
+
+  .platform-tab-title {
+    display: grid;
+    grid-template-columns: auto minmax($power-tab-title-text-min-width, max-content);
+  }
+
+  .platform-tab-title-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+}
+
 // Simple mode's icon-only Column 3 tab strip (resources column) needs more generous
 // per-tab padding than the icon+title Power-mode default above, to match the reference
 // mockup's evenly-spaced, roomier icon-only tabs. Values tuned and visually verified via
