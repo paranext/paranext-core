@@ -4,6 +4,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
 import DockLayout, { DragDropDiv, LayoutData, TabBase, TabData } from 'rc-dock';
 import { resetActivationLatchForTesting } from '@renderer/services/window-activation.util';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { installMiddleClickTabBarHandlers } from './platform-dock-layout-middle-click-handlers.util';
 import { focusTab } from './platform-dock-layout-storage.util';
 import { createRCDockTabFromTabInfo } from './platform-dock-tab.component';
@@ -92,14 +93,7 @@ const defaultLayout: LayoutData = {
   },
 };
 
-// The tab title watches its title text with a ResizeObserver to tell when Power mode has cut it
-// short, and jsdom has none.
-beforeEach(() => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
-  );
-});
+beforeEach(stubNoopResizeObserver);
 
 afterEach(() => {
   vi.unstubAllGlobals();

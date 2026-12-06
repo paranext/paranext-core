@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { sendCommand } from '@shared/services/command.service';
 import { menuDataService } from '@shared/services/menu-data.service';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { __resetTabMenuCacheForTesting, PlatformTabTitle } from './platform-tab-title.component';
 
 // #region mocks
@@ -241,14 +242,7 @@ const renderTab = async () => {
   await act(async () => {});
 };
 
-// The tab title watches its title text with a ResizeObserver to tell when Power mode has cut it
-// short, and jsdom has none.
-beforeEach(() => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
-  );
-});
+beforeEach(stubNoopResizeObserver);
 
 afterEach(() => {
   vi.unstubAllGlobals();

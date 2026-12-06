@@ -6,6 +6,7 @@ import { useInterfaceMode } from '@renderer/hooks/use-interface-mode.hook';
 import { sendCommand } from '@shared/services/command.service';
 import { menuDataService } from '@shared/services/menu-data.service';
 import { logger } from '@shared/services/logger.service';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { __resetTabMenuCacheForTesting, PlatformTabTitle } from './platform-tab-title.component';
 
 // #region mocks
@@ -268,14 +269,7 @@ function renderedItemLabels(): string[] {
     .filter((text) => text !== 'open' && text !== 'close');
 }
 
-// The tab title watches its title text with a ResizeObserver to tell when Power mode has cut it
-// short, and jsdom has none.
-beforeEach(() => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
-  );
-});
+beforeEach(stubNoopResizeObserver);
 
 afterEach(() => {
   vi.unstubAllGlobals();

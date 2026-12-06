@@ -12,6 +12,7 @@ import type {
 } from '@shared/models/docking-framework.model';
 import { TAB_TYPE_BUTTONS } from '@renderer/testing/test-buttons-panel.component';
 import { resetActivationLatchForTesting } from '@renderer/services/window-activation.util';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { isPanel, isTab } from './docking-framework-internal.model';
 import { HEADLESS_GROUP, TAB_GROUP_RESOURCES } from './dock-tab-group.util';
 import { SIMPLE_COLUMN_MIN_WIDTH_PX } from './simple-layout.data';
@@ -285,14 +286,7 @@ afterEach(() => {
   globalThis.wasWindowCreatedWithoutActivation = previousWasWindowCreatedWithoutActivation;
 });
 
-// The tab title watches its title text with a ResizeObserver to tell when Power mode has cut it
-// short, and jsdom has none.
-beforeEach(() => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
-  );
-});
+beforeEach(stubNoopResizeObserver);
 
 afterEach(() => {
   vi.unstubAllGlobals();
