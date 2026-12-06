@@ -288,6 +288,21 @@ describe('PlatformDockLayout tab DOM contract', () => {
       expect(dockLayout.find(CLOSABLE_TAB_ID)).toBeDefined();
     });
 
+    // A press that focuses a tab makes rc-tabs scroll that tab into view. For a tab cut off at the
+    // bar's edge that moves the "x" out from under the pointer before the release, so the click
+    // never reaches it. The close button cancels its press's default, which keeps focus put.
+    it('prevents the default of a left press on the close button, so the press moves no focus', () => {
+      const notPrevented = pressOn(partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn'), 0);
+
+      expect(notPrevented).toBe(false);
+    });
+
+    it('leaves the default of a left press on a tab title alone, so a press there still focuses it', () => {
+      const notPrevented = pressOn(titleOf(CLOSABLE_TAB_ID), 0);
+
+      expect(notPrevented).toBe(true);
+    });
+
     it('closes the tab on a left click on its close button', () => {
       const closeButton = partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn');
 
