@@ -1,12 +1,12 @@
 // Imports rc-dock's `es/` build, the one webpack ships and patch-package patches (see
 // `rc-dock-dock-move-patch.test.tsx`), so the moves below behave as they do in the app.
 import { DockLayout } from 'rc-dock/es/DockLayout';
-import type { LayoutBase, LayoutData, PanelData, TabData } from 'rc-dock';
+import type { DropDirection, LayoutBase, LayoutData, PanelData, TabData } from 'rc-dock';
 import { Filter } from 'rc-dock/lib/Algorithm';
 import { act, cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { didLayoutChangeEmptyDockedArea } from './docked-area-emptied.util';
+import { shouldHandleEmptyDockedArea } from './docked-area-emptied.util';
 
 const GROUP = 'group-a';
 /** What `dockMove` takes as the target of a move that has none (remove, float) */
@@ -34,15 +34,19 @@ function createLayout(dockedTabIds: string[]): LayoutData {
 }
 
 /**
- * Render a real dock and answer it with the list of what `didLayoutChangeEmptyDockedArea` said
- * about each layout change, asked from `onLayoutChange` as the app asks it.
+ * Render a real dock and answer it with the list of what `shouldHandleEmptyDockedArea` said about
+ * each layout change, asked from `onLayoutChange` as the app asks it.
  */
 function renderDock(dockedTabIds: string[]): { dock: DockLayout; answers: boolean[] } {
   const ref = createRef<DockLayout>();
   const answers: boolean[] = [];
-  const onLayoutChange = (nextLayout: LayoutBase) => {
+  const onLayoutChange = (
+    nextLayout: LayoutBase,
+    _currentTabId?: string,
+    direction?: DropDirection,
+  ) => {
     if (!ref.current) throw new Error('DockLayout not mounted');
-    answers.push(didLayoutChangeEmptyDockedArea(ref.current, nextLayout));
+    answers.push(shouldHandleEmptyDockedArea(ref.current, nextLayout, direction));
   };
   render(
     <DockLayout
@@ -68,7 +72,7 @@ function move(dock: DockLayout, ...args: Parameters<DockLayout['dockMove']>) {
   });
 }
 
-describe('didLayoutChangeEmptyDockedArea', () => {
+describe('shouldHandleEmptyDockedArea', () => {
   afterEach(cleanup);
 
   it.each([
@@ -111,15 +115,21 @@ describe('didLayoutChangeEmptyDockedArea', () => {
     expect(answers).toEqual([false, false]);
   });
 
-  it('answers true once, not again for changes while the docked area stays empty', () => {
+  it('answers true once, not again for other changes while the docked area stays empty', () => {
     const { dock, answers } = renderDock(['T']);
     move(dock, find(dock, 'T'), find(dock, 'F'), 'after-tab');
     // The tab just moved updates itself, as a web view settling into its new place does
     act(() => {
       dock.updateTab('T', { ...tab('T'), title: 'T (updated)' }, false);
     });
-    move(dock, find(dock, 'F'), NO_TARGET, 'remove');
+    move(dock, find(dock, 'F'), find(dock, 'T'), 'after-tab');
     expect(answers).toEqual([true, false, false]);
+  });
+
+  it('answers true when a floating tab is closed while the docked area is already empty', () => {
+    const { dock, answers } = renderDock([]);
+    move(dock, find(dock, 'F'), NO_TARGET, 'remove');
+    expect(answers).toEqual([true]);
   });
 
   it('answers false when a tab lands in the emptied docked area, so a refill does not loop', () => {

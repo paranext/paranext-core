@@ -60,7 +60,7 @@ import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/p
 import { registerCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
 import { sendTabDragBegin, sendTabDragEnd } from '@renderer/services/tab-drag-request.service';
-import { didLayoutChangeEmptyDockedArea } from '@renderer/components/docking/docked-area-emptied.util';
+import { shouldHandleEmptyDockedArea } from '@renderer/components/docking/docked-area-emptied.util';
 
 /**
  * Attribute set to `"true"` on the dock's root element (rc-dock's `.dock-layout`) once this
@@ -343,7 +343,7 @@ export function PlatformDockLayout() {
         // reported, and whether such a window closes or docks Home is the main process's call — it
         // is the only place that knows how many windows exist. Otherwise Home simply fills the
         // docked area sitting empty behind the tabs that are still there.
-        if (didLayoutChangeEmptyDockedArea(dockLayoutRef.current, layout))
+        if (shouldHandleEmptyDockedArea(dockLayoutRef.current, layout, direction))
           // `layout` is rc-dock's `LayoutBase`, and it is the layout the dock is changing to, where
           // `dockLayoutRef.current` still holds the one it is changing from. Cross to the opaque
           // `LayoutInfo` here, as elsewhere in this file.
