@@ -9,6 +9,7 @@ import { Meta } from '@storybook/addon-docs/blocks';
 - `Dock layout`: A feature of an interface that lets you have multiple independent sub-interfaces that share space within it and can be laid out together, dragged around, popped out to floating so they don't share space with the others anymore, etc. We use a significantly customized [rc-dock](https://ticlo.github.io/rc-dock/) for this in Platform.Bible.
 - `Tab`: The combination of a `tab content` and a `tab header`
 - `Tab header`: Holds a title for the tab and represents that tab, can be used for dragging and has a [Context Menu](https://paranext.github.io/paranext-core/platform-bible-react-storybook/?path=/docs/shadcn-contextmenu--docs).
+- `Tab header bar`: The strip along the top of a tab group that holds its tab headers, plus the empty space after them.
 - `Tab content`: The sub-interface of a tab in the dock layout (basically, a rectangle that is resizeable and in which you can put some UI)
 - `Pane`: A region of a tab content with its own layout. Most tabs are a single pane; the Scripture Editor tab has a text pane and a footnote pane, separated by a divider. Content zoom ("Tab content default zoom" in Settings) scales the text in panes; "Interface scaling" scales the whole application.
 - `Tab group`: A set of tabs that are sharing the same space in the dock layout, so you can see all of their tab headers but only one tab content at a time
