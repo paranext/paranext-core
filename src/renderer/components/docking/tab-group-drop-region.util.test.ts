@@ -58,9 +58,8 @@ describe('getTabGroupDropRegion', () => {
     expect(getTabGroupDropRegion(small, { x: 100, y: 50 })).toBe('left');
     // Bottom-right corner: 0 from right and bottom.
     expect(getTabGroupDropRegion(small, { x: 500, y: 350 })).toBe('right');
-    // A square: equal distance from top and bottom at mid-height near neither side band.
-    const square = rect(0, 0, 100, 100);
-    expect(getTabGroupDropRegion(square, { x: 50, y: 0 })).toBe('top');
+    // 12 px from the right and 9 px from the top: both a tenth of their band (120 px, 90 px), and right beats top.
+    expect(getTabGroupDropRegion(small, { x: 488, y: 59 })).toBe('right');
   });
 
   it('returns undefined outside the rect', () => {
