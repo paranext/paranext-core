@@ -258,5 +258,34 @@ describe('PlatformDockLayout tab DOM contract', () => {
 
       expect(onCloseTab).not.toHaveBeenCalled();
     });
+
+    // The close button must carry rc-dock's `drag-ignore` opt-out, which the project's rc-dock
+    // patch adds. Without it, a left press on the "x" arms a drag of the tab (or, through the tab
+    // bar, of the whole group), so a slightly unsteady click moves the tab instead of closing it.
+    it('arms no drag, of the tab or of its group, on a left press on the close button', () => {
+      const closeButton = partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn');
+
+      pressOn(closeButton, 0);
+      closeButton.dispatchEvent(
+        new MouseEvent('mousemove', { bubbles: true, clientX: 200, clientY: 200 }),
+      );
+      document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+
+      expect(dragStartSpy).not.toHaveBeenCalled();
+      expect(dockLayout.find(CLOSABLE_TAB_ID)).toBeDefined();
+    });
+
+    it('closes the tab on a left click on its close button', () => {
+      const closeButton = partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn');
+
+      act(() => {
+        pressOn(closeButton, 0);
+        closeButton.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
+        );
+      });
+
+      expect(dockLayout.find(CLOSABLE_TAB_ID)).toBeUndefined();
+    });
   });
 });

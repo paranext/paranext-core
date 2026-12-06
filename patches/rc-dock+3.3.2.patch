@@ -90,7 +90,7 @@ index bac288d..e720db7 100644
                      }
                      return {};
 diff --git a/node_modules/rc-dock/es/DockTabs.js b/node_modules/rc-dock/es/DockTabs.js
-index bce7122..3249feb 100644
+index bce7122..7fd89f4 100644
 --- a/node_modules/rc-dock/es/DockTabs.js
 +++ b/node_modules/rc-dock/es/DockTabs.js
 @@ -24,8 +24,26 @@ function findParentPanel(element) {
@@ -122,3 +122,43 @@ index bce7122..3249feb 100644
  }
  export class TabCache {
      constructor(context) {
+@@ -152,7 +170,16 @@ export class TabCache {
+         let tab = (React.createElement(DragDropDiv, { getRef: this.getRef, onDragStartT: onDragStart, role: "tab", "aria-selected": parent.activeId === id, onDragOverT: onDragOver, onDropT: onDrop, onDragLeaveT: onDragLeave },
+             title,
+             closable ?
+-                React.createElement("div", { className: "dock-tab-close-btn", onClick: this.onCloseClick })
++                /**
++                 * patch-package notes:
++                 *
++                 * `DragDropDiv` arms a drag from a press anywhere inside the tab header, the close
++                 * button included, so a click whose pointer moves a little picks the tab (or, through
++                 * the tab bar, the whole group) up instead of closing it. `drag-ignore` is rc-dock's own
++                 * opt-out, checked on the pressed element itself, so a press on the button never arms a
++                 * drag. The overflow list renders the same header, so its close button gets it too.
++                 */
++                React.createElement("div", { className: "dock-tab-close-btn drag-ignore", onClick: this.onCloseClick })
+                 : null,
+             React.createElement("div", { className: "dock-tab-hit-area", ref: this.getHitAreaRef })));
+         return (React.createElement(DockTabPane, { key: id, cacheId: id, cached: cached, tab: tab }, content));
+diff --git a/node_modules/rc-dock/lib/DockTabs.js b/node_modules/rc-dock/lib/DockTabs.js
+index fe44a18..8ccdd8c 100644
+--- a/node_modules/rc-dock/lib/DockTabs.js
++++ b/node_modules/rc-dock/lib/DockTabs.js
+@@ -177,7 +177,16 @@ class TabCache {
+         let tab = (React.createElement(DragDropDiv_1.DragDropDiv, { getRef: this.getRef, onDragStartT: onDragStart, role: "tab", "aria-selected": parent.activeId === id, onDragOverT: onDragOver, onDropT: onDrop, onDragLeaveT: onDragLeave },
+             title,
+             closable ?
+-                React.createElement("div", { className: "dock-tab-close-btn", onClick: this.onCloseClick })
++                /**
++                 * patch-package notes:
++                 *
++                 * `DragDropDiv` arms a drag from a press anywhere inside the tab header, the close
++                 * button included, so a click whose pointer moves a little picks the tab (or, through
++                 * the tab bar, the whole group) up instead of closing it. `drag-ignore` is rc-dock's own
++                 * opt-out, checked on the pressed element itself, so a press on the button never arms a
++                 * drag. The overflow list renders the same header, so its close button gets it too.
++                 */
++                React.createElement("div", { className: "dock-tab-close-btn drag-ignore", onClick: this.onCloseClick })
+                 : null,
+             React.createElement("div", { className: "dock-tab-hit-area", ref: this.getHitAreaRef })));
+         return (React.createElement(DockTabPane_1.default, { key: id, cacheId: id, cached: cached, tab: tab }, content));
