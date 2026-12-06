@@ -94,6 +94,18 @@ test.describe('a float opened in a short window', () => {
     await test.step('"Float tab"', async () => {
       const floatId = await floatTabFromMenu(page, homeId);
       await expectHeaderInReach(page, floatId, 'Float tab');
+      // Floating the only docked tab empties the docked area; let the Home that refills it land
+      // before closing the float, so the close does not leave a window with nothing in it
+      await expect
+        .poll(
+          async () =>
+            (await readBars(page))
+              .filter((bar) => bar.panelId !== floatId)
+              .flatMap((bar) => bar.tabIds)
+              .filter((id) => id !== homeId).length,
+          { message: 'a Home docked in place of the floated tab', timeout: 30_000 },
+        )
+        .toBe(1);
       await closeWithButton(page, floatId);
     });
 
