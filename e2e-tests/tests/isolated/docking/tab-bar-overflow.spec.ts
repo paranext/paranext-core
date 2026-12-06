@@ -1,0 +1,520 @@
+/**
+ * A crowded Power-mode tab bar, end to end in a real Electron window: headers shrinking before tabs
+ * overflow, the overflow list, and the close button.
+ *
+ * Power-mode tab headers shrink together and shorten their titles with an ellipsis, down to a floor
+ * of the icon and about eight characters (`dock-layout-wrapper.component.scss`, TAB HEADER region);
+ * rc-tabs moves a tab into the overflow list only once the headers cannot shrink further. The
+ * overflow list shows every row's close button all the time, at the row's far end. rc-dock's patch
+ * keeps a press on a close button from starting a drag or moving focus. All of this depends on real
+ * layout and real pointer input, which jsdom has neither of.
+ *
+ * Each test opens a floating tab group, gives its tabs long titles and resizes it by dragging its
+ * right edge, so the group's width is under the test's control.
+ *
+ * Two tests, each launching its own Electron instance:
+ *
+ * 1. Headers shrink before any tab overflows; a shortened header's tooltip shows the full title; a
+ *    hidden tab comes back when the group is widened.
+ * 2. Closing and switching tabs. In the overflow list: every row's close button shows without
+ *    hovering, at the row's far end; a click on a row's name switches tabs; a click on a row's "x"
+ *    or a middle click on a row closes that row's tab; a press on a row's "x" released elsewhere
+ *    changes nothing. In the tab bar: a click on "x" that moves a little still closes the tab, a
+ *    press dragged away starts no drag and closes nothing, and the "x" of a header cut off at the
+ *    bar's edge closes its tab.
+ *
+ * Everything is asserted on web view ids read from the tab titles, never on tab counts alone.
+ *
+ * ## How to run
+ *
+ * `npm run test:e2e:isolated docking`
+ */
+import type { Locator, Page } from '@playwright/test';
+import { test, expect } from '../../../fixtures/isolated.fixture';
+import { waitForAppReady } from '../../../fixtures/helpers';
+import {
+  DRAGGING_LAYER,
+  type Point,
+  panelLocator,
+  panelSelector,
+  readBars,
+  tabButton,
+  tabIdsOf,
+  waitForFirstLayoutLoad,
+} from '../../../fixtures/dock-tab-helpers';
+
+/** A small React web view every build ships */
+const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
+
+/** Titles long enough that a header has to shorten them well before the floor */
+const LONG_TITLES = [
+  'Translator notes for the Gospel of Mark',
+  'Back translation of the Book of Ruth',
+  'Consultant checking for First Samuel',
+  'Interlinear glosses for the Letter to Philemon',
+  'Spelling decisions for the whole New Testament',
+];
+
+/** The renderer globals these specs call; untyped in the Playwright context */
+type PapiWindow = {
+  papi: {
+    webViews: {
+      openWebView: (type: string, layout?: unknown) => Promise<string | undefined>;
+    };
+  };
+  updateWebViewDefinitionById: (id: string, update: { title?: string }) => boolean;
+};
+
+/** How far each resize step of the narrowing sweep moves the group's right edge, in px */
+const RESIZE_STEP_PX = 20;
+
+/** Slack for sub-pixel layout rounding when comparing widths, in px */
+const ROUNDING_SLACK_PX = 2;
+
+/**
+ * How far two headers whose titles are both far longer than the floor may differ once both sit at
+ * the floor: the floor is the same, and only their icons' rounding differs, in px
+ */
+const FLOOR_WIDTH_TOLERANCE_PX = 12;
+
+/** How close to its row's right edge a row's close button must sit: the row's own padding, in px */
+const ROW_END_PADDING_PX = 16;
+
+/** The least clear space between a row's title and its close button, in px */
+const MIN_TITLE_TO_CLOSE_GAP_PX = 12;
+
+/** What one header shows: its web view id, width, and whether its title is cut short */
+type HeaderState = { id: string; width: number; isShortened: boolean; isInBar: boolean };
+
+/** What one tab bar shows */
+type BarState = { headers: HeaderState[]; hasOverflowButton: boolean };
+
+// #region probes
+
+/** Each header of the panel's bar, and whether rc-tabs shows its overflow button. */
+async function readBar(page: Page, panelId: string): Promise<BarState> {
+  return page.evaluate((selector) => {
+    const panel = document.querySelector(selector);
+    if (!panel) throw new Error(`no panel ${selector}`);
+    const wrap = panel.querySelector('.dock-nav-wrap')?.getBoundingClientRect();
+    if (!wrap) throw new Error(`no .dock-nav-wrap in ${selector}`);
+    const headers = Array.from(panel.querySelectorAll<HTMLElement>('.dock-nav-list .dock-tab')).map(
+      (tab) => {
+        const rect = tab.getBoundingClientRect();
+        const text = tab.querySelector<HTMLElement>('.platform-tab-title-text');
+        return {
+          id: tab.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? '',
+          width: rect.width,
+          isShortened: !!text && text.scrollWidth > text.clientWidth,
+          isInBar: rect.left >= wrap.left - 1 && rect.right <= wrap.right + 1,
+        };
+      },
+    );
+    return {
+      headers,
+      hasOverflowButton: !!panel.querySelector(
+        '.dock-nav-operations:not(.dock-nav-operations-hidden)',
+      ),
+    };
+  }, panelSelector(panelId));
+}
+
+/** The panel's width in CSS px. */
+async function panelWidth(page: Page, panelId: string): Promise<number> {
+  const box = await panelLocator(page, panelId).boundingBox();
+  if (!box) throw new Error(`panel ${panelId} has no box`);
+  return box.width;
+}
+
+/** The overflow list's rows: each row's tab id and the rects of its row, title and close button. */
+async function readOverflowRows(page: Page) {
+  return page.locator('.dock-dropdown-menu-item').evaluateAll((rows) =>
+    rows.map((row) => {
+      const rect = (element: Element | null) => {
+        const box = element?.getBoundingClientRect();
+        return box ? { left: box.left, right: box.right } : undefined;
+      };
+      const close = row.querySelector('.dock-tab-close-btn');
+      return {
+        id: row.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? '',
+        row: rect(row),
+        title: rect(row.querySelector('.platform-tab-title-text')),
+        close: rect(close),
+        isCloseVisible: !!close && getComputedStyle(close).visibility === 'visible',
+      };
+    }),
+  );
+}
+
+// #endregion
+
+// #region actions
+
+/**
+ * Open a floating tab group of `count` New Tabs with long titles, `width` px wide, and answer its
+ * panel id and its tabs' ids in order.
+ */
+async function openLongTitledFloat(
+  page: Page,
+  count: number,
+  width: number,
+): Promise<{ panelId: string; tabIds: string[] }> {
+  const firstId = await page.evaluate(
+    async ({ type, floatWidth }) => {
+      // The renderer sets `globalThis.papi`; it is untyped in the Playwright context.
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      const { papi } = window as unknown as PapiWindow;
+      return papi.webViews.openWebView(type, {
+        type: 'float',
+        floatSize: { width: floatWidth, height: 360 },
+        position: 'center',
+      });
+    },
+    { type: NEW_TAB_WEB_VIEW_TYPE, floatWidth: width },
+  );
+  if (!firstId) throw new Error('openWebView returned no id for the floating tab');
+
+  let panelId = '';
+  await expect(async () => {
+    panelId = (await readBars(page)).find((bar) => bar.tabIds.includes(firstId))?.panelId ?? '';
+    expect(panelId).not.toBe('');
+  }).toPass({ timeout: 30_000 });
+
+  const tabIds = [firstId];
+  for (let i = 1; i < count; i++) {
+    // Sequential on purpose: each tab must land in the group before the next one is opened
+    // eslint-disable-next-line no-await-in-loop
+    const id = await page.evaluate(
+      async ({ type, parent }) => {
+        // The renderer sets these globals; they are untyped in the Playwright context
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        const { papi } = window as unknown as PapiWindow;
+        return papi.webViews.openWebView(type, { type: 'tab', parentTabGroupId: parent });
+      },
+      { type: NEW_TAB_WEB_VIEW_TYPE, parent: panelId },
+    );
+    if (!id) throw new Error(`openWebView returned no id for tab ${i}`);
+    tabIds.push(id);
+  }
+
+  await page.evaluate(
+    ({ ids, titles }) => {
+      // The renderer sets these globals; they are untyped in the Playwright context
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
+      ids.forEach((id, index) => updateWebViewDefinitionById(id, { title: titles[index] }));
+    },
+    { ids: tabIds, titles: LONG_TITLES },
+  );
+  await expect(async () => {
+    expect(await tabIdsOf(page, panelId)).toEqual(tabIds);
+    const titles = await panelLocator(page, panelId)
+      .locator('.dock-nav-list .platform-tab-title-text')
+      .allTextContents();
+    expect(titles).toEqual(LONG_TITLES.slice(0, count));
+  }).toPass({ timeout: 30_000 });
+  return { panelId, tabIds };
+}
+
+/**
+ * Resize the floating panel to `width` by dragging its right edge, and wait until its bar has
+ * settled. Answers the width it settled at.
+ */
+async function resizeFloat(page: Page, panelId: string, width: number): Promise<number> {
+  const handle = panelLocator(page, panelId).locator('.dock-panel-drag-size-r');
+  const handleBox = await handle.boundingBox();
+  const panelBox = await panelLocator(page, panelId).boundingBox();
+  if (!handleBox || !panelBox) throw new Error(`panel ${panelId} has no right edge to drag`);
+  const start = { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 };
+  const dx = panelBox.x + width - (panelBox.x + panelBox.width);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + dx, start.y, { steps: 6 });
+  await page.mouse.up();
+  await waitForBarToSettle(page, panelId);
+  return panelWidth(page, panelId);
+}
+
+/** Poll the bar until two readings 300ms apart agree. */
+async function waitForBarToSettle(page: Page, panelId: string): Promise<void> {
+  await expect(async () => {
+    const first = await readBar(page, panelId);
+    await page.waitForTimeout(300);
+    expect(await readBar(page, panelId)).toEqual(first);
+  }).toPass({ timeout: 10_000 });
+}
+
+/** Open the panel's overflow list and wait for its rows. */
+async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
+  const list = page.locator('.dock-dropdown-menu');
+  await expect(async () => {
+    await panelLocator(page, panelId).locator('.dock-nav-more').hover();
+    await expect(list).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  return list;
+}
+
+/** The overflow list's row for the tab showing `webViewId`. */
+function overflowRow(page: Page, webViewId: string): Locator {
+  return page.locator('.dock-dropdown-menu-item', {
+    has: page.locator(`[data-web-view-id="${webViewId}"]`),
+  });
+}
+
+async function centerOf(locator: Locator): Promise<Point> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('element has no box');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** The id of the panel's active tab. */
+async function activeTabId(page: Page, panelId: string): Promise<string | undefined> {
+  return (
+    (await panelLocator(page, panelId)
+      .locator('.dock-nav-list .dock-tab-active [data-web-view-id]')
+      .first()
+      .getAttribute('data-web-view-id')) ?? undefined
+  );
+}
+
+// #endregion
+
+test.use({
+  // Headers shrink, and the overflow list keeps its close buttons, only in Power mode. firstRunComplete because the wizard is a modal that
+  // aria-hides the app. DEV_NOISY=false gives the window the single-Home-tab layout.
+  interfaceMode: 'power',
+  seedSettings: { 'platform.firstRunComplete': true },
+  electronLaunchOptions: { isolatedProjectRoot: true },
+});
+
+test.describe('crowded Power-mode tab bar', () => {
+  test.setTimeout(300_000);
+
+  async function setUp(page: Page): Promise<void> {
+    await waitForAppReady(page, { timeout: 180_000 });
+    await waitForFirstLayoutLoad(page);
+  }
+
+  test('headers shrink before any tab overflows, and a hidden tab returns when widened', async ({
+    mainPage: page,
+  }) => {
+    await setUp(page);
+    const { panelId, tabIds } = await openLongTitledFloat(page, 2, 900);
+
+    await test.step('a wide group shows both full titles', async () => {
+      await resizeFloat(page, panelId, 900);
+      const bar = await readBar(page, panelId);
+      expect(bar.hasOverflowButton, 'overflow button at 900px').toBe(false);
+      expect(bar.headers.map((header) => header.isShortened)).toEqual([false, false]);
+    });
+
+    // Narrow in steps until a tab overflows, recording what the bar shows at each width
+    const steps: { width: number; bar: BarState }[] = [];
+    await test.step('narrow the group step by step until a tab moves into the overflow list', async () => {
+      for (let width = 600; width >= 180; width -= RESIZE_STEP_PX) {
+        // Sequential on purpose: each width is read before the next resize
+        // eslint-disable-next-line no-await-in-loop
+        const settled = await resizeFloat(page, panelId, width);
+        // Sequential on purpose: each resize must settle before the next one is read
+        // eslint-disable-next-line no-await-in-loop
+        const bar = await readBar(page, panelId);
+        steps.push({ width: settled, bar });
+        if (bar.hasOverflowButton) break;
+      }
+    });
+
+    const overflowIndex = steps.findIndex((step) => step.bar.hasOverflowButton);
+    expect(overflowIndex, 'some width moved a tab into the overflow list').toBeGreaterThan(0);
+
+    await test.step('both headers stay in the bar, shortened, before the list appears', async () => {
+      const beforeOverflow = steps.slice(0, overflowIndex);
+      beforeOverflow.forEach(({ width, bar }) => {
+        expect(
+          bar.headers.every((header) => header.isInBar),
+          `every header in the bar at ${width}px`,
+        ).toBe(true);
+      });
+      const shortenedAndAllShown = beforeOverflow.some(({ bar }) =>
+        bar.headers.every((header) => header.isShortened),
+      );
+      expect(shortenedAndAllShown, 'some width shows both headers shortened, no list').toBe(true);
+    });
+
+    await test.step('the list appears only once the headers are at their floor', async () => {
+      const { bar } = steps[overflowIndex];
+      const [first, second] = bar.headers;
+      // Both titles are far longer than the floor, so both headers sit at the same floor width
+      expect(Math.abs(first.width - second.width), 'headers at the same floor width').toBeLessThan(
+        FLOOR_WIDTH_TOLERANCE_PX,
+      );
+      const lastWithoutList = steps[overflowIndex - 1].bar;
+      lastWithoutList.headers.forEach((header, index) => {
+        expect(header.width, `header ${index} just before the list appeared`).toBeLessThan(
+          bar.headers[index].width + RESIZE_STEP_PX + ROUNDING_SLACK_PX,
+        );
+      });
+    });
+
+    await test.step('a shortened header shows its full title in a tooltip', async () => {
+      await resizeFloat(page, panelId, steps[overflowIndex - 1].width);
+      await tabButton(page, tabIds[0]).locator('.platform-tab-title-text').hover();
+      await expect(page.locator('.platform-tab-tooltip').first()).toContainText(LONG_TITLES[0], {
+        timeout: 5_000,
+      });
+    });
+
+    await test.step('widening brings the hidden tab back into the bar', async () => {
+      const hiddenAt = steps[overflowIndex].width;
+      await resizeFloat(page, panelId, hiddenAt);
+      expect((await readBar(page, panelId)).hasOverflowButton, 'list shown again').toBe(true);
+      // Known gap, open for a product decision: the overflow button takes its own width out of the
+      // bar while it shows, so today a hidden tab returns only once the group is wider, by about
+      // that width, than where it was hidden. This step pins that it does return; a fix would let
+      // it return at the width where it was hidden.
+      let returnedAt: number | undefined;
+      for (let width = hiddenAt + 10; width <= hiddenAt + 80; width += 10) {
+        // Sequential on purpose: each resize must settle before the next one is read
+        // eslint-disable-next-line no-await-in-loop
+        const settled = await resizeFloat(page, panelId, width);
+        // Sequential on purpose: each resize must settle before the next one is read
+        // eslint-disable-next-line no-await-in-loop
+        const bar = await readBar(page, panelId);
+        if (!bar.hasOverflowButton && bar.headers.every((header) => header.isInBar)) {
+          returnedAt = settled;
+          break;
+        }
+      }
+      expect(
+        returnedAt,
+        'the hidden tab came back within 80px of where it was hidden',
+      ).toBeDefined();
+    });
+  });
+
+  test('the overflow list and the tab bar’s close button switch and close tabs as expected', async ({
+    mainPage: page,
+  }) => {
+    await setUp(page);
+    const { panelId, tabIds } = await openLongTitledFloat(page, 5, 900);
+    await resizeFloat(page, panelId, 300);
+    await expect.poll(async () => (await readBar(page, panelId)).hasOverflowButton).toBe(true);
+
+    await test.step('every row shows its close button without hovering, at the row end', async () => {
+      await openOverflowList(page, panelId);
+      const rows = await readOverflowRows(page);
+      expect(rows.map((row) => row.id).sort()).toEqual([...tabIds].sort());
+      const closeRights = rows.map((row) => row.close?.right ?? Number.NaN);
+      rows.forEach((row) => {
+        if (!row.row || !row.title || !row.close) throw new Error(`row ${row.id} is incomplete`);
+        expect(row.isCloseVisible, `close button of ${row.id} visible`).toBe(true);
+        expect(
+          row.row.right - row.close.right,
+          `close button of ${row.id} at row end`,
+        ).toBeLessThan(ROW_END_PADDING_PX);
+        expect(row.close.left - row.title.right, `space after title of ${row.id}`).toBeGreaterThan(
+          MIN_TITLE_TO_CLOSE_GAP_PX,
+        );
+      });
+      expect(
+        Math.max(...closeRights) - Math.min(...closeRights),
+        'close buttons line up',
+      ).toBeLessThan(1);
+    });
+
+    await test.step('a click on a row’s name switches to that tab and closes nothing', async () => {
+      const target = tabIds[0];
+      const list = await openOverflowList(page, panelId);
+      await overflowRow(page, target).locator('.platform-tab-title-text').click();
+      await expect(list).toBeHidden();
+      await expect.poll(() => activeTabId(page, panelId)).toBe(target);
+      expect(await tabIdsOf(page, panelId)).toEqual(tabIds);
+    });
+
+    await test.step('a press on a row’s close button released elsewhere changes nothing', async () => {
+      await openOverflowList(page, panelId);
+      const start = await centerOf(overflowRow(page, tabIds[1]).locator('.dock-tab-close-btn'));
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 40, start.y + 200, { steps: 8 });
+      await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0);
+      await page.mouse.up();
+      await page.waitForTimeout(500);
+      expect(await tabIdsOf(page, panelId)).toEqual(tabIds);
+    });
+
+    await test.step('a click on a row’s close button closes that row’s tab', async () => {
+      await openOverflowList(page, panelId);
+      await overflowRow(page, tabIds[1]).locator('.dock-tab-close-btn').click();
+      await expect
+        .poll(() => tabIdsOf(page, panelId))
+        .toEqual(tabIds.filter((id) => id !== tabIds[1]));
+    });
+
+    await test.step('a middle click on a row closes that row’s tab', async () => {
+      await openOverflowList(page, panelId);
+      await overflowRow(page, tabIds[2])
+        .locator('.platform-tab-title-text')
+        .click({ button: 'middle' });
+      await expect
+        .poll(() => tabIdsOf(page, panelId))
+        .toEqual(tabIds.filter((id) => id !== tabIds[1] && id !== tabIds[2]));
+    });
+
+    // A fresh group for the tab bar's close button, so the list's closes above don't shift it
+    const { panelId: barPanelId, tabIds: barTabIds } = await openLongTitledFloat(page, 4, 900);
+
+    await test.step('a press on "x" dragged away starts no drag and closes nothing', async () => {
+      const close = tabButton(page, barTabIds[0]).locator('.dock-tab-close-btn');
+      await tabButton(page, barTabIds[0]).hover();
+      const start = await centerOf(close);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 60, start.y + 120, { steps: 8 });
+      await page.waitForTimeout(500);
+      await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0);
+      await page.mouse.up();
+      await page.waitForTimeout(500);
+      expect(await tabIdsOf(page, barPanelId)).toEqual(barTabIds);
+    });
+
+    await test.step('a click on "x" that moves a little still closes the tab', async () => {
+      const close = tabButton(page, barTabIds[0]).locator('.dock-tab-close-btn');
+      await tabButton(page, barTabIds[0]).hover();
+      const start = await centerOf(close);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 3, start.y + 2, { steps: 3 });
+      await page.mouse.up();
+      await expect.poll(() => tabIdsOf(page, barPanelId)).toEqual(barTabIds.slice(1));
+    });
+
+    await test.step('the "x" of a header cut off at the bar’s edge closes its tab', async () => {
+      const remaining = barTabIds.slice(1);
+      await resizeFloat(page, barPanelId, 320);
+      // Activating the last tab scrolls the bar so the first visible header is cut off at its start
+      await tabButton(page, remaining[remaining.length - 1]).click();
+      const cutOff = await page.evaluate((selector) => {
+        const panel = document.querySelector(selector);
+        const wrap = panel?.querySelector('.dock-nav-wrap')?.getBoundingClientRect();
+        if (!panel || !wrap) return undefined;
+        const tab = Array.from(panel.querySelectorAll('.dock-nav-list .dock-tab')).find(
+          (candidate) => {
+            const rect = candidate.getBoundingClientRect();
+            const close = candidate.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
+            return rect.left < wrap.left - 1 && !!close && close.left > wrap.left;
+          },
+        );
+        return (
+          tab?.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? undefined
+        );
+      }, panelSelector(barPanelId));
+      expect(cutOff, 'a header cut off at the bar’s start with its "x" showing').toBeDefined();
+      if (!cutOff) return;
+      await tabButton(page, cutOff).hover();
+      await tabButton(page, cutOff).locator('.dock-tab-close-btn').click();
+      await expect
+        .poll(() => tabIdsOf(page, barPanelId))
+        .toEqual(remaining.filter((id) => id !== cutOff));
+    });
+  });
+});
