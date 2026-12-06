@@ -285,6 +285,19 @@ afterEach(() => {
   globalThis.wasWindowCreatedWithoutActivation = previousWasWindowCreatedWithoutActivation;
 });
 
+// The tab title watches its title text with a ResizeObserver to tell when Power mode has cut it
+// short, and jsdom has none.
+beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('opening a tab as a panel beside a tab group that is not docked', () => {
   it('docks the new tab as a tab group at the right edge and leaves the floating group floating', () => {
     const dockLayout = renderDock(dockedAndFloatingLayout());
