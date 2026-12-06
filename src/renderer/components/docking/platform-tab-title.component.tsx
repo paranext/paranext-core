@@ -62,7 +62,15 @@ import {
   type Localized,
   type SingleColumnMenu,
 } from 'platform-bible-utils';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
 import { createPortal } from 'react-dom';
 import './platform-tab-title.component.scss';
 
@@ -985,7 +993,11 @@ export function PlatformTabTitle({
   // box stays the same width re-runs the check through `title`. The element is held in state, not a
   // ref, because the title's root swaps between the plain and the menu-wrapped title as the
   // contributed menu arrives, which mounts a new text element that must be observed instead.
-  const [titleText, setTitleText] = useState<HTMLSpanElement | null>(null);
+  const [titleText, setTitleText] = useState<HTMLSpanElement>();
+  const titleTextRef: RefCallback<HTMLSpanElement> = useCallback(
+    (element) => setTitleText(element ?? undefined),
+    [],
+  );
   const [isTitleShortened, setIsTitleShortened] = useState(false);
   useEffect(() => {
     if (!isPowerMode || !titleText) {
@@ -1051,7 +1063,7 @@ export function PlatformTabTitle({
           >
             <span className={dragIgnoreClass.trim()}>{icon}</span>
             <span
-              ref={setTitleText}
+              ref={titleTextRef}
               className={`platform-tab-title-text ${dragIgnoreClass.trim()}`.trim()}
             >
               {title}
