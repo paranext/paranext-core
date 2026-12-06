@@ -94,6 +94,21 @@ This file styles with SCSS because rc-dock doesn't give us good ways to render w
   display: flex;
   align-items: center;
 }
+
+// Power mode: every row's close button is always shown, pinned to the row's far end with clear
+// space after the title, so it never appears under a pointer that is about to click a row's name.
+// The list is portalled into `<body>`, which carries `data-interface-mode`, so this scopes it.
+[data-interface-mode='power'] .dock-dropdown-menu-item {
+  .drag-initiator {
+    gap: vars.$space--md;
+  }
+
+  .dock-tab-close-btn {
+    flex: none;
+    margin-inline-start: auto;
+    visibility: visible;
+  }
+}
 // #endregion DOCK-MENU ////////////////////////////////////////////////
 
 // #region GENERAL /////////////////////////////////////////////////////
