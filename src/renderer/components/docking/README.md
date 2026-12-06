@@ -128,7 +128,9 @@ hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself
   the dropdown's zero-size hit area can't overwrite the real one (ticlo/rc-dock#161).
 - `DockTabs` close button (`es/` and `lib/`): carries `drag-ignore`, rc-dock's own opt-out, so a
   press on a tab's "x" (in the bar or in the overflow list) never arms a drag of the tab or its
-  group, and a click whose pointer moves a little still closes the tab
+  group, and a click whose pointer moves a little still closes the tab. It also cancels its press's
+  default, so the press moves no focus: a focused tab is scrolled into view by rc-tabs, which for a
+  tab cut off at the bar's edge would move the "x" out from under the pointer before the release
   (`platform-dock-layout-middle-click.dom-contract.test.tsx`).
 
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
