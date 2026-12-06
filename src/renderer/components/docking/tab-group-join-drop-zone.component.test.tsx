@@ -1,7 +1,13 @@
 import { act, render } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DockContext, DragState, PanelData } from 'rc-dock';
+import {
+  addDragStateListener,
+  DockContext,
+  DragState,
+  PanelData,
+  removeDragStateListener,
+} from 'rc-dock';
 import {
   TAB_GROUP_JOIN_DROP_ZONE_CLASS,
   TAB_GROUP_JOIN_DROP_ZONE_FRAME_CLASS,
@@ -31,9 +37,12 @@ interface MockDragDropDivProps {
 const mockDragDropDivProps = vi.fn<(props: MockDragDropDivProps) => void>();
 
 vi.mock('rc-dock', async () => {
-  const actual = await vi.importActual<object>('rc-dock');
+  const actual = await vi.importActual<typeof import('rc-dock')>('rc-dock');
   return {
     ...actual,
+    // Real listeners, wrapped so a test can check which one a component adds and removes.
+    addDragStateListener: vi.fn(actual.addDragStateListener),
+    removeDragStateListener: vi.fn(actual.removeDragStateListener),
     DragDropDiv: ({ className, onDragOverT, onDragLeaveT, onDropT }: MockDragDropDivProps) => {
       mockDragDropDivProps({ className, onDragOverT, onDragLeaveT, onDropT });
       return <div className={className} />;
@@ -289,10 +298,12 @@ describe('TabGroupJoinDropZone', () => {
 
   it('stops listening when unmounted', () => {
     const { unmount, panelElement } = renderZone(createPanel());
+    const listener = vi.mocked(addDragStateListener).mock.calls.at(-1)?.[0];
+    expect(listener).toBeDefined();
     unmount();
 
+    expect(removeDragStateListener).toHaveBeenCalledWith(listener);
     startDrag({ tab: createTab({ id: 'dragged' }) });
-
     expect(panelElement).toBeEmptyDOMElement();
   });
 });

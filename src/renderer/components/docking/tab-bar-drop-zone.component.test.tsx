@@ -2,7 +2,14 @@ import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DockContext, DragState, DropDirection, PanelData } from 'rc-dock';
+import {
+  addDragStateListener,
+  DockContext,
+  DragState,
+  DropDirection,
+  PanelData,
+  removeDragStateListener,
+} from 'rc-dock';
 import {
   TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE,
   TabBarDropZone,
@@ -39,9 +46,12 @@ const mockDragDropDivProps = vi.fn<(props: MockDragDropDivProps) => void>();
 // implementation, so tests start and end drags through rc-dock's own drag start and teardown and the
 // component reads the drag data back through the real mechanism.
 vi.mock('rc-dock', async () => {
-  const actual = await vi.importActual<object>('rc-dock');
+  const actual = await vi.importActual<typeof import('rc-dock')>('rc-dock');
   return {
     ...actual,
+    // Real listeners, wrapped so a test can check which one a component adds and removes.
+    addDragStateListener: vi.fn(actual.addDragStateListener),
+    removeDragStateListener: vi.fn(actual.removeDragStateListener),
     DragDropDiv: ({
       getRef,
       onDragOverT,
@@ -733,10 +743,12 @@ describe('TabBarDropZone drag-state marking (last-tab overlap)', () => {
       <TabBarDropZone panelData={createPanel()} context={createDockContext()} />,
     );
     const zoneElement = screen.getByTestId('drop-zone');
+    const listener = vi.mocked(addDragStateListener).mock.calls.at(-1)?.[0];
+    expect(listener).toBeDefined();
     unmount();
 
+    expect(removeDragStateListener).toHaveBeenCalledWith(listener);
     startDrag({ tab: createTab() });
-
     expect(zoneElement).not.toHaveAttribute(TAB_BAR_DROP_ZONE_DRAGGING_ATTRIBUTE);
   });
 });

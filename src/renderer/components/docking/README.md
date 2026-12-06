@@ -59,15 +59,15 @@ This document describes the customizations to rc-dock, expected behaviors, and k
 - The center of each Power-mode tab group's content accepts dropped tabs too
   (`TabGroupJoinDropZone`): a tab or tab group released there joins the group, appended as its
   last tab and selected, and the drop indicator covers the whole tab group. Only the band along
-  each edge (30% of the side, at most 150 px — rc-dock's own edge-split rule) splits. A tab over its own
-  tab group's center is offered no drop (the tab bar reorders within a group), and neither is a
-  floating tab group being moved (a float docks only through a tab bar). A refused drop does nothing
-  on release; every refusal but the moved float also shows rc-dock's not-allowed badge on the drag
-  icon, while a moved float passes through with no indicator and no badge and keeps moving. A
-  floating tab group has no split bands, so its whole content is the join target. The target is
-  portalled into the tab group's `.dock-panel` only while a tab or tab group is being dragged, and
-  stacked above rc-dock's `.dock-drop-edge`. In the window, the join/split decision is the target's
-  CSS inset (the same constants as `getTabGroupDropRegion`) plus rc-dock's hit test;
+  each edge (30% of the side, at most 150 px — rc-dock's own edge-split rule) splits. A tab over
+  its own tab group's center is offered no drop (the tab bar reorders within a group), and neither
+  is a floating tab group being moved (a float docks only through a tab bar). A refused drop does
+  nothing on release; every refusal but the moved float also shows rc-dock's not-allowed badge on
+  the drag icon, while a moved float passes through with no indicator and no badge and keeps
+  moving. A floating tab group has no split bands, so its whole content is the join target. The
+  target is portalled into the tab group's `.dock-panel` only while a tab or tab group is being
+  dragged, and stacked above rc-dock's `.dock-drop-edge`. In the window, the join/split decision is
+  the target's CSS inset (the same constants as `getTabGroupDropRegion`) plus rc-dock's hit test;
   `getTabGroupDropRegion` (`tab-group-drop-region.util.ts`) is a pure function of the content rect
   and the pointer that has no production caller yet, for a drop that rc-dock is not running.
 - rc-tabs' idle overflow box is removed from layout in both modes (the Simple-mode Resources column
@@ -164,7 +164,8 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `addDragStateListener`/`removeDragStateListener` (called with the drag's scope at start and `null`
   at end, including drop and Escape; a listener added mid-drag is not told about the running drag,
   and `isDragging()` and `DragState.getData` are already set when listeners fire at start and
-  cleared before the `null` call, which `isTabOrTabGroupDragRunning` relies on); `DockContext.setDropRect(element, 'middle', source)` (sizes the
+  cleared before the `null` call, which `isTabOrTabGroupDragRunning` relies on);
+  `DockContext.setDropRect(element, 'middle', source)` (sizes the
   indicator from `element.getBoundingClientRect()`; `'remove'` clears only a matching `source`);
   `DockContext.dockMove(source, panel, 'middle')` (appends and selects the moved tab);
   `DockContext.getRootElement()` (searched for `.dock-panel[data-dockid]`);
@@ -184,7 +185,10 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   this app, see `dock-layout-wrapper.component.scss`) only after its own `onDragOver` runs; rc-tabs
   11.16.1 never measures the operations box and keeps the active tab scrolled into view; a floating
   `DockPanel` registers no `onDragOverT`, so no `.dock-drop-edge` mounts in a float (an upgrade that
-  added one would sit under the join zone's `inset: 0` frame and lose its splits silently).
+  added one would sit under the join zone, which covers a float's whole frame with `inset: 0`, and
+  lose its splits silently); a `.dock-panel` element is replaced only by remounting its `DockPanel`
+  (`DockBox` keys it by panel id, and `DragDropDiv` keeps its element), which remounts the join
+  zone too, so `TabGroupJoinDropZone` looks the element up once per drag.
 
 ---
 
