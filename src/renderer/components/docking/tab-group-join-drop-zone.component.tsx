@@ -78,30 +78,15 @@ function resolveJoinSource(
 }
 
 /**
- * Drop target over the center of a tab group's content: a dragged tab or tab group released there
- * joins `panelData`, appended as its last tab and activated (`dockMove(source, panel, 'middle')`).
- * The bands along each edge stay rc-dock's own edge-split layer (`.dock-drop-edge`), so dropping
- * there still splits the tab group. A floating tab group has no split bands: there the zone covers
- * its whole frame (`inset: 0`), so a tab dropped anywhere on a float joins it.
- *
- * Rc-dock offers no center target in edge mode: `DockDropEdge.getDirection` returns `'float'` past
- * its split threshold, and with `floatable: false` (every group in this app) the center falls
- * through to the nearest edge. Rather than patch that, this zone is rendered over it: while a tab
- * or tab group is being dragged, it is portalled into the tab group's `.dock-panel` and stacked
- * above the edge layer, and rc-dock's hit test (`DragManager._onMove`, which takes the topmost
- * registered element under the pointer) finds it first. Its frame covers the edge layer's rect and
- * the zone is inset from it by one split band per side, sized by CSS from the same constants
- * `getTabGroupDropRegion` uses.
- *
- * Accepts what the tab bar's empty remainder (`TabBarDropZone`) accepts, except a tab of this same
- * tab group and a floating tab group being moved (see `resolveJoinSource`). Refusing a drop does
- * nothing on release. Every refusal but the moved float also shows rc-dock's not-allowed badge on
- * the drag icon (`state.reject()`), as `TabBarDropZone` does for a drop that would change nothing.
- * A moved float passes through with no indicator and no badge, like `DockDropEdge` ignoring a
- * float, so the float keeps moving and releasing it still moves it.
- *
- * Rendered through `TabGroup.panelExtra` (Power mode only), which gives it the tab group's
- * `panelData` and `context`; it renders nothing in the tab bar itself.
+ * Drop target over the center of a tab group's content: a tab or tab group released there joins
+ * `panelData` as its last, selected tab (`dockMove(source, panel, 'middle')`). While a tab or tab
+ * group is being dragged, it is portalled into the tab group's `.dock-panel` and stacked above
+ * rc-dock's `.dock-drop-edge`, so rc-dock's hit test finds it in the center and the edge layer in
+ * the bands; its CSS inset uses `getTabGroupDropRegion`'s constants. In a floating tab group, which
+ * has no edge layer, it covers the whole content (`inset: 0`). Refusals: see `resolveJoinSource`;
+ * all but a moved float also show rc-dock's not-allowed badge (`state.reject()`), while a moved
+ * float passes through unrefused and keeps moving. Rendered through `TabGroup.panelExtra` (Power
+ * mode only). Rationale: `adr-tab-group-center-join-app-side-target`.
  */
 export function TabGroupJoinDropZone({ panelData, context }: TabGroupJoinDropZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
