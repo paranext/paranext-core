@@ -14,6 +14,8 @@ import {
   Mutex,
   MutexMap,
   newGuid,
+  newPlatformError,
+  PlatformError,
   UnsubscriberAsync,
   UnsubscriberAsyncList,
 } from 'platform-bible-utils';
@@ -41,6 +43,7 @@ import {
   CHECK_STOP_DEFAULT_TIMEOUT_MS,
   LOOK_UP_CHECK_SETUP_STATUS_METHOD_DOCUMENTATION,
 } from './check.model';
+import { DENIED_RESULTS_UNREADABLE_SENTINEL } from './denied-results-unreadable';
 import { PersistedCheckRunResults } from './persisted-check-run-result.model';
 
 /** Details about a check that include a way to create the check */
@@ -61,6 +64,13 @@ const deniedDataScope: ExtensionDataScope = {
   extensionName: 'platform-scripture',
   dataQualifier: 'deniedResultsList',
 };
+
+function newDeniedResultsUnreadableError(projectId: string, cause: unknown): PlatformError {
+  return newPlatformError(
+    `Denied check results for project ${projectId} cannot be read: ${getErrorMessage(cause)} ${DENIED_RESULTS_UNREADABLE_SENTINEL}`,
+    DATA_LOSS,
+  );
+}
 
 /** This represents the internal state of a check job that is running within this ICheckRunner. */
 type CheckJob = Omit<CheckJobStatusReport, 'nextResults' | 'totalExecutionTimeMs'> & {
@@ -154,9 +164,7 @@ class CheckRunnerEngine
   async loadDeniedResults(projectId: string): Promise<PersistedCheckRunResults> {
     let deniedResults = this.#deniedCheckResultsByProjectId.get(projectId);
     if (!deniedResults) {
-      deniedResults = new PersistedCheckRunResults(
-        await this.#subscribedProjects.get(projectId)?.basePdp.getExtensionData(deniedDataScope),
-      );
+      deniedResults = await this.#readDeniedResults(projectId);
       this.#deniedCheckResultsByProjectId.set(projectId, deniedResults);
     }
     return deniedResults;
@@ -281,12 +289,34 @@ class CheckRunnerEngine
   }
 
   /**
-   * Loads a project's denied results for a check job. Returns `undefined` when the stored list is
-   * corrupt (`DATA_LOSS`), so the job's results go out unmarked instead of every check on the
-   * project failing on every run. Nothing is cached for such a project, so a later deny or allow
-   * also fails instead of overwriting the unreadable list. Any other failure, such as an
-   * unreachable PDP, may clear up on a rerun. It fails the check as usual, so denied results never
-   * quietly show as active.
+   * Reads a project's denied results from its PDP. A list that cannot be decoded (`DATA_LOSS`) or
+   * parsed rejects with `DATA_LOSS` and {@link DENIED_RESULTS_UNREADABLE_SENTINEL}, so it is never
+   * mistaken for an empty list and overwritten.
+   *
+   * @param projectId Project whose denied results to read
+   */
+  async #readDeniedResults(projectId: string): Promise<PersistedCheckRunResults> {
+    let serializedResults: string | undefined;
+    try {
+      serializedResults = await this.#subscribedProjects
+        .get(projectId)
+        ?.basePdp.getExtensionData(deniedDataScope);
+    } catch (error) {
+      if (!isPlatformError(error) || error.code !== DATA_LOSS) throw error;
+      throw newDeniedResultsUnreadableError(projectId, error);
+    }
+    try {
+      return new PersistedCheckRunResults(serializedResults);
+    } catch (error) {
+      throw newDeniedResultsUnreadableError(projectId, error);
+    }
+  }
+
+  /**
+   * Loads a project's denied results for a check job, or returns `undefined` when the stored list
+   * is corrupt, so the job's results go out unmarked instead of failing every check on every run.
+   * Any other failure may clear up on a rerun, so it fails the check as usual. See
+   * adr-extension-data-is-strict-utf-8.
    *
    * @param projectId Project whose denied results to load
    * @param unreadableProjectIds Projects whose list this job already found corrupt. The runner
@@ -302,11 +332,7 @@ class CheckRunnerEngine
     } catch (error) {
       if (!isPlatformError(error) || error.code !== DATA_LOSS) throw error;
       unreadableProjectIds.add(projectId);
-      logger.warn(
-        `Denied check results for project ${projectId} could not be read, so none are marked denied: ${getErrorMessage(
-          error,
-        )}`,
-      );
+      logger.warn(`${getErrorMessage(error)}. None are marked denied for this check job.`);
       return undefined;
     }
   }

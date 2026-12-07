@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { logger } from '@papi/backend';
-import { DATA_LOSS, newPlatformError, UNAVAILABLE } from 'platform-bible-utils';
+import { DATA_LOSS, getErrorMessage, newPlatformError, UNAVAILABLE } from 'platform-bible-utils';
 import type {
   Check,
   CheckDetails,
@@ -9,6 +9,7 @@ import type {
   CheckRunResult,
   ICheckRunner,
 } from 'platform-scripture';
+import { isDeniedResultsUnreadableError } from './denied-results-unreadable';
 import { checkHostingService } from './extension-host-check-runner.service';
 
 type RegisterCheckHandler = (
@@ -108,6 +109,16 @@ function addPdpWithUnreadableDeniedResults(projectId: string) {
     projectId,
     newPlatformError('deniedResultsList is not valid UTF-8 text', DATA_LOSS),
   );
+}
+
+/** A PDP whose denied-results document is valid text but not valid JSON, as a cut-off write leaves */
+function addPdpWithUnparsableDeniedResults(projectId: string) {
+  const pdp = {
+    getExtensionData: vi.fn(async () => '{"1":{"1":[{"checkResultType":'),
+    setExtensionData: vi.fn(async () => true),
+  };
+  pdpsByProjectId.set(projectId, pdp);
+  return pdp;
 }
 
 async function runToEnd(
@@ -303,7 +314,43 @@ describe('extension-host check runner', () => {
 
     await expect(
       runner.denyCheckResult(check, 't', 'P-unreadable-deny', RANGE.start, 'x'),
-    ).rejects.toThrow('not valid UTF-8');
+    ).rejects.toSatisfy(
+      (error) =>
+        isDeniedResultsUnreadableError(error) && getErrorMessage(error).includes('not valid UTF-8'),
+    );
+    expect(pdp.setExtensionData).not.toHaveBeenCalled();
+  });
+
+  it('delivers results unmarked and logs once when the denied results are not valid JSON', async () => {
+    const runner = await checkHostingService.getCheckRunner();
+    const pdp = addPdpWithUnparsableDeniedResults('P-unparsable');
+    const check = await register(
+      'unparsable',
+      makeCheck('unparsable', async () => [makeResult('P-unparsable', 'x')]),
+    );
+    vi.mocked(logger.warn).mockClear();
+
+    const report = await runToEnd(runner, [check], [{ ...RANGE, projectId: 'P-unparsable' }]);
+
+    expect(report.status).toBe('completed');
+    expect(report.checkErrors).toBeUndefined();
+    expect(report.nextResults.map((result) => result.isDenied)).toEqual([false]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(pdp.setExtensionData).not.toHaveBeenCalled();
+  });
+
+  it('refuses to allow a result while the denied results are not valid JSON, saving nothing', async () => {
+    const runner = await checkHostingService.getCheckRunner();
+    const pdp = addPdpWithUnparsableDeniedResults('P-unparsable-allow');
+    const check = await register(
+      'unparsable-allow',
+      makeCheck('unparsable-allow', async () => [makeResult('P-unparsable-allow', 'x')]),
+    );
+    await runToEnd(runner, [check], [{ ...RANGE, projectId: 'P-unparsable-allow' }]);
+
+    await expect(
+      runner.allowCheckResult(check, 't', 'P-unparsable-allow', RANGE.start, 'x'),
+    ).rejects.toSatisfy(isDeniedResultsUnreadableError);
     expect(pdp.setExtensionData).not.toHaveBeenCalled();
   });
 
