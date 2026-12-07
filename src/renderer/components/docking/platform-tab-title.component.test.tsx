@@ -702,6 +702,22 @@ describe('PlatformTabTitle shortened title tooltip (Power mode)', () => {
     expect(tooltipTexts()).toEqual(['Tab title']);
   });
 
+  it('renders a hidden copy of the title that sets a Power-mode header’s narrowest width', async () => {
+    const { container } = renderTabTitle('web-view-1');
+    await act(async () => {});
+
+    const floor = container.querySelector('.platform-tab-title-floor');
+    expect(floor?.textContent).toBe('Tab title');
+    expect(floor).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('renders no floor copy in Simple mode, whose headers size themselves differently', () => {
+    vi.mocked(useInterfaceMode).mockReturnValue(['simple', undefined, true]);
+    const { container } = renderTabTitle('web-view-1');
+
+    expect(container.querySelector('.platform-tab-title-floor')).toBeNull();
+  });
+
   it('leaves Simple mode’s tooltip rules alone, even for a title cut short', async () => {
     vi.mocked(useInterfaceMode).mockReturnValue(['simple', undefined, true]);
     const { container } = renderTabTitle('web-view-1');

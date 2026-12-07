@@ -442,35 +442,55 @@ can currently reach. */
   gap: vars.$space--sm;
 }
 
-// Power mode: tab headers shrink, all in proportion, and shorten their titles with an ellipsis
-// before rc-tabs moves any tab into the overflow list. rc-tabs decides what overflows from the
-// headers' rendered widths, so narrower headers delay the overflow by themselves.
+// Power mode: tab headers shrink to equal widths and shorten their titles with an ellipsis before
+// rc-tabs moves any tab into the overflow list. rc-tabs decides what overflows from the headers'
+// rendered widths, so narrower headers delay the overflow by themselves.
 //
-// The floor is the icon plus about eight characters of title and the ellipsis. It is set as the
-// title text's grid column, `minmax(floor, max-content)`, rather than as a `min-width` on the
-// header: a grid column with a fixed minimum adds only that minimum to its container's min-content
-// width, so every box from the title up to `.dock-nav-list` gets the floor as its automatic
-// minimum (`min-width: auto`) while its natural width still fits the whole title. That keeps
-// `.dock-nav-list` at least as wide as its headers once they all reach the floor, which rc-tabs
-// needs: it reads the list's `offsetWidth` as the width of its content when it scrolls the active
-// tab into view and decides which tabs overflow.
+// Equal widths: `flex: 1 1 0` shares the bar's room equally among the headers, and the
+// `max-width: max-content` above keeps a header whose whole title fits in its share at its own
+// width, handing the rest to the others. With room for every full title nothing shrinks.
+//
+// The floor is the icon plus about eight characters of title and the ellipsis, or the whole title
+// when that is shorter. It is the minimum of the title text's grid column, set by a hidden copy of
+// the title capped at the floor width (`.platform-tab-title-floor`, rendered by the tab title in
+// Power mode) in the same grid cell, rather than by a `min-width` on the header: a grid column adds
+// only its minimum to its container's min-content width, so every box from the title up to
+// `.dock-nav-list` gets the floor as its automatic minimum (`min-width: auto`) while its natural
+// width still fits the whole title. That keeps `.dock-nav-list` at least as wide as its headers
+// once they all reach the floor, which rc-tabs needs: it reads the list's `offsetWidth` as the
+// width of its content when it scrolls the active tab into view and decides which tabs overflow.
 $power-tab-title-text-min-width: 4.75em;
 
 [data-interface-mode='power'] .dock-layout .dock-panel.dock-style-platform-bible {
   .dock-tab {
-    flex: 1 1 auto;
+    flex: 1 1 0;
   }
 
   .platform-tab-title {
     display: grid;
-    grid-template-columns: auto minmax($power-tab-title-text-min-width, max-content);
+    grid-template-columns: auto minmax(auto, max-content);
   }
 
   .platform-tab-title-text {
+    grid-row: 1;
+    grid-column: 2;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     min-width: 0;
+  }
+
+  // Its minimum width is the floor: its content's width, capped by `max-width`. Laid out in the
+  // text's cell, painted nowhere, and no taller than nothing.
+  .platform-tab-title-floor {
+    display: block;
+    grid-row: 1;
+    grid-column: 2;
+    max-width: $power-tab-title-text-min-width;
+    height: 0;
+    white-space: nowrap;
+    visibility: hidden;
+    pointer-events: none;
   }
 }
 
