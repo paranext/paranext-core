@@ -269,10 +269,19 @@ export function PowerTabNavList({
 
   // A tab activated by keyboard gets focus once it is drawn in the bar. Focus moves after a frame,
   // so it lands after the app's own focus handling for the activation, and tries a few more frames
-  // while rc-dock's layout update has not drawn the tab yet.
+  // while rc-dock's layout update has not drawn the tab yet. Only the latest activation's request
+  // is kept: a newer one, or unmounting, cancels it.
+  const focusFrameRef = useRef<number | undefined>(undefined);
+  const cancelPendingFocus = () => {
+    if (focusFrameRef.current !== undefined) cancelAnimationFrame(focusFrameRef.current);
+    focusFrameRef.current = undefined;
+  };
+  useEffect(() => cancelPendingFocus, []);
   const focusTabButton = (key: string) => {
+    cancelPendingFocus();
     let framesLeft = 10;
     const tryFocus = () => {
+      focusFrameRef.current = undefined;
       const tab = Array.from(elementsRef.current.list?.children ?? []).find(
         (child) => child.getAttribute('data-tab-key') === key,
       );
@@ -280,10 +289,10 @@ export function PowerTabNavList({
       if (button) button.focus();
       else if (framesLeft > 0) {
         framesLeft -= 1;
-        requestAnimationFrame(tryFocus);
+        focusFrameRef.current = requestAnimationFrame(tryFocus);
       }
     };
-    requestAnimationFrame(tryFocus);
+    focusFrameRef.current = requestAnimationFrame(tryFocus);
   };
 
   const activateByOffset = (event: KeyboardEvent, index: number) => {

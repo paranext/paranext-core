@@ -455,6 +455,31 @@ describe('PowerTabNavList', () => {
       );
     });
 
+    it('keeps only the latest key press’s focus request, so an earlier one cannot steal focus later', () => {
+      navWidth = navWidthFor(4);
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+        frames.push(callback),
+      );
+      vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+        frames[id - 1] = () => {};
+      });
+      const runFrames = () => frames.splice(0).forEach((callback) => callback(0));
+      const { container, rerenderWith } = renderStrip({ activeKey: 't4' });
+
+      // ArrowRight asks for t5, which is only listed so far; ArrowLeft then asks for t3, drawn
+      pressOnActive(container, 'ArrowRight');
+      pressOnActive(container, 'ArrowLeft');
+      runFrames();
+      const t3Button = container.querySelector('[data-tab-key="t3"] > .dock-tab-btn');
+      expect(document.activeElement).toBe(t3Button);
+
+      // t5 gets drawn later (here: it becomes active); the abandoned request must not focus it
+      rerenderWith({ activeKey: 't5' });
+      runFrames();
+      expect(document.activeElement).toBe(t3Button);
+    });
+
     it('mirrors the arrows in a right-to-left layout', () => {
       navWidth = 2000;
       const { container, onTabClick } = renderStrip({ activeKey: 't4', rtl: true });
