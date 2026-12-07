@@ -21,9 +21,9 @@ const REPO = path.resolve(__dirname, '..', '..');
 const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'];
 /**
  * Npm's bulk advisory endpoint on the public registry. It takes `{ name: [versions] }` and answers,
- * keyed by name, with the advisories whose range covers any version sent. A registry or proxy set
- * in an .npmrc does not apply here, so a network that reaches the registry only through one fails
- * the query, and the run reports that as not covered.
+ * keyed by name, with the advisories whose range covers any version sent. npm's registry, proxy and
+ * certificate settings do not apply to this request, so a network that needs them fails the query,
+ * and the run reports that as not covered.
  */
 const BULK_ADVISORY_URL = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
 const QUERY_TIMEOUT_MS = 60_000;
@@ -61,6 +61,8 @@ export interface TargetResult {
   label: string;
   /** Each shipped `name@version` with advisories; absent when the check could not complete. */
   found?: Map<string, Advisory[]>;
+  /** Each shipped `name@version` the query left out, so its advisories are unknown. */
+  unchecked?: string[];
 }
 
 /** Something the run could not check, and why. */
@@ -85,7 +87,7 @@ export interface AuditShippedReport {
   notCovered: NotCovered[];
   /** Whether Studio's extension zips were part of the run. */
   studio: boolean;
-  /** Whether a completed query checked the version of every scripture-editors package. */
+  /** Whether a completed query checked every shipped version of each scripture-editors package. */
   editorsChecked: boolean;
 }
 
@@ -94,7 +96,7 @@ type TargetRows = { target: TargetResult; rows: NpmRow[] };
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && !!value;
 const getSeverityRank = (severity: string) => SEVERITIES.indexOf(severity);
-/** `semver.valid` also accepts forms such as `v1.2.3`, which the endpoint does not match. */
+/** `semver.valid` also accepts forms such as `=1.2.3`, which the endpoint answers with nothing. */
 const isPlainVersion = (version: string) => semver.valid(version) === version.split('+')[0];
 const isBulkAdvisory = (value: unknown): value is BulkAdvisory =>
   isObject(value) &&
@@ -148,8 +150,8 @@ function readBulkAnswer(answer: unknown, names: Set<string>): Map<string, BulkAd
  * range covers the row's version. A range semver can't read is kept.
  *
  * A row whose version is not plain semver, or is a prerelease, is left out and returned as
- * unchecked. The endpoint answers such a version with no advisories, or only some, as semver leaves
- * a prerelease outside ordinary ranges; either would read as clean.
+ * unchecked. The endpoint can answer the first kind with no advisories, and leaves a prerelease
+ * outside ordinary advisory ranges, as semver does by default; either would read as clean.
  *
  * @throws When the query fails, when its answer is not one this check can read, or when the canary
  *   row does not come back with its advisory.
@@ -160,7 +162,7 @@ export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<Q
   const checked = unique.filter((row) => {
     let reason: string | undefined;
     if (!isPlainVersion(row.version))
-      reason = "its version is not plain semver, which npm's advisory endpoint does not match";
+      reason = "its version is not plain semver, which npm's advisory endpoint may not match";
     else if (semver.prerelease(row.version))
       reason =
         "a prerelease version, which npm's advisory endpoint leaves outside ordinary advisory " +
@@ -169,12 +171,16 @@ export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<Q
     return !reason;
   });
 
-  const payload: Record<string, string[]> = {};
+  // Built in a Map, as a package name such as `constructor` would collide with an object's own
+  // properties.
+  const versionsByName = new Map<string, Set<string>>();
   [...checked, CANARY].forEach(({ name, version }) => {
-    payload[name] ??= [];
-    if (!payload[name].includes(version)) payload[name].push(version);
+    versionsByName.set(name, (versionsByName.get(name) ?? new Set()).add(version));
   });
-  const answer = readBulkAnswer(await post(payload), new Set(Object.keys(payload)));
+  const payload = Object.fromEntries(
+    [...versionsByName].map(([name, versions]) => [name, [...versions]]),
+  );
+  const answer = readBulkAnswer(await post(payload), new Set(versionsByName.keys()));
 
   // An advisory with several ranges arrives as one entry per range, each with the same URL, so
   // every entry is matched before the URLs are deduplicated.
@@ -395,6 +401,7 @@ export async function auditShipped(
     return report;
   }
   const { found, unchecked } = result;
+  const uncheckedKeys = new Set(unchecked.map(({ subject }) => subject));
   queued.forEach(({ target, rows }) => {
     target.found = new Map(
       rows.flatMap((row) => {
@@ -402,14 +409,15 @@ export async function auditShipped(
         return advisories ? [[npmKey(row), advisories] as const] : [];
       }),
     );
+    const left = [...new Set(rows.map(npmKey))].filter((key) => uncheckedKeys.has(key));
+    if (left.length) target.unchecked = left;
   });
   report.notCovered.push(...unchecked);
-  const uncheckedKeys = new Set(unchecked.map(({ subject }) => subject));
-  report.editorsChecked = EDITOR_PACKAGES.every((name) =>
-    queued.some(({ rows }) =>
-      rows.some((row) => row.name === name && !uncheckedKeys.has(npmKey(row))),
-    ),
-  );
+  const allRows = queued.flatMap(({ rows }) => rows);
+  report.editorsChecked = EDITOR_PACKAGES.every((name) => {
+    const editorRows = allRows.filter((row) => row.name === name);
+    return !!editorRows.length && editorRows.every((row) => !uncheckedKeys.has(npmKey(row)));
+  });
   return report;
 }
 
@@ -439,7 +447,9 @@ export function formatReport(report: AuditShippedReport): string[] {
       out.push(`${key}: ${bySeverity.length} advisories, highest ${bySeverity[0].severity}`);
       bySeverity.forEach((a) => out.push(`  ${a.severity}  ${a.title}  ${a.url}`));
     });
-    if (!target.found.size) out.push('No shipped npm package version has a known advisory.');
+    if (target.unchecked)
+      out.push(`Not checked: ${target.unchecked.join(', ')}. See "Not covered" below.`);
+    else if (!target.found.size) out.push('No shipped npm package version has a known advisory.');
   });
   if (report.notCovered.length) {
     out.push('', 'Not covered:');

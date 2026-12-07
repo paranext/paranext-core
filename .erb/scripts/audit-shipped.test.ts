@@ -159,10 +159,20 @@ describe('queryAdvisories', () => {
     expect(other.found.size).toBe(0);
   });
 
-  it('throws when the canary does not come back with its advisory', async () => {
-    await expect(queryAdvisories([{ name: 'a', version: '1.0.0' }], answering({}))).rejects.toThrow(
-      /did not report .*GHSA-xvch-5gv4-984h for minimist@1\.2\.5/,
-    );
+  it.each([
+    ['no answer for it', {}],
+    ['its advisory at a range that misses it', { minimist: [entry(canaryUrl, '>=1.2.6')] }],
+    ['another advisory', { minimist: [entry('https://example.test/other', '*')] }],
+  ])('throws when the canary comes back with %s', async (_, answer) => {
+    await expect(
+      queryAdvisories([{ name: 'a', version: '1.0.0' }], answering(answer)),
+    ).rejects.toThrow(/did not report .*GHSA-xvch-5gv4-984h for minimist@1\.2\.5/);
+  });
+
+  it('sends a package whose name is also an object property', async () => {
+    const post = answering(canary);
+    await queryAdvisories([{ name: 'constructor', version: '1.0.0' }], post);
+    expect(post).toHaveBeenCalledWith({ constructor: ['1.0.0'], minimist: ['1.2.5'] });
   });
 
   it.each([
@@ -375,7 +385,7 @@ describe('auditShipped', () => {
     expect(lines.at(-1)).not.toContain('their own versions were checked');
   });
 
-  it("throws core's failure without Studio options, so it is reported as before", async () => {
+  it("throws core's failure when there are no Studio options", async () => {
     await expect(auditShipped(repo, undefined, failingQuery())).rejects.toThrow(
       "could not reach npm's advisory endpoint",
     );
@@ -435,17 +445,20 @@ describe('auditShipped', () => {
     );
   });
 
-  it('does not say the editor packages were checked when one was left out of the query', async () => {
-    writeCoreNotices([coreRows[0], ...editorRows]);
-    const query = vi.fn<QueryAdvisories>(async () => ({
-      found: new Map(),
-      unchecked: [{ subject: '@eten-tech-foundation/scripture-utilities@0.1.6', reason: 'odd' }],
-    }));
-    const report = await auditShipped(repo, undefined, query);
-    expect(report.editorsChecked).toBe(false);
-    expect(report.notCovered).toEqual([
-      { subject: '@eten-tech-foundation/scripture-utilities@0.1.6', reason: 'odd' },
+  it('does not say the editor packages were checked when one of their versions was left out', async () => {
+    const prerelease = '@eten-tech-foundation/scripture-utilities@0.2.0-beta.1';
+    writeCoreNotices([
+      coreRows[0],
+      ...editorRows,
+      { name: '@eten-tech-foundation/scripture-utilities', version: '0.2.0-beta.1' },
     ]);
+    const report = await auditShipped(repo, undefined, (rows) =>
+      queryAdvisories(rows, async () => canary),
+    );
+    expect(report.editorsChecked).toBe(false);
+    expect(report.notCovered.map((n) => n.subject)).toEqual([prerelease]);
+    expect(report.targets[0].unchecked).toEqual([prerelease]);
+    expect(formatReport(report).at(-1)).not.toContain('their own versions were checked');
     expect(exitCodeFor(report)).toBe(2);
   });
 
@@ -505,17 +518,34 @@ describe('auditShipped', () => {
     expect(exitCodeFor(report)).toBe(2);
   });
 
-  it('reports the rows the query left out as not covered', async () => {
-    const query = vi.fn<QueryAdvisories>(async () => ({
-      found: new Map(),
-      unchecked: [{ subject: 'electron@39.8.8', reason: 'a prerelease version' }],
-    }));
-    const report = await auditShipped(repo, undefined, query);
-    expect(report.targets[0].found?.size).toBe(0);
-    expect(report.notCovered).toEqual([
-      { subject: 'electron@39.8.8', reason: 'a prerelease version' },
+  it('names, in its block, a row the query left out, and reports it as not covered', async () => {
+    writeStudio([
+      listingOf('paratext-assistant', 'checking-assistant', ['lodash@4.17.20', 'pre@2.0.0-beta.1']),
     ]);
-    expect(formatReport(report)).toContain('  electron@39.8.8: a prerelease version');
+    const post = vi.fn(async () => ({
+      ...canary,
+      lodash: [entry('https://example.test/lodash', '<4.17.21')],
+    }));
+    const report = await auditShipped(repo, studio(), (rows) => queryAdvisories(rows, post));
+    expect(post).toHaveBeenCalledWith({
+      dompurify: ['3.4.12'],
+      electron: ['39.8.8'],
+      lodash: ['4.17.20'],
+      minimist: ['1.2.5'],
+    });
+    expect(report.notCovered).toEqual([
+      { subject: 'pre@2.0.0-beta.1', reason: expect.stringMatching(/prerelease/) },
+    ]);
+    const lines = formatReport(report);
+    expect(lines.slice(0, 7)).toEqual([
+      '== paranext-core ==',
+      'No shipped npm package version has a known advisory.',
+      '',
+      '== paratext-assistant (checking-assistant) ==',
+      'lodash@4.17.20: 1 advisories, highest high',
+      '  high  problem at https://example.test/lodash  https://example.test/lodash',
+      'Not checked: pre@2.0.0-beta.1. See "Not covered" below.',
+    ]);
     expect(exitCodeFor(report)).toBe(2);
   });
 
