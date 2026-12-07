@@ -90,7 +90,7 @@ function makeResult(projectId: string, itemText: string): CheckRunResult {
   };
 }
 
-/** A PDP whose denied-results document read fails with `error` */
+/** A PDP that rejects with `error` when asked for the denied-results document */
 function addPdpWithFailingDeniedResultsRead(projectId: string, error: unknown) {
   const pdp = {
     getExtensionData: vi.fn(async () => {
@@ -262,7 +262,7 @@ describe('extension-host check runner', () => {
     expect(report.totalResultsCount).toBe(2);
   });
 
-  it('delivers results unmarked and logs once when the denied results cannot be read', async () => {
+  it('delivers results unmarked and logs once when the denied results are corrupt', async () => {
     const runner = await checkHostingService.getCheckRunner();
     const pdp = addPdpWithUnreadableDeniedResults('P-unreadable');
     const first = await register(
@@ -292,7 +292,7 @@ describe('extension-host check runner', () => {
     expect(warning).toContain('not valid UTF-8');
   });
 
-  it('refuses to deny a result while the denied results cannot be read, saving nothing', async () => {
+  it('refuses to deny a result while the denied results are corrupt, saving nothing', async () => {
     const runner = await checkHostingService.getCheckRunner();
     const pdp = addPdpWithUnreadableDeniedResults('P-unreadable-deny');
     const check = await register(
@@ -307,7 +307,7 @@ describe('extension-host check runner', () => {
     expect(pdp.setExtensionData).not.toHaveBeenCalled();
   });
 
-  it('fails the check, not the denied marks, when the denied results read fails for another reason', async () => {
+  it('fails the check when the denied results cannot be read for a reason other than DATA_LOSS', async () => {
     const runner = await checkHostingService.getCheckRunner();
     addPdpWithFailingDeniedResultsRead(
       'P-unavailable',

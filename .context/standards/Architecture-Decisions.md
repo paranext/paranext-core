@@ -3971,9 +3971,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Status:** Accepted
 - **Context:** `ParatextProjectDataProvider.GetExtensionData` decoded with `Encoding.UTF8`, which
   turns invalid bytes into U+FFFD without a word. A caller could not tell a corrupt document from a
-  good one, and the usual read-modify-write saved the damaged text, which Send/Receive then
-  committed to every clone. The write side used the same encoding, which turns an unpaired surrogate
-  into U+FFFD the same way.
+  good one. The usual read-modify-write then saved the damaged text, and Send/Receive committed it
+  to every clone. The write side used the same encoding, which turns an unpaired surrogate into
+  U+FFFD the same way.
 - **Decision:** One strict encoding serves both directions:
   `UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true)`.
   - A read of bytes that are not valid UTF-8 throws an `InvalidDataException` carrying
@@ -3984,25 +3984,29 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `InvalidArgument`. The text is encoded before the document is opened, so a refused write never
     truncates what is stored.
   - An absent document still reads as "", and writes still start with a byte order mark.
-  - The extension host check runner treats a denied-results list rejected with `DATA_LOSS` as
-    "nothing marked denied" for the job, logged once, and caches nothing, so a later deny or allow
-    fails rather than saving a fresh list over the unreadable one. Any other read failure fails the
-    check as before: it may clear up on a rerun, and hiding it would show denied results as active.
+  - The extension host check runner treats a list rejected with `DATA_LOSS` as "nothing marked
+    denied" for the job and logs it once.
+    - It caches nothing, so a later deny or allow fails instead of saving a fresh list over the
+      unreadable one.
+    - Any other read failure fails the check as before. That failure may clear up on a rerun, and
+      treating it like a corrupt list would show denied results as active.
 - **Alternatives:**
   - *A strict encoding without a byte order mark.* Rejected: `StreamReader`'s byte order mark
     detection then swaps in the lenient `Encoding.UTF8` for any document that starts with the mark,
     which is every document this provider has written.
   - *Return the raw bytes, or a "corrupt" flag, instead of throwing.* Rejected: it changes the
     method's type for every PDP, and a caller that ignores the flag is back to saving damage.
-  - *Strict reads only.* Workable, since the writer only ever produced valid UTF-8, but it left the
-    writer silently replacing characters; one encoding for both directions keeps them in step.
-- **Consequences:** Every `getExtensionData` caller must treat a rejection as "unknown contents",
-  never as an empty document to overwrite; the TypeScript docs say so. Recovering a corrupt document
-  is left to the user or a future repair tool: the provider offers no way to read it leniently. A
-  document that starts with a UTF-16 or UTF-32 byte order mark is still decoded as that encoding,
-  leniently, as before; this provider never writes one. An unpaired surrogate sent from TypeScript is
-  refused earlier, when the JSON-RPC request is deserialized, so the `InvalidArgument` write error is
-  reached only by in-process C# callers.
+  - *Strict reads only.* Workable, since the writer's replacement always produced valid UTF-8, but
+    the writer would still silently replace characters. One encoding keeps reads and writes in step.
+- **Consequences:**
+  - Every `getExtensionData` caller must treat a rejection as "unknown contents", never as an empty
+    document to overwrite; the TypeScript docs say so.
+  - Recovering a corrupt document is left to the user or a future repair tool; the provider offers
+    no lenient read.
+  - A document starting with a UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    encoding, as before. This provider never writes one.
+  - An unpaired surrogate sent from TypeScript is refused earlier, when the JSON-RPC request is
+    deserialized. Only in-process C# callers reach the `InvalidArgument` write error.
 
 ## adr-extension-host-exits-on-lost-connection: The extension host exits when its connection to main dies; main relays the stop to every window, and the user restarts it
 

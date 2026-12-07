@@ -281,16 +281,16 @@ class CheckRunnerEngine
   }
 
   /**
-   * Loads a project's denied results for a check job, or returns `undefined` when the stored list
-   * is corrupt (`DATA_LOSS`), so the job's results go out unmarked instead of every check on the
-   * project failing for good. Nothing is cached for such a project, so a later deny or allow fails
-   * too rather than saving a list that would overwrite the unreadable one. Any other failure, such
-   * as an unreachable PDP, may clear up on a rerun, so it fails the check as usual rather than
-   * quietly showing denied results as active.
+   * Loads a project's denied results for a check job. Returns `undefined` when the stored list is
+   * corrupt (`DATA_LOSS`), so the job's results go out unmarked instead of every check on the
+   * project failing on every run. Nothing is cached for such a project, so a later deny or allow
+   * also fails instead of overwriting the unreadable list. Any other failure, such as an
+   * unreachable PDP, may clear up on a rerun. It fails the check as usual, so denied results never
+   * quietly show as active.
    *
    * @param projectId Project whose denied results to load
-   * @param unreadableProjectIds Projects whose list this job already found corrupt, which are not
-   *   asked again and are logged once; updated with `projectId` when its list is corrupt
+   * @param unreadableProjectIds Projects whose list this job already found corrupt. The runner
+   *   neither reads nor logs them again. `projectId` is added when its list is corrupt.
    */
   async #loadDeniedResultsForJob(
     projectId: string,

@@ -482,18 +482,18 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     #region Extension Data
 
     /// <summary>
-    /// The encoding extension data is stored in: UTF-8 written with a byte order mark, and strict in
-    /// both directions, so nothing is ever silently replaced with U+FFFD. A replaced character in a
-    /// document an extension reads, modifies and writes back would be saved for good and spread to
-    /// every clone by Send/Receive.
+    /// How extension data is stored: UTF-8 with a byte order mark, strict in both directions, so
+    /// nothing is ever silently replaced with U+FFFD. If an extension reads a document, modifies
+    /// it, and writes it back, a replaced character would be saved for good and spread to every
+    /// clone by Send/Receive.
     /// </summary>
     /// <remarks>
-    /// The byte order mark must stay in this encoding's preamble for reads to be strict:
+    /// The byte order mark must stay in this encoding's preamble for reads to be strict.
     /// <see cref="StreamReader"/> strips a preamble that matches its encoding and keeps that
-    /// encoding, but for an encoding without one, its byte order mark detection swaps in the lenient
-    /// <see cref="Encoding.UTF8"/> - and every document this provider writes starts with the mark.
-    /// That detection still decodes a document starting with a UTF-16 or UTF-32 byte order mark
-    /// leniently as that encoding; this provider never writes one.
+    /// encoding. If the encoding has no preamble, <see cref="StreamReader"/>'s byte order mark
+    /// detection swaps in the lenient <see cref="Encoding.UTF8"/> instead, and every document this
+    /// provider writes starts with the mark. That detection still decodes a document starting with a
+    /// UTF-16 or UTF-32 byte order mark leniently in that encoding; this provider never writes one.
     /// </remarks>
     private static readonly UTF8Encoding s_extensionDataEncoding =
         new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
