@@ -280,8 +280,11 @@ export function BookGridGroupByToggle({
     none: localizedStrings?.groupByNone ?? 'None',
     groupBy: localizedStrings?.groupByLabel ?? 'Group by',
   };
+  // The selected item's edge marks it: its background is barely lighter than the muted track in
+  // the light themes (about 1.1:1), and muted-foreground is the one token with 3:1 contrast against
+  // the track in every theme. Every item has the border, so selecting one does not resize it.
   const itemClass =
-    'tw:h-6 tw:px-2 tw:text-xs tw:data-[state=on]:!bg-background tw:data-[state=off]:text-muted-foreground';
+    'tw:h-6 tw:border tw:border-transparent tw:px-2 tw:text-xs tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=off]:text-muted-foreground';
   return (
     <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2" data-testid="book-grid-groupby">
       <Label className="tw:hidden tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:[@media(min-width:640px)]:block">

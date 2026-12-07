@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Paranext.DataProvider.ParatextUtils;
 using Paranext.DataProvider.Users;
 using Paratext.Data;
@@ -666,12 +665,7 @@ internal class LocalParatextProjects : IDisposable
         return allScrTexts;
     }
 
-    [SuppressMessage(
-        "Performance",
-        "CA1822:Mark members as static",
-        Justification = "Public instance API: callers reach project details through the LocalParatextProjects instance they hold"
-    )]
-    public ProjectDetails GetProjectDetails(string projectId)
+    public static ProjectDetails GetProjectDetails(string projectId)
     {
         return GetParatextProject(projectId).GetProjectDetails();
     }

@@ -177,7 +177,11 @@ export function CheckCard({
 
   const additionalSelectedContent = useMemo(
     () => (
-      <Badge className="tw:block tw:min-w-0 tw:max-w-full tw:truncate tw:rounded-md">
+      // Secondary, so the check's name does not look like the primary "Checking" status badge
+      <Badge
+        variant="secondary"
+        className="tw:block tw:min-w-0 tw:max-w-full tw:truncate tw:rounded-md"
+      >
         {checkName}
       </Badge>
     ),

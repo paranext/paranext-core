@@ -1102,7 +1102,8 @@ export function Find({
           </div>
 
           {/* Find/Replace mode toggle — hidden in simple interface mode, where replace is not
-              offered and the panel is find-only. */}
+              offered and the panel is find-only. The selected item's muted-foreground edge marks
+              it, as in the Manage Books Group-by toggle (see BookGridGroupByToggle). */}
           {!hideModeToggle && (
             <ToggleGroup
               type="single"
@@ -1114,13 +1115,13 @@ export function Find({
             >
               <ToggleGroupItem
                 value="find"
-                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
+                className="tw:border tw:border-transparent tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
               >
                 {localizedStrings['%webView_find_findTab%']}
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="replace"
-                className="tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
+                className="tw:border tw:border-transparent tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground"
               >
                 {localizedStrings['%webView_find_replaceTab%']}
               </ToggleGroupItem>

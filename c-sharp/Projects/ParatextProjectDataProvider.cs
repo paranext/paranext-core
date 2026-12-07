@@ -636,7 +636,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     }
 
     private IProjectStreamManager CreateExtensionStreamManager() =>
-        CreateStreamManager(_paratextProjects.GetProjectDetails(ProjectDetails.Metadata.Id));
+        CreateStreamManager(LocalParatextProjects.GetProjectDetails(ProjectDetails.Metadata.Id));
 
     protected virtual IProjectStreamManager CreateStreamManager(ProjectDetails projectDetails) =>
         CreateDefaultStreamManager(

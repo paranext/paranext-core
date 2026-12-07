@@ -81,5 +81,17 @@ ruleTester.run('setting-naming', rule, {
         },
       ],
     },
+    // No valid name can be made from it, so there is nothing to suggest
+    {
+      code: `
+        declare module 'papi-shared-types' {
+          interface SettingTypes {
+            'no-dot-setting': number;
+          }
+        }
+      `,
+      output: null,
+      errors: [{ messageId: 'invalidSettingName', suggestions: [] }],
+    },
   ],
 });

@@ -645,7 +645,9 @@ export default function SearchResult({
         }${searchResult.text}${globalResultsIndex}`}
         isHidden={searchResult.isHidden}
         isSelected={isSelected}
-        className={searchResult.isReplaced ? 'tw:!bg-diff-deleted/10' : undefined}
+        // Tinted in the dark themes only: any diff-deleted tint in the light themes drops the
+        // diff-deleted "Replaced" label under 4.5:1 contrast (a 5% tint gives about 4.4:1).
+        className={searchResult.isReplaced ? 'tw:dark:!bg-diff-deleted/10' : undefined}
         onSelect={() => onResultClick(searchResult, globalResultsIndex)}
         selectedButtons={isReplaceMode && !searchResult.isReplaced ? replaceButton : undefined}
         hoverButtons={isReplaceMode && !searchResult.isReplaced ? replaceButton : undefined}

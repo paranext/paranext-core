@@ -377,6 +377,27 @@ jobs:
           dotnet tool restore
           dotnet csharpier --check .
 
+      # Fails on any .NET analyzer warning (CA, IDE and the custom PNX rules) in the projects under
+      # c-sharp/. Their builds report these as warnings (Directory.Build.props), so local and IDE
+      # builds still succeed; only this step makes them fail. Compiler (CS) and NuGet (NU) warnings
+      # don't fail it. The two builds cover all three projects under c-sharp/ (the analyzer tests
+      # reference the analyzers) and leave out c-sharp-tests, which the analyzers don't cover.
+      # --no-incremental, because an up-to-date project prints no warnings.
+      - name: check .NET analyzer warnings
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/dotnet-analyzer-build.log"
+          for project in c-sharp/ParanextDataProvider.csproj c-sharp/Paranext.Analyzers.Tests/Paranext.Analyzers.Tests.csproj; do
+            dotnet build "$project" --no-incremental -tl:off -clp:NoSummary 2>&1 | tee -a "$log"
+          done
+          if grep -E ': warning (CA|IDE|PNX)[0-9]+:' "$log" | sort -u | grep .; then
+            echo "::error::Fix the .NET analyzer warnings above, or suppress each at its site with a reason."
+            exit 1
+          fi
+          echo "No .NET analyzer warnings"
+
       - name: check JS/TS formatting
         if: ${{ runner.os == 'Linux' }}
         run: npm run format:check
@@ -385,27 +406,12 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         run: npm run lint
 
-      # The stricter .eslintrc.strict.js rules, on the TypeScript files this pull request adds or
-      # changes outside lib/ and extensions/ (the root .eslintignore skips those). Only changed
-      # files, because the rest of the repository still has violations.
-      # TODO(PT-5126): Lint every file in scope once the existing violations are fixed.
-      #
-      # A pull_request run checks out the merge commit, so its first parent is the base the merge
-      # was built on. Diffing against that, not github.event.pull_request.base.sha, keeps files
-      # that main gained after the event out of the list.
-      - name: check strict lint rules on changed files
-        if: ${{ runner.os == 'Linux' && github.event_name == 'pull_request' }}
-        env:
-          NODE_ENV: development
-        run: |
-          git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
-          mapfile -t files < <(git diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- '*.ts' '*.tsx' ':!lib/**' ':!extensions/**')
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No TypeScript files changed outside lib/ and extensions/"
-            exit 0
-          fi
-          printf '%s\n' "${files[@]}"
-          npx eslint --config .eslintrc.strict.js "${files[@]}"
+      # The stricter .eslintrc.strict.js rules, on every TypeScript file outside lib/, extensions
+      # included. Errors fail the step; warnings don't. Scope and the lib/ decision:
+      # adr-pre-commit-runs-only-fast-staged-checks in .context/standards/Architecture-Decisions.md.
+      - name: check strict lint rules
+        if: ${{ runner.os == 'Linux' }}
+        run: npm run lint:strict
 
       - name: check packaging
         id: packaging
