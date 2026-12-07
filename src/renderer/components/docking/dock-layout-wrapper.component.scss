@@ -461,6 +461,10 @@ can currently reach. */
 // width of its content when it scrolls the active tab into view and decides which tabs overflow.
 $power-tab-title-text-min-width: 4.75em;
 
+// The room a header keeps for its close button: the gap before it and the button itself (a 16px
+// icon in 2px of padding; see the CONTROLS region)
+$power-tab-close-button-room: calc(#{vars.$space--sm} + 20px);
+
 [data-interface-mode='power'] .dock-layout .dock-panel.dock-style-platform-bible {
   .dock-tab {
     flex: 1 1 0;
@@ -491,6 +495,42 @@ $power-tab-title-text-min-width: 4.75em;
     white-space: nowrap;
     visibility: hidden;
     pointer-events: none;
+  }
+}
+
+// An inactive header shows its close button only on hover, so the room kept for it is the first
+// thing to give way as the header shrinks; the title shortens only once that room is gone. The
+// button itself is placed over the header's end, taking no room, so hovering changes no width
+// or layout (rc-tabs measures header widths, and the tab-bar drop zone depends on them). The room
+// is kept by a spacer instead: a grid with one `minmax(0, room)` column adds the room to the
+// header's natural width but nothing to its narrowest, and its huge shrink factor makes it give
+// way before the title. With room for every full title, an inactive header is exactly as wide as
+// the active one, so activating a tab shifts nothing.
+[data-interface-mode='power'] .dock-style-platform-bible .dock-tab:not(.dock-tab-active) {
+  .drag-initiator {
+    gap: 0;
+
+    &::after {
+      content: '';
+      display: grid;
+      grid-template-columns: minmax(0, $power-tab-close-button-room);
+      flex: 0 1000000 auto;
+      min-width: 0;
+    }
+  }
+
+  // `top: auto` keeps the button at its static position, which the header's centered flex row
+  // centers vertically. It covers the title's end with the hovered header's own background.
+  .dock-tab-close-btn {
+    position: absolute;
+    top: auto;
+    right: 0.5rem;
+    background-color: var(--tab-highlight);
+    box-shadow: -0.375rem 0 0.375rem var(--tab-highlight);
+  }
+
+  .dock-tab-close-btn:hover {
+    background-color: var(--accent);
   }
 }
 
