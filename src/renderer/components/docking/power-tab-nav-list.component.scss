@@ -86,3 +86,11 @@
   flex: none;
   width: tab-bar-metrics.$panel-button-size;
 }
+
+// The overflow list's rows sit in a plain list; rc-dock's stylesheet styles each row
+// (`.dock-dropdown-menu-item`) and dock-layout-wrapper.component.scss places its close button
+.power-tab-overflow-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
