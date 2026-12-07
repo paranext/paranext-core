@@ -361,7 +361,15 @@ export function PowerTabNavList({
             modal={false}
           >
             <DropdownMenuTrigger asChild>
-              <button type="button" className="dock-nav-more" aria-label={overflowButtonLabel}>
+              <button
+                type="button"
+                className="dock-nav-more"
+                aria-label={overflowButtonLabel}
+                // The list opens on the press and takes focus. rc-dock's panel moves focus to its
+                // tab bar on a click inside the panel while focus is outside it, which would close
+                // the list again as the click lands, so the click stops here.
+                onClick={(event) => event.stopPropagation()}
+              >
                 {moreIcon}
               </button>
             </DropdownMenuTrigger>
