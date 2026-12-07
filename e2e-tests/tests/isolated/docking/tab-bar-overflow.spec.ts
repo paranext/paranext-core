@@ -380,6 +380,24 @@ async function centerOfLocator(locator: Locator): Promise<Point> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+/**
+ * How many of the overflow list's close buttons are painted: not `visibility: hidden` and with no
+ * ancestor at zero opacity. Playwright's own visibility check ignores opacity.
+ */
+async function countPaintedListCloseButtons(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      Array.from(document.querySelectorAll('.power-tab-overflow-list .dock-tab-close-btn')).filter(
+        (button) => {
+          if (getComputedStyle(button).visibility === 'hidden') return false;
+          for (let element: Element | null = button; element; element = element.parentElement)
+            if (getComputedStyle(element).opacity === '0') return false;
+          return true;
+        },
+      ).length,
+  );
+}
+
 /** The ids of the tabs the open overflow list shows. */
 async function listedTabs(page: Page): Promise<string[]> {
   const listed = (await readOverflowRows(page)).map((row) => row.id);
@@ -762,6 +780,10 @@ test.describe('crowded Power-mode tab bar', () => {
       const start = await centerOfLocator(
         overflowRow(page, target).locator('.platform-tab-title-text'),
       );
+      expect(
+        await countPaintedListCloseButtons(page),
+        'the open list shows its close buttons',
+      ).toBeGreaterThan(0);
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
       try {
@@ -774,6 +796,10 @@ test.describe('crowded Power-mode tab bar', () => {
         const box = await tabButton(page, dockedLastTab).boundingBox();
         if (!box) throw new Error(`tab ${dockedLastTab} has no box`);
         await page.mouse.move(box.x + 0.75 * box.width, box.y + box.height / 2, { steps: 10 });
+        expect(
+          await countPaintedListCloseButtons(page),
+          'while the drag runs, nothing of the list shows, its close buttons included',
+        ).toBe(0);
       } finally {
         await page.mouse.up();
       }
