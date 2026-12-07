@@ -67,7 +67,7 @@
   background-image: url('/assets/icon.png');
   background-size: 100%;
   width: tab-bar-metrics.$tab-icon-size;
-  height: vars.$space--md;
+  height: tab-bar-metrics.$tab-icon-size;
   vertical-align: middle;
 }
 
@@ -81,7 +81,7 @@
   margin-top: -1px;
   padding: 0;
   width: tab-bar-metrics.$tab-icon-size;
-  height: vars.$space--md;
+  height: tab-bar-metrics.$tab-icon-size;
   vertical-align: middle;
 }
 
