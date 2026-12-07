@@ -12373,7 +12373,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Consequences:** A second patched dependency, against the docking README's "patch rc-dock only
   for bugs" policy; this is a recorded exception for a product decision, listed in the README with
   the test that pins it (`rc-tabs-visible-range-patch.test.tsx`). rc-tabs is a transitive
-  dependency of rc-dock (`~11.16.1`), so its version is not pinned by `package.json`. The empty
+  dependency of rc-dock (`~11.16.1`), so the root `package.json` pins it to exactly `11.16.1`
+  through `overrides`: the patch is version-exact, and a refresh to a later 11.16.x would drop it
+  silently on a developer machine. The empty
   stretch a hidden last tab leaves before "+" now takes a drop at the end of a crowded bar, which
   changes the crowded-bar consequence of `adr-tab-bar-drop-zone-app-side-target`. Hidden headers
   are not reachable with the arrow keys along the bar (the overflow button's keyboard handling
