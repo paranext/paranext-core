@@ -97,3 +97,22 @@
   padding: 0;
   list-style: none;
 }
+
+// The list keeps rc-tabs' `.dock-dropdown` class, which the middle-click handlers and the row
+// styles look for, but rc-dock's stylesheet parks that class far off-screen for rc-tabs' own
+// positioning. Here the dropdown places its content, so the class must not move it.
+.dock-dropdown.power-tab-overflow-list {
+  position: static;
+  inset: auto;
+}
+
+// Each row's header fills the row, so the close button the row styles push to the header's end
+// lines up at the row's far end on every row.
+.power-tab-overflow-list .dock-dropdown-menu-item {
+  display: flex;
+
+  > * {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
