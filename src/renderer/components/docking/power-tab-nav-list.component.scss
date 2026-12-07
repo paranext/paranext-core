@@ -116,3 +116,10 @@
     min-width: 0;
   }
 }
+
+// While a tab dragged from a row is in flight, the list stays mounted (unmounting the row would
+// cancel the drag) but must not cover or catch the drop targets beneath it
+.dock-dragging .power-tab-overflow-list {
+  visibility: hidden;
+  pointer-events: none;
+}

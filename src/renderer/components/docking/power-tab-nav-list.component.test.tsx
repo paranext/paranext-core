@@ -1,11 +1,24 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement, ReactNode } from 'react';
 import { DockContext, DockContextType } from 'rc-dock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PowerTabNavList, PowerTabNavListProps } from './power-tab-nav-list.component';
 import { createDockContext, stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
+
+/** Rc-dock's drag-state listeners the strip registered, so a test can report a drag's start and end */
+const dragStateListeners = new Set<(scope: unknown) => void>();
+
+vi.mock('rc-dock', async (importOriginal) => {
+  const actual = await importOriginal<object>();
+  return {
+    ...actual,
+    addDragStateListener: (listener: (scope: unknown) => void) => dragStateListeners.add(listener),
+    removeDragStateListener: (listener: (scope: unknown) => void) =>
+      dragStateListeners.delete(listener),
+  };
+});
 
 vi.mock('@renderer/hooks/papi-hooks', () => ({
   useLocalizedStrings: vi.fn(() => [{ '%tab_overflowList_button_ariaLabel%': 'More tabs' }]),
@@ -179,23 +192,32 @@ describe('PowerTabNavList', () => {
     expect(barKeys(container)).toEqual(['t3', 't4', 't5', 't6']);
   });
 
-  it('does not start a drag from a row of the overflow list, only from the bar', async () => {
+  it('lets a drag start from a row of the overflow list', async () => {
     navWidth = navWidthFor(4);
     const onHeaderMouseDown = vi.fn();
     renderStrip({ panes: panes(KEYS, onHeaderMouseDown) });
 
-    // rc-dock arms a drag from its header's own mouse-down handler
-    const barHeader = document.querySelector('.dock-nav-list [data-header="t2"]');
-    if (!barHeader) throw new Error('no header for t2');
-    fireEvent.mouseDown(barHeader);
-    expect(onHeaderMouseDown).toHaveBeenCalledTimes(1);
-
     await openOverflowList();
     const listHeader = document.querySelector('.dock-dropdown [data-header="t7"]');
     if (!listHeader) throw new Error('no header for t7');
+    // rc-dock arms a drag from its header's own mouse-down handler
     fireEvent.mouseDown(listHeader);
 
     expect(onHeaderMouseDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the overflow list open while a drag runs and closes it when the drag ends', async () => {
+    navWidth = navWidthFor(4);
+    renderStrip();
+    await openOverflowList();
+    expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+
+    act(() => dragStateListeners.forEach((listener) => listener('test-dock')));
+    expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+
+    // rc-dock reports the end of every drag, a drop or a cancel, with no scope
+    act(() => dragStateListeners.forEach((listener) => listener(undefined)));
+    expect(document.querySelector('.dock-dropdown')).toBeNull();
   });
 
   it('activates a tab picked from the overflow list', async () => {
