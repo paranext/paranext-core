@@ -480,6 +480,55 @@ describe('PowerTabNavList', () => {
       expect(document.activeElement).toBe(t3Button);
     });
 
+    /** Presses `key` on the button of the tab `tabKey`, which need not be the active tab */
+    function pressOn(container: HTMLElement, tabKey: string, key: string) {
+      const button = container.querySelector(`[data-tab-key="${tabKey}"] > .dock-tab-btn`);
+      if (!button) throw new Error(`no button for ${tabKey}`);
+      fireEvent.keyDown(button, { key });
+    }
+
+    it('steps from the focused tab, not the active one', () => {
+      navWidth = 2000;
+      const { container, onTabClick } = renderStrip({ activeKey: 't2' });
+
+      pressOn(container, 't5', 'ArrowRight');
+      expect(onTabClick).toHaveBeenLastCalledWith('t6', expect.anything());
+      pressOn(container, 't5', 'ArrowLeft');
+      expect(onTabClick).toHaveBeenLastCalledWith('t4', expect.anything());
+    });
+
+    it('activates the tab before a focused inactive tab even when that is the active tab', () => {
+      navWidth = 2000;
+      const { container, onTabClick, dockContext } = renderStrip({ activeKey: 't2' });
+
+      pressOn(container, 't3', 'ArrowLeft');
+
+      expect(onTabClick).toHaveBeenLastCalledWith('t2', expect.anything());
+      expect(dockContext.navigateToPanel).not.toHaveBeenCalled();
+    });
+
+    it('leaves the group from a focused last tab that is not the active one', () => {
+      navWidth = 2000;
+      const { container, onTabClick, dockContext } = renderStrip({ activeKey: 't2' });
+
+      pressOn(container, 't8', 'ArrowRight');
+
+      expect(onTabClick).not.toHaveBeenCalled();
+      expect(dockContext.navigateToPanel).toHaveBeenCalledWith(
+        container.querySelector('.dock-bar'),
+        'ArrowRight',
+      );
+    });
+
+    it('steps from the focused tab in a right-to-left layout too', () => {
+      navWidth = 2000;
+      const { container, onTabClick } = renderStrip({ activeKey: 't2', rtl: true });
+
+      pressOn(container, 't5', 'ArrowLeft');
+
+      expect(onTabClick).toHaveBeenLastCalledWith('t6', expect.anything());
+    });
+
     it('mirrors the arrows in a right-to-left layout', () => {
       navWidth = 2000;
       const { container, onTabClick } = renderStrip({ activeKey: 't4', rtl: true });
