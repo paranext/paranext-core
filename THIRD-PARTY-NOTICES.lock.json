@@ -1,7 +1,7 @@
 {
   "licenseeVersion": "10.1.0",
   "corpusVersion": "6.12.0",
-  "documentSha256": "96f386c9fa2938d9e6834c1f2847301766b63b4fe4e918fdd9b6150d13057da7",
+  "documentSha256": "e769f1fc14aa9e964eec349459366ea8aca9c18821019b3ad36aa640fbff9c07",
   "packages": [
     {
       "ecosystem": "npm",
@@ -999,7 +999,7 @@
     {
       "ecosystem": "npm",
       "name": "dompurify",
-      "version": "3.4.18",
+      "version": "3.5.1",
       "spdxId": "Apache-2.0",
       "confidence": 100,
       "matchedFile": "LICENSE",
