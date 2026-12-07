@@ -2,20 +2,22 @@
  * A crowded Power-mode tab bar, end to end in a real Electron window: headers shrinking before tabs
  * overflow, the overflow list, and the close button.
  *
- * Power-mode tab headers shrink together and shorten their titles with an ellipsis, down to a floor
- * of the icon and about eight characters (`dock-layout-wrapper.component.scss`, TAB HEADER region);
- * rc-tabs moves a tab into the overflow list only once the headers cannot shrink further. The
- * overflow list shows every row's close button all the time, at the row's far end. rc-dock's patch
- * keeps a press on a close button from starting a drag or moving focus. All of this depends on real
- * layout and real pointer input, which jsdom has neither of.
+ * Power-mode tab headers shrink to equal widths and shorten their titles with an ellipsis, down to
+ * a floor of the icon and about eight characters (`dock-layout-wrapper.component.scss`, TAB HEADER
+ * region); a header whose whole title fits in its share keeps its own width; rc-tabs moves a tab
+ * into the overflow list only once the headers cannot shrink further. The overflow list shows every
+ * row's close button all the time, at the row's far end. rc-dock's patch keeps a press on a close
+ * button from starting a drag or moving focus. All of this depends on real layout and real pointer
+ * input, which jsdom has neither of.
  *
  * Each test opens a floating tab group, gives its tabs long titles and resizes it by dragging its
  * right edge, so the group's width is under the test's control.
  *
  * Two tests, each launching its own Electron instance:
  *
- * 1. Headers shrink before any tab overflows; a shortened header's tooltip shows the full title; a
- *    hidden tab comes back when the group is widened.
+ * 1. Headers shrink to equal widths before any tab overflows; a short title keeps its own width while
+ *    a long one shrinks; a shortened header's tooltip shows the full title; a hidden tab comes back
+ *    when the group is widened.
  * 2. Closing and switching tabs. In the overflow list: every row's close button shows without
  *    hovering, at the row's far end; a click on a row's name switches tabs; a click on a row's "x"
  *    or a middle click on a row closes that row's tab; a press on a row's "x" released elsewhere
@@ -60,6 +62,9 @@ const LONG_TITLES = [
   'Interlinear glosses for the Letter to Philemon',
   'Spelling decisions for the whole New Testament',
 ];
+
+/** A title shorter than the floor, which its header shows whole */
+const SHORT_TITLE = 'Find';
 
 /** The renderer globals these specs call; untyped in the Playwright context */
 type PapiWindow = {
@@ -375,7 +380,18 @@ test.describe('crowded Power-mode tab bar', () => {
       const shortenedAndAllShown = beforeOverflow.some(({ bar }) =>
         bar.headers.every((header) => header.isShortened),
       );
-      expect(shortenedAndAllShown, 'some width shows both headers shortened, no list').toBe(true);
+      expect(shortenedAndAllShown, 'no width showed both headers shortened without a list').toBe(
+        true,
+      );
+      beforeOverflow
+        .filter(({ bar }) => bar.headers.every((header) => header.isShortened))
+        .forEach(({ width, bar }) => {
+          const [first, second] = bar.headers;
+          expect(
+            Math.abs(first.width - second.width),
+            `two shortened headers of unequal width at ${width}px`,
+          ).toBeLessThan(FLOOR_WIDTH_TOLERANCE_PX);
+        });
     });
 
     await test.step('the list appears only once the headers are at their floor', async () => {
@@ -401,15 +417,49 @@ test.describe('crowded Power-mode tab bar', () => {
       });
     });
 
+    await test.step('a short title keeps its own width while a long one shrinks', async () => {
+      await resizeFloat(page, panelId, steps[overflowIndex - 1].width);
+      await page.evaluate(
+        ({ id, title }) => {
+          // The renderer sets this global; it is untyped in the Playwright context
+          // eslint-disable-next-line no-type-assertion/no-type-assertion
+          const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
+          updateWebViewDefinitionById(id, { title });
+        },
+        { id: tabIds[0], title: SHORT_TITLE },
+      );
+      await expect(tabButton(page, tabIds[0]).locator('.platform-tab-title-text')).toHaveText(
+        SHORT_TITLE,
+      );
+      await waitForBarToSettle(page, panelId);
+      const [short, long] = (await readBar(page, panelId)).headers;
+      expect(short.isShortened, 'the short title is cut short').toBe(false);
+      expect(long.isShortened, 'the long title is not cut short').toBe(true);
+      expect(short.width, 'the short header is not narrower than the long one').toBeLessThan(
+        long.width,
+      );
+      await page.evaluate(
+        ({ id, title }) => {
+          // The renderer sets this global; it is untyped in the Playwright context
+          // eslint-disable-next-line no-type-assertion/no-type-assertion
+          const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
+          updateWebViewDefinitionById(id, { title });
+        },
+        { id: tabIds[0], title: LONG_TITLES[0] },
+      );
+      await expect(tabButton(page, tabIds[0]).locator('.platform-tab-title-text')).toHaveText(
+        LONG_TITLES[0],
+      );
+    });
+
     await test.step('widening brings the hidden tab back into the bar', async () => {
       const hiddenAt = steps[overflowIndex].width;
       await resizeFloat(page, panelId, hiddenAt);
       const hiddenBar = await readBar(page, panelId);
       expect(hiddenBar.hasOverflowButton, 'list shown again').toBe(true);
-      // Known gap, open for a product decision: the overflow button takes its own width out of the
-      // bar while it shows, so today a hidden tab returns only once the group is wider, by about
-      // that width, than where it was hidden. This step pins that it does return within that
-      // width; a fix would let it return at the width where it was hidden.
+      // Accepted behavior: the overflow button takes its own width out of the bar while it shows,
+      // so a hidden tab returns only once the group is wider, by about that width, than where it
+      // was hidden. This step pins that it does return within that width.
       const latestReturnAt =
         hiddenAt + hiddenBar.overflowButtonWidth + RESIZE_STEP_PX + ROUNDING_SLACK_PX;
       // Every 10px, and the bound itself last, so the message's bound is the width last tried

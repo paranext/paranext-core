@@ -1068,6 +1068,13 @@ export function PlatformTabTitle({
             >
               {title}
             </span>
+            {/* Power mode's floor for a shrinking header: the title again, hidden and capped at the
+                floor width, in the text's grid cell. See `.platform-tab-title-floor`. */}
+            {isPowerMode && (
+              <span className="platform-tab-title-floor" aria-hidden="true">
+                {title}
+              </span>
+            )}
             {/* Always-rendered, invisible full-size measurement clone — see the icon-only-density
                 effect above for why this is measured instead of the visible (possibly collapsed)
                 content. Not shown or reachable: aria-hidden and outside all interactive classes.
