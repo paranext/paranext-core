@@ -10,8 +10,9 @@
  * config, and a --config file outranks them, so extending .eslintrc.js here would switch back on
  * the rules a directory turns off (e2e-tests/.eslintrc.json turns off no-undef, for example).
  *
- * The root .eslintignore skips extensions/ and lib/, so this config does not reach them, and the
- * overrides below for extensions/src/** have no effect yet.
+ * The root .eslintignore skips extensions/ and the lib/ workspaces it lists, and the CI step leaves
+ * out every file under lib/ and extensions/, so the overrides below for extensions/src/** have no
+ * effect yet.
  *
  * TODO(PT-5126): Clear the existing violations, then run this config on every file (extensions
  * included) and drop the changed-files limit.

@@ -386,7 +386,7 @@ jobs:
         run: npm run lint
 
       # The stricter .eslintrc.strict.js rules, on the TypeScript files this pull request adds or
-      # changes outside lib/ and extensions/ (the root .eslintignore skips those). Only changed
+      # changes outside lib/ and extensions/ (the pathspec below leaves those out). Only changed
       # files, because the rest of the repository still has violations.
       # TODO(PT-5126): Lint every file in scope once the existing violations are fixed.
       #
