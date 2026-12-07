@@ -151,28 +151,8 @@ hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself
   tab cut off at the bar's edge would move the "x" out from under the pointer before the release
   (`platform-dock-layout-middle-click.dom-contract.test.tsx`).
 
-rc-tabs, which rc-dock renders its tab bars with, is installed at `11.16.1` (hoisted to
-`node_modules/rc-tabs`) and patched by `patches/rc-tabs+11.16.1.patch`, in both `es/` and `lib/`
-(`rc-tabs-visible-range-patch.test.tsx` pins it). It is not a direct dependency: rc-dock asks for
-`~11.16.1`, so the root `package.json` pins it to exactly `11.16.1` through `overrides`. The patch
-is version-exact, and an unpinned lockfile refresh to a later 11.16.x would drop it, silently on a
-developer machine, where patch-package carries on past a patch it cannot apply. An rc-tabs upgrade
-means moving the override and regenerating the patch together.
-
-- `TabNavList`/`TabNode`: a tab outside the bar's visible range, at either end, gets
-  `.dock-tab-outside-range` (never the active tab, which rc-tabs keeps in view), which Power mode
-  hides with `visibility: hidden` (it keeps its place, so rc-tabs' measurements don't change): a
-  tab is shown whole in the bar or only in the overflow list.
-
-A changed patch is not picked up by an existing install: patch-package fails to apply it over the
-already-patched package and, run locally, carries on. After pulling a change to either patch,
-reinstall rc-dock and rc-tabs (for example, delete `node_modules/rc-dock` and `node_modules/rc-tabs`
-and run `npm install`) and rebuild the renderer DLL (`npm run build:dll`).
-
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
-`adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`). The
-rc-tabs patch is a recorded exception: hiding tabs outside the visible range needs the range rc-tabs
-computes (`adr-tab-bar-hides-tabs-outside-visible-range`).
+`adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`).
 
 ---
 
