@@ -304,8 +304,7 @@ export function PowerTabNavList({
 
   /**
    * Arrow keys walk all tabs of the group in order from the focused tab; Home and End go to its
-   * first and last tab. rc-dock's own handling, which Simple mode keeps, steps from the active
-   * tab.
+   * first and last tab. Simple mode keeps rc-dock's own handling, which steps from the active tab.
    */
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, focusedKey: string) => {
     const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight';
