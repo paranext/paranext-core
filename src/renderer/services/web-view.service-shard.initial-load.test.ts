@@ -1547,22 +1547,36 @@ describe('a window’s layout and the tabs that arrive while it loads', () => {
     };
   }
 
-  test('a tab opened during a window’s first layout load is there after it, and so is the saved layout', async () => {
-    // A dialog or Settings opened into a window the moment it appears lands while that window is
-    // still waiting on main for its saved layout. Both have to survive: the layout the user saved,
-    // and the tab they just asked for.
-    const { module, loadedLayouts, dockedTabs, answerWithTheSavedLayout } =
-      await windowWithFirstLoadWaitingOnItsSavedLayout();
+  test.each([
+    // The layout main hands back is the one that has to land
+    ['a window with a saved layout', 'saved', SAVED_LAYOUT],
+    // Main answers with no layout at all, so whatever empty layout the load builds is the one
+    ['a new window created to receive a routed tab', 'pending-content', expect.anything()],
+  ] as const)(
+    'a tab opened during a window’s first layout load is there after it, and so is the layout (%s)',
+    async (_case, answer, expectedLayout) => {
+      // A dialog or Settings opened into a window the moment it appears lands while that window is
+      // still waiting on main for its layout. Both have to survive: the layout, and the tab the user
+      // just asked for.
+      const {
+        module,
+        loadedLayouts,
+        dockedTabs,
+        answerWithTheSavedLayout,
+        answerAsAWindowWaitingForItsContent,
+      } = await windowWithFirstLoadWaitingOnItsSavedLayout();
 
-    const addingTab = module.addTab({ id: 'early-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
-    await settle();
-    answerWithTheSavedLayout();
-    await addingTab;
-    await settle();
+      const addingTab = module.addTab({ id: 'early-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+      await settle();
+      if (answer === 'saved') answerWithTheSavedLayout();
+      else answerAsAWindowWaitingForItsContent();
+      await addingTab;
+      await settle();
 
-    expect(loadedLayouts).toEqual([SAVED_LAYOUT]);
-    expect(dockedTabs.map((tab) => tab.id)).toContain('early-tab');
-  });
+      expect(loadedLayouts).toEqual([expectedLayout]);
+      expect(dockedTabs.map((tab) => tab.id)).toContain('early-tab');
+    },
+  );
 
   test('a new window a web view was moved into still saves its layout when the move beat its first load', async () => {
     // A move into a new window can land before that window's first layout load has heard back from
