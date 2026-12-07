@@ -489,7 +489,13 @@ function ScriptureTextGridProjectView({
 
   const getRevealAnnouncement = useCallback(
     (resourceName: string) =>
-      formatReplacementString(localizedStrings[REVEAL_ANNOUNCEMENT_KEY] ?? '', { resourceName }),
+      formatReplacementString(
+        resolveLocalizedString(
+          localizedStrings[REVEAL_ANNOUNCEMENT_KEY],
+          'Result shown in {resourceName}',
+        ),
+        { resourceName },
+      ),
     [localizedStrings],
   );
 
