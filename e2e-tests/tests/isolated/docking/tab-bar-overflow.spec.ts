@@ -1,29 +1,42 @@
 /**
- * A crowded Power-mode tab bar, end to end in a real Electron window: headers shrinking before tabs
- * overflow, the overflow list, and the close button.
+ * A crowded Power-mode tab bar, end to end in a real Electron window: the bar never scrolls, shows
+ * only whole tabs, and keeps every other tab in its overflow list.
  *
- * Power-mode tab headers shrink to equal widths and shorten their titles with an ellipsis, down to
- * a floor of the icon and about eight characters (`dock-layout-wrapper.component.scss`, TAB HEADER
- * region); a header whose whole title fits in its share keeps its own width; rc-tabs moves a tab
- * into the overflow list only once the headers cannot shrink further. The overflow list shows every
- * row's close button all the time, at the row's far end. rc-dock's patch keeps a press on a close
- * button from starting a drag or moving focus. All of this depends on real layout and real pointer
- * input, which jsdom has neither of.
+ * A Power-mode tab group whose tabs do not all fit its bar shows a contiguous run of whole tabs
+ * that always includes the active tab (`power-tab-nav-list.component.tsx`, `tab-run.util.ts`);
+ * every other tab is only in the overflow list, which opens from the overflow button. A tab is
+ * never in both, and never cut off at the bar's edge, except when even the active tab alone does
+ * not fit: it is then shown alone. While tabs are in the list, the shown tabs fill the bar from
+ * edge to edge and the bar's end drop zone is not drawn. Activating a listed tab slides the run
+ * only as far as needed to include it; room freed by widening the group is used at once, so a tab
+ * comes back at the same width at which it went into the list. The mouse wheel scrolls nothing. The
+ * list shows every row's close button all the time, at the row's far end. All of this depends on
+ * real layout and real pointer input, which jsdom has neither of.
  *
- * Each test opens a floating tab group, gives its tabs long titles and resizes it by dragging its
- * right edge, so the group's width is under the test's control.
+ * Each test opens a floating tab group of New Tabs with long titles and resizes it by dragging its
+ * right edge, so the group's width is under the test's control. Every long title is cut short at
+ * the same floor, so every tab needs the same room and the number of tabs that fit does not depend
+ * on which tab is active.
  *
- * Two tests, each launching its own Electron instance:
+ * Three tests, each launching its own Electron instance:
  *
- * 1. Headers shrink to equal widths before any tab overflows; a short title keeps its own width while
- *    a long one shrinks; a shortened header's tooltip shows the full title; a hidden tab comes back
- *    when the group is widened.
- * 2. Closing and switching tabs. In the overflow list: every row's close button shows without
- *    hovering, at the row's far end; a click on a row's name switches tabs; a click on a row's "x"
- *    or a middle click on a row closes that row's tab; a press on a row's "x" released elsewhere
- *    changes nothing. In the tab bar: a click on "x" that moves a little still closes the tab, a
- *    press dragged away starts no drag and closes nothing, and the "x" of a header cut off at the
- *    bar's edge closes its tab.
+ * 1. Narrowing the group step by step and widening it again: at every width the bar shows only whole
+ *    tabs, a contiguous run that holds the active tab; the bar and the list together hold every tab
+ *    once, in order; while tabs are in the list the shown tabs fill the bar with no gap at either
+ *    end and the drop zone is not drawn; each width shows the same tabs coming from either side.
+ *    Then, with tabs in the list, the mouse wheel over the bar changes nothing.
+ * 2. With eight tabs and room for four: activating a listed tab brings it into the bar, sliding the
+ *    run only as far as needed (showing 1–4, activating 6 shows 3–6, activating 4 changes nothing,
+ *    activating 1 shows 1–4 again); the arrow keys, Home and End walk every tab of the group,
+ *    listed ones included; widening brings in the next tab to the right, or to the left when the
+ *    run already ends at the last tab, at the same width either way.
+ * 3. Closing, switching and moving tabs. In the overflow list: every row's close button shows without
+ *    hovering, at the row's far end; a click on a row's name switches to that tab and moves
+ *    nothing; a press on a row's "x" released elsewhere changes nothing; a click on a row's "x", a
+ *    press on it that moves a little, or a middle click on a row closes that row's tab, without
+ *    starting a drag; a row dragged by its name onto another group's tab bar moves its tab into
+ *    that group. In the tab bar: a press on "x" dragged away starts no drag and closes nothing, and
+ *    a click on "x" that moves a little still closes the tab.
  *
  * Everything is asserted on web view ids read from the tab titles, never on tab counts alone.
  *
@@ -37,32 +50,33 @@ import { waitForAppReady } from '../../../fixtures/helpers';
 import {
   DRAGGING_LAYER,
   NEW_TAB_WEB_VIEW_TYPE,
+  OPEN_OVERFLOW_LIST,
+  type PanelTabs,
   type Point,
+  activateTab,
+  activeTabIdOf,
+  closeOverflowList,
+  openOverflowList,
+  overflowRow,
   panelLocator,
   panelSelector,
   readBars,
+  readPanelTabs,
   tabButton,
-  tabIdsOf,
   waitForFirstLayoutLoad,
 } from '../../../fixtures/dock-tab-helpers';
 
-/**
- * The overflow list that is open. rc-tabs keeps each group's list in the DOM once it has opened,
- * marking a closed one `dock-dropdown-hidden`, so a window with two crowded groups holds two.
- */
-const OPEN_OVERFLOW_LIST = '.dock-dropdown:not(.dock-dropdown-hidden) .dock-dropdown-menu';
-
-/** Titles long enough that a header has to shorten them well before the floor */
+/** Titles long enough that every header cuts them short at the same floor */
 const LONG_TITLES = [
   'Translator notes for the Gospel of Mark',
   'Back translation of the Book of Ruth',
   'Consultant checking for First Samuel',
   'Interlinear glosses for the Letter to Philemon',
   'Spelling decisions for the whole New Testament',
+  'Biblical terms renderings for the Psalms',
+  'Parallel passages between Kings and Chronicles',
+  'Study notes on the Revelation to John',
 ];
-
-/** A title shorter than the floor, which its header shows whole */
-const SHORT_TITLE = 'Find';
 
 /** The renderer globals these specs call; untyped in the Playwright context */
 type PapiWindow = {
@@ -74,13 +88,10 @@ type PapiWindow = {
   updateWebViewDefinitionById: (id: string, update: { title?: string }) => boolean;
 };
 
-/** How far each resize step of the narrowing sweep moves the group's right edge, in px */
-const RESIZE_STEP_PX = 20;
+/** The widest the floating group is made; every test's tabs fit at this width or overflow */
+const WIDE_PX = 900;
 
-/** `.dock-nav-wrap`'s inline padding (`vars.$space--sm`), in px */
-const NAV_WRAP_PADDING_PX = 8;
-
-/** Slack for sub-pixel layout rounding when comparing widths, in px */
+/** Slack for sub-pixel layout rounding when comparing positions, in px */
 const ROUNDING_SLACK_PX = 2;
 
 /** How close to its row's right edge a row's close button must sit: the row's own padding, in px */
@@ -89,65 +100,51 @@ const ROW_END_PADDING_PX = 16;
 /** The least clear space between a row's title and its close button, in px */
 const MIN_TITLE_TO_CLOSE_GAP_PX = 12;
 
-/** What one header shows: its web view id, width, and whether its title is cut short */
-type HeaderState = {
-  id: string;
-  width: number;
-  isShortened: boolean;
-  isInBar: boolean;
-  /** How far the header reaches past either edge of the bar, in px (0 when wholly inside) */
-  overhang: number;
-  isActive: boolean;
-  /** Whether the header's close button lies wholly inside the header's own box */
-  isCloseInside: boolean;
-};
+/** One tab header drawn in the bar */
+type DrawnTab = { id: string; left: number; right: number; isActive: boolean };
 
-/** What one tab bar shows; `overflowButtonWidth` includes the space before the button */
-type BarState = { headers: HeaderState[]; hasOverflowButton: boolean; overflowButtonWidth: number };
+/** What one tab bar draws */
+type StripState = {
+  tabs: DrawnTab[];
+  /** Whether the bar shows an overflow button */
+  hasOverflowButton: boolean;
+  /** The drop zone's computed `display`, or `absent` if the bar has none */
+  dropZoneDisplay: string;
+  /** `.dock-nav-wrap`'s content box: the room the tabs are laid out in */
+  content: { left: number; right: number };
+};
 
 // #region probes
 
-/** Each header of the panel's bar, and whether rc-tabs shows its overflow button. */
-async function readBar(page: Page, panelId: string): Promise<BarState> {
+/** The tabs the panel's bar draws, with their geometry, and the bar's overflow button and zone. */
+async function readStrip(page: Page, panelId: string): Promise<StripState> {
   return page.evaluate((selector) => {
     const panel = document.querySelector(selector);
-    if (!panel) throw new Error(`no panel ${selector}`);
-    const wrap = panel.querySelector('.dock-nav-wrap')?.getBoundingClientRect();
-    if (!wrap) throw new Error(`no .dock-nav-wrap in ${selector}`);
-    const headers = Array.from(panel.querySelectorAll<HTMLElement>('.dock-nav-list .dock-tab')).map(
-      (tab) => {
-        const rect = tab.getBoundingClientRect();
-        const text = tab.querySelector<HTMLElement>('.platform-tab-title-text');
-        return {
-          id: tab.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? '',
-          width: rect.width,
-          isShortened: !!text && text.scrollWidth > text.clientWidth,
-          isInBar: rect.left >= wrap.left - 1 && rect.right <= wrap.right + 1,
-          overhang: Math.max(0, wrap.left - rect.left, rect.right - wrap.right),
-          isActive: tab.classList.contains('dock-tab-active'),
-          isCloseInside: (() => {
-            const close = tab.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
-            return !!close && close.left >= rect.left - 1 && close.right <= rect.right + 1;
-          })(),
-        };
-      },
-    );
-    const overflowButton = panel.querySelector(
-      '.dock-nav-operations:not(.dock-nav-operations-hidden)',
-    );
-    const overflowButtonRect = overflowButton?.getBoundingClientRect();
-    const extraContentRect = panel.querySelector('.dock-extra-content')?.getBoundingClientRect();
+    const wrap = panel?.querySelector('.dock-nav-wrap');
+    if (!panel || !wrap) throw new Error(`no .dock-nav-wrap in ${selector}`);
+    const wrapRect = wrap.getBoundingClientRect();
+    const wrapStyle = getComputedStyle(wrap);
+    const startInset =
+      (parseFloat(wrapStyle.paddingLeft) || 0) + (parseFloat(wrapStyle.borderLeftWidth) || 0);
+    const endInset =
+      (parseFloat(wrapStyle.paddingRight) || 0) + (parseFloat(wrapStyle.borderRightWidth) || 0);
+    const tabs = Array.from(wrap.querySelectorAll('.dock-nav-list > .dock-tab')).map((tab) => {
+      const rect = tab.getBoundingClientRect();
+      return {
+        id: tab.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? '',
+        left: rect.left,
+        right: rect.right,
+        isActive: tab.classList.contains('dock-tab-active'),
+      };
+    });
+    const zone = panel.querySelector('.platform-tab-bar-drop-zone');
     return {
-      headers,
-      hasOverflowButton: !!overflowButton,
-      // The room the button takes from the bar: from the end of the content before it (the "+"
-      // button's box) to its own end, so any space between the two counts too. This relies on
-      // `.dock-nav-operations` following `.dock-extra-content` (their `order` rules in
-      // dock-layout-wrapper.component.scss); a negative distance falls back to the button's width.
-      overflowButtonWidth:
-        overflowButtonRect && extraContentRect && overflowButtonRect.right > extraContentRect.right
-          ? overflowButtonRect.right - extraContentRect.right
-          : (overflowButtonRect?.width ?? 0),
+      tabs,
+      hasOverflowButton: !!panel.querySelector(
+        '.dock-nav-operations:not(.dock-nav-operations-hidden) .dock-nav-more',
+      ),
+      dropZoneDisplay: zone ? getComputedStyle(zone).display : 'absent',
+      content: { left: wrapRect.left + startInset, right: wrapRect.right - endInset },
     };
   }, panelSelector(panelId));
 }
@@ -159,9 +156,9 @@ async function panelWidth(page: Page, panelId: string): Promise<number> {
   return box.width;
 }
 
-/** The overflow list's rows: each row's tab id and the rects of its row, title and close button. */
+/** The open overflow list's rows: each row's tab id and the rects of its row, title and close. */
 async function readOverflowRows(page: Page) {
-  return page.locator(`${OPEN_OVERFLOW_LIST} .dock-dropdown-menu-item`).evaluateAll((rows) =>
+  return page.locator(`${OPEN_OVERFLOW_LIST} li.dock-dropdown-menu-item`).evaluateAll((rows) =>
     rows.map((row) => {
       const rect = (element: Element | null) => {
         const box = element?.getBoundingClientRect();
@@ -177,6 +174,103 @@ async function readOverflowRows(page: Page) {
       };
     }),
   );
+}
+
+/** The web view id of the element that has keyboard focus, read from its tab header. */
+async function focusedTabId(page: Page): Promise<string | undefined> {
+  const id = await page.evaluate(
+    () =>
+      document.activeElement
+        ?.closest('[role="tab"]')
+        ?.querySelector('[data-web-view-id]')
+        ?.getAttribute('data-web-view-id') ?? '',
+  );
+  return id || undefined;
+}
+
+// #endregion
+
+// #region checks
+
+/**
+ * Assert that the bar draws only whole tabs, inside its content box. The one exception: an active
+ * tab too wide for the bar on its own, shown alone while the others are listed, may be cut off at
+ * its end.
+ */
+function expectWholeTabs(label: string, strip: StripState): boolean {
+  const isActiveAloneTooWide =
+    strip.hasOverflowButton &&
+    strip.tabs.length === 1 &&
+    strip.tabs[0].right - strip.tabs[0].left > strip.content.right - strip.content.left;
+  strip.tabs.forEach((tab) => {
+    expect(tab.left, `${label}: tab ${tab.id} starts inside the bar`).toBeGreaterThanOrEqual(
+      strip.content.left - ROUNDING_SLACK_PX,
+    );
+    if (!isActiveAloneTooWide)
+      expect(tab.right, `${label}: tab ${tab.id} ends inside the bar`).toBeLessThanOrEqual(
+        strip.content.right + ROUNDING_SLACK_PX,
+      );
+  });
+  return isActiveAloneTooWide;
+}
+
+/**
+ * Assert the rules of a never-scrolling bar on one reading: the bar's tabs and the list's tabs are
+ * the group's tabs, each once, in order, the bar's a contiguous run holding the active tab; the bar
+ * draws only whole tabs (one active tab too wide for the bar may be cut off when alone); while tabs
+ * are in the list the shown tabs fill the bar from edge to edge and the drop zone is not drawn, and
+ * while all fit the drop zone is drawn.
+ */
+function expectNeverScrollingBar(
+  label: string,
+  strip: StripState,
+  panelTabs: PanelTabs,
+  allIds: string[],
+): void {
+  const { bar, list } = panelTabs;
+  expect(
+    strip.tabs.map((tab) => tab.id),
+    `${label}: the bar's drawn tabs`,
+  ).toEqual(bar);
+  expect(bar.length, `${label}: tabs in the bar`).toBeGreaterThan(0);
+  expect(
+    bar.filter((id) => list.includes(id)),
+    `${label}: tabs both in the bar and in the list`,
+  ).toEqual([]);
+  const start = allIds.indexOf(bar[0]);
+  expect(start, `${label}: the bar's first tab is one of the group's`).toBeGreaterThanOrEqual(0);
+  expect(bar, `${label}: the bar shows a contiguous run of the group's tabs`).toEqual(
+    allIds.slice(start, start + bar.length),
+  );
+  expect(list, `${label}: the list holds every other tab, in order`).toEqual([
+    ...allIds.slice(0, start),
+    ...allIds.slice(start + bar.length),
+  ]);
+  expect(
+    strip.tabs.filter((tab) => tab.isActive).map((tab) => tab.id),
+    `${label}: one active tab, in the bar`,
+  ).toHaveLength(1);
+  expect(strip.hasOverflowButton, `${label}: overflow button exactly while tabs are listed`).toBe(
+    list.length > 0,
+  );
+
+  const isActiveAloneTooWide = expectWholeTabs(label, strip);
+
+  if (list.length > 0) {
+    expect(
+      Math.abs(strip.tabs[0].left - strip.content.left),
+      `${label}: gap before the first shown tab`,
+    ).toBeLessThanOrEqual(ROUNDING_SLACK_PX);
+    if (!isActiveAloneTooWide)
+      expect(
+        Math.abs(strip.tabs[strip.tabs.length - 1].right - strip.content.right),
+        `${label}: gap after the last shown tab`,
+      ).toBeLessThanOrEqual(ROUNDING_SLACK_PX);
+    expect(strip.dropZoneDisplay, `${label}: the drop zone while tabs are listed`).toBe('none');
+  } else {
+    expect(strip.dropZoneDisplay, `${label}: the drop zone while all tabs fit`).not.toBe('none');
+    expect(strip.dropZoneDisplay, `${label}: the drop zone while all tabs fit`).not.toBe('absent');
+  }
 }
 
 // #endregion
@@ -240,13 +334,23 @@ async function openLongTitledFloat(
     { ids: tabIds, titles: LONG_TITLES },
   );
   await expect(async () => {
-    expect(await tabIdsOf(page, panelId)).toEqual(tabIds);
+    const { bar, list } = await readPanelTabs(page, panelId);
+    expect([...bar, ...list].sort()).toEqual([...tabIds].sort());
     const titles = await panelLocator(page, panelId)
       .locator('.dock-nav-list .platform-tab-title-text')
       .allTextContents();
-    expect(titles).toEqual(LONG_TITLES.slice(0, count));
+    expect(titles).toEqual(bar.map((id) => LONG_TITLES[tabIds.indexOf(id)]));
   }).toPass({ timeout: 30_000 });
   return { panelId, tabIds };
+}
+
+/** Poll the bar until two readings 300ms apart agree. */
+async function waitForBarToSettle(page: Page, panelId: string): Promise<void> {
+  await expect(async () => {
+    const first = await readStrip(page, panelId);
+    await page.waitForTimeout(300);
+    expect(await readStrip(page, panelId)).toEqual(first);
+  }).toPass({ timeout: 10_000 });
 }
 
 /**
@@ -268,312 +372,260 @@ async function resizeFloat(page: Page, panelId: string, width: number): Promise<
   return panelWidth(page, panelId);
 }
 
-/**
- * Resize the floating panel to `width` coming from wider, as a narrowing sweep does: coming back
- * from an overflow, a hidden tab returns only once the bar is also wider by the overflow button's
- * width (see the widening step), so the same width can show a different bar from either side.
- */
-async function resizeFloatFromWider(page: Page, panelId: string, width: number): Promise<number> {
-  await resizeFloat(page, panelId, 600);
-  return resizeFloat(page, panelId, width);
-}
-
-/** Poll the bar until two readings 300ms apart agree. */
-async function waitForBarToSettle(page: Page, panelId: string): Promise<void> {
-  await expect(async () => {
-    const first = await readBar(page, panelId);
-    await page.waitForTimeout(300);
-    expect(await readBar(page, panelId)).toEqual(first);
-  }).toPass({ timeout: 10_000 });
-}
-
-/** Open the panel's overflow list and wait for its rows. */
-async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
-  await expect
-    .poll(async () => (await readBar(page, panelId)).hasOverflowButton, {
-      message: `group ${panelId} no longer overflows, so it has no overflow list to open`,
-    })
-    .toBe(true);
-  const list = page.locator(OPEN_OVERFLOW_LIST);
-  await expect(async () => {
-    await panelLocator(page, panelId).locator('.dock-nav-more').hover();
-    await expect(list).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 15_000 });
-  return list;
-}
-
-/** The overflow list's row for the tab showing `webViewId`. */
-function overflowRow(page: Page, webViewId: string): Locator {
-  return page.locator(`${OPEN_OVERFLOW_LIST} .dock-dropdown-menu-item`, {
-    has: page.locator(`[data-web-view-id="${webViewId}"]`),
-  });
-}
-
 async function centerOfLocator(locator: Locator): Promise<Point> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('element has no box');
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-/** The ids of the tabs the open overflow list shows, other than the panel's active tab. */
-async function listedInactiveTabs(page: Page, panelId: string): Promise<string[]> {
-  const active = await activeTabId(page, panelId);
-  const listed = (await readOverflowRows(page)).map((row) => row.id).filter((id) => id !== active);
-  if (listed.length === 0) throw new Error('the overflow list shows no inactive tab');
+/** The ids of the tabs the open overflow list shows. */
+async function listedTabs(page: Page): Promise<string[]> {
+  const listed = (await readOverflowRows(page)).map((row) => row.id);
+  if (listed.length === 0) throw new Error('the overflow list shows no tab');
   return listed;
 }
 
-/** Retitle the tab showing `webViewId` and wait until its header shows the new title. */
-async function setTabTitle(page: Page, webViewId: string, title: string): Promise<void> {
-  await page.evaluate(
-    ({ id, newTitle }) => {
-      // The renderer sets this global; it is untyped in the Playwright context
-      // eslint-disable-next-line no-type-assertion/no-type-assertion
-      const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
-      updateWebViewDefinitionById(id, { title: newTitle });
-    },
-    { id: webViewId, newTitle: title },
-  );
-  await expect(tabButton(page, webViewId).locator('.platform-tab-title-text')).toHaveText(title);
-}
-
-/** The id of the panel's active tab. */
-async function activeTabId(page: Page, panelId: string): Promise<string | undefined> {
-  return (
-    (await panelLocator(page, panelId)
-      .locator('.dock-nav-list .dock-tab-active [data-web-view-id]')
-      .first()
-      .getAttribute('data-web-view-id')) ?? undefined
-  );
+/** Narrow the group from {@link WIDE_PX} in `stepPx` steps until its bar shows `count` tabs. */
+async function narrowUntilBarShows(
+  page: Page,
+  panelId: string,
+  count: number,
+  stepPx: number,
+): Promise<number> {
+  await resizeFloat(page, panelId, WIDE_PX);
+  for (let width = WIDE_PX; width >= 150; width -= stepPx) {
+    // Sequential on purpose: each resize must settle before the bar is read
+    // eslint-disable-next-line no-await-in-loop
+    const settled = await resizeFloat(page, panelId, width);
+    // Sequential on purpose: the settled bar is read before the next resize
+    // eslint-disable-next-line no-await-in-loop
+    const shown = (await readStrip(page, panelId)).tabs.length;
+    if (shown === count) return settled;
+    if (shown < count)
+      throw new Error(`at ${settled}px the bar went from more than ${count} tabs to ${shown}`);
+  }
+  throw new Error(`the bar never showed ${count} tabs down to 150px`);
 }
 
 // #endregion
 
 test.use({
-  // Headers shrink, and the overflow list keeps its close buttons, only in Power mode.
-  // firstRunComplete because the wizard is a modal that aria-hides the app. DEV_NOISY=false gives
-  // the window the single-Home-tab layout.
+  // The never-scrolling bar is Power mode's. firstRunComplete because the wizard is a modal that
+  // aria-hides the app. DEV_NOISY=false gives the window the single-Home-tab layout.
   interfaceMode: 'power',
   seedSettings: { 'platform.firstRunComplete': true },
   electronLaunchOptions: { isolatedProjectRoot: true },
 });
 
 test.describe('crowded Power-mode tab bar', () => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
 
   async function setUp(page: Page): Promise<void> {
     await waitForAppReady(page, { timeout: 180_000 });
     await waitForFirstLayoutLoad(page);
   }
 
-  test('headers shrink before any tab overflows, and a hidden tab returns when widened', async ({
+  test('the bar shows whole tabs only, and every tab once in the bar or the list, at every width', async ({
     mainPage: page,
   }) => {
     await setUp(page);
-    const { panelId, tabIds } = await openLongTitledFloat(page, 2, 900);
+    const { panelId, tabIds } = await openLongTitledFloat(page, 6, WIDE_PX);
+    await activateTab(page, tabIds[tabIds.length - 1]);
 
-    await test.step('a wide group shows both full titles', async () => {
-      await resizeFloat(page, panelId, 900);
-      const bar = await readBar(page, panelId);
-      expect(bar.hasOverflowButton, 'overflow button at 900px').toBe(false);
-      expect(bar.headers.map((header) => header.isShortened)).toEqual([false, false]);
-    });
+    const widths: number[] = [];
+    for (let width = WIDE_PX; width >= 150; width -= 30) widths.push(width);
+    type Reading = { settled: number; panelTabs: PanelTabs };
+    const narrowing: Reading[] = [];
+    const widening: Reading[] = [];
 
-    await test.step('activating a tab with room for every title shifts no header', async () => {
-      const before = (await readBar(page, panelId)).headers.map((header) => header.width);
-      const inactive = tabIds.find((id) => id !== tabIds[tabIds.length - 1]) ?? tabIds[0];
-      await tabButton(page, inactive).locator('.platform-tab-title-text').click();
-      await expect.poll(() => activeTabId(page, panelId)).toBe(inactive);
-      await waitForBarToSettle(page, panelId);
-      const after = (await readBar(page, panelId)).headers.map((header) => header.width);
-      after.forEach((width, index) =>
-        expect(
-          Math.abs(width - before[index]),
-          `header ${index} changed width when another tab became active`,
-        ).toBeLessThan(ROUNDING_SLACK_PX),
-      );
-      // Back to the last tab active, as the sweep below expects
-      await tabButton(page, tabIds[tabIds.length - 1])
-        .locator('.platform-tab-title-text')
-        .click();
-      await expect.poll(() => activeTabId(page, panelId)).toBe(tabIds[tabIds.length - 1]);
-    });
-
-    // Narrow in steps until a tab overflows, recording what the bar shows at each width
-    const steps: { width: number; bar: BarState }[] = [];
-    await test.step('narrow the group step by step until a tab moves into the overflow list', async () => {
-      for (let width = 600; width >= 180; width -= RESIZE_STEP_PX) {
+    const sweep = async (direction: string, sweepWidths: number[], readings: Reading[]) => {
+      for (let index = 0; index < sweepWidths.length; index++) {
         // Sequential on purpose: each width is read before the next resize
         // eslint-disable-next-line no-await-in-loop
-        const settled = await resizeFloat(page, panelId, width);
-        // Sequential on purpose: each resize must settle before the next one is read
+        const settled = await resizeFloat(page, panelId, sweepWidths[index]);
+        // Sequential on purpose: the settled bar is read before the next resize
         // eslint-disable-next-line no-await-in-loop
-        const bar = await readBar(page, panelId);
-        steps.push({ width: settled, bar });
-        if (bar.hasOverflowButton) break;
+        const strip = await readStrip(page, panelId);
+        // Checked before the list is read, from the bar's geometry alone
+        expectWholeTabs(`${direction} at ${settled}px`, strip);
+        // Sequential on purpose: the list is read at the same width as the bar
+        // eslint-disable-next-line no-await-in-loop
+        const panelTabs = await readPanelTabs(page, panelId);
+        expectNeverScrollingBar(`${direction} at ${settled}px`, strip, panelTabs, tabIds);
+        readings.push({ settled, panelTabs });
       }
+    };
+
+    await test.step('narrow the group step by step', async () =>
+      sweep('narrowing', widths, narrowing));
+    await test.step('widen it again step by step', async () =>
+      sweep('widening', [...widths].reverse(), widening));
+
+    await test.step('the sweep went through every kind of bar', async () => {
+      // Positive controls: without these, a sweep that never overflowed would pass every check
+      expect(narrowing[0].panelTabs.list, `nothing listed at ${narrowing[0].settled}px`).toEqual(
+        [],
+      );
+      const listedBarLengths = new Set(
+        narrowing
+          .filter((reading) => reading.panelTabs.list.length > 0)
+          .map((reading) => reading.panelTabs.bar.length),
+      );
+      expect(
+        [...listedBarLengths].filter((length) => length >= 2).length,
+        'widths with tabs listed and at least two tabs shown, of different counts',
+      ).toBeGreaterThanOrEqual(2);
     });
 
-    expect(
-      steps[0].bar.hasOverflowButton,
-      `the overflow list already shows at ${steps[0].width}px; the sweep must start wider`,
-    ).toBe(false);
-    const overflowIndex = steps.findIndex((step) => step.bar.hasOverflowButton);
-    expect(
-      overflowIndex,
-      `no tab moved into the overflow list down to ${steps[steps.length - 1].width}px ` +
-        `(or the floating group stopped shrinking above that)`,
-    ).toBeGreaterThan(0);
-
-    await test.step('both headers stay in the bar, shortened, before the list appears', async () => {
-      const beforeOverflow = steps.slice(0, overflowIndex);
-      // Known, unchanged here: rc-tabs counts `.dock-nav-wrap`'s inline padding as room for tabs, so
-      // a header can reach up to that padding past the bar's edge before the list appears
-      beforeOverflow.forEach(({ width, bar }) => {
-        bar.headers.forEach((header) =>
-          expect(
-            header.overhang,
-            `header ${header.id} reaches past the bar's edge by more than its padding at ${width}px`,
-          ).toBeLessThanOrEqual(NAV_WRAP_PADDING_PX + ROUNDING_SLACK_PX),
+    await test.step('each width shows the same tabs coming from either side', async () => {
+      let compared = 0;
+      widening.forEach((reading) => {
+        const match = narrowing.find((other) => Math.abs(other.settled - reading.settled) < 0.5);
+        if (!match) return;
+        compared += 1;
+        expect(reading.panelTabs, `at ${reading.settled}px, widening vs narrowing`).toEqual(
+          match.panelTabs,
         );
       });
-      const shortenedAndAllShown = beforeOverflow.some(({ bar }) =>
-        bar.headers.every((header) => header.isShortened),
-      );
-      expect(shortenedAndAllShown, 'no width showed both headers shortened without a list').toBe(
-        true,
-      );
-      // Equal shares hold while neither header is at its narrowest, the widths both had once the
-      // list appeared (an inactive header's narrowest is less, by the close button's room)
-      const narrowest = steps[overflowIndex].bar.headers.map((header) => header.width);
-      beforeOverflow
-        .filter(({ bar }) =>
-          bar.headers.every(
-            (header, index) =>
-              header.isShortened && header.width > narrowest[index] + RESIZE_STEP_PX,
-          ),
-        )
-        .forEach(({ width, bar }) => {
-          const [first, second] = bar.headers;
-          expect(
-            Math.abs(first.width - second.width),
-            `two shortened headers of unequal width at ${width}px`,
-          ).toBeLessThan(ROUNDING_SLACK_PX + 1);
-        });
+      expect(compared, 'widths reached in both directions').toBeGreaterThan(widths.length / 2);
     });
 
-    await test.step('the list appears only once the headers are at their floor', async () => {
-      const { bar } = steps[overflowIndex];
-      expect(
-        bar.headers.every((header) => header.isShortened),
-        'a header still shows its whole title when the list appears',
-      ).toBe(true);
-      // The active header keeps its close button, inside its own box, at the floor
-      const active = bar.headers.find((header) => header.isActive);
-      expect(active?.isCloseInside, "the active header's close button spills out of it").toBe(true);
-      // The active header keeps its close button's room; an inactive one gives it to the title
-      const [inactiveAtFloor, activeAtFloor] = bar.headers;
-      expect(
-        inactiveAtFloor.width,
-        'the inactive header is not narrower than the active one at the floor',
-      ).toBeLessThan(activeAtFloor.width);
-      // Just before the list appeared, the headers were already near their floors: within the room
-      // the last resize step took away, with slack for the strip scrolling once the list appears
-      const lastWithoutList = steps[overflowIndex - 1];
-      const total = (headers: HeaderState[]) =>
-        headers.reduce((sum, header) => sum + header.width, 0);
-      const stepTaken = lastWithoutList.width - steps[overflowIndex].width;
-      expect(
-        total(lastWithoutList.bar.headers) - total(bar.headers),
-        `the headers were not near their floors just before the list appeared (step ${stepTaken}px)`,
-      ).toBeLessThan(2 * stepTaken);
+    await test.step('the mouse wheel over the bar scrolls nothing', async () => {
+      const crowded = narrowing.find(
+        (reading) => reading.panelTabs.list.length > 0 && reading.panelTabs.bar.length >= 2,
+      );
+      if (!crowded) throw new Error('no width showed two tabs with others listed');
+      await resizeFloat(page, panelId, WIDE_PX);
+      await resizeFloat(page, panelId, crowded.settled);
+      const before = await readStrip(page, panelId);
+      const beforeTabs = await readPanelTabs(page, panelId);
+      expect(beforeTabs.list.length, 'tabs listed before the wheel').toBeGreaterThan(0);
+      const wrapCenter = await centerOfLocator(
+        panelLocator(page, panelId).locator('.dock-nav-wrap'),
+      );
+      await page.mouse.move(wrapCenter.x, wrapCenter.y);
+      await page.mouse.wheel(0, 400);
+      await page.mouse.wheel(400, 0);
+      await page.mouse.wheel(0, -400);
+      await page.mouse.wheel(-400, 0);
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(600);
+      expect(await readStrip(page, panelId), 'the bar after the wheel').toEqual(before);
+      expect(await readPanelTabs(page, panelId), 'the tabs after the wheel').toEqual(beforeTabs);
     });
+  });
 
-    await test.step('hovering an inactive header changes no header width', async () => {
-      await resizeFloatFromWider(page, panelId, steps[overflowIndex - 1].width);
-      await page.mouse.move(5, 5);
+  test('activating a listed tab slides the run only as far as needed', async ({
+    mainPage: page,
+  }) => {
+    await setUp(page);
+    const { panelId, tabIds: t } = await openLongTitledFloat(page, 8, WIDE_PX);
+
+    const expectRun = async (label: string, first: number, active: number) => {
       await waitForBarToSettle(page, panelId);
-      const before = (await readBar(page, panelId)).headers.map((header) => header.width);
-      await tabButton(page, tabIds[0]).hover();
-      await expect(tabButton(page, tabIds[0]).locator('.dock-tab-close-btn')).toBeVisible();
-      const after = (await readBar(page, panelId)).headers.map((header) => header.width);
-      after.forEach((width, index) =>
-        expect(
-          Math.abs(width - before[index]),
-          `header ${index} changed width while an inactive header is hovered`,
-        ).toBeLessThan(ROUNDING_SLACK_PX),
-      );
+      const panelTabs = await readPanelTabs(page, panelId);
+      expect(panelTabs, `${label}: tabs ${first + 1}–${first + 4} shown`).toEqual({
+        bar: t.slice(first, first + 4),
+        list: [...t.slice(0, first), ...t.slice(first + 4)],
+      });
+      expect(await activeTabIdOf(page, panelId), `${label}: active tab`).toBe(t[active]);
+      expectNeverScrollingBar(label, await readStrip(page, panelId), panelTabs, t);
+    };
+
+    const fourWidth = await test.step('narrow until the bar shows four tabs', async () =>
+      narrowUntilBarShows(page, panelId, 4, 10));
+
+    await test.step('activate tab 1: tabs 1–4 shown', async () => {
+      await activateTab(page, t[0]);
+      await expectRun('tab 1 active', 0, 0);
     });
 
-    await test.step('a shortened header shows its full title in a tooltip', async () => {
-      await resizeFloatFromWider(page, panelId, steps[overflowIndex - 1].width);
-      await tabButton(page, tabIds[0]).locator('.platform-tab-title-text').hover();
-      await expect(page.locator('.platform-tab-tooltip').first()).toContainText(LONG_TITLES[0], {
-        timeout: 5_000,
+    await test.step('activate tab 6 from the list: the run slides to 3–6', async () => {
+      await openOverflowList(page, panelId);
+      expect(await listedTabs(page), 'tab 6 is listed').toContain(t[5]);
+      await overflowRow(page, t[5]).locator('.platform-tab-title-text').click();
+      await expectRun('tab 6 activated from the list', 2, 5);
+    });
+
+    await test.step('activate tab 4, already shown: nothing moves', async () => {
+      await activateTab(page, t[3]);
+      await expectRun('tab 4 active', 2, 3);
+    });
+
+    await test.step('activate tab 1 from the list: the run slides back to 1–4', async () => {
+      await activateTab(page, t[0]);
+      await expectRun('tab 1 active again', 0, 0);
+    });
+
+    await test.step('arrow keys, Home and End walk every tab of the group', async () => {
+      await activateTab(page, t[3]);
+      await expectRun('tab 4 active', 0, 3);
+      /**
+       * Focus the active tab's header, press `key`, and check that focus followed to `t[active]`.
+       * Reading the list (in `expectRun`) moves focus to the overflow button, so focus is set again
+       * before every key.
+       */
+      const pressOnActiveTab = async (key: string, from: number, active: number) => {
+        await tabButton(page, t[from]).focus();
+        await page.keyboard.press(key);
+        await expect.poll(() => focusedTabId(page), `focus after ${key}`).toBe(t[active]);
+      };
+      await pressOnActiveTab('ArrowRight', 3, 4);
+      await expectRun('ArrowRight from tab 4', 1, 4);
+      await pressOnActiveTab('End', 4, 7);
+      await expectRun('End', 4, 7);
+      await pressOnActiveTab('ArrowLeft', 7, 6);
+      await expectRun('ArrowLeft from tab 8', 4, 6);
+      await pressOnActiveTab('Home', 6, 0);
+      await expectRun('Home', 0, 0);
+    });
+
+    let joinWidth = 0;
+    await test.step('widening brings in the next tab to the right', async () => {
+      await resizeFloat(page, panelId, fourWidth);
+      await expectRun('back at four tabs', 0, 0);
+      for (let width = fourWidth + 5; width <= fourWidth + 300; width += 5) {
+        // Sequential on purpose: each resize must settle before the bar is read
+        // eslint-disable-next-line no-await-in-loop
+        const settled = await resizeFloat(page, panelId, width);
+        // Sequential on purpose: the settled bar is read before the next resize
+        // eslint-disable-next-line no-await-in-loop
+        if ((await readStrip(page, panelId)).tabs.length > 4) {
+          joinWidth = settled;
+          break;
+        }
+      }
+      expect(joinWidth, 'a fifth tab joined the bar').toBeGreaterThan(0);
+      expect(await readPanelTabs(page, panelId)).toEqual({
+        bar: t.slice(0, 5),
+        list: t.slice(5),
       });
     });
 
-    await test.step('a short title keeps its own width while a long one shrinks', async () => {
-      await resizeFloatFromWider(page, panelId, steps[overflowIndex - 1].width);
-      await setTabTitle(page, tabIds[0], SHORT_TITLE);
+    await test.step('when the run ends at the last tab, widening brings in the tab to its left', async () => {
+      await resizeFloat(page, panelId, joinWidth - 5);
+      await activateTab(page, t[7]);
+      await expectRun('tab 8 active, just narrower than the join width', 4, 7);
+      await resizeFloat(page, panelId, joinWidth);
       await waitForBarToSettle(page, panelId);
-      const [short, long] = (await readBar(page, panelId)).headers;
-      expect(short.isShortened, 'the short title is cut short').toBe(false);
-      expect(long.isShortened, 'the long title is not cut short').toBe(true);
-      expect(short.width, 'the short header is not narrower than the long one').toBeLessThan(
-        long.width,
-      );
-      await setTabTitle(page, tabIds[0], LONG_TITLES[0]);
+      expect(await readPanelTabs(page, panelId), `tab 4 joins at ${joinWidth}px`).toEqual({
+        bar: t.slice(3),
+        list: t.slice(0, 3),
+      });
     });
 
-    await test.step('widening brings the hidden tab back into the bar', async () => {
-      // Narrow from wider, 10px at a time, until a tab moves into the list again
-      await resizeFloat(page, panelId, 600);
-      let hiddenAt: number | undefined;
-      for (let width = steps[overflowIndex].width + 40; width >= 180; width -= 10) {
-        // Sequential on purpose: each resize must settle before the next one is read
-        // eslint-disable-next-line no-await-in-loop
-        const settled = await resizeFloat(page, panelId, width);
-        // Sequential on purpose: each resize must settle before the next one is read
-        // eslint-disable-next-line no-await-in-loop
-        if ((await readBar(page, panelId)).hasOverflowButton) {
-          hiddenAt = settled;
-          break;
-        }
-      }
-      if (hiddenAt === undefined) throw new Error('no width moved a tab into the list again');
-      const hiddenBar = await readBar(page, panelId);
-      // Accepted behavior: the overflow button takes its own width out of the bar while it shows,
-      // so a hidden tab returns only once the group is wider, by about that width, than where it
-      // was hidden. This step pins that it does return within that width.
-      const latestReturnAt =
-        hiddenAt + hiddenBar.overflowButtonWidth + RESIZE_STEP_PX + ROUNDING_SLACK_PX;
-      // Every 10px, and the bound itself last, so the message's bound is the width last tried
-      const widths: number[] = [];
-      for (let width = hiddenAt + 10; width < latestReturnAt; width += 10) widths.push(width);
-      widths.push(latestReturnAt);
-      let returnedAt: number | undefined;
-      for (let index = 0; index < widths.length; index++) {
-        const width = widths[index];
-        // Sequential on purpose: each resize must settle before the next one is read
-        // eslint-disable-next-line no-await-in-loop
-        const settled = await resizeFloat(page, panelId, width);
-        // Sequential on purpose: each resize must settle before the next one is read
-        // eslint-disable-next-line no-await-in-loop
-        const bar = await readBar(page, panelId);
-        if (
-          !bar.hasOverflowButton &&
-          bar.headers.every((header) => header.overhang <= NAV_WRAP_PADDING_PX + ROUNDING_SLACK_PX)
-        ) {
-          returnedAt = settled;
-          break;
-        }
-      }
+    await test.step('the same widths show the same tabs coming from wider', async () => {
+      await resizeFloat(page, panelId, WIDE_PX);
+      await resizeFloat(page, panelId, joinWidth);
       expect(
-        returnedAt,
-        `the hidden tab did not come back by ${latestReturnAt}px: where it was hidden ` +
-          `(${hiddenAt}px) plus the overflow button (${hiddenBar.overflowButtonWidth}px) and a step`,
-      ).toBeDefined();
+        (await readPanelTabs(page, panelId)).bar,
+        `five tabs at ${joinWidth}px from wider`,
+      ).toEqual(t.slice(3));
+      await resizeFloat(page, panelId, joinWidth - 5);
+      expect(
+        (await readPanelTabs(page, panelId)).bar,
+        `four tabs at ${joinWidth - 5}px from wider`,
+      ).toEqual(t.slice(4));
     });
   });
 
@@ -581,18 +633,30 @@ test.describe('crowded Power-mode tab bar', () => {
     mainPage: page,
   }) => {
     await setUp(page);
-    const { panelId, tabIds } = await openLongTitledFloat(page, 5, 900);
-    await resizeFloat(page, panelId, 300);
-    await expect.poll(async () => (await readBar(page, panelId)).hasOverflowButton).toBe(true);
+    const { panelId, tabIds } = await openLongTitledFloat(page, 7, WIDE_PX);
+    await narrowUntilBarShows(page, panelId, 2, 10);
+    // The window's own docked group, holding the Home tab: the other group a row is dragged onto
+    const dockedBar = (await readBars(page)).find((bar) => bar.panelId !== panelId);
+    if (!dockedBar || dockedBar.tabIds.length === 0)
+      throw new Error('no other tab group with a tab besides the floating one');
+    const { panelId: dockedPanelId } = dockedBar;
+    const dockedLastTab = dockedBar.tabIds[dockedBar.tabIds.length - 1];
+
+    /** Every tab of the group, bar and list merged back into tab order */
+    const allTabsInOrder = async () => {
+      const { bar, list } = await readPanelTabs(page, panelId);
+      return [...bar, ...list].sort((a, b) => tabIds.indexOf(a) - tabIds.indexOf(b));
+    };
 
     await test.step('every row shows its close button without hovering, at the row end', async () => {
+      const { list } = await readPanelTabs(page, panelId);
       await openOverflowList(page, panelId);
       const rows = await readOverflowRows(page);
-      // The list holds the tabs rc-tabs does not count as visible in the bar
+      expect(
+        rows.map((row) => row.id),
+        'the rows are the listed tabs',
+      ).toEqual(list);
       expect(rows.length, 'rows in the overflow list').toBeGreaterThan(1);
-      rows.forEach((row) =>
-        expect(tabIds, `row ${row.id} is one of the group's tabs`).toContain(row.id),
-      );
       const closeRights = rows.map((row) => row.close?.right ?? Number.NaN);
       rows.forEach((row) => {
         if (!row.row || !row.title || !row.close) throw new Error(`row ${row.id} is incomplete`);
@@ -609,20 +673,31 @@ test.describe('crowded Power-mode tab bar', () => {
         Math.max(...closeRights) - Math.min(...closeRights),
         'close buttons line up',
       ).toBeLessThan(1);
+      await closeOverflowList(page);
     });
 
-    await test.step('a click on a row’s name switches to that tab and closes nothing', async () => {
-      const list = await openOverflowList(page, panelId);
-      const target = (await listedInactiveTabs(page, panelId))[0];
+    await test.step('a click on a row’s name only switches to that tab: it closes and moves nothing', async () => {
+      const barsBefore = await readBars(page);
+      await openOverflowList(page, panelId);
+      const target = (await listedTabs(page))[0];
       await overflowRow(page, target).locator('.platform-tab-title-text').click();
-      await expect(list).toBeHidden();
-      await expect.poll(() => activeTabId(page, panelId)).toBe(target);
-      expect(await tabIdsOf(page, panelId)).toEqual(tabIds);
+      await expect(page.locator(OPEN_OVERFLOW_LIST)).toHaveCount(0);
+      await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0);
+      expect(
+        (await readBars(page)).map((bar) => bar.panelId),
+        'the same tab groups after the click',
+      ).toEqual(barsBefore.map((bar) => bar.panelId));
+      await expect.poll(() => activeTabIdOf(page, panelId)).toBe(target);
+      await waitForBarToSettle(page, panelId);
+      const panelTabs = await readPanelTabs(page, panelId);
+      expect(panelTabs.bar, 'the activated tab is in the bar').toContain(target);
+      expect(panelTabs.list, 'the activated tab left the list').not.toContain(target);
+      expectNeverScrollingBar('after switching', await readStrip(page, panelId), panelTabs, tabIds);
     });
 
     await test.step('a press on a row’s close button released elsewhere changes nothing', async () => {
       await openOverflowList(page, panelId);
-      const [target] = await listedInactiveTabs(page, panelId);
+      const [target] = await listedTabs(page);
       const start = await centerOfLocator(overflowRow(page, target).locator('.dock-tab-close-btn'));
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
@@ -630,33 +705,80 @@ test.describe('crowded Power-mode tab bar', () => {
       await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0);
       await page.mouse.up();
       await page.waitForTimeout(500);
-      expect(await tabIdsOf(page, panelId)).toEqual(tabIds);
+      await closeOverflowList(page);
+      expect(await allTabsInOrder()).toEqual(tabIds);
     });
 
     await test.step('a click on a row’s close button closes that row’s tab', async () => {
-      const before = await tabIdsOf(page, panelId);
+      const before = await allTabsInOrder();
       await openOverflowList(page, panelId);
-      const [target] = await listedInactiveTabs(page, panelId);
+      const [target] = await listedTabs(page);
       await overflowRow(page, target).locator('.dock-tab-close-btn').click();
+      await expect.poll(allTabsInOrder).toEqual(before.filter((id) => id !== target));
+    });
+
+    await test.step('a press on a row’s "x" that moves a little closes the tab and starts no drag', async () => {
+      const before = await allTabsInOrder();
+      await openOverflowList(page, panelId);
+      const [target] = await listedTabs(page);
+      const start = await centerOfLocator(overflowRow(page, target).locator('.dock-tab-close-btn'));
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 3, start.y + 2, { steps: 3 });
+      await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0);
+      await page.mouse.up();
+      await expect.poll(allTabsInOrder).toEqual(before.filter((id) => id !== target));
+    });
+
+    await test.step('a row dragged onto another group’s tab bar moves its tab there', async () => {
+      const before = await allTabsInOrder();
+      await openOverflowList(page, panelId);
+      const [target] = await listedTabs(page);
+      const start = await centerOfLocator(
+        overflowRow(page, target).locator('.platform-tab-title-text'),
+      );
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(start.x + 6, start.y, { steps: 3 });
+        await expect(page.locator('body'), 'a drag started from the row').toContainClass(
+          'dock-dragging',
+          { timeout: 5_000 },
+        );
+        // The trailing half of the docked group's last tab
+        const box = await tabButton(page, dockedLastTab).boundingBox();
+        if (!box) throw new Error(`tab ${dockedLastTab} has no box`);
+        await page.mouse.move(box.x + 0.75 * box.width, box.y + box.height / 2, { steps: 10 });
+      } finally {
+        await page.mouse.up();
+      }
+      await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0, { timeout: 5_000 });
       await expect
-        .poll(() => tabIdsOf(page, panelId))
-        .toEqual(before.filter((id) => id !== target));
+        .poll(async () => (await readPanelTabs(page, dockedPanelId)).bar, 'the docked group')
+        .toContain(target);
+      expect(
+        await allTabsInOrder(),
+        'the dragged tab is in neither the source bar nor the source list',
+      ).toEqual(before.filter((id) => id !== target));
     });
 
     await test.step('a middle click on a row closes that row’s tab', async () => {
-      const before = await tabIdsOf(page, panelId);
+      const before = await allTabsInOrder();
       await openOverflowList(page, panelId);
-      const [target] = await listedInactiveTabs(page, panelId);
+      const [target] = await listedTabs(page);
       await overflowRow(page, target)
         .locator('.platform-tab-title-text')
         .click({ button: 'middle' });
-      await expect
-        .poll(() => tabIdsOf(page, panelId))
-        .toEqual(before.filter((id) => id !== target));
+      await expect.poll(allTabsInOrder).toEqual(before.filter((id) => id !== target));
     });
 
-    // A fresh group for the tab bar's close button, so the list's closes above don't shift it
-    const { panelId: barPanelId, tabIds: barTabIds } = await openLongTitledFloat(page, 4, 900);
+    // A fresh group, wide enough for all its tabs, for the tab bar's close button
+    const { panelId: barPanelId, tabIds: barTabIds } = await openLongTitledFloat(page, 3, WIDE_PX);
+    await resizeFloat(page, barPanelId, WIDE_PX);
+    expect(
+      await readPanelTabs(page, barPanelId),
+      'all three tabs of the fresh group fit its bar',
+    ).toEqual({ bar: barTabIds, list: [] });
 
     await test.step('a press on "x" dragged away starts no drag and closes nothing', async () => {
       const close = tabButton(page, barTabIds[0]).locator('.dock-tab-close-btn');
@@ -669,7 +791,7 @@ test.describe('crowded Power-mode tab bar', () => {
       await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0);
       await page.mouse.up();
       await page.waitForTimeout(500);
-      expect(await tabIdsOf(page, barPanelId)).toEqual(barTabIds);
+      expect((await readPanelTabs(page, barPanelId)).bar).toEqual(barTabIds);
     });
 
     await test.step('a click on "x" that moves a little still closes the tab', async () => {
@@ -680,65 +802,9 @@ test.describe('crowded Power-mode tab bar', () => {
       await page.mouse.down();
       await page.mouse.move(start.x + 3, start.y + 2, { steps: 3 });
       await page.mouse.up();
-      await expect.poll(() => tabIdsOf(page, barPanelId)).toEqual(barTabIds.slice(1));
-    });
-
-    await test.step('the "x" of a header cut off at the bar’s edge closes its tab', async () => {
-      const remaining = barTabIds.slice(1);
-      await resizeFloat(page, barPanelId, 320);
-      // An active last tab keeps the bar scrolled to its end, so the first visible header is cut off
-      // at its start. Activate it by its header when that is in the bar, else from the list.
-      const lastTab = remaining[remaining.length - 1];
-      if ((await activeTabId(page, barPanelId)) !== lastTab) {
-        const lastHeader = (await readBar(page, barPanelId)).headers.find(
-          (header) => header.id === lastTab,
-        );
-        if (lastHeader?.isInBar) {
-          await tabButton(page, lastTab).locator('.platform-tab-title-text').click();
-        } else {
-          await openOverflowList(page, barPanelId);
-          await overflowRow(page, lastTab).locator('.platform-tab-title-text').click();
-        }
-        await expect.poll(() => activeTabId(page, barPanelId)).toBe(lastTab);
-      }
-      await waitForBarToSettle(page, barPanelId);
-      const cutOff = await page.evaluate((selector) => {
-        const panel = document.querySelector(selector);
-        const wrap = panel?.querySelector('.dock-nav-wrap')?.getBoundingClientRect();
-        if (!panel || !wrap) return undefined;
-        const tab = Array.from(panel.querySelectorAll('.dock-nav-list .dock-tab')).find(
-          (candidate) => {
-            const rect = candidate.getBoundingClientRect();
-            const close = candidate.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
-            return (
-              rect.left < wrap.left - 1 &&
-              !!close &&
-              close.left > wrap.left &&
-              close.right <= wrap.right + 1
-            );
-          },
-        );
-        return (
-          tab?.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? undefined
-        );
-      }, panelSelector(barPanelId));
-      expect(cutOff, 'a header cut off at the bar’s start with its "x" showing').toBeDefined();
-      if (!cutOff) return;
-      // A press that focuses the tab makes rc-tabs scroll it into view, moving the "x" out from under
-      // the pointer before the release. So press and release at the button's on-screen position,
-      // holding as a person's click does, long enough for such a scroll to land.
-      const header = tabButton(page, cutOff);
-      const headerBox = await header.boundingBox();
-      if (!headerBox) throw new Error(`tab ${cutOff} has no box`);
-      await page.mouse.move(headerBox.x + headerBox.width - 4, headerBox.y + headerBox.height / 2);
-      const close = await centerOfLocator(header.locator('.dock-tab-close-btn'));
-      await page.mouse.move(close.x, close.y, { steps: 3 });
-      await page.mouse.down();
-      await page.waitForTimeout(150);
-      await page.mouse.up();
       await expect
-        .poll(() => tabIdsOf(page, barPanelId))
-        .toEqual(remaining.filter((id) => id !== cutOff));
+        .poll(async () => (await readPanelTabs(page, barPanelId)).bar)
+        .toEqual(barTabIds.slice(1));
     });
   });
 });
