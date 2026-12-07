@@ -6177,10 +6177,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (4) After a library change lands on a base branch, every open library PR into it is marked pending
   first, and then each one's own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
   when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
-  branch's context. A run still in progress is cancelled first, and a PR whose head moved since it
-  was listed is skipped, since the new head's own run checks it. Check runs are grouped per PR and
-  head commit, so a newer run at the same commit replaces an older one but nothing cancels a newer
-  commit's check. A "library change" is anything that can change the build output, fail the build or
+  branch's context. Runs still in progress are all cancelled first and waited for together, and a PR
+  whose head moved since it was listed is skipped, since the new head's own run checks it. Check runs
+  are grouped per PR and head commit, so a newer run at the same commit replaces an older one but
+  nothing cancels a newer commit's check. Each run checks the commit it was started for, against the
+  base looked up when it starts; a run whose commit is no longer the PR's head stops without
+  building, and the report posts nothing for it. A "library change" is anything that can change the build output, fail the build or
   change the check (`isLibraryPath`: the library folders, root build config, install inputs such as
   `dev-packages.json` and `patches/`, `.gitignore` and `.gitattributes`, the generated
   `themes.data.json`, and the check's own scripts and workflow), including a file moved out of a
@@ -6210,7 +6212,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
   fail, and any later error (no check run for its head commit, a cancel that does not finish, a
   refused re-run) marks it failed with "push a commit to run the check again", so an error never
-  leaves a success checked against the old base tip. A commit status belongs to a commit, not a PR,
+  leaves a success checked against the old base tip. If the re-check job itself dies (timeout,
+  cancellation, lost runner), a follow-up job fails every PR still showing its pending status. A commit status belongs to a commit, not a PR,
   so one head commit open as PRs into two bases shares one status, and the last check to finish sets
   it for both; the re-check re-runs each PR's own run. Builds must be byte-identical on
   every OS, or the check fails for developers on another OS; the determinism workflow watches this.

@@ -23,6 +23,7 @@ const {
   splitNulTerminated,
   STALE_BUILD_OUTPUT_EXIT_CODE,
   staleDistInstructions,
+  uncommittedBuildOutput,
 } = require('./library-dist.util.ts');
 
 const REPO_ROOT: string = path.resolve(__dirname, '..', '..', '..');
@@ -64,6 +65,19 @@ function snapshotChangedFiles(): Map<string, string> {
 }
 
 const before: Map<string, string> = snapshotChangedFiles();
+
+// Only possible locally: in CI the checkout is clean.
+const uncommitted: string[] = uncommittedBuildOutput([...before.keys()]);
+if (uncommitted.length > 0) {
+  console.warn(
+    [
+      'Warning: you have uncommitted build output. The build reproduces it, so this check can pass,',
+      'but CI builds from your commit and will report it as stale. Commit these files:',
+      ...uncommitted.map((file: string) => `  ${file}`),
+      '',
+    ].join('\n'),
+  );
+}
 
 BUILD_ORDER.forEach((libraryDir) => {
   execSync('npm run build:basic', { cwd: path.join(REPO_ROOT, libraryDir), stdio: 'inherit' });

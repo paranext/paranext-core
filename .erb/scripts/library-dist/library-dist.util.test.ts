@@ -8,6 +8,7 @@ import {
   NO_RESULT_DESCRIPTION,
   noResultFailureDescription,
   splitNulTerminated,
+  uncommittedBuildOutput,
   changedSnapshotPaths,
   DELETED_MARKER,
   parseTarget,
@@ -293,4 +294,26 @@ describe('changedSnapshotPaths', () => {
         ]),
       ),
     ).toEqual(['lib/platform-bible-react/dist/index.js']));
+});
+
+describe('uncommittedBuildOutput', () => {
+  it('lists uncommitted files under either dist/ and the generated themes file', () =>
+    expect(
+      uncommittedBuildOutput([
+        'lib/platform-bible-react/dist/index.js',
+        'src/main/main.ts',
+        'lib/platform-bible-utils/dist/index.d.ts',
+        'src/shared/data/themes.data.json',
+        'lib/platform-bible-react/src/index.ts',
+      ]),
+    ).toEqual([
+      'lib/platform-bible-react/dist/index.js',
+      'lib/platform-bible-utils/dist/index.d.ts',
+      'src/shared/data/themes.data.json',
+    ]));
+
+  it('lists nothing when only other files are uncommitted', () =>
+    expect(
+      uncommittedBuildOutput(['src/main/main.ts', 'lib/platform-bible-react/distro.ts']),
+    ).toEqual([]));
 });

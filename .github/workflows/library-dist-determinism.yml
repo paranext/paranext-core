@@ -24,6 +24,7 @@ on:
         '.erb/scripts/stage-dev-packages.util.ts',
         '.gitattributes',
         '.gitignore',
+        'src/shared/data/themes.data.json',
       ]
   pull_request:
     branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
