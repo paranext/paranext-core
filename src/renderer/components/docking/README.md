@@ -153,7 +153,11 @@ hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself
 
 rc-tabs, which rc-dock renders its tab bars with, is installed at `11.16.1` (hoisted to
 `node_modules/rc-tabs`) and patched by `patches/rc-tabs+11.16.1.patch`, in both `es/` and `lib/`
-(`rc-tabs-visible-range-patch.test.tsx` pins it):
+(`rc-tabs-visible-range-patch.test.tsx` pins it). It is not a direct dependency: rc-dock asks for
+`~11.16.1`, so the root `package.json` pins it to exactly `11.16.1` through `overrides`. The patch
+is version-exact, and an unpinned lockfile refresh to a later 11.16.x would drop it, silently on a
+developer machine, where patch-package carries on past a patch it cannot apply. An rc-tabs upgrade
+means moving the override and regenerating the patch together.
 
 - `TabNavList`/`TabNode`: a tab outside the bar's visible range, at either end, gets
   `.dock-tab-outside-range` (never the active tab, which rc-tabs keeps in view), which Power mode
