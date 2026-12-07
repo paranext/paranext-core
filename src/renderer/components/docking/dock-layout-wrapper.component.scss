@@ -305,21 +305,6 @@ body:has(> .dragging-layer.dock-style-platform-bible)
   height: var(--dock-tab-height);
 }
 
-// Power mode: the space at the strip's ends belongs to the tab list, not the wrapper around it.
-// rc-tabs decides what fits by comparing the list's `offsetWidth` with the wrapper's, and the
-// wrapper's counts its own padding as room for tabs: padding there let rc-tabs place a tab under it,
-// cut off by the bar's edge, or count the active tab as outside the visible range and hide it.
-// (The same specificity as the rules above; later in the file, so it wins.)
-[data-interface-mode='power'] .dock-panel.dock-style-platform-bible {
-  .dock-nav-wrap {
-    padding-inline: 0;
-  }
-
-  .dock-nav-list {
-    padding-inline: vars.$space--sm;
-  }
-}
-
 .dock-panel.dock-style-platform-bible .dock-nav-operations:not(.dock-nav-operations-hidden),
 .dock-panel.dock-style-platform-bible .dock-extra-content {
   gap: tab-bar-metrics.$tab-bar-extra-gap;
@@ -357,15 +342,6 @@ body:has(> .dragging-layer.dock-style-platform-bible)
   &::after {
     box-shadow: unset;
   }
-}
-
-// Power mode: a tab outside the bar's visible range is in the overflow list instead, so it is not
-// drawn in the bar at all, at either end, rather than half cut off by the bar's edge. The patched
-// rc-tabs marks it (`patches/rc-tabs+11.16.1.patch`). `visibility`, not `display`: it keeps its
-// place in the layout, so rc-tabs' measurements of the strip do not change, and a hidden element
-// is skipped by hit-testing, so a drag over its place reaches the bar behind it.
-[data-interface-mode='power'] .dock-panel.dock-style-platform-bible .dock-tab-outside-range {
-  visibility: hidden;
 }
 
 /* expand the invisible dock-tab-hit-area a bit to cover the border area above it */

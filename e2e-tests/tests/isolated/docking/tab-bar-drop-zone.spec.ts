@@ -14,9 +14,9 @@
  *    of two.
  * 3. Every part of ANOTHER panel's empty bar space appends: the gap before "+", "+" itself, the bar's
  *    end padding, and the bar's lower band when the pointer arrives from the panel's content.
- * 4. Starting a drag on a crowded bar does not move the tabs; the empty stretch before "+" still
- *    offers the drop, a neighboring tab's drop indicator stays inside the bar, and a release past
- *    the bar's last tab still appends even though the zone itself has no width left to claim.
+ * 4. Starting a drag on a crowded bar does not move the tabs; the squeezed zone refuses the drop, a
+ *    neighboring tab's drop indicator stays inside the bar, and a release past the bar's last tab
+ *    still appends even though the zone itself has no width left to claim.
  *
  * Everything is asserted on web view ids read from the tab titles, never on tab counts alone.
  *
@@ -29,7 +29,6 @@ import { test, expect } from '../../../fixtures/isolated.fixture';
 import { waitForAppReady } from '../../../fixtures/helpers';
 import {
   DRAGGING_LAYER,
-  NEW_TAB_WEB_VIEW_TYPE,
   DROP_INDICATOR,
   type Point,
   type TabBar,
@@ -40,6 +39,8 @@ import {
   tabButton,
   tabIdsOf,
 } from '../../../fixtures/dock-tab-helpers';
+
+const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 
 /**
  * The flex gap between the drop zone and the "+" button (`$tab-bar-extra-gap` in
@@ -481,18 +482,14 @@ test.describe('tab-bar drop zone', () => {
 
       const bar = await rectOf(page, `${panel} .dock-bar`);
 
-      await test.step('hover the gap before "+": the end of the bar still offers the drop', async () => {
+      await test.step('hover the gap before "+": the squeezed zone refuses the drop', async () => {
         const zone = await rectOf(page, `${panel} .platform-tab-bar-drop-zone`);
         const plus = await rectOf(page, `${panel} .new-tab-button`);
-        // A crowded bar leaves the zone itself no width. In Power mode a tab that does not wholly
-        // fit is not drawn in the bar (it is in the overflow list), which leaves an empty stretch
-        // before "+", and that stretch still has to take a drop at the end of the bar.
+        // A crowded bar leaves the zone no width, so it refuses the drop rather than draw a
+        // zero-width indicator.
         expect.soft(zone.width, 'zone width on a crowded bar').toBeLessThan(1);
         await page.mouse.move(plus.left - 2, (bar.top + bar.bottom) / 2, { steps: 10 });
-        expect(
-          await readWhenSettled(page, () => readDropIndicator(page)),
-          'drop indicator before "+" on a crowded bar',
-        ).toBeDefined();
+        expect(await readWhenSettled(page, () => readDropIndicator(page))).toBeUndefined();
       });
 
       await test.step("hover a neighboring tab's trailing half", async () => {

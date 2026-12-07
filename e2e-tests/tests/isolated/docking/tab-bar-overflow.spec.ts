@@ -22,8 +22,8 @@
  *    hovering, at the row's far end; a click on a row's name switches tabs; a click on a row's "x"
  *    or a middle click on a row closes that row's tab; a press on a row's "x" released elsewhere
  *    changes nothing. In the tab bar: a click on "x" that moves a little still closes the tab, a
- *    press dragged away starts no drag and closes nothing, and no header is drawn cut off by the
- *    bar's edge at either end: it is wholly in the bar or only in the overflow list.
+ *    press dragged away starts no drag and closes nothing, and the "x" of a header cut off at the
+ *    bar's edge closes its tab.
  *
  * Everything is asserted on web view ids read from the tab titles, never on tab counts alone.
  *
@@ -93,8 +93,6 @@ type HeaderState = {
   isShortened: boolean;
   isInBar: boolean;
   isActive: boolean;
-  /** Whether the header is drawn in the bar at all (a tab only in the overflow list is not) */
-  isDrawn: boolean;
   /** Whether the header's close button lies wholly inside the header's own box */
   isCloseInside: boolean;
 };
@@ -121,7 +119,6 @@ async function readBar(page: Page, panelId: string): Promise<BarState> {
           isShortened: !!text && text.scrollWidth > text.clientWidth,
           isInBar: rect.left >= wrap.left - 1 && rect.right <= wrap.right + 1,
           isActive: tab.classList.contains('dock-tab-active'),
-          isDrawn: getComputedStyle(tab).visibility !== 'hidden',
           isCloseInside: (() => {
             const close = tab.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
             return !!close && close.left >= rect.left - 1 && close.right <= rect.right + 1;
@@ -471,8 +468,7 @@ test.describe('crowded Power-mode tab bar', () => {
         'the inactive header is not narrower than the active one at the floor',
       ).toBeLessThan(activeAtFloor.width);
       // Just before the list appeared, the headers were already near their floors: within the room
-      // the last resize step took away, and the list's own end padding, which scrolls away once
-      // the list appears
+      // the last resize step took away, with slack for the strip scrolling once the list appears
       const lastWithoutList = steps[overflowIndex - 1];
       const total = (headers: HeaderState[]) =>
         headers.reduce((sum, header) => sum + header.width, 0);
@@ -674,47 +670,62 @@ test.describe('crowded Power-mode tab bar', () => {
       await expect.poll(() => tabIdsOf(page, barPanelId)).toEqual(barTabIds.slice(1));
     });
 
-    await test.step('no header is drawn cut off at either end of the bar', async () => {
+    await test.step('the "x" of a header cut off at the bar’s edge closes its tab', async () => {
+      const remaining = barTabIds.slice(1);
       await resizeFloat(page, barPanelId, 320);
-      /** Every header is either wholly in the bar or not drawn, and the undrawn ones are listed */
-      const expectNoCutOffHeader = async (label: string) => {
-        await waitForBarToSettle(page, barPanelId);
-        const { headers } = await readBar(page, barPanelId);
-        headers.forEach((header) =>
-          expect(
-            !header.isDrawn || header.isInBar,
-            `header ${header.id} is drawn cut off by the bar's edge (${label})`,
-          ).toBe(true),
+      // An active last tab keeps the bar scrolled to its end, so the first visible header is cut off
+      // at its start. Activate it by its header when that is in the bar, else from the list.
+      const lastTab = remaining[remaining.length - 1];
+      if ((await activeTabId(page, barPanelId)) !== lastTab) {
+        const lastHeader = (await readBar(page, barPanelId)).headers.find(
+          (header) => header.id === lastTab,
         );
-        const undrawn = headers.filter((header) => !header.isDrawn).map((header) => header.id);
-        expect(undrawn.length, `no header left the bar (${label})`).toBeGreaterThan(0);
-        await openOverflowList(page, barPanelId);
-        const listed = (await readOverflowRows(page)).map((row) => row.id);
-        undrawn.forEach((id) =>
-          expect(listed, `tab ${id} is neither in the bar nor in the list (${label})`).toContain(
-            id,
-          ),
+        if (lastHeader?.isInBar) {
+          await tabButton(page, lastTab).locator('.platform-tab-title-text').click();
+        } else {
+          await openOverflowList(page, barPanelId);
+          await overflowRow(page, lastTab).locator('.platform-tab-title-text').click();
+        }
+        await expect.poll(() => activeTabId(page, barPanelId)).toBe(lastTab);
+      }
+      await waitForBarToSettle(page, barPanelId);
+      const cutOff = await page.evaluate((selector) => {
+        const panel = document.querySelector(selector);
+        const wrap = panel?.querySelector('.dock-nav-wrap')?.getBoundingClientRect();
+        if (!panel || !wrap) return undefined;
+        const tab = Array.from(panel.querySelectorAll('.dock-nav-list .dock-tab')).find(
+          (candidate) => {
+            const rect = candidate.getBoundingClientRect();
+            const close = candidate.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
+            return (
+              rect.left < wrap.left - 1 &&
+              !!close &&
+              close.left > wrap.left &&
+              close.right <= wrap.right + 1
+            );
+          },
         );
-        await page.mouse.move(5, 5);
-      };
-
-      // With the first tab active the bar shows its start; the cut is at its end
-      const [firstTab] = await tabIdsOf(page, barPanelId);
-      await openOverflowList(page, barPanelId);
-      const firstListed = (await readOverflowRows(page)).some((row) => row.id === firstTab);
-      if (firstListed)
-        await overflowRow(page, firstTab).locator('.platform-tab-title-text').click();
-      else await tabButton(page, firstTab).locator('.platform-tab-title-text').click();
-      await expect.poll(() => activeTabId(page, barPanelId)).toBe(firstTab);
-      await expectNoCutOffHeader('first tab active');
-
-      // With the last tab active the bar scrolls to its end; the cut is at its start
-      const ids = await tabIdsOf(page, barPanelId);
-      const lastTab = ids[ids.length - 1];
-      await openOverflowList(page, barPanelId);
-      await overflowRow(page, lastTab).locator('.platform-tab-title-text').click();
-      await expect.poll(() => activeTabId(page, barPanelId)).toBe(lastTab);
-      await expectNoCutOffHeader('last tab active');
+        return (
+          tab?.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? undefined
+        );
+      }, panelSelector(barPanelId));
+      expect(cutOff, 'a header cut off at the bar’s start with its "x" showing').toBeDefined();
+      if (!cutOff) return;
+      // A press that focuses the tab makes rc-tabs scroll it into view, moving the "x" out from under
+      // the pointer before the release. So press and release at the button's on-screen position,
+      // holding as a person's click does, long enough for such a scroll to land.
+      const header = tabButton(page, cutOff);
+      const headerBox = await header.boundingBox();
+      if (!headerBox) throw new Error(`tab ${cutOff} has no box`);
+      await page.mouse.move(headerBox.x + headerBox.width - 4, headerBox.y + headerBox.height / 2);
+      const close = await centerOfLocator(header.locator('.dock-tab-close-btn'));
+      await page.mouse.move(close.x, close.y, { steps: 3 });
+      await page.mouse.down();
+      await page.waitForTimeout(150);
+      await page.mouse.up();
+      await expect
+        .poll(() => tabIdsOf(page, barPanelId))
+        .toEqual(remaining.filter((id) => id !== cutOff));
     });
   });
 });

@@ -341,7 +341,6 @@ describe('recommendE2eTests', () => {
     ],
     ['dev-packages.json', 'scripture-editor'],
     ['patches/rc-dock+3.3.2.patch', 'docking'],
-    ['patches/rc-tabs+11.16.1.patch', 'docking'],
   ])('recommends %s → %s in the real mapping', (file, expectedKey) => {
     expect(recommendedKeys(recommend([file], { sources: mapping }))).toContain(expectedKey);
   });
