@@ -12636,6 +12636,37 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   when the PT-3330 follow-up reshapes tab-bar dropping.
 - **Source:** Reported defect PT-3288; implemented in PR #2767 and its review.
 
+## adr-tab-bar-hides-tabs-outside-visible-range: In Power mode a tab outside the bar's visible range is hidden through an rc-tabs patch, not measured app-side
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** Once a Power-mode tab bar overflows, rc-tabs scrolls its strip to keep the active
+  tab in view and moves the tabs outside its visible range into the overflow list, but still draws
+  them in the strip, so a tab at either end of the bar showed half cut off by the bar's edge and
+  was listed as well (PT-3426's "headers can't be clipped"; PT-5133). The product owner asked for a
+  tab to be either whole in the bar or only in the list.
+- **Decision:** Patch rc-tabs (`patches/rc-tabs+11.16.1.patch`, `es/` and `lib/`) so `TabNode`
+  marks every tab outside the visible range rc-tabs already computes with
+  `dock-tab-outside-range` (never the active tab), and hide it in Power mode with
+  `visibility: hidden`, which keeps its place so rc-tabs' own measurements do not change. In Power
+  mode the strip's end padding moved from `.dock-nav-wrap` to `.dock-nav-list`, because rc-tabs
+  counts the wrapper's padding as room for tabs.
+- **Alternatives:** Recompute the visible range app-side from tab and wrapper rects (or an
+  `IntersectionObserver`) — rejected: it duplicates rc-tabs' range logic, including its scroll
+  transform, and drifts from what rc-tabs lists in the overflow menu. `display: none` on the hidden
+  tabs — rejected: it changes the strip's measured size and feeds back into rc-tabs' overflow math.
+  Counting the overflow button's width back in so a hidden tab returns as soon as it fits — tried
+  and dropped: it made the bar flip between states while rc-tabs' scroll position lagged.
+- **Consequences:** A second patched dependency, against the docking README's "patch rc-dock only
+  for bugs" policy; this is a recorded exception for a product decision, listed in the README with
+  the test that pins it (`rc-tabs-visible-range-patch.test.tsx`). rc-tabs is a transitive
+  dependency of rc-dock (`~11.16.1`), so its version is not pinned by `package.json`. The empty
+  stretch a hidden last tab leaves before "+" now takes a drop at the end of a crowded bar, which
+  changes the crowded-bar consequence of `adr-tab-bar-drop-zone-app-side-target`. Hidden headers
+  are not reachable with the arrow keys along the bar (the overflow button's keyboard handling
+  stays with PT-3426). A changed patch is not picked up by an existing install, so reinstall rc-dock
+  and rc-tabs after pulling one.
+
 ## adr-tab-group-center-join-app-side-target: The center of a tab group's content joins the group through an app-portalled drop target stacked above rc-dock's edge layer
 
 - **Date:** 2026-12-03

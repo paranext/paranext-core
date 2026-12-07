@@ -639,7 +639,8 @@ export async function waitForHomeTab(mainPage: Page): Promise<void> {
   await mainPage
     .locator('.dock-tab', { hasText: 'Home' })
     .first()
-    .waitFor({ timeout: LAUNCH_PHASE_TIMEOUT_MS });
+    // Attached, not visible: in Power mode a tab outside the bar's visible range is not drawn
+    .waitFor({ state: 'attached', timeout: LAUNCH_PHASE_TIMEOUT_MS });
 }
 
 /**
