@@ -82,12 +82,6 @@ const RESIZE_STEP_PX = 20;
 /** Slack for sub-pixel layout rounding when comparing widths, in px */
 const ROUNDING_SLACK_PX = 2;
 
-/**
- * How far two headers whose titles are both far longer than the floor may differ once both sit at
- * the floor: the floor is the same, and only their icons' rounding differs, in px
- */
-const FLOOR_WIDTH_TOLERANCE_PX = 12;
-
 /** How close to its row's right edge a row's close button must sit: the row's own padding, in px */
 const ROW_END_PADDING_PX = 16;
 
@@ -383,24 +377,31 @@ test.describe('crowded Power-mode tab bar', () => {
       expect(shortenedAndAllShown, 'no width showed both headers shortened without a list').toBe(
         true,
       );
+      // Equal shares hold while neither header is at its narrowest, the widths both had once the
+      // list appeared (an inactive header's narrowest is less, by the close button's room)
+      const narrowest = steps[overflowIndex].bar.headers.map((header) => header.width);
       beforeOverflow
-        .filter(({ bar }) => bar.headers.every((header) => header.isShortened))
+        .filter(({ bar }) =>
+          bar.headers.every(
+            (header, index) =>
+              header.isShortened && header.width > narrowest[index] + RESIZE_STEP_PX,
+          ),
+        )
         .forEach(({ width, bar }) => {
           const [first, second] = bar.headers;
           expect(
             Math.abs(first.width - second.width),
             `two shortened headers of unequal width at ${width}px`,
-          ).toBeLessThan(FLOOR_WIDTH_TOLERANCE_PX);
+          ).toBeLessThan(ROUNDING_SLACK_PX + 1);
         });
     });
 
     await test.step('the list appears only once the headers are at their floor', async () => {
       const { bar } = steps[overflowIndex];
-      const [first, second] = bar.headers;
-      // Both titles are far longer than the floor, so both headers sit at the same floor width
-      expect(Math.abs(first.width - second.width), 'headers at the same floor width').toBeLessThan(
-        FLOOR_WIDTH_TOLERANCE_PX,
-      );
+      expect(
+        bar.headers.every((header) => header.isShortened),
+        'a header still shows its whole title when the list appears',
+      ).toBe(true);
       const lastWithoutList = steps[overflowIndex - 1].bar;
       lastWithoutList.headers.forEach((header, index) => {
         expect(header.width, `header ${index} just before the list appeared`).toBeLessThan(
