@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     ) => Promise<() => Promise<boolean>>
   >(async () => async () => true),
   networkRequest: vi.fn(),
+  sendCommand: vi.fn(),
   bufferedEmitters: new Map<string, { emit: ReturnType<typeof vi.fn> }>(),
   loggerDebug: vi.fn(),
   loggerWarn: vi.fn(),
@@ -67,7 +68,10 @@ vi.mock('@shared/services/network.service', () => ({
 vi.mock('@shared/services/network-object.service', () => ({
   networkObjectService: { set: vi.fn() },
 }));
-vi.mock('@shared/services/command.service', () => ({ registerCommand: vi.fn() }));
+vi.mock('@shared/services/command.service', () => ({
+  registerCommand: vi.fn(),
+  sendCommand: mocks.sendCommand,
+}));
 vi.mock('@shared/services/web-view-provider.service', () => ({ webViewProviderService: {} }));
 vi.mock('@renderer/services/theme.service', () => ({ localThemeService: {} }));
 vi.mock('@renderer/services/web-view-state.service', () => ({
@@ -328,6 +332,11 @@ beforeEach(() => {
   mocks.settingsGet.mockImplementation(async (key: string) =>
     key === 'platform.interfaceMode' ? 'power' : false,
   );
+  // No main process here: the switch to Simple asks which window is the primary one, and an
+  // unanswerable question runs the switch in this window
+  mocks.sendCommand.mockImplementation(async () => {
+    throw new Error('no main process in this test');
+  });
 });
 
 describe('web view state under every way the initial load can go', () => {
@@ -1572,7 +1581,9 @@ describe('a window’s layout and the tabs that arrive while it loads', () => {
    * reloading for an interface-mode switch with its saved-layout request hanging. Its loads empty
    * what is docked, the way the real dock's wholesale replacement does.
    */
-  async function windowHoldingOnlyATabReloading() {
+  async function windowHoldingOnlyATabReloading({
+    settledContent = 'tab',
+  }: { settledContent?: 'tab' | 'webView' } = {}) {
     let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
     mocks.settingsSubscribe.mockImplementation(
       async (_key: string, callback: (newMode: unknown) => Promise<void>) => {
@@ -1611,8 +1622,14 @@ describe('a window’s layout and the tabs that arrive while it loads', () => {
     // The mode has to be somewhere else before a switch back to power reloads anything
     interfaceMode = 'simple';
     await interfaceModeCallback('simple');
-    // The window's only content: a tab that is not a web view
-    await module.addTab({ id: 'settled-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+    // The window's only content: a tab that is not a web view, unless the test asks for a web view
+    if (settledContent === 'tab')
+      await module.addTab({ id: 'settled-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+    else
+      await (publishedShard as unknown as RoutedShard).adoptWebView({
+        id: 'settled-view',
+        webViewType: 'test.type',
+      });
     const loadsBeforeReload = loadedLayouts.length;
 
     interfaceMode = 'power';
@@ -1672,5 +1689,92 @@ describe('a window’s layout and the tabs that arrive while it loads', () => {
     await expect(adopting).resolves.toBe('moved-view');
     expect(loadedLayouts.length).toBe(loadsBeforeReload + 1);
     expect(dockedWebViews.map((webView) => webView.id)).toContain('moved-view');
+  });
+  test('a tab still waiting when the 2-second wait gives up survives the load that lands after it', async () => {
+    // The wait for a load in flight is capped at 2 seconds, while a load asking main for the saved
+    // layout retries for up to about 4. An arrival that outlasts the cap docks anyway, and the load
+    // then lands on top of it.
+    const { module, dockedTabs, loadedLayouts, loadsBeforeReload, reloading, releaseLayoutGet } =
+      await windowHoldingOnlyATabReloading({ settledContent: 'webView' });
+
+    vi.useFakeTimers();
+    try {
+      const addingTab = module.addTab({ id: 'late-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+      await vi.advanceTimersByTimeAsync(2_100);
+      await addingTab;
+      // Positive control: the cap released the tab into the dock while the load was still waiting
+      expect(dockedTabs.map((tab) => tab.id)).toContain('late-tab');
+
+      releaseLayoutGet({ kind: 'empty' });
+      await vi.advanceTimersByTimeAsync(0);
+      await reloading;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(loadedLayouts.length).toBe(loadsBeforeReload + 1);
+    expect(dockedTabs.map((tab) => tab.id)).toContain('late-tab');
+  });
+
+  test('a tab and a web view arriving while a switch to Simple works out its layout survive it', async () => {
+    // A switch to Simple asks main which window runs it, then looks up a recent project, and only
+    // then loads its layout. Nothing waits for that stretch, which can take seconds: an arrival
+    // docks at once, and the Simple layout then replaces the dock over it.
+    let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
+    mocks.settingsSubscribe.mockImplementation(
+      async (_key: string, callback: (newMode: unknown) => Promise<void>) => {
+        interfaceModeCallback = callback;
+        return async () => true;
+      },
+    );
+    let interfaceMode = 'power';
+    mocks.settingsGet.mockImplementation(async (key: string) =>
+      key === 'platform.interfaceMode' ? interfaceMode : false,
+    );
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      if (requestType === 'windowLayout:get') return { kind: 'empty' };
+      return undefined;
+    });
+    let answerWhichWindowIsPrimary: (windows: unknown) => void = () => {};
+    mocks.sendCommand.mockImplementation(async (command: string) => {
+      if (command !== 'platform.getWindows') throw new Error(`unexpected command ${command}`);
+      return new Promise((resolve) => {
+        answerWhichWindowIsPrimary = resolve;
+      });
+    });
+
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { networkObjectService } = await import('@shared/services/network-object.service');
+    const { dockLayout, loadedLayouts, dockedWebViews, dockedTabs } = makeLiveDockLayout({
+      doesLoadReplaceTheDock: true,
+    });
+    module.registerDockLayout(dockLayout);
+    await module.startWebViewServiceShard();
+    await primeProvider();
+    await vi.waitFor(() => expect(loadedLayouts.length).toBe(1));
+    const [, publishedShard] = vi.mocked(networkObjectService.set).mock.calls[0];
+    const shard = publishedShard as unknown as RoutedShard;
+    await shard.adoptWebView({ id: 'settled-view', webViewType: 'test.type' });
+    if (!interfaceModeCallback) throw new Error('interface mode subscription never registered');
+    const loadsBeforeSwitch = loadedLayouts.length;
+
+    interfaceMode = 'simple';
+    const switching = interfaceModeCallback('simple');
+    await vi.waitFor(() => expect(mocks.sendCommand).toHaveBeenCalledWith('platform.getWindows'));
+
+    const addingTab = module.addTab({ id: 'arriving-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+    const adopting = shard.adoptWebView({ id: 'arriving-view', webViewType: 'test.type' });
+    await settle();
+
+    answerWhichWindowIsPrimary([{ windowId: '7', isMain: true }]);
+    await switching;
+    await addingTab;
+    await adopting;
+    await settle();
+
+    expect(loadedLayouts.length).toBe(loadsBeforeSwitch + 1);
+    expect(dockedTabs.map((tab) => tab.id)).toContain('arriving-tab');
+    expect(dockedWebViews.map((webView) => webView.id)).toContain('arriving-view');
   });
 });
