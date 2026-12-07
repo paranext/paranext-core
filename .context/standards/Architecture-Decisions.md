@@ -3984,12 +3984,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `InvalidArgument`. The text is encoded before the document is opened, so a refused write never
     truncates what is stored.
   - An absent document still reads as "", and writes still start with a byte order mark.
-  - The extension host check runner treats a list rejected with `DATA_LOSS` as "nothing marked
-    denied" for the job and logs it once.
-    - It caches nothing, so a later deny or allow fails instead of saving a fresh list over the
-      unreadable one.
-    - Any other read failure fails the check as before. That failure may clear up on a rerun, and
-      treating it like a corrupt list would show denied results as active.
+  - The extension host check runner treats a denied-results list rejected with `DATA_LOSS` as
+    "nothing marked denied" for the job and logs it once. It caches nothing, so a later deny or
+    allow fails instead of saving a fresh list over the unreadable one.
+  - Any other failure to read that list fails the check as before. That failure may clear up on a
+    rerun, and treating it like a corrupt list would show denied results as active.
 - **Alternatives:**
   - *A strict encoding without a byte order mark.* Rejected: `StreamReader`'s byte order mark
     detection then swaps in the lenient `Encoding.UTF8` for any document that starts with the mark,
