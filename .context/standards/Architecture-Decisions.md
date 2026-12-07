@@ -9461,6 +9461,16 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `parseProjectNameTemplate`. Hardcoding the visible order beside a localizable joined form is the
   failure this guards against: a locale that reorders the string would make the label and its own
   tooltip disagree.
+- **Amended 2026-12-01 (PT-5064, resource picker order):** `ResourcePickerDialog` orders its rows
+  by language first, then short name (through `compareProjectShortNames`), then full name. This is
+  a deliberate exception to "lists sort by `shortName`": it is Paratext 9's default Install
+  Resources order, and the bug report asked for it, because users browse a DBL catalog by language.
+  The same resources therefore order differently here than on Home's resource cards. Language and
+  full name compare locale-aware through one default-options `Intl.Collator`, rather than
+  ordinally as Paratext 9 did. The language filter's options are built in that order too, but
+  `MultiSelectComboBox` re-sorts them itself when `sortSelected` is set, so the rendered filter
+  follows the combo box's order, not this collator. As a result, a language starting with an
+  accented letter sorts beside its base letter instead of after "Z".
 
 ## adr-project-selector-consumer-driven-groupings: ProjectSelector groupings are consumer-supplied descriptors over an untyped `customData` bag
 

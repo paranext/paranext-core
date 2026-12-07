@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DblResourceData, ResourceType } from 'platform-bible-utils';
+import { compareProjectShortNames, DblResourceData, ResourceType } from 'platform-bible-utils';
 import { MultiSelectComboBoxEntry } from '@/components/advanced/multi-select-combo-box.component';
 
 /**
@@ -17,6 +17,34 @@ export function matchesResourceType(
   if (!resourceType) return true;
   if (!Array.isArray(resourceType)) return resource.type === resourceType;
   return resourceType.length === 0 || resourceType.includes(resource.type);
+}
+
+/**
+ * Orders the picker's rows and the array {@link buildLanguageFilterOptions} returns. The rendered
+ * language filter does not follow it: `MultiSelectComboBox` re-sorts its options itself when
+ * `sortSelected` is set.
+ */
+const resourceTextCollator = new Intl.Collator();
+
+/**
+ * Orders resources for the picker: by language, then short name, then full name — Paratext 9's
+ * default Install Resources order. Language-first is a deliberate exception to sorting lists by
+ * short name; see `adr-project-name-short-name-first`.
+ *
+ * Compared locale-aware rather than ordinally as in Paratext 9, so a language starting with an
+ * accented letter sorts beside its base letter instead of after "Z". Short names go through
+ * {@link compareProjectShortNames}, like every other project list.
+ *
+ * @param a A resource to compare.
+ * @param b The resource to compare it with.
+ * @returns Negative, zero or positive, as `Array.prototype.sort` expects.
+ */
+export function compareResourcesForPicker(a: DblResourceData, b: DblResourceData): number {
+  return (
+    resourceTextCollator.compare(a.bestLanguageName, b.bestLanguageName) ||
+    compareProjectShortNames(a.displayName, b.displayName) ||
+    resourceTextCollator.compare(a.fullName, b.fullName)
+  );
 }
 
 /**
@@ -54,7 +82,7 @@ export function buildLanguageFilterOptions(
   });
 
   return Array.from(countByLanguage.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => resourceTextCollator.compare(a, b))
     .map(([language, count]) => ({
       label: language,
       value: language,
@@ -97,26 +125,28 @@ export function partitionFilterSelection(
  * scrolls a sentinel element into view.
  *
  * Attach `sentinelRef` to a `<div>` placed **inside a scrollable container**, directly after the
- * last rendered item. Each time the sentinel enters the viewport, the next page is appended. When
- * `items` changes (e.g. a filter is applied), the visible count resets to the first page.
+ * last rendered item. Each time the sentinel enters the viewport, the next page is appended.
  *
- * @param items The full array to paginate. Pass a memoized reference so resets only fire on real
- *   changes.
+ * The visible count resets to the first page only when `resetKey` changes, not when `items` does. A
+ * pick that moves one row to another section, or a catalog refresh, hands over a new array without
+ * the user asking to start over, and resetting then would throw away the pages they scrolled to.
+ *
+ * @param items The full array to paginate.
+ * @param resetKey Changes whenever the user changes what the list shows, such as a search or
+ *   filter.
  * @param pageSize Number of items to show per page (default 50).
  * @returns `visibleItems` — the current slice; `sentinelRef` — attach to the scroll sentinel;
  *   `hasMore` — whether more items remain to load.
  */
-export function useProgressiveList<T>(items: T[], pageSize = 50) {
+export function useProgressiveList<T>(items: T[], resetKey: string, pageSize = 50) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
   // Need to bed initialized as `null` to be compatible for Divider `ref` property
   // eslint-disable-next-line no-null/no-null
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  // Reset to first page when the source list changes (search / filter).
-  // Relies on the caller passing a memoized array so this only fires on real changes.
   useEffect(() => {
     setVisibleCount(pageSize);
-  }, [items, pageSize]);
+  }, [resetKey, pageSize]);
 
   useEffect(() => {
     if (visibleCount >= items.length) return;
