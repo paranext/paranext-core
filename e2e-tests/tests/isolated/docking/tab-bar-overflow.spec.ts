@@ -89,7 +89,15 @@ const ROW_END_PADDING_PX = 16;
 const MIN_TITLE_TO_CLOSE_GAP_PX = 12;
 
 /** What one header shows: its web view id, width, and whether its title is cut short */
-type HeaderState = { id: string; width: number; isShortened: boolean; isInBar: boolean };
+type HeaderState = {
+  id: string;
+  width: number;
+  isShortened: boolean;
+  isInBar: boolean;
+  isActive: boolean;
+  /** Whether the header's close button lies wholly inside the header's own box */
+  isCloseInside: boolean;
+};
 
 /** What one tab bar shows; `overflowButtonWidth` includes the space before the button */
 type BarState = { headers: HeaderState[]; hasOverflowButton: boolean; overflowButtonWidth: number };
@@ -112,6 +120,11 @@ async function readBar(page: Page, panelId: string): Promise<BarState> {
           width: rect.width,
           isShortened: !!text && text.scrollWidth > text.clientWidth,
           isInBar: rect.left >= wrap.left - 1 && rect.right <= wrap.right + 1,
+          isActive: tab.classList.contains('dock-tab-active'),
+          isCloseInside: (() => {
+            const close = tab.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
+            return !!close && close.left >= rect.left - 1 && close.right <= rect.right + 1;
+          })(),
         };
       },
     );
@@ -436,6 +449,9 @@ test.describe('crowded Power-mode tab bar', () => {
         bar.headers.every((header) => header.isShortened),
         'a header still shows its whole title when the list appears',
       ).toBe(true);
+      // The active header keeps its close button, inside its own box, at the floor
+      const active = bar.headers.find((header) => header.isActive);
+      expect(active?.isCloseInside, "the active header's close button spills out of it").toBe(true);
       // The active header keeps its close button's room; an inactive one gives it to the title
       const [inactiveAtFloor, activeAtFloor] = bar.headers;
       expect(
