@@ -261,7 +261,8 @@ test.describe('scripture editor chapter-marker repair', () => {
 
     await test.step("the save's read of whether the user is still typing follows the window", async () => {
       // What the next step rests on, checked on its own so a failure there says which half broke:
-      // the window's focus is what tells the save that the keys have stopped coming here.
+      // when the user moves to a control outside this web view, the window's focus is what tells
+      // the save that the keys have stopped coming here.
       await editorInput.click();
       expect(await editorEvalFrame.evaluate(() => document.hasFocus())).toBe(true);
 
@@ -280,7 +281,9 @@ test.describe('scripture editor chapter-marker repair', () => {
       // wherever the user had started typing — and it has to reach it WITHOUT the caret restore,
       // which focuses the editor and would pull the user out of the control they moved to. The
       // editor stays its own document's `activeElement` after the window around it loses focus, so
-      // the editor's own `isFocused()` cannot tell those apart; the window's can.
+      // the editor's own `isFocused()` cannot tell those apart; the window's can. (The step after
+      // this one covers the other way out, where the window keeps focus and the editor's own
+      // focus is what changes.)
       await clearRecordedToasts(mainPage);
       await retypeChapterNumber('7');
       // Nothing between the last keystroke and the click: a probe here costs enough round trips to

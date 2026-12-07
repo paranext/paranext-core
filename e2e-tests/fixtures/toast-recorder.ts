@@ -16,8 +16,10 @@ interface ToastProbe {
   /**
    * Forget the toasts recorded so far, and record none of the toasts on screen now unless its text
    * changes.
+   *
+   * @returns The text of each toast on screen now, which is what it goes on to ignore
    */
-  clear: () => void;
+  clear: () => string[];
 }
 
 declare global {
@@ -106,6 +108,7 @@ export async function installToastProbe(mainPage: Page): Promise<void> {
         document.querySelectorAll('.notification-toast').forEach((toast) => {
           ignored.set(toast, toast.textContent ?? '');
         });
+        return [...ignored.values()];
       },
     };
   });
@@ -121,6 +124,11 @@ export async function installToastProbe(mainPage: Page): Promise<void> {
  * the same text, which changes nothing a DOM observer can see. Dismissing every notification the
  * app has sent (through the notification service, as a caller would) means the next notice of any
  * kind opens a toast of its own.
+ *
+ * A notification sent just before this call can slip through: the notification service logs it,
+ * which is where its id is read from, before the toast exists to be dismissed, so the toast can
+ * open after the clear and be recorded as a new one. Let the toast of a notice the step has just
+ * caused appear before clearing.
  */
 export async function clearRecordedToasts(mainPage: Page): Promise<void> {
   const ids = sentNotificationIds.get(mainPage);
@@ -146,12 +154,13 @@ export async function clearRecordedToasts(mainPage: Page): Promise<void> {
   await expect
     .poll(() => toasts.count(), { timeout: TOASTS_GONE_TIMEOUT_MS })
     .toBe(0)
-    .catch(async () => {
-      console.warn(
-        `clearRecordedToasts: toasts still showing, ignored from here on: ${JSON.stringify(await toasts.allTextContents())}`,
-      );
-    });
-  await mainPage.evaluate(() => window.toastProbe?.clear());
+    .catch(() => {});
+  // Named from the probe's own read, so the warning lists exactly the toasts it ignores.
+  const ignoredToasts = await mainPage.evaluate(() => window.toastProbe?.clear() ?? []);
+  if (ignoredToasts.length > 0)
+    console.warn(
+      `clearRecordedToasts: toasts still showing, ignored from here on: ${JSON.stringify(ignoredToasts)}`,
+    );
   // Thrown only now, so the record is reset either way and the failure still shows at its cause.
   if (rejections.length > 0)
     throw new Error(
