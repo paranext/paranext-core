@@ -205,7 +205,10 @@ test.describe('Power-mode Standard view and Preview', () => {
         .filter({ hasNot: editorFrame.locator('.editor-input') })
         .last();
       await text.dblclick();
-      await mainPage.keyboard.press('Control+Shift+N');
+      // macOS binds insert-comment only to Cmd+Option+M; Ctrl+Shift+N exists only elsewhere.
+      await mainPage.keyboard.press(
+        process.platform === 'darwin' ? 'Meta+Alt+m' : 'Control+Shift+N',
+      );
       await expect(commentEditor).toBeVisible({ timeout: 20_000 });
       // The comment editor takes focus shortly after it opens, and only its focused text box
       // closes it on Escape.
@@ -247,7 +250,7 @@ test.describe('Power-mode Standard view and Preview', () => {
       await mainPage.keyboard.type('zq');
       await expect(mainInput).toContainText('zq');
       await expect(undoButton).toBeEnabled();
-      await mainPage.keyboard.press('Control+z');
+      await mainPage.keyboard.press('ControlOrMeta+z');
       await expect(mainInput).not.toContainText('zq', { timeout: 10_000 });
 
       await mainPage.keyboard.type('zq');
@@ -262,7 +265,7 @@ test.describe('Power-mode Standard view and Preview', () => {
       // The editor reports an empty history, and Ctrl+Z leaves the typing in place.
       await expect(undoButton).toBeDisabled({ timeout: 10_000 });
       await text.click();
-      await mainPage.keyboard.press('Control+z');
+      await mainPage.keyboard.press('ControlOrMeta+z');
       await expect(mainInput).toContainText('zq');
     });
 

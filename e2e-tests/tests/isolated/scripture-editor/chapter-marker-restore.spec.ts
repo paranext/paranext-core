@@ -50,6 +50,7 @@
  * `npm run test:e2e:isolated scripture-editor`.
  */
 import { test, expect } from '../../../fixtures/isolated.fixture';
+import { LINE_END_KEY, LINE_START_KEY } from '../../../fixtures/caret-keys';
 import {
   chapterMarkerCorrectionMessage,
   clickChapterMarkerGlyph,
@@ -154,7 +155,7 @@ test.describe('scripture editor chapter-marker restore', () => {
       // key on a cold launch, which lets a save repair the marker partway through and leaves the
       // last keys deleting the repaired one down to a `\` the editor no longer reads as a chapter.
       await clickChapterMarkerGlyph(chapterMarker);
-      await mainPage.keyboard.press('End');
+      await mainPage.keyboard.press(LINE_END_KEY);
       const startedAt = Date.now();
       for (let press = 0; press < 5; press += 1) {
         // Sequential on purpose: each Backspace acts on what the previous one left.
@@ -374,7 +375,7 @@ test.describe('scripture editor chapter-marker restore', () => {
 
       // `\c 2 ` with the caret at its end; three keys left puts it just past the `c`.
       await clickChapterMarkerGlyph(chapterMarker);
-      await mainPage.keyboard.press('End');
+      await mainPage.keyboard.press(LINE_END_KEY);
       for (let press = 0; press < 3; press += 1) {
         // Sequential on purpose: each key moves from where the previous one left the caret.
         // eslint-disable-next-line no-await-in-loop
@@ -406,7 +407,7 @@ test.describe('scripture editor chapter-marker restore', () => {
       await navigateToolbarBcv(mainPage, 'Ruth 3:1');
       await expect(chapterMarker).toHaveAttribute('data-number', '3', { timeout: 60_000 });
       await clickChapterMarkerGlyph(chapterMarker);
-      await mainPage.keyboard.press('Home');
+      await mainPage.keyboard.press(LINE_START_KEY);
       await mainPage.keyboard.type('X');
     });
 
@@ -433,7 +434,7 @@ test.describe('scripture editor chapter-marker restore', () => {
       await expect.poll(async () => (await readLines()).nextLine, { timeout: 20_000 }).toBe('\\ 2');
       // An edit to the line makes the chapter save again, from what was loaded.
       await editorFrame.locator('p.chapter[data-marker="c"] + *').click();
-      await mainPage.keyboard.press('End');
+      await mainPage.keyboard.press(LINE_END_KEY);
       await mainPage.keyboard.type('9');
       await expect.poll(() => getRuthUsfm(2), { timeout: 30_000 }).toMatch(/^\\c 2\s+\\ 29\s+\\p/);
     });
@@ -442,7 +443,7 @@ test.describe('scripture editor chapter-marker restore', () => {
       await navigateToolbarBcv(mainPage, 'Ruth 4:1');
       await expect(chapterMarker).toHaveAttribute('data-number', '4', { timeout: 60_000 });
       await clickChapterMarkerGlyph(chapterMarker);
-      await mainPage.keyboard.press('Home');
+      await mainPage.keyboard.press(LINE_START_KEY);
       await mainPage.keyboard.press('ArrowRight');
       await mainPage.keyboard.type('s');
 
@@ -468,7 +469,7 @@ test.describe('scripture editor chapter-marker restore', () => {
       await navigateToolbarBcv(mainPage, 'Ruth 1:1');
       await expect(chapterMarker).toHaveAttribute('data-number', '1', { timeout: 60_000 });
       await clickChapterMarkerGlyph(chapterMarker);
-      await mainPage.keyboard.press('Home');
+      await mainPage.keyboard.press(LINE_START_KEY);
       await mainPage.keyboard.type('X');
 
       // The text joins `\mt1 Ruth` once it settles, which is where the save and the reload put it:

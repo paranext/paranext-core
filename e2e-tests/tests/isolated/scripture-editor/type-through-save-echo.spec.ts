@@ -29,6 +29,7 @@
  */
 import type { Locator } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
+import { DOC_START_KEY, LINE_END_KEY, LINE_START_KEY } from '../../../fixtures/caret-keys';
 import {
   makeSampleProjectEditable,
   navigateToolbarBcv,
@@ -85,7 +86,7 @@ test.describe('scripture editor type-through', () => {
 
       // Focus the editor and park the caret at the end of a line so typing appends into real text.
       await editorInput.click();
-      await editorInput.press('End');
+      await editorInput.press(LINE_END_KEY);
 
       // Type slowly enough (≈800ms of keystrokes) that the 700ms debounced PDP save fires and its
       // USFM-normalized echo returns; every character must still be present afterward.
@@ -128,8 +129,8 @@ test.describe('scripture editor type-through', () => {
       originalContent = original.slice('\\id JON '.length);
 
       await idLine.click();
-      await editorInput.press('End');
-      await editorInput.press('Home');
+      await editorInput.press(LINE_END_KEY);
+      await editorInput.press(LINE_START_KEY);
       await editorInput.pressSequentially(HOME_TOKEN, { delay: 30 });
       await expect
         .poll(() => lineText(idLine), { timeout: 20_000 })
@@ -137,7 +138,7 @@ test.describe('scripture editor type-through', () => {
     });
 
     await test.step('Ctrl+Home then typing lands after the \\id glyph', async () => {
-      await editorInput.press('Control+Home');
+      await editorInput.press(DOC_START_KEY);
       await editorInput.pressSequentially(CTRL_HOME_TOKEN, { delay: 30 });
       await expect
         .poll(() => lineText(idLine), { timeout: 20_000 })

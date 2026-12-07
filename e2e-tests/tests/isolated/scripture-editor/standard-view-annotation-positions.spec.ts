@@ -708,7 +708,7 @@ test.describe('scripture editor settled positions', () => {
           await editorInput.focus();
           for (let attempt = 0; attempt < 6; attempt += 1) {
             if (!(await showsLiteral())) break;
-            await editorInput.press('Control+z');
+            await editorInput.press('ControlOrMeta+z');
           }
           await expect(editorInput).not.toContainText(pendingLiteral, { timeout: 15_000 });
         }
