@@ -261,9 +261,11 @@ const isE2eSpecSupport = (file: string) => {
   );
 };
 
+const CORE_MENU_DATA_FILE = 'src/extension-host/data/menu.data.json';
+
 /** Menu contributions of the extensions and the core menu data. */
 const isMenuFile = (file: string) =>
-  file.endsWith('contributions/menus.json') || file === 'src/extension-host/data/menu.data.json';
+  file.endsWith('contributions/menus.json') || file === CORE_MENU_DATA_FILE;
 
 function matchesPrefix(file: string, prefix: string): boolean {
   return file === prefix || (prefix.endsWith('/') && file.startsWith(prefix));

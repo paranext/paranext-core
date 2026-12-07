@@ -315,6 +315,14 @@ jobs:
         timeout-minutes: 90
         run: dotnet test c-sharp-tests/c-sharp-tests.csproj
 
+      # The tests for the PNX analyzers. Nothing else builds this project: the data provider loads
+      # the analyzers themselves, not their tests. Linux only, since the analyzers run on Roslyn
+      # alone and behave the same on every platform.
+      - name: dotnet analyzer tests
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: dotnet test c-sharp/Paranext.Analyzers.Tests/Paranext.Analyzers.Tests.csproj
+
       - name: Install Playwright Browsers
         timeout-minutes: 90
         run: npx playwright install --with-deps

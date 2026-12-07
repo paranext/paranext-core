@@ -21,7 +21,7 @@ TDD is required for logic/behavior changes; pure-UI work may use a component-fir
 
 ### C# RED phase
 
-A C# RED commit cannot be test-only. C# tests won't compile without the types they reference — the compile requirement itself is what forces skeleton stubs alongside failing tests. (CI builds `c-sharp/ParanextDataProvider.sln`, which includes the test project, so an uncompilable commit fails there.)
+A C# RED commit cannot be test-only. C# tests won't compile without the types they reference — the compile requirement itself is what forces skeleton stubs alongside failing tests. (CI builds and runs both C# test projects, `c-sharp-tests` and `c-sharp/Paranext.Analyzers.Tests`, so an uncompilable commit fails there.)
 
 Commit minimal skeleton type stubs alongside the failing tests so the build passes while the tests still fail at runtime. Keep the skeletons shape-only (no constructors, attributes, validation, or constant values) so the implementer fills in exactly the behavior the RED tests exercise. Do NOT commit tests that fail to compile and leave CI to catch it — fix the compile issue with stubs instead.
 
