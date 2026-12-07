@@ -93,7 +93,10 @@ function clearLastTabOverlap(zone: HTMLElement): void {
  * refused entirely rather than covering a region `onDragOver` would then reject. Otherwise (a
  * crowded bar clips the last tab under the zone's own box, leaving no valid direction to extend
  * backward from) the zone leaves the tab uncovered, and rc-dock's own per-tab handler takes the
- * drop there instead.
+ * drop there instead. In Power mode a last tab outside rc-tabs' visible range is not drawn at all
+ * (`dock-tab-outside-range`, `visibility: hidden`), so hit-testing passes through its place to
+ * whatever lies behind it; `tab-bar-drop-zone.spec.ts` pins that the end of a crowded bar still
+ * offers the drop there.
  */
 function claimLastTabOverlap(zone: HTMLElement): void {
   const tabs = zone.closest('.dock-nav')?.querySelectorAll<HTMLElement>('.dock-nav-list .dock-tab');

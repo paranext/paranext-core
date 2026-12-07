@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'fs';
+import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
@@ -295,6 +297,17 @@ describe('PlatformDockLayout tab DOM contract', () => {
       const notPrevented = pressOn(titleOf(CLOSABLE_TAB_ID), 0);
 
       expect(notPrevented).toBe(true);
+    });
+
+    it('carries the close-button hunk in the build webpack bundles (`es/`) too', () => {
+      // Vitest renders rc-dock's `lib/` build; the app runs `es/`, which only its source shows
+      const source = readFileSync(
+        path.join(process.cwd(), 'node_modules', 'rc-dock', 'es', 'DockTabs.js'),
+        'utf8',
+      );
+      expect(source).toContain(
+        'className: "dock-tab-close-btn drag-ignore", onClick: this.onCloseClick, onMouseDown: (e) => e.preventDefault()',
+      );
     });
 
     it('closes the tab on a left click on its close button', () => {
