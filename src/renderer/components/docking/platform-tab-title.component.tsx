@@ -1069,7 +1069,9 @@ export function PlatformTabTitle({
               {title}
             </span>
             {/* Power mode's floor for a shrinking header: the title again, hidden and capped at the
-                floor width, in the text's grid cell. See `.platform-tab-title-floor`. */}
+                floor width, in the text's grid cell. See `.platform-tab-title-floor`. A query for a
+                header's visible title should target `.platform-tab-title-text`, since the header
+                now holds its title twice. */}
             {isPowerMode && (
               <span className="platform-tab-title-floor" aria-hidden="true">
                 {title}
