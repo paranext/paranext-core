@@ -4,12 +4,13 @@ import {
   ReactNode,
   SyntheticEvent,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { DockContextType } from 'rc-dock';
+import { addDragStateListener, DockContextType, removeDragStateListener } from 'rc-dock';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -234,6 +235,20 @@ export function PowerTabNavList({
     previousRunRef.current = first ? { firstKey: first.key, startIndex: run.start } : undefined;
   });
 
+  const [isOverflowListOpen, setIsOverflowListOpen] = useState(false);
+  // A tab can be dragged out of the overflow list by its row. The list stays mounted while the drag
+  // runs, because unmounting the row's header would cancel the drag; it is hidden meanwhile (see
+  // the stylesheet) and closes when the drag ends, however it ends.
+  useEffect(() => {
+    if (!isOverflowListOpen) return undefined;
+    const onDragStateChange = (scope: unknown) => {
+      // rc-dock reports the end of a drag with a scope of `null`
+      if (!scope) setIsOverflowListOpen(false);
+    };
+    addDragStateListener(onDragStateChange);
+    return () => removeDragStateListener(onDragStateChange);
+  }, [isOverflowListOpen]);
+
   const shownTabs = tabs.slice(run.start, run.end);
   const listedTabs = [...tabs.slice(0, run.start), ...tabs.slice(run.end)];
 
@@ -330,7 +345,13 @@ export function PowerTabNavList({
       </div>
       {run.isOverflowing && (
         <div className="dock-nav-operations">
-          <DropdownMenu>
+          {/* Not modal: a modal menu would stop pointer events on the rest of the window, where a
+              tab dragged from a row has to be dropped */}
+          <DropdownMenu
+            open={isOverflowListOpen}
+            onOpenChange={setIsOverflowListOpen}
+            modal={false}
+          >
             <DropdownMenuTrigger asChild>
               <button type="button" className="dock-nav-more" aria-label={overflowButtonLabel}>
                 {moreIcon}
@@ -347,14 +368,7 @@ export function PowerTabNavList({
                     asChild
                     onSelect={(event) => onTabClick(tab.key, event)}
                   >
-                    {/* A drag from a row is not started: rc-dock drags a tab from the header's
-                        ref in the bar, which a tab that is only in this list does not have */}
-                    <li
-                      className="dock-dropdown-menu-item"
-                      data-tab-key={tab.key}
-                      onMouseDownCapture={(event) => event.stopPropagation()}
-                      onTouchStartCapture={(event) => event.stopPropagation()}
-                    >
+                    <li className="dock-dropdown-menu-item" data-tab-key={tab.key}>
                       {tab.header}
                     </li>
                   </DropdownMenuItem>
