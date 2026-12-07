@@ -31,6 +31,10 @@ $power-tab-close-button-room: calc(
   #{vars.$space--sm} + #{$tab-close-icon-size} + 2 * #{$tab-close-padding}
 );
 
+// The tab header's icon box (`.tab-menu-icon` and `.tab-lucide-icon` in
+// platform-tab-title.component.scss)
+$tab-icon-size: vars.$space--md;
+
 // A tab header's inline padding (`.drag-initiator`) and the gap between its icon and its title
 // (`.platform-tab-title`)
 $tab-header-padding-inline: 0.5rem;
