@@ -9495,7 +9495,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   than checked inline, or Simple and Power will drift apart.
 - **Source:** PT-4777.
 
-## adr-power-tab-bar-never-scrolls: Power mode's tab bar is our own tab list, supplied to rc-dock through a one-line patch, not a patched rc-tabs
+## adr-power-tab-bar-never-scrolls: Power mode's tab bar is our own tab list, supplied to rc-dock through a small patch, not a patched rc-tabs
 
 - **Date:** 2026-12-07
 - **Status:** Accepted
@@ -9510,7 +9510,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the bar from its start, and every other tab only in the overflow list.
 - **Decision:** Power-mode tab groups render our own tab list, `PowerTabNavList`
   (`src/renderer/components/docking/power-tab-nav-list.component.tsx`). rc-dock already hands the
-  tab-list component it gets from rc-tabs on to its `DockTabBar`; a one-line patch hunk in
+  tab-list component it gets from rc-tabs on to its `DockTabBar`; a small patch hunk in
   `DockTabs.renderTabBar` (both builds, plus the `TabGroup` type) lets a group supply its own
   (`TabGroup.tabNavList`), and only the Power branch of `getGroups` sets it. The shown run is a pure
   function (`computeTabRun`, `tab-run.util.ts`) of each tab's floor, the active tab, the room and

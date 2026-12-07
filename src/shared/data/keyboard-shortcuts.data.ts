@@ -67,7 +67,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
       'Switch to the next or previous tab of the tab group, including tabs that are only in its overflow list; at the group’s first or last tab, move to the neighbouring tab group. Mirrored in a right-to-left layout',
     category: 'Navigation',
     context: 'Power mode: focus on a tab in a tab bar',
-    keys: { macOS: '→ / ←', windows: 'Right / Left', linux: 'Right / Left' },
+    keys: { macOS: '→ / ←', windows: '→ / ←', linux: '→ / ←' },
     locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
   },
   {
