@@ -1,4 +1,5 @@
 @use '../../styles/vars';
+@use './tab-bar-metrics';
 
 .platform-tab-title {
   position: relative; // containing block for .platform-tab-title-measure below
@@ -65,7 +66,7 @@
   background: transparent;
   background-image: url('/assets/icon.png');
   background-size: 100%;
-  width: vars.$space--md;
+  width: tab-bar-metrics.$tab-icon-size;
   height: vars.$space--md;
   vertical-align: middle;
 }
@@ -79,7 +80,7 @@
   margin: 0;
   margin-top: -1px;
   padding: 0;
-  width: vars.$space--md;
+  width: tab-bar-metrics.$tab-icon-size;
   height: vars.$space--md;
   vertical-align: middle;
 }

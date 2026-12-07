@@ -1,4 +1,3 @@
-@use '../../styles/vars';
 @use './tab-bar-metrics';
 
 // Power mode's never-scrolling tab list (power-tab-nav-list.component.tsx). It reuses rc-tabs' class
@@ -69,12 +68,16 @@
 
 .power-tab-floor-probe-icon {
   flex: none;
-  width: vars.$space--md;
+  width: tab-bar-metrics.$tab-icon-size;
 }
 
 .power-tab-floor-probe-title {
   max-width: tab-bar-metrics.$power-tab-title-text-min-width;
   overflow: hidden;
+
+  &::after {
+    content: attr(data-title);
+  }
 }
 
 .power-tab-floor-probe-close {
