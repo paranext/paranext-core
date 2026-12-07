@@ -134,8 +134,12 @@ type DialogShard = {
  * in `getAllWebViewDefinitions`, and non-web-view tabs go in through `addTabToDock` and are
  * recorded separately — the dock's own split, and the whole reason a dialog tab is invisible to a
  * load's diffing.
+ *
+ * @param doesLoadReplaceTheDock Whether a whole-layout load also empties what is docked, the way
+ *   the real dock's wholesale replacement does. Off by default, for the tests that need what they
+ *   docked to outlive the layouts they load.
  */
-function makeLiveDockLayout() {
+function makeLiveDockLayout({ doesLoadReplaceTheDock = false } = {}) {
   const loadedLayouts: LayoutInfo[] = [];
   const dockedWebViews: WebViewDefinition[] = [];
   const dockedTabs: SavedTabInfo[] = [];
@@ -143,6 +147,10 @@ function makeLiveDockLayout() {
     onLayoutChangeRef: { current: undefined },
     loadLayout: (layout: LayoutInfo) => {
       loadedLayouts.push(layout);
+      if (doesLoadReplaceTheDock) {
+        dockedWebViews.length = 0;
+        dockedTabs.length = 0;
+      }
     },
     getAllWebViewDefinitions: () => [...dockedWebViews],
     getOpenTabCount: () => dockedWebViews.length + dockedTabs.length,
@@ -427,7 +435,9 @@ describe('a dialog opened while this window’s first layout load is in flight',
       });
     });
     const webViewModule = await import('@renderer/services/web-view.service-shard');
-    const { dockLayout, loadedLayouts, dockedTabs } = makeLiveDockLayout();
+    const { dockLayout, loadedLayouts, dockedTabs } = makeLiveDockLayout({
+      doesLoadReplaceTheDock: true,
+    });
     webViewModule.registerDockLayout(dockLayout);
     await webViewModule.startWebViewServiceShard();
     await vi.waitFor(() =>
