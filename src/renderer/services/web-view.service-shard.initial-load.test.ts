@@ -1537,10 +1537,13 @@ describe('a window’s layout and the tabs that arrive while it loads', () => {
     return {
       module,
       shard: publishedShard as unknown as RoutedShard,
+      dockLayout,
       loadedLayouts,
       dockedWebViews,
       dockedTabs,
       answerWithTheSavedLayout: () => releaseLayoutGet({ kind: 'entry', layout: SAVED_LAYOUT }),
+      /** Answer as main does for a window it created to receive one routed tab */
+      answerAsAWindowWaitingForItsContent: () => releaseLayoutGet({ kind: 'pending-content' }),
     };
   }
 
@@ -1559,6 +1562,28 @@ describe('a window’s layout and the tabs that arrive while it loads', () => {
 
     expect(loadedLayouts).toEqual([SAVED_LAYOUT]);
     expect(dockedTabs.map((tab) => tab.id)).toContain('early-tab');
+  });
+
+  test('a new window a web view was moved into still saves its layout when the move beat its first load', async () => {
+    // A move into a new window can land before that window's first layout load has heard back from
+    // main. Whatever the window then holds has to reach main's saved layouts, or the window comes
+    // back empty on the next start and the moved tab with it.
+    const { shard, dockLayout, answerAsAWindowWaitingForItsContent } =
+      await windowWithFirstLoadWaitingOnItsSavedLayout();
+
+    const adopting = shard.adoptWebView({ id: 'moved-view', webViewType: 'test.type' });
+    await settle();
+    answerAsAWindowWaitingForItsContent();
+    await expect(adopting).resolves.toBe('moved-view');
+    await settle();
+
+    // The user rearranges the window
+    await dockLayout.onLayoutChangeRef.current?.(SAVED_LAYOUT, undefined, undefined);
+    await settle();
+
+    expect(
+      mocks.networkRequest.mock.calls.some(([requestType]) => requestType === 'windowLayout:save'),
+    ).toBe(true);
   });
 
   test('a web view moved in during a window’s first layout load is there after it, and so is the saved layout', async () => {
