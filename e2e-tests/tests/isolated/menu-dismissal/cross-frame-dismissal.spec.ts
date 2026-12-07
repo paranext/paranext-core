@@ -275,15 +275,17 @@ test.describe('menus dismiss when the click lands in another frame', () => {
     await expect(tooltipWrapper).toBeVisible();
 
     // Hit-test the middle of the tooltip in the editor's own document: what a click there lands on
-    const hitIsInTooltip = await tooltipWrapper.evaluate((wrapper) => {
+    const hit = await tooltipWrapper.evaluate((wrapper) => {
       const box = wrapper.getBoundingClientRect();
-      const hit = wrapper.ownerDocument.elementFromPoint(
+      const element = wrapper.ownerDocument.elementFromPoint(
         box.x + box.width / 2,
         box.y + box.height / 2,
       );
-      return !!hit && wrapper.contains(hit);
+      return { isFound: !!element, isInTooltip: !!element && wrapper.contains(element) };
     });
-    expect(hitIsInTooltip).toBe(false);
+    // Something real is under that point (a point outside the frame finds nothing at all)
+    expect(hit.isFound).toBe(true);
+    expect(hit.isInTooltip).toBe(false);
   });
 
   test('editor hamburger closes on a click on the main toolbar', async ({ mainPage }) => {
