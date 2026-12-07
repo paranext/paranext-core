@@ -159,7 +159,11 @@ export function PowerTabNavList({
     };
   const [metrics, setMetrics] = useState<TabListMetrics>();
 
-  /** Reads the widths the run is decided from; sets state only when one changed. */
+  /**
+   * Reads the widths the run is decided from; sets state only when one changed. Kept in a ref that
+   * each render refreshes, so the resize observer and the layout effects below always call the
+   * current one; it only reads the DOM and sets state, so replacing it during render is safe.
+   */
   const measureRef = useRef<() => void>(() => {});
   measureRef.current = () => {
     const { nav, wrap, list, extra: extraElement, probeRow } = elementsRef.current;
@@ -183,8 +187,11 @@ export function PowerTabNavList({
       // gets one back.
       roomPx: navContentPx - fixedExtraPx - extraGapPx - wrapPaddingPx + listGapPx,
       // While tabs overflow, the drop zone and the gap before it give way to the overflow button
-      overflowButtonPx:
+      // (never below zero, so a not-yet-styled button cannot make a bar that fits look crowded)
+      overflowButtonPx: Math.max(
+        0,
         widthOf(probeRow.querySelector(':scope > .power-tab-floor-probe-more')) - extraGapPx,
+      ),
       closeButtonRoomPx: widthOf(probeRow.querySelector(':scope > .power-tab-floor-probe-close')),
       floors: Array.from(probeRow.querySelectorAll(':scope > .power-tab-floor-probe-tab')).map(
         (probe) => widthOf(probe) + listGapPx,
@@ -237,6 +244,9 @@ export function PowerTabNavList({
   });
 
   const [isOverflowListOpen, setIsOverflowListOpen] = useState(false);
+  // The list goes away with its button when every tab fits again; it must not come back open the
+  // next time tabs overflow
+  if (!run.isOverflowing && isOverflowListOpen) setIsOverflowListOpen(false);
   // A tab can be dragged out of the overflow list by its row. The list stays mounted while the drag
   // runs, because unmounting the row's header would cancel the drag; it is hidden meanwhile (see
   // the stylesheet) and closes when the drag ends, however it ends.
@@ -257,14 +267,22 @@ export function PowerTabNavList({
   const shownTabs = tabs.slice(run.start, run.end);
   const listedTabs = [...tabs.slice(0, run.start), ...tabs.slice(run.end)];
 
+  // A tab activated by keyboard gets focus once it is drawn in the bar, which can take more than
+  // one render when rc-dock updates its layout first
+  const pendingFocusKeyRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const key = pendingFocusKeyRef.current;
+    if (!key) return;
+    const tab = Array.from(elementsRef.current.list?.children ?? []).find(
+      (child) => child.getAttribute('data-tab-key') === key,
+    );
+    const button = tab?.querySelector<HTMLElement>(':scope > .dock-tab-btn');
+    if (!button) return;
+    pendingFocusKeyRef.current = undefined;
+    button.focus();
+  });
   const focusTabButton = (key: string) => {
-    // After the activation renders, the tab is in the bar
-    requestAnimationFrame(() => {
-      const button = elementsRef.current.list?.querySelector<HTMLElement>(
-        `:scope > .dock-tab[data-tab-key="${CSS.escape(key)}"] > .dock-tab-btn`,
-      );
-      button?.focus();
-    });
+    pendingFocusKeyRef.current = key;
   };
 
   const activateByOffset = (event: KeyboardEvent, index: number) => {
@@ -350,6 +368,9 @@ export function PowerTabNavList({
   const countStyle = { minWidth: `${countDigits}ch` };
   // Where the bar's tabs sit among the listed ones: rows for tabs before the run come first
   const listedBeforeRunCount = run.start;
+  // Marks that place in the group's order. Not a menu item, so the list's keyboard navigation passes
+  // over it.
+  const overflowDivider = <li className="power-tab-overflow-divider" aria-hidden="true" />;
 
   return (
     <div
@@ -394,11 +415,7 @@ export function PowerTabNavList({
               <ul role="none">
                 {listedTabs.map((tab, index) => (
                   <Fragment key={tab.key}>
-                    {index === listedBeforeRunCount && (
-                      // Marks where the tabs shown in the bar sit in the group's order. Not a menu
-                      // item, so the list's keyboard navigation passes over it.
-                      <li className="power-tab-overflow-divider" aria-hidden="true" />
-                    )}
+                    {index === listedBeforeRunCount && overflowDivider}
                     <DropdownMenuItem asChild onSelect={(event) => onTabClick(tab.key, event)}>
                       <li className="dock-dropdown-menu-item" data-tab-key={tab.key}>
                         {tab.header}
@@ -406,9 +423,7 @@ export function PowerTabNavList({
                     </DropdownMenuItem>
                   </Fragment>
                 ))}
-                {listedBeforeRunCount === listedCount && (
-                  <li className="power-tab-overflow-divider" aria-hidden="true" />
-                )}
+                {listedBeforeRunCount === listedCount && overflowDivider}
               </ul>
             </DropdownMenuContent>
           </DropdownMenu>
