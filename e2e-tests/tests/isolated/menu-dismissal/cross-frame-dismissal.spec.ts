@@ -78,6 +78,10 @@ async function getEditorClickPoint(
     if (!avoid) throw new Error('Element to keep clear of has no bounding box');
     const leftStrip = avoid.x - box.x;
     const rightStrip = box.x + box.width - (avoid.x + avoid.width);
+    if (Math.max(leftStrip, rightStrip) <= 0)
+      throw new Error(
+        `No part of the editor iframe (${JSON.stringify(box)}) is clear of ${JSON.stringify(avoid)}`,
+      );
     pointX =
       rightStrip >= leftStrip
         ? (avoid.x + avoid.width + box.x + box.width) / 2

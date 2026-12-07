@@ -386,12 +386,11 @@ test.describe('markers-checklist UI-PKG-002: Checklists Tool', () => {
     await openMarkersChecklistByCommand(mainPage);
     const frame = checklistFrame(mainPage);
 
-    // The tool's items (Settings, Copy, …) are on the toolbar's left hamburger (aria-label
-    // "Project"), generated from the `topMenu` contribution in `menus.json`; the toolbar renders no
-    // right-side "View Info" menu for this tool. The button lives inside the checklist iframe; its
-    // menu opens in the main window's document (same pattern as the scripture editor's Project
-    // hamburger). Settings is the only item under the `platformScripture.markersChecklistExport`
-    // group.
+    // The tool's items are on the toolbar's left hamburger (aria-label "Project"), generated from
+    // the `topMenu` contribution in `menus.json`; the toolbar renders no right-side "View Info" menu
+    // for this tool. The button lives inside the checklist iframe; its menu opens in the main
+    // window's document (same pattern as the scripture editor's Project hamburger). Copy and
+    // Settings are the items under the `platformScripture.markersChecklistExport` group.
     const tabMenu = await openWebViewTabMenu(
       mainPage,
       frame.locator("button[aria-label='Project']").first(),

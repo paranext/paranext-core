@@ -434,8 +434,19 @@ describe('ParagraphMarkerTooltipOverlay hit-testing', () => {
     // Radix positions the tooltip in a wrapper of its own, which takes the pointer unless styled
     const wrapper = queryTooltip()?.closest('[data-radix-popper-content-wrapper]');
     expect(wrapper).toBeInstanceOf(HTMLElement);
-    expect(getPointerEventsNoneSelectors().some((selector) => wrapper?.matches(selector))).toBe(
-      true,
-    );
+    const selectors = getPointerEventsNoneSelectors();
+    expect(selectors.some((selector) => wrapper?.matches(selector))).toBe(true);
+
+    // Only this tooltip's wrapper: an ordinary tooltip's wrapper keeps taking the pointer, so its
+    // content stays hoverable
+    const ordinaryWrapper = document.createElement('div');
+    ordinaryWrapper.setAttribute('data-radix-popper-content-wrapper', '');
+    ordinaryWrapper.appendChild(document.createElement('div')).setAttribute('role', 'tooltip');
+    document.body.appendChild(ordinaryWrapper);
+    try {
+      expect(selectors.some((selector) => ordinaryWrapper.matches(selector))).toBe(false);
+    } finally {
+      ordinaryWrapper.remove();
+    }
   });
 });

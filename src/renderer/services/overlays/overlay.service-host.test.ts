@@ -419,8 +419,9 @@ describe('overlay.service-host', () => {
       vi.setSystemTime(openedAt + 10);
       window.dispatchEvent(new Event('blur'));
 
-      await expect(open).resolves.toBeUndefined();
+      // Closed by the blur itself, checked before awaiting so a menu left open fails here
       expect(getOverlays()).toHaveLength(0);
+      await expect(open).resolves.toBeUndefined();
     });
 
     it('rejects an invalid menu or anchor without closing the menu already open', async () => {
