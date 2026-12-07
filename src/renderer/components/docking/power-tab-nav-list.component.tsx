@@ -319,7 +319,9 @@ export function PowerTabNavList({
     else return;
 
     if (targetIndex >= 0 && targetIndex < tabs.length) {
-      if (targetIndex !== focusedIndex) activateByOffset(event, targetIndex);
+      // Nothing to do only when the target is the focused tab and already active (Home or End on it)
+      if (targetIndex !== focusedIndex || targetIndex !== activeIndex)
+        activateByOffset(event, targetIndex);
       event.preventDefault();
       event.stopPropagation();
       return;
