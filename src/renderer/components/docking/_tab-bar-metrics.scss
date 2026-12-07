@@ -31,7 +31,7 @@ $power-tab-close-button-room: calc(
   #{vars.$space--sm} + #{$tab-close-icon-size} + 2 * #{$tab-close-padding}
 );
 
-// The tab header's icon box (`.tab-menu-icon` and `.tab-lucide-icon` in
+// The tab header's square icon box, width and height (`.tab-menu-icon` and `.tab-lucide-icon` in
 // platform-tab-title.component.scss)
 $tab-icon-size: vars.$space--md;
 

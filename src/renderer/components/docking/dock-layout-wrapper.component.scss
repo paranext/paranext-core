@@ -510,8 +510,9 @@ $power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
 // button itself is placed over the header's end, taking no room, so hovering changes no width
 // or layout (the tab-bar drop zone depends on header widths). The room is kept by a spacer
 // instead: a grid with one `minmax(0, room)` column adds the room to the header's natural width
-// but nothing to its narrowest, and its huge shrink factor makes it give way before the title. With room for every full title, an inactive header is exactly as wide as
-// the active one, so activating a tab shifts nothing.
+// but nothing to its narrowest, and its huge shrink factor makes it give way before the title.
+// With room for every full title, an inactive header is exactly as wide as the active one, so
+// activating a tab shifts nothing.
 [data-interface-mode='power'] .dock-style-platform-bible .dock-tab:not(.dock-tab-active) {
   .drag-initiator {
     gap: 0;
