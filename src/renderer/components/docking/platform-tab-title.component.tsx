@@ -1069,13 +1069,11 @@ export function PlatformTabTitle({
               {title}
             </span>
             {/* Power mode's floor for a shrinking header: the title again, hidden and capped at the
-                floor width, in the text's grid cell. See `.platform-tab-title-floor`. A query for a
-                header's visible title should target `.platform-tab-title-text`, since the header
-                now holds its title twice. */}
+                floor width, in the text's grid cell. See `.platform-tab-title-floor`. It is drawn
+                by a pseudo-element from `data-title`, so the header holds its title as text only
+                once, for anything that reads its text or finds it by its title. */}
             {isPowerMode && (
-              <span className="platform-tab-title-floor" aria-hidden="true">
-                {title}
-              </span>
+              <span className="platform-tab-title-floor" aria-hidden="true" data-title={title} />
             )}
             {/* Always-rendered, invisible full-size measurement clone — see the icon-only-density
                 effect above for why this is measured instead of the visible (possibly collapsed)
