@@ -6,7 +6,8 @@
 # adr-pre-commit-runs-only-fast-staged-checks in .context/standards/Architecture-Decisions.md.
 #
 # Both checks read only the lines a commit adds, from the index. Existing files still hold tokens
-# and imports these checks would reject, so checking whole files would block any edit to them.
+# and imports these checks would reject, so checking whole files would block any edit to them. The
+# boundary check also reads every line of a file moved into another process directory.
 #
 # Must run on bash 3.2, the /bin/bash macOS ships: no mapfile, readarray or associative arrays.
 
@@ -15,8 +16,10 @@ readonly EXIT_LOCALIZATION=9
 readonly EXIT_ARCHITECTURE=10
 
 # Prints a `<path><TAB><line>` record for each line the index adds relative to the given commit.
+# Usage: added_lines_against [--with-moves] [<commit>]
 # With no commit given it diffs against HEAD, or against nothing before the first commit, when every
-# staged line counts as added.
+# staged line counts as added. With --with-moves, every line of a file moved into another process
+# directory counts as added too (see files_moved_between_processes).
 #
 # The diff covers the whole index, never a pathspec: git applies a pathspec before it detects
 # renames, so a moved file's old path would drop out and every line of it would look added. A
@@ -31,6 +34,12 @@ readonly EXIT_ARCHITECTURE=10
 # - A path git still has to quote (one holding a double quote, a backslash or a control
 #   character): it does not match the header.
 added_lines_against() {
+  local with_moves=false moved_path
+  if [[ "${1:-}" == --with-moves ]]; then
+    with_moves=true
+    shift
+  fi
+
   git -c core.quotePath=false diff --cached "$@" -U0 -M --no-color --no-ext-diff --no-textconv \
     --src-prefix=a/ --dst-prefix=b/ --diff-filter=ACMR |
     awk '
@@ -41,27 +50,51 @@ added_lines_against() {
       /^@@/ { in_header = 0; next }
       !in_header && path != "" && /^\+/ { print path "\t" substr($0, 2) }
     '
+
+  [[ $with_moves == true ]] || return 0
+  while IFS= read -r moved_path; do
+    # ENVIRON, not -v: awk would read the backslash escapes in a -v value.
+    git show ":$moved_path" 2>/dev/null |
+      MOVED_PATH="$moved_path" awk '{ print ENVIRON["MOVED_PATH"] "\t" $0 }'
+  done < <(files_moved_between_processes "$@")
+}
+
+# Prints the new path of each file the index moves from one process directory to another, relative
+# to the given commit (HEAD when none is given). A process directory is `src/<process>/`; anywhere
+# outside src/, it is the top-level directory. A moved file's unchanged lines are new to the process
+# it moves into, so the boundary check has to read them.
+files_moved_between_processes() {
+  git -c core.quotePath=false diff --cached "$@" -M --name-status --no-color --diff-filter=R |
+    awk -F'\t' '
+      function process_dir(path,    parts, count) {
+        count = split(path, parts, "/")
+        return (parts[1] == "src" && count > 2) ? "src/" parts[2] : parts[1]
+      }
+      process_dir($2) != process_dir($3) { print $3 }
+    '
 }
 
 # Prints a `<path><TAB><line>` record for each line this commit adds.
+# Usage: get_added_lines [--with-moves], with --with-moves as for added_lines_against.
 #
 # While a merge is being concluded, a line counts as added only if it is new against every parent.
 # Otherwise every line the merge brings in from the other branch would be checked as if this commit
 # had written it.
 get_added_lines() {
-  local merge_head_file added parent
+  local mode="${1:-}" merge_head_file added parent
   merge_head_file=$(git rev-parse --git-path MERGE_HEAD)
   if [[ ! -f "$merge_head_file" ]]; then
-    added_lines_against
+    added_lines_against ${mode:+"$mode"}
     return
   fi
 
-  added=$(added_lines_against HEAD)
+  added=$(added_lines_against ${mode:+"$mode"} HEAD)
   while IFS= read -r parent; do
     [[ -z "$parent" || -z "$added" ]] && continue
     # Not `grep -Fxf`: some BSD greps match every line when the pattern file is empty.
     added=$(printf '%s\n' "$added" |
-      awk 'FILENAME == ARGV[1] { seen[$0] = 1; next } $0 in seen' <(added_lines_against "$parent") -)
+      awk 'FILENAME == ARGV[1] { seen[$0] = 1; next } $0 in seen' \
+        <(added_lines_against ${mode:+"$mode"} "$parent") -)
   done < "$merge_head_file"
   [[ -n "$added" ]] && printf '%s\n' "$added"
   return 0
@@ -79,25 +112,31 @@ record_lines() {
 run_localization_check() {
   echo "Checking localization keys..."
 
-  # Extract all %key% patterns from the lines the commit adds to TS/TSX files outside lib/
+  # Extract all %key% patterns from the code lines the commit adds to TS/TSX files outside lib/.
+  # Tests, stories and comment lines are skipped: they use made-up keys that never reach the UI.
   local keys_used
-  keys_used=$(get_added_lines | awk -F'\t' '$1 ~ /\.tsx?$/ && $1 !~ /^lib\//' | record_lines |
-    grep -oE '%[a-zA-Z0-9_.]+%' | sort -u)
+  keys_used=$(get_added_lines |
+    awk -F'\t' '$1 ~ /\.tsx?$/ && $1 !~ /^lib\// && $1 !~ /\.(test|spec|stories)\.tsx?$/' |
+    record_lines | grep -vE '^[[:space:]]*(//|/\*|\*)' | grep -oE '%[a-zA-Z0-9_.]+%' | sort -u)
 
   if [[ -z "$keys_used" ]]; then
-    echo "No localization keys in the lines added to TS/TSX files (excluding lib/)"
+    echo "No localization keys in the code lines added to TS/TSX files (excluding lib/ and tests)"
     return 0
   fi
 
-  # Check each key exists in en.json or an extension's localizedStrings.json
+  # The staged copies of en.json and the extensions' localizedStrings.json files, so a key passes
+  # only if the commit includes it
+  local staged_strings strings_file
+  staged_strings=$(
+    git show :assets/localization/en.json 2>/dev/null
+    git -c core.quotePath=false ls-files -- 'extensions/src/*/contributions/localizedStrings.json' |
+      while IFS= read -r strings_file; do git show ":$strings_file" 2>/dev/null; done
+  )
+
+  # Check each key is defined; -F, because a key's dots are not wildcards
   local missing_keys=()
   while IFS= read -r key; do
-    # Check base application localization
-    if grep -q "\"$key\"" assets/localization/en.json 2>/dev/null; then
-      continue
-    fi
-    # Check extension localizedStrings.json files
-    if grep -rq "\"$key\"" extensions/src/*/contributions/localizedStrings.json 2>/dev/null; then
+    if printf '%s\n' "$staged_strings" | grep -qF "\"$key\""; then
       continue
     fi
     missing_keys+=("$key")
@@ -116,7 +155,7 @@ run_architecture_check() {
   echo "Checking architecture boundaries..."
 
   local violations=() added_lines
-  added_lines=$(get_added_lines)
+  added_lines=$(get_added_lines --with-moves)
 
   # Prints each file under the given directory whose added lines match the pattern.
   # Arguments: directory prefix, import pattern (an extended regular expression), and optionally a
