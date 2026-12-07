@@ -148,7 +148,9 @@ reinstall rc-dock and rc-tabs (for example, delete `node_modules/rc-dock` and `n
 and run `npm install`) and rebuild the renderer DLL (`npm run build:dll`).
 
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
-`adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`).
+`adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`). The
+rc-tabs patch is a recorded exception: hiding tabs outside the visible range needs the range rc-tabs
+computes (`adr-tab-bar-hides-tabs-outside-visible-range`).
 
 ---
 

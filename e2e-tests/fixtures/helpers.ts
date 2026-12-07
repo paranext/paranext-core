@@ -3240,6 +3240,30 @@ export interface OpenFromEditorHamburgerOptions {
 }
 
 /**
+ * Click a dock tab's header, reaching it through its group's overflow list when the header is not
+ * drawn in the bar. In Power mode a tab outside the bar's visible range is hidden there
+ * (`dock-tab-outside-range`) and shown only in the overflow list, so a plain click would wait for a
+ * header that never becomes visible.
+ */
+export async function clickDockTab(page: Page, tab: Locator): Promise<void> {
+  await tab.waitFor({ state: 'attached' });
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
+  const webViewId = await tab
+    .locator('.platform-tab-title[data-web-view-id]')
+    .first()
+    .getAttribute('data-web-view-id');
+  if (!webViewId) throw new Error('the hidden dock tab has no web view id to find in the list');
+  await page.locator('.dock-bar').filter({ has: tab }).locator('.dock-nav-more').hover();
+  await page
+    .locator('.dock-dropdown:not(.dock-dropdown-hidden) .dock-dropdown-menu-item')
+    .filter({ has: page.locator(`[data-web-view-id="${webViewId}"]`) })
+    .click();
+}
+
+/**
  * Open a tool (e.g. "Manage books…") from the scripture editor's hamburger ("Project") menu.
  *
  * Tool entry points live in the scripture editor's hamburger menu rather than the application main
@@ -3266,16 +3290,18 @@ export async function openFromEditorHamburger(
   if ((await existingEditor.count()) === 0) {
     // The Home iframe's Open buttons are only clickable while the Home tab is
     // the visible tab in its dock panel — activate it first.
-    await page.locator('.dock-tab', { hasText: 'Home' }).first().click();
+    await clickDockTab(page, page.locator('.dock-tab', { hasText: 'Home' }).first());
     const homeFrame = page.frameLocator('iframe[title="Home"]');
     await homeFrame.locator(`tr:has-text("${projectName}") button:has-text("Open")`).click();
-    await expect(page.locator('.dock-tab', { hasText: projectName })).toBeVisible({
-      timeout: 15_000,
-    });
+    // Attached, not visible: in Power mode a tab outside the bar's visible range is not drawn
+    await page
+      .locator('.dock-tab', { hasText: projectName })
+      .first()
+      .waitFor({ state: 'attached', timeout: 15_000 });
   } else {
     // Same constraint for the editor's hamburger: the editor iframe must be
     // the visible tab before its in-iframe button can be clicked.
-    await existingEditor.first().click();
+    await clickDockTab(page, existingEditor.first());
   }
 
   const editorFrame = page.frameLocator(`iframe[title*="${projectName}" i][title*="Editable" i]`);
