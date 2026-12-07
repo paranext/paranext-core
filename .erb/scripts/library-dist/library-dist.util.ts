@@ -81,7 +81,8 @@ export function hasLibraryChanges(filePaths: readonly string[]): boolean {
 
 /**
  * An open pull request as `gh pr list --json number,headRefOid,files` returns it. `filesComplete`
- * is set when the full file list was fetched separately because the `gh` list hit its limit.
+ * is set when the full file list was fetched separately, because the `gh` list hit its limit or
+ * named a renamed file (whose old path only the full list gives).
  */
 export type OpenPullRequest = {
   number: number;
