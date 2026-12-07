@@ -1,7 +1,7 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import { vi, beforeAll, afterAll } from 'vitest';
+import { vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { Dialog, DialogContent } from '@/components/shadcn-ui/dialog';
 import ResourcePickerDialog, {
   ResourcePickerDialogLocalizedStrings,
@@ -19,11 +19,9 @@ import {
 // ResizeObserver take a different path when one exists, so defining it for every suite would
 // change what unrelated tests measure.
 const originalScrollIntoView = Element.prototype.scrollIntoView;
+const noOpIntersectionObserver = () => ({ observe: vi.fn(), disconnect: vi.fn() });
 beforeAll(() => {
-  vi.stubGlobal(
-    'IntersectionObserver',
-    vi.fn(() => ({ observe: vi.fn(), disconnect: vi.fn() })),
-  );
+  vi.stubGlobal('IntersectionObserver', vi.fn(noOpIntersectionObserver));
   vi.stubGlobal(
     'ResizeObserver',
     vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
@@ -519,22 +517,167 @@ describe('ResourcePickerDialog', () => {
     expect(screen.queryByText('Already selected')).not.toBeInTheDocument();
   });
 
-  it('renders only the first 50 "Available to Download" resources when there are more than 50', () => {
-    const manyResources = Array.from({ length: 60 }, (_, i) => ({
-      dblEntryUid: `dl-${i}`,
-      displayName: `RES-${i}`,
-      fullName: `Resource ${i}`,
-      bestLanguageName: 'English',
-      type: 'ScriptureResource' as const,
-      size: 1_000_000,
-      installed: false,
-      updateAvailable: false,
-      projectId: `prj-${i}`,
-    }));
+  // Fed in reverse, so the first page is the alphabetically first 50 only if the list is sorted
+  // before it is paged. One language throughout, so the short name alone decides the order; the
+  // names are zero-padded so that their string order is their numeric order.
+  it('renders the alphabetically first 50 "Available to Download" resources when there are more than 50', () => {
+    const manyResources = Array.from({ length: 60 }, (_, i) => {
+      const padded = i.toString().padStart(2, '0');
+      return {
+        dblEntryUid: `dl-${padded}`,
+        displayName: `RES-${padded}`,
+        fullName: `Resource ${padded}`,
+        bestLanguageName: 'English',
+        type: 'ScriptureResource' as const,
+        size: 1_000_000,
+        installed: false,
+        updateAvailable: false,
+        projectId: `prj-${padded}`,
+      };
+    }).reverse();
     renderDialog({ allResources: manyResources, selectedResourceIds: [] });
+    expect(screen.getByText('RES-00')).toBeInTheDocument();
     expect(screen.getByText('RES-49')).toBeInTheDocument();
     expect(screen.queryByText('RES-50')).not.toBeInTheDocument();
+    expect(screen.queryByText('RES-59')).not.toBeInTheDocument();
   });
+
+  /**
+   * The short name of every resource row, in document order. Section heading, caption and sentinel
+   * rows hold one spanning cell, so only resource rows have a second cell to read.
+   */
+  function rowShortNames() {
+    return Array.from(document.querySelectorAll('tr'))
+      .map((row) => row.querySelector('td:nth-of-type(2) > span[title]')?.getAttribute('title'))
+      .filter((name): name is string => !!name);
+  }
+
+  it('lists every section by language, then short name', () => {
+    renderDialog({ allResources: [...SAMPLE_RESOURCES].reverse() });
+    expect(rowShortNames()).toEqual([
+      // Already selected
+      'NIV',
+      'RVR60',
+      // Installed
+      'ESV',
+      'KJV',
+      'UBS-SLR',
+      // Available to download
+      'NLT',
+      'SIL TNN',
+      'UBS HB',
+      'BHS',
+    ]);
+  });
+
+  it("does not reorder the caller's array", () => {
+    const allResources = [...SAMPLE_RESOURCES].reverse();
+    const uidsBefore = allResources.map((r) => r.dblEntryUid);
+    renderDialog({ allResources });
+    expect(allResources.map((r) => r.dblEntryUid)).toEqual(uidsBefore);
+  });
+
+  describe('progressive list paging', () => {
+    const downloadable = Array.from({ length: 120 }, (_, i) => {
+      const padded = i.toString().padStart(3, '0');
+      return {
+        dblEntryUid: `dl-${padded}`,
+        displayName: `RES-${padded}`,
+        fullName: `Resource ${padded}`,
+        bestLanguageName: 'English',
+        type: 'ScriptureResource' as const,
+        size: 1_000_000,
+        installed: false,
+        updateAvailable: false,
+        projectId: `prj-${padded}`,
+      };
+    });
+
+    /** Stubs the observer behind the progressive list; the returned function shows the next page. */
+    function stubIntersectionObserver() {
+      let showNextPage = () => {};
+      vi.stubGlobal(
+        'IntersectionObserver',
+        vi.fn((callback: (entries: Partial<IntersectionObserverEntry>[]) => void) => {
+          showNextPage = () => act(() => callback([{ isIntersecting: true }]));
+          return { observe: vi.fn(), disconnect: vi.fn() };
+        }),
+      );
+      return () => showNextPage();
+    }
+
+    // Puts back the file-wide stub so later tests do not inherit this block's callback-capturing
+    // one. Not `vi.unstubAllGlobals`, which would also drop the ResizeObserver stub they rely on.
+    afterEach(() => {
+      vi.stubGlobal('IntersectionObserver', vi.fn(noOpIntersectionObserver));
+    });
+
+    // Share Layout's picker stays open while the user picks, and hands over a new
+    // `selectedResourceIds` array on every render.
+    it('keeps the rows already shown when a pick changes the selection', () => {
+      const showNextPage = stubIntersectionObserver();
+      const { rerender } = renderDialogForRerender({
+        allResources: downloadable,
+        selectedResourceIds: [],
+      });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      rerender({ selectedResourceIds: ['dl-000'] });
+
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+    });
+
+    it('returns to the first page when the search changes', () => {
+      const showNextPage = stubIntersectionObserver();
+      renderDialog({ allResources: downloadable, selectedResourceIds: [] });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByPlaceholderText('Search resources…'), {
+        target: { value: 'RES' },
+      });
+
+      expect(screen.getByText('RES-049')).toBeInTheDocument();
+      expect(screen.queryByText('RES-050')).not.toBeInTheDocument();
+    });
+
+    // Every row is a ScriptureResource, so the type change keeps all 120 rows: only a reset can
+    // take the second page away.
+    it('returns to the first page when the resource type changes', () => {
+      const showNextPage = stubIntersectionObserver();
+      const { rerender } = renderDialogForRerender({
+        allResources: downloadable,
+        selectedResourceIds: [],
+      });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      rerender({ resourceType: 'ScriptureResource' });
+
+      expect(screen.getByText('RES-049')).toBeInTheDocument();
+      expect(screen.queryByText('RES-050')).not.toBeInTheDocument();
+    });
+
+    // Every row is English, so picking English keeps all 120 rows: only a reset can take the
+    // second page away.
+    it('returns to the first page when the language filter changes', async () => {
+      const showNextPage = stubIntersectionObserver();
+      renderDialog({ allResources: downloadable, selectedResourceIds: [] });
+      showNextPage();
+      expect(screen.getByText('RES-099')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('combobox'));
+      // Async so the option list's scroll-cue MutationObserver callback lands inside `act`.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('option', { name: languageOptionName('English') }));
+      });
+
+      expect(screen.getByText('RES-049')).toBeInTheDocument();
+      expect(screen.queryByText('RES-050')).not.toBeInTheDocument();
+    });
+  });
+
   it('selects an installed resource by default', () => {
     const { onSelect } = renderDialog();
     const esvRow = screen.getByText('ESV').closest('tr');
