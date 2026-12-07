@@ -435,7 +435,7 @@ can currently reach. */
 
 // .drag-initiator happens to be the parent of the tab title, icon, and close button
 .dock-tab .drag-initiator {
-  padding-inline: 0.5rem;
+  padding-inline: tab-bar-metrics.$tab-header-padding-inline;
   padding-block: vars.$space--xs;
   display: flex;
   flex: auto;
@@ -459,16 +459,11 @@ can currently reach. */
 // width still fits the whole title. That keeps `.dock-nav-list` at least as wide as its headers
 // once they all reach the floor, which rc-tabs needs: it reads the list's `offsetWidth` as the
 // width of its content when it scrolls the active tab into view and decides which tabs overflow.
-$power-tab-title-text-min-width: 4.75em;
+$power-tab-title-text-min-width: tab-bar-metrics.$power-tab-title-text-min-width;
 
-// A tab's close button: its icon, and the padding around it (the CONTROLS region draws it)
-$tab-close-icon-size: 16px;
-$tab-close-padding: 2px;
-
-// The room a header keeps for its close button: the gap before it and the button itself
-$power-tab-close-button-room: calc(
-  #{vars.$space--sm} + #{$tab-close-icon-size} + 2 * #{$tab-close-padding}
-);
+$tab-close-icon-size: tab-bar-metrics.$tab-close-icon-size;
+$tab-close-padding: tab-bar-metrics.$tab-close-padding;
+$power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
 
 [data-interface-mode='power'] .dock-layout .dock-panel.dock-style-platform-bible {
   .dock-tab {

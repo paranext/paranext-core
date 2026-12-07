@@ -1,0 +1,374 @@
+import {
+  isValidElement,
+  KeyboardEvent,
+  ReactNode,
+  SyntheticEvent,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { DockContextType } from 'rc-dock';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from 'platform-bible-react';
+import { isLocalizeKey, LocalizeKey } from 'platform-bible-utils';
+import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
+import { computeTabRun, TabRunResult } from './tab-run.util';
+import './power-tab-nav-list.component.scss';
+
+/**
+ * The props rc-tabs passes to its own tab list, of which this component uses these. rc-dock hands
+ * them over unchanged through `TabGroup.tabNavList`.
+ */
+export type PowerTabNavListProps = {
+  /** Id rc-tabs gives the tab set; its tab and panel ids are built from it. */
+  id?: string;
+  /** Key of the active tab. */
+  activeKey?: string;
+  /** Activates a tab; ends in rc-dock's `onTabChange`. */
+  onTabClick: (key: string, event: SyntheticEvent | Event) => void;
+  /** Rc-dock's panel extra content: the "+" button and the tab-bar drop zone. */
+  extra?: ReactNode;
+  /** The tab panes. Each pane's key is its tab id and its `tab` prop is rc-dock's tab header. */
+  panes?: ReactNode;
+  /** Icon of the overflow button. */
+  moreIcon?: ReactNode;
+  /** The tab group's classes, put on the overflow list so group-scoped styles reach it. */
+  popupClassName?: string;
+  /** Whether the layout runs right to left. */
+  rtl?: boolean;
+};
+
+type PaneTab = { key: string; header: ReactNode };
+
+/** The widths the run is decided from, measured from the strip and its hidden measuring row. */
+type StripMetrics = {
+  roomPx: number;
+  overflowButtonPx: number;
+  closeButtonRoomPx: number;
+  floors: number[];
+};
+
+const MORE_BUTTON_LABEL_KEY: LocalizeKey = '%tab_overflowList_button_ariaLabel%';
+
+/** Reads the tabs from rc-tabs' panes, as rc-tabs' own `parseTabList` does. */
+function parsePanes(panes: ReactNode): PaneTab[] {
+  const list: PaneTab[] = [];
+  const visit = (node: ReactNode) => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (!isValidElement<{ tab?: ReactNode }>(node) || typeof node.key !== 'string') return;
+    list.push({ key: node.key, header: node.props.tab });
+  };
+  visit(panes);
+  return list;
+}
+
+function sumInlinePadding(style: CSSStyleDeclaration): number {
+  return (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+}
+
+function columnGap(element: Element): number {
+  return parseFloat(getComputedStyle(element).columnGap) || 0;
+}
+
+function widthOf(element: Element | null | undefined): number {
+  return element ? element.getBoundingClientRect().width : 0;
+}
+
+function areMetricsEqual(a: StripMetrics | undefined, b: StripMetrics): boolean {
+  return (
+    !!a &&
+    a.roomPx === b.roomPx &&
+    a.overflowButtonPx === b.overflowButtonPx &&
+    a.closeButtonRoomPx === b.closeButtonRoomPx &&
+    a.floors.length === b.floors.length &&
+    a.floors.every((floor, index) => floor === b.floors[index])
+  );
+}
+
+/** The title text rc-dock's tab data carries for a tab: `tabTitle` from our `TabInfo` */
+function getTabTitle(tabData: unknown): string {
+  if (typeof tabData !== 'object' || !tabData || !('tabTitle' in tabData)) return '';
+  return typeof tabData.tabTitle === 'string' ? tabData.tabTitle : '';
+}
+
+/** Class of the tab-bar drop zone, the one part of the extra content that only fills leftover room */
+const DROP_ZONE_CLASS = 'platform-tab-bar-drop-zone';
+
+/**
+ * Power mode's tab list: a tab bar that never scrolls. It shows a contiguous run of whole tabs that
+ * always includes the active one (see {@link computeTabRun}), and every other tab only in the
+ * overflow list. rc-dock renders it in place of rc-tabs' scrolling tab list through
+ * `TabGroup.tabNavList`, inside the same `.dock-bar`.
+ *
+ * It keeps the DOM rc-tabs builds, which our styles, rc-dock and the tab-bar drop zone query:
+ * `.dock-nav > .dock-nav-wrap > .dock-nav-list > .dock-tab(.dock-tab-active) > .dock-tab-btn >
+ * header`, the overflow button in `.dock-nav-operations` and the extra content in
+ * `.dock-extra-content`. Each tab's rc-dock header is drawn once, in the bar or in the overflow
+ * list, because rc-dock keeps one ref per header. The list's rows are `<li>` elements, which is how
+ * rc-dock's patched `TabCache` tells a header in the list from one in the bar.
+ *
+ * Which tabs fit is decided from each tab's floor, the narrowest it can be drawn at, measured from
+ * a hidden row that renders only what sets it. Room is the bar's width less the "+" button, so a
+ * tab comes back as soon as it fits.
+ */
+export function PowerTabNavList({
+  id,
+  activeKey,
+  onTabClick,
+  extra,
+  panes,
+  moreIcon,
+  popupClassName,
+  rtl = false,
+}: PowerTabNavListProps) {
+  const dockContext = useContext(DockContextType);
+  const tabs = useMemo(() => parsePanes(panes), [panes]);
+
+  const titleTexts = tabs.map(({ key }) => getTabTitle(dockContext.find(key)));
+  const localizeKeys = useMemo(
+    () => [MORE_BUTTON_LABEL_KEY, ...titleTexts.filter(isLocalizeKey)],
+    // The titles' text is the dependency; the array is rebuilt every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [titleTexts.join('\n')],
+  );
+  const [localizedStrings] = useLocalizedStrings(localizeKeys);
+  const titles = titleTexts.map((text) =>
+    isLocalizeKey(text) ? (localizedStrings[text] ?? '') : text,
+  );
+
+  const elementsRef = useRef<{
+    nav?: HTMLDivElement;
+    wrap?: HTMLDivElement;
+    list?: HTMLDivElement;
+    extra?: HTMLDivElement;
+    probeRow?: HTMLDivElement;
+  }>({});
+  const setElement =
+    (name: keyof typeof elementsRef.current) => (element: HTMLDivElement | null) => {
+      elementsRef.current[name] = element ?? undefined;
+    };
+  const [metrics, setMetrics] = useState<StripMetrics>();
+
+  /** Reads the widths the run is decided from; sets state only when one changed. */
+  const measureRef = useRef<() => void>(() => {});
+  measureRef.current = () => {
+    const { nav, wrap, list, extra: extraElement, probeRow } = elementsRef.current;
+    if (!nav || !wrap || !list || !extraElement || !probeRow) return;
+
+    const navContentPx = nav.clientWidth - sumInlinePadding(getComputedStyle(nav));
+    // The extra content's fixed part (the "+" button) always stays; the drop zone after it only
+    // takes leftover room, but the gap before it is taken while it shows.
+    const fixedExtra = Array.from(extraElement.children).filter(
+      (child) => !child.classList.contains(DROP_ZONE_CLASS),
+    );
+    const extraGapPx = columnGap(extraElement);
+    const fixedExtraPx =
+      fixedExtra.reduce((sum, child) => sum + widthOf(child), 0) +
+      Math.max(0, fixedExtra.length - 1) * extraGapPx;
+    const listGapPx = columnGap(list);
+    const wrapPaddingPx = sumInlinePadding(getComputedStyle(wrap));
+
+    const next: StripMetrics = {
+      // The list's gap follows every tab but the last, so each floor counts one gap and the room
+      // gets one back.
+      roomPx: navContentPx - fixedExtraPx - extraGapPx - wrapPaddingPx + listGapPx,
+      // While tabs overflow, the drop zone and the gap before it give way to the overflow button
+      overflowButtonPx:
+        widthOf(probeRow.querySelector(':scope > .power-tab-floor-probe-more')) - extraGapPx,
+      closeButtonRoomPx: widthOf(probeRow.querySelector(':scope > .power-tab-floor-probe-close')),
+      floors: Array.from(probeRow.querySelectorAll(':scope > .power-tab-floor-probe-tab')).map(
+        (probe) => widthOf(probe) + listGapPx,
+      ),
+    };
+    setMetrics((previous) => (areMetricsEqual(previous, next) ? previous : next));
+  };
+
+  // Re-measure whenever the bar or the measuring row changes size: a window or group resized, a
+  // title changed, or a font finished loading.
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(() => measureRef.current());
+    const { nav, probeRow } = elementsRef.current;
+    if (nav) observer.observe(nav);
+    if (probeRow) observer.observe(probeRow);
+    return () => observer.disconnect();
+  }, []);
+
+  // And after every render, which may have changed tabs or titles. Only a change sets state, so
+  // this settles at once.
+  useLayoutEffect(() => measureRef.current());
+
+  const activeIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.key === activeKey),
+  );
+
+  const previousRunRef = useRef<{ firstKey: string; startIndex: number } | undefined>(undefined);
+  let run: TabRunResult = { start: 0, end: tabs.length, isOverflowing: false };
+  if (metrics && metrics.floors.length === tabs.length) {
+    run = computeTabRun({
+      tabs: tabs.map((tab, index) => ({ key: tab.key, floor: metrics.floors[index] })),
+      activeKey: tabs[activeIndex]?.key,
+      activeFloor: (metrics.floors[activeIndex] ?? 0) + metrics.closeButtonRoomPx,
+      roomPx: metrics.roomPx,
+      overflowButtonPx: metrics.overflowButtonPx,
+      previous: previousRunRef.current,
+    });
+  }
+  useLayoutEffect(() => {
+    const first = tabs[run.start];
+    previousRunRef.current = first ? { firstKey: first.key, startIndex: run.start } : undefined;
+  });
+
+  const shownTabs = tabs.slice(run.start, run.end);
+  const listedTabs = [...tabs.slice(0, run.start), ...tabs.slice(run.end)];
+
+  const focusTabButton = (key: string) => {
+    // After the activation renders, the tab is in the bar
+    requestAnimationFrame(() => {
+      const button = elementsRef.current.list?.querySelector<HTMLElement>(
+        `:scope > .dock-tab[data-tab-key="${CSS.escape(key)}"] > .dock-tab-btn`,
+      );
+      button?.focus();
+    });
+  };
+
+  const activateByOffset = (event: KeyboardEvent, index: number) => {
+    const tab = tabs[index];
+    if (!tab) return;
+    onTabClick(tab.key, event);
+    focusTabButton(tab.key);
+  };
+
+  /** Arrow keys walk all tabs of the group in order; Home and End go to its first and last tab. */
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight';
+    const backKey = rtl ? 'ArrowRight' : 'ArrowLeft';
+    let targetIndex: number | undefined;
+    if (event.key === forwardKey) targetIndex = activeIndex + 1;
+    else if (event.key === backKey) targetIndex = activeIndex - 1;
+    else if (event.key === 'Home') targetIndex = 0;
+    else if (event.key === 'End') targetIndex = tabs.length - 1;
+    else return;
+
+    if (targetIndex >= 0 && targetIndex < tabs.length) {
+      if (targetIndex !== activeIndex) activateByOffset(event, targetIndex);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    // At the group's first or last tab, an arrow key moves to the neighbouring group, as rc-dock's
+    // own handling does. rc-dock's handler on `.dock-bar` would read the drawn tabs only, and in a
+    // right-to-left layout would step back a tab, so the move is made here.
+    const bar = elementsRef.current.nav?.closest<HTMLElement>('.dock-bar');
+    if (bar) dockContext.navigateToPanel(bar, event.key);
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const renderTab = (tab: PaneTab) => {
+    const isActive = tab.key === activeKey;
+    const activate = (event: SyntheticEvent) => onTabClick(tab.key, event);
+    return (
+      <div
+        key={tab.key}
+        className={isActive ? 'dock-tab dock-tab-active' : 'dock-tab'}
+        data-tab-key={tab.key}
+      >
+        <div
+          role="tab"
+          aria-selected={isActive}
+          id={id ? `${id}-tab-${tab.key}` : undefined}
+          className="dock-tab-btn"
+          aria-controls={id ? `${id}-panel-${tab.key}` : undefined}
+          tabIndex={0}
+          onClick={(event) => {
+            event.stopPropagation();
+            activate(event);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              activate(event);
+              return;
+            }
+            onTabKeyDown(event);
+          }}
+        >
+          {tab.header}
+        </div>
+      </div>
+    );
+  };
+
+  const moreButtonLabel = localizedStrings[MORE_BUTTON_LABEL_KEY];
+
+  return (
+    <div
+      ref={setElement('nav')}
+      className="dock-nav power-tab-nav"
+      data-overflowing={run.isOverflowing ? '' : undefined}
+    >
+      <div ref={setElement('wrap')} className="dock-nav-wrap">
+        <div ref={setElement('list')} className="dock-nav-list">
+          {shownTabs.map(renderTab)}
+        </div>
+      </div>
+      {run.isOverflowing && (
+        <div className="dock-nav-operations">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="dock-nav-more" aria-label={moreButtonLabel}>
+                {moreIcon}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              className={`dock-dropdown dock-dropdown-menu power-tab-overflow-list ${popupClassName ?? ''}`.trim()}
+              align="end"
+            >
+              <ul role="none">
+                {listedTabs.map((tab) => (
+                  <DropdownMenuItem
+                    key={tab.key}
+                    asChild
+                    onSelect={(event) => onTabClick(tab.key, event)}
+                  >
+                    <li className="dock-dropdown-menu-item" data-tab-key={tab.key}>
+                      {tab.header}
+                    </li>
+                  </DropdownMenuItem>
+                ))}
+              </ul>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
+      <div ref={setElement('extra')} className="dock-extra-content">
+        {extra}
+      </div>
+      {/* What sets each tab's floor, for tabs drawn or not: the icon's box, the title capped at
+          the floor's length, and the header's padding. Also the active tab's close button room and
+          the overflow button. Not painted and not in the layout. */}
+      <div ref={setElement('probeRow')} className="power-tab-floor-probes" aria-hidden="true">
+        {tabs.map((tab, index) => (
+          <span key={tab.key} className="power-tab-floor-probe-tab">
+            <span className="power-tab-floor-probe-icon" />
+            <span className="power-tab-floor-probe-title">{titles[index]}</span>
+          </span>
+        ))}
+        <span className="power-tab-floor-probe-close" />
+        <span className="power-tab-floor-probe-more" />
+      </div>
+    </div>
+  );
+}
+
+export default PowerTabNavList;

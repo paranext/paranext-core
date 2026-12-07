@@ -17,6 +17,7 @@ import { getDockTop } from '@renderer/components/toolbar-height.util';
 import { TabType } from './docking-framework-internal.model';
 import { PanelExtraContent } from './panel-extra-content.component';
 import { TabBarDropZone } from './tab-bar-drop-zone.component';
+import { PowerTabNavList } from './power-tab-nav-list.component';
 import { HEADLESS_GROUP, TAB_GROUP, TAB_GROUP_RESOURCES } from './dock-tab-group.util';
 
 // Re-exported for existing consumers of these group-name constants from this module; the
@@ -67,6 +68,9 @@ export function getGroups(isPowerMode: boolean): { [key: string]: TabGroup } {
     return {
       [TAB_GROUP]: {
         ...baseConfig,
+        // A tab bar that never scrolls: as many whole tabs as fit, the rest in the overflow list.
+        // Simple mode keeps rc-tabs' own tab list.
+        tabNavList: PowerTabNavList,
         panelExtra: (panelData, context) =>
           createElement(
             Fragment,

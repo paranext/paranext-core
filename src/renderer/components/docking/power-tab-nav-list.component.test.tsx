@@ -1,0 +1,277 @@
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createElement, ReactNode } from 'react';
+import { DockContext, DockContextType } from 'rc-dock';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PowerTabNavList, PowerTabNavListProps } from './power-tab-nav-list.component';
+import { createDockContext, stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
+
+vi.mock('@renderer/hooks/papi-hooks', () => ({
+  useLocalizedStrings: vi.fn(() => [{ '%tab_overflowList_button_ariaLabel%': 'More tabs' }]),
+}));
+
+/** Width every tab's measuring-row copy reports, before the list's gap */
+const FLOOR = 100;
+const CLOSE_ROOM = 20;
+const MORE_BUTTON = 30;
+const PLUS_BUTTON = 30;
+
+/** The width the bar reports, set per test */
+let navWidth = 0;
+
+/** Stubbed widths: jsdom lays nothing out, so the strip's measurements read these */
+function widthFor(element: Element): number {
+  if (element.classList.contains('power-tab-floor-probe-tab')) return FLOOR;
+  if (element.classList.contains('power-tab-floor-probe-close')) return CLOSE_ROOM;
+  if (element.classList.contains('power-tab-floor-probe-more')) return MORE_BUTTON;
+  if (element.classList.contains('plus-button')) return PLUS_BUTTON;
+  return 0;
+}
+
+/** Bar width that fits `count` tabs, one of them active, beside the "+" and overflow buttons */
+function navWidthFor(count: number): number {
+  return PLUS_BUTTON + MORE_BUTTON + (count - 1) * FLOOR + FLOOR + CLOSE_ROOM + 5;
+}
+
+const KEYS = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'];
+
+/** A pane as rc-dock gives rc-tabs: keyed by tab id, with rc-dock's tab header as `tab` */
+function panes(keys: string[]): ReactNode[] {
+  return keys.map((key) =>
+    createElement('div', {
+      key,
+      tab: createElement(
+        'div',
+        { role: 'tab', 'data-header': key },
+        createElement('span', { 'data-tab-header-id': key }, key),
+      ),
+    }),
+  );
+}
+
+function renderStrip(
+  props: Partial<PowerTabNavListProps> & { keys?: string[] } = {},
+  context: Partial<DockContext> = {},
+) {
+  const { keys = KEYS, ...rest } = props;
+  const onTabClick = vi.fn();
+  const dockContext = createDockContext({ find: vi.fn(() => undefined), ...context });
+  const element = (overrides: Partial<PowerTabNavListProps> = {}) =>
+    createElement(
+      DockContextType.Provider,
+      { value: dockContext },
+      createElement(
+        'div',
+        { className: 'dock-bar' },
+        createElement(PowerTabNavList, {
+          id: 'tabs',
+          activeKey: keys[0],
+          onTabClick,
+          panes: panes(keys),
+          extra: createElement('div', { className: 'plus-button' }),
+          moreIcon: 'more',
+          ...rest,
+          ...overrides,
+        }),
+      ),
+    );
+  const result = render(element());
+  return {
+    ...result,
+    onTabClick,
+    dockContext,
+    rerenderWith: (overrides: Partial<PowerTabNavListProps>) => result.rerender(element(overrides)),
+  };
+}
+
+/** Keys of the tabs drawn in the bar, in order */
+function barKeys(container: HTMLElement): string[] {
+  return Array.from(container.querySelectorAll('.dock-nav-list > .dock-tab')).map(
+    (tab) => tab.getAttribute('data-tab-key') ?? '',
+  );
+}
+
+describe('PowerTabNavList', () => {
+  beforeEach(() => {
+    stubNoopResizeObserver();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function stub(
+      this: Element,
+    ) {
+      return DOMRect.fromRect({ width: widthFor(this) });
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function stub(
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('dock-nav') ? navWidth : 0;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('draws every tab and no overflow button when all fit', () => {
+    navWidth = 2000;
+    const { container } = renderStrip();
+
+    expect(barKeys(container)).toEqual(KEYS);
+    expect(container.querySelector('.dock-nav-operations')).toBeNull();
+    expect(container.querySelector('.dock-nav')).not.toHaveAttribute('data-overflowing');
+  });
+
+  it('keeps the DOM shape rc-dock and our styles query', () => {
+    navWidth = 2000;
+    const { container } = renderStrip();
+
+    const tab = container.querySelector(
+      '.dock-bar > .dock-nav > .dock-nav-wrap > .dock-nav-list > .dock-tab.dock-tab-active > .dock-tab-btn',
+    );
+    expect(tab).toHaveAttribute('role', 'tab');
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    expect(tab?.querySelector('[data-header="t1"]')).not.toBeNull();
+    expect(
+      container.querySelector('.dock-nav > .dock-extra-content > .plus-button'),
+    ).not.toBeNull();
+    // The bar's rows are never list items: that is how rc-dock tells them from the overflow list's
+    expect(container.querySelector('.dock-nav-list li')).toBeNull();
+  });
+
+  it('draws as many whole tabs as fit, the rest only in the overflow list', async () => {
+    navWidth = navWidthFor(4);
+    const { container } = renderStrip();
+
+    expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+    expect(container.querySelector('.dock-nav')).toHaveAttribute('data-overflowing');
+
+    await openOverflowList();
+    const rows = Array.from(document.querySelectorAll('.dock-dropdown li.dock-dropdown-menu-item'));
+    expect(rows.map((row) => row.getAttribute('data-tab-key'))).toEqual(['t5', 't6', 't7', 't8']);
+    // Each header is drawn exactly once, in the bar or in the list
+    KEYS.forEach((key) =>
+      expect(document.querySelectorAll(`[data-header="${key}"]`)).toHaveLength(1),
+    );
+  });
+
+  it('slides the run only as far as needed when another tab becomes active', () => {
+    navWidth = navWidthFor(4);
+    const { container, rerenderWith } = renderStrip();
+
+    rerenderWith({ activeKey: 't6' });
+    expect(barKeys(container)).toEqual(['t3', 't4', 't5', 't6']);
+    rerenderWith({ activeKey: 't4' });
+    expect(barKeys(container)).toEqual(['t3', 't4', 't5', 't6']);
+    rerenderWith({ activeKey: 't1' });
+    expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+  });
+
+  it('activates a tab picked from the overflow list', async () => {
+    navWidth = navWidthFor(4);
+    const { onTabClick } = renderStrip();
+
+    await openOverflowList();
+    const row = document.querySelector('.dock-dropdown li[data-tab-key="t7"]');
+    if (!row) throw new Error('no row for t7');
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(row);
+
+    expect(onTabClick).toHaveBeenCalledWith('t7', expect.anything());
+  });
+
+  it('marks the overflow list for the middle-click handler and the group styles', async () => {
+    navWidth = navWidthFor(4);
+    renderStrip({ popupClassName: 'dock-style-platform-bible' });
+    expect(screen.getByRole('button', { name: 'More tabs' })).toHaveAttribute('aria-haspopup');
+
+    await openOverflowList();
+    const list = document.querySelector('.dock-dropdown');
+    expect(list).toHaveClass('dock-dropdown-menu', 'dock-style-platform-bible');
+  });
+
+  it('activates a clicked tab in the bar', () => {
+    navWidth = 2000;
+    const { container, onTabClick } = renderStrip();
+
+    const button = container.querySelector('[data-tab-key="t3"] > .dock-tab-btn');
+    if (!button) throw new Error('no t3');
+    fireEvent.click(button);
+
+    expect(onTabClick).toHaveBeenCalledWith('t3', expect.anything());
+  });
+
+  describe('keyboard', () => {
+    function pressOnActive(container: HTMLElement, key: string) {
+      const button = container.querySelector('.dock-tab-active > .dock-tab-btn');
+      if (!button) throw new Error('no active tab');
+      fireEvent.keyDown(button, { key });
+    }
+
+    it('moves to the next tab even when it is only in the overflow list', () => {
+      navWidth = navWidthFor(4);
+      const { container, onTabClick } = renderStrip({ activeKey: 't4' });
+
+      pressOnActive(container, 'ArrowRight');
+
+      expect(onTabClick).toHaveBeenCalledWith('t5', expect.anything());
+    });
+
+    it('moves to the previous tab with ArrowLeft', () => {
+      navWidth = 2000;
+      const { container, onTabClick } = renderStrip({ activeKey: 't4' });
+
+      pressOnActive(container, 'ArrowLeft');
+
+      expect(onTabClick).toHaveBeenCalledWith('t3', expect.anything());
+    });
+
+    it('jumps to the first and last tab with Home and End', () => {
+      navWidth = navWidthFor(4);
+      const { container, onTabClick } = renderStrip({ activeKey: 't3' });
+
+      pressOnActive(container, 'End');
+      expect(onTabClick).toHaveBeenLastCalledWith('t8', expect.anything());
+      pressOnActive(container, 'Home');
+      expect(onTabClick).toHaveBeenLastCalledWith('t1', expect.anything());
+    });
+
+    it('leaves the group at its last tab, as rc-dock does', () => {
+      navWidth = 2000;
+      const { container, onTabClick, dockContext } = renderStrip({ activeKey: 't8' });
+
+      pressOnActive(container, 'ArrowRight');
+
+      expect(onTabClick).not.toHaveBeenCalled();
+      expect(dockContext.navigateToPanel).toHaveBeenCalledWith(
+        container.querySelector('.dock-bar'),
+        'ArrowRight',
+      );
+    });
+
+    it('mirrors the arrows in a right-to-left layout', () => {
+      navWidth = 2000;
+      const { container, onTabClick } = renderStrip({ activeKey: 't4', rtl: true });
+
+      pressOnActive(container, 'ArrowLeft');
+      expect(onTabClick).toHaveBeenLastCalledWith('t5', expect.anything());
+      pressOnActive(container, 'ArrowRight');
+      expect(onTabClick).toHaveBeenLastCalledWith('t3', expect.anything());
+    });
+  });
+
+  it('does not move the bar on the mouse wheel', () => {
+    navWidth = navWidthFor(4);
+    const { container } = renderStrip();
+
+    fireEvent.wheel(container.querySelector('.dock-nav-list') ?? container, { deltaX: 200 });
+
+    expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+    expect(container.querySelector<HTMLElement>('.dock-nav-list')?.style.transform ?? '').toBe('');
+  });
+});
+
+/** Opens the overflow list through its button, as a pointer does */
+async function openOverflowList() {
+  await userEvent
+    .setup({ pointerEventsCheck: 0 })
+    .click(screen.getByRole('button', { name: 'More tabs' }));
+}
