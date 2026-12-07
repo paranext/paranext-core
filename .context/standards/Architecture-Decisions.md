@@ -3967,7 +3967,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 
 ## adr-extension-data-is-strict-utf-8: Extension data that is not valid UTF-8 fails the read with `DATA_LOSS`; nothing is replaced with U+FFFD in either direction
 
-- **Date:** 2026-12-04
+- **Date:** 2026-12-07
 - **Status:** Accepted
 - **Context:** `ParatextProjectDataProvider.GetExtensionData` decoded with `Encoding.UTF8`, which
   turns invalid bytes into U+FFFD without a word. A caller could not tell a corrupt document from a
