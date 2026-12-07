@@ -520,6 +520,16 @@ describe('PowerTabNavList', () => {
       );
     });
 
+    it('activates a focused inactive first or last tab with Home or End', () => {
+      navWidth = 2000;
+      const { container, onTabClick } = renderStrip({ activeKey: 't4' });
+
+      pressOn(container, 't1', 'Home');
+      expect(onTabClick).toHaveBeenLastCalledWith('t1', expect.anything());
+      pressOn(container, 't8', 'End');
+      expect(onTabClick).toHaveBeenLastCalledWith('t8', expect.anything());
+    });
+
     it('steps from the focused tab in a right-to-left layout too', () => {
       navWidth = 2000;
       const { container, onTabClick } = renderStrip({ activeKey: 't2', rtl: true });
