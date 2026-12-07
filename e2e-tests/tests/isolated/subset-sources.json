@@ -105,7 +105,8 @@
     "main": [
       "src/renderer/components/docking/",
       "src/renderer/components/tab-panel.component.tsx",
-      "patches/rc-dock+3.3.2.patch"
+      "patches/rc-dock+3.3.2.patch",
+      "patches/rc-tabs+11.16.1.patch"
     ],
     "incidental": []
   },
