@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { logger } from '@papi/backend';
+import { DATA_LOSS, newPlatformError, UNAVAILABLE } from 'platform-bible-utils';
 import type {
   Check,
   CheckDetails,
@@ -8,7 +9,6 @@ import type {
   CheckRunResult,
   ICheckRunner,
 } from 'platform-scripture';
-import { DATA_LOSS, newPlatformError, UNAVAILABLE } from 'platform-bible-utils';
 import { checkHostingService } from './extension-host-check-runner.service';
 
 type RegisterCheckHandler = (
