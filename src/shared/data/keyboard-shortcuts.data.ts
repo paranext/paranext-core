@@ -62,6 +62,24 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     locations: ['src/main/main.ts'],
   },
   {
+    id: 'power-tab-bar-next-previous-tab',
+    purpose:
+      'Switch to the next or previous tab of the tab group, including tabs that are only in its overflow list; at the group’s first or last tab, move to the neighbouring tab group. Mirrored in a right-to-left layout',
+    category: 'Navigation',
+    context: 'Power mode: focus on a tab in a tab bar',
+    keys: { macOS: '→ / ←', windows: 'Right / Left', linux: 'Right / Left' },
+    locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
+  },
+  {
+    id: 'power-tab-bar-first-last-tab',
+    purpose:
+      'Switch to the first or last tab of the tab group, including tabs that are only in its overflow list',
+    category: 'Navigation',
+    context: 'Power mode: focus on a tab in a tab bar',
+    keys: { macOS: '↖ / ↘', windows: 'Home / End', linux: 'Home / End' },
+    locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
+  },
+  {
     id: 'go-to-next-chapter',
     purpose: 'Go to the next chapter in the active scroll group',
     category: 'Navigation',
