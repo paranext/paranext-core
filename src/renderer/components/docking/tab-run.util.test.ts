@@ -7,7 +7,7 @@ const FLOOR = 100;
 const ACTIVE_FLOOR = 120;
 const BUTTON = 30;
 
-/** Keys `t1`…`tN`, so the tests read in the 1-based tab numbers the spec uses. */
+/** Keys `t1`…`tN`, so the tests read in 1-based tab numbers. */
 function keys(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `t${index + 1}`);
 }
@@ -35,7 +35,7 @@ function tabs(count: number, floor = FLOOR) {
   return keys(count).map((key) => ({ key, floor }));
 }
 
-/** The keys of the shown run, to compare against the spec's examples. */
+/** The keys of the shown run, in order. */
 function shown(result: ReturnType<typeof computeTabRun>, count: number): string[] {
   return keys(count).slice(result.start, result.end);
 }

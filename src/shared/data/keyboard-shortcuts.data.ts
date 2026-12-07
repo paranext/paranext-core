@@ -71,6 +71,14 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
   },
   {
+    id: 'power-tab-bar-activate-tab',
+    purpose: 'Switch to the focused tab',
+    category: 'Navigation',
+    context: 'Power mode: focus on a tab in a tab bar',
+    keys: { macOS: '⏎ / ␣', windows: 'Enter / Space', linux: 'Enter / Space' },
+    locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
+  },
+  {
     id: 'power-tab-bar-first-last-tab',
     purpose:
       'Switch to the first or last tab of the tab group, including tabs that are only in its overflow list',
