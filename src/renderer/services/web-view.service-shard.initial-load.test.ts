@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   networkRequest: vi.fn(),
   bufferedEmitters: new Map<string, { emit: ReturnType<typeof vi.fn> }>(),
   loggerDebug: vi.fn(),
+  loggerInfo: vi.fn(),
   loggerWarn: vi.fn(),
   loggerError: vi.fn(),
   // The default layout supplement the shard reads; tests that need an entry set `tabs`
@@ -49,7 +50,7 @@ vi.mock('@shared/services/settings.service', () => ({
 vi.mock('@shared/services/logger.service', () => ({
   logger: {
     debug: mocks.loggerDebug,
-    info: vi.fn(),
+    info: mocks.loggerInfo,
     warn: mocks.loggerWarn,
     error: mocks.loggerError,
   },
@@ -493,7 +494,7 @@ describe('the initial layout load against a dock that gained content mid-load', 
     releaseLayoutGet({ kind: 'pending-content' });
 
     await vi.waitFor(() =>
-      expect(mocks.loggerDebug).toHaveBeenCalledWith(
+      expect(mocks.loggerInfo).toHaveBeenCalledWith(
         expect.stringMatching(/dropping a layout load/i),
       ),
     );
@@ -1529,7 +1530,8 @@ describe('layout loads and tabs that are not web views', () => {
 
       releaseLayoutGet(layoutGetAnswer);
       await vi.waitFor(() =>
-        expect(mocks.loggerDebug).toHaveBeenCalledWith(
+        // At info, so an installed build's log can explain a layout that did not appear
+        expect(mocks.loggerInfo).toHaveBeenCalledWith(
           expect.stringMatching(/dropping a layout load that began against an empty dock/i),
         ),
       );
@@ -1620,6 +1622,10 @@ describe('layout loads and tabs that are not web views', () => {
     await settle();
 
     expect(dockedTabs.map((tab) => tab.id)).not.toContain('late-tab');
+    // At info, so an installed build's log can explain a tab that took a moment to appear
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(
+      expect.stringMatching(/waiting for the layout load in flight/i),
+    );
 
     releaseLayoutGet({ kind: 'empty' });
     await reloading;

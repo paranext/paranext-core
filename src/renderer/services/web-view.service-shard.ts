@@ -895,10 +895,11 @@ let layoutLoadGeneration = 0;
 /**
  * The layout load currently in flight, if any.
  *
- * A load replaces the dock's ENTIRE contents with what it read before it started, so a web view
- * that arrives while one is in flight is wiped by it — and silently: the close events a load emits
- * are diffed against that same pre-arrival reading, so nothing disposes the controller, the nonce
- * and the state the arriving web view already registered. A load's own checkpoints catch this only
+ * A load replaces the dock's ENTIRE contents with what it read before it started, so a tab of any
+ * kind that arrives while one is in flight is wiped by it — and silently. For a web view that is
+ * worst: the close events a load emits are diffed against that same pre-arrival reading, so nothing
+ * disposes the controller, the nonce and the state the arriving web view already registered. A
+ * dialog or Settings tab is in no web view list at all. A load's own checkpoints catch this only
  * when it began against an EMPTY dock; a reload of a window that already has content in it cannot
  * tell what arrived during it from what it is replacing. Anything docking into this window waits
  * here instead.
@@ -945,7 +946,7 @@ function beginTrackedLayoutLoad(): () => void {
 export async function waitForLayoutLoadToSettle(): Promise<void> {
   let loadInFlight = layoutLoadInFlight;
   if (!loadInFlight) return;
-  logger.debug('Waiting for the layout load in flight before docking into this window');
+  logger.info('Waiting for the layout load in flight before docking into this window');
   const giveUp = wait(LAYOUT_LOAD_SETTLE_WAIT_MS).then(() => 'timed-out' as const);
   while (loadInFlight) {
     // Sequential by nature: each load in flight has to settle before the next can be waited on
@@ -1171,7 +1172,7 @@ async function runLayoutLoad(
     }
     if (isPendingContent) {
       if (didDockGainTabsDuringLoad()) {
-        logger.debug(
+        logger.info(
           'Dropping a layout load that began against an empty dock: tabs arrived while it read the saved layout',
         );
         return 'stood-down';
@@ -1193,7 +1194,7 @@ async function runLayoutLoad(
     }
     // Same checkpoint for content that arrived instead of a newer load — see the guard's declaration
     if (didDockGainTabsDuringLoad()) {
-      logger.debug(
+      logger.info(
         'Dropping a layout load that began against an empty dock: tabs arrived while it read the saved layout',
       );
       return 'stood-down';

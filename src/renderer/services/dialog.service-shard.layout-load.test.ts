@@ -440,7 +440,7 @@ describe('a dialog opened while this window’s first layout load is in flight',
       expect(
         loadedLayouts.length > 0 ||
           vi
-            .mocked(logger.debug)
+            .mocked(logger.info)
             .mock.calls.some(([message]) => /dropping a layout load/i.test(String(message))),
       ).toBe(true),
     );
