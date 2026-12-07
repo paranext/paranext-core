@@ -473,6 +473,12 @@ $power-tab-close-button-room: calc(
 [data-interface-mode='power'] .dock-layout .dock-panel.dock-style-platform-bible {
   .dock-tab {
     flex: 1 1 0;
+    // rc-dock's own stylesheet gives a tab `min-width: 30px`, which replaces the content-based
+    // minimum: at the floor the bar would then be split evenly, and a header with a wider floor
+    // (the active one, which keeps its close button's room) would be squeezed until its "x" spills
+    // out of it. `auto` restores the content-based minimum, so a header never gets less than its
+    // floor.
+    min-width: auto;
   }
 
   .platform-tab-title {
