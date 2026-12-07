@@ -37,13 +37,13 @@ function navWidthFor(count: number): number {
 const KEYS = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'];
 
 /** A pane as rc-dock gives rc-tabs: keyed by tab id, with rc-dock's tab header as `tab` */
-function panes(keys: string[]): ReactNode[] {
+function panes(keys: string[], onHeaderMouseDown?: () => void): ReactNode[] {
   return keys.map((key) =>
     createElement('div', {
       key,
       tab: createElement(
         'div',
-        { role: 'tab', 'data-header': key },
+        { role: 'tab', 'data-header': key, onMouseDown: onHeaderMouseDown },
         createElement('span', { 'data-tab-header-id': key }, key),
       ),
     }),
@@ -164,6 +164,38 @@ describe('PowerTabNavList', () => {
     expect(barKeys(container)).toEqual(['t3', 't4', 't5', 't6']);
     rerenderWith({ activeKey: 't1' });
     expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+  });
+
+  it('keeps its run when a tab in the overflow list is closed', () => {
+    navWidth = navWidthFor(4);
+    const { container, rerenderWith } = renderStrip();
+    rerenderWith({ activeKey: 't6' });
+    rerenderWith({ activeKey: 't4' });
+    expect(barKeys(container)).toEqual(['t3', 't4', 't5', 't6']);
+
+    const remaining = KEYS.filter((key) => key !== 't8');
+    rerenderWith({ activeKey: 't4', panes: panes(remaining) });
+
+    expect(barKeys(container)).toEqual(['t3', 't4', 't5', 't6']);
+  });
+
+  it('does not start a drag from a row of the overflow list, only from the bar', async () => {
+    navWidth = navWidthFor(4);
+    const onHeaderMouseDown = vi.fn();
+    renderStrip({ panes: panes(KEYS, onHeaderMouseDown) });
+
+    // rc-dock arms a drag from its header's own mouse-down handler
+    const barHeader = document.querySelector('.dock-nav-list [data-header="t2"]');
+    if (!barHeader) throw new Error('no header for t2');
+    fireEvent.mouseDown(barHeader);
+    expect(onHeaderMouseDown).toHaveBeenCalledTimes(1);
+
+    await openOverflowList();
+    const listHeader = document.querySelector('.dock-dropdown [data-header="t7"]');
+    if (!listHeader) throw new Error('no header for t7');
+    fireEvent.mouseDown(listHeader);
+
+    expect(onHeaderMouseDown).toHaveBeenCalledTimes(1);
   });
 
   it('activates a tab picked from the overflow list', async () => {

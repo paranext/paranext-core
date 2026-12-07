@@ -18,7 +18,7 @@ import {
 } from 'platform-bible-react';
 import { isLocalizeKey, LocalizeKey } from 'platform-bible-utils';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
-import { computeTabRun, TabRunResult } from './tab-run.util';
+import { computeTabRun, TabRunAnchor, TabRunResult } from './tab-run.util';
 import './power-tab-nav-list.component.scss';
 
 /**
@@ -47,14 +47,14 @@ export type PowerTabNavListProps = {
 type PaneTab = { key: string; header: ReactNode };
 
 /** The widths the run is decided from, measured from the strip and its hidden measuring row. */
-type StripMetrics = {
+type TabListMetrics = {
   roomPx: number;
   overflowButtonPx: number;
   closeButtonRoomPx: number;
   floors: number[];
 };
 
-const MORE_BUTTON_LABEL_KEY: LocalizeKey = '%tab_overflowList_button_ariaLabel%';
+const OVERFLOW_BUTTON_LABEL_KEY: LocalizeKey = '%tab_overflowList_button_ariaLabel%';
 
 /** Reads the tabs from rc-tabs' panes, as rc-tabs' own `parseTabList` does. */
 function parsePanes(panes: ReactNode): PaneTab[] {
@@ -83,7 +83,7 @@ function widthOf(element: Element | null | undefined): number {
   return element ? element.getBoundingClientRect().width : 0;
 }
 
-function areMetricsEqual(a: StripMetrics | undefined, b: StripMetrics): boolean {
+function areMetricsEqual(a: TabListMetrics | undefined, b: TabListMetrics): boolean {
   return (
     !!a &&
     a.roomPx === b.roomPx &&
@@ -134,11 +134,10 @@ export function PowerTabNavList({
   const tabs = useMemo(() => parsePanes(panes), [panes]);
 
   const titleTexts = tabs.map(({ key }) => getTabTitle(dockContext.find(key)));
+  const joinedTitleTexts = titleTexts.join('\n');
   const localizeKeys = useMemo(
-    () => [MORE_BUTTON_LABEL_KEY, ...titleTexts.filter(isLocalizeKey)],
-    // The titles' text is the dependency; the array is rebuilt every render
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [titleTexts.join('\n')],
+    () => [OVERFLOW_BUTTON_LABEL_KEY, ...joinedTitleTexts.split('\n').filter(isLocalizeKey)],
+    [joinedTitleTexts],
   );
   const [localizedStrings] = useLocalizedStrings(localizeKeys);
   const titles = titleTexts.map((text) =>
@@ -156,7 +155,7 @@ export function PowerTabNavList({
     (name: keyof typeof elementsRef.current) => (element: HTMLDivElement | null) => {
       elementsRef.current[name] = element ?? undefined;
     };
-  const [metrics, setMetrics] = useState<StripMetrics>();
+  const [metrics, setMetrics] = useState<TabListMetrics>();
 
   /** Reads the widths the run is decided from; sets state only when one changed. */
   const measureRef = useRef<() => void>(() => {});
@@ -177,7 +176,7 @@ export function PowerTabNavList({
     const listGapPx = columnGap(list);
     const wrapPaddingPx = sumInlinePadding(getComputedStyle(wrap));
 
-    const next: StripMetrics = {
+    const next: TabListMetrics = {
       // The list's gap follows every tab but the last, so each floor counts one gap and the room
       // gets one back.
       roomPx: navContentPx - fixedExtraPx - extraGapPx - wrapPaddingPx + listGapPx,
@@ -212,9 +211,12 @@ export function PowerTabNavList({
   // tab, without room for a close button no tab shows
   const activeIndex = Math.max(0, foundActiveIndex);
 
-  const previousRunRef = useRef<{ firstKey: string; startIndex: number } | undefined>(undefined);
+  const previousRunRef = useRef<TabRunAnchor | undefined>(undefined);
+  // Until the measuring row has measured the current tabs (one render after tabs are added or
+  // removed, re-measured before paint), every tab is drawn and the last run is kept for the next
+  const isMeasured = !!metrics && metrics.floors.length === tabs.length;
   let run: TabRunResult = { start: 0, end: tabs.length, isOverflowing: false };
-  if (metrics && metrics.floors.length === tabs.length) {
+  if (metrics && isMeasured) {
     run = computeTabRun({
       tabs: tabs.map((tab, index) => ({ key: tab.key, floor: metrics.floors[index] })),
       activeKey: tabs[activeIndex]?.key,
@@ -227,6 +229,7 @@ export function PowerTabNavList({
     });
   }
   useLayoutEffect(() => {
+    if (!isMeasured) return;
     const first = tabs[run.start];
     previousRunRef.current = first ? { firstKey: first.key, startIndex: run.start } : undefined;
   });
@@ -312,7 +315,7 @@ export function PowerTabNavList({
     );
   };
 
-  const moreButtonLabel = localizedStrings[MORE_BUTTON_LABEL_KEY];
+  const overflowButtonLabel = localizedStrings[OVERFLOW_BUTTON_LABEL_KEY];
 
   return (
     <div
@@ -329,7 +332,7 @@ export function PowerTabNavList({
         <div className="dock-nav-operations">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className="dock-nav-more" aria-label={moreButtonLabel}>
+              <button type="button" className="dock-nav-more" aria-label={overflowButtonLabel}>
                 {moreIcon}
               </button>
             </DropdownMenuTrigger>
@@ -344,7 +347,14 @@ export function PowerTabNavList({
                     asChild
                     onSelect={(event) => onTabClick(tab.key, event)}
                   >
-                    <li className="dock-dropdown-menu-item" data-tab-key={tab.key}>
+                    {/* A drag from a row is not started: rc-dock drags a tab from the header's
+                        ref in the bar, which a tab that is only in this list does not have */}
+                    <li
+                      className="dock-dropdown-menu-item"
+                      data-tab-key={tab.key}
+                      onMouseDownCapture={(event) => event.stopPropagation()}
+                      onTouchStartCapture={(event) => event.stopPropagation()}
+                    >
                       {tab.header}
                     </li>
                   </DropdownMenuItem>
