@@ -200,13 +200,15 @@ export function PowerTabNavList({
     setMetrics((previous) => (areMetricsEqual(previous, next) ? previous : next));
   };
 
-  // Re-measure whenever the bar or the measuring row changes size: a window or group resized, a
-  // title changed, or a font finished loading.
+  // Re-measure whenever the bar, the measuring row or the "+" area changes size: a window or group
+  // resized, a title changed, or a font finished loading.
   useLayoutEffect(() => {
     const observer = new ResizeObserver(() => measureRef.current());
-    const { nav, probeRow } = elementsRef.current;
+    const { nav, probeRow, extra: extraElement } = elementsRef.current;
     if (nav) observer.observe(nav);
     if (probeRow) observer.observe(probeRow);
+    // The "+" area's fixed part counts against the room, so a change to it is a change of room
+    if (extraElement) observer.observe(extraElement);
     return () => observer.disconnect();
   }, []);
 
@@ -360,6 +362,10 @@ export function PowerTabNavList({
             activate(event);
           }}
           onKeyDown={(event) => {
+            // A menu the header opens (its right-click menu) renders in a portal, and React still
+            // bubbles its key events here; they are the menu's own
+            if (!(event.target instanceof Node && event.currentTarget.contains(event.target)))
+              return;
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               activate(event);
