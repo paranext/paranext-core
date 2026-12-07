@@ -563,11 +563,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         byte[] encodedData;
         try
         {
-            encodedData =
-            [
-                .. s_extensionDataEncoding.Preamble,
-                .. s_extensionDataEncoding.GetBytes(data),
-            ];
+            encodedData = s_extensionDataEncoding.GetBytes(data);
         }
         catch (EncoderFallbackException e)
         {
@@ -601,6 +597,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     GetExtensionStream(scope, createIfNotExists: true)
                     ?? throw new InvalidDataException("Unable to create extension data");
                 dataStream.SetLength(0);
+                dataStream.Write(s_extensionDataEncoding.Preamble);
                 dataStream.Write(encodedData);
             }
         );
