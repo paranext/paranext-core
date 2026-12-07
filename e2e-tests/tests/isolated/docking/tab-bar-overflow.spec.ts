@@ -36,6 +36,7 @@ import { test, expect } from '../../../fixtures/isolated.fixture';
 import { waitForAppReady } from '../../../fixtures/helpers';
 import {
   DRAGGING_LAYER,
+  NEW_TAB_WEB_VIEW_TYPE,
   type Point,
   panelLocator,
   panelSelector,
@@ -44,9 +45,6 @@ import {
   tabIdsOf,
   waitForFirstLayoutLoad,
 } from '../../../fixtures/dock-tab-helpers';
-
-/** A small React web view every build ships */
-const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 
 /**
  * The overflow list that is open. rc-tabs keeps each group's list in the DOM once it has opened,
@@ -267,6 +265,16 @@ async function resizeFloat(page: Page, panelId: string, width: number): Promise<
   return panelWidth(page, panelId);
 }
 
+/**
+ * Resize the floating panel to `width` coming from wider, as a narrowing sweep does: coming back
+ * from an overflow, a hidden tab returns only once the bar is also wider by the overflow button's
+ * width (see the widening step), so the same width can show a different bar from either side.
+ */
+async function resizeFloatFromWider(page: Page, panelId: string, width: number): Promise<number> {
+  await resizeFloat(page, panelId, 600);
+  return resizeFloat(page, panelId, width);
+}
+
 /** Poll the bar until two readings 300ms apart agree. */
 async function waitForBarToSettle(page: Page, panelId: string): Promise<void> {
   await expect(async () => {
@@ -298,7 +306,7 @@ function overflowRow(page: Page, webViewId: string): Locator {
   });
 }
 
-async function centerOf(locator: Locator): Promise<Point> {
+async function centerOfLocator(locator: Locator): Promise<Point> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('element has no box');
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -339,8 +347,9 @@ async function activeTabId(page: Page, panelId: string): Promise<string | undefi
 // #endregion
 
 test.use({
-  // Headers shrink, and the overflow list keeps its close buttons, only in Power mode. firstRunComplete because the wizard is a modal that
-  // aria-hides the app. DEV_NOISY=false gives the window the single-Home-tab layout.
+  // Headers shrink, and the overflow list keeps its close buttons, only in Power mode.
+  // firstRunComplete because the wizard is a modal that aria-hides the app. DEV_NOISY=false gives
+  // the window the single-Home-tab layout.
   interfaceMode: 'power',
   seedSettings: { 'platform.firstRunComplete': true },
   electronLaunchOptions: { isolatedProjectRoot: true },
@@ -475,10 +484,7 @@ test.describe('crowded Power-mode tab bar', () => {
     });
 
     await test.step('hovering an inactive header changes no header width', async () => {
-      // From wider, as the sweep came: coming back from an overflow, a tab returns only once the bar
-      // is also wider by the overflow button's width (see the widening step)
-      await resizeFloat(page, panelId, 600);
-      await resizeFloat(page, panelId, steps[overflowIndex - 1].width);
+      await resizeFloatFromWider(page, panelId, steps[overflowIndex - 1].width);
       await page.mouse.move(5, 5);
       await waitForBarToSettle(page, panelId);
       const before = (await readBar(page, panelId)).headers.map((header) => header.width);
@@ -494,10 +500,7 @@ test.describe('crowded Power-mode tab bar', () => {
     });
 
     await test.step('a shortened header shows its full title in a tooltip', async () => {
-      // From wider, as the sweep came: coming back from an overflow, a tab returns only once the bar
-      // is also wider by the overflow button's width (see the widening step)
-      await resizeFloat(page, panelId, 600);
-      await resizeFloat(page, panelId, steps[overflowIndex - 1].width);
+      await resizeFloatFromWider(page, panelId, steps[overflowIndex - 1].width);
       await tabButton(page, tabIds[0]).locator('.platform-tab-title-text').hover();
       await expect(page.locator('.platform-tab-tooltip').first()).toContainText(LONG_TITLES[0], {
         timeout: 5_000,
@@ -505,10 +508,7 @@ test.describe('crowded Power-mode tab bar', () => {
     });
 
     await test.step('a short title keeps its own width while a long one shrinks', async () => {
-      // From wider, as the sweep came: coming back from an overflow, a tab returns only once the bar
-      // is also wider by the overflow button's width (see the widening step)
-      await resizeFloat(page, panelId, 600);
-      await resizeFloat(page, panelId, steps[overflowIndex - 1].width);
+      await resizeFloatFromWider(page, panelId, steps[overflowIndex - 1].width);
       await setTabTitle(page, tabIds[0], SHORT_TITLE);
       await waitForBarToSettle(page, panelId);
       const [short, long] = (await readBar(page, panelId)).headers;
@@ -614,7 +614,7 @@ test.describe('crowded Power-mode tab bar', () => {
     await test.step('a press on a row’s close button released elsewhere changes nothing', async () => {
       await openOverflowList(page, panelId);
       const [target] = await listedInactiveTabs(page, panelId);
-      const start = await centerOf(overflowRow(page, target).locator('.dock-tab-close-btn'));
+      const start = await centerOfLocator(overflowRow(page, target).locator('.dock-tab-close-btn'));
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
       await page.mouse.move(start.x + 40, start.y + 200, { steps: 8 });
@@ -652,7 +652,7 @@ test.describe('crowded Power-mode tab bar', () => {
     await test.step('a press on "x" dragged away starts no drag and closes nothing', async () => {
       const close = tabButton(page, barTabIds[0]).locator('.dock-tab-close-btn');
       await tabButton(page, barTabIds[0]).hover();
-      const start = await centerOf(close);
+      const start = await centerOfLocator(close);
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
       await page.mouse.move(start.x + 60, start.y + 120, { steps: 8 });
@@ -666,7 +666,7 @@ test.describe('crowded Power-mode tab bar', () => {
     await test.step('a click on "x" that moves a little still closes the tab', async () => {
       const close = tabButton(page, barTabIds[0]).locator('.dock-tab-close-btn');
       await tabButton(page, barTabIds[0]).hover();
-      const start = await centerOf(close);
+      const start = await centerOfLocator(close);
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
       await page.mouse.move(start.x + 3, start.y + 2, { steps: 3 });

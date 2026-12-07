@@ -110,5 +110,12 @@ describe('rc-tabs visible-range patch', () => {
         'outsideRange: key !== activeKey && (i < visibleStart || i > visibleEnd)',
       ),
     );
+    const tabNodes = ['es', 'lib'].map((build) =>
+      readFileSync(
+        path.join(process.cwd(), 'node_modules', 'rc-tabs', build, 'TabNavList', 'TabNode.js'),
+        'utf8',
+      ),
+    );
+    tabNodes.forEach((source) => expect(source).toContain('"-outside-range"), outsideRange)'));
   });
 });
