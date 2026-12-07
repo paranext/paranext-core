@@ -212,6 +212,10 @@ describe('PowerTabNavList', () => {
     await openOverflowList();
     expect(document.querySelector('.dock-dropdown')).not.toBeNull();
 
+    // A press released with no drag, as on the overflow button itself, reports only an end
+    act(() => dragStateListeners.forEach((listener) => listener(undefined)));
+    expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+
     act(() => dragStateListeners.forEach((listener) => listener('test-dock')));
     expect(document.querySelector('.dock-dropdown')).not.toBeNull();
 
