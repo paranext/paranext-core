@@ -461,9 +461,14 @@ can currently reach. */
 // width of its content when it scrolls the active tab into view and decides which tabs overflow.
 $power-tab-title-text-min-width: 4.75em;
 
-// The room a header keeps for its close button: the gap before it and the button itself (a 16px
-// icon in 2px of padding; see the CONTROLS region)
-$power-tab-close-button-room: calc(#{vars.$space--sm} + 20px);
+// A tab's close button: its icon, and the padding around it (the CONTROLS region draws it)
+$tab-close-icon-size: 16px;
+$tab-close-padding: 2px;
+
+// The room a header keeps for its close button: the gap before it and the button itself
+$power-tab-close-button-room: calc(
+  #{vars.$space--sm} + #{$tab-close-icon-size} + 2 * #{$tab-close-padding}
+);
 
 [data-interface-mode='power'] .dock-layout .dock-panel.dock-style-platform-bible {
   .dock-tab {
@@ -520,17 +525,37 @@ $power-tab-close-button-room: calc(#{vars.$space--sm} + 20px);
   }
 
   // `top: auto` keeps the button at its static position, which the header's centered flex row
-  // centers vertically. It covers the title's end with the hovered header's own background.
+  // centers vertically. It covers the title's end with the hovered header's look: `--tab-highlight`
+  // is translucent over the bar's `--muted`, so the cover mixes the two into one opaque color, or
+  // the title would show through.
   .dock-tab-close-btn {
+    --tab-close-cover: var(--tab-highlight);
+
     position: absolute;
     top: auto;
-    right: 0.5rem;
-    background-color: var(--tab-highlight);
-    box-shadow: -0.375rem 0 0.375rem var(--tab-highlight);
-  }
+    inset-inline-end: 0.5rem;
+    background-color: var(--tab-close-cover);
+    box-shadow: -0.375rem 0 0.375rem var(--tab-close-cover);
 
-  .dock-tab-close-btn:hover {
-    background-color: var(--accent);
+    &:dir(rtl) {
+      box-shadow: 0.375rem 0 0.375rem var(--tab-close-cover);
+    }
+
+    &:hover,
+    &:focus {
+      background-color: var(--accent);
+    }
+  }
+}
+
+@supports (color: color-mix(in lab, red, red)) {
+  [data-interface-mode='power']
+    .dock-style-platform-bible
+    .dock-tab:not(.dock-tab-active)
+    .dock-tab-close-btn {
+    // The same mix as `--tab-highlight` at the top of this file, laid over the bar's `--muted`
+    // instead of over transparency
+    --tab-close-cover: color-mix(in oklab, var(--primary) 30%, var(--muted));
   }
 }
 
@@ -674,8 +699,8 @@ $tab-bottom-rounding: vars.$space--sm;
 .dock-tab-close-btn::before {
   content: '';
   display: block;
-  width: 16px;
-  height: 16px;
+  width: $tab-close-icon-size;
+  height: $tab-close-icon-size;
   /* X icon from https://lucide.dev/icons/x TODO: papi-extension://platformIcons/assets/semantic/close.svg once this extension exists */
   mask: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJsdWNpZGUgbHVjaWRlLXgtaWNvbiBsdWNpZGUteCI+PHBhdGggZD0iTTE4IDYgNiAxOCIvPjxwYXRoIGQ9Im02IDYgMTIgMTIiLz48L3N2Zz4=');
   mask-size: contain;
@@ -690,8 +715,8 @@ $tab-bottom-rounding: vars.$space--sm;
 .dock-tab-close-btn {
   color: unset;
   border-radius: vars.$space--lg;
-  height: 16px;
-  padding: 2px;
+  height: $tab-close-icon-size;
+  padding: $tab-close-padding;
   top: 5px;
   right: 5px;
   visibility: hidden;

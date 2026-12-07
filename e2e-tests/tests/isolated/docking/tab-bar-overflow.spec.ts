@@ -296,6 +296,20 @@ async function listedInactiveTabs(page: Page, panelId: string): Promise<string[]
   return listed;
 }
 
+/** Retitle the tab showing `webViewId` and wait until its header shows the new title. */
+async function setTabTitle(page: Page, webViewId: string, title: string): Promise<void> {
+  await page.evaluate(
+    ({ id, newTitle }) => {
+      // The renderer sets this global; it is untyped in the Playwright context
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
+      updateWebViewDefinitionById(id, { title: newTitle });
+    },
+    { id: webViewId, newTitle: title },
+  );
+  await expect(tabButton(page, webViewId).locator('.platform-tab-title-text')).toHaveText(title);
+}
+
 /** The id of the panel's active tab. */
 async function activeTabId(page: Page, panelId: string): Promise<string | undefined> {
   return (
@@ -335,6 +349,26 @@ test.describe('crowded Power-mode tab bar', () => {
       const bar = await readBar(page, panelId);
       expect(bar.hasOverflowButton, 'overflow button at 900px').toBe(false);
       expect(bar.headers.map((header) => header.isShortened)).toEqual([false, false]);
+    });
+
+    await test.step('activating a tab with room for every title shifts no header', async () => {
+      const before = (await readBar(page, panelId)).headers.map((header) => header.width);
+      const inactive = tabIds.find((id) => id !== tabIds[tabIds.length - 1]) ?? tabIds[0];
+      await tabButton(page, inactive).locator('.platform-tab-title-text').click();
+      await expect.poll(() => activeTabId(page, panelId)).toBe(inactive);
+      await waitForBarToSettle(page, panelId);
+      const after = (await readBar(page, panelId)).headers.map((header) => header.width);
+      after.forEach((width, index) =>
+        expect(
+          Math.abs(width - before[index]),
+          `header ${index} changed width when another tab became active`,
+        ).toBeLessThan(ROUNDING_SLACK_PX),
+      );
+      // Back to the last tab active, as the sweep below expects
+      await tabButton(page, tabIds[tabIds.length - 1])
+        .locator('.platform-tab-title-text')
+        .click();
+      await expect.poll(() => activeTabId(page, panelId)).toBe(tabIds[tabIds.length - 1]);
     });
 
     // Narrow in steps until a tab overflows, recording what the bar shows at each width
@@ -402,12 +436,29 @@ test.describe('crowded Power-mode tab bar', () => {
         bar.headers.every((header) => header.isShortened),
         'a header still shows its whole title when the list appears',
       ).toBe(true);
+      // The active header keeps its close button's room; an inactive one gives it to the title
+      const [inactiveAtFloor, activeAtFloor] = bar.headers;
+      expect(
+        inactiveAtFloor.width,
+        'the inactive header is not narrower than the active one at the floor',
+      ).toBeLessThan(activeAtFloor.width);
       const lastWithoutList = steps[overflowIndex - 1].bar;
       lastWithoutList.headers.forEach((header, index) => {
         expect(header.width, `header ${index} just before the list appeared`).toBeLessThan(
           bar.headers[index].width + RESIZE_STEP_PX + ROUNDING_SLACK_PX,
         );
       });
+    });
+
+    await test.step('hovering an inactive header changes no header width', async () => {
+      await resizeFloat(page, panelId, steps[overflowIndex - 1].width);
+      await page.mouse.move(5, 5);
+      await waitForBarToSettle(page, panelId);
+      const before = (await readBar(page, panelId)).headers.map((header) => header.width);
+      await tabButton(page, tabIds[0]).hover();
+      await expect(tabButton(page, tabIds[0]).locator('.dock-tab-close-btn')).toBeVisible();
+      const after = (await readBar(page, panelId)).headers.map((header) => header.width);
+      expect(after, 'header widths while an inactive header is hovered').toEqual(before);
     });
 
     await test.step('a shortened header shows its full title in a tooltip', async () => {
@@ -420,18 +471,7 @@ test.describe('crowded Power-mode tab bar', () => {
 
     await test.step('a short title keeps its own width while a long one shrinks', async () => {
       await resizeFloat(page, panelId, steps[overflowIndex - 1].width);
-      await page.evaluate(
-        ({ id, title }) => {
-          // The renderer sets this global; it is untyped in the Playwright context
-          // eslint-disable-next-line no-type-assertion/no-type-assertion
-          const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
-          updateWebViewDefinitionById(id, { title });
-        },
-        { id: tabIds[0], title: SHORT_TITLE },
-      );
-      await expect(tabButton(page, tabIds[0]).locator('.platform-tab-title-text')).toHaveText(
-        SHORT_TITLE,
-      );
+      await setTabTitle(page, tabIds[0], SHORT_TITLE);
       await waitForBarToSettle(page, panelId);
       const [short, long] = (await readBar(page, panelId)).headers;
       expect(short.isShortened, 'the short title is cut short').toBe(false);
@@ -439,18 +479,7 @@ test.describe('crowded Power-mode tab bar', () => {
       expect(short.width, 'the short header is not narrower than the long one').toBeLessThan(
         long.width,
       );
-      await page.evaluate(
-        ({ id, title }) => {
-          // The renderer sets this global; it is untyped in the Playwright context
-          // eslint-disable-next-line no-type-assertion/no-type-assertion
-          const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
-          updateWebViewDefinitionById(id, { title });
-        },
-        { id: tabIds[0], title: LONG_TITLES[0] },
-      );
-      await expect(tabButton(page, tabIds[0]).locator('.platform-tab-title-text')).toHaveText(
-        LONG_TITLES[0],
-      );
+      await setTabTitle(page, tabIds[0], LONG_TITLES[0]);
     });
 
     await test.step('widening brings the hidden tab back into the bar', async () => {
