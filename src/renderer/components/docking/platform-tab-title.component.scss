@@ -14,6 +14,13 @@
 // caching a single past reading. `position: absolute` removes it from normal flow (so it can't
 // affect the visible tab's own layout/size, and a flex parent doesn't lay it out as a flex item),
 // while `visibility: hidden` keeps it (and its width) fully computed by layout, just not painted.
+// A hidden copy of the title that sets the narrowest a Power-mode header in the tab bar may get;
+// see the TAB HEADER region of dock-layout-wrapper.component.scss, which shows it there. Anywhere
+// else, such as a row of the overflow list, it takes no room.
+.platform-tab-title-floor {
+  display: none;
+}
+
 .platform-tab-title-measure {
   position: absolute;
   top: 0;
