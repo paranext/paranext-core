@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { readFileSync } from 'fs';
+import path from 'path';
+import { cleanup, render, waitFor } from '@testing-library/react';
 import Tabs, { TabPane } from 'rc-tabs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -78,18 +80,35 @@ describe('rc-tabs visible-range patch', () => {
     await waitFor(() => expect(outsideTabs(container)).toEqual(['Tab b', 'Tab c']));
   });
 
-  it('marks no tab while every tab fits in the bar', async () => {
-    layout.wrap = 900;
-    const { container } = render(tabsTree('a'));
+  it('marks no tab once every tab fits in the bar again', async () => {
+    const { container, rerender } = render(tabsTree('a'));
+    await waitFor(() => expect(outsideTabs(container)).toEqual(['Tab b', 'Tab c']));
 
-    await waitFor(() =>
-      expect(container.querySelectorAll('.dock-nav-list .dock-tab')).toHaveLength(3),
+    // rc-tabs re-measures when the active tab changes
+    layout.wrap = 900;
+    rerender(tabsTree('b'));
+
+    await waitFor(() => expect(outsideTabs(container)).toEqual([]));
+  });
+
+  it('never marks the active tab, even when the bar is narrower than it', async () => {
+    layout.wrap = 150;
+    const { container } = render(tabsTree('c'));
+
+    await waitFor(() => expect(outsideTabs(container)).toEqual(['Tab a', 'Tab b']));
+  });
+
+  it('carries the same mark in the build webpack bundles (`es/`) as in the one vitest loads', () => {
+    const builds = ['es', 'lib'].map((build) =>
+      readFileSync(
+        path.join(process.cwd(), 'node_modules', 'rc-tabs', build, 'TabNavList', 'index.js'),
+        'utf8',
+      ),
     );
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 50);
-      });
-    });
-    expect(outsideTabs(container)).toEqual([]);
+    builds.forEach((source) =>
+      expect(source).toContain(
+        'outsideRange: key !== activeKey && (i < visibleStart || i > visibleEnd)',
+      ),
+    );
   });
 });
