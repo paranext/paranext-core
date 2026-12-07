@@ -138,6 +138,7 @@ function makeLiveDockLayout({ doesLoadReplaceTheDock = false } = {}) {
       }
     },
     getAllWebViewDefinitions: () => [...dockedWebViews],
+    getOpenTabCount: () => dockedWebViews.length + dockedTabs.length,
     getWebViewDefinition: (webViewId: string) =>
       dockedWebViews.find((webView) => webView.id === webViewId),
     addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
@@ -1482,5 +1483,194 @@ describe('registerDockLayout reports when the initial layout load has finished',
 
     expect(loadedLayouts.length).toBe(1);
     expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a window’s layout and the tabs that arrive while it loads', () => {
+  /** Where the tabs these tests open land; any placement does, since the dock stand-in ignores it */
+  const FLOAT_LAYOUT: Layout = { type: 'float', position: 'center' };
+
+  /**
+   * The layout main hands back for this window: one the user saved. Recognisable by identity, so a
+   * test can tell this load's write from any other.
+   */
+  const SAVED_LAYOUT = {
+    dockbox: { mode: 'horizontal', children: [] },
+  } as unknown as LayoutInfo;
+
+  /**
+   * Start a window whose first layout load is waiting on main for its saved layout, with a dock
+   * that empties on every whole-layout load the way the real dock's wholesale replacement does.
+   */
+  async function windowWithFirstLoadWaitingOnItsSavedLayout() {
+    let releaseLayoutGet: (response: unknown) => void = () => {};
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      if (requestType !== 'windowLayout:get') return undefined;
+      return new Promise((resolve) => {
+        releaseLayoutGet = resolve;
+      });
+    });
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { networkObjectService } = await import('@shared/services/network-object.service');
+    const { dockLayout, loadedLayouts, dockedWebViews, dockedTabs } = makeLiveDockLayout({
+      doesLoadReplaceTheDock: true,
+    });
+    module.registerDockLayout(dockLayout);
+    await module.startWebViewServiceShard();
+    await primeProvider();
+    await vi.waitFor(() =>
+      expect(
+        mocks.networkRequest.mock.calls.some(([requestType]) => requestType === 'windowLayout:get'),
+      ).toBe(true),
+    );
+    const [, publishedShard] = vi.mocked(networkObjectService.set).mock.calls[0];
+    return {
+      module,
+      shard: publishedShard as unknown as RoutedShard,
+      loadedLayouts,
+      dockedWebViews,
+      dockedTabs,
+      answerWithTheSavedLayout: () => releaseLayoutGet({ kind: 'entry', layout: SAVED_LAYOUT }),
+    };
+  }
+
+  test('a tab opened during a window’s first layout load is there after it, and so is the saved layout', async () => {
+    // A dialog or Settings opened into a window the moment it appears lands while that window is
+    // still waiting on main for its saved layout. Both have to survive: the layout the user saved,
+    // and the tab they just asked for.
+    const { module, loadedLayouts, dockedTabs, answerWithTheSavedLayout } =
+      await windowWithFirstLoadWaitingOnItsSavedLayout();
+
+    const addingTab = module.addTab({ id: 'early-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+    await settle();
+    answerWithTheSavedLayout();
+    await addingTab;
+    await settle();
+
+    expect(loadedLayouts).toEqual([SAVED_LAYOUT]);
+    expect(dockedTabs.map((tab) => tab.id)).toContain('early-tab');
+  });
+
+  test('a web view moved in during a window’s first layout load is there after it, and so is the saved layout', async () => {
+    // The same for a web view: the window's saved layout is not given up for it
+    const { shard, loadedLayouts, dockedWebViews, answerWithTheSavedLayout } =
+      await windowWithFirstLoadWaitingOnItsSavedLayout();
+
+    const adopting = shard.adoptWebView({ id: 'moved-view', webViewType: 'test.type' });
+    await settle();
+    answerWithTheSavedLayout();
+    await expect(adopting).resolves.toBe('moved-view');
+    await settle();
+
+    expect(loadedLayouts).toEqual([SAVED_LAYOUT]);
+    expect(dockedWebViews.map((webView) => webView.id)).toContain('moved-view');
+  });
+
+  /**
+   * Stand a window up holding one tab that is not a web view and nothing else, then leave it
+   * reloading for an interface-mode switch with its saved-layout request hanging. Its loads empty
+   * what is docked, the way the real dock's wholesale replacement does.
+   */
+  async function windowHoldingOnlyATabReloading() {
+    let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
+    mocks.settingsSubscribe.mockImplementation(
+      async (_key: string, callback: (newMode: unknown) => Promise<void>) => {
+        interfaceModeCallback = callback;
+        return async () => true;
+      },
+    );
+    // A load reads the mode for itself, so the notification and the read have to agree
+    let interfaceMode = 'power';
+    mocks.settingsGet.mockImplementation(async (key: string) =>
+      key === 'platform.interfaceMode' ? interfaceMode : false,
+    );
+    let releaseLayoutGet: (response: unknown) => void = () => {};
+    let doesLayoutGetHang = false;
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      if (requestType !== 'windowLayout:get') return undefined;
+      if (!doesLayoutGetHang) return { kind: 'empty' };
+      return new Promise((resolve) => {
+        releaseLayoutGet = resolve;
+      });
+    });
+
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { networkObjectService } = await import('@shared/services/network-object.service');
+    const { dockLayout, loadedLayouts, dockedWebViews, dockedTabs } = makeLiveDockLayout({
+      doesLoadReplaceTheDock: true,
+    });
+    module.registerDockLayout(dockLayout);
+    await module.startWebViewServiceShard();
+    await primeProvider();
+    await vi.waitFor(() => expect(loadedLayouts.length).toBe(1));
+    const [, publishedShard] = vi.mocked(networkObjectService.set).mock.calls[0];
+    if (!interfaceModeCallback) throw new Error('interface mode subscription never registered');
+
+    // The mode has to be somewhere else before a switch back to power reloads anything
+    interfaceMode = 'simple';
+    await interfaceModeCallback('simple');
+    // The window's only content: a tab that is not a web view
+    await module.addTab({ id: 'settled-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+    const loadsBeforeReload = loadedLayouts.length;
+
+    interfaceMode = 'power';
+    doesLayoutGetHang = true;
+    const reloading = interfaceModeCallback('power');
+    await vi.waitFor(() =>
+      expect(
+        mocks.networkRequest.mock.calls.filter(
+          ([requestType]) => requestType === 'windowLayout:get',
+        ).length,
+      ).toBe(2),
+    );
+
+    return {
+      module,
+      shard: publishedShard as unknown as RoutedShard,
+      loadedLayouts,
+      loadsBeforeReload,
+      dockedWebViews,
+      dockedTabs,
+      reloading,
+      releaseLayoutGet: (response: unknown) => releaseLayoutGet(response),
+    };
+  }
+
+  test('a tab opened while a window holding only a tab reloads waits for the reload and survives it', async () => {
+    // The window has content to lose, but none of it is a web view. Anything docking into it has to
+    // wait the reload out, or the reload replaces it along with everything else.
+    const { module, dockedTabs, reloading, releaseLayoutGet } =
+      await windowHoldingOnlyATabReloading();
+
+    const addingTab = module.addTab({ id: 'late-tab', tabType: 'settings-tab' }, FLOAT_LAYOUT);
+    await settle();
+
+    expect(dockedTabs.map((tab) => tab.id)).not.toContain('late-tab');
+
+    releaseLayoutGet({ kind: 'empty' });
+    await reloading;
+    await addingTab;
+
+    expect(dockedTabs.map((tab) => tab.id)).toContain('late-tab');
+  });
+
+  test('a web view arriving while a window holding only a tab reloads does not cancel the reload', async () => {
+    // The reload is a mode switch the user asked for. A web view moved into the window meanwhile
+    // waits for it, and the switch still lands rather than being dropped as if the window had been
+    // empty when it began.
+    const { shard, loadedLayouts, loadsBeforeReload, dockedWebViews, reloading, releaseLayoutGet } =
+      await windowHoldingOnlyATabReloading();
+
+    const adopting = shard.adoptWebView({ id: 'moved-view', webViewType: 'test.type' });
+    await settle();
+
+    releaseLayoutGet({ kind: 'empty' });
+    await reloading;
+
+    await expect(adopting).resolves.toBe('moved-view');
+    expect(loadedLayouts.length).toBe(loadsBeforeReload + 1);
+    expect(dockedWebViews.map((webView) => webView.id)).toContain('moved-view');
   });
 });

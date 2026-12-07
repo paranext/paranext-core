@@ -145,6 +145,7 @@ function makeLiveDockLayout() {
       loadedLayouts.push(layout);
     },
     getAllWebViewDefinitions: () => [...dockedWebViews],
+    getOpenTabCount: () => dockedWebViews.length + dockedTabs.length,
     getWebViewDefinition: (webViewId: string) =>
       dockedWebViews.find((webView) => webView.id === webViewId),
     addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
@@ -397,6 +398,62 @@ describe('a dialog racing a layout load in flight', () => {
 
     releaseLayoutGet({ kind: 'empty' });
     await reloading;
+  });
+});
+
+describe('a dialog opened while this window’s first layout load is in flight', () => {
+  /** Let every already-scheduled continuation run */
+  async function settle() {
+    for (let turn = 0; turn < 3; turn += 1)
+      // Draining is inherently sequential
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+  }
+
+  test('stays open and answerable, and the window still gets its saved layout', async () => {
+    // A dialog asked for the moment a window appears lands while that window still waits on main
+    // for its saved layout. Both have to survive: the layout the user saved, and the dialog. Today
+    // the load replaces the dock over the dialog's tab, and the requestor is answered as though the
+    // user had dismissed a dialog they never saw.
+    const savedLayout = { dockbox: { mode: 'horizontal', children: [] } } as unknown as LayoutInfo;
+    let releaseLayoutGet: (response: unknown) => void = () => {};
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      if (requestType !== 'windowLayout:get') return undefined;
+      return new Promise((resolve) => {
+        releaseLayoutGet = resolve;
+      });
+    });
+    const webViewModule = await import('@renderer/services/web-view.service-shard');
+    const { dockLayout, loadedLayouts, dockedTabs } = makeLiveDockLayout();
+    webViewModule.registerDockLayout(dockLayout);
+    await webViewModule.startWebViewServiceShard();
+    await vi.waitFor(() =>
+      expect(mocks.networkRequest).toHaveBeenCalledWith('windowLayout:get', expect.anything()),
+    );
+    const dialogModule = await import('./dialog.service-shard');
+    await dialogModule.startDialogServiceShard();
+    const dialogShard = findPublishedShard<DialogShard>('showDialog');
+
+    const showing = dialogShard.showDialog(ALERT_DIALOG_TYPE, { prompt: 'Alert message' });
+    // Marked handled so a rejection cannot fail the run for the wrong reason; the assertion on it
+    // is below
+    showing.catch(() => {});
+    await settle();
+    releaseLayoutGet({ kind: 'entry', layout: savedLayout });
+
+    await vi.waitFor(() => expect(loadedLayouts).toEqual([savedLayout]));
+    await vi.waitFor(() =>
+      expect(dockedTabs.map((tab) => tab.tabType)).toContain(ALERT_DIALOG_TYPE),
+    );
+    await settle();
+    const dialogTab = dockedTabs.find((tab) => tab.tabType === ALERT_DIALOG_TYPE);
+    if (!dialogTab) throw new Error('the dialog tab was not docked');
+    expect(dialogModule.hasDialogRequest(dialogTab.id)).toBe(true);
+    dialogModule.resolveDialogRequest(dialogTab.id, 'answered');
+    await expect(showing).resolves.toBe('answered');
   });
 });
 
