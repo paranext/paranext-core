@@ -1,11 +1,10 @@
 import { ReplacePreviewColor, ReplacePreviewHighlightShape } from './replace-preview-types';
 
 // Shape class lookup — all classes are complete literals so Tailwind content scanning picks them up.
-// Bar uses box-shadow (via --tw-ring-color) instead of CSS borders because a global
-// `* { border-color: hsl(var(--border)) }` rule in app.component.scss sits outside any CSS layer
-// and therefore overrides all Tailwind border-color utilities. Ring/shadow is unaffected.
+// The bar's lines are inset shadows in --tw-ring-color rather than borders, so each color scheme's
+// one ring class below colors both the bar and the rounded ring.
 /* eslint-disable paranext/no-tailwind-shadows -- the bar shape's lines are inset shadows, for the
-   border-color reason above; they draw lines, not elevation */
+   ring-color reason above; they draw lines, not elevation */
 const SHAPE_CLASSES: Record<ReplacePreviewHighlightShape, string> = {
   bar: 'tw:shadow-[inset_0_2px_0_0_var(--tw-ring-color),inset_0_-2px_0_0_var(--tw-ring-color)]',
   rounded: 'tw:rounded-sm tw:ring-1 tw:ring-inset',
