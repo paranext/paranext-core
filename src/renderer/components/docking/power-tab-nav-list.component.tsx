@@ -242,7 +242,7 @@ export function PowerTabNavList({
   useEffect(() => {
     if (!isOverflowListOpen) return undefined;
     // rc-dock reports a press anywhere in the bar, the overflow button included, as a drag state
-    // change with no scope when it is released, even when no drag started; so only an end that
+    // change with a scope of `null` when it is released, even when no drag started; so only an end that
     // follows a start closes the list
     let hasDragStarted = false;
     const onDragStateChange = (scope: unknown) => {

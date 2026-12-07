@@ -214,14 +214,16 @@ describe('PowerTabNavList', () => {
     expect(document.querySelector('.dock-dropdown')).not.toBeNull();
 
     // A press released with no drag, as on the overflow button itself, reports only an end
-    act(() => dragStateListeners.forEach((listener) => listener(undefined)));
+    // eslint-disable-next-line no-null/no-null -- rc-dock's own payload for the end of a drag
+    act(() => dragStateListeners.forEach((listener) => listener(null)));
     expect(document.querySelector('.dock-dropdown')).not.toBeNull();
 
     act(() => dragStateListeners.forEach((listener) => listener('test-dock')));
     expect(document.querySelector('.dock-dropdown')).not.toBeNull();
 
-    // rc-dock reports the end of every drag, a drop or a cancel, with no scope
-    act(() => dragStateListeners.forEach((listener) => listener(undefined)));
+    // rc-dock reports the end of every drag, a drop or a cancel, with a scope of `null`
+    // eslint-disable-next-line no-null/no-null -- rc-dock's own payload for the end of a drag
+    act(() => dragStateListeners.forEach((listener) => listener(null)));
     expect(document.querySelector('.dock-dropdown')).toBeNull();
   });
 
@@ -284,6 +286,23 @@ describe('PowerTabNavList', () => {
       ['t3', expect.anything()],
       ['t3', expect.anything()],
     ]);
+  });
+
+  it('reserves no close-button room when no tab is active', () => {
+    // Four inactive floors fit beside both buttons; an active tab's close-button room would not
+    navWidth = PLUS_BUTTON + MORE_BUTTON + 4 * FLOOR + 5;
+    const { container } = renderStrip({ activeKey: 'gone' });
+
+    expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+  });
+
+  it("holds each tab's title once: the measuring row draws its copy from an attribute", () => {
+    navWidth = 2000;
+    renderStrip({ keys: ['t1'] }, { find: vi.fn(() => ({ id: 't1', tabTitle: 'Key terms' })) });
+
+    const probeTitle = document.querySelector('.power-tab-floor-probe-title');
+    expect(probeTitle).toHaveAttribute('data-title', 'Key terms');
+    expect(screen.queryAllByText('Key terms')).toHaveLength(0);
   });
 
   describe('keyboard', () => {
