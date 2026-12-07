@@ -1,1 +1,0 @@
-import{r as n,R as d}from"./iframe-Bz7so8EL.js";import{u as c}from"./index-Bmv74Fhp.js";var i=d[" useId ".trim().toString()]||(()=>{}),u=0;function f(t){const[e,o]=n.useState(i());return c(()=>{o(r=>r??String(u++))},[t]),e?`radix-${e}`:""}export{f as u};
