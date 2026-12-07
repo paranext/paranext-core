@@ -9,6 +9,10 @@
  *
  * A document this record has never seen is never treated as superseded, so a gap in the bookkeeping
  * can only let an extra render through, never silence a live document.
+ *
+ * A web view's superseded nonces are kept until it closes, one short string per reload. They are
+ * not trimmed: rapid reloads can leave more than one outgoing document loaded at once, and dropping
+ * an older nonce would let that document render again.
  */
 
 type WebViewDocuments = {

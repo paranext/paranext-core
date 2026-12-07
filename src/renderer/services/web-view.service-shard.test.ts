@@ -4124,8 +4124,10 @@ describe('React web view bootstrap teardown', () => {
 
   describe('after a reload', () => {
     const WEB_VIEW_TYPE = 'test.type';
-    // Typed as the general options objects with the provider's own field added, the way an
-    // extension's open and reload options extend them
+    // `openWebView` and `reloadWebView` hand their options straight to the provider, so a wider
+    // object carries `projectId` to it, the way an extension's open and reload options do. Declared
+    // as constants because an inline literal would trip TypeScript's excess-property check
+    // (`ReloadWebViewOptions` has only `bringToFront`)
     const openOnProjectA = { bringToFront: true, projectId: 'project-a' };
     const reloadOnProjectB = { bringToFront: false, projectId: 'project-b' };
 
@@ -4249,6 +4251,22 @@ describe('React web view bootstrap teardown', () => {
 
       outgoing.deliverUpdate({ id: webViewId, webViewType: WEB_VIEW_TYPE, projectId: 'project-a' });
       expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('forgets which documents were superseded once the web view closes', async () => {
+      const { module, webViewId, firstContent } = await openReloadableReactWebView();
+      const firstNonce = firstContent.match(
+        /isWebViewDocumentSupersededById\?\.\('[^']*', '([^']*)'\)/,
+      )?.[1];
+      if (!firstNonce) throw new Error('the bootstrap does not ask whether it was superseded');
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(true);
+
+      emitNetworkEvent(EVENT_NAME_ON_DID_CLOSE_WEB_VIEW, {
+        webView: { id: webViewId, webViewType: WEB_VIEW_TYPE },
+      });
+
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(false);
     });
   });
 });

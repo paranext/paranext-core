@@ -3,7 +3,7 @@ import {
   forgetWebViewDocuments,
   isWebViewDocumentSuperseded,
   recordDockedWebViewDocument,
-} from '@renderer/services/web-view-document-supersession.util';
+} from '@renderer/services/web-view-document.registry';
 
 describe('web view document supersession', () => {
   afterEach(() => {

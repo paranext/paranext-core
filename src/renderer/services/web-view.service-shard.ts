@@ -37,7 +37,7 @@ import {
   forgetWebViewDocuments,
   isWebViewDocumentSuperseded,
   recordDockedWebViewDocument,
-} from '@renderer/services/web-view-document-supersession.util';
+} from '@renderer/services/web-view-document.registry';
 import { spliceIntoWebViewHead } from '@renderer/services/web-view-head.util';
 import { installCreateElementGuard } from '@renderer/services/renderer-create-element-guard.util';
 import { localThemeService } from '@renderer/services/theme.service';
@@ -3078,7 +3078,12 @@ export async function openOrReloadWebView(
   ${getContentZoomBootstrapScript(webView.id, getContentZoomDeclaration(webView.webViewType)?.defaultArea)}
   `;
 
-  /** Nonce used to allow scripts and styles to run */
+  /**
+   * Nonce used to allow scripts and styles to run. It also identifies this document to
+   * `web-view-document.registry.ts`, which relies on each docked document getting a fresh one: a
+   * reload that reused the previous nonce would leave the outgoing document unmarked, so it would
+   * render the reloaded definition before its iframe navigates.
+   */
   // TODO: Generating nonces every time causes webviews to rerender every time `getWebView` is used
   // on an existing webview such as when the extension host is restarted. Should we save webview
   // nonces so the `content` can be the same and not have to rerender?
