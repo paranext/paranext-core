@@ -579,6 +579,7 @@ describe('PowerTabNavList', () => {
 
       expect(onTabClick).not.toHaveBeenCalled();
       expect(dockContext.navigateToPanel).not.toHaveBeenCalled();
+      portalTarget.remove();
     });
 
     it('steps from the focused tab in a right-to-left layout too', () => {
