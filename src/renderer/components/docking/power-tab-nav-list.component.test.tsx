@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { DockContext, DockContextType } from 'rc-dock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PowerTabNavList, PowerTabNavListProps } from './power-tab-nav-list.component';
@@ -139,6 +140,28 @@ describe('PowerTabNavList', () => {
     expect(barKeys(container)).toEqual(KEYS);
     expect(container.querySelector('.dock-nav-operations')).toBeNull();
     expect(container.querySelector('.dock-nav')).not.toHaveAttribute('data-overflowing');
+  });
+
+  it('re-measures when the bar, the measuring row or the "+" area changes size', () => {
+    navWidth = 2000;
+    const observed: Element[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      vi.fn(() => ({
+        observe: (element: Element) => observed.push(element),
+        unobserve: vi.fn(),
+        disconnect: vi.fn(),
+      })),
+    );
+    const { container } = renderStrip();
+
+    expect(observed).toEqual(
+      expect.arrayContaining([
+        container.querySelector('.dock-nav'),
+        container.querySelector('.power-tab-floor-probes'),
+        container.querySelector('.dock-extra-content'),
+      ]),
+    );
   });
 
   it('keeps the DOM shape rc-dock and our styles query', () => {
@@ -528,6 +551,34 @@ describe('PowerTabNavList', () => {
       expect(onTabClick).toHaveBeenLastCalledWith('t1', expect.anything());
       pressOn(container, 't8', 'End');
       expect(onTabClick).toHaveBeenLastCalledWith('t8', expect.anything());
+    });
+
+    it('ignores keys pressed inside a menu the tab header opens in a portal', () => {
+      navWidth = 2000;
+      const portalTarget = document.body.appendChild(document.createElement('div'));
+      const headerWithMenu = (key: string) =>
+        createElement(
+          'div',
+          { role: 'tab', 'data-header': key },
+          key,
+          key === 't3'
+            ? createPortal(
+                createElement('button', { type: 'button', 'data-menu-item': key }, 'Float tab'),
+                portalTarget,
+              )
+            : undefined,
+        );
+      const keyedPanes = KEYS.map((key) => createElement('div', { key, tab: headerWithMenu(key) }));
+      const { onTabClick, dockContext } = renderStrip({ activeKey: 't3', panes: keyedPanes });
+      const menuItem = document.querySelector('[data-menu-item="t3"]');
+      if (!menuItem) throw new Error('no menu item');
+
+      ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Enter'].forEach((key) =>
+        fireEvent.keyDown(menuItem, { key }),
+      );
+
+      expect(onTabClick).not.toHaveBeenCalled();
+      expect(dockContext.navigateToPanel).not.toHaveBeenCalled();
     });
 
     it('steps from the focused tab in a right-to-left layout too', () => {
