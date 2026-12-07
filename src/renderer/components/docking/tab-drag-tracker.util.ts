@@ -99,8 +99,11 @@ export function installTabDragTracker(options: TabDragTrackerOptions): () => voi
     const view = document.defaultView;
     const grabbedAt = lastPointerDown ?? { x: tabGroupRect.left, y: tabGroupRect.top };
     // rc-dock clones the tab header into its drag image before it calls drag-state listeners, so
-    // this is the title exactly as the user sees it, localized
-    const shownTitle = document.querySelector('body > .dragging-layer')?.textContent?.trim();
+    // its visible title element holds the title exactly as the user sees it, localized. Only that
+    // element: the header also holds hidden copies of the title for measuring.
+    const shownTitle = document
+      .querySelector('body > .dragging-layer .platform-tab-title-text')
+      ?.textContent?.trim();
 
     tracked = {
       wasEscapePressed: false,

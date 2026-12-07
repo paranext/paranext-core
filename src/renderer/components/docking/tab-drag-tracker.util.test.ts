@@ -83,7 +83,8 @@ describe('installTabDragTracker', () => {
       parent: { id: 'group-1' },
     };
     document.body.innerHTML =
-      '<div class="dock-panel" data-dockid="group-1"></div><div class="dragging-layer"> Genesis 1 </div>';
+      '<div class="dock-panel" data-dockid="group-1"></div>' +
+      '<div class="dragging-layer"><span class="platform-tab-title-text"> Genesis 1 </span></div>';
     const panel = document.querySelector('.dock-panel');
     if (panel) panel.getBoundingClientRect = () => rect(100, 80, 600, 400);
     Object.defineProperty(window, 'innerWidth', { value: 1000, configurable: true });
@@ -152,6 +153,31 @@ describe('installTabDragTracker', () => {
     await vi.runAllTimersAsync();
 
     expect(sendEnd).toHaveBeenCalledWith('session-1', 'cancelled');
+  });
+
+  it("takes only the drag image's visible title, not a hidden copy of it in the same header", () => {
+    // A Power-mode header also holds its title in a hidden floor-measuring element
+    document
+      .querySelector('.dragging-layer')
+      ?.insertAdjacentHTML(
+        'beforeend',
+        '<span class="platform-tab-title-floor" aria-hidden="true">Genesis 1</span>',
+      );
+    install();
+
+    startDrag();
+
+    expect(sendBegin).toHaveBeenCalledWith(expect.objectContaining({ tabTitle: 'Genesis 1' }));
+  });
+
+  it("falls back to the tab's own title when the drag image shows no title element", () => {
+    const layer = document.querySelector('.dragging-layer');
+    if (layer) layer.textContent = 'Something else';
+    install();
+
+    startDrag();
+
+    expect(sendBegin).toHaveBeenCalledWith(expect.objectContaining({ tabTitle: 'Genesis' }));
   });
 
   it("falls back to the tab's own title when rc-dock's drag image has no text", () => {
