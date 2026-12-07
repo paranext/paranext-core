@@ -1,6 +1,12 @@
 /** One tab as the run sees it: its key and the narrowest width it can be drawn at while inactive. */
 export type TabRunTab = { key: string; floor: number };
 
+/**
+ * Where the last run started: its first tab by key and by index. The key keeps the run on the same
+ * tabs when tabs before it are added or removed; the index is used when that tab is gone.
+ */
+export type TabRunAnchor = { firstKey: string; startIndex: number };
+
 export type TabRunInput = {
   /** Every tab of the group, in tab order. */
   tabs: TabRunTab[];
@@ -12,11 +18,8 @@ export type TabRunInput = {
   roomPx: number;
   /** Width the overflow button takes; reserved only while some tabs are not shown. */
   overflowButtonPx: number;
-  /**
-   * The run's first tab from the last render, by key and by index. The key keeps the run on the
-   * same tabs when tabs before it are added or removed; the index is used when that tab is gone.
-   */
-  previous: { firstKey: string; startIndex: number } | undefined;
+  /** Where the last run started, if there was one. */
+  previous: TabRunAnchor | undefined;
 };
 
 export type TabRunResult = {
