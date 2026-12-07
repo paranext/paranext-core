@@ -5,7 +5,11 @@ import { createElement, ReactNode } from 'react';
 import { DockContext, DockContextType } from 'rc-dock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PowerTabNavList, PowerTabNavListProps } from './power-tab-nav-list.component';
-import { createDockContext, stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
+import {
+  createDockContext,
+  createTab,
+  stubNoopResizeObserver,
+} from './__tests__/rc-dock.test-utils';
 
 /** Rc-dock's drag-state listeners the strip registered, so a test can report a drag's start and end */
 const dragStateListeners = new Set<(scope: unknown) => void>();
@@ -300,7 +304,9 @@ describe('PowerTabNavList', () => {
 
   it("holds each tab's title once: the measuring row draws its copy from an attribute", () => {
     navWidth = 2000;
-    renderStrip({ keys: ['t1'] }, { find: vi.fn(() => ({ id: 't1', tabTitle: 'Key terms' })) });
+    // Our tab data carries `tabTitle` beside rc-dock's own fields
+    const tabData = Object.assign(createTab({ id: 't1' }), { tabTitle: 'Key terms' });
+    renderStrip({ keys: ['t1'] }, { find: vi.fn(() => tabData) });
 
     const probeTitle = document.querySelector('.power-tab-floor-probe-title');
     expect(probeTitle).toHaveAttribute('data-title', 'Key terms');
