@@ -253,6 +253,23 @@ describe('PowerTabNavList', () => {
     expect(onTabClick).toHaveBeenCalledWith('t3', expect.anything());
   });
 
+  it('activates a tab clicked on its own padding, outside its button, once', () => {
+    navWidth = 2000;
+    const { container, onTabClick } = renderStrip();
+
+    const tab = container.querySelector('[data-tab-key="t3"]');
+    if (!tab) throw new Error('no t3');
+    fireEvent.click(tab);
+    const button = tab.querySelector('.dock-tab-btn');
+    if (!button) throw new Error('no t3 button');
+    fireEvent.click(button);
+
+    expect(onTabClick.mock.calls).toEqual([
+      ['t3', expect.anything()],
+      ['t3', expect.anything()],
+    ]);
+  });
+
   describe('keyboard', () => {
     function pressOnActive(container: HTMLElement, key: string) {
       const button = container.querySelector('.dock-tab-active > .dock-tab-btn');

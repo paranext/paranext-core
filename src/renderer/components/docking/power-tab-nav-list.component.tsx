@@ -303,6 +303,10 @@ export function PowerTabNavList({
         key={tab.key}
         className={isActive ? 'dock-tab dock-tab-active' : 'dock-tab'}
         data-tab-key={tab.key}
+        // A click on the tab's own padding around its button activates it too, as in rc-tabs. The
+        // button inside is the tab for keyboard and assistive technology.
+        role="presentation"
+        onClick={activate}
       >
         <div
           role="tab"
