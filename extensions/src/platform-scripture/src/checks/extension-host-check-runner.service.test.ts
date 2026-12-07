@@ -8,6 +8,7 @@ import type {
   CheckRunResult,
   ICheckRunner,
 } from 'platform-scripture';
+import { DATA_LOSS, newPlatformError, UNAVAILABLE } from 'platform-bible-utils';
 import { checkHostingService } from './extension-host-check-runner.service';
 
 type RegisterCheckHandler = (
@@ -89,16 +90,24 @@ function makeResult(projectId: string, itemText: string): CheckRunResult {
   };
 }
 
-/** A PDP whose denied-results document cannot be read, as a corrupt document cannot */
-function addPdpWithUnreadableDeniedResults(projectId: string) {
+/** A PDP whose denied-results document read fails with `error` */
+function addPdpWithFailingDeniedResultsRead(projectId: string, error: unknown) {
   const pdp = {
     getExtensionData: vi.fn(async () => {
-      throw new Error('deniedResultsList is not valid UTF-8 text');
+      throw error;
     }),
     setExtensionData: vi.fn(async () => true),
   };
   pdpsByProjectId.set(projectId, pdp);
   return pdp;
+}
+
+/** A PDP whose denied-results document is corrupt, rejected as the C# PDP rejects one */
+function addPdpWithUnreadableDeniedResults(projectId: string) {
+  return addPdpWithFailingDeniedResultsRead(
+    projectId,
+    newPlatformError('deniedResultsList is not valid UTF-8 text', DATA_LOSS),
+  );
 }
 
 async function runToEnd(
@@ -296,6 +305,24 @@ describe('extension-host check runner', () => {
       runner.denyCheckResult(check, 't', 'P-unreadable-deny', RANGE.start, 'x'),
     ).rejects.toThrow('not valid UTF-8');
     expect(pdp.setExtensionData).not.toHaveBeenCalled();
+  });
+
+  it('fails the check, not the denied marks, when the denied results read fails for another reason', async () => {
+    const runner = await checkHostingService.getCheckRunner();
+    addPdpWithFailingDeniedResultsRead(
+      'P-unavailable',
+      newPlatformError('PDP did not answer', UNAVAILABLE),
+    );
+    const check = await register(
+      'unavailable-denied',
+      makeCheck('unavailable-denied', async () => [makeResult('P-unavailable', 'x')]),
+    );
+
+    const report = await runToEnd(runner, [check], [{ ...RANGE, projectId: 'P-unavailable' }]);
+
+    expect(report.status).toBe('completed');
+    expect(report.checkErrors).toEqual([{ checkId: check, message: 'PDP did not answer' }]);
+    expect(report.nextResults).toEqual([]);
   });
 
   it('records an unregistered check as a check error and completes', async () => {

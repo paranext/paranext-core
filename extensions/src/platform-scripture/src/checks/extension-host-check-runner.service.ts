@@ -8,7 +8,9 @@ import { SerializedVerseRef } from '@sillsdev/scripture';
 import type { ProjectDataProviderInterfaces } from 'papi-shared-types';
 import {
   AsyncVariable,
+  DATA_LOSS,
   getErrorMessage,
+  isPlatformError,
   Mutex,
   MutexMap,
   newGuid,
@@ -279,14 +281,16 @@ class CheckRunnerEngine
   }
 
   /**
-   * Loads a project's denied results for a check job, or returns `undefined` when they cannot be
-   * read (a corrupt document, for one), so the job's results go out unmarked instead of every check
-   * on the project failing. Nothing is cached for such a project, so a later deny or allow fails
-   * too rather than saving a list that would overwrite the unreadable one.
+   * Loads a project's denied results for a check job, or returns `undefined` when the stored list
+   * is corrupt (`DATA_LOSS`), so the job's results go out unmarked instead of every check on the
+   * project failing for good. Nothing is cached for such a project, so a later deny or allow fails
+   * too rather than saving a list that would overwrite the unreadable one. Any other failure, such
+   * as an unreachable PDP, may clear up on a rerun, so it fails the check as usual rather than
+   * quietly showing denied results as active.
    *
    * @param projectId Project whose denied results to load
-   * @param unreadableProjectIds Projects this job already failed to read, which are not asked again
-   *   and are logged once; updated with `projectId` when its read fails
+   * @param unreadableProjectIds Projects whose list this job already found corrupt, which are not
+   *   asked again and are logged once; updated with `projectId` when its list is corrupt
    */
   async #loadDeniedResultsForJob(
     projectId: string,
@@ -296,6 +300,7 @@ class CheckRunnerEngine
     try {
       return await this.loadDeniedResults(projectId);
     } catch (error) {
+      if (!isPlatformError(error) || error.code !== DATA_LOSS) throw error;
       unreadableProjectIds.add(projectId);
       logger.warn(
         `Denied check results for project ${projectId} could not be read, so none are marked denied: ${getErrorMessage(

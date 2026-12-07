@@ -4738,7 +4738,8 @@ declare module 'shared/models/project-data-provider.model' {
      *
      * The Paratext project's PDP rejects `data` holding an unpaired surrogate, which has no UTF-8
      * encoding, rather than storing it with a replacement character, and leaves the stored document
-     * unchanged.
+     * unchanged. A call from TypeScript with such `data` is refused even earlier, when the request is
+     * deserialized, so its rejection does not carry `INVALID_ARGUMENT`.
      *
      * @param dataScope Information about what data is being referenced by the calling extension given
      *   to this Project Data Provider
