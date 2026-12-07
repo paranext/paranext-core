@@ -1219,6 +1219,7 @@
       "%webView_inventory_unknown_marker%": "Marcador desconocido",
       "%webView_inventory_waitingForSync%": "El inventario se cargará cuando termine la sincronización automática.",
       "%webView_markersInventory_title%": "Inventario de marcadores: {projectName}",
+      "%webView_platformScripture_error_deniedResultsUnreadable%": "La lista de resultados de verificación denegados de este proyecto está dañada y no se puede leer, por lo que no se pueden denegar ni permitir resultados de verificación. Su cambio no se guardó.",
       "%webView_platformScripture_error_syncEditBlocked%": "La edición está pausada mientras se realiza un Enviar/Recibir automático. Su cambio no se guardó.",
       "%webView_platformScripture_error_syncEditBlocked_2%": "La edición está pausada mientras se realiza una sincronización automática. Su cambio no se guardó.",
       "%webView_platformScripture_showCheckResults%": "Mostrar resultados de verificación...",
