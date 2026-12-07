@@ -138,8 +138,14 @@ hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself
 - `DockTabs.renderTabBar` (`es/` and `lib/`, plus the `TabGroup` type in both `.d.ts` builds): a
   tab group can supply its own tab list (`TabGroup.tabNavList`) in place of rc-tabs' `TabNavList`.
   Power-mode groups set it to `PowerTabNavList`; a group that sets nothing is unchanged
-  (`rc-dock-tab-nav-list-patch.test.ts`, which imports both builds). This is the one hunk that adds
-  an extension point rather than fixing a bug; see `adr-power-tab-bar-never-scrolls`.
+  (`rc-dock-tab-nav-list-patch.test.ts`, which imports both builds). This hunk and the
+  `TabCache.onDragStart` one below exist for that tab list rather than to fix a bug; see
+  `adr-power-tab-bar-never-scrolls`.
+- `TabCache.onDragStart` (`es/` and `lib/`): a tab that `PowerTabNavList` shows only in its
+  overflow list has no header in the bar, so the drag starts from the pressed header (the list
+  row) instead, and a floated tab is sized from its panel found by id. Without it a drag from a
+  list row would throw (`rc-dock-tab-drag-start-patch.test.ts`). The list stays mounted, hidden,
+  while such a drag runs, because unmounting the row would cancel it.
 - `DockTabs` close button (`es/` and `lib/`): carries `drag-ignore`, rc-dock's own opt-out, so a
   press on a tab's "x" (in the bar or in the overflow list) never arms a drag of the tab or its
   group, and a click whose pointer moves a little still closes the tab. It also cancels its press's
@@ -149,7 +155,7 @@ hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself
 
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
 `adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`). The
-`tabNavList` hunk is the recorded exception (`adr-power-tab-bar-never-scrolls`).
+`tabNavList` and `onDragStart` hunks are the recorded exception (`adr-power-tab-bar-never-scrolls`).
 
 A changed patch is not picked up by an existing install: reinstall rc-dock (for example move
 `node_modules/rc-dock` aside and run `npm install`, or `npx patch-package` on a clean copy) and

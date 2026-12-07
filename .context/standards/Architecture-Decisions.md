@@ -9324,9 +9324,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   patch anyway. (4) Keeping rc-tabs and hiding with CSS — tried and rejected (see Context). (5) A
   uniform floor for every tab instead of the measuring row — simpler, but a short title such as
   "Find" would reserve as much room as a long one and the bar would show one tab fewer than fits.
-- **Consequences:** The `tabNavList` hunk is the one rc-dock patch that adds an extension point
-  rather than fixing a bug, an exception to the docking README's patch policy; it is pinned per
-  build by `rc-dock-tab-nav-list-patch.test.ts`. On an rc-dock or rc-tabs upgrade, re-check the
+- **Consequences:** The `tabNavList` hunk adds an extension point rather than fixing a bug, an
+  exception to the docking README's patch policy; it is pinned per build by
+  `rc-dock-tab-nav-list-patch.test.ts`. A second hunk follows from it: rc-dock starts a tab drag
+  from the tab's header in the bar, which a tab shown only in the overflow list does not have, so
+  `TabCache.onDragStart` falls back to the pressed header (`rc-dock-tab-drag-start-patch.test.ts`);
+  dragging a tab out of the overflow list keeps working, and the list stays mounted, hidden, while
+  that drag runs. On an rc-dock or rc-tabs upgrade, re-check the
   props `PowerTabNavList` reads and the DOM classes it keeps (docking README, "rc-dock internals we
   depend on"). The measuring row rebuilds the header's floor from `_tab-bar-metrics.scss`, so a
   change to the header's padding, icon box or title floor must change both. While tabs are in the
