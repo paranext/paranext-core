@@ -20,12 +20,12 @@ import {
   readDistScripts,
   readFileContents,
   readWrittenFiles,
-  PARENT_PID_ENV,
+  onInputClosed,
+  PARENT_PIPE_ENV,
   SerialDebouncedRunner,
-  watchForParentExit,
 } from './library-watch.util';
 import { WRITTEN_FILES_LIST_ENV } from './record-written-files.vite-plugin';
-import { isPidAlive, killProcessTree } from '../process-tree.util';
+import { killProcessTree } from '../process-tree.util';
 
 function areMapsEqual(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
   return a.size === b.size && [...a].every(([key, value]) => b.get(key) === value);
@@ -47,7 +47,6 @@ type WatchedLibrary = {
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const REBUILD_DEBOUNCE_MS = 200;
 const TYPES_DEBOUNCE_MS = 2000;
-const PARENT_CHECK_INTERVAL_MS = 2000;
 /** What `dts-bundle-generator.config.cts` writes in each library, relative to its `dist/`. */
 const TYPE_BUNDLES = ['index.d.ts', 'experimental.d.ts'];
 
@@ -120,17 +119,11 @@ process.on('exit', killRunningChildren);
 
 // `npm start` stops the watcher when it ends normally; this covers it being killed outright, which
 // would otherwise leave the watcher rebuilding `dist/` (for example after a branch switch)
-const parentPid = Number(process.env[PARENT_PID_ENV]);
-if (Number.isInteger(parentPid) && parentPid > 0)
-  watchForParentExit(
-    parentPid,
-    isPidAlive,
-    () => {
-      console.warn(`Library watcher stopping: npm start (process ${parentPid}) is gone.`);
-      shutDown();
-    },
-    PARENT_CHECK_INTERVAL_MS,
-  );
+if (process.env[PARENT_PIPE_ENV] === '1')
+  onInputClosed(process.stdin, () => {
+    console.warn('Library watcher stopping: npm start is gone.');
+    shutDown();
+  });
 
 /**
  * Runs `command` through a shell. One command string rather than an args array: with `shell: true`

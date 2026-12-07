@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { PassThrough } from 'stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   areTypeBundlesStale,
@@ -11,9 +12,9 @@ import {
   listDist,
   readDistScripts,
   readFileContents,
+  onInputClosed,
   readWrittenFiles,
   shouldStartLibraryWatcher,
-  watchForParentExit,
 } from './library-watch.util';
 
 describe('shouldStartLibraryWatcher', () => {
@@ -21,23 +22,30 @@ describe('shouldStartLibraryWatcher', () => {
     expect(shouldStartLibraryWatcher({})).toBe(true);
   });
 
-  it.each([{ CI: 'true' }, { CI: '1' }, { PT_NO_LIBRARY_WATCH: 'true' }])(
-    'does not start with %o',
-    (env) => {
-      expect(shouldStartLibraryWatcher(env)).toBe(false);
-    },
-  );
+  it.each([
+    { CI: 'true' },
+    { CI: '1' },
+    { PT_NO_LIBRARY_WATCH: 'true' },
+    { PT_NO_LIBRARY_WATCH: '1' },
+    { PT_NO_LIBRARY_WATCH: 'TRUE' },
+  ])('does not start with %o', (env) => {
+    expect(shouldStartLibraryWatcher(env)).toBe(false);
+  });
 
   it('starts when only start:main is skipped, as when Electron is launched by hand', () => {
     expect(shouldStartLibraryWatcher({ SKIP_START_MAIN: '1' })).toBe(true);
   });
 
-  it.each([{ CI: 'false' }, { CI: '0' }, { CI: '' }, { CI: 'FALSE' }])(
-    'starts with %o, which turns the flag off',
-    (env) => {
-      expect(shouldStartLibraryWatcher(env)).toBe(true);
-    },
-  );
+  it.each([
+    { CI: 'false' },
+    { CI: '0' },
+    { CI: '' },
+    { CI: 'FALSE' },
+    { PT_NO_LIBRARY_WATCH: 'false' },
+    { PT_NO_LIBRARY_WATCH: '0' },
+  ])('starts with %o, which turns the flag off', (env) => {
+    expect(shouldStartLibraryWatcher(env)).toBe(true);
+  });
 });
 
 describe('getLibraryWatcherSkipReason', () => {
@@ -353,40 +361,34 @@ describe('readDistScripts', () => {
   });
 });
 
-describe('watchForParentExit', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+describe('onInputClosed', () => {
+  it('calls onClosed once, when the input ends', () => {
+    const input = new PassThrough();
+    const onClosed = vi.fn();
+    onInputClosed(input, onClosed);
 
-  it('calls onGone once, at the first check that finds the parent gone', () => {
-    let isParentAlive = true;
-    const isAlive = vi.fn(() => isParentAlive);
-    const onGone = vi.fn();
-    watchForParentExit(1234, isAlive, onGone, 2000);
+    input.write('ignored');
+    expect(onClosed).not.toHaveBeenCalled();
 
-    vi.advanceTimersByTime(4000);
-    expect(isAlive).toHaveBeenCalledWith(1234);
-    expect(onGone).not.toHaveBeenCalled();
-
-    isParentAlive = false;
-    vi.advanceTimersByTime(2000);
-    expect(onGone).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(10000);
-    expect(onGone).toHaveBeenCalledOnce();
+    input.end();
+    return new Promise<void>((resolve) => {
+      input.on('close', () => {
+        expect(onClosed).toHaveBeenCalledOnce();
+        resolve();
+      });
+    });
   });
 
-  it('stops checking when told to', () => {
-    const isAlive = vi.fn(() => false);
-    const onGone = vi.fn();
-    const stop = watchForParentExit(1234, isAlive, onGone, 2000);
+  it('calls onClosed once when the input is destroyed with an error', async () => {
+    const input = new PassThrough();
+    const onClosed = vi.fn();
+    onInputClosed(input, onClosed);
 
-    stop();
-    vi.advanceTimersByTime(10000);
+    input.destroy(new Error('EPIPE'));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
 
-    expect(isAlive).not.toHaveBeenCalled();
-    expect(onGone).not.toHaveBeenCalled();
+    expect(onClosed).toHaveBeenCalledOnce();
   });
 });

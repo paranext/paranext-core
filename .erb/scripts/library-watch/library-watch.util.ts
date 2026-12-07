@@ -2,6 +2,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import type { Readable } from 'stream';
 
 /** Whether an environment flag like `CI` is set: any value except empty, `false` or `0`. */
 function isFlagSet(value: string | undefined): boolean {
@@ -9,10 +10,11 @@ function isFlagSet(value: string | undefined): boolean {
 }
 
 /**
- * Environment variable through which `npm start` tells the watcher its process id, so the watcher
- * can exit if that process dies without stopping it (for example when it is killed outright).
+ * Environment variable `npm start` sets when it holds the watcher's stdin open, so the watcher can
+ * exit once that pipe closes (see {@link onInputClosed}). Without it, stdin may be a terminal or
+ * already at its end, and says nothing about the parent.
  */
-export const PARENT_PID_ENV = 'PT_LIBRARY_WATCH_PARENT_PID';
+export const PARENT_PIPE_ENV = 'PT_LIBRARY_WATCH_PARENT_PIPE';
 
 /**
  * Why `npm start` should not start the library watcher, naming the variable that turned it off, or
@@ -25,7 +27,7 @@ export function getLibraryWatcherSkipReason(
 ): string | undefined {
   if (isFlagSet(env.CI)) return `CI=${env.CI}`;
 
-  if (env.PT_NO_LIBRARY_WATCH === 'true') return 'PT_NO_LIBRARY_WATCH=true';
+  if (isFlagSet(env.PT_NO_LIBRARY_WATCH)) return `PT_NO_LIBRARY_WATCH=${env.PT_NO_LIBRARY_WATCH}`;
 
   return undefined;
 }
@@ -207,23 +209,21 @@ export function readDistScripts(distDir: string): Map<string, string> {
 }
 
 /**
- * Calls `onGone` once `isAlive(parentPid)` turns false, checking every `intervalMs`. The timer does
- * not keep the process running.
- *
- * @returns A function that stops checking
+ * Calls `onClosed` once, when `input` ends, closes or fails. For the watcher's stdin, whose other
+ * end `npm start` holds, that happens when `npm start` exits however it exits, killed outright
+ * included. Unlike polling the parent's process id, this cannot be fooled by the id being reused.
  */
-export function watchForParentExit(
-  parentPid: number,
-  isAlive: (pid: number) => boolean,
-  onGone: () => void,
-  intervalMs: number,
-): () => void {
-  const timer = setInterval(() => {
-    if (isAlive(parentPid)) return;
+export function onInputClosed(input: Readable, onClosed: () => void): void {
+  let isClosed = false;
+  const handleClosed = () => {
+    if (isClosed) return;
 
-    clearInterval(timer);
-    onGone();
-  }, intervalMs);
-  timer.unref();
-  return () => clearInterval(timer);
+    isClosed = true;
+    onClosed();
+  };
+  input.on('end', handleClosed);
+  input.on('close', handleClosed);
+  input.on('error', handleClosed);
+  // `end` is only emitted once the stream is read
+  input.resume();
 }

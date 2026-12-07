@@ -4,7 +4,7 @@
  */
 import { spawn, type SpawnOptions } from 'child_process';
 import { killProcessTree, type Signal } from '../process-tree.util';
-import { getLibraryWatcherSkipReason, PARENT_PID_ENV } from './library-watch.util';
+import { getLibraryWatcherSkipReason, PARENT_PIPE_ENV } from './library-watch.util';
 
 /** The part of a spawned `ChildProcess` the watcher's lifecycle reads. */
 export interface LibraryWatcherChild {
@@ -19,8 +19,6 @@ export type LibraryWatcherStopEvent = 'exit' | 'SIGINT' | 'SIGTERM' | 'SIGHUP';
 /** Seams {@link startLibraryWatcher} calls through, so a test can watch or fake them. */
 export interface LibraryWatcherDeps {
   platform: typeof process.platform;
-  /** This process's id, which the watcher checks so it can exit once this process is gone */
-  pid: number;
   spawn: (command: string, options: SpawnOptions) => LibraryWatcherChild;
   killProcessTree: (pid: number, signal: Signal, platform: typeof process.platform) => void;
   onProcessEvent: (event: LibraryWatcherStopEvent, listener: () => void) => void;
@@ -32,7 +30,6 @@ export interface LibraryWatcherDeps {
 
 const defaultLibraryWatcherDeps: LibraryWatcherDeps = {
   platform: process.platform,
-  pid: process.pid,
   spawn,
   killProcessTree,
   onProcessEvent: (event, listener) => {
@@ -69,10 +66,12 @@ export function startLibraryWatcher(
   // On POSIX the watcher leads its own process group, so the whole tree (shell, npm, tsx) can be
   // ended at once. Killing only the shell would orphan the watcher.
   const watcher = deps.spawn('npm run start:libraries', {
-    // The listeners below miss a parent that is killed outright, so the watcher also checks on it
-    env: { ...env, [PARENT_PID_ENV]: String(deps.pid) },
+    // The listeners below miss this process being killed outright, so it also holds the watcher's
+    // stdin open: the operating system closes that pipe when this process ends, however it ends,
+    // and the watcher stops when it sees it close
+    env: { ...env, [PARENT_PIPE_ENV]: '1' },
     shell: true,
-    stdio: 'inherit',
+    stdio: ['pipe', 'inherit', 'inherit'],
     detached: deps.platform !== 'win32',
   });
   let isClosed = false;
