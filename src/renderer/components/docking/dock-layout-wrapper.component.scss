@@ -563,6 +563,9 @@ $power-tab-close-button-room: calc(
 
     position: absolute;
     top: auto;
+    // The CONTROLS region's base rule sets the physical `right`; clear it, or in a right-to-left
+    // layout the button would get both insets and stretch across the header
+    right: auto;
     inset-inline-end: 0.5rem;
     background-color: var(--tab-close-cover);
     box-shadow: -0.375rem 0 0.375rem var(--tab-close-cover);
@@ -578,6 +581,8 @@ $power-tab-close-button-room: calc(
   }
 }
 
+// Keep this right after the rule above: it overrides that rule's `--tab-close-cover` on the same
+// selector, so it wins only by coming later
 @supports (color: color-mix(in lab, red, red)) {
   [data-interface-mode='power']
     .dock-style-platform-bible
