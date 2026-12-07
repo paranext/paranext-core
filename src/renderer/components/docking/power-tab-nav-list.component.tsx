@@ -202,14 +202,15 @@ export function PowerTabNavList({
     return () => observer.disconnect();
   }, []);
 
-  // And after every render, which may have changed tabs or titles. Only a change sets state, so
-  // this settles at once.
-  useLayoutEffect(() => measureRef.current());
+  // And when the tabs or their titles change: a reordered or retitled set can keep the measuring
+  // row's total width. Only a change sets state, so this settles at once.
+  const measuredContent = `${tabs.map((tab) => tab.key).join('\n')}\u0000${titles.join('\n')}`;
+  useLayoutEffect(() => measureRef.current(), [measuredContent]);
 
-  const activeIndex = Math.max(
-    0,
-    tabs.findIndex((tab) => tab.key === activeKey),
-  );
+  const foundActiveIndex = tabs.findIndex((tab) => tab.key === activeKey);
+  // With no active tab among them (briefly, while tabs change), the run is decided from the first
+  // tab, without room for a close button no tab shows
+  const activeIndex = Math.max(0, foundActiveIndex);
 
   const previousRunRef = useRef<{ firstKey: string; startIndex: number } | undefined>(undefined);
   let run: TabRunResult = { start: 0, end: tabs.length, isOverflowing: false };
@@ -217,7 +218,9 @@ export function PowerTabNavList({
     run = computeTabRun({
       tabs: tabs.map((tab, index) => ({ key: tab.key, floor: metrics.floors[index] })),
       activeKey: tabs[activeIndex]?.key,
-      activeFloor: (metrics.floors[activeIndex] ?? 0) + metrics.closeButtonRoomPx,
+      activeFloor:
+        (metrics.floors[activeIndex] ?? 0) +
+        (foundActiveIndex >= 0 ? metrics.closeButtonRoomPx : 0),
       roomPx: metrics.roomPx,
       overflowButtonPx: metrics.overflowButtonPx,
       previous: previousRunRef.current,
@@ -361,7 +364,9 @@ export function PowerTabNavList({
         {tabs.map((tab, index) => (
           <span key={tab.key} className="power-tab-floor-probe-tab">
             <span className="power-tab-floor-probe-icon" />
-            <span className="power-tab-floor-probe-title">{titles[index]}</span>
+            {/* The title is drawn by a pseudo-element from this attribute, so it is not a second
+                copy of the title's text for anything that finds a tab by its text */}
+            <span className="power-tab-floor-probe-title" data-title={titles[index]} />
           </span>
         ))}
         <span className="power-tab-floor-probe-close" />
