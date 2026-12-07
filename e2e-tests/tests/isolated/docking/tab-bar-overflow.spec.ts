@@ -27,9 +27,11 @@
  *    Then, with tabs in the list, the mouse wheel over the bar changes nothing.
  * 2. With eight tabs and room for four: activating a listed tab brings it into the bar, sliding the
  *    run only as far as needed (showing 1–4, activating 6 shows 3–6, activating 4 changes nothing,
- *    activating 1 shows 1–4 again); the arrow keys, Home and End walk every tab of the group,
- *    listed ones included; widening brings in the next tab to the right, or to the left when the
- *    run already ends at the last tab, at the same width either way.
+ *    activating 1 shows 1–4 again); the overflow button counts the listed tabs, in its accessible
+ *    name too, and the list keeps group order with a divider where the bar's tabs sit; the arrow
+ *    keys, Home and End walk every tab of the group, listed ones included; widening brings in the
+ *    next tab to the right, or to the left when the run already ends at the last tab, at the same
+ *    width either way.
  * 3. Closing, switching and moving tabs. In the overflow list: every row's close button shows without
  *    hovering, at the row's far end; a click on a row's name switches to that tab and moves
  *    nothing; a press on a row's "x" released elsewhere changes nothing; a click on a row's "x", a
@@ -545,6 +547,29 @@ test.describe('crowded Power-mode tab bar', () => {
       expect(await listedTabs(page), 'tab 6 is listed').toContain(t[5]);
       await overflowRow(page, t[5]).locator('.platform-tab-title-text').click();
       await expectRun('tab 6 activated from the list', 2, 5);
+    });
+
+    await test.step('the overflow button counts the listed tabs; the list marks where the bar is', async () => {
+      const button = panelLocator(page, panelId).locator('.dock-nav-more');
+      await expect(button.locator('.power-tab-overflow-count'), 'count on the button').toHaveText(
+        '4',
+      );
+      await expect(button, 'accessible name').toHaveAccessibleName('More tabs: 4');
+      await openOverflowList(page, panelId);
+      const order = await page
+        .locator(
+          `${OPEN_OVERFLOW_LIST} li.dock-dropdown-menu-item, ${OPEN_OVERFLOW_LIST} li.power-tab-overflow-divider`,
+        )
+        .evaluateAll((rows) =>
+          rows.map((row) =>
+            row.classList.contains('power-tab-overflow-divider')
+              ? '|'
+              : (row.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? ''),
+          ),
+        );
+      // Tabs 3–6 are in the bar: tabs 1 and 2 come before them, 7 and 8 after
+      expect(order, 'list order with the divider').toEqual([t[0], t[1], '|', t[6], t[7]]);
+      await closeOverflowList(page);
     });
 
     await test.step('activate tab 4, already shown: nothing moves', async () => {
