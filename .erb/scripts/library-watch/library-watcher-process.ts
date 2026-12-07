@@ -9,6 +9,7 @@ import { getLibraryWatcherSkipReason, PARENT_PIPE_ENV } from './library-watch.ut
 /** The part of a spawned `ChildProcess` the watcher's lifecycle reads. */
 export interface LibraryWatcherChild {
   readonly pid?: number;
+  readonly stdin?: { destroy(): unknown } | null;
   on(event: 'close', listener: (code: number | null) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
 }
@@ -22,6 +23,8 @@ export interface LibraryWatcherDeps {
   spawn: (command: string, options: SpawnOptions) => LibraryWatcherChild;
   killProcessTree: (pid: number, signal: Signal, platform: typeof process.platform) => void;
   onProcessEvent: (event: LibraryWatcherStopEvent, listener: () => void) => void;
+  /** Runs `callback` after `ms` unless this process has exited first. */
+  setTimer: (callback: () => void, ms: number) => void;
   exit: (code: number) => void;
   log: (message: string) => void;
   warn: (message: string) => void;
@@ -36,6 +39,9 @@ const defaultLibraryWatcherDeps: LibraryWatcherDeps = {
     if (event === 'exit') process.on('exit', listener);
     else process.on(event, listener);
   },
+  setTimer: (callback, ms) => {
+    setTimeout(callback, ms).unref();
+  },
   exit: (code) => process.exit(code),
   log: (message) => console.log(message),
   warn: (message) => console.warn(message),
@@ -43,6 +49,9 @@ const defaultLibraryWatcherDeps: LibraryWatcherDeps = {
 };
 
 export type LibraryWatcher = { stop: () => void };
+
+/** How long a Windows watcher gets to stop on its own before its tree is killed outright. */
+export const WINDOWS_GRACEFUL_STOP_MS = 5_000;
 
 /**
  * Starts the library watcher unless `env` turns it off (see {@link getLibraryWatcherSkipReason}),
@@ -82,7 +91,19 @@ export function startLibraryWatcher(
     if (pid === undefined || isClosed || isStopping) return;
 
     isStopping = true;
-    deps.killProcessTree(pid, 'SIGTERM', deps.platform);
+    if (deps.platform !== 'win32') {
+      deps.killProcessTree(pid, 'SIGTERM', deps.platform);
+      return;
+    }
+
+    // Windows can only kill the tree outright (`taskkill /f`), which gives the watcher no chance to
+    // say which builds it cut short. Closing its stdin asks it to stop the same way as this process
+    // ending would; the forced kill is the fallback if it is still running afterwards. When this
+    // process is exiting, the timer never fires, and the pipe closing is what stops the watcher.
+    watcher.stdin?.destroy();
+    deps.setTimer(() => {
+      if (!isClosed) deps.killProcessTree(pid, 'SIGTERM', deps.platform);
+    }, WINDOWS_GRACEFUL_STOP_MS);
   };
 
   watcher.on('close', (code) => {

@@ -117,11 +117,12 @@ function shutDown(): void {
 ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) => process.on(signal, shutDown));
 process.on('exit', killRunningChildren);
 
-// `npm start` stops the watcher when it ends normally; this covers it being killed outright, which
-// would otherwise leave the watcher rebuilding `dist/` (for example after a branch switch)
+// The pipe closes when `npm start` stops the watcher on Windows, and when `npm start` is killed
+// outright on any platform, which would otherwise leave the watcher rebuilding `dist/` (for example
+// after a branch switch)
 if (process.env[PARENT_PIPE_ENV] === '1')
   onInputClosed(process.stdin, () => {
-    console.warn('Library watcher stopping: npm start is gone.');
+    console.warn('Library watcher stopping: npm start is stopping or gone.');
     shutDown();
   });
 

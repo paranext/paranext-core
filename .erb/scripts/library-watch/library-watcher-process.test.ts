@@ -4,10 +4,13 @@ import {
   type LibraryWatcherDeps,
   type LibraryWatcherStopEvent,
   startLibraryWatcher,
+  WINDOWS_GRACEFUL_STOP_MS,
 } from './library-watcher-process';
 
 /** A spawned watcher the test can close by emitting `close`. */
 class FakeWatcherChild extends EventEmitter {
+  readonly stdin = { destroy: vi.fn() };
+
   constructor(readonly pid: number | undefined) {
     super();
   }
@@ -17,12 +20,16 @@ class FakeWatcherChild extends EventEmitter {
 function fakeDeps(platform: typeof process.platform = 'linux') {
   const child = new FakeWatcherChild(4242);
   const processListeners = new Map<LibraryWatcherStopEvent, () => void>();
+  const timers: { callback: () => void; ms: number }[] = [];
   const deps = {
     platform,
     spawn: vi.fn(() => child),
     killProcessTree: vi.fn(),
     onProcessEvent: vi.fn((event: LibraryWatcherStopEvent, listener: () => void) => {
       processListeners.set(event, listener);
+    }),
+    setTimer: vi.fn((callback: () => void, ms: number) => {
+      timers.push({ callback, ms });
     }),
     exit: vi.fn(),
     log: vi.fn(),
@@ -31,7 +38,9 @@ function fakeDeps(platform: typeof process.platform = 'linux') {
   } satisfies LibraryWatcherDeps;
   /** Runs the listener the watcher registered for `event`, as the process would. */
   const emitProcessEvent = (event: LibraryWatcherStopEvent) => processListeners.get(event)?.();
-  return { child, deps, emitProcessEvent };
+  /** Runs every timer the watcher set, as if they had all come due. */
+  const runTimers = () => timers.splice(0).forEach(({ callback }) => callback());
+  return { child, deps, emitProcessEvent, runTimers };
 }
 
 const DEV_ENV = { HOME: '/home/dev' };
@@ -77,6 +86,53 @@ describe('startLibraryWatcher', () => {
     startLibraryWatcher(DEV_ENV, deps)?.stop();
 
     expect(deps.killProcessTree).toHaveBeenCalledExactlyOnceWith(4242, 'SIGTERM', 'darwin');
+  });
+
+  it("on Windows, closes the watcher's stdin so it stops itself, and kills it only after a grace period", () => {
+    const { child, deps, runTimers } = fakeDeps('win32');
+
+    startLibraryWatcher(DEV_ENV, deps)?.stop();
+
+    expect(child.stdin.destroy).toHaveBeenCalledOnce();
+    expect(deps.killProcessTree).not.toHaveBeenCalled();
+    expect(deps.setTimer).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Function),
+      WINDOWS_GRACEFUL_STOP_MS,
+    );
+
+    runTimers();
+
+    expect(deps.killProcessTree).toHaveBeenCalledExactlyOnceWith(4242, 'SIGTERM', 'win32');
+  });
+
+  it('on Windows, does not kill a watcher that stopped itself within the grace period', () => {
+    const { child, deps, runTimers } = fakeDeps('win32');
+
+    startLibraryWatcher(DEV_ENV, deps)?.stop();
+    child.emit('close', 0);
+    runTimers();
+
+    expect(deps.killProcessTree).not.toHaveBeenCalled();
+    expect(deps.warn).not.toHaveBeenCalled();
+  });
+
+  it("on Windows, closes the watcher's stdin rather than killing it when this process exits", () => {
+    const { child, deps, emitProcessEvent } = fakeDeps('win32');
+    startLibraryWatcher(DEV_ENV, deps);
+
+    emitProcessEvent('exit');
+
+    expect(child.stdin.destroy).toHaveBeenCalledOnce();
+    expect(deps.killProcessTree).not.toHaveBeenCalled();
+  });
+
+  it("on POSIX, kills the watcher's tree without touching its stdin", () => {
+    const { child, deps } = fakeDeps('linux');
+
+    startLibraryWatcher(DEV_ENV, deps)?.stop();
+
+    expect(child.stdin.destroy).not.toHaveBeenCalled();
+    expect(deps.setTimer).not.toHaveBeenCalled();
   });
 
   it('stops only once, however many times it is asked', () => {

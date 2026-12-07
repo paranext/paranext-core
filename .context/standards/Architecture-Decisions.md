@@ -6004,11 +6004,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   which do not match a subpath). (3) On by default, opt-out `PT_NO_LIBRARY_WATCH=true`
   (provisional, see Status); never under CI or E2E (whose setup sets `PT_NO_LIBRARY_WATCH`), which
   test the committed `dist/`. (4) The watcher is not linked into `npm start`'s process lifecycle:
-  if it stops, the app keeps running. It leads its own process group, which `npm start` and the
-  watcher itself end on exit or signal, without replacing webpack-dev-server's own shutdown. It
-  also stops when the `npm start` process that started it is killed outright: that process holds
-  a pipe open on the watcher's stdin, which the operating system closes when it ends (polling the
-  parent's process id was rejected, because Windows reuses ids quickly).
+  if it stops, the app keeps running. On POSIX it leads its own process group, which `npm start`
+  and the watcher itself end on exit or signal, without replacing webpack-dev-server's own
+  shutdown. `npm start` holds a pipe open on the watcher's stdin, and the watcher stops when that
+  pipe closes. The operating system closes it when `npm start` ends, however it ends, which covers
+  `npm start` being killed outright (polling the parent's process id was rejected, because Windows
+  reuses ids quickly). On Windows, which can only kill a process tree outright (`taskkill /f`),
+  `npm start` stops the watcher by closing the pipe, so the watcher can still say which builds it
+  cut short, and kills the tree only if the watcher is still running 5 s later.
 - **Alternatives:** Webpack aliases to library source (faster, about 1 s with state kept; rejected
   for the reason above, to be revisited only if the watcher proves too slow). Vite's in-process
   watch mode was tried and could not produce output identical to a full build: Tailwind scanned the
