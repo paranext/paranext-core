@@ -3965,6 +3965,63 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   sentence alone and it must look the same either way. The reasoning is in the 2026-10-22 amendment
   to `adr-resource-missing-book-message`.
 
+## adr-extension-data-is-strict-utf-8: Extension data that is not valid UTF-8 fails the read with `DATA_LOSS`; nothing is replaced with U+FFFD in either direction
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** `ParatextProjectDataProvider.GetExtensionData` decoded with `Encoding.UTF8`, which
+  turns invalid bytes into U+FFFD without a word. A caller could not tell a corrupt document from a
+  good one. The usual read-modify-write then saved the damaged text, and Send/Receive committed it
+  to every clone. The write side used the same encoding, which turns an unpaired surrogate into
+  U+FFFD the same way.
+- **Decision:** One strict encoding serves both directions:
+  `UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true)`.
+  - A read of bytes that are not valid UTF-8 throws an `InvalidDataException` carrying
+    `PlatformErrorCodes.DataLoss`, so a TypeScript caller gets a `PlatformError` with
+    `code: 'DATA_LOSS'` (`adr-platform-error-code-crosses-json-rpc`). The message names the
+    extension and data qualifier, never a file path.
+  - A write of text holding an unpaired surrogate throws an `ArgumentException` carrying
+    `InvalidArgument`. The text is encoded before the document is opened, so a refused write never
+    truncates what is stored.
+  - A write of `null` throws an `ArgumentNullException` carrying `InvalidArgument` instead of
+    clearing the document, because a JavaScript caller's `undefined` arrives as `null`. Passing ""
+    clears a document.
+  - An absent document still reads as "", and writes still start with a byte order mark.
+  - The extension host check runner treats a denied-results list that is rejected with `DATA_LOSS`
+    or is not valid JSON as "nothing marked denied" for the job and logs it once. A write cut off
+    partway leaves either kind, depending on whether the cut split a character. The runner caches
+    nothing for such a list, so a later deny or allow fails instead of saving a fresh list over the
+    unreadable one.
+  - That deny or allow rejects with `(DENIED_RESULTS_UNREADABLE)` in its message, and the checks
+    side panel shows a warning for it. A message marker is used because a code does not survive the
+    TypeScript handler hops (`adr-platform-error-code-crosses-json-rpc`).
+  - Any other failure to read that list fails the check as before. That failure may clear up on a
+    rerun, and treating it like a corrupt list would show denied results as active.
+- **Alternatives:**
+  - *A strict encoding without a byte order mark.* Rejected: `StreamReader`'s byte order mark
+    detection then swaps in the lenient `Encoding.UTF8` for any document that starts with the mark,
+    which is every document this provider has written.
+  - *Return the raw bytes, or a "corrupt" flag, instead of throwing.* Rejected: it changes the
+    method's type for every PDP, and a caller that ignores the flag is back to saving damage.
+  - *Turn off byte order mark detection.* It would make reads reject a document with a UTF-16 or
+    UTF-32 byte order mark too, but a valid UTF-16 document would then fail instead of reading
+    losslessly. Rejected; the docs state the exception instead.
+  - *Strict reads only.* Workable, since the writer's replacement always produced valid UTF-8, but
+    the writer would still silently replace characters. One encoding keeps reads and writes in step.
+- **Consequences:**
+  - Every `getExtensionData` caller must treat a rejection as "unknown contents", never as an empty
+    document to overwrite; the TypeScript docs say so.
+  - Recovering a corrupt document is left to the user or a future repair tool; the provider offers
+    no lenient read.
+  - Strict reads do not protect against a write cut off partway: `SetExtensionData` truncates the
+    file and rewrites it in place. A cut that splits a multi-byte character reads as `DATA_LOSS`;
+    any other cut reads as valid but truncated text. Atomic writes (a temporary file, then
+    `File.Replace`) are a separate change.
+  - A document starting with a UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    encoding, as before. This provider never writes one.
+  - An unpaired surrogate sent from TypeScript is refused earlier, when the JSON-RPC request is
+    deserialized. Only in-process C# callers reach the `InvalidArgument` write error.
+
 ## adr-extension-host-exits-on-lost-connection: The extension host exits when its connection to main dies; main relays the stop to every window, and the user restarts it
 
 - **Date:** 2026-10-14
