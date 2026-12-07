@@ -64,12 +64,16 @@ This document describes the customizations to rc-dock, expected behaviors, and k
   is a floating tab group being moved (a float docks only through a tab bar). A refused drop does
   nothing on release; every refusal but the moved float also shows rc-dock's not-allowed badge on
   the drag icon, while a moved float passes through with no indicator and no badge and keeps
-  moving. A floating tab group has no split bands, so its whole content is the join target. The
-  target is portalled into the tab group's `.dock-panel` only while a tab or tab group is being
-  dragged, and stacked above rc-dock's `.dock-drop-edge`. In the window, the join/split decision is
-  the target's CSS inset (the same constants as `getTabGroupDropRegion`) plus rc-dock's hit test;
+  moving. A floating tab group has no split bands, so its whole content is the join target, except
+  rc-dock's resize handles along its border, which paint above the target. The target is portalled
+  into the tab group's `.dock-panel` only while a tab or tab group is being dragged, and stacked
+  above rc-dock's `.dock-drop-edge`. Because the target accepts, rc-dock's walk never reaches the
+  group's `DockPanel.onDragOver`, which mounts the edge layer: when the pointer enters a group
+  straight through its center, its first move into a band only mounts that layer, and the split
+  indicator shows from the next move. In the window, the join/split decision is the target's CSS
+  inset (the same constants as `getTabGroupDropRegion`) plus rc-dock's hit test;
   `getTabGroupDropRegion` (`tab-group-drop-region.util.ts`) is a pure function of the content rect
-  and the pointer that has no production caller yet, for a drop that rc-dock is not running.
+  and the pointer, for a drop that rc-dock is not running (see its `TODO(PT-5132)`).
 - rc-tabs' idle overflow box is removed from layout in both modes (the Simple-mode Resources column
   included).
 - In Power mode, rc-dock's edge-split drop layer (`.dock-drop-edge`) starts below the tab bar

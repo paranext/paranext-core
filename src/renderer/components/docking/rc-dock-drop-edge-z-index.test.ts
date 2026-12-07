@@ -11,7 +11,7 @@ function declaredIn(source: string, selector: string, property: string): string 
 describe("the center join target's z-index", () => {
   it("copies rc-dock's edge-split layer z-index, which the target must paint above", () => {
     const rcDockPanelLess = readFileSync(
-      path.join(process.cwd(), 'node_modules/rc-dock/style/panel.less'),
+      path.resolve(__dirname, '../../../../node_modules/rc-dock/style/panel.less'),
       'utf8',
     );
     const zoneScss = readFileSync(
