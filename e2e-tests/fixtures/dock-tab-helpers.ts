@@ -61,10 +61,10 @@ export function overflowRow(page: Page, webViewId: string): Locator {
  */
 export async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
   const button = panelLocator(page, panelId).locator('.dock-nav-operations .dock-nav-more');
-  if ((await button.count()) === 0)
-    throw new Error(`panel ${panelId} has no overflow button: all its tabs fit its bar`);
   const list = page.locator(OPEN_OVERFLOW_LIST);
   await expect(async () => {
+    if ((await button.count()) === 0)
+      throw new Error(`panel ${panelId} has no overflow button: all its tabs fit its bar`);
     if ((await list.count()) === 0) await button.click();
     await expect(list).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });

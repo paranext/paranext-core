@@ -244,6 +244,22 @@ describe('PowerTabNavList', () => {
     expect(onPanelClick).not.toHaveBeenCalled();
   });
 
+  it('does not reopen the overflow list by itself after the bar stopped overflowing', async () => {
+    navWidth = navWidthFor(4);
+    const { rerenderWith } = renderStrip();
+    await openOverflowList();
+    expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+
+    // Close tabs until all fit, with the list open: the button goes away
+    rerenderWith({ panes: panes(KEYS.slice(0, 3)) });
+    expect(screen.queryByRole('button', { name: /^More tabs/ })).toBeNull();
+    // Tabs come back and overflow again: the list stays closed until the button is used
+    rerenderWith({ panes: panes(KEYS) });
+
+    expect(screen.getByRole('button', { name: /^More tabs/ })).toBeInTheDocument();
+    expect(document.querySelector('.dock-dropdown')).toBeNull();
+  });
+
   it('activates a tab picked from the overflow list', async () => {
     navWidth = navWidthFor(4);
     const { onTabClick } = renderStrip();
