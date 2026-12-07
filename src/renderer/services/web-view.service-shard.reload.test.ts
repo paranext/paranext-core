@@ -114,6 +114,7 @@ async function shardOverDockRecordingAdds() {
     onLayoutChangeRef: { current: undefined },
     loadLayout: () => {},
     getAllWebViewDefinitions: () => [],
+    getOpenTabCount: () => 0,
     getWebViewDefinition: () => LIVE_DEFINITION,
     // The real dock resolves an unspecified `activateWithoutDocumentFocus` through this same
     // latch; this stand-in leaves it unresolved, so `addWebViewToDock`'s recorded call args are
@@ -149,6 +150,7 @@ async function shardOverDockHoldingLiveView() {
     onLayoutChangeRef: { current: undefined },
     loadLayout: () => {},
     getAllWebViewDefinitions: () => [],
+    getOpenTabCount: () => 0,
     getWebViewDefinition: () => LIVE_DEFINITION,
     addWebViewToDock: () => {
       throw new Error('Dock Layout created an error tab: loader refused the definition');

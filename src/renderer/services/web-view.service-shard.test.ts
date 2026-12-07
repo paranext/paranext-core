@@ -387,6 +387,7 @@ function makeDockLayout(simpleLayout: LayoutInfo) {
       loadedLayouts.push(layout);
     },
     getAllWebViewDefinitions: () => [],
+    getOpenTabCount: () => 0,
     getWebViewDefinition: () => undefined,
     simpleLayout,
     testLayout: simpleLayout,
@@ -424,6 +425,7 @@ function makeDockLayoutThatTracksAdds(simpleLayout: LayoutInfo) {
       loadedLayouts.push(layout);
     },
     getAllWebViewDefinitions: () => [],
+    getOpenTabCount: () => 0,
     addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
       addWebViewToDockCalls.push(webView);
       return layout;
@@ -465,6 +467,7 @@ function makeDockLayoutTrackingOneWebView(initialLayout: LayoutInfo) {
     },
     getAllWebViewDefinitions: () =>
       currentWebViewId ? [webViewDefinitionFor(currentWebViewId)] : [],
+    getOpenTabCount: () => (currentWebViewId ? 1 : 0),
     getWebViewDefinition: (id: string) =>
       currentWebViewId === id ? webViewDefinitionFor(id) : undefined,
     removeTabFromDock: (id: string) => {
@@ -706,6 +709,8 @@ function createFakeDockLayout(simpleLayoutOverride?: LayoutInfo): PapiDockLayout
     removeTabFromDock: vi.fn(),
     floatTabById: vi.fn(),
     getAllWebViewDefinitions: vi.fn(() => []),
+    // Every web view is a tab; the tests that dock other tabs do not run a layout load over them
+    getOpenTabCount: vi.fn((): number => fake.getAllWebViewDefinitions().length),
     getWebViewDefinition: vi.fn(() => undefined),
     updateTabPartial: vi.fn(),
     updateWebViewDefinition: vi.fn(),
@@ -3465,6 +3470,7 @@ describe('setDetachedScrRef', () => {
       onLayoutChangeRef: { current: undefined },
       loadLayout: () => {},
       getAllWebViewDefinitions: () => [],
+      getOpenTabCount: () => 0,
       updateWebViewDefinition: (webViewId: string, updateInfo: unknown) => {
         updates.push({ webViewId, updateInfo });
         return true;
@@ -3615,7 +3621,7 @@ describe('captureAndCloseWebView', () => {
 
     // The premise the rest of this test depends on: the dock genuinely holds the web view right
     // before the second load starts, which is what makes that load register as one `loadLayout`
-    // tracks as in flight (see its `webViewsBeforeLoad.length > 0` check) rather than the wait this
+    // tracks as in flight (see its `wasDockEmptyBeforeLoad` check) rather than the wait this
     // test exists to pin being a no-op.
     expect(dockLayout.getAllWebViewDefinitions().length).toBeGreaterThan(0);
 

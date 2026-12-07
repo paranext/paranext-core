@@ -118,6 +118,7 @@ async function shardOverDockLayout(initialWebViewDefinition: WebViewDefinition |
     onLayoutChangeRef: { current: undefined },
     loadLayout: () => {},
     getAllWebViewDefinitions: () => [],
+    getOpenTabCount: () => 0,
     getWebViewDefinition: (id: string) =>
       webViewDefinition?.id === id ? webViewDefinition : undefined,
     removeTabFromDock: (tabId: string) => {

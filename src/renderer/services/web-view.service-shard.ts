@@ -1032,8 +1032,8 @@ async function loadLayout(
 
 /**
  * How a layout load ended, when it did not throw. `applied`: it handed its layout to the dock.
- * `stood-down`: it deliberately wrote nothing because web views arrived in the dock first, so the
- * dock already holds its content (layout pushes stay held until the next load applies; see
+ * `stood-down`: it deliberately wrote nothing because tabs arrived in the dock first, so the dock
+ * already holds its content (layout pushes stay held until the next load applies; see
  * {@link saveLayout}). `superseded`: a newer load took over, so the dock is NOT settled — the newer
  * load owns it.
  */
@@ -1070,11 +1070,14 @@ async function runLayoutLoad(
   // Capture the web views open before the load so close events can be emitted for the ones the
   // new layout drops (see `emitCloseEventsForWebViewsRemovedByLayoutLoad`)
   const webViewsBeforeLoad = dockLayoutVar.getAllWebViewDefinitions();
+  // Every tab counts, not only web views: a dialog, Settings or Home tab is content a load can wipe
+  // just the same, and it is in none of the web view lists
+  const wasDockEmptyBeforeLoad = dockLayoutVar.getOpenTabCount() === 0;
   // Anything docking into this window waits for a load that has content to lose — see
   // `layoutLoadInFlight`. A load that began against an EMPTY dock needs no waiter: its own
   // checkpoints below drop it rather than wipe what arrived, and a routed open or move into a
   // brand-new window would otherwise wait on that window's own startup load every time.
-  const endTrackedLoad = webViewsBeforeLoad.length > 0 ? beginTrackedLayoutLoad() : undefined;
+  const endTrackedLoad = wasDockEmptyBeforeLoad ? undefined : beginTrackedLayoutLoad();
   try {
     if (layout) {
       // NOTE: this branch intentionally does NOT apply the default-layout supplement — a caller
@@ -1142,17 +1145,17 @@ async function runLayoutLoad(
     }
     const { layout: persistedLayout, isPendingContent, isBakedDefault } = persistedResult;
     /**
-     * Whether web views arrived in the dock while this load was reading what to restore. Only a
-     * load that began against an empty dock can answer yes, and for it the answer means everything
-     * it read is stale: it asked what an empty window should start with, and a web view adopted or
-     * opened during the read (a routed move lands in a fresh window while its saved-layout request
-     * is still retrying) is in the dock but not in the answer. Applying the answer anyway would
-     * wipe that web view — with no close event, since
-     * {@link emitCloseEventsForWebViewsRemovedByLayoutLoad} only covers web views that were open
-     * when the load began.
+     * Whether tabs of any kind arrived in the dock while this load was reading what to restore.
+     * Only a load that began against an empty dock can answer yes, and for it the answer means
+     * everything it read is stale: it asked what an empty window should start with, and a tab
+     * docked during the read (a routed move lands in a fresh window while its saved-layout request
+     * is still retrying; a dialog or Settings opens into a window that has only just appeared) is
+     * in the dock but not in the answer. Applying the answer anyway would wipe that tab — with no
+     * close event for a web view, since {@link emitCloseEventsForWebViewsRemovedByLayoutLoad} only
+     * covers web views that were open when the load began.
      */
-    const didDockGainWebViewsDuringLoad = () =>
-      webViewsBeforeLoad.length === 0 && dockLayoutVar.getAllWebViewDefinitions().length > 0;
+    const didDockGainTabsDuringLoad = () =>
+      wasDockEmptyBeforeLoad && dockLayoutVar.getOpenTabCount() > 0;
     // Only a layout materialized from a baked constant (`simpleLayout`, or `testLayout` when Power
     // mode has no persisted or legacy layout to prefer) needs fresh web view ids minted — that
     // constant's ids are a slot identity in the data file, not ids any live web view may carry (see
@@ -1167,9 +1170,9 @@ async function runLayoutLoad(
       layoutToLoad = persistedLayout;
     }
     if (isPendingContent) {
-      if (didDockGainWebViewsDuringLoad()) {
+      if (didDockGainTabsDuringLoad()) {
         logger.debug(
-          'Dropping a layout load that began against an empty dock: web views arrived while it read the saved layout',
+          'Dropping a layout load that began against an empty dock: tabs arrived while it read the saved layout',
         );
         return 'stood-down';
       }
@@ -1189,9 +1192,9 @@ async function runLayoutLoad(
       return 'superseded';
     }
     // Same checkpoint for content that arrived instead of a newer load — see the guard's declaration
-    if (didDockGainWebViewsDuringLoad()) {
+    if (didDockGainTabsDuringLoad()) {
       logger.debug(
-        'Dropping a layout load that began against an empty dock: web views arrived while it read the saved layout',
+        'Dropping a layout load that began against an empty dock: tabs arrived while it read the saved layout',
       );
       return 'stood-down';
     }

@@ -105,6 +105,7 @@ function makeFloatTrackingDockLayout() {
     onLayoutChangeRef: { current: undefined },
     loadLayout: () => {},
     getAllWebViewDefinitions: () => [],
+    getOpenTabCount: () => 0,
     getWebViewDefinition: () => undefined,
     addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
       addWebViewToDockCalls.push({ webView, layout });

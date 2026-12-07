@@ -104,6 +104,7 @@ function makeDockLayout(
     onLayoutChangeRef: { current: undefined },
     loadLayout: () => {},
     getAllWebViewDefinitions: () => webViews,
+    getOpenTabCount: () => webViews.length,
     getWebViewDefinition: (id: WebViewId) => webViews.find((webView) => webView.id === id),
     findFirstWebViewDefinitionByType: (webViewType: string, projectId?: string) =>
       webViews.find(
