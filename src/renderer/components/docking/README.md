@@ -179,6 +179,9 @@ See `adr-cross-window-tab-drag-coordinated-by-main` in `.context/standards/Archi
   `computeTabRun` (`tab-run.util.ts`) from each tab's floor, measured from a hidden row that
   rebuilds the header's floor from the sizes in `_tab-bar-metrics.scss`. While tabs are in the list,
   the shown tabs fill the bar. Left/Right walk every tab of the group and Home/End go to its ends.
+  The overflow button shows how many tabs are listed (room kept for the group's most digits, so the
+  run does not shift as the count changes) and highlights briefly when it appears; the list keeps
+  group order with a divider where the bar's tabs sit.
   Simple mode keeps rc-tabs' scrolling tab list. See `adr-power-tab-bar-never-scrolls`.
 
 ---
