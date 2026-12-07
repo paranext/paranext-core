@@ -525,7 +525,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         {
             try
             {
-                return new StreamReader(dataStream, s_extensionDataEncoding).ReadToEnd();
+                using var reader = new StreamReader(dataStream, s_extensionDataEncoding);
+                return reader.ReadToEnd();
             }
             catch (DecoderFallbackException e)
             {

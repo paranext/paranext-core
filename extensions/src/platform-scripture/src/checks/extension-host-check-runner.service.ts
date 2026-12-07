@@ -308,6 +308,7 @@ class CheckRunnerEngine
     try {
       return new PersistedCheckRunResults(serializedResults);
     } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
       throw newDeniedResultsUnreadableError(projectId, error);
     }
   }

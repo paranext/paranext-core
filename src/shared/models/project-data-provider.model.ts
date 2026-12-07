@@ -128,14 +128,10 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   /**
    * Gets an extension's project data identified by `dataScope` in this project
    *
-   * The Paratext project's PDP rejects a document that is not valid UTF-8 with a `PlatformError`
-   * whose `code` is `DATA_LOSS` and whose message names the `extensionName` and `dataQualifier`,
-   * rather than resolving with characters replaced. A document that starts with a UTF-16 or UTF-32
-   * byte order mark is the exception: it is decoded leniently in that encoding. Other PDPs should
-   * likewise reject when a stored document cannot be decoded as text.
-   *
-   * Treat a rejection as unknown contents, never as an empty document: writing a fresh value
-   * overwrites whatever the document still holds.
+   * Rejects, preferably with a `PlatformError` whose `code` is `DATA_LOSS`, when the stored
+   * document cannot be decoded as text without losing data, rather than resolving with characters
+   * replaced. Treat a rejection as unknown contents, never as an empty document: writing a fresh
+   * value overwrites whatever the document still holds.
    *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider
@@ -146,10 +142,8 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   /**
    * Sets an extension's project data identified by `dataScope` in this project
    *
-   * The Paratext project's PDP rejects `data` that is `undefined`, `null`, or holds an unpaired
-   * surrogate (which has no UTF-8 encoding) and leaves the stored document unchanged; pass `""` to
-   * clear a document. A call from TypeScript with an unpaired surrogate is refused earlier, when
-   * the request is deserialized, so its rejection does not carry `INVALID_ARGUMENT`.
+   * Rejects `data` that cannot be stored without loss, or that is `undefined` or `null`, and leaves
+   * the stored document unchanged. Pass `""` to clear a document.
    *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider
