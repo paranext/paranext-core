@@ -6182,7 +6182,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   are grouped per PR and head commit, so a newer run at the same commit replaces an older one but
   nothing cancels a newer commit's check. Each run checks the commit it was started for, against the
   base looked up when it starts; a run whose commit is no longer the PR's head stops without
-  building, and the report posts nothing for it. A "library change" is anything that can change the build output, fail the build or
+  building, and the report posts nothing for it, or, if that commit is the head again by then, a
+  failure asking for a re-run. Only a run that wrote a real result can post success. A "library change" is anything that can change the build output, fail the build or
   change the check (`isLibraryPath`: the library folders, root build config, install inputs such as
   `dev-packages.json` and `patches/`, `.gitignore` and `.gitattributes`, the generated
   `themes.data.json`, and the check's own scripts and workflow), including a file moved out of a

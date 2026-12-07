@@ -19,6 +19,12 @@ export const STATUS_CONTEXT = 'Library dist current';
  */
 export const PLACEHOLDER_DESCRIPTION = 'Checking';
 
+/**
+ * Description the check workflow writes when it stops without building because the pull request's
+ * head has moved past the run's commit. The workflow's `printf` line must use this exact text.
+ */
+export const SUPERSEDED_DESCRIPTION = 'Superseded';
+
 /** `gh pr list --json files` returns at most this many files per pull request. */
 const GH_FILE_LIST_LIMIT = 100;
 
@@ -190,12 +196,22 @@ export function buildStatus(
   description: string;
   target_url: string;
 } {
-  const state = conclusion === 'success' ? 'success' : 'failure';
-  // A failed run still holding the placeholder ended before any step wrote a real description.
-  const finalDescription =
-    state === 'failure' && description === PLACEHOLDER_DESCRIPTION
-      ? 'Check failed unexpectedly; see the run log'
-      : description;
+  // Only a run that wrote a real result can pass: a superseded run built nothing, and a run still
+  // holding the placeholder ended before any step wrote one. The report reaches a superseded run
+  // only when its commit is the head again (a force push back, or a stale head lookup), so it fails
+  // visibly rather than posting a success it never checked or leaving the commit with no status.
+  let state: 'success' | 'failure' = conclusion === 'success' ? 'success' : 'failure';
+  let finalDescription = description;
+  if (description === SUPERSEDED_DESCRIPTION) {
+    state = 'failure';
+    finalDescription = 'Check skipped because the pull request had moved on; re-run the check';
+  } else if (description === PLACEHOLDER_DESCRIPTION) {
+    finalDescription =
+      state === 'success'
+        ? 'Check ended without a result; re-run the check'
+        : 'Check failed unexpectedly; see the run log';
+    state = 'failure';
+  }
   return {
     state,
     context: STATUS_CONTEXT,

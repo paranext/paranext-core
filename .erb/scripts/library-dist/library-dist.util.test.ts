@@ -17,6 +17,7 @@ import {
   shouldReportResult,
   staleDistInstructions,
   STATUS_CONTEXT,
+  SUPERSEDED_DESCRIPTION,
   UNREADABLE_RESULT_DESCRIPTION,
 } from './library-dist.util';
 
@@ -212,6 +213,21 @@ describe('buildStatus', () => {
     expect(buildStatus('failure', PLACEHOLDER_DESCRIPTION, 'https://x').description).toBe(
       'Check failed unexpectedly; see the run log',
     ));
+
+  it('never posts success for a run that never wrote a description', () =>
+    expect(buildStatus('success', PLACEHOLDER_DESCRIPTION, 'https://x')).toMatchObject({
+      state: 'failure',
+      description: 'Check ended without a result; re-run the check',
+    }));
+
+  it.each(['success', 'failure'])(
+    'fails a %s run that was superseded, since it checked nothing',
+    (conclusion) =>
+      expect(buildStatus(conclusion, SUPERSEDED_DESCRIPTION, 'https://x')).toMatchObject({
+        state: 'failure',
+        description: 'Check skipped because the pull request had moved on; re-run the check',
+      }),
+  );
 
   it('truncates the description to 140 characters', () =>
     expect(buildStatus('failure', 'x'.repeat(200), 'https://x').description).toHaveLength(140));

@@ -77,10 +77,14 @@ jobs:
             echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
             # A newer push's own run checks the pull request, so this one stops without building and
             # the report skips it, because its commit is no longer the head. Stopping also avoids
-            # merging a commit a force push may have removed from the pull request's ref.
+            # merging a commit a force push may have removed from the pull request's ref. If the
+            # commit is the head again by the time the report runs, the report posts a failure
+            # asking for a re-run, never a success. "Superseded" is SUPERSEDED_DESCRIPTION in
+            # .erb/scripts/library-dist/library-dist.util.ts.
             if [ "$CURRENT_HEAD_SHA" != "$HEAD_SHA" ]; then
               echo "Pull request #$PR has moved on to $CURRENT_HEAD_SHA; not checking $HEAD_SHA"
               echo "superseded=true" >> "$GITHUB_OUTPUT"
+              printf '{"pr":%s,"sha":"%s","attempt":%s,"description":"Superseded"}' "$PR" "$HEAD_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
             fi
           fi
 
