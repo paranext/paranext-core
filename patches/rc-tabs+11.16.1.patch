@@ -1,0 +1,132 @@
+diff --git a/node_modules/rc-tabs/es/TabNavList/TabNode.js b/node_modules/rc-tabs/es/TabNavList/TabNode.js
+index eca033e..6dc226a 100644
+--- a/node_modules/rc-tabs/es/TabNavList/TabNode.js
++++ b/node_modules/rc-tabs/es/TabNavList/TabNode.js
+@@ -21,7 +21,8 @@ function TabNode(_ref, ref) {
+       onClick = _ref.onClick,
+       onRemove = _ref.onRemove,
+       onFocus = _ref.onFocus,
+-      style = _ref.style;
++      style = _ref.style,
++      outsideRange = _ref.outsideRange;
+   var tabPrefix = "".concat(prefixCls, "-tab");
+   React.useEffect(function () {
+     return onRemove;
+@@ -45,10 +46,16 @@ function TabNode(_ref, ref) {
+     });
+   }
+ 
++  /**
++   * patch-package notes:
++   *
++   * `outsideRange` (from `TabNavList`) marks a tab outside the bar's visible range with
++   * `-tab-outside-range`, so the app can hide it there while it keeps its place in the layout.
++   */
+   var node = /*#__PURE__*/React.createElement("div", {
+     key: key,
+     ref: ref,
+-    className: classNames(tabPrefix, (_classNames = {}, _defineProperty(_classNames, "".concat(tabPrefix, "-with-remove"), removable), _defineProperty(_classNames, "".concat(tabPrefix, "-active"), active), _defineProperty(_classNames, "".concat(tabPrefix, "-disabled"), disabled), _classNames)),
++    className: classNames(tabPrefix, (_classNames = {}, _defineProperty(_classNames, "".concat(tabPrefix, "-with-remove"), removable), _defineProperty(_classNames, "".concat(tabPrefix, "-active"), active), _defineProperty(_classNames, "".concat(tabPrefix, "-disabled"), disabled), _defineProperty(_classNames, "".concat(tabPrefix, "-outside-range"), outsideRange), _classNames)),
+     style: style,
+     onClick: onInternalClick
+   }, /*#__PURE__*/React.createElement("div", {
+diff --git a/node_modules/rc-tabs/es/TabNavList/index.js b/node_modules/rc-tabs/es/TabNavList/index.js
+index 60d1095..844e80c 100644
+--- a/node_modules/rc-tabs/es/TabNavList/index.js
++++ b/node_modules/rc-tabs/es/TabNavList/index.js
+@@ -286,6 +286,7 @@ function TabNavList(props, ref) {
+       visibleStart = _useVisibleRange2[0],
+       visibleEnd = _useVisibleRange2[1];
+ 
++
+   var tabNodeStyle = {};
+ 
+   if (tabPosition === 'top' || tabPosition === 'bottom') {
+@@ -294,6 +295,13 @@ function TabNavList(props, ref) {
+     tabNodeStyle.marginTop = tabBarGutter;
+   }
+ 
++  /**
++   * patch-package notes:
++   *
++   * Every tab gets `outsideRange` when it lies outside the visible range, at either end of the bar,
++   * so it can be hidden there: it is in the overflow list instead, and drawing it half cut off in
++   * the bar as well is confusing.
++   */
+   var tabNodes = tabs.map(function (tab, i) {
+     var key = tab.key;
+     return /*#__PURE__*/React.createElement(TabNode, {
+@@ -307,6 +315,7 @@ function TabNavList(props, ref) {
+       closable: tab.closable,
+       editable: editable,
+       active: key === activeKey,
++      outsideRange: i < visibleStart || i > visibleEnd,
+       renderWrapper: children,
+       removeAriaLabel: locale === null || locale === void 0 ? void 0 : locale.removeAriaLabel,
+       ref: getBtnRef(key),
+diff --git a/node_modules/rc-tabs/lib/TabNavList/TabNode.js b/node_modules/rc-tabs/lib/TabNavList/TabNode.js
+index 24cdda0..3f7a057 100644
+--- a/node_modules/rc-tabs/lib/TabNavList/TabNode.js
++++ b/node_modules/rc-tabs/lib/TabNavList/TabNode.js
+@@ -39,7 +39,8 @@ function TabNode(_ref, ref) {
+       onClick = _ref.onClick,
+       onRemove = _ref.onRemove,
+       onFocus = _ref.onFocus,
+-      style = _ref.style;
++      style = _ref.style,
++      outsideRange = _ref.outsideRange;
+   var tabPrefix = "".concat(prefixCls, "-tab");
+   React.useEffect(function () {
+     return onRemove;
+@@ -63,10 +64,16 @@ function TabNode(_ref, ref) {
+     });
+   }
+ 
++  /**
++   * patch-package notes:
++   *
++   * `outsideRange` (from `TabNavList`) marks a tab outside the bar's visible range with
++   * `-tab-outside-range`, so the app can hide it there while it keeps its place in the layout.
++   */
+   var node = /*#__PURE__*/React.createElement("div", {
+     key: key,
+     ref: ref,
+-    className: (0, _classnames.default)(tabPrefix, (_classNames = {}, (0, _defineProperty2.default)(_classNames, "".concat(tabPrefix, "-with-remove"), removable), (0, _defineProperty2.default)(_classNames, "".concat(tabPrefix, "-active"), active), (0, _defineProperty2.default)(_classNames, "".concat(tabPrefix, "-disabled"), disabled), _classNames)),
++    className: (0, _classnames.default)(tabPrefix, (_classNames = {}, (0, _defineProperty2.default)(_classNames, "".concat(tabPrefix, "-with-remove"), removable), (0, _defineProperty2.default)(_classNames, "".concat(tabPrefix, "-active"), active), (0, _defineProperty2.default)(_classNames, "".concat(tabPrefix, "-disabled"), disabled), (0, _defineProperty2.default)(_classNames, "".concat(tabPrefix, "-outside-range"), outsideRange), _classNames)),
+     style: style,
+     onClick: onInternalClick
+   }, /*#__PURE__*/React.createElement("div", {
+diff --git a/node_modules/rc-tabs/lib/TabNavList/index.js b/node_modules/rc-tabs/lib/TabNavList/index.js
+index 4e31520..8a16b08 100644
+--- a/node_modules/rc-tabs/lib/TabNavList/index.js
++++ b/node_modules/rc-tabs/lib/TabNavList/index.js
+@@ -319,6 +319,7 @@ function TabNavList(props, ref) {
+       visibleStart = _useVisibleRange2[0],
+       visibleEnd = _useVisibleRange2[1];
+ 
++
+   var tabNodeStyle = {};
+ 
+   if (tabPosition === 'top' || tabPosition === 'bottom') {
+@@ -327,6 +328,13 @@ function TabNavList(props, ref) {
+     tabNodeStyle.marginTop = tabBarGutter;
+   }
+ 
++  /**
++   * patch-package notes:
++   *
++   * Every tab gets `outsideRange` when it lies outside the visible range, at either end of the bar,
++   * so it can be hidden there: it is in the overflow list instead, and drawing it half cut off in
++   * the bar as well is confusing.
++   */
+   var tabNodes = tabs.map(function (tab, i) {
+     var key = tab.key;
+     return /*#__PURE__*/React.createElement(_TabNode.default, {
+@@ -340,6 +348,7 @@ function TabNavList(props, ref) {
+       closable: tab.closable,
+       editable: editable,
+       active: key === activeKey,
++      outsideRange: i < visibleStart || i > visibleEnd,
+       renderWrapper: children,
+       removeAriaLabel: locale === null || locale === void 0 ? void 0 : locale.removeAriaLabel,
+       ref: getBtnRef(key),
