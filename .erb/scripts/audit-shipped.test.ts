@@ -4,160 +4,231 @@ import os from 'os';
 import path from 'path';
 import {
   auditShipped,
-  buildSyntheticLockfile,
   exitCodeFor,
-  findShippedAdvisories,
   formatReport,
-  getShippedSet,
+  getShippedRows,
   parseArgs,
+  postBulkAdvisories,
+  queryAdvisories,
   readOptions,
 } from './audit-shipped';
-import type { TargetResult } from './audit-shipped';
-import { sha256 } from './third-party-notices/lock';
+import type { Advisory, QueryAdvisories, TargetResult } from './audit-shipped';
+import { npmKey, sha256 } from './third-party-notices/lock';
+import type { NpmRow } from './third-party-notices/types';
 
-const advisory = (name: string, n = 1, range = '*') => ({
+const advisory = (name: string, n = 1, range = '*'): Advisory => ({
   title: `${name} problem ${n}`,
   url: `https://example.test/${name}/${n}`,
   severity: 'high',
   range,
 });
 
-const packageLock = {
-  packages: {
-    'node_modules/dompurify': { version: '3.4.12' },
-    'node_modules/foo/node_modules/dompurify': { version: '2.0.0' },
-    'node_modules/electron': { version: '39.8.8' },
-    'node_modules/electron-updater': { version: '6.0.0' },
-  },
-};
+/** An advisory as the bulk endpoint answers it. */
+const entry = (url: string, range: string) => ({
+  id: 1,
+  url,
+  title: `problem at ${url}`,
+  severity: 'high',
+  vulnerable_versions: range,
+  cwe: [],
+});
+const canaryUrl = 'https://github.com/advisories/GHSA-xvch-5gv4-984h';
+const canary = { minimist: [entry(canaryUrl, '>=1.0.0 <1.2.6')] };
 
-describe('getShippedSet', () => {
+describe('getShippedRows', () => {
+  const packageLock = { packages: { 'node_modules/electron': { version: '39.8.8' } } };
+
   it('takes the npm rows and adds Electron', () => {
-    const set = getShippedSet(
+    const rows = getShippedRows(
       [
         { ecosystem: 'npm', name: 'dompurify', version: '3.4.12' },
         { ecosystem: 'nuget', name: 'MessagePack', version: '2.5.192' },
       ],
       packageLock,
     );
-    expect([...set]).toEqual(['dompurify@3.4.12', 'electron@39.8.8']);
+    expect(rows).toEqual([
+      { name: 'dompurify', version: '3.4.12' },
+      { name: 'electron', version: '39.8.8' },
+    ]);
   });
 
   it('throws when the notices lock has no npm rows', () => {
-    expect(() => getShippedSet([], packageLock)).toThrow(/no npm rows/);
+    expect(() => getShippedRows([], packageLock)).toThrow(/no npm rows/);
   });
 
   it('throws when the lockfile has no Electron version', () => {
     expect(() =>
-      getShippedSet([{ ecosystem: 'npm', name: 'dompurify', version: '3.4.12' }], { packages: {} }),
+      getShippedRows([{ ecosystem: 'npm', name: 'dompurify', version: '3.4.12' }], {
+        packages: {},
+      }),
     ).toThrow(/electron/);
   });
 });
 
-describe('findShippedAdvisories', () => {
-  it('reports a shipped package with an advisory, and Electron', () => {
-    const audit = {
-      auditReportVersion: 2,
-      vulnerabilities: {
-        dompurify: { via: [advisory('dompurify')], nodes: ['node_modules/dompurify'] },
-        electron: {
-          via: [advisory('electron', 1), advisory('electron', 2), advisory('electron', 1)],
-          nodes: ['node_modules/electron'],
-        },
-      },
-    };
-    const found = findShippedAdvisories(
-      audit,
-      packageLock,
-      new Set(['dompurify@3.4.12', 'electron@39.8.8']),
+describe('queryAdvisories', () => {
+  const answering = (answer: unknown) => vi.fn(async () => answer);
+  const urlsOf = (advisories?: Advisory[]) => advisories?.map((a) => a.url);
+
+  it('sends each name once with its versions and the canary, and matches each row by range', async () => {
+    const post = answering({
+      ...canary,
+      'js-yaml': [
+        entry('https://example.test/1', '<4.3.0'),
+        entry('https://example.test/2', '<4.3.2'),
+      ],
+    });
+    const { found, unchecked } = await queryAdvisories(
+      [
+        { name: 'js-yaml', version: '4.2.0' },
+        { name: '@scope/a', version: '1.0.0' },
+        { name: 'js-yaml', version: '4.3.2' },
+        { name: 'js-yaml', version: '4.2.0' },
+      ],
+      post,
     );
-    expect([...found.keys()]).toEqual(['dompurify@3.4.12', 'electron@39.8.8']);
-    expect(found.get('electron@39.8.8')).toHaveLength(2);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith({
+      'js-yaml': ['4.2.0', '4.3.2'],
+      '@scope/a': ['1.0.0'],
+      minimist: ['1.2.5'],
+    });
+    expect([...found.keys()]).toEqual(['js-yaml@4.2.0']);
+    expect(urlsOf(found.get('js-yaml@4.2.0'))).toEqual([
+      'https://example.test/1',
+      'https://example.test/2',
+    ]);
+    expect(unchecked).toEqual([]);
   });
 
-  it('ignores a nested copy at a version that does not ship', () => {
-    const audit = {
-      auditReportVersion: 2,
-      vulnerabilities: {
-        dompurify: {
-          via: [advisory('dompurify')],
-          nodes: ['node_modules/foo/node_modules/dompurify'],
-        },
-      },
-    };
-    expect(findShippedAdvisories(audit, packageLock, new Set(['dompurify@3.4.12'])).size).toBe(0);
-  });
-
-  it("keeps only the advisories whose range covers the shipped copy's version", () => {
-    const audit = {
-      auditReportVersion: 2,
-      vulnerabilities: {
-        dompurify: {
-          via: [advisory('dompurify', 1, '<3.0.0'), advisory('dompurify', 2, '>=3.4.0 <=3.4.16')],
-          nodes: ['node_modules/dompurify', 'node_modules/foo/node_modules/dompurify'],
-        },
-      },
-    };
-    const found = findShippedAdvisories(audit, packageLock, new Set(['dompurify@3.4.12']));
-    expect(found.get('dompurify@3.4.12')?.map((a) => a.url)).toEqual([
-      'https://example.test/dompurify/2',
+  it('matches each range of an advisory that has several, before taking its URL once', async () => {
+    const url = 'https://example.test/semver';
+    const post = answering({
+      ...canary,
+      semver: [
+        entry(url, '>=2.0.0-alpha <5.7.2'),
+        entry(url, '>=7.0.0 <7.5.2'),
+        entry(url, '>=6.0.0 <6.3.1'),
+      ],
+    });
+    const { found } = await queryAdvisories(
+      ['5.7.1', '6.3.1', '7.5.1'].map((version) => ({ name: 'semver', version })),
+      post,
+    );
+    expect([...found.keys()]).toEqual(['semver@5.7.1', 'semver@7.5.1']);
+    expect(found.get('semver@7.5.1')).toEqual([
+      { title: `problem at ${url}`, url, severity: 'high', range: '>=7.0.0 <7.5.2' },
     ]);
   });
 
-  it('keeps an advisory whose range semver cannot read', () => {
-    const audit = {
-      auditReportVersion: 2,
-      vulnerabilities: {
-        dompurify: {
-          via: [advisory('dompurify', 1, 'not a range')],
-          nodes: ['node_modules/dompurify'],
-        },
-      },
-    };
-    const found = findShippedAdvisories(audit, packageLock, new Set(['dompurify@3.4.12']));
-    expect(found.get('dompurify@3.4.12')).toHaveLength(1);
+  it('keeps an advisory whose range semver cannot read', async () => {
+    const post = answering({ ...canary, a: [entry('https://example.test/a', 'not a range')] });
+    const { found } = await queryAdvisories([{ name: 'a', version: '1.0.0' }], post);
+    expect(found.get('a@1.0.0')).toHaveLength(1);
   });
 
-  it('reports an advisory whose range covers a shipped prerelease version', () => {
-    const audit = {
-      auditReportVersion: 2,
-      vulnerabilities: {
-        electron: { via: [advisory('electron', 1, '<46.0.1')], nodes: ['node_modules/electron'] },
-      },
-    };
-    const prereleaseLock = { packages: { 'node_modules/electron': { version: '46.0.0-beta.2' } } };
-    const found = findShippedAdvisories(audit, prereleaseLock, new Set(['electron@46.0.0-beta.2']));
-    expect(found.get('electron@46.0.0-beta.2')).toHaveLength(1);
+  it('leaves out a prerelease or non-plain version as unchecked, and sends build metadata', async () => {
+    const post = answering(canary);
+    const { found, unchecked } = await queryAdvisories(
+      [
+        { name: 'electron', version: '46.0.0-beta.2' },
+        { name: 'a', version: 'v1.0.0' },
+        { name: 'b', version: '^1.0.0' },
+        { name: 'c', version: '1.0.0+build.1' },
+      ],
+      post,
+    );
+    expect(post).toHaveBeenCalledWith({ c: ['1.0.0+build.1'], minimist: ['1.2.5'] });
+    expect(found.size).toBe(0);
+    expect(unchecked).toEqual([
+      { subject: 'electron@46.0.0-beta.2', reason: expect.stringMatching(/prerelease/) },
+      { subject: 'a@v1.0.0', reason: expect.stringMatching(/not plain semver/) },
+      { subject: 'b@^1.0.0', reason: expect.stringMatching(/not plain semver/) },
+    ]);
   });
 
-  it('ignores entries flagged only because of a child', () => {
-    const audit = {
-      auditReportVersion: 2,
-      vulnerabilities: {
-        'electron-updater': {
-          via: ['builder-util-runtime'],
-          nodes: ['node_modules/electron-updater'],
-        },
-      },
-    };
-    expect(
-      findShippedAdvisories(audit, packageLock, new Set(['electron-updater@6.0.0'])).size,
-    ).toBe(0);
+  it('reports the canary only when it is also a shipped row', async () => {
+    const shipped = await queryAdvisories(
+      [{ name: 'minimist', version: '1.2.5' }],
+      answering(canary),
+    );
+    expect(urlsOf(shipped.found.get('minimist@1.2.5'))).toEqual([canaryUrl]);
+    const other = await queryAdvisories(
+      [{ name: 'minimist', version: '1.2.8' }],
+      answering(canary),
+    );
+    expect(other.found.size).toBe(0);
   });
 
-  it.each([undefined, {}, { vulnerabilities: {} }, { auditReportVersion: 3, vulnerabilities: {} }])(
-    'throws on audit output that is not a version 2 report: %j',
-    (audit) => {
-      expect(() => findShippedAdvisories(audit, packageLock, new Set())).toThrow(/version 2/);
-    },
-  );
+  it('throws when the canary does not come back with its advisory', async () => {
+    await expect(queryAdvisories([{ name: 'a', version: '1.0.0' }], answering({}))).rejects.toThrow(
+      /did not report .*GHSA-xvch-5gv4-984h for minimist@1\.2\.5/,
+    );
+  });
 
-  it.each([{ auditReportVersion: 2 }, { auditReportVersion: 2, vulnerabilities: 'nope' }])(
-    'throws on a version 2 report without a vulnerabilities object: %j',
-    (audit) => {
-      expect(() => findShippedAdvisories(audit, packageLock, new Set())).toThrow(/vulnerabilities/);
-    },
-  );
+  it.each([
+    // The answer is parsed JSON, which can be null.
+    // eslint-disable-next-line no-null/no-null
+    [null, /not answer with an object/],
+    [[], /not answer with an object/],
+    ['text', /not answer with an object/],
+    [{ ...canary, other: [] }, /answered for other, which was not asked about/],
+    [{ minimist: 'x' }, /answered for minimist with something other than a list/],
+    [{ ...canary, a: [{ url: 'u', title: 't', severity: 'high' }] }, /lacks a url, title/],
+    [{ ...canary, a: [{ ...entry('u', '*'), url: 1 }] }, /lacks a url, title/],
+  ])('throws on an answer it cannot read: %j', async (answer, message) => {
+    await expect(
+      queryAdvisories([{ name: 'a', version: '1.0.0' }], answering(answer)),
+    ).rejects.toThrow(message);
+  });
+
+  it('lets a failed post throw', async () => {
+    const post = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    await expect(queryAdvisories([{ name: 'a', version: '1.0.0' }], post)).rejects.toThrow(
+      'offline',
+    );
+  });
+});
+
+describe('postBulkAdvisories', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('posts the payload as JSON, with a timeout, and returns the parsed answer', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify(canary), { status: 200 }));
+    await expect(postBulkAdvisories({ minimist: ['1.2.5'] })).resolves.toEqual(canary);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe('https://registry.npmjs.org/-/npm/v1/security/advisories/bulk');
+    expect(init).toMatchObject({
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"minimist":["1.2.5"]}',
+    });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('throws on an HTTP error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 503 }));
+    await expect(postBulkAdvisories({})).rejects.toThrow(/answered HTTP 503/);
+  });
+
+  it('names the cause of a network failure', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(
+      new TypeError('fetch failed', {
+        cause: new Error('getaddrinfo ENOTFOUND registry.npmjs.org'),
+      }),
+    );
+    await expect(postBulkAdvisories({})).rejects.toThrow(
+      "could not reach npm's advisory endpoint: fetch failed: getaddrinfo ENOTFOUND",
+    );
+  });
+
+  it('throws on an answer that is not JSON', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>', { status: 200 }));
+    await expect(postBulkAdvisories({})).rejects.toThrow(/could not read the answer/);
+  });
 });
 
 describe('parseArgs', () => {
@@ -209,93 +280,25 @@ describe('readOptions', () => {
   });
 });
 
-describe('buildSyntheticLockfile', () => {
-  it('installs each row once, nesting a second version of a name under a holder', () => {
-    const { packageJson, packageLock: lock } = buildSyntheticLockfile([
-      { name: '@scope/a', version: '1.0.0' },
-      { name: 'lucide-react', version: '1.8.0' },
-      { name: 'lucide-react', version: '1.47.0' },
-      { name: 'other', version: '1.0.0' },
-      { name: 'other', version: '2.0.0' },
-    ]);
-    expect(lock.lockfileVersion).toBe(3);
-    expect(lock.packages).toEqual({
-      '': {
-        name: 'audit-shipped-listing',
-        version: '0.0.0',
-        dependencies: {
-          '@scope/a': '1.0.0',
-          'lucide-react': '1.8.0',
-          'audit-shipped-listing-holder-2': '0.0.0',
-          other: '1.0.0',
-        },
-      },
-      'node_modules/@scope/a': { version: '1.0.0' },
-      'node_modules/lucide-react': { version: '1.8.0' },
-      'node_modules/audit-shipped-listing-holder-2': {
-        version: '0.0.0',
-        dependencies: { 'lucide-react': '1.47.0', other: '2.0.0' },
-      },
-      'node_modules/audit-shipped-listing-holder-2/node_modules/lucide-react': {
-        version: '1.47.0',
-      },
-      'node_modules/other': { version: '1.0.0' },
-      'node_modules/audit-shipped-listing-holder-2/node_modules/other': { version: '2.0.0' },
-    });
-    expect(packageJson.dependencies).toEqual(lock.packages[''].dependencies);
-  });
-
-  it('lets findShippedAdvisories report both versions of one name', () => {
-    const { packageLock: lock } = buildSyntheticLockfile([
-      { name: 'js-yaml', version: '4.1.0' },
-      { name: 'js-yaml', version: '3.13.0' },
-    ]);
-    const audit = {
-      auditReportVersion: 2,
-      vulnerabilities: {
-        'js-yaml': {
-          via: [advisory('js-yaml', 1, '<3.13.1'), advisory('js-yaml', 2, '<4.1.1')],
-          nodes: [
-            'node_modules/js-yaml',
-            'node_modules/audit-shipped-listing-holder-2/node_modules/js-yaml',
-          ],
-        },
-      },
-    };
-    const found = findShippedAdvisories(audit, lock, new Set(['js-yaml@4.1.0', 'js-yaml@3.13.0']));
-    expect(found.get('js-yaml@4.1.0')).toHaveLength(1);
-    expect(found.get('js-yaml@3.13.0')).toHaveLength(2);
-  });
-
-  it('refuses a listed name it reserves for its holders', () => {
-    expect(() =>
-      buildSyntheticLockfile([{ name: 'audit-shipped-listing-holder-2', version: '1.0.0' }]),
-    ).toThrow(/reserves/);
-  });
-});
-
 describe('auditShipped', () => {
   let dir: string;
   let repo: string;
   let notices: string;
   let studioLock: string;
 
-  // The shape npm writes for a dev package: the link has no version; its target folder's entry
-  // does. Parsed from text, as the lockfile is, because `LockfileEntry` types every entry with a
-  // version.
-  const coreLock = `{
-    "packages": {
-      "dev-packages/staging/platform-editor": {
-        "name": "@eten-tech-foundation/platform-editor",
-        "version": "0.8.16"
-      },
-      "node_modules/@eten-tech-foundation/platform-editor": {
-        "resolved": "dev-packages/staging/platform-editor",
-        "link": true
-      },
-      "node_modules/electron": { "version": "39.8.8" }
-    }
-  }`;
+  const coreRows = [
+    { name: 'dompurify', version: '3.4.12' },
+    { name: 'electron', version: '39.8.8' },
+  ];
+  const editorRows = [
+    { name: '@eten-tech-foundation/platform-editor', version: '0.8.16' },
+    { name: '@eten-tech-foundation/scripture-utilities', version: '0.1.6' },
+  ];
+  const writeCoreNotices = (rows: NpmRow[]) =>
+    fs.writeFileSync(
+      path.join(repo, 'THIRD-PARTY-NOTICES.lock.json'),
+      JSON.stringify({ packages: rows.map((row) => ({ ecosystem: 'npm', ...row })) }),
+    );
 
   const listingOf = (checkout: string, zip: string, rows: string[]) =>
     [
@@ -327,44 +330,58 @@ describe('auditShipped', () => {
       JSON.stringify({ documentSha256: sha256(recordedText ?? text), packages: [] }),
     );
   };
-  const report2 = (vulnerabilities = {}) => ({ auditReportVersion: 2, vulnerabilities });
   const studio = () => ({ notices, lock: studioLock });
-  const listingKeys = (cwd: string) =>
-    Object.keys(JSON.parse(fs.readFileSync(path.join(cwd, 'package-lock.json'), 'utf8')).packages);
+  /** A query that finds the given advisories by `name@version`, and records the rows it gets. */
+  const queryFinding = (advisories: Record<string, Advisory[]> = {}) =>
+    vi.fn<QueryAdvisories>(async (rows) => ({
+      found: new Map(
+        rows.flatMap((row) => {
+          const list = advisories[npmKey(row)];
+          return list ? [[npmKey(row), list] as const] : [];
+        }),
+      ),
+      unchecked: [],
+    }));
+  const failingQuery = () =>
+    vi.fn<QueryAdvisories>(async () => {
+      throw new Error("could not reach npm's advisory endpoint: fetch failed");
+    });
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-shipped-test-'));
     repo = path.join(dir, 'core');
     fs.mkdirSync(repo);
-    fs.writeFileSync(path.join(repo, 'package-lock.json'), coreLock);
     fs.writeFileSync(
-      path.join(repo, 'THIRD-PARTY-NOTICES.lock.json'),
-      JSON.stringify({ packages: [{ ecosystem: 'npm', name: 'dompurify', version: '3.4.12' }] }),
+      path.join(repo, 'package-lock.json'),
+      JSON.stringify({ packages: { 'node_modules/electron': { version: '39.8.8' } } }),
     );
+    writeCoreNotices([coreRows[0]]);
     notices = path.join(dir, 'THIRD-PARTY-NOTICES.md');
     studioLock = path.join(dir, 'THIRD-PARTY-NOTICES.lock.json');
   });
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  it('audits only core without Studio options, printing its block bare', () => {
-    const runAudit = vi.fn(() => report2());
-    const report = auditShipped(repo, undefined, runAudit);
-    expect(runAudit).toHaveBeenCalledTimes(1);
+  it('checks only core without Studio options, printing its block bare', async () => {
+    const query = queryFinding();
+    const report = await auditShipped(repo, undefined, query);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith(coreRows);
     expect(report.targets.map((t) => t.label)).toEqual(['paranext-core']);
     expect(exitCodeFor(report)).toBe(0);
-    expect(formatReport(report)[0]).toBe('No shipped npm package version has a known advisory.');
+    const lines = formatReport(report);
+    expect(lines[0]).toBe('No shipped npm package version has a known advisory.');
+    expect(lines.at(-1)).toMatch(/^Not covered: the code the scripture-editors packages/);
+    expect(lines.at(-1)).not.toContain('their own versions were checked');
   });
 
-  it("throws core's failure without Studio options, so it is reported as before", () => {
-    expect(() =>
-      auditShipped(repo, undefined, () => {
-        throw new Error('npm audit failed: offline');
-      }),
-    ).toThrow('npm audit failed: offline');
+  it("throws core's failure without Studio options, so it is reported as before", async () => {
+    await expect(auditShipped(repo, undefined, failingQuery())).rejects.toThrow(
+      "could not reach npm's advisory endpoint",
+    );
   });
 
-  it('audits every listing in one npm audit, and gives each listing its own rows', () => {
+  it('checks core and every listing in one query, and gives each target its own rows', async () => {
     writeStudio([
       listingOf('paratext-assistant', 'checking-assistant', [
         '@eten-tech-foundation/platform-editor@0.8.16',
@@ -376,30 +393,25 @@ describe('auditShipped', () => {
         'shared@1.0.0',
       ]),
     ]);
-    const audited: string[][] = [];
-    const runAudit = (cwd: string) => {
-      if (cwd === repo) return report2();
-      audited.push(listingKeys(cwd));
-      return report2({
-        lodash: { via: [advisory('lodash', 1, '<4.17.21')], nodes: ['node_modules/lodash'] },
-        'js-yaml': { via: [advisory('js-yaml', 1, '<3.13.1')], nodes: ['node_modules/js-yaml'] },
-        shared: { via: [advisory('shared')], nodes: ['node_modules/shared'] },
-        webpack: { via: [advisory('webpack')], nodes: ['node_modules/webpack'] },
-      });
-    };
-    const report = auditShipped(repo, studio(), runAudit);
-    // The editor packages core links are ordinary rows here, audited by name and version.
-    expect(audited).toEqual([
-      [
-        '',
-        'node_modules/@eten-tech-foundation/platform-editor',
-        'node_modules/lodash',
-        'node_modules/shared',
-        'node_modules/js-yaml',
-      ],
+    const query = queryFinding({
+      'dompurify@3.4.12': [advisory('dompurify')],
+      'lodash@4.17.20': [advisory('lodash')],
+      'js-yaml@3.13.0': [advisory('js-yaml', 1), advisory('js-yaml', 2)],
+      'shared@1.0.0': [advisory('shared')],
+    });
+    const report = await auditShipped(repo, studio(), query);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0].map(npmKey)).toEqual([
+      'dompurify@3.4.12',
+      'electron@39.8.8',
+      '@eten-tech-foundation/platform-editor@0.8.16',
+      'lodash@4.17.20',
+      'shared@1.0.0',
+      'js-yaml@3.13.0',
+      'shared@1.0.0',
     ]);
     expect(report.targets.map((t) => [t.label, [...(t.found?.keys() ?? [])]])).toEqual([
-      ['paranext-core', []],
+      ['paranext-core', ['dompurify@3.4.12']],
       ['paratext-assistant (checking-assistant)', ['lodash@4.17.20', 'shared@1.0.0']],
       [
         'paratext-bible-internal-extensions (paratext-bible-marketplace)',
@@ -408,62 +420,84 @@ describe('auditShipped', () => {
     ]);
     expect(report.notCovered).toEqual([]);
     expect(exitCodeFor(report)).toBe(1);
+    const lines = formatReport(report);
+    expect(lines).toContain('js-yaml@3.13.0: 2 advisories, highest high');
+    // Only one of the two editor packages was among the rows.
+    expect(lines.at(-1)).not.toContain('their own versions were checked');
+  });
+
+  it('says the editor packages were checked when the queried rows hold both', async () => {
+    writeCoreNotices([coreRows[0], ...editorRows]);
+    const report = await auditShipped(repo, undefined, queryFinding());
+    expect(report.editorsChecked).toBe(true);
     expect(formatReport(report).at(-1)).toContain(
-      "though the extension listings audit those packages' own versions",
+      'scripture-utilities) bundle, though their own versions were checked;',
     );
   });
 
-  it('claims no listing audited the editor packages when every zip is not itemized', () => {
+  it('does not say the editor packages were checked when one was left out of the query', async () => {
+    writeCoreNotices([coreRows[0], ...editorRows]);
+    const query = vi.fn<QueryAdvisories>(async () => ({
+      found: new Map(),
+      unchecked: [{ subject: '@eten-tech-foundation/scripture-utilities@0.1.6', reason: 'odd' }],
+    }));
+    const report = await auditShipped(repo, undefined, query);
+    expect(report.editorsChecked).toBe(false);
+    expect(report.notCovered).toEqual([
+      { subject: '@eten-tech-foundation/scripture-utilities@0.1.6', reason: 'odd' },
+    ]);
+    expect(exitCodeFor(report)).toBe(2);
+  });
+
+  it('checks only core when every zip is not itemized, and reports the zips', async () => {
     writeStudio([
       notItemized('checking-assistant'),
       notItemized('paratext-bible-marketplace'),
       notItemized('paratext-bible-send-receive'),
     ]);
-    const report = auditShipped(repo, studio(), () => report2());
-    expect(report.notCovered).toHaveLength(3);
-    const closing = formatReport(report).at(-1);
-    expect(closing).toMatch(/^Also not covered: the scripture-editors packages/);
-    expect(closing).not.toContain('extension listings audit');
+    const query = queryFinding();
+    const report = await auditShipped(repo, studio(), query);
+    expect(query).toHaveBeenCalledWith(coreRows);
+    expect(report.notCovered.map((n) => n.subject)).toEqual([
+      'checking-assistant',
+      'paratext-bible-marketplace',
+      'paratext-bible-send-receive',
+    ]);
+    expect(formatReport(report).at(-1)).toMatch(
+      /^Also not covered: the code the scripture-editors packages/,
+    );
     expect(exitCodeFor(report)).toBe(2);
   });
 
-  it("marks every listing not covered when their audit fails, still printing core's block", () => {
+  it('marks every target not covered when the query fails, still printing each block', async () => {
     writeStudio([
       listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0']),
       listingOf('paratext-bible-internal-extensions', 'paratext-bible-marketplace', ['b@1.0.0']),
     ]);
-    let listingDir = '';
-    const report = auditShipped(repo, studio(), (cwd) => {
-      if (cwd === repo) return report2();
-      listingDir = cwd;
-      throw new Error('npm audit failed: offline');
-    });
-    expect(fs.existsSync(listingDir)).toBe(false);
-    expect(report.targets[0].found?.size).toBe(0);
+    const report = await auditShipped(repo, studio(), failingQuery());
+    const reason = "could not reach npm's advisory endpoint: fetch failed";
     expect(report.notCovered).toEqual([
-      { subject: 'paratext-assistant (checking-assistant)', reason: 'npm audit failed: offline' },
-      {
-        subject: 'paratext-bible-internal-extensions (paratext-bible-marketplace)',
-        reason: 'npm audit failed: offline',
-      },
+      { subject: 'paranext-core', reason },
+      { subject: 'paratext-assistant (checking-assistant)', reason },
+      { subject: 'paratext-bible-internal-extensions (paratext-bible-marketplace)', reason },
     ]);
     const lines = formatReport(report);
     expect(lines.slice(0, 2)).toEqual([
       '== paranext-core ==',
-      'No shipped npm package version has a known advisory.',
+      'Not checked: see "Not covered" below.',
     ]);
-    expect(lines.at(-1)).not.toContain('extension listings audit');
+    expect(lines.at(-1)).not.toContain('their own versions were checked');
     expect(exitCodeFor(report)).toBe(2);
   });
 
-  it('reports a not-itemized zip and a listing with no rows as not covered', () => {
+  it('reports a not-itemized zip and a listing with no rows as not covered', async () => {
     writeStudio([
       listingOf('paratext-assistant', 'checking-assistant', []),
       notItemized('paratext-bible-send-receive'),
     ]);
-    const runAudit = vi.fn(() => report2());
-    const report = auditShipped(repo, studio(), runAudit);
-    expect(runAudit).toHaveBeenCalledTimes(1);
+    const query = queryFinding();
+    const report = await auditShipped(repo, studio(), query);
+    expect(query).toHaveBeenCalledWith(coreRows);
     expect(report.notCovered.map((n) => n.subject)).toEqual([
       'paratext-assistant (checking-assistant)',
       'paratext-bible-send-receive',
@@ -471,11 +505,25 @@ describe('auditShipped', () => {
     expect(exitCodeFor(report)).toBe(2);
   });
 
-  it('refuses a document that is not the one its lock was written beside', () => {
+  it('reports the rows the query left out as not covered', async () => {
+    const query = vi.fn<QueryAdvisories>(async () => ({
+      found: new Map(),
+      unchecked: [{ subject: 'electron@39.8.8', reason: 'a prerelease version' }],
+    }));
+    const report = await auditShipped(repo, undefined, query);
+    expect(report.targets[0].found?.size).toBe(0);
+    expect(report.notCovered).toEqual([
+      { subject: 'electron@39.8.8', reason: 'a prerelease version' },
+    ]);
+    expect(formatReport(report)).toContain('  electron@39.8.8: a prerelease version');
+    expect(exitCodeFor(report)).toBe(2);
+  });
+
+  it('refuses a document that is not the one its lock was written beside', async () => {
     writeStudio([listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0'])], 'other');
-    const runAudit = vi.fn(() => report2());
-    const report = auditShipped(repo, studio(), runAudit);
-    expect(runAudit).toHaveBeenCalledTimes(1);
+    const query = queryFinding();
+    const report = await auditShipped(repo, studio(), query);
+    expect(query).toHaveBeenCalledWith(coreRows);
     expect(report.notCovered).toEqual([
       {
         subject: "the extension zips Studio's notices describe",
@@ -485,11 +533,11 @@ describe('auditShipped', () => {
     expect(exitCodeFor(report)).toBe(2);
   });
 
-  it('names line endings when a CRLF copy is otherwise the document its lock was written beside', () => {
+  it('names line endings when a CRLF copy is otherwise the document its lock was written beside', async () => {
     const text = studioText([listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0'])]);
     fs.writeFileSync(notices, text.replace(/\n/g, '\r\n'));
     fs.writeFileSync(studioLock, JSON.stringify({ documentSha256: sha256(text), packages: [] }));
-    const report = auditShipped(repo, studio(), () => report2());
+    const report = await auditShipped(repo, studio(), queryFinding());
     expect(report.notCovered).toEqual([
       {
         subject: "the extension zips Studio's notices describe",
@@ -498,28 +546,33 @@ describe('auditShipped', () => {
     ]);
   });
 
-  it('reports a document without the section as not covered', () => {
+  it('reports a document without the section as not covered', async () => {
     fs.writeFileSync(notices, '# Notices\n');
     fs.writeFileSync(studioLock, JSON.stringify({ documentSha256: sha256('# Notices\n') }));
-    const report = auditShipped(repo, studio(), () => report2());
+    const report = await auditShipped(repo, studio(), queryFinding());
     expect(report.notCovered[0].reason).toMatch(/no "Extensions packed/);
     expect(exitCodeFor(report)).toBe(2);
   });
 
-  it("keeps auditing the listings when core's audit fails, and prints both", () => {
+  it("keeps checking the listings when core's files cannot be read, and prints both", async () => {
+    fs.rmSync(path.join(repo, 'THIRD-PARTY-NOTICES.lock.json'));
     writeStudio([listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0'])]);
-    const report = auditShipped(repo, studio(), (cwd) => {
-      if (cwd === repo) throw new Error('npm audit failed: offline');
-      return report2();
-    });
+    const query = queryFinding();
+    const report = await auditShipped(repo, studio(), query);
+    expect(query).toHaveBeenCalledWith([{ name: 'a', version: '1.0.0' }]);
     expect(report.targets[1].found?.size).toBe(0);
     expect(report.notCovered).toEqual([
-      { subject: 'paranext-core', reason: 'npm audit failed: offline' },
+      {
+        subject: 'paranext-core',
+        reason: expect.stringMatching(/THIRD-PARTY-NOTICES\.lock\.json/),
+      },
     ]);
     const lines = formatReport(report);
-    expect(lines).toContain('== paranext-core ==');
+    expect(lines.slice(0, 2)).toEqual([
+      '== paranext-core ==',
+      'Not checked: see "Not covered" below.',
+    ]);
     expect(lines).toContain('== paratext-assistant (checking-assistant) ==');
-    expect(lines).toContain('  paranext-core: npm audit failed: offline');
     expect(exitCodeFor(report)).toBe(2);
   });
 });
@@ -530,11 +583,13 @@ describe('exitCodeFor', () => {
   const notCovered = [{ subject: 'checking-assistant', reason: 'not itemized' }];
 
   it.each([
-    ['not covered', [clean], notCovered, 2],
-    ['advisories plus not covered', [flagged], notCovered, 2],
-    ['advisories only', [clean, flagged], [], 1],
-    ['clean', [clean, clean], [], 0],
-  ])('%s exits %i', (_, targets, notCoveredList, code) => {
-    expect(exitCodeFor({ targets, notCovered: notCoveredList, studio: true })).toBe(code);
+    ['not covered', 2, [clean], notCovered],
+    ['advisories plus not covered', 2, [flagged], notCovered],
+    ['advisories only', 1, [clean, flagged], []],
+    ['clean', 0, [clean, clean], []],
+  ])('%s exits %i', (_, code, targets, notCoveredList) => {
+    expect(
+      exitCodeFor({ targets, notCovered: notCoveredList, studio: true, editorsChecked: false }),
+    ).toBe(code);
   });
 });

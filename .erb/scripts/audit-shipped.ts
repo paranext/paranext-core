@@ -1,36 +1,54 @@
-// Filters `npm audit` down to the npm packages the installers ship. `npm audit --omit=dev` cannot
-// answer that: it reports packages that never ship and misses Electron, a devDependency that ships
-// as the runtime. The shipped set is the notices lock's npm rows plus Electron.
+// Checks the npm packages the installers ship against npm's advisory database. The shipped set is
+// the notices lock's npm rows plus Electron, a devDependency that ships as the runtime. `npm audit
+// --omit=dev` cannot give that set: it reports packages that never ship and misses Electron.
 //
-// Given paratext-10-studio's notices (`--studio-notices` and `--studio-lock`), it also audits the
+// Given paratext-10-studio's notices (`--studio-notices` and `--studio-lock`), it also checks the
 // npm packages those notices list for each extension zip Studio packs from another repository.
-import { spawnSync } from 'child_process';
+//
+// Each set is a list of `name@version`, and the extension zips' packages exist here only as such a
+// list, with no lockfile for `npm audit` to read. So the rows go straight to the registry's bulk
+// advisory endpoint, the endpoint `npm audit` itself queries.
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import semver from 'semver';
 import { diffDocument, npmKey, readLock, sha256 } from './third-party-notices/lock';
 import { messageOf, readJsonFile } from './third-party-notices/read-json';
 import { readExternalExtensionsSection } from './third-party-notices/read-external-listings';
 import { EXTERNAL_EXTENSIONS_HEADING, joinNames } from './third-party-notices/render';
-import type { LockPackage, Lockfile, LockfileEntry, NpmRow } from './third-party-notices/types';
+import type { LockPackage, Lockfile, NpmRow } from './third-party-notices/types';
 
 const REPO = path.resolve(__dirname, '..', '..');
 const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'];
-/** The synthetic lockfile's root package, and the prefix of its holder entries' names. */
-const SYNTHETIC_NAME = 'audit-shipped-listing';
-const HOLDER_PREFIX = `${SYNTHETIC_NAME}-holder-`;
 /**
- * What core's audit skips, whatever the options. The extension listings audit these packages by
- * name and version, but no audit here reads the code they bundle.
+ * Npm's bulk advisory endpoint on the public registry. It takes `{ name: [versions] }` and answers,
+ * keyed by name, with the advisories whose range covers any version sent. A registry or proxy set
+ * in an .npmrc does not apply here, so a network that reaches the registry only through one fails
+ * the query, and the run reports that as not covered.
  */
-const EDITORS_CAVEAT =
-  'the scripture-editors packages (@eten-tech-foundation/platform-editor and ' +
-  'scripture-utilities), which paranext-core links, so its npm audit skips them and the code ' +
-  'they bundle';
+const BULK_ADVISORY_URL = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
+const QUERY_TIMEOUT_MS = 60_000;
+/**
+ * A row sent with every query, whose long-published advisory must come back. A shipped set usually
+ * has no advisories, so an empty answer cannot on its own show that the query worked.
+ */
+const CANARY = {
+  name: 'minimist',
+  version: '1.2.5',
+  url: 'https://github.com/advisories/GHSA-xvch-5gv4-984h',
+};
+/** The scripture-editors packages, which paranext-core links. No check here reads their code. */
+const EDITOR_PACKAGES = [
+  '@eten-tech-foundation/platform-editor',
+  '@eten-tech-foundation/scripture-utilities',
+];
 
 export type Advisory = { title: string; url: string; severity: string; range: string };
-type AuditEntry = { via?: (string | Advisory)[]; nodes?: string[] };
+
+/** One advisory as the bulk endpoint answers it, with the fields this check reads. */
+type BulkAdvisory = { url: string; title: string; severity: string; vulnerable_versions: string };
+
+/** Posts a `{ name: [versions] }` payload to the bulk endpoint, and returns its parsed answer. */
+export type PostBulk = (payload: Record<string, string[]>) => Promise<unknown>;
 
 /** Absolute paths to Studio's notices document and the lock written beside it. */
 export interface StudioOptions {
@@ -38,103 +56,175 @@ export interface StudioOptions {
   lock: string;
 }
 
-/** One block of the report: what one audit found. */
+/** One block of the report: what one check found. */
 export interface TargetResult {
   label: string;
-  /** Each shipped `name@version` with advisories; absent when the audit could not complete. */
+  /** Each shipped `name@version` with advisories; absent when the check could not complete. */
   found?: Map<string, Advisory[]>;
 }
 
-/** Something the run could not audit, and why. */
+/** Something the run could not check, and why. */
 export interface NotCovered {
   subject: string;
   reason: string;
 }
+
+/** What one query found, and the rows it left out. */
+export interface QueryResult {
+  /** Each queried `name@version` with advisories, mapped to them. */
+  found: Map<string, Advisory[]>;
+  /** Each row left out of the query, by `name@version`, and why. */
+  unchecked: NotCovered[];
+}
+
+/** Checks rows against npm's advisory database. */
+export type QueryAdvisories = (rows: NpmRow[]) => Promise<QueryResult>;
 
 export interface AuditShippedReport {
   targets: TargetResult[];
   notCovered: NotCovered[];
   /** Whether Studio's extension zips were part of the run. */
   studio: boolean;
+  /** Whether a completed query checked the version of every scripture-editors package. */
+  editorsChecked: boolean;
 }
 
-/** A lockfile npm accepts that installs exactly some listed rows, and the manifest beside it. */
-export interface SyntheticLockfile {
-  packageJson: {
-    name: string;
-    version: string;
-    private: true;
-    dependencies: Record<string, string>;
-  };
-  packageLock: Required<Lockfile> & {
-    name: string;
-    version: string;
-    lockfileVersion: 3;
-    requires: true;
-  };
-}
-
-/** Runs npm audit on the lockfile in a folder, and returns its parsed report. */
-export type RunAudit = (cwd: string) => unknown;
+/** One target and the rows it ships. */
+type TargetRows = { target: TargetResult; rows: NpmRow[] };
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && !!value;
 const getSeverityRank = (severity: string) => SEVERITIES.indexOf(severity);
+/** `semver.valid` also accepts forms such as `v1.2.3`, which the endpoint does not match. */
+const isPlainVersion = (version: string) => semver.valid(version) === version.split('+')[0];
+const isBulkAdvisory = (value: unknown): value is BulkAdvisory =>
+  isObject(value) &&
+  ['url', 'title', 'severity', 'vulnerable_versions'].every(
+    (field) => field in value && typeof Reflect.get(value, field) === 'string',
+  );
 
-/** The shipped npm set as `name@version`: the notices lock's npm rows plus Electron. */
-export function getShippedSet(
+/** The shipped npm rows: the notices lock's npm rows plus Electron. */
+export function getShippedRows(
   lockPackages: Pick<LockPackage, 'ecosystem' | 'name' | 'version'>[],
   packageLock: Lockfile,
-): Set<string> {
-  const npmRows = lockPackages.filter((p) => p.ecosystem === 'npm');
+): NpmRow[] {
+  const npmRows = lockPackages
+    .filter((p) => p.ecosystem === 'npm')
+    .map(({ name, version }) => ({ name, version }));
   if (!npmRows.length) throw new Error('the notices lock has no npm rows');
   const electron = packageLock.packages?.['node_modules/electron']?.version;
   if (!electron) throw new Error('package-lock.json has no node_modules/electron version');
-  return new Set([...npmRows.map(npmKey), npmKey({ name: 'electron', version: electron })]);
+  return [...npmRows, { name: 'electron', version: electron }];
 }
 
-/** Maps each shipped `name@version` with advisories to the advisories whose range covers it. */
-export function findShippedAdvisories(
-  audit: unknown,
-  packageLock: Lockfile,
-  shipped: Set<string>,
-): Map<string, Advisory[]> {
-  // Matching relies on the version 2 report's fields; a new format must fail, not read as clean.
-  if (!isObject(audit) || !('auditReportVersion' in audit) || audit.auditReportVersion !== 2)
-    throw new Error('npm audit output is not the version 2 report this check reads');
-  if (!('vulnerabilities' in audit) || !isObject(audit.vulnerabilities))
-    throw new Error('npm audit output has no vulnerabilities object');
-  const found = new Map<string, Advisory[]>();
-  Object.entries(audit.vulnerabilities).forEach(([name, entry]: [string, AuditEntry]) => {
-    // A via of only strings marks a parent flagged because of a child; the child has its own entry.
-    const advisories = (entry.via ?? []).filter((v): v is Advisory => typeof v === 'object');
-    if (!advisories.length) return;
-
-    (entry.nodes ?? []).forEach((node) => {
-      const version = packageLock.packages?.[node]?.version;
-      if (!version) return;
-
-      const key = npmKey({ name, version });
-      if (!shipped.has(key)) return;
-
-      // One entry covers every copy of a name, and each advisory has its own range, so keep only
-      // the advisories that cover this copy's version. A range semver can't read is kept, and a
-      // prerelease version is tested against the range like any other: semver would otherwise
-      // leave it outside every ordinary range and drop the advisory.
-      const applicable = advisories.filter(
-        (a) =>
-          !semver.validRange(a.range) ||
-          semver.satisfies(version, a.range, { includePrerelease: true }),
+/**
+ * Reads the bulk endpoint's answer: an object keyed by the names asked about, each holding a list
+ * of advisories.
+ *
+ * @throws On any other shape, so that a changed format fails instead of reading as clean.
+ */
+function readBulkAnswer(answer: unknown, names: Set<string>): Map<string, BulkAdvisory[]> {
+  if (!isObject(answer) || Array.isArray(answer))
+    throw new Error("npm's advisory endpoint did not answer with an object");
+  const byName = new Map<string, BulkAdvisory[]>();
+  Object.entries(answer).forEach(([name, entries]: [string, unknown]) => {
+    if (!names.has(name))
+      throw new Error(`npm's advisory endpoint answered for ${name}, which was not asked about`);
+    if (!Array.isArray(entries))
+      throw new Error(
+        `npm's advisory endpoint answered for ${name} with something other than a list`,
       );
-      if (!applicable.length) return;
-
-      const list = found.get(key) ?? [];
-      applicable.forEach((a) => {
-        if (!list.some((b) => b.url === a.url)) list.push(a);
-      });
-      found.set(key, list);
-    });
+    if (!entries.every(isBulkAdvisory))
+      throw new Error(
+        `npm's advisory endpoint answered for ${name} with an advisory that lacks a url, title, ` +
+          'severity or vulnerable_versions string',
+      );
+    byName.set(name, entries);
   });
-  return found;
+  return byName;
+}
+
+/**
+ * Checks each row against npm's advisory database in one query, and keeps the advisories whose
+ * range covers the row's version. A range semver can't read is kept.
+ *
+ * A row whose version is not plain semver, or is a prerelease, is left out and returned as
+ * unchecked. The endpoint answers such a version with no advisories, or only some, as semver leaves
+ * a prerelease outside ordinary ranges; either would read as clean.
+ *
+ * @throws When the query fails, when its answer is not one this check can read, or when the canary
+ *   row does not come back with its advisory.
+ */
+export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<QueryResult> {
+  const unique = [...new Map(rows.map((row) => [npmKey(row), row])).values()];
+  const unchecked: NotCovered[] = [];
+  const checked = unique.filter((row) => {
+    let reason: string | undefined;
+    if (!isPlainVersion(row.version))
+      reason = "its version is not plain semver, which npm's advisory endpoint does not match";
+    else if (semver.prerelease(row.version))
+      reason =
+        "a prerelease version, which npm's advisory endpoint leaves outside ordinary advisory " +
+        'ranges';
+    if (reason) unchecked.push({ subject: npmKey(row), reason });
+    return !reason;
+  });
+
+  const payload: Record<string, string[]> = {};
+  [...checked, CANARY].forEach(({ name, version }) => {
+    payload[name] ??= [];
+    if (!payload[name].includes(version)) payload[name].push(version);
+  });
+  const answer = readBulkAnswer(await post(payload), new Set(Object.keys(payload)));
+
+  // An advisory with several ranges arrives as one entry per range, each with the same URL, so
+  // every entry is matched before the URLs are deduplicated.
+  const advisoriesFor = (row: NpmRow) => {
+    const list: Advisory[] = [];
+    (answer.get(row.name) ?? []).forEach((entry) => {
+      const range = entry.vulnerable_versions;
+      if (semver.validRange(range) && !semver.satisfies(row.version, range)) return;
+      if (list.some((a) => a.url === entry.url)) return;
+      list.push({ title: entry.title, url: entry.url, severity: entry.severity, range });
+    });
+    return list;
+  };
+  if (!advisoriesFor(CANARY).some((a) => a.url === CANARY.url))
+    throw new Error(
+      `npm's advisory endpoint did not report ${CANARY.url} for ${npmKey(CANARY)}, so its ` +
+        'answer cannot be trusted',
+    );
+
+  const found = new Map<string, Advisory[]>();
+  checked.forEach((row) => {
+    const list = advisoriesFor(row);
+    if (list.length) found.set(npmKey(row), list);
+  });
+  return { found, unchecked };
+}
+
+/** Posts the payload to npm's bulk advisory endpoint, and returns its parsed answer. */
+export async function postBulkAdvisories(payload: Record<string, string[]>): Promise<unknown> {
+  let response;
+  try {
+    response = await fetch(BULK_ADVISORY_URL, {
+      method: 'POST',
+      // The endpoint refuses a body sent without this content type.
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(QUERY_TIMEOUT_MS),
+    });
+  } catch (err) {
+    // A network failure is a bare "fetch failed" whose cause holds the reason.
+    const cause =
+      err instanceof Error && err.cause !== undefined ? `: ${messageOf(err.cause)}` : '';
+    throw new Error(`could not reach npm's advisory endpoint: ${messageOf(err)}${cause}`);
+  }
+  if (!response.ok) throw new Error(`npm's advisory endpoint answered HTTP ${response.status}`);
+  try {
+    return await response.json();
+  } catch (err) {
+    throw new Error(`could not read the answer of npm's advisory endpoint: ${messageOf(err)}`);
+  }
 }
 
 /**
@@ -193,97 +283,6 @@ export function readOptions(
   return parseArgs(argv);
 }
 
-/**
- * A lockfile that installs exactly the given rows, for npm audit to read.
- *
- * Npm audit tests each advisory's range against a package's name and version alone, so a lockfile
- * holding only the listed rows reports what the lockfile that built the zip reports for them. The
- * first version of a name goes at `node_modules/<name>`; each further version nests under a holder
- * entry of its own, because one folder holds one version.
- */
-export function buildSyntheticLockfile(rows: NpmRow[]): SyntheticLockfile {
-  const dependencies: Record<string, string> = {};
-  const packages: Record<string, LockfileEntry> = {
-    '': { name: SYNTHETIC_NAME, version: '0.0.0', dependencies },
-  };
-  const copies = new Map<string, number>();
-  rows.forEach(({ name, version }) => {
-    if (name === SYNTHETIC_NAME || name.startsWith(HOLDER_PREFIX))
-      throw new Error(`the listed package ${name} has a name this check reserves`);
-    const copy = (copies.get(name) ?? 0) + 1;
-    copies.set(name, copy);
-    if (copy === 1) {
-      dependencies[name] = version;
-      packages[`node_modules/${name}`] = { version };
-      return;
-    }
-    const holder = `${HOLDER_PREFIX}${copy}`;
-    const holderKey = `node_modules/${holder}`;
-    if (!packages[holderKey]) {
-      dependencies[holder] = '0.0.0';
-      packages[holderKey] = { version: '0.0.0', dependencies: {} };
-    }
-    packages[holderKey].dependencies = { ...packages[holderKey].dependencies, [name]: version };
-    packages[`${holderKey}/node_modules/${name}`] = { version };
-  });
-  return {
-    packageJson: { name: SYNTHETIC_NAME, version: '0.0.0', private: true, dependencies },
-    packageLock: {
-      name: SYNTHETIC_NAME,
-      version: '0.0.0',
-      lockfileVersion: 3,
-      requires: true,
-      packages,
-    },
-  };
-}
-
-/** Runs `npm audit` on the lockfile in `cwd`, refusing output that holds no report. */
-export function runNpmAudit(cwd: string): unknown {
-  // npm audit exits non-zero whenever it finds anything, so only its output is meaningful.
-  // `shell: true` lets `npm` resolve to `npm.cmd` on Windows. The command is one fixed string,
-  // because Node deprecates passing an argument list alongside `shell: true` (DEP0190).
-  // The `--include` flags override an `omit` set by NODE_ENV=production or an .npmrc. Without them,
-  // Electron and the other shipped devDependencies drop out of the report, and it reads as clean.
-  const run = spawnSync(
-    'npm audit --json --package-lock-only --include=dev --include=optional --include=peer',
-    { cwd, shell: true, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
-  );
-  let audit: unknown;
-  try {
-    audit = JSON.parse(run.stdout);
-  } catch {
-    throw new Error(`could not parse npm audit output: ${run.error?.message ?? run.stderr}`);
-  }
-  // When the audit request itself fails, npm reports `{ "error": ... }` instead of results, and
-  // puts the readable reason in a top-level `message`.
-  if (isObject(audit) && 'error' in audit) {
-    const reason =
-      'message' in audit && typeof audit.message === 'string'
-        ? audit.message
-        : JSON.stringify(audit.error);
-    throw new Error(`npm audit failed: ${reason}`);
-  }
-  return audit;
-}
-
-/** Audits the given rows, once each, through one synthetic lockfile in a temporary folder. */
-function auditRows(rows: NpmRow[], runAudit: RunAudit): Map<string, Advisory[]> {
-  const unique = [...new Map(rows.map((row) => [npmKey(row), row])).values()];
-  const { packageJson, packageLock } = buildSyntheticLockfile(unique);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-shipped-'));
-  try {
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(packageJson, undefined, 2));
-    fs.writeFileSync(
-      path.join(dir, 'package-lock.json'),
-      JSON.stringify(packageLock, undefined, 2),
-    );
-    return findShippedAdvisories(runAudit(dir), packageLock, new Set(unique.map(npmKey)));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 /** Reads Studio's notices, refusing a document that is not the one its lock was written beside. */
 function readStudioSection(studio: StudioOptions) {
   let text;
@@ -308,90 +307,115 @@ function readStudioSection(studio: StudioOptions) {
 }
 
 /**
- * Audits what core ships and, given Studio's notices, what each extension listing in them includes.
- * Every listing's rows go through one npm audit, and each listing reports the advisories on its own
- * rows.
- *
- * Without Studio's notices, a failure to audit core throws, as the check has nothing else to
- * report. With them, each failure is recorded as not covered, and the rest still runs.
- *
- * @param repo The paranext-core checkout whose lockfile and notices lock describe what core ships.
+ * Reads the extension listings in Studio's notices, adding a target for each. A document that
+ * cannot be read, or has no listings section, is recorded as not covered.
  */
-export function auditShipped(
-  repo: string,
-  studio: StudioOptions | undefined,
-  runAudit: RunAudit,
-): AuditShippedReport {
-  const packageLock = readJsonFile<Lockfile>(path.join(repo, 'package-lock.json'), 'the lockfile');
-  const report: AuditShippedReport = { targets: [], notCovered: [], studio: !!studio };
-
-  const core: TargetResult = { label: 'paranext-core' };
-  report.targets.push(core);
-  try {
-    const shipped = getShippedSet(
-      readLock(path.join(repo, 'THIRD-PARTY-NOTICES.lock.json')).packages,
-      packageLock,
-    );
-    core.found = findShippedAdvisories(runAudit(repo), packageLock, shipped);
-  } catch (err) {
-    if (!studio) throw err;
-    report.notCovered.push({ subject: core.label, reason: messageOf(err) });
-  }
-  if (!studio) return report;
-
+function readZipTargets(studio: StudioOptions, report: AuditShippedReport): TargetRows[] {
   const zips = "the extension zips Studio's notices describe";
   let section;
   try {
     section = readStudioSection(studio);
   } catch (err) {
     report.notCovered.push({ subject: zips, reason: messageOf(err) });
-    return report;
+    return [];
   }
   if (!section) {
     report.notCovered.push({
       subject: zips,
       reason: `the document has no "${EXTERNAL_EXTENSIONS_HEADING.slice('## '.length)}" section`,
     });
-    return report;
+    return [];
   }
 
-  const listings = section.listings.map((listing) => {
+  const targets = section.listings.map((listing) => {
     const target: TargetResult = {
       label: `${listing.checkoutName} (${joinNames(listing.extensions)})`,
     };
     report.targets.push(target);
     if (!listing.packages.length)
       report.notCovered.push({ subject: target.label, reason: 'its listing names no package' });
-    return { target, keys: new Set(listing.packages.map(npmKey)), rows: listing.packages };
+    return { target, rows: listing.packages };
   });
-  const audited = listings.filter(({ rows }) => rows.length);
-  if (audited.length) {
-    try {
-      const found = auditRows(
-        audited.flatMap(({ rows }) => rows),
-        runAudit,
-      );
-      audited.forEach(({ target, keys }) => {
-        target.found = new Map([...found].filter(([key]) => keys.has(key)));
-      });
-    } catch (err) {
-      audited.forEach(({ target }) =>
-        report.notCovered.push({ subject: target.label, reason: messageOf(err) }),
-      );
-    }
-  }
   section.notItemized.forEach((zip) =>
     report.notCovered.push({
       subject: zip,
       reason: "Studio's notices mark its bundled dependencies not itemized",
     }),
   );
+  return targets.filter(({ rows }) => rows.length);
+}
+
+/**
+ * Checks what core ships and, given Studio's notices, what each extension listing in them includes.
+ * Every target's rows go through one query, and each target reports the advisories on its own
+ * rows.
+ *
+ * Without Studio's notices, a failure to check core throws, as the check has nothing else to
+ * report. With them, each failure is recorded as not covered, and the rest still runs.
+ *
+ * @param repo The paranext-core checkout whose lockfile and notices lock describe what core ships.
+ */
+export async function auditShipped(
+  repo: string,
+  studio: StudioOptions | undefined,
+  query: QueryAdvisories,
+): Promise<AuditShippedReport> {
+  const report: AuditShippedReport = {
+    targets: [],
+    notCovered: [],
+    studio: !!studio,
+    editorsChecked: false,
+  };
+  const queued: TargetRows[] = [];
+
+  const core: TargetResult = { label: 'paranext-core' };
+  report.targets.push(core);
+  try {
+    const packageLock = readJsonFile<Lockfile>(
+      path.join(repo, 'package-lock.json'),
+      'the lockfile',
+    );
+    const lockPackages = readLock(path.join(repo, 'THIRD-PARTY-NOTICES.lock.json')).packages;
+    queued.push({ target: core, rows: getShippedRows(lockPackages, packageLock) });
+  } catch (err) {
+    if (!studio) throw err;
+    report.notCovered.push({ subject: core.label, reason: messageOf(err) });
+  }
+  if (studio) queued.push(...readZipTargets(studio, report));
+  if (!queued.length) return report;
+
+  let result;
+  try {
+    result = await query(queued.flatMap(({ rows }) => rows));
+  } catch (err) {
+    if (!studio) throw err;
+    queued.forEach(({ target }) =>
+      report.notCovered.push({ subject: target.label, reason: messageOf(err) }),
+    );
+    return report;
+  }
+  const { found, unchecked } = result;
+  queued.forEach(({ target, rows }) => {
+    target.found = new Map(
+      rows.flatMap((row) => {
+        const advisories = found.get(npmKey(row));
+        return advisories ? [[npmKey(row), advisories] as const] : [];
+      }),
+    );
+  });
+  report.notCovered.push(...unchecked);
+  const uncheckedKeys = new Set(unchecked.map(({ subject }) => subject));
+  report.editorsChecked = EDITOR_PACKAGES.every((name) =>
+    queued.some(({ rows }) =>
+      rows.some((row) => row.name === name && !uncheckedKeys.has(npmKey(row))),
+    ),
+  );
   return report;
 }
 
 /**
- * 2 when anything was not covered, so a zip no audit read never passes as clean; otherwise 1 when
- * an audit found advisories, and 0 when none did.
+ * 2 when anything was not covered, so a zip no check read never passes as clean; otherwise 1 when a
+ * check found advisories, and 0 when none did.
  */
 export function exitCodeFor(report: AuditShippedReport): 0 | 1 | 2 {
   if (report.notCovered.length) return 2;
@@ -405,7 +429,7 @@ export function formatReport(report: AuditShippedReport): string[] {
     // Core alone is one block, printed without a heading.
     if (report.studio) out.push(...(index ? [''] : []), `== ${target.label} ==`);
     if (!target.found) {
-      out.push('Not audited: see "Not covered" below.');
+      out.push('Not checked: see "Not covered" below.');
       return;
     }
     target.found.forEach((advisories, key) => {
@@ -422,38 +446,42 @@ export function formatReport(report: AuditShippedReport): string[] {
     report.notCovered.forEach(({ subject, reason }) => out.push(`  ${subject}: ${reason}`));
   }
   const notCovered = report.notCovered.length ? 'Also not covered' : 'Not covered';
-  // The first target is core's; any after it with results is a listing whose rows were audited.
-  const listingAudited = report.targets.slice(1).some((target) => target.found);
-  const listingClause = listingAudited
-    ? ", though the extension listings audit those packages' own versions"
-    : '';
+  const editors =
+    'the code the scripture-editors packages (@eten-tech-foundation/platform-editor and ' +
+    `scripture-utilities) bundle${report.editorsChecked ? ', though their own versions were checked' : ''}`;
   out.push(
     '',
     'Also run `dotnet list c-sharp/ParanextDataProvider.csproj package --vulnerable ' +
       '--include-transitive`.',
     report.studio
-      ? `${notCovered}: ${EDITORS_CAVEAT}${listingClause}; and any package an extension zip ` +
-          "bundles that Studio's notices do not list, such as one added since they were last " +
-          'regenerated.'
-      : `${notCovered}: ${EDITORS_CAVEAT}; and the extension zips paratext-10-studio adds (the ` +
-          "Checking Assistant, Marketplace and Send/Receive). To audit those zips as Studio's " +
-          'notices list them, pass `-- --studio-notices <path> --studio-lock <path>` with ' +
-          "absolute paths to Studio's THIRD-PARTY-NOTICES.md and THIRD-PARTY-NOTICES.lock.json.",
+      ? `${notCovered}: ${editors}; and any package an extension zip bundles that Studio's ` +
+          'notices do not list, such as one added since they were last regenerated.'
+      : `${notCovered}: ${editors}; and the extension zips paratext-10-studio adds (the Checking ` +
+          "Assistant, Marketplace and Send/Receive). To check those zips as Studio's notices list " +
+          'them, pass `-- --studio-notices <path> --studio-lock <path>` with absolute paths to ' +
+          "Studio's THIRD-PARTY-NOTICES.md and THIRD-PARTY-NOTICES.lock.json.",
   );
   return out;
 }
 
-function main(): number {
-  const report = auditShipped(REPO, readOptions(process.argv.slice(2), process.env), runNpmAudit);
+async function main(): Promise<number> {
+  const report = await auditShipped(REPO, readOptions(process.argv.slice(2), process.env), (rows) =>
+    queryAdvisories(rows, postBulkAdvisories),
+  );
   formatReport(report).forEach((line) => console.log(line));
   return exitCodeFor(report);
 }
 
+// The exit code is set rather than passed to `process.exit`, which can cut off output still being
+// written to a pipe.
 if (require.main === module) {
-  try {
-    process.exitCode = main();
-  } catch (err) {
-    console.error(`The check could not be completed: ${messageOf(err)}`);
-    process.exitCode = 2;
-  }
+  main()
+    .then((code) => {
+      process.exitCode = code;
+      return code;
+    })
+    .catch((err) => {
+      console.error(`The check could not be completed: ${messageOf(err)}`);
+      process.exitCode = 2;
+    });
 }
