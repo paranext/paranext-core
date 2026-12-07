@@ -1,3 +1,4 @@
+@use '../../styles/vars';
 @use './tab-bar-metrics';
 
 // Power mode's never-scrolling tab list (power-tab-nav-list.component.tsx). It reuses rc-tabs' class
@@ -41,6 +42,72 @@
       display: none;
     }
   }
+}
+
+// The overflow button: its icon and, after it, how many tabs are in the overflow list. It is
+// wider than the other panel buttons, so it gets its own layout here, which the measuring row's copy
+// shares (`.power-tab-overflow-button-layout`) so the run reserves exactly its width.
+$overflow-button-icon-size: 1rem;
+$overflow-button-padding-inline: vars.$space--xs;
+$overflow-button-gap: 2px;
+
+%power-tab-overflow-button-layout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: tab-bar-metrics.$panel-button-size;
+  padding-inline: $overflow-button-padding-inline;
+  gap: $overflow-button-gap;
+}
+
+.power-tab-overflow-button-layout {
+  @extend %power-tab-overflow-button-layout;
+}
+
+.dock-nav.power-tab-nav .dock-nav-more.power-tab-overflow-button {
+  @extend %power-tab-overflow-button-layout;
+
+  width: auto;
+}
+
+// Digits all as wide as each other, so the count's reserved room (a minimum width in `ch`, set on
+// the element) fits any count with that many digits
+.power-tab-overflow-count {
+  flex: none;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+}
+
+// A brief highlight when the overflow button appears, so a tab moving into the list does not go
+// unnoticed. It plays when the button is first drawn, not when its count changes.
+@media (prefers-reduced-motion: no-preference) {
+  .dock-nav.power-tab-nav .power-tab-overflow-button {
+    animation: power-tab-overflow-button-appear 1.2s ease-out 1;
+  }
+}
+
+@keyframes power-tab-overflow-button-appear {
+  0%,
+  30% {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  100% {
+    background-color: transparent;
+  }
+}
+
+// In the overflow list, a thin line where the tabs shown in the bar sit in the group's order
+.power-tab-overflow-divider {
+  height: 1px;
+  margin-block: vars.$space--xxs;
+  margin-inline: vars.$space--sm;
+  background-color: var(--border);
+  list-style: none;
 }
 
 // What sets each tab's floor in the tab header styles, rebuilt from the same sizes: the header's
@@ -87,7 +154,11 @@
 
 .power-tab-floor-probe-more {
   flex: none;
-  width: tab-bar-metrics.$panel-button-size;
+}
+
+.power-tab-floor-probe-more-icon {
+  flex: none;
+  width: $overflow-button-icon-size;
 }
 
 // The overflow list's rows sit in a plain list; rc-dock's stylesheet styles each row

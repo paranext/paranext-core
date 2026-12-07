@@ -1,4 +1,5 @@
 import {
+  Fragment,
   isValidElement,
   KeyboardEvent,
   ReactNode,
@@ -17,7 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from 'platform-bible-react';
-import { isLocalizeKey, LocalizeKey } from 'platform-bible-utils';
+import { formatReplacementString, isLocalizeKey, LocalizeKey } from 'platform-bible-utils';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { computeTabRun, TabRunAnchor, TabRunResult } from './tab-run.util';
 import './power-tab-nav-list.component.scss';
@@ -338,7 +339,17 @@ export function PowerTabNavList({
     );
   };
 
-  const overflowButtonLabel = localizedStrings[OVERFLOW_BUTTON_LABEL_KEY];
+  const listedCount = listedTabs.length;
+  const overflowButtonLabel = formatReplacementString(
+    localizedStrings[OVERFLOW_BUTTON_LABEL_KEY] ?? '',
+    { count: listedCount },
+  );
+  // The count's room is the widest it can get with these tabs (every tab but the active one listed),
+  // so the button's width, and with it the run, does not change as tabs move in and out of the list
+  const countDigits = String(Math.max(1, tabs.length - 1)).length;
+  const countStyle = { minWidth: `${countDigits}ch` };
+  // Where the bar's tabs sit among the listed ones: rows for tabs before the run come first
+  const listedBeforeRunCount = run.start;
 
   return (
     <div
@@ -363,7 +374,7 @@ export function PowerTabNavList({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="dock-nav-more"
+                className="dock-nav-more power-tab-overflow-button"
                 aria-label={overflowButtonLabel}
                 // The list opens on the press and takes focus. rc-dock's panel moves focus to its
                 // tab bar on a click inside the panel while focus is outside it, which would close
@@ -371,6 +382,9 @@ export function PowerTabNavList({
                 onClick={(event) => event.stopPropagation()}
               >
                 {moreIcon}
+                <span className="power-tab-overflow-count" style={countStyle} aria-hidden="true">
+                  {listedCount}
+                </span>
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -378,17 +392,23 @@ export function PowerTabNavList({
               align="end"
             >
               <ul role="none">
-                {listedTabs.map((tab) => (
-                  <DropdownMenuItem
-                    key={tab.key}
-                    asChild
-                    onSelect={(event) => onTabClick(tab.key, event)}
-                  >
-                    <li className="dock-dropdown-menu-item" data-tab-key={tab.key}>
-                      {tab.header}
-                    </li>
-                  </DropdownMenuItem>
+                {listedTabs.map((tab, index) => (
+                  <Fragment key={tab.key}>
+                    {index === listedBeforeRunCount && (
+                      // Marks where the tabs shown in the bar sit in the group's order. Not a menu
+                      // item, so the list's keyboard navigation passes over it.
+                      <li className="power-tab-overflow-divider" aria-hidden="true" />
+                    )}
+                    <DropdownMenuItem asChild onSelect={(event) => onTabClick(tab.key, event)}>
+                      <li className="dock-dropdown-menu-item" data-tab-key={tab.key}>
+                        {tab.header}
+                      </li>
+                    </DropdownMenuItem>
+                  </Fragment>
                 ))}
+                {listedBeforeRunCount === listedCount && (
+                  <li className="power-tab-overflow-divider" aria-hidden="true" />
+                )}
               </ul>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -410,7 +430,10 @@ export function PowerTabNavList({
           </span>
         ))}
         <span className="power-tab-floor-probe-close" />
-        <span className="power-tab-floor-probe-more" />
+        <span className="power-tab-floor-probe-more power-tab-overflow-button-layout">
+          <span className="power-tab-floor-probe-more-icon" />
+          <span className="power-tab-overflow-count" style={countStyle} />
+        </span>
       </div>
     </div>
   );

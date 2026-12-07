@@ -21,7 +21,9 @@ vi.mock('rc-dock', async (importOriginal) => {
 });
 
 vi.mock('@renderer/hooks/papi-hooks', () => ({
-  useLocalizedStrings: vi.fn(() => [{ '%tab_overflowList_button_ariaLabel%': 'More tabs' }]),
+  useLocalizedStrings: vi.fn(() => [
+    { '%tab_overflowList_button_ariaLabel%': 'More tabs: {count}' },
+  ]),
 }));
 
 /** Width every tab's measuring-row copy reports, before the list's gap */
@@ -253,7 +255,7 @@ describe('PowerTabNavList', () => {
   it('marks the overflow list for the middle-click handler and the group styles', async () => {
     navWidth = navWidthFor(4);
     renderStrip({ popupClassName: 'dock-style-platform-bible' });
-    expect(screen.getByRole('button', { name: 'More tabs' })).toHaveAttribute('aria-haspopup');
+    expect(screen.getByRole('button', { name: /^More tabs/ })).toHaveAttribute('aria-haspopup');
 
     await openOverflowList();
     const list = document.querySelector('.dock-dropdown');
@@ -303,6 +305,84 @@ describe('PowerTabNavList', () => {
     const probeTitle = document.querySelector('.power-tab-floor-probe-title');
     expect(probeTitle).toHaveAttribute('data-title', 'Key terms');
     expect(screen.queryAllByText('Key terms')).toHaveLength(0);
+  });
+
+  it('shows how many tabs are in the overflow list, in its accessible name too', () => {
+    navWidth = navWidthFor(4);
+    const { container } = renderStrip();
+
+    expect(screen.getByRole('button', { name: 'More tabs: 4' })).toBeInTheDocument();
+    expect(
+      container.querySelector('.power-tab-overflow-button .power-tab-overflow-count'),
+    ).toHaveTextContent('4');
+  });
+
+  it('keeps room in the count for as many digits as the group can list', () => {
+    navWidth = navWidthFor(4);
+    const twelve = Array.from({ length: 12 }, (_, index) => `t${index + 1}`);
+    const { container } = renderStrip({ keys: twelve });
+
+    const count = container.querySelector<HTMLElement>(
+      '.power-tab-overflow-button .power-tab-overflow-count',
+    );
+    // 8 listed now, but up to 11 can be: two digits, whatever is listed
+    expect(count).toHaveTextContent('8');
+    expect(count?.style.minWidth).toBe('2ch');
+    expect(
+      container.querySelector<HTMLElement>('.power-tab-floor-probe-more .power-tab-overflow-count')
+        ?.style.minWidth,
+    ).toBe('2ch');
+  });
+
+  describe('overflow list divider', () => {
+    /** The open list's rows and divider, in order: tab keys, and `|` for the divider */
+    function listOrder(): string[] {
+      return Array.from(
+        document.querySelectorAll(
+          '.dock-dropdown li.dock-dropdown-menu-item, .dock-dropdown li.power-tab-overflow-divider',
+        ),
+      ).map((row) => row.getAttribute('data-tab-key') ?? '|');
+    }
+
+    it('sits where the tabs shown in the bar are, between the tabs before and after them', async () => {
+      navWidth = navWidthFor(4);
+      const { rerenderWith } = renderStrip();
+      rerenderWith({ activeKey: 't6' });
+
+      await openOverflowList();
+
+      expect(listOrder()).toEqual(['t1', 't2', '|', 't7', 't8']);
+    });
+
+    it('marks the top of the list when the bar shows the first tabs', async () => {
+      navWidth = navWidthFor(4);
+      renderStrip();
+
+      await openOverflowList();
+
+      expect(listOrder()).toEqual(['|', 't5', 't6', 't7', 't8']);
+    });
+
+    it('marks the bottom of the list when the bar shows the last tabs', async () => {
+      navWidth = navWidthFor(4);
+      renderStrip({ activeKey: 't8' });
+
+      await openOverflowList();
+
+      expect(listOrder()).toEqual(['t1', 't2', 't3', 't4', '|']);
+    });
+
+    it('is not a menu item and is hidden from assistive technology', async () => {
+      navWidth = navWidthFor(4);
+      renderStrip();
+
+      await openOverflowList();
+
+      const divider = document.querySelector('.power-tab-overflow-divider');
+      expect(divider).toHaveAttribute('aria-hidden', 'true');
+      expect(divider).not.toHaveAttribute('role', 'menuitem');
+      expect(screen.getAllByRole('menuitem')).toHaveLength(4);
+    });
   });
 
   describe('keyboard', () => {
@@ -379,5 +459,5 @@ describe('PowerTabNavList', () => {
 async function openOverflowList() {
   await userEvent
     .setup({ pointerEventsCheck: 0 })
-    .click(screen.getByRole('button', { name: 'More tabs' }));
+    .click(screen.getByRole('button', { name: /^More tabs/ }));
 }
