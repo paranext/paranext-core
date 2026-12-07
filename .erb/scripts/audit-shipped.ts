@@ -23,9 +23,10 @@ const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'];
  * Npm's bulk advisory endpoint on the public registry. It takes `{ name: [versions] }` and answers,
  * keyed by name, with the advisories whose range covers any version sent. npm's registry, proxy and
  * certificate settings do not apply to this request, so a network that needs them fails the query,
- * and the run reports that as not covered.
+ * and the run exits with 2.
  */
 const BULK_ADVISORY_URL = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
+/** Fetch's own timeouts run to minutes, so a stalled request would otherwise hold up the run. */
 const QUERY_TIMEOUT_MS = 60_000;
 /**
  * A row sent with every query, whose long-published advisory must come back. A shipped set usually
