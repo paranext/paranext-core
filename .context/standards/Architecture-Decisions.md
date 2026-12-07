@@ -8871,7 +8871,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `c-sharp/` and fails on any CA, IDE or PNX warning in the output. The projects still report them
     as warnings, so local and IDE builds succeed, and compiler (CS) and NuGet (NU) warnings do not
     fail the step. `c-sharp-tests/` stays out of scope, as before. Rejected: `error` severities in
-    `analyzers.globalconfig`, which would fail local builds too; MSBuild's `WarningsAsErrors`,
+    `analyzers.globalconfig`, which would fail local builds too, and Paratext 10 Studio's, whose
+    repo patches add C# files to core's data provider; MSBuild's `WarningsAsErrors`,
     which takes no wildcards, so every CA, IDE and PNX ID would need listing and a new one would
     slip through; and `CodeAnalysisTreatWarningsAsErrors`, which covers only the CA rules.
     `IDE0076` is on as a warning, so a `[SuppressMessage]` whose `Target` no longer names a member
