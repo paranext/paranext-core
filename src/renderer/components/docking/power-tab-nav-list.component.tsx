@@ -267,22 +267,23 @@ export function PowerTabNavList({
   const shownTabs = tabs.slice(run.start, run.end);
   const listedTabs = [...tabs.slice(0, run.start), ...tabs.slice(run.end)];
 
-  // A tab activated by keyboard gets focus once it is drawn in the bar, which can take more than
-  // one render when rc-dock updates its layout first
-  const pendingFocusKeyRef = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => {
-    const key = pendingFocusKeyRef.current;
-    if (!key) return;
-    const tab = Array.from(elementsRef.current.list?.children ?? []).find(
-      (child) => child.getAttribute('data-tab-key') === key,
-    );
-    const button = tab?.querySelector<HTMLElement>(':scope > .dock-tab-btn');
-    if (!button) return;
-    pendingFocusKeyRef.current = undefined;
-    button.focus();
-  });
+  // A tab activated by keyboard gets focus once it is drawn in the bar. Focus moves after a frame,
+  // so it lands after the app's own focus handling for the activation, and tries a few more frames
+  // while rc-dock's layout update has not drawn the tab yet.
   const focusTabButton = (key: string) => {
-    pendingFocusKeyRef.current = key;
+    let framesLeft = 10;
+    const tryFocus = () => {
+      const tab = Array.from(elementsRef.current.list?.children ?? []).find(
+        (child) => child.getAttribute('data-tab-key') === key,
+      );
+      const button = tab?.querySelector<HTMLElement>(':scope > .dock-tab-btn');
+      if (button) button.focus();
+      else if (framesLeft > 0) {
+        framesLeft -= 1;
+        requestAnimationFrame(tryFocus);
+      }
+    };
+    requestAnimationFrame(tryFocus);
   };
 
   const activateByOffset = (event: KeyboardEvent, index: number) => {
