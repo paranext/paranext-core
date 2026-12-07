@@ -196,8 +196,9 @@ $overflow-button-gap: 2px;
 }
 
 // While a tab dragged from a row is in flight, the list stays mounted (unmounting the row would
-// cancel the drag) but must not cover or catch the drop targets beneath it
+// cancel the drag) but must not show, cover or catch the drop targets beneath it. Opacity rather
+// than `visibility`, which the rows' always-visible close buttons would override for themselves.
 .dock-dragging .power-tab-overflow-list {
-  visibility: hidden;
+  opacity: 0;
   pointer-events: none;
 }
