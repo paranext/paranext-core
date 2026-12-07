@@ -125,9 +125,11 @@ async function readBar(page: Page, panelId: string): Promise<BarState> {
       headers,
       hasOverflowButton: !!overflowButton,
       // The room the button takes from the bar: from the end of the content before it (the "+"
-      // button's box) to its own end, so any space between the two counts too
+      // button's box) to its own end, so any space between the two counts too. This relies on
+      // `.dock-nav-operations` following `.dock-extra-content` (their `order` rules in
+      // dock-layout-wrapper.component.scss); a negative distance falls back to the button's width.
       overflowButtonWidth:
-        overflowButtonRect && extraContentRect
+        overflowButtonRect && extraContentRect && overflowButtonRect.right > extraContentRect.right
           ? overflowButtonRect.right - extraContentRect.right
           : (overflowButtonRect?.width ?? 0),
     };
@@ -261,10 +263,11 @@ async function waitForBarToSettle(page: Page, panelId: string): Promise<void> {
 
 /** Open the panel's overflow list and wait for its rows. */
 async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
-  expect(
-    (await readBar(page, panelId)).hasOverflowButton,
-    `group ${panelId} no longer overflows, so it has no overflow list to open`,
-  ).toBe(true);
+  await expect
+    .poll(async () => (await readBar(page, panelId)).hasOverflowButton, {
+      message: `group ${panelId} no longer overflows, so it has no overflow list to open`,
+    })
+    .toBe(true);
   const list = page.locator(OPEN_OVERFLOW_LIST);
   await expect(async () => {
     await panelLocator(page, panelId).locator('.dock-nav-more').hover();
@@ -409,8 +412,13 @@ test.describe('crowded Power-mode tab bar', () => {
       // width; a fix would let it return at the width where it was hidden.
       const latestReturnAt =
         hiddenAt + hiddenBar.overflowButtonWidth + RESIZE_STEP_PX + ROUNDING_SLACK_PX;
+      // Every 10px, and the bound itself last, so the message's bound is the width last tried
+      const widths: number[] = [];
+      for (let width = hiddenAt + 10; width < latestReturnAt; width += 10) widths.push(width);
+      widths.push(latestReturnAt);
       let returnedAt: number | undefined;
-      for (let width = hiddenAt + 10; width <= latestReturnAt; width += 10) {
+      for (let index = 0; index < widths.length; index++) {
+        const width = widths[index];
         // Sequential on purpose: each resize must settle before the next one is read
         // eslint-disable-next-line no-await-in-loop
         const settled = await resizeFloat(page, panelId, width);
