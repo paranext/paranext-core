@@ -173,7 +173,9 @@ hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself
   group, and a click whose pointer moves a little still closes the tab. It also cancels its press's
   default, so the press moves no focus: a focused tab is scrolled into view by rc-tabs, which for a
   tab cut off at the bar's edge would move the "x" out from under the pointer before the release
-  (`platform-dock-layout-middle-click.dom-contract.test.tsx`).
+  (`platform-dock-layout-middle-click.dom-contract.test.tsx`). This hunk applies to every tab
+  group, Simple mode included: there it reaches the tabs that have an "x" in Simple mode, which are
+  floating tabs and dialogs (the tabs pinned in Simple mode's columns are not closable).
 
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
 `adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`). The

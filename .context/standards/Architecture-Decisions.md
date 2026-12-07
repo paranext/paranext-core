@@ -9519,7 +9519,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   that are not drawn are counted at their own floor and the result cannot flip-flop. The list keeps
   rc-tabs' DOM shape (`.dock-nav > .dock-nav-wrap > .dock-nav-list > .dock-tab > .dock-tab-btn`),
   draws each rc-dock header once, and renders the overflow list's rows as `<li>` so rc-dock's
-  patched `TabCache` ignores their refs. Simple mode keeps rc-tabs' tab list unchanged.
+  patched `TabCache` ignores their refs. Simple mode keeps rc-tabs' tab list unchanged. (The
+  separate close-button hunk, `drag-ignore` and no focus move on a press on the "x", applies to every
+  tab group, Simple mode's closable floating tabs and dialogs included.)
 - **Alternatives:** (1) A large rc-tabs patch replacing its scrolling and visible-range logic —
   most of `TabNavList/index.js`, brittle on any rc-tabs upgrade, and the hiding attempt showed how
   fragile that road is. (2) A bundler alias replacing rc-tabs' `TabNavList` everywhere — global, so

@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom';
 // @vitest-environment jsdom
 import { readFileSync } from 'fs';
 import path from 'path';
@@ -6,10 +7,13 @@ import { act, cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
 import DockLayout, { DragDropDiv, LayoutData, TabBase, TabData } from 'rc-dock';
 import { resetActivationLatchForTesting } from '@renderer/services/window-activation.util';
+import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
+import { useInterfaceMode } from '@renderer/hooks/use-interface-mode.hook';
 import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
 import { installMiddleClickTabBarHandlers } from './platform-dock-layout-middle-click-handlers.util';
 import { focusTab } from './platform-dock-layout-storage.util';
 import { createRCDockTabFromTabInfo } from './platform-dock-tab.component';
+import { getGroups } from './platform-dock-layout-positioning.util';
 
 vi.mock('@renderer/hooks/papi-hooks', () => ({
   useLocalizedStrings: vi.fn(() => [{}]),
@@ -322,5 +326,58 @@ describe('PlatformDockLayout tab DOM contract', () => {
 
       expect(dockLayout.find(CLOSABLE_TAB_ID)).toBeUndefined();
     });
+  });
+});
+
+/**
+ * The close-button hunk is not limited to Power mode: in Simple mode it reaches the tabs that are
+ * closable there, which are floating tabs and dialogs (the tabs pinned in Simple mode's columns are
+ * not closable and get no "x").
+ */
+describe('Simple mode close button on a floating tab', () => {
+  beforeEach(() => {
+    vi.mocked(useIsPowerMode).mockReturnValue(false);
+    vi.mocked(useInterfaceMode).mockReturnValue(['simple', vi.fn(), true]);
+    const floatLayout: LayoutData = {
+      dockbox: { mode: 'horizontal', children: [] },
+      floatbox: {
+        mode: 'float',
+        children: [
+          {
+            tabs: [loadTab({ id: CLOSABLE_TAB_ID })],
+            activeId: CLOSABLE_TAB_ID,
+            x: 100,
+            y: 100,
+            w: 400,
+            h: 300,
+          },
+        ],
+      },
+    };
+    render(
+      <DockLayout
+        defaultLayout={floatLayout}
+        loadTab={loadTab}
+        groups={getGroups(false)}
+        style={{ width: 1200, height: 800 }}
+      />,
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.mocked(useIsPowerMode).mockReturnValue(true);
+    vi.mocked(useInterfaceMode).mockReturnValue(['power', vi.fn(), true]);
+  });
+
+  it('carries drag-ignore and keeps a press from moving focus', () => {
+    const closeButton = document.querySelector('.dock-fbox .dock-tab-close-btn');
+    if (!closeButton) throw new Error('a closable floating tab in Simple mode has no close button');
+
+    expect(closeButton).toHaveClass('drag-ignore');
+    const notPrevented = closeButton.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }),
+    );
+    expect(notPrevented).toBe(false);
   });
 });
