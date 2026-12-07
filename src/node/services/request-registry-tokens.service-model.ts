@@ -7,11 +7,9 @@ const CATEGORY_REQUEST_REGISTRY_TOKENS = 'requestRegistryTokens';
 
 /**
  * Serialized request type the C# data provider handles to mint a Paratext Registry access token.
- * Outside the `command:` category so extension code can't send it through PAPI; extensions are
- * meant to reach it only through the `requestRegistryTokens` elevated privilege. Main refuses it to
- * browser pages and web views with an insecure temporary stopgap, but other local clients can still
- * reach it until PT-2893 lands; see "Paratext Registry access tokens" in
- * `.context/standards/Security-Guide.md`.
+ * Main lets only the extension host process call it and only the data provider main launched
+ * register it; extensions are meant to reach it only through the `requestRegistryTokens` elevated
+ * privilege. See "Paratext Registry access tokens" in `.context/standards/Security-Guide.md`.
  */
 export const REGISTRY_TOKEN_REQUEST_TYPE = serializeRequestType(
   CATEGORY_REQUEST_REGISTRY_TOKENS,
@@ -19,8 +17,9 @@ export const REGISTRY_TOKEN_REQUEST_TYPE = serializeRequestType(
 );
 
 /**
- * What the C# handler returns. Expected failures come back as data rather than as a rejection
- * because a code thrown from C# does not reach TypeScript today (PT-4750).
+ * What the C# handler returns. Expected failures come back as data rather than as a rejection, a
+ * contract set while a code thrown from C# could not reach TypeScript; moving them to thrown codes
+ * is PT-4884.
  */
 export type RegistryAccessTokenWireResult =
   | RegistryAccessToken

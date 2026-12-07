@@ -12,7 +12,7 @@ import { CommentStatus, ConflictResolutionOptions, LanguageStrings, LegacyCommen
 import { PaletteDriver, PaletteKeyForwarding } from 'platform-bible-utils/experimental';
 import { Avatar as AvatarPrimitive, Checkbox as CheckboxPrimitive, ContextMenu as ContextMenuPrimitive, Dialog as DialogPrimitive, DropdownMenu as DropdownMenuPrimitive, Label as LabelPrimitive, Popover as PopoverPrimitive, Progress as ProgressPrimitive, RadioGroup as RadioGroupPrimitive, Select as SelectPrimitive, Separator as SeparatorPrimitive, Slider as SliderPrimitive, Switch as SwitchPrimitive, Tabs as RadixTabs, Tabs as TabsPrimitive, ToggleGroup as ToggleGroupPrimitive, Tooltip as TooltipPrimitive } from 'radix-ui';
 import React$1 from 'react';
-import { CSSProperties, ChangeEventHandler, ComponentProps, ComponentPropsWithRef, ComponentPropsWithoutRef, FC, FocusEventHandler, HTMLAttributes, LegacyRef, MutableRefObject, PropsWithChildren, ReactNode, Ref, RefObject } from 'react';
+import { CSSProperties, ChangeEventHandler, ComponentProps, ComponentPropsWithRef, ComponentPropsWithoutRef, FC, FocusEventHandler, HTMLAttributes, LegacyRef, MutableRefObject, PropsWithChildren, ReactNode, Ref, RefCallback, RefObject } from 'react';
 import * as ResizablePrimitive from 'react-resizable-panels';
 import { ToasterProps, toast as sonner } from 'sonner';
 import { Drawer as DrawerPrimitive } from 'vaul';
@@ -198,7 +198,9 @@ export type BookChapterControlProps = {
 	 * or DropdownMenu) — the transient focus blip that happens when the picker transitions between
 	 * book/chapter/verse views would otherwise collide with the outer scope's focus trap and dismiss
 	 * the popover. Modal mode gives the popover its own FocusScope that pauses the outer scope while
-	 * it's open, avoiding the collision.
+	 * it's open, avoiding the collision. A modal picker makes everything outside inert, its trigger
+	 * included, so it does not use the compact stay-open behavior after a quick-nav step: it closes
+	 * on an outside press and on Escape like any other modal popover.
 	 */
 	modal?: boolean;
 	/**
@@ -2292,7 +2294,8 @@ export declare function SelectBooks({ availableBookInfo, selectedBookIds, onChan
 type SelectBooksPickerProps = {
 	/**
 	 * Information about available books, formatted as a 123 character long string as defined in a
-	 * projects BooksPresent setting
+	 * project's BooksPresent setting. For a list of books that isn't a project's, build it with
+	 * `getBooksPresentFromBookIds`.
 	 */
 	availableBookInfo: string;
 	/** Array of currently selected book IDs */
@@ -2318,6 +2321,28 @@ type SelectBooksPickerProps = {
 	 * otherwise a search for one of its books lands on the bare "no book found".
 	 */
 	disabledSectionExplanations?: Partial<Record<Section, string>>;
+	/** Trigger text while no book is selected. Defaults to the localized "Select books". */
+	placeholder?: string;
+	/**
+	 * Trigger text while books are selected, such as a `summarizeSelectedBooks` summary. Defaults to
+	 * the localized "Books selected" followed by the count.
+	 */
+	customSelectedText?: string;
+	/**
+	 * Classes merged over the trigger's `tw:max-w-64 tw:justify-between`; yours win on conflict. Add
+	 * `tw:max-w-none` with `tw:w-full`.
+	 */
+	buttonClassName?: string;
+	/**
+	 * Classes merged over the dropdown's built-ins (500px wide, clamped to the viewport,
+	 * height-capped so the search input stays visible); yours win on conflict. Narrow it only to fit
+	 * somewhere tight, such as inside another popover, and keep the height cap.
+	 */
+	popoverContentClassName?: string;
+	/** Variant of the trigger button. Defaults to `outline`. */
+	buttonVariant?: ButtonProps["variant"];
+	/** Id of the trigger button. */
+	id?: string;
 };
 /**
  * A searchable dropdown (combobox) for picking multiple books from the Bible canon. It provides:
@@ -2330,7 +2355,7 @@ type SelectBooksPickerProps = {
  * This is the standalone picker used by {@link SelectBooks}, which additionally renders section
  * quick-select buttons and badges for the current selection.
  */
-export declare function SelectBooksPicker({ availableBookInfo, selectedBookIds, onChangeSelectedBookIds, localizedStrings, localizedBookNames, disabledSectionExplanations, }: SelectBooksPickerProps): import("react/jsx-runtime").JSX.Element;
+export declare function SelectBooksPicker({ availableBookInfo, selectedBookIds, onChangeSelectedBookIds, localizedStrings, localizedBookNames, disabledSectionExplanations, placeholder, customSelectedText, buttonClassName, popoverContentClassName, buttonVariant, id: triggerId, }: SelectBooksPickerProps): import("react/jsx-runtime").JSX.Element;
 export type ScrollGroupSelectorProps = {
 	/**
 	 * List of scroll group ids to show to the user. Either a `ScrollGroupId` or `undefined` for no
@@ -2438,11 +2463,114 @@ type SettingsListHeaderProps = {
  * @returns Formatted div with list header content
  */
 export declare function SettingsListHeader({ primary, secondary, includeSeparator, }: SettingsListHeaderProps): import("react/jsx-runtime").JSX.Element;
-type TabDropdownMenuProps = {
+type MenuContextProps = {
+	variant?: "default" | "muted";
+};
+/**
+ * Dropdown Menu components providing accessible dropdown menus and submenus. Built on Radix UI
+ * primitives and styled with Shadcn UI.
+ *
+ * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/dropdown-menu}
+ * @see Radix UI Documentation: {@link https://www.radix-ui.com/primitives/docs/components/dropdown-menu}
+ */
+export type DropdownMenuProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Root> & {
+	variant?: MenuContextProps["variant"];
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuSubTriggerProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuSubContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubContent>;
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Content>;
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
+	inset?: boolean;
+	variant?: "default" | "destructive";
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuCheckboxItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuRadioItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuLabelProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
+	inset?: boolean;
+};
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuSeparatorProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Separator>;
+/** @inheritdoc DropdownMenuProps */
+export type DropdownMenuShortcutProps = React$1.ComponentProps<"span">;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenu({ variant, ...props }: DropdownMenuProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuPortal({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Portal>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuTrigger({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Trigger>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuContent({ className, align, sideOffset, style, children, ref, onCloseAutoFocus, ...props }: DropdownMenuContentProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Group>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuItem({ className, inset, variant, ...props }: DropdownMenuItemProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuCheckboxItem({ className, children, checked, inset, ...props }: DropdownMenuCheckboxItemProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuRadioGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuRadioItem({ className, children, inset, ...props }: DropdownMenuRadioItemProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuLabel({ className, inset, ...props }: DropdownMenuLabelProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSeparator({ className, ...props }: DropdownMenuSeparatorProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuShortcut({ className, ...props }: DropdownMenuShortcutProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSub({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Sub>): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSubTrigger({ className, inset, children, ...props }: DropdownMenuSubTriggerProps): import("react/jsx-runtime").JSX.Element;
+/** @inheritdoc DropdownMenuProps */
+export declare function DropdownMenuSubContent({ className, style, children, ...props }: DropdownMenuSubContentProps): import("react/jsx-runtime").JSX.Element;
+type TabMenuSubmenuContentProps = Omit<DropdownMenuSubContentProps, "children"> & {
+	/** Any `data-*` attribute, for whoever needs to recognize the submenu's content */
+	[dataAttribute: `data-${string}`]: string | undefined;
+};
+type TabDropdownMenuItemsProps = {
 	/** The handler to use for menu commands */
 	onSelectMenuItem: SelectMenuItemHandler;
-	/** The menu data to show on the dropdown menu */
+	/** The menu data to show */
 	menuData: Localized<MultiColumnMenu>;
+	/**
+	 * Whether to head each section with its column label. Only takes effect when two or more sections
+	 * have items, since a lone section has nothing to be told apart from.
+	 */
+	showSectionHeadings?: boolean;
+	/**
+	 * Props for the content of every submenu. Submenus render in their own portal, outside the menu's
+	 * content, so anything that must recognize all of the menu's surfaces needs them here as well.
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	submenuContentProps?: TabMenuSubmenuContentProps;
+};
+type TabMenuTriggerRect = {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+};
+type TabMenuOverlayOptions = {
+	/** The trigger's rectangle; the menu opens below it, aligned with its start edge */
+	anchor: TabMenuTriggerRect;
+	/** Whether the menu was opened from the keyboard, so it opens with its first item focused */
+	focusFirstItem?: boolean;
+};
+type OpenTabMenuInOverlay = (menuData: Localized<MultiColumnMenu>, options: TabMenuOverlayOptions) => Promise<Localized<MenuItemContainingCommand> | undefined>;
+type TabDropdownMenuProps = Omit<TabDropdownMenuItemsProps, "showSectionHeadings" | "submenuContentProps"> & {
 	/** Defines a string value that labels the current element */
 	tabLabel: string;
 	/** Optional icon for the dropdown menu trigger. Defaults to hamburger icon. */
@@ -2458,7 +2586,16 @@ type TabDropdownMenuProps = {
 	 * renders.
 	 */
 	showSectionHeadings?: boolean;
-	/** Style variant for the app menubar component. */
+	/**
+	 * Opens the menu outside this document instead of in it. When set, the trigger hands the menu
+	 * data and its own position to this function and passes the item it settles with to
+	 * `onSelectMenuItem`; the menu is not rendered here at all. The overlay always heads the sections
+	 * with their column labels, whatever `showSectionHeadings` says, and ignores `variant`.
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	openMenuInOverlay?: OpenTabMenuInOverlay;
+	/** Style variant for the app menubar component. Not applied with `openMenuInOverlay`. */
 	variant?: "default" | "muted";
 	buttonVariant?: "default" | "ghost" | "outline" | "secondary";
 	/** Optional unique identifier */
@@ -2470,11 +2607,12 @@ type TabDropdownMenuProps = {
  * distinguished, while the groups of a submenu are divided by a line. Items show their tooltip on
  * hover and their `shortcut`, if any, at the end of the row. With `showSectionHeadings`, each
  * section is headed by its column label, except a column that sets `isHeaderHidden`, whose label
- * names the section for screen readers only.
+ * names the section for screen readers only. With `openMenuInOverlay`, the menu opens outside this
+ * document instead (in a web view, over the whole window).
  *
  * A child component can be passed in to show as an icon on the menu trigger button.
  */
-export function TabDropdownMenu({ onSelectMenuItem, menuData, tabLabel, icon, className, showSectionHeadings, variant, buttonVariant, id, }: TabDropdownMenuProps): import("react/jsx-runtime").JSX.Element;
+export function TabDropdownMenu({ onSelectMenuItem, menuData, tabLabel, icon, className, showSectionHeadings, openMenuInOverlay, variant, buttonVariant, id, }: TabDropdownMenuProps): import("react/jsx-runtime").JSX.Element;
 type TabToolbarCommonProps = {
 	/**
 	 * The handler to use for toolbar item commands related to the project menu. Here is a basic
@@ -2511,6 +2649,12 @@ type TabToolbarCommonProps = {
 	className?: string;
 	/** Icon that will be displayed on the Menu Button. Defaults to the hamburger menu icon. */
 	menuButtonIcon?: React$1.ReactNode;
+	/**
+	 * Opens the toolbar's menus outside this document instead of in it. See `OpenTabMenuInOverlay`.
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	openMenuInOverlay?: OpenTabMenuInOverlay;
 };
 export type TabToolbarProps = TabToolbarCommonProps & {
 	/**
@@ -2556,13 +2700,13 @@ export type TabToolbarProps = TabToolbarCommonProps & {
  * for toolbar icons followed by an optional view info menu icon. See the Tab Floating Menu Button
  * component for a menu component that takes up less screen real estate yet is always visible.
  */
-export declare function TabToolbar({ onSelectProjectMenuItem, onSelectViewInfoMenuItem, projectMenuData, tabViewMenuData, id, className, startAreaChildren, centerAreaChildren, endAreaChildren, menuButtonIcon, }: TabToolbarProps): import("react/jsx-runtime").JSX.Element;
+export declare function TabToolbar({ onSelectProjectMenuItem, onSelectViewInfoMenuItem, projectMenuData, tabViewMenuData, id, className, startAreaChildren, centerAreaChildren, endAreaChildren, menuButtonIcon, openMenuInOverlay, }: TabToolbarProps): import("react/jsx-runtime").JSX.Element;
 /**
  * Renders a TabDropdownMenu with a trigger button that looks like the menuButtonIcon or like the
  * default of three stacked horizontal lines (aka the hamburger). The menu "floats" over the content
  * so it is always visible. When clicked, it displays a dropdown menu with the projectMenuData.
  */
-export declare function TabFloatingMenu({ onSelectProjectMenuItem, projectMenuData, id, className, menuButtonIcon, }: TabToolbarCommonProps): import("react/jsx-runtime").JSX.Element;
+export declare function TabFloatingMenu({ onSelectProjectMenuItem, projectMenuData, id, className, menuButtonIcon, openMenuInOverlay, }: TabToolbarCommonProps): import("react/jsx-runtime").JSX.Element;
 export type TabKeyValueContent = {
 	key: string;
 	value: string;
@@ -2627,6 +2771,16 @@ export type ToolbarProps = React$1.PropsWithChildren<{
 	 * https://www.electronjs.org/docs/latest/tutorial/custom-title-bar#create-a-custom-title-bar
 	 */
 	shouldUseAsAppDragArea?: boolean;
+	/**
+	 * Application icon put at the very start of the toolbar (left side in ltr, right side in rtl).
+	 * Clicking it opens the app menu (the menu headed by the product name), as the application icon
+	 * does in Paratext 9; clicking it again closes the menu. Its accessible name comes from the icon
+	 * itself, e.g. an `img`'s `alt`. Without `menuData` there is no menu to open, so it renders as a
+	 * plain icon.
+	 *
+	 * @experimental This property is unstable and may change shape or disappear without notice
+	 */
+	appMenuIcon?: React$1.ReactNode;
 	/** Toolbar children to be put at the start of the toolbar (left side in ltr, right side in rtl) */
 	appMenuAreaChildren?: React$1.ReactNode;
 	/** Toolbar children to be put at the end of the toolbar (right side in ltr, left side in rtl) */
@@ -2659,7 +2813,7 @@ export declare function getToolbarOSReservedSpaceClassName(operatingSystem: stri
  *
  * @param {ToolbarProps} props - The props for the component.
  */
-export declare function Toolbar({ menuData, onOpenChange, onSelectMenuItem, className, id, children, appMenuAreaChildren, configAreaChildren, shouldUseAsAppDragArea, menubarVariant, }: ToolbarProps): import("react/jsx-runtime").JSX.Element;
+export declare function Toolbar({ menuData, onOpenChange, onSelectMenuItem, className, id, children, appMenuIcon, appMenuAreaChildren, configAreaChildren, shouldUseAsAppDragArea, menubarVariant, }: ToolbarProps): import("react/jsx-runtime").JSX.Element;
 export type ToolbarCompoundLabelProps = {
 	/** The field that identifies the item — a book abbreviation, project short name, marker code. */
 	primary: React$1.ReactNode;
@@ -2700,6 +2854,11 @@ export type ToolbarCompoundLabelProps = {
  * absorb ~all of it, so it clips to nothing before the primary gives up a character — and the
  * primary keeps an ellipsis of its own rather than being cut mid-glyph by the trigger's
  * `overflow-hidden`. Only the abbreviation and dropped steps need the caller to say so.
+ *
+ * Hover is read from the control the label sits in (the nearest `button` or `combobox` ancestor, or
+ * the label itself when there is none), and the tooltip opens clear of that whole control rather
+ * than of the text alone. Keyboard focus is read from the nearest button, combobox or element with
+ * a `tabindex`.
  */
 export declare function ToolbarCompoundLabel({ primary, secondary, separator, secondaryFirst, showSecondary, isPartial, fullText, className, }: ToolbarCompoundLabelProps): import("react/jsx-runtime").JSX.Element;
 declare const UI_LANGUAGE_SELECTOR_STRING_KEYS: readonly [
@@ -2895,7 +3054,7 @@ export declare const PopoverPortalContainerProvider: ({ container, children, }: 
 	children: React$1.ReactNode;
 }) => import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Popover */
-export declare function PopoverContent({ className, align, sideOffset, style, ...props }: React$1.ComponentProps<typeof PopoverPrimitive.Content>): import("react/jsx-runtime").JSX.Element;
+export declare function PopoverContent({ className, align, sideOffset, style, ref, onCloseAutoFocus, ...props }: React$1.ComponentProps<typeof PopoverPrimitive.Content>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Popover */
 export declare function PopoverAnchor({ ...props }: React$1.ComponentProps<typeof PopoverPrimitive.Anchor>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Popover */
@@ -3576,8 +3735,25 @@ export declare function CommandList({ className, ...props }: React$1.ComponentPr
 export declare function CommandEmpty({ className, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Empty>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Command */
 export declare function CommandGroup({ className, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Group>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc Command */
-export declare function CommandItem({ className, children, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Item>): import("react/jsx-runtime").JSX.Element;
+/**
+ * An item in a {@link Command} list. It renders a check mark on its leading side, controlled by the
+ * `data-checked` attribute:
+ *
+ * - In a list where rows can be checked, pass `data-checked={isSelected}` on **every** row, so
+ *   unchecked rows (`false`) keep the check's space and all labels line up.
+ * - On rows that are never checkable (command palettes, grids), omit `data-checked`: no check is
+ *   rendered.
+ *
+ * `data-checked` also sets `aria-checked`, so screen readers announce each row as checked or not
+ * checked. Pass your own `aria-checked` to override it (for example `'mixed'`). Do not draw a check
+ * of your own alongside it.
+ *
+ * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/command}
+ * @see cmdk Documentation: {@link https://cmdk.paco.me/}
+ */
+export declare function CommandItem({ className, children, "data-checked": dataChecked, ...props }: React$1.ComponentProps<typeof CommandPrimitive.Item> & {
+	"data-checked"?: boolean | "true" | "false";
+}): import("react/jsx-runtime").JSX.Element;
 /**
  * Context Menu component displays a menu to the user — such as a set of actions or functions,
  * triggered by a right-click or long-press.
@@ -3597,7 +3773,7 @@ export declare function ContextMenuSub({ ...props }: React$1.ComponentProps<type
 /** @inheritdoc ContextMenu */
 export declare function ContextMenuRadioGroup({ ...props }: React$1.ComponentProps<typeof ContextMenuPrimitive.RadioGroup>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc ContextMenu */
-export declare function ContextMenuContent({ className, style, ...props }: React$1.ComponentProps<typeof ContextMenuPrimitive.Content> & {
+export declare function ContextMenuContent({ className, style, ref, onCloseAutoFocus, ...props }: React$1.ComponentProps<typeof ContextMenuPrimitive.Content> & {
 	side?: "top" | "right" | "bottom" | "left";
 }): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc ContextMenu */
@@ -3703,78 +3879,6 @@ export declare function DrawerFooter({ className, ...props }: React$1.ComponentP
 export declare function DrawerTitle({ className, ...props }: React$1.ComponentProps<typeof DrawerPrimitive.Title>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Drawer */
 export declare function DrawerDescription({ className, ...props }: React$1.ComponentProps<typeof DrawerPrimitive.Description>): import("react/jsx-runtime").JSX.Element;
-type MenuContextProps = {
-	variant?: "default" | "muted";
-};
-/**
- * Dropdown Menu components providing accessible dropdown menus and submenus. Built on Radix UI
- * primitives and styled with Shadcn UI.
- *
- * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/dropdown-menu}
- * @see Radix UI Documentation: {@link https://www.radix-ui.com/primitives/docs/components/dropdown-menu}
- */
-export type DropdownMenuProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Root> & {
-	variant?: MenuContextProps["variant"];
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuSubTriggerProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuSubContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.SubContent>;
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuContentProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Content>;
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
-	inset?: boolean;
-	variant?: "default" | "destructive";
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuCheckboxItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuRadioItemProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuLabelProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
-	inset?: boolean;
-};
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuSeparatorProps = React$1.ComponentProps<typeof DropdownMenuPrimitive.Separator>;
-/** @inheritdoc DropdownMenuProps */
-export type DropdownMenuShortcutProps = React$1.ComponentProps<"span">;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenu({ variant, ...props }: DropdownMenuProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuPortal({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Portal>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuTrigger({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Trigger>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuContent({ className, align, sideOffset, style, children, ...props }: DropdownMenuContentProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Group>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuItem({ className, inset, variant, ...props }: DropdownMenuItemProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuCheckboxItem({ className, children, checked, inset, ...props }: DropdownMenuCheckboxItemProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuRadioGroup({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuRadioItem({ className, children, inset, ...props }: DropdownMenuRadioItemProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuLabel({ className, inset, ...props }: DropdownMenuLabelProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSeparator({ className, ...props }: DropdownMenuSeparatorProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuShortcut({ className, ...props }: DropdownMenuShortcutProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSub({ ...props }: React$1.ComponentProps<typeof DropdownMenuPrimitive.Sub>): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSubTrigger({ className, inset, children, ...props }: DropdownMenuSubTriggerProps): import("react/jsx-runtime").JSX.Element;
-/** @inheritdoc DropdownMenuProps */
-export declare function DropdownMenuSubContent({ className, style, children, ...props }: DropdownMenuSubContentProps): import("react/jsx-runtime").JSX.Element;
 /**
  * The Empty component displays a centered zero-state message — typically a title, description, and
  * an optional action — for when there is no content to show. The component is built and styled by
@@ -3897,7 +4001,7 @@ export type SelectTriggerProps = React$1.ComponentProps<typeof SelectPrimitive.T
 /** @inheritdoc Select */
 export declare function SelectTrigger({ className, size, children, ...props }: SelectTriggerProps): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Select */
-export declare function SelectContent({ className, children, position, align, style, ...props }: React$1.ComponentProps<typeof SelectPrimitive.Content>): import("react/jsx-runtime").JSX.Element;
+export declare function SelectContent({ className, children, position, align, style, onCloseAutoFocus, ...props }: React$1.ComponentProps<typeof SelectPrimitive.Content>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Select */
 export declare function SelectLabel({ className, ...props }: React$1.ComponentProps<typeof SelectPrimitive.Label>): import("react/jsx-runtime").JSX.Element;
 /** @inheritdoc Select */
@@ -4395,6 +4499,121 @@ export type RetryablePromiseState<T> = {
  */
 export declare const useRetryablePromise: <T>(promiseFactoryCallback: (() => Promise<T>) | undefined) => RetryablePromiseState<T>;
 /**
+ * Options for {@link useEventSeededState}.
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type EventSeededStateOptions<T> = {
+	/**
+	 * Reads the current value. Rejects if the read fails. An answer that `isValid` rejects is
+	 * ignored.
+	 *
+	 * WARNING: MUST BE STABLE - const or wrapped in useCallback. A reference that is updated every
+	 * render restarts the seed every render.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	read: () => Promise<unknown>;
+	/**
+	 * The event that announces new values, or `undefined` while it is not yet available. An emitted
+	 * payload that `isValid` rejects is ignored.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	event: PlatformEvent<unknown> | undefined;
+	/**
+	 * Whether a payload from `read` or `event` is a well-formed value.
+	 *
+	 * WARNING: MUST BE STABLE - const or wrapped in useCallback. A reference that is updated every
+	 * render restarts the seed every render.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	isValid: (value: unknown) => value is T;
+	/**
+	 * How many times a rejected seed read is retried. Defaults to 10.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	seedRetries?: number;
+	/**
+	 * Milliseconds to wait between seed retries. Defaults to 3000.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	seedRetryDelayMs?: number;
+	/**
+	 * Milliseconds between re-reads while `shouldRecheck` holds for the current value. Leave
+	 * `undefined` to never re-read on a timer.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	recheckIntervalMs?: number;
+	/**
+	 * Whether to re-read every `recheckIntervalMs`, given the current value, or `undefined` while
+	 * none is known. Use it when the value may be stale in a way the event will not correct. Defaults
+	 * to never. A failed or invalid seed is recovered by an event, or by the recheck if this returns
+	 * `true` for `undefined`.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	shouldRecheck?: (value: T | undefined) => boolean;
+	/**
+	 * Whether to track the value at all. While `false` the value is reset to `undefined`, nothing is
+	 * read and emitted events are ignored. Defaults to `true`.
+	 *
+	 * @experimental This option is unstable and may change or disappear without notice
+	 */
+	enabled?: boolean;
+};
+/**
+ * What {@link useEventSeededState} reports.
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type EventSeededState<T> = {
+	/**
+	 * The latest valid value, or `undefined` until one arrives (or while the hook is disabled).
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	value: T | undefined;
+	/**
+	 * Whether every seed read was rejected and retries ran out. Clears whenever a value is applied,
+	 * from an event or from a recheck. A seed whose last retry is rejected after a recheck has
+	 * supplied a value sets it again, so do not read it as "no value is held", nor a held value as
+	 * "the seed was never rejected".
+	 *
+	 * @experimental This property is unstable and may change or disappear without notice
+	 */
+	hasSeedFailed: boolean;
+};
+/**
+ * Tracks a value that is announced by an event and can also be read on demand.
+ *
+ * An event has no replay: a subscriber that mounts after the last emission never hears about the
+ * current value. So the hook seeds the value with `read` (retrying while the read is rejected, for
+ * example while the service behind it is still starting) and then follows `event`.
+ *
+ * An event is always newer than a read that was already in flight when the event arrived, so the
+ * event wins: such a read result is dropped, and an event also ends any pending seed retries. A
+ * recheck does not end them, so a seed read can still follow a value a recheck supplied.
+ *
+ * Some values can go stale without a further event (for example when the emitter is restarted). For
+ * those, `shouldRecheck` plus `recheckIntervalMs` re-read the value on a timer for as long as it
+ * says the value needs it.
+ *
+ * Deliberately takes `read` and `event` as callbacks rather than using PAPI itself, so this library
+ * stays free of any PAPI dependency and both the renderer and extension web views can use it with
+ * their own command-sending and event mechanisms.
+ *
+ * @param options See {@link EventSeededStateOptions}. `read` and `isValid` MUST BE STABLE - const or
+ *   wrapped in useCallback. The references must not be updated every render.
+ * @returns See {@link EventSeededState}.
+ * @experimental This hook is unstable and may change or disappear without notice
+ */
+export declare function useEventSeededState<T>({ read, event, isValid, seedRetries, seedRetryDelayMs, recheckIntervalMs, shouldRecheck, enabled, }: EventSeededStateOptions<T>): EventSeededState<T>;
+/**
  * Adds a CSS stylesheet to the current document in a
  * [`style`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/style) element
  *
@@ -4470,6 +4689,115 @@ export declare const useViewVisibility: () => boolean;
  *   effect re-firing on every visibility flip.
  */
 export declare function useRunWhenVisible(isViewVisible: boolean, run: () => void): () => void;
+/**
+ * Whether this window is a web view, meaning it is not the top window. In a web view `window.top`
+ * is the host window: the web view's setup script deletes it, but `top` cannot be deleted, so the
+ * deletion does nothing (`web-view.service-shard.ts`, the `imports` string). The main document is
+ * its own top window. A missing or unreadable `top` also counts as a web view.
+ *
+ * @returns `true` inside a web view (or when `window.top` is missing or unreadable), `false` in the
+ *   main document
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export declare function isRunningInWebView(): boolean;
+/**
+ * Decides whether closing a menu or popover must not return focus to its trigger.
+ *
+ * Returning focus across frames closes the menu the user just opened elsewhere, so focus stays
+ * where the user put it when that is a web view (`activeElement` is an `<iframe>`) or, inside a web
+ * view, when the window no longer has focus. In the main document `!hasFocus()` can only mean the
+ * OS window was deactivated (a click into a web view leaves the document focused with the iframe as
+ * active element), so restoring the trigger there is safe and helps keyboard users returning from
+ * another application. Inside a web view it is ambiguous (switching applications versus clicking
+ * into another frame) and stays suppressed.
+ *
+ * It decides only whether to suppress; {@link useDismissOnWindowBlur} restores the trigger itself in
+ * the main-document case.
+ *
+ * @param doc The document the surface renders in
+ * @param isInWebView Whether that document's window is a web view; see {@link isRunningInWebView}
+ * @returns `true` when focus must not be returned to the trigger
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export declare function shouldSuppressFocusReturn(doc: Document, isInWebView: boolean): boolean;
+type DismissOnWindowBlurProps<T extends HTMLElement> = {
+	/** The caller's own ref for the content element (function or object), if any */
+	ref?: React$1.Ref<T>;
+	/** The caller's own close-auto-focus handler, if any */
+	onCloseAutoFocus?: (event: Event) => void;
+};
+/**
+ * Treats the window losing focus as a press outside the calling surface, so an open menu or popover
+ * dismisses itself.
+ *
+ * Web views are iframes, so a click in another web view, or in another application, never produces
+ * a `pointerdown` in this document and Radix's outside-press detection never runs. Native menus
+ * close when their application is deactivated; this hook gives Radix surfaces the same behavior.
+ * From mount until unmount, a `blur` on `window` dispatches a synthetic `pointerdown` on the
+ * content's parent element. A closed surface has no content node (unmounted) or a content node
+ * marked `data-state="closed"` (animating out), and the blur is ignored in both cases, so a
+ * mounted-but-closed surface never presses on an unrelated open layer. Radix's `DismissableLayer`
+ * listens for `pointerdown` on the owner document and does not check `isTrusted`, so the event
+ * takes its normal outside-press path: `onPointerDownOutside` runs and can call `preventDefault()`
+ * to keep the surface open, and a surface whose `open` is controlled without an `onOpenChange`
+ * stays open.
+ *
+ * The press lands "outside this surface, but inside whatever hosts it". A popover portaled into a
+ * dialog (via `PopoverPortalContainerProvider`) closes while the dialog's own `DismissableLayer`
+ * sees an inside press and stays open. A popover or menu portaled to `document.body` is pressed on
+ * from its own Radix popper wrapper (`data-radix-popper-content-wrapper`, what `parentElement`
+ * resolves to there), which is outside it. A modal menu opened from inside a dialog is protected by
+ * Radix anyway: a layer below the top-most layer that disables outside pointer events does not
+ * dismiss.
+ *
+ * Focus rule: a dismissal caused by a click into another frame does not return focus to the
+ * trigger. The user has already put focus somewhere else, and Radix's default close-auto-focus
+ * would pull it back: a menu closing in one frame by returning focus to its trigger blurs the main
+ * window, which would close the menu the user just opened in another frame. The returned
+ * `onCloseAutoFocus` calls `preventDefault()` per {@link shouldSuppressFocusReturn}: when the active
+ * element is an `<iframe>` (the user clicked into a web view from this document), or when this
+ * window is a web view whose document has lost focus (the user clicked into another frame, or
+ * switched applications). In the main document a lost `document.hasFocus()` can only mean the OS
+ * window was deactivated, so the hook focuses the trigger itself and prevents Radix's default.
+ * After an outside interaction, which the synthetic press is, the non-modal Popover and the Menubar
+ * would skip their own restore, while a modal DropdownMenu would restore anyway; the outcome is the
+ * same for all three. The trigger is the element whose `aria-controls` names the content's `id`,
+ * looked up at close and, failing that, as found when the content mounted; else the element the
+ * content's `aria-labelledby` names. A surface without either (a context menu) restores nothing.
+ * Focus is never taken from an element the user focused elsewhere. Any other close, such as Escape
+ * or a click elsewhere in this document, restores focus as usual. The rule reads state at close
+ * time rather than remembering that a blur dismissal happened: Radix runs close-auto-focus from its
+ * own timer after an asynchronous unmount, so a flag cleared by a timeout loses that race under
+ * load.
+ *
+ * The synthetic press is untrusted and carries a window-blur marker (checked by the internal
+ * `isWindowBlurPress`). The focus modality tracker and the overlay service's press recorder skip
+ * it, and the overlay service's own surfaces ignore it. Window service gesture tracking, the
+ * content-zoom bootstrap and the editor's selection snapshot see it and were judged benign. Another
+ * document-level `pointerdown` listener that must ignore it can check the marker the same way.
+ *
+ * Hidden-view case (the repo's rule on hidden views): a keyboard tab switch can hide a pane that
+ * holds an open menu. The blur listener then dismisses it on the next window blur, which is
+ * harmless, so there is deliberately no catch-up logic. The one deliberate exception is a non-modal
+ * compact `BookChapterControl`: its `onInteractOutside` prevents this hook's synthetic press from
+ * dismissing it, so it stays open while its tab is hidden and closes through its trigger once the
+ * tab is visible again, or on Escape with focus in it.
+ *
+ * @param props The caller's `ref` and `onCloseAutoFocus` for the Radix Content. Both still work:
+ *   the ref receives the element too, and the caller's handler runs first and can itself prevent
+ *   the default.
+ * @returns `ref`: ref callback to attach to the surface's content element. The element is `null`
+ *   while the surface is closed, which makes the blur a no-op. Its identity is stable unless
+ *   `props.ref` changes. `onCloseAutoFocus`: handler to pass to the content. Spread both onto the
+ *   Radix Content.
+ * @experimental This export is unstable and may change shape or disappear without notice
+ */
+export declare function useDismissOnWindowBlur<T extends HTMLElement>({ ref: forwardedRef, onCloseAutoFocus: forwardedOnCloseAutoFocus, }: DismissOnWindowBlurProps<T>): {
+	/** Ref callback for the Radix Content; also forwards the caller's ref */
+	ref: React$1.RefCallback<T>;
+	/** Close-auto-focus handler for the Radix Content; also calls the caller's handler */
+	onCloseAutoFocus: (event: Event) => void;
+};
 /**
  * Tracks whether `scrollerRef`'s element still has content below the fold.
  *

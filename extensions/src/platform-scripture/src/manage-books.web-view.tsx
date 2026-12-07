@@ -18,7 +18,11 @@
  * platform commands ship.
  */
 import papi, { logger } from '@papi/frontend';
-import { useLocalizedStrings, useProjectSetting } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useLocalizedStrings,
+  useProjectSetting,
+} from '@papi/frontend/react';
 import { WebViewProps } from '@papi/core';
 import { Canon } from '@sillsdev/scripture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,14 +37,12 @@ import {
   type ProjectSelectorProject,
 } from 'platform-bible-react/experimental';
 import {
-  formatReplacementString,
   getErrorMessage,
   makeProjectSelectorCustomData,
   normalizeFullName,
   normalizeProjectId,
   notifyProjectOpenBlocked,
   NotifyProjectOpenBlockedDependencies,
-  resolveLocalizedString,
 } from 'platform-bible-utils';
 import { getBookIdsFromBooksPresent } from 'platform-bible-utils/experimental';
 import { useOpenProjectTabs } from './hooks/use-open-project-tabs';
@@ -59,6 +61,7 @@ import {
   MutationResult,
   MANAGE_BOOKS_DIALOG_STRING_KEYS,
 } from './manage-books-dialog/manage-books-dialog.component';
+import { MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY } from './manage-books-dialog/manage-books-dialog.types';
 import {
   GREEK_ESTHER_TEMPLATE_PICKER_STRING_KEYS,
   GreekEstherTemplate,
@@ -455,8 +458,6 @@ global.webViewComponent = function ManageBooksWebView({
   // Pull all the localization strings the dialog + picker need in one batch. Including the
   // picker keys here ensures the inline-rendered picker reads from the same string map and
   // localization fetches happen as a single round-trip.
-  // (Hoisted above the project-change effect so the effect can read the localized title
-  // template when computing the new tab title.)
   const stringKeys = useMemo(
     () => [
       ...MANAGE_BOOKS_DIALOG_STRING_KEYS,
@@ -473,94 +474,34 @@ global.webViewComponent = function ManageBooksWebView({
   // invocation), seed the projectId from the first available scripture project
   // once the manage-books NetworkObject resolves. The setter is a no-op when
   // projectId is already set so this only fires for the cold-open case.
-  //
-  // Also recompute the dock-tab title from the new project's `platform.name`
-  // setting and pass it to `updateWebViewDefinition` so the tab label tracks
-  // project switches in real time. Mirrors `manage-books.web-view-provider.ts`
-  // getWebView's title shape:
-  //   `${titleTemplate}` when no project, otherwise
-  //   `${titleTemplate} — {projectName}` (formatted via formatReplacementString).
-  // Keeping these two title-construction sites in sync is intentional — the
-  // initial title (provider) and update title (here) MUST match so the user
-  // does not see the title shape change between cold-open and project switch.
-  // Persist projectId to the web view's saved state on change. Kept as its own
-  // effect so the title-update effect below can be triggered by `projectId`-only
-  // and not get cancelled when `setPersistedProjectId` triggers a re-render.
   useEffect(() => {
     if (projectId && projectId !== persistedProjectId) {
       setPersistedProjectId(projectId);
     }
   }, [projectId, persistedProjectId, setPersistedProjectId]);
 
-  // Update the dock-tab title (and projectId) on project change so the tab
-  // label tracks the active project in real time. Mirrors
-  // `manage-books.web-view-provider.ts:getWebView` so the
-  // initial title (cold open) and update title (project switch) both produce
-  // `${titleTemplate}` (no project) or `${titleTemplate} — {projectName}`.
-  //
-  // `lastTitleInputRef` dedupes when this effect re-runs without changing what the title would
-  // say. It keys on the template as well as the project because the template starts out as the
-  // English fallback and is replaced when the localization service delivers a translation —
-  // keying on `projectId` alone would strand the English title for the rest of the session.
-  // Every re-run first runs the previous cleanup, which cancels that run's fetch, so the cleanup
-  // forgets the input unless its run already applied the title; otherwise a re-run with the same
-  // input would return early and nothing would replace the cancelled fetch.
-  const lastTitleInputRef = useRef<{ projectId: string; titleTemplate: string } | undefined>(
-    undefined,
-  );
+  // Keep the dock-tab title (and projectId) in step with the selected project.
+  // Built from the same localize key `manage-books.web-view-provider.ts` uses for
+  // the initial title, so the title does not change shape on a project switch.
+  const tabTitle = useLocalizedProjectTitle({
+    localizeKey: MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY,
+    projectId,
+  });
   useEffect(() => {
-    if (!projectId) return undefined;
-
-    // Resolved outside the async body so it can take part in the dedupe key; an unresolved lookup
-    // comes back as the raw key, which is a defined string, so a nullish check never fires on it.
-    const titleTemplate = resolveLocalizedString(
-      localizedStrings['%manageBooks_dialog_title%'],
-      'Manage books',
-    );
-    const lastInput = lastTitleInputRef.current;
-    if (lastInput?.projectId === projectId && lastInput.titleTemplate === titleTemplate)
-      return undefined;
-    lastTitleInputRef.current = { projectId, titleTemplate };
-
-    let cancelled = false;
-    let applied = false;
-    (async () => {
-      // Resolve the projectName (display name) the same way the provider does:
-      // `platform.name` setting, falling back to projectId when unavailable.
-      let projectName: string | undefined;
-      try {
-        const pdp = await papi.projectDataProviders.get('platform.base', projectId);
-        const nameSetting = await pdp.getSetting('platform.name');
-        projectName = typeof nameSetting === 'string' ? nameSetting : projectId;
-      } catch {
-        projectName = projectId;
-      }
-      if (cancelled) return;
-
-      const title = projectName
-        ? formatReplacementString(`${titleTemplate} — {projectName}`, { projectName })
-        : titleTemplate;
-
-      applied = true;
-      try {
-        const ok = updateWebViewDefinition({ projectId, title });
-        if (!ok) {
-          logger.debug(
-            `manage-books: updateWebViewDefinition returned false (likely racing the saved-definition lifecycle)`,
-          );
-        }
-      } catch (e) {
-        logger.warn(
-          `manage-books: updateWebViewDefinition threw: ${e instanceof Error ? e.message : String(e)}`,
+    if (!projectId || tabTitle === undefined) return;
+    try {
+      const ok = updateWebViewDefinition({ projectId, title: tabTitle });
+      if (!ok) {
+        logger.debug(
+          `manage-books: updateWebViewDefinition returned false (likely racing the saved-definition lifecycle)`,
         );
       }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (!applied) lastTitleInputRef.current = undefined;
-    };
-  }, [projectId, updateWebViewDefinition, localizedStrings]);
+    } catch (e) {
+      logger.warn(
+        `manage-books: updateWebViewDefinition threw: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }, [projectId, tabTitle, updateWebViewDefinition]);
 
   // Build a typed subset for the picker by copying the picker's keys out of the shared map.
   // This avoids a `as`-assertion (banned by no-type-assertion lint rule) at the wire boundary.

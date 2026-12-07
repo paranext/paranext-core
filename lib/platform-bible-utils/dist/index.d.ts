@@ -1743,6 +1743,32 @@ export type MenuItemBase = OrderedItem & {
 	 * @experimental This field is unstable and may change or disappear without notice
 	 */
 	iconNameAfter?: string;
+	/**
+	 * When-expression controlling whether this menu item is visible. If not provided, the item is
+	 * always visible. Expressions reference context keys (see `papi.contextKeys`) and support `&& ||
+	 * ! == != ( )`, single-quoted strings, numbers, `true`/`false`, and `{templateVar}` segments in
+	 * property references (web view menus provide `{webViewId}`, `{webViewType}`, and `{projectId}`;
+	 * the main menu provides none). Example: `"myExtension.project.{projectId}.isEditable &&
+	 * !platform.someFlag"`
+	 *
+	 * @experimental This field is unstable and may change or disappear without notice
+	 */
+	when?: string;
+	/**
+	 * When-expression controlling whether this menu item is enabled. If not provided, the item is
+	 * always enabled. Same grammar as {@link MenuItemBase.when}.
+	 *
+	 * @experimental This field is unstable and may change or disappear without notice
+	 */
+	enabledWhen?: string;
+	/**
+	 * Whether this menu item is currently disabled. Computed at runtime from
+	 * {@link MenuItemBase.enabledWhen} by `evaluateMenu` — NOT allowed in menus.json contributions
+	 * (rejected by the schema).
+	 *
+	 * @experimental This field is unstable and may change or disappear without notice
+	 */
+	disabled?: boolean;
 };
 /** Menu item that hosts a submenu */
 export type MenuItemContainingSubmenu = MenuItemBase & {
@@ -1778,6 +1804,22 @@ export type MenuItemContainingCommand = MenuItemBase & {
 	 * @experimental This field is unstable and may change or disappear without notice
 	 */
 	shortcut?: string;
+	/**
+	 * When-expression controlling whether this menu item shows a checkmark. If provided, the item
+	 * renders as a checkbox-style item (checked or unchecked); if not provided, the item renders as a
+	 * plain item. Same grammar as {@link MenuItemBase.when}.
+	 *
+	 * @experimental This field is unstable and may change or disappear without notice
+	 */
+	checkedWhen?: string;
+	/**
+	 * Whether this menu item's checkbox is currently checked. Computed at runtime from
+	 * {@link MenuItemContainingCommand.checkedWhen} by `evaluateMenu` — NOT allowed in menus.json
+	 * contributions (rejected by the schema).
+	 *
+	 * @experimental This field is unstable and may change or disappear without notice
+	 */
+	checked?: boolean;
 };
 /**
  * Group of menu items that can be combined with other groups to form a single context menu/submenu.
@@ -2060,6 +2102,7 @@ export declare const menuDocumentSchema: {
 					command?: undefined;
 					iconPathBefore?: undefined;
 					iconPathAfter?: undefined;
+					checkedWhen?: undefined;
 				};
 				required: string[];
 			} | {
@@ -2073,6 +2116,10 @@ export declare const menuDocumentSchema: {
 						type: string;
 					};
 					iconPathAfter: {
+						description: string;
+						type: string;
+					};
+					checkedWhen: {
 						description: string;
 						type: string;
 					};
@@ -2118,6 +2165,14 @@ export declare const menuDocumentSchema: {
 					type: string;
 				};
 				iconNameAfter: {
+					description: string;
+					type: string;
+				};
+				when: {
+					description: string;
+					type: string;
+				};
+				enabledWhen: {
 					description: string;
 					type: string;
 				};
@@ -2467,8 +2522,15 @@ export declare function normalizeScriptureSpaces(str: string): string;
  * Note that this will not work properly if there ever exist any properties of USJ document or USJ
  * markers other than `content` that are complex objects like arrays or objects as the properties
  * are shallow equaled.
+ *
+ * @param options `ignoreDirectionMarks`: also treat text that differs only by left-to-right
+ *   (U+200E) or right-to-left (U+200F) marks as equal, as Paratext 9 does when deciding whether a
+ *   save changed anything. Off by default because a sync that adopts incoming text must still see
+ *   an added direction mark.
  */
-export declare function areUsjContentsEqualExceptWhitespace(a: Usj | undefined, b: Usj | undefined): boolean;
+export declare function areUsjContentsEqualExceptWhitespace(a: Usj | undefined, b: Usj | undefined, options?: {
+	ignoreDirectionMarks?: boolean;
+}): boolean;
 /**
  * Collects the distinct markers actually present in a USJ document.
  *
@@ -3535,6 +3597,20 @@ export declare const SEARCH_WHITESPACE_GROUP_PREFIX = "ws";
 /** Options controlling how {@link IUsjReaderWriter.search} performs its search */
 export type UsjSearchOptions = {
 	/**
+	 * Zero-width tests that a match's start and end must each pass, unless that end sits where the
+	 * block changes: an offset in the concatenated text where the adjacent text nodes belong to
+	 * different block-level markers. A match failing one is discarded.
+	 *
+	 * This is how a word restriction reaches a word at a block's edge. The regex itself sees
+	 * neighboring blocks joined with nothing between them, so a lookaround in it reads `Isaac` at the
+	 * end of a paragraph and `And` at the start of the next as `IsaacAnd`, which is no word boundary.
+	 * Unlike a lookaround, a test here cannot make the regex try a different length of match.
+	 */
+	wordEdges?: {
+		start?: RegExp;
+		end?: RegExp;
+	};
+	/**
 	 * Optional set of marker styles (e.g., 'p', 'q1', 'nd') to include in the search. When provided,
 	 * only text within markers whose style is in this set will be searched. Text inside markers not
 	 * in this set (e.g., footnotes, cross-references) will be excluded. When omitted, all text is
@@ -3546,7 +3622,9 @@ export type UsjSearchOptions = {
 	 * positions are mapped back to the original string. This is required for correct
 	 * `ignoreDiacritics` behaviour on NFC source text: a pre-composed character such as `é` (U+00E9)
 	 * will not match `e[combining]*` unless the text is first decomposed. Returned `text` values are
-	 * always slices of the original (non-NFD) string.
+	 * always slices of the original (non-NFD) string. A match that starts or ends inside an original
+	 * character (for example part of a Hangul syllable, stored precomposed or decomposed) is not
+	 * returned.
 	 */
 	normalizationForm?: "NFD";
 	/**
@@ -3616,8 +3694,31 @@ export type UsjReaderWriterOptions = {
 	 */
 	markersMap?: MarkersMap;
 	/**
-	 * Whether the transformations should preserve invisible characters as in Paratext 9
-	 * (`ScrText.Settings.AllowInvisibleChars`).
+	 * The Paratext project setting "Allow invisible characters" (`AllowInvisibleChars` in
+	 * `Settings.xml`, `ScrText.Settings.AllowInvisibleChars` in ParatextData) of the project this USJ
+	 * belongs to. Pass the value of the project setting `platformScripture.allowInvisibleCharacters`
+	 * for that project — `useProjectSetting(projectId, 'platformScripture.allowInvisibleCharacters',
+	 * false)` in a web view, `getSetting('platformScripture.allowInvisibleCharacters')` on the
+	 * project's `platform.base` PDP elsewhere. It can be left unset for USJ that belongs to no
+	 * Paratext project, or when nothing reads USFM text from this instance.
+	 *
+	 * It decides how a no-break space (U+00A0) in the USJ text is spelled in the USFM this class
+	 * writes ({@link IUsjReaderWriter.toUsfm}), matching what Paratext reads and writes for that
+	 * project. It covers text content and the values of attribute markers such as `\ca`, `\va` and
+	 * `\cat`; a value in a marker's `|` attribute list (`lemma`, a milestone's `who`, a figure's
+	 * `src`) is written exactly as the USJ holds it, as ParatextData writes one:
+	 *
+	 * - `false`: the project's USFM spells a no-break space `~`, so U+00A0 in text is written as `~`.
+	 *   The USJ text Platform.Bible gets for such a project never contains `~` (an attribute value
+	 *   can: ParatextData keeps a `~` in most attribute values as written); a `~` that is in the text
+	 *   anyway is written as `~` too, so Paratext saves it as a no-break space. A literal tilde
+	 *   cannot be represented in text.
+	 * - `true`: `~` is an ordinary character (a literal tilde) and U+00A0 is written as itself, so the
+	 *   two stay distinct. Writing this project's USJ with `false` would turn every no-break space
+	 *   into a literal tilde when the USFM is saved.
+	 *
+	 * Nothing else depends on it: searching and every location and index conversion read the USJ, and
+	 * `~` and U+00A0 are each one UTF-16 code unit, so USFM indices are the same either way.
 	 *
 	 * Defaults to `false`
 	 */
@@ -4825,6 +4926,62 @@ export declare function compareProjectsByName(a: ProjectNames, b: ProjectNames):
  */
 export declare function normalizeFullName(fullName: unknown): string | undefined;
 /**
+ * Chooses the name to show for a project: its short name (the `platform.name` project setting) when
+ * that is a non-blank string, otherwise its id.
+ *
+ * Accepts the raw setting value so callers need no checks of their own: a missing name, a blank
+ * name, and a `PlatformError` (as `useProjectSetting` reports a failed read) all fall back to the
+ * id. Blank means empty or whitespace-only, the same rule {@link normalizeFullName} applies to the
+ * full name: such a name is present but invisible, so it would leave the project unnamed.
+ *
+ * @example
+ *
+ * ```ts
+ * getProjectDisplayName('4f3e…', 'WEB'); // 'WEB'
+ * getProjectDisplayName('4f3e…', ''); // '4f3e…'
+ * getProjectDisplayName('4f3e…', '  '); // '4f3e…'
+ * getProjectDisplayName('4f3e…', undefined); // '4f3e…'
+ * ```
+ *
+ * @param projectId The project's id, shown when no usable name is available.
+ * @param projectName The project's `platform.name` setting value, or anything else a lookup
+ *   produced (`undefined`, an error, etc.).
+ * @returns `projectName` when it is a non-blank string, otherwise `projectId`.
+ */
+export declare function getProjectDisplayName(projectId: string, projectName: unknown): string;
+/**
+ * Formats a title for something scoped to one project, such as a WebView's tab, by replacing
+ * `{projectName}` in `titleFormat` with the project's display name (see
+ * {@link getProjectDisplayName}).
+ *
+ * Most callers want `papi.localization.getLocalizedProjectTitle` (in a WebView provider) or the
+ * `useLocalizedProjectTitle` hook (in a WebView), which also look up the name and the localized
+ * format. Call this directly only when you already have both.
+ *
+ * @example
+ *
+ * ```ts
+ * formatProjectTitle('Character Inventory: {projectName}', '4f3e…', 'WEB');
+ * // 'Character Inventory: WEB'
+ * formatProjectTitle('Results ({resultsCount}): {projectName}', '4f3e…', '', {
+ *   resultsCount: 3,
+ * });
+ * // 'Results (3): 4f3e…'
+ * ```
+ *
+ * @param titleFormat Title containing a `{projectName}` placeholder, typically a localized string.
+ * @param projectId The project's id, shown when `projectName` is missing, blank, or not a string.
+ * @param projectName The project's `platform.name` setting value, or anything else a lookup
+ *   produced (`undefined`, an error, etc.).
+ * @param replacements Values for any other `{key}` placeholders in `titleFormat`. A `projectName`
+ *   entry here is ignored in favor of the resolved display name.
+ * @returns `titleFormat` with its placeholders replaced. Placeholders with no replacement are left
+ *   as their key text, as {@link formatReplacementString} does.
+ */
+export declare function formatProjectTitle(titleFormat: string, projectId: string, projectName: unknown, replacements?: {
+	[key: string]: unknown;
+}): string;
+/**
  * Creates a function that runs an asynchronous initializer at most once, caching the promise so
  * concurrent and subsequent calls share the same initialization attempt. If the initializer fails,
  * the cached promise is cleared so the next call starts a fresh attempt instead of failing forever
@@ -5307,6 +5464,160 @@ export declare function makeProjectSelectorCustomData(input: ProjectSelectorCust
  * into one.
  */
 export declare function recencyMapFromOrderedIds(orderedProjectIds: readonly string[]): ReadonlyMap<string, number>;
+/**
+ * Value that can be stored in a context key. Deliberately constrained to scalar types so
+ * when-expression equality semantics stay trivial and the store is not used as a general-purpose
+ * state bus.
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type ContextKeyValue = string | number | boolean;
+/**
+ * Function that synchronously looks up the current value of a context key.
+ *
+ * @param key The context key to look up
+ * @returns The current value, or `undefined` if the key has no value
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type ContextKeyLookup = (key: string) => ContextKeyValue | undefined;
+/**
+ * Determines whether `key` is a structurally valid context key: at least two dot-separated
+ * segments, each consisting only of word characters (`A-Z a-z 0-9 _`) or hyphens. By convention the
+ * first segment should be the publishing extension's name (`platform` is reserved for the
+ * platform).
+ *
+ * @param key The context key to check
+ * @returns `true` if the key is structurally valid
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export declare function isValidContextKey(key: string): boolean;
+/**
+ * Determines whether `value` is a valid context key value ({@link ContextKeyValue})
+ *
+ * @param value The value to check
+ * @returns `true` if the value is a string, number, or boolean
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export declare function isValidContextKeyValue(value: unknown): value is ContextKeyValue;
+/**
+ * One segment of a property reference in a when-expression
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type WhenExpressionPropertySegment = {
+	type: "identifier";
+	text: string;
+} | {
+	type: "templateVar";
+	name: string;
+};
+/**
+ * Parsed form of a when-expression
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type WhenExpressionAst = {
+	type: "literal";
+	value: ContextKeyValue;
+} | {
+	type: "property";
+	segments: WhenExpressionPropertySegment[];
+} | {
+	type: "not";
+	operand: WhenExpressionAst;
+} | {
+	type: "equality";
+	operator: "==" | "!=";
+	left: WhenExpressionAst;
+	right: WhenExpressionAst;
+} | {
+	type: "and";
+	operands: WhenExpressionAst[];
+} | {
+	type: "or";
+	operands: WhenExpressionAst[];
+};
+/**
+ * Parses a when-expression into an AST. Results (including errors) are memoized by expression
+ * string.
+ *
+ * @param expression The when-expression to parse
+ * @returns The parsed AST
+ * @throws Error with a descriptive message if the expression is not valid
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export declare function parseWhenExpression(expression: string): WhenExpressionAst;
+/**
+ * Returns the names of all template variables (e.g. `webViewId` for `{webViewId}`) used in a
+ * when-expression. Used by contribution validation to reject unknown placeholders at load time.
+ *
+ * @param expression The when-expression to inspect
+ * @returns Array of unique template variable names
+ * @throws Error if the expression is not valid
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export declare function getTemplateVarNames(expression: string): string[];
+/**
+ * Evaluates a when-expression against the current context key values.
+ *
+ * @param expression The when-expression to evaluate (parse results are memoized)
+ * @param getContextKey Function that looks up the current value of a context key
+ * @param templateVars Values for `{placeholder}` segments in property references. A property
+ *   reference containing a placeholder with no value evaluates to `undefined` (falsy)
+ * @returns The boolean result of the expression. `undefined`, `false`, `0`, and `''` are falsy
+ * @throws Error if the expression is not valid (use load-time validation to avoid this)
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export declare function evaluateWhenExpression(expression: string, getContextKey: ContextKeyLookup, templateVars?: Record<string, string | undefined>): boolean;
+/**
+ * Menu document shapes that {@link evaluateMenu} can process
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type EvaluatableMenu = SingleColumnMenu | MultiColumnMenu | Localized<SingleColumnMenu> | Localized<MultiColumnMenu>;
+/**
+ * Callback invoked when a when-expression fails to evaluate
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type WhenExpressionErrorHandler = (expression: string, error: unknown) => void;
+/**
+ * Builds the template variables a surface passes to {@link evaluateMenu} for one web view. Context
+ * keys embed the canonical upper-case project id, so the id a web view was opened with is
+ * normalized before it is substituted into a `{projectId}` placeholder.
+ *
+ * @param vars The web view's id, type and (optional) project id as the web view knows them
+ * @returns Template variables with the project id normalized, or `undefined` when there is none
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export declare function createMenuTemplateVars(vars: {
+	webViewId: string;
+	webViewType: string;
+	projectId?: string;
+}): Record<string, string | undefined>;
+/**
+ * Evaluates all when-expressions in a menu document against the current context key values.
+ *
+ * - Items whose `when` evaluates falsy are removed.
+ * - Items with `enabledWhen` get `disabled` set to the negated result.
+ * - Command items with `checkedWhen` get `checked` set to the result.
+ * - Submenu items whose submenus were emptied by that filtering are removed (recursively), and so are
+ *   groups and columns it emptied. Containers with no items in the document to begin with are left
+ *   alone, since a surface may fill them at open time.
+ * - The `when`/`enabledWhen`/`checkedWhen` fields are stripped from the output.
+ *
+ * The input document is not mutated; a deep clone is returned.
+ *
+ * @param menu The menu document to evaluate (localized or not)
+ * @param getContextKey Function that looks up the current value of a context key
+ * @param templateVars Values for `{placeholder}` segments in property references
+ * @param onError Called for each expression that fails to evaluate (rare — expressions are
+ *   validated at contribution load time). Failed expressions fail safe: `when` → hidden,
+ *   `enabledWhen` → disabled, `checkedWhen` → unchecked
+ * @returns A new menu document with expressions applied and stripped
+ * @experimental This function is unstable and may change or disappear without notice
+ */
+export declare function evaluateMenu<T extends EvaluatableMenu>(menu: T, getContextKey: ContextKeyLookup, templateVars?: Record<string, string | undefined>, onError?: WhenExpressionErrorHandler): T;
 export type ResourceType = "ScriptureResource" | "CommentaryResource" | "EnhancedResource" | "XmlResource" | "SourceLanguageResource";
 export type DblResourceData = {
 	dblEntryUid: string;
@@ -5318,12 +5629,6 @@ export type DblResourceData = {
 	installed: boolean;
 	updateAvailable: boolean;
 	projectId: string;
-	/**
-	 * Whether licensing terms prohibit using this resource as a model or base for a new translation,
-	 * so pickers for those must not offer it. Set by the platform-get-resources extension on the rows
-	 * it serves; absent when it could not tell.
-	 */
-	isRestrictedAsModelText?: boolean;
 };
 /**
  * Whether a DBL catalog row already accounts for a local project — by exact `projectId` match, or,
@@ -6946,6 +7251,23 @@ export declare class UsjReaderWriter implements IUsjReaderWriter {
 	 */
 	private static advancePastCodePoint;
 	/**
+	 * True when either end of an NFD match falls inside a character: between two NFD code units that
+	 * came from the same original code point, or inside a Hangul syllable the source text stores
+	 * decomposed.
+	 *
+	 * The position map sends every part of a split character to that character's start, so such a
+	 * match would be shorter than, or shifted from, what Find displays, and Replace would insert
+	 * instead of replacing. A decomposed syllable has no single original code point to compare, and
+	 * Replace would leave its remaining jamo behind in the text. Widening the match to the whole
+	 * character is wrong: the leftover parts can be letters (Hangul jamo), not diacritics.
+	 *
+	 * @param matchStart Index of the match start in the NFD text
+	 * @param matchEnd Index just past the match end in the NFD text
+	 * @param searchText NFD text the match was found in
+	 * @param nfdToOriginalMap Position map from {@link buildNFDToOriginalPositionMap}
+	 */
+	private static isMatchInsideCharacter;
+	/**
 	 * True when a match must be discarded because one of its whitespace groups matched zero
 	 * characters somewhere other than a block boundary. A group that matched real whitespace is
 	 * always acceptable, and so is a group that did not participate in the match.
@@ -6959,6 +7281,23 @@ export declare class UsjReaderWriter implements IUsjReaderWriter {
 	 *   matching `into` for a query of `in to` across the whole Bible with no error anywhere.
 	 */
 	private static hasWhitespaceGapAwayFromBoundary;
+	/**
+	 * True when a match fails a word edge test at one of its ends. An end on a block change passes
+	 * whatever the test says, because the text it would look at belongs to another block.
+	 *
+	 * @param match Match to inspect
+	 * @param searchText Text the match was found in
+	 * @param wordEdges Sticky word edge tests
+	 * @param blockChangeOffsets Offsets into the original concatenated text where the block changes
+	 * @param nfdToOriginalMap Position map when the search text was NFD-normalized, else `undefined`
+	 */
+	private static failsWordEdgeTest;
+	/**
+	 * Returns a sticky copy of a zero-width test, so it runs at exactly the offset it is given.
+	 *
+	 * @param edgeTest The test as the caller supplied it, or `undefined`
+	 */
+	private static toStickyEdgeTest;
 	/**
 	 * True when `source` declares at least one whitespace capture group that
 	 * {@link hasWhitespaceGapAwayFromBoundary} would act on.
@@ -6976,8 +7315,9 @@ export declare class UsjReaderWriter implements IUsjReaderWriter {
 	 *   absent from the set is left out.
 	 * @param shouldRecordBoundaries When `true`, also records the offsets in the concatenated text
 	 *   where adjacent text nodes belong to different blocks.
-	 * @returns The text chunks, a map from each chunk's offset to its document location, and the set
-	 *   of block-boundary offsets (empty when `shouldRecordBoundaries` is `false`).
+	 * @returns The text chunks, a map from each chunk's offset to its document location, the set of
+	 *   block-boundary offsets at which a whitespace gap is tolerable, and the set of every offset
+	 *   where the block changes (both empty when `shouldRecordBoundaries` is `false`).
 	 */
 	private collectSearchText;
 	/**

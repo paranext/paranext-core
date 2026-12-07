@@ -1,9 +1,4 @@
-import {
-  Editorial,
-  EditorOptions,
-  EditorRef,
-  getDefaultViewOptions,
-} from '@eten-tech-foundation/platform-editor';
+import { Editorial, EditorOptions, EditorRef } from '@eten-tech-foundation/platform-editor';
 import { BaseOrModelTextExplanation } from 'platform-bible-react/experimental';
 import { ChevronDown } from 'lucide-react';
 import { Usj } from '@eten-tech-foundation/scripture-utilities';
@@ -74,8 +69,12 @@ import type {
   ModelTextPanelLocalizedStringKey,
   ModelTextPanelLocalizedStrings,
 } from './model-text-panel.const';
-import { MODEL_TEXT_PANEL_INSTALL_FAILURE_KEYS } from './model-text-panel.const';
+import {
+  MODEL_TEXT_PANEL_INSTALL_FAILURE_KEYS,
+  MODEL_TEXT_ROOT_CLASS_NAME,
+} from './model-text-panel.const';
 import { getInstallFailureMessageKey } from './install-failure-message.utils';
+import { getModelTextViewOptions } from './editor-view-options.util';
 
 const DEFAULT_TEXT_DIRECTION = 'ltr';
 
@@ -85,12 +84,6 @@ const DEFAULT_TEXT_DIRECTION = 'ltr';
  * without the editor being torn down and rebuilt — has to address this element.
  */
 export const MODEL_TEXT_EDITOR_CONTAINER_TEST_ID = 'model-text-editor-container';
-
-// The editor's default view options never change, so build them once at module scope. Rebuilding a
-// fresh `view` object inside the `options` memo would give `options` a new identity on every fetch,
-// and the editor reloads (re-serialize + setEditorState) whenever the `view` object's identity
-// changes — so a refetch of identical content would force a pointless full reload.
-const VIEW_OPTIONS = getDefaultViewOptions();
 
 export {
   MODEL_TEXT_PANEL_STRING_KEYS,
@@ -179,6 +172,13 @@ export type ModelTextPanelProps = {
    * copying while the chapter text loads.
    */
   resourceCopyLimit: number | undefined;
+  /**
+   * Whether the displayed resource's project keeps `~` and a no-break space distinct
+   * (`platformScripture.allowInvisibleCharacters`). The editor copies a no-break space as `~`
+   * unless this is `true`. Pass `false` while the setting is loading or unreadable: the panel is
+   * read-only, so a stand-in can never be saved.
+   */
+  allowInvisibleCharacters: boolean;
   /** Logger forwarded to the editor (the webview supplies the PAPI logger; stories may omit it). */
   logger?: ComponentProps<typeof Editorial>['logger'];
   /**
@@ -210,6 +210,7 @@ export function ModelTextPanel({
   showResourcePicker,
   getResourceChapter,
   resourceCopyLimit,
+  allowInvisibleCharacters,
   logger,
   copyrightNotice,
 }: ModelTextPanelProps) {
@@ -239,7 +240,7 @@ export function ModelTextPanel({
     ref: modelTextLabelRef,
     open: isModelTextLabelTruncatedHovered,
     onPointerEnter: onModelTextLabelPointerEnter,
-    onPointerLeave: onModelTextLabelPointerLeave,
+    onPointerLeave: closeModelTextLabelTooltip,
   } = useTruncationTooltip<HTMLSpanElement>();
 
   const [isSelecting, setIsSelecting] = useState(false);
@@ -441,6 +442,13 @@ export function ModelTextPanel({
   // doesn't churn (and reload the editor) on every fetch of identical content.
   const extraValidMarkers = useExtraValidMarkers(usj);
 
+  // Memoized on the boolean alone: the editor reloads (re-serialize + setEditorState) whenever the
+  // `view` object's identity changes, so a refetch of identical content must not rebuild it.
+  const view = useMemo(
+    () => getModelTextViewOptions(allowInvisibleCharacters),
+    [allowInvisibleCharacters],
+  );
+
   const options: EditorOptions = useMemo(
     () => ({
       isReadonly: true,
@@ -452,10 +460,10 @@ export function ModelTextPanel({
       // declares one of the two (direction cannot be guessed for a minority language), so the
       // editor's `auto` is not a mode core passes; anything else falls back to ltr.
       textDirection: textDirection === 'rtl' ? 'rtl' : 'ltr',
-      view: VIEW_OPTIONS,
+      view,
       copyLimit,
     }),
-    [textDirection, extraValidMarkers, copyLimit],
+    [textDirection, extraValidMarkers, copyLimit, view],
   );
 
   // Read-only: push incoming USJ directly into the editor whenever it changes. This effect is the
@@ -775,7 +783,7 @@ export function ModelTextPanel({
         return (
           <LoadingView
             label={localize(localizedStrings, '%webView_modelTextPanel_selecting%')}
-            heightClassName="tw:h-full"
+            sizingClassName="tw:h-full"
           />
         );
 
@@ -901,30 +909,35 @@ export function ModelTextPanel({
   // Active: read-only editor showing the model text.
   // This panel is Simple-mode-only, so `editor-container-simple` (flattens .editor-container's
   // rounded top corners — see _simple-mode.scss) is applied unconditionally, unlike the
-  // Scripture Editor's conditional use of the same class.
+  // Scripture Editor's conditional use of the same class. It must not also carry
+  // `character-marker-bar-host`: this panel has no character-marker bar, and that class would
+  // reserve the bar's width beside its gutter-marker text. `MODEL_TEXT_ROOT_CLASS_NAME` keeps the
+  // resource panels' chapter and verse number style here (see `_usj-nodes.scss`).
   return (
-    <div className="tw:flex tw:h-screen tw:flex-col editor-container-simple">
+    <div
+      className={`tw:flex tw:h-screen tw:flex-col editor-container-simple ${MODEL_TEXT_ROOT_CLASS_NAME}`}
+    >
       {modelTextLabel && (
         <TooltipProvider>
-          <Tooltip
-            open={isModelTextLabelTruncatedHovered}
-            // Lets Escape, a press on the header, and leaving it close the tooltip. Opening stays
-            // with the truncation check, so a label that fits never gets one.
-            onOpenChange={(open) => {
-              if (!open) onModelTextLabelPointerLeave();
-            }}
-          >
+          {/* No `onOpenChange`: opening stays with the truncation check, so a label that fits
+              never gets one, and Radix's own close requests are not honoured either. Radix also
+              closes a tooltip whenever any tooltip broadcasts its "another tooltip opened" event,
+              which this trigger's own hover handling does on a timer right after the header opened
+              the tooltip. Escape and outside presses are handled on the content; leaving,
+              pressing and blurring the header on the trigger. */}
+          <Tooltip open={isModelTextLabelTruncatedHovered}>
             {/* Both header forms take these from the trigger. Focus opens the tooltip only on a
                 keyboard arrival (`:focus-visible`): focus returned to the header after a pointer
                 pick, or moved there by the panel, must not pop it up. */}
             <TooltipTrigger
               asChild
               onPointerEnter={onModelTextLabelPointerEnter}
-              onPointerLeave={onModelTextLabelPointerLeave}
+              onPointerLeave={closeModelTextLabelTooltip}
+              onPointerDown={closeModelTextLabelTooltip}
               onFocus={(event) => {
                 if (event.currentTarget.matches(':focus-visible')) onModelTextLabelPointerEnter();
               }}
-              onBlur={onModelTextLabelPointerLeave}
+              onBlur={closeModelTextLabelTooltip}
               data-testid="model-text-header"
             >
               {isUserChosenModelText ? (
@@ -936,7 +949,7 @@ export function ModelTextPanel({
                   aria-haspopup="dialog"
                   onClick={() => {
                     // A keyboard press fires no pointer event, so close the tooltip here too.
-                    onModelTextLabelPointerLeave();
+                    closeModelTextLabelTooltip();
                     handlePickModelText();
                   }}
                   aria-label={formatReplacementString(
@@ -963,7 +976,13 @@ export function ModelTextPanel({
                 </div>
               )}
             </TooltipTrigger>
-            <TooltipContent dir="auto">{modelTextLabel}</TooltipContent>
+            <TooltipContent
+              dir="auto"
+              onEscapeKeyDown={closeModelTextLabelTooltip}
+              onPointerDownOutside={closeModelTextLabelTooltip}
+            >
+              {modelTextLabel}
+            </TooltipContent>
           </Tooltip>
         </TooltipProvider>
       )}

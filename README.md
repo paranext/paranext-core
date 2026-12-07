@@ -61,15 +61,15 @@ Set up pre-requisites, build, and run:
 
 1. Install the version of [`Node.js`](https://nodejs.org/) that matches the version specified in [`package.json`](https://github.com/paranext/paranext-core/blob/main/package.json#L249) at `volta.node` and any other necessary package managers. We strongly recommend using [Volta](#javascript-tool-manager) to detect and install all necessary JavaScript package managers automatically. If you would like to install them manually, see the [JavaScript Tool Manager](#javascript-tool-manager) section for more information on how to determine which JavaScript package managers are required and at which versions.
 
-2. Install [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0).
+2. Install [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
 
    To check if `dotnet` is installed run:
 
    ```bash
    dotnet --version
-   # 8.0.412 [/usr/local/share/dotnet/sdk] (or some other directory)
+   # 10.0.100 (or a later 10.0.* version)
    dotnet --list-sdks
-   # 8.0.412 (or similar 8.* version)
+   # 10.0.100 [/usr/local/share/dotnet/sdk] (or a later 10.0.* version, in some other directory)
    ```
 
 3. **Ruby >= 3.2 and Bundler** - only needed to regenerate `THIRD-PARTY-NOTICES.md`, which is done
@@ -402,6 +402,17 @@ Platform.Bible keeps its own copy of the registration and internet settings in a
 
 To click through the wizard without changing any settings or your registration at all, use demo mode instead: run `localStorage.setItem('platform-bible.firstRunDemoMode', 'true')` in the Console and reload. Demo mode starts the wizard at the first step on every launch and saves nothing; run `localStorage.removeItem('platform-bible.firstRunDemoMode')` and reload to leave it.
 
+### Starting from a fresh install
+
+The reset above keeps your settings, projects and window layout. To test what a Paratext 9 user sees the first time they launch a newly installed Paratext 10 or Platform.Bible, delete everything the app has left behind instead. Close the app, uninstall it if it is installed, and run one of these from the repo root on Windows, macOS or Linux:
+
+| Run                                | Deletes what is left by                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| `npm run reset-fresh-install:p10`  | Installed Paratext 10 builds (including the `paratext-10-studio` snap)          |
+| `npm run reset-fresh-install:core` | Dev builds from this repo (including `dev-appdata`) and packaged Platform.Bible |
+
+The script refuses to run while any build is running, lists the folders it found with their sizes, and deletes nothing unless you answer `y`; if its input ends with no answer (for example when run unattended), it says so and exits with an error. Both delete the shared `Paratext100` folder, so the next launch of either kind of build copies the registration from Paratext 9 again. The core one also deletes `~/.platform.bible`, which holds dev builds' projects, and Electron's default `Electron` data folder, which dev builds use (on Windows and Linux it also holds their `main.log`; macOS keeps logs in `~/Library/Logs`, which neither script deletes). A projects folder you chose with the `PLATFORM_BIBLE_PROJECT_ROOT_FOLDER` environment variable (read in the `LocalParatextProjects` constructor, `c-sharp/Projects/LocalParatextProjects.cs`) is not deleted, because it can hold projects you mean to keep; delete it by hand to remove those projects. Paratext 9's own folders are never touched. On Linux, a snap's data folder is skipped until that snap is removed.
+
 ### Analytics test-environment override
 
 Platform.Bible's analytics abstraction (`src/extension-host/services/analytics.service.ts`) normally decides whether events target the "test" or "production" analytics audience by checking whether the build is packaged and which Send/Receive server it's configured against. Developers and testers who need to force "test" targeting regardless of build/server configuration — so their activity never lands in production analytics — can set the `PT_ANALYTICS_TEST_OVERRIDE=true` environment variable when launching:
@@ -593,9 +604,9 @@ All `test:e2e:*` scripts are there for running variations of the playwright end-
   that attach to an app you started live in `e2e-tests/tests/attached/` instead, so nothing under
   `tests/isolated/` needs a running app
 - `test:e2e-cdp` runs tests that require the application UI to be open already
-- `test:e2e:all` runs every project in `e2e-tests/playwright.config.ts`. It cannot currently pass:
-  `enhanced-resources` attaches to a running app, which that config's global setup refuses to start
-  alongside
+- `test:e2e:all` runs every project in `e2e-tests/playwright.config.ts`: `smoke` and `isolated`.
+  Suites that attach to an app you started (`e2e-tests/tests/attached/` and the local-only part of
+  `e2e-tests/tests/enhanced-resources/`) have no project there and run through `test:e2e-cdp`
 
 ## Storybook
 

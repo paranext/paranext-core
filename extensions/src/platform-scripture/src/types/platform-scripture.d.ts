@@ -536,13 +536,23 @@ declare module 'platform-scripture' {
      */
     text: string;
     /**
-     * Markers (paragraph, verse, chapter, table, sidebar, and note markers) that lie inside this
-     * result's USFM span and would therefore be deleted by replacing it with plain text. Absent
-     * when the span contains none, which is the common case.
+     * The USFM between {@link FindResult.start} and {@link FindResult.end} at search time. Pass it
+     * back as the matching entry of `expectedUsfm` in `replace()` so a range whose USFM has since
+     * changed is skipped instead of overwritten.
+     */
+    matchedUsfm: string;
+    /**
+     * Every marker that lies inside this result's USFM span, and would therefore be deleted by
+     * replacing it with plain text. Absent when the span contains none, which is the common case.
      *
-     * A result that has any is one `replace()` refuses with the `MARKER_DELETION_ERROR` sentinel
-     * unless the replacement USFM puts the same markers back. Consumers should disable or skip
-     * replacement for such results rather than attempting a replacement that can only fail.
+     * Markers with a backslash are listed in order. A closing marker keeps its `*` (`nd*`), and a
+     * verse or chapter marker keeps its number (`v:3`, `c:2`). A nested marker loses its `+`. A
+     * self-closed milestone keeps its empty closer (`zms\*`). Each optional line break (`//`) is
+     * listed after all of them, wherever it falls in the span.
+     *
+     * Unless the replacement USFM puts the same markers back, `replace()` refuses such a result;
+     * its `@throws` lists the refusals. Consumers should show the markers and get the user's
+     * agreement before passing {@link ReplaceOptions.allowMarkerDeletion}, or skip the result.
      */
     removedMarkers?: string[];
   };
@@ -765,7 +775,20 @@ declare module 'platform-scripture' {
        *   {@link UsfmVerseLocation}. Overlapping ranges will cause an error.
        * @param usfmToInsert - The USFM content to insert at each range. Can be a single string
        *   (used for all ranges) or an array of strings (one per range).
-       * @throws Error if `usfmToInsert` array length doesn't match `rangesToReplace` length
+       * @param expectedUsfm - Optional. The USFM each range is expected to currently contain, one
+       *   entry per range ({@link FindResult.matchedUsfm}). A range whose current USFM differs, or
+       *   whose location can no longer be found (including a chapter or book that no longer
+       *   exists), is never written and is reported in the returned
+       *   {@link ReplaceOutcome.changedIndexes}. When omitted, ranges are written as given and a
+       *   location that can no longer be found rejects.
+       * @param options - Optional. See {@link ReplaceOptions}.
+       * @returns A {@link ReplaceOutcome} whose `changedIndexes` lists, ascending, the ranges that
+       *   were not written.
+       * @throws Error if `usfmToInsert` or `expectedUsfm` array length doesn't match
+       *   `rangesToReplace` length
+       * @throws Error if {@link ReplaceOptions.allowMarkerDeletion} is set without `expectedUsfm`
+       * @throws Error if any range's start or end offset is negative, whether or not `expectedUsfm`
+       *   is given
        * @throws Error if any range spans multiple books
        * @throws Error if any ranges overlap
        * @throws Error whose message is the `STRUCTURE_PROTECTED_ERROR` sentinel
@@ -773,18 +796,45 @@ declare module 'platform-scripture' {
        *   and a replacement would add, remove, change, or reorder a paragraph-level, verse, or
        *   chapter marker. The Find web view substring-matches this sentinel to surface a localized
        *   message.
+       * @throws Error whose message is the `ONE_ENDED_MARKER_ERROR` sentinel
+       *   (`'platformScripture.replace.oneEndedMarker'`) when a replacement would delete only one
+       *   end of a marker pair. Checked in every interface mode, and
+       *   {@link ReplaceOptions.allowMarkerDeletion} does not lift it. Substring-matched by the Find
+       *   web view in the same way.
        * @throws Error whose message is the `MARKER_DELETION_ERROR` sentinel
-       *   (`'platformScripture.replace.markerDeletion'`) when a replacement would delete a
-       *   structural marker or a note that the replacement does not put back. Checked in every
-       *   interface mode, independently of structure protection. {@link FindResult.removedMarkers}
-       *   reports in advance which results this applies to. Substring-matched by the Find web view
-       *   in the same way.
+       *   (`'platformScripture.replace.markerDeletion'`) when a replacement would delete a marker
+       *   that it does not put back, unless {@link ReplaceOptions.allowMarkerDeletion} is set.
+       *   Checked in every interface mode, independently of structure protection.
+       *   `allowMarkerDeletion` does not lift it for a chapter marker.
+       *   {@link FindResult.removedMarkers} reports in advance which results this applies to.
+       *   Substring-matched by the Find web view in the same way.
        */
       replace(
         rangesToReplace: ScriptureRangeUsjChapterOrUsfmVerseLocation[],
         usfmToInsert: string | string[],
-      ): Promise<void>;
+        expectedUsfm?: string[],
+        options?: ReplaceOptions,
+      ): Promise<ReplaceOutcome>;
     };
+
+  /** Options for a `replace()` call. */
+  export type ReplaceOptions = {
+    /**
+     * Set when the user has seen the markers in each range and agreed to delete them. Requires
+     * `expectedUsfm`, so that the agreement holds only for the text they saw. Does not lift the
+     * structure protection, one-ended marker, or chapter marker refusals.
+     */
+    allowMarkerDeletion?: boolean;
+  };
+
+  /** The result of a `replace()` call. */
+  export type ReplaceOutcome = {
+    /**
+     * Indexes into `rangesToReplace`, ascending, of ranges not written because their text changed
+     * after the search, or their location is gone.
+     */
+    changedIndexes: number[];
+  };
 
   // #endregion Replace Types
 
@@ -1842,9 +1892,9 @@ declare module 'platform-scripture' {
        * read over the ceiling throws with the message prefix `PT9 interlinear data is too large`; a
        * selector naming an unknown path throws with the prefix `Unknown PT9 interlinear paths`, and
        * one naming no paths at all throws with a message naming `Pt9InterlinearDataSelector.Paths`.
-       * Branch on the message rather than on a code: these carry `RESOURCE_EXHAUSTED` and
-       * `INVALID_ARGUMENT` on the provider side, but a C# platform error code does not reach a
-       * consumer across the RPC boundary today.
+       * The rejection is a `PlatformError` whose `code` is `RESOURCE_EXHAUSTED` for the ceiling and
+       * `INVALID_ARGUMENT` for a selector it cannot read; the message prefixes identify the same
+       * failures for a consumer that sees only the message.
        *
        * @param selector Which interlinear files to read; omit to read all of them. See
        *   {@link Pt9InterlinearDataSelector}.

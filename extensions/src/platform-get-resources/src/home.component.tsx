@@ -44,11 +44,14 @@ import {
   hasDistinctFullName,
   isLocalizeKey,
   normalizeFullName,
+  normalizeProjectId,
   PROJECT_OPEN_BLOCKED_FALLBACK_KEY,
 } from 'platform-bible-utils';
+import { withoutSyncBusyMarker } from 'platform-bible-utils/experimental';
 import type { EditedStatus, SharedProjectsInfo } from 'platform-scripture';
-import { ReactNode, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HomeItemDropdownMenu } from './home-item-menu';
+import { getRowSyncState, type RowSyncState } from './home-sync-queue.util';
 import {
   isShownByProjectResourceFilter,
   ProjectResourceFilter,
@@ -97,7 +100,12 @@ export const HOME_STRING_KEYS = Object.freeze([
   '%resources_serverUnreachable_description%',
   '%resources_serverUnreachable_title%',
   '%resources_syncFailed_title%',
+  '%resources_syncFailedProject_format%',
+  '%resources_syncWaiting_clickToRemove%',
+  '%resources_syncWaiting_label%',
+  '%resources_syncWaiting_remove_format%',
   '%resources_sync%',
+  '%resources_syncRunning_listLoads%',
 ] as const);
 
 type HomeLocalizedStringKey = (typeof HOME_STRING_KEYS)[number];
@@ -140,6 +148,22 @@ export type RemoteProjectsState =
 const NO_LOCAL_PROJECTS: LocalProjectInfo[] = [];
 const NO_SHARED_PROJECTS: SharedProjectsInfo = {};
 const NO_ACTIVE_SEND_RECEIVE_PROJECTS: string[] = [];
+const NO_WAITING_PROJECTS: readonly string[] = [];
+const NO_PROJECT_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * How long the "a sync is running" line must stay before a screen reader is told. Longer than the
+ * moment the line can flash when a refetch starts just before the sync's closing event arrives.
+ */
+export const SYNC_RUNNING_ANNOUNCEMENT_DELAY_MS = 1000;
+
+/**
+ * How long a row ignores clicks after its own sync state changes. The second click of a
+ * double-click lands after the queue has answered the first, on a different button (Get becomes
+ * Waiting, Waiting becomes Get); without the window that click would undo the first. A row that is
+ * already in a state when Home mounts is settled.
+ */
+export const ROW_CLICK_SETTLE_MS = 500;
 const NO_LOCALIZED_UNSUPPORTED_REASONS: LanguageStrings = {};
 
 export type SortConfig = {
@@ -169,6 +193,18 @@ const TOOLTIP_TRIGGER_BUTTON_CLASS =
 const BUNDLED_SAMPLE_PROJECT_SHORT_NAME = 'WEB';
 
 const DEFAULT_SORT_CONFIG: SortConfig = { key: 'language', direction: 'ascending' };
+
+/**
+ * Removes the `JSON-RPC Request error (<code>): ` prefix the network layer puts on every backend
+ * error. The prefix is transport detail that tells the user nothing; the message after it is the
+ * backend's own, already localized. The format is produced by `getJsonRpcRequestErrorMessagePrefix`
+ * in `src/shared/data/rpc.model.ts`, which an extension cannot import, so this pattern must change
+ * with it. A message that crossed more than one hop carries the prefix once per hop, so every
+ * leading copy is removed.
+ */
+function withoutJsonRpcErrorPrefix(message: string): string {
+  return message.replace(/^(?:JSON-RPC Request error \(-?\d+\): )+/, '');
+}
 
 /**
  * A last send/receive date as a timestamp, or `undefined` for a row with none. Compared as time,
@@ -275,11 +311,19 @@ export type HomeProps = {
   onOpenProject?: (projectId: string, isPublished: boolean) => void | Promise<unknown>;
   /**
    * Callback function to send/receive a project. May be async; if it rejects, the component shows
-   * the error message in a destructive alert.
+   * the error message in a destructive alert. Called for every Get and Sync click, including one
+   * made while another sync runs or while this project's own sync runs: the caller queues it.
    *
    * @param projectId - The ID of the project to send/receive.
    */
   onSendReceiveProject?: (projectId: string) => void | Promise<void>;
+  /**
+   * Callback function to take a waiting project out of the sync queue, called when the user clicks
+   * a row that shows it is waiting. The caller reports its own failures; a rejection is ignored.
+   *
+   * @param projectId - The ID of the waiting project.
+   */
+  onRemoveFromQueue?: (projectId: string) => void | Promise<void>;
   /**
    * Callback function to open the get started website of platform. Without one, the getting-started
    * prompt is not shown, since its button would do nothing.
@@ -305,6 +349,12 @@ export type HomeProps = {
    */
   remoteProjectsState?: RemoteProjectsState;
   /**
+   * Whether the server's list is known to be coming and is waiting for a running sync to end, as
+   * opposed to still waiting for Send/Receive to report whether it is available at all. Only then
+   * does the loading spinner say that a sync is the reason. Defaults to `false`.
+   */
+  isServerListExpectedAfterSync?: boolean;
+  /**
    * Which items the type filter starts on. The user can change it from there. The Home web view
    * passes the filter it last showed, which an opener's preset replaces — the title bar's project
    * picker footer asks for `paratextProject`. Unset starts on `all`. Read once, on mount: a later
@@ -319,6 +369,18 @@ export type HomeProps = {
   sharedProjectsInfo?: SharedProjectsInfo;
   /** Array of project IDs that are currently being sent/received. */
   activeSendReceiveProjects?: string[];
+  /**
+   * IDs of the projects waiting in the sync queue for a later run, in any casing. A waiting row
+   * shows that it waits, and clicking it calls `onRemoveFromQueue`. Waiting wins over running: a
+   * project asked for again while it runs is waiting for its next run.
+   */
+  waitingProjectIds?: readonly string[];
+  /**
+   * Whether `waitingProjectIds` is what the queue reported, as opposed to the empty list a caller
+   * passes before the queue's first answer. The states the first answer reports count as the ones
+   * rows had at mount, so a click right after it is not held back. Defaults to `true`.
+   */
+  isSyncQueueKnown?: boolean;
   /**
    * Localized text for each `unsupportedReason` key in the list, plus
    * `%project_unsupported_generic%`, which is shown for a reason that is not a key or has no entry.
@@ -342,11 +404,14 @@ export type HomeProps = {
  * @param {onOpenGetResources} - Callback function to open the Get Resources dialog.
  * @param {onOpenProject} - Callback function to open a project.
  * @param {onSendReceiveProject} - Callback function to send/receive a project.
+ * @param {onRemoveFromQueue} - Callback function to take a waiting project out of the sync queue.
  * @param {onGetStarted} - Callback function to get started with the platform.
  * @param {showGetResourcesButton} - Whether to show the Get Resources button.
  * @param {isSendReceiveInProgress} - Whether a send/receive operation is in progress.
  * @param {isLoadingLocalProjects} - Whether loading local projects is in progress.
  * @param {remoteProjectsState} - What is known about the send/receive server's half of the list.
+ * @param {isServerListExpectedAfterSync} - Whether the server's list is waiting for a running sync
+ *   to end.
  * @param {initialProjectResourceFilter} - Which items the type filter starts on.
  * @param {onProjectResourceFilterChange} - Called with the new filter each time the user changes
  *   it.
@@ -355,6 +420,8 @@ export type HomeProps = {
  * @param {sharedProjectsInfo} - Object of shared project information, containing projects on the
  *   send/receive server.
  * @param {activeSendReceiveProjects} - Array of project IDs that are currently being sent/received.
+ * @param {waitingProjectIds} - IDs of the projects waiting in the sync queue.
+ * @param {isSyncQueueKnown} - Whether the queue has reported yet.
  * @param {localizedUnsupportedReasons} - Localized text for each `unsupportedReason` key in the
  *   list, plus `%project_unsupported_generic%` for a reason that cannot be shown itself.
  * @param {headerContent} - Content for the header, e.g. <><HomeIcon
@@ -367,17 +434,21 @@ export function Home({
   onOpenGetResources = () => {},
   onOpenProject = () => {},
   onSendReceiveProject = () => {},
+  onRemoveFromQueue = () => {},
   onGetStarted,
   showGetResourcesButton = true,
   isSendReceiveInProgress = false,
   unsyncedProjectIds,
   isLoadingLocalProjects = false,
   remoteProjectsState = 'absent',
+  isServerListExpectedAfterSync = false,
   initialProjectResourceFilter = 'all',
   onProjectResourceFilterChange = () => {},
   localProjectsInfo = NO_LOCAL_PROJECTS,
   sharedProjectsInfo = NO_SHARED_PROJECTS,
   activeSendReceiveProjects = NO_ACTIVE_SEND_RECEIVE_PROJECTS,
+  waitingProjectIds = NO_WAITING_PROJECTS,
+  isSyncQueueKnown = true,
   localizedUnsupportedReasons = NO_LOCALIZED_UNSUPPORTED_REASONS,
   headerContent,
 }: HomeProps) {
@@ -385,6 +456,54 @@ export function Home({
     return localizedStringsWithLoadingState[0][localizeKey] ?? localizeKey;
   };
   const isLocalizedStringsLoading = localizedStringsWithLoadingState[1];
+  // Ids reach Home from more than one source (the backend's sync activity, the sync queue, the
+  // project list), so they are compared in their normalized form.
+  const normalizedRunningProjectIds = useMemo(
+    () =>
+      isSendReceiveInProgress
+        ? new Set(activeSendReceiveProjects.map(normalizeProjectId))
+        : NO_PROJECT_IDS,
+    [isSendReceiveInProgress, activeSendReceiveProjects],
+  );
+  const normalizedWaitingProjectIds = useMemo(
+    () => new Set(waitingProjectIds.map(normalizeProjectId)),
+    [waitingProjectIds],
+  );
+  const getProjectSyncState = (projectId: string) =>
+    getRowSyncState(projectId, normalizedRunningProjectIds, normalizedWaitingProjectIds);
+
+  // When each row last changed state, by normalized id. A row with no entry has not changed since
+  // Home mounted. Rows that are idle and have not changed are not tracked, so the map stays as
+  // small as the set of rows that ever left idle.
+  const rowStateSinceRef = useRef(new Map<string, { state: RowSyncState; at: number }>());
+  const isFirstRowStateRunRef = useRef(true);
+  // A layout effect, so the window starts in the commit that shows the new state: a click cannot
+  // reach the new button before the window is recorded.
+  useLayoutEffect(() => {
+    // Until the queue's first snapshot has arrived, the empty lists are a placeholder, not a state
+    // the rows were in; what the snapshot then reports counts as the state Home mounted with.
+    if (!isSyncQueueKnown) return;
+    const now = performance.now();
+    const rowStateSince = rowStateSinceRef.current;
+    const trackedIds = new Set([
+      ...rowStateSince.keys(),
+      ...normalizedRunningProjectIds,
+      ...normalizedWaitingProjectIds,
+    ]);
+    trackedIds.forEach((id) => {
+      const state = getRowSyncState(id, normalizedRunningProjectIds, normalizedWaitingProjectIds);
+      if (state === (rowStateSince.get(id)?.state ?? 'idle')) return;
+      // The first run sees the states Home mounted with, which count as settled.
+      rowStateSince.set(id, { state, at: isFirstRowStateRunRef.current ? -Infinity : now });
+    });
+    isFirstRowStateRunRef.current = false;
+  }, [isSyncQueueKnown, normalizedRunningProjectIds, normalizedWaitingProjectIds]);
+
+  /** Whether the row's last state change is far enough back for a click on it to count. */
+  const isRowSettled = (projectId: string) => {
+    const lastChange = rowStateSinceRef.current.get(normalizeProjectId(projectId));
+    return !lastChange || performance.now() - lastChange.at >= ROW_CLICK_SETTLE_MS;
+  };
   const actionText: string = getLocalizedString('%resources_action%');
   const activityText: string = getLocalizedString('%resources_activity%');
   const clearFiltersText: string = getLocalizedString('%resources_clearFilters%');
@@ -430,6 +549,17 @@ export function Home({
   // Specific title for failed sync/get attempts — the alert is only shown for that flow, so a
   // contextual title ("Sync failed") communicates what failed better than the generic "Error".
   const syncFailedTitleText: string = getLocalizedString('%resources_syncFailed_title%');
+  const syncFailedProjectFormat: string = getLocalizedString(
+    '%resources_syncFailedProject_format%',
+  );
+  const syncWaitingLabelText: string = getLocalizedString('%resources_syncWaiting_label%');
+  const syncWaitingClickToRemoveText: string = getLocalizedString(
+    '%resources_syncWaiting_clickToRemove%',
+  );
+  const syncWaitingRemoveFormat: string = getLocalizedString(
+    '%resources_syncWaiting_remove_format%',
+  );
+  const syncRunningListLoadsText: string = getLocalizedString('%resources_syncRunning_listLoads%');
   const serverUnreachableDescriptionText: string = getLocalizedString(
     '%resources_serverUnreachable_description%',
   );
@@ -453,14 +583,38 @@ export function Home({
 
   // Surfaces a business error (e.g. a project locked by another user) when an async action
   // callback rejects, so failures are visible in the UI rather than only logged by the webview.
-  const [actionError, setActionError] = useState<string | undefined>(undefined);
+  // One entry per project, the latest failure of that project, so a failure on one project neither
+  // hides nor is hidden by another's.
+  const [actionErrors, setActionErrors] = useState<
+    { projectId: string; projectName: string; message: string }[]
+  >([]);
 
-  const handleSendReceiveProject = async (projectId: string) => {
-    setActionError(undefined);
+  const handleSendReceiveProject = async (project: MergedProjectInfo) => {
+    const { projectId } = project;
+    if (!isRowSettled(projectId)) return;
+    const normalizedProjectId = normalizeProjectId(projectId);
+    const isOtherProject = (error: { projectId: string }) =>
+      normalizeProjectId(error.projectId) !== normalizedProjectId;
+    setActionErrors((errors) => errors.filter(isOtherProject));
     try {
       await onSendReceiveProject(projectId);
+      // A request that succeeded supersedes a failure an earlier, overlapping request reported.
+      setActionErrors((errors) => errors.filter(isOtherProject));
     } catch (e) {
-      setActionError(getErrorMessage(e));
+      const message = withoutSyncBusyMarker(withoutJsonRpcErrorPrefix(getErrorMessage(e)));
+      setActionErrors((errors) => [
+        ...errors.filter(isOtherProject),
+        { projectId, projectName: project.name, message },
+      ]);
+    }
+  };
+
+  const handleRemoveFromQueue = async (projectId: string) => {
+    if (!isRowSettled(projectId)) return;
+    try {
+      await onRemoveFromQueue(projectId);
+    } catch {
+      // The caller reports its own failures; the row keeps showing what the queue says.
     }
   };
 
@@ -693,6 +847,29 @@ export function Home({
       setFilteredToNothingAnnouncement(settledAnnouncement);
   }
 
+  const isSyncRunningLineShown =
+    isLoading &&
+    remoteProjectsState === 'loading' &&
+    isServerListExpectedAfterSync &&
+    isSendReceiveInProgress;
+  // The line is announced through its own always-mounted region, apart from the filter-results one:
+  // that one holds its last message through a reload, so sharing it would announce that message
+  // again when the list returned. Held back until the line has stayed, so a line that flashes for
+  // a moment while a refetch overlaps the end of a sync is never read out. Hidden case: a hidden
+  // tab announces nothing either way, so nothing is deferred for it.
+  const [syncRunningAnnouncement, setSyncRunningAnnouncement] = useState('');
+  useEffect(() => {
+    if (!isSyncRunningLineShown) {
+      setSyncRunningAnnouncement('');
+      return undefined;
+    }
+    const timer = setTimeout(
+      () => setSyncRunningAnnouncement(syncRunningListLoadsText),
+      SYNC_RUNNING_ANNOUNCEMENT_DELAY_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [isSyncRunningLineShown, syncRunningListLoadsText]);
+
   // React element refs start out as `null`.
   // eslint-disable-next-line no-null/no-null
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -838,7 +1015,7 @@ export function Home({
     event.target instanceof Node && event.currentTarget.contains(event.target);
 
   const getSendReceiveButtonContent = (project: MergedProjectInfo) => {
-    if (isSendReceiveInProgress && activeSendReceiveProjects.includes(project.projectId)) {
+    if (getProjectSyncState(project.projectId) === 'running') {
       return <Spinner className="tw:h-5 tw:py-[1px]" />;
     }
 
@@ -877,17 +1054,24 @@ export function Home({
     isBlocked,
     reasonText,
     isDisabled,
+    ariaLabel,
+    isBusy,
     onActivate,
   }: {
     label: ReactNode;
     isBlocked: boolean;
     reasonText: string | undefined;
     isDisabled?: boolean;
+    /** The item's name when its label has no text, such as a spinner. Otherwise omit it. */
+    ariaLabel?: string;
+    isBusy?: boolean;
     onActivate: () => void;
   }) => (
     <DropdownMenuItem
       disabled={isDisabled}
       aria-disabled={isBlocked || undefined}
+      aria-label={ariaLabel}
+      aria-busy={isBusy || undefined}
       className={cn({ 'tw:opacity-50': isBlocked })}
       onSelect={(event) => {
         if (isBlocked) {
@@ -918,15 +1102,46 @@ export function Home({
     isBlocked: boolean,
     reasonText: string | undefined,
     button: ReactNode,
-  ) => (
+  ) => {
     // Without reason text the wrapper would be a nameless tab stop with an empty bubble; the button
     // stays disabled either way.
-    <DisabledActionTooltip disabled={isBlocked && !!reasonText} tooltipText={reasonText ?? ''}>
-      {button}
-    </DisabledActionTooltip>
+    return (
+      <DisabledActionTooltip disabled={isBlocked && !!reasonText} tooltipText={reasonText ?? ''}>
+        {button}
+      </DisabledActionTooltip>
+    );
+  };
+
+  /**
+   * Every waiting row reads "Waiting…", so the name says which project a click takes out of the
+   * queue, starting with the visible text.
+   */
+  const getRemoveFromQueueName = (project: MergedProjectInfo) =>
+    formatReplacementString(syncWaitingRemoveFormat, { name: project.name });
+
+  /**
+   * The menu item of a project waiting in the sync queue. Never disabled: selecting it takes the
+   * project out of the queue, which its second line says.
+   */
+  const waitingMenuItem = (project: MergedProjectInfo) => (
+    <DropdownMenuItem
+      aria-label={getRemoveFromQueueName(project)}
+      onSelect={() => handleRemoveFromQueue(project.projectId)}
+    >
+      {/* `min-w-0` lets the explanation wrap instead of widening the menu. The foreground colour,
+          not the muted one: muted text on a menu's highlighted item is below the 4.5:1 minimum. */}
+      <div className="tw:flex tw:min-w-0 tw:flex-col tw:text-foreground">
+        <span>{syncWaitingLabelText}</span>
+        <span className="tw:text-xs tw:italic tw:whitespace-normal">
+          {syncWaitingClickToRemoveText}
+        </span>
+      </div>
+    </DropdownMenuItem>
   );
 
   const syncOrGetButton = (project: MergedProjectInfo, isMenuItem?: boolean) => {
+    const syncState = getProjectSyncState(project.projectId);
+    if (syncState === 'waiting' && isMenuItem) return waitingMenuItem(project);
     // Home reuses `unsupportedReason` (the can't-open signal) to block Sync and Get too. Today that
     // is only Study Bible Additions (see `adr-sba-not-syncable-from-dialog-or-home`). A project type
     // that becomes openable (removed from `ScrTextExtensions.GetOpenBlockedReason`) stops being
@@ -934,25 +1149,58 @@ export function Home({
     // check instead of `unsupportedReason`.
     const isBlocked = !!project.unsupportedReason;
     const unsupportedReasonText = getUnsupportedReasonText(project);
+    // Never disabled for a running sync, this project's or another's: the click is queued, and one
+    // made while this project runs asks for its next run. Only a repeat click before the queue has
+    // reported the first one as waiting, sending or running is ignored (see `sendReceiveProject`).
+    const isRunning = syncState === 'running';
+    const sendReceiveLabel = project.isLocallyAvailable ? syncText : getText;
     if (isMenuItem)
       return blockableMenuItem({
         label: getSendReceiveButtonContent(project),
         isBlocked,
         reasonText: unsupportedReasonText,
-        onActivate: () => handleSendReceiveProject(project.projectId),
+        // The spinner has no text, so the item keeps its name while it shows.
+        ariaLabel: isRunning ? sendReceiveLabel : undefined,
+        isBusy: isRunning,
+        onActivate: () => handleSendReceiveProject(project),
       });
+    const isWaiting = syncState === 'waiting';
+    let ariaLabel: string | undefined;
+    // The spinner has no text, so the button keeps its name while it shows; a waiting button names
+    // the project a click takes out of the queue; otherwise its visible text is the name.
+    if (isWaiting) ariaLabel = getRemoveFromQueueName(project);
+    else if (isRunning) ariaLabel = sendReceiveLabel;
+    // One tree for every state, so a keyboard user who pressed the button keeps their focus when
+    // the project is queued or unqueued: only the label, name, colour and click handler change.
+    // Never disabled for waiting: clicking it takes the project out of the queue, which its
+    // tooltip says.
     return blockableTooltip(
       isBlocked,
       unsupportedReasonText,
-      <Button
-        disabled={
-          isBlocked ||
-          (isSendReceiveInProgress && activeSendReceiveProjects.includes(project.projectId))
-        }
-        onClick={() => handleSendReceiveProject(project.projectId)}
-      >
-        {getSendReceiveButtonContent(project)}
-      </Button>,
+      // The delay of the list's other tooltips: `blockableTooltip` wraps this in a provider whose
+      // default delay would otherwise apply.
+      <Tooltip delayDuration={TOOLTIP_DELAY_MS}>
+        <TooltipTrigger asChild>
+          <Button
+            variant={isWaiting ? 'secondary' : undefined}
+            disabled={isBlocked}
+            aria-busy={isRunning}
+            aria-label={ariaLabel}
+            onClick={() =>
+              isWaiting
+                ? handleRemoveFromQueue(project.projectId)
+                : handleSendReceiveProject(project)
+            }
+          >
+            {isWaiting ? syncWaitingLabelText : getSendReceiveButtonContent(project)}
+          </Button>
+        </TooltipTrigger>
+        {isWaiting && (
+          <TooltipContent>
+            <p className="tw:max-w-xs">{syncWaitingClickToRemoveText}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>,
     );
   };
 
@@ -1031,15 +1279,17 @@ export function Home({
           )}
         </div>
       </CardHeader>
-      {actionError && (
-        <div className="tw:mx-4 tw:mb-2">
+      {actionErrors.map(({ projectId, projectName, message }) => (
+        <div key={projectId} className="tw:mx-4 tw:mb-2">
           <Alert variant="destructive">
             <AlertCircle className="tw:h-4 tw:w-4" />
             <AlertTitle>{syncFailedTitleText}</AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
+            <AlertDescription>
+              {formatReplacementString(syncFailedProjectFormat, { name: projectName, message })}
+            </AlertDescription>
           </Alert>
         </div>
-      )}
+      ))}
       {/*
        * Sits above the list rather than inside its empty state: the server half can be missing
        * while local projects still fill the table, and that is the case where nothing else on
@@ -1067,9 +1317,19 @@ export function Home({
       <div role="status" aria-live="polite" aria-atomic="true" className="tw:sr-only">
         {filteredToNothingAnnouncement}
       </div>
+      <div role="status" aria-live="polite" aria-atomic="true" className="tw:sr-only">
+        {syncRunningAnnouncement}
+      </div>
       {isLoading ? (
         <CardContent className="tw:flex tw:flex-grow tw:flex-col tw:items-center tw:justify-center tw:gap-2">
           <Spinner />
+          {/* The server list queues behind a running sync, so the web view asks for it only once no
+              sync runs, whichever path started it. Briefly, when a sync ends, the refetch can start
+              before the backend's closing activity event arrives, and the line can show for a
+              moment. */}
+          {isSyncRunningLineShown && (
+            <p className="tw:text-sm tw:text-muted-foreground">{syncRunningListLoadsText}</p>
+          )}
         </CardContent>
       ) : (
         <CardContent className="tw:flex-grow tw:overflow-auto tw:min-h-32 tw:px-0">
@@ -1150,6 +1410,9 @@ export function Home({
                             }}
                             onDoubleClick={(e) => {
                               if (!isEventInside(e)) return;
+                              // The second click of a double-click on the row's action already
+                              // had its say; this one must not repeat or undo it.
+                              if (!isRowSettled(project.projectId)) return;
                               // Open, Sync, and Get are all blocked for an unsupported project:
                               // Home reuses the can't-open `unsupportedReason` to block sync too
                               // (today only Study Bible Additions; see
@@ -1158,8 +1421,10 @@ export function Home({
                               if (project.unsupportedReason) return;
                               if (project.isLocallyAvailable) {
                                 handleOpenProject(project);
-                              } else if (!isSendReceiveInProgress) {
-                                handleSendReceiveProject(project.projectId);
+                              } else if (getProjectSyncState(project.projectId) === 'idle') {
+                                // Only an idle row: a double-click must not queue a project for
+                                // another run, nor take one out of the queue.
+                                handleSendReceiveProject(project);
                               }
                             }}
                             key={project.projectId}

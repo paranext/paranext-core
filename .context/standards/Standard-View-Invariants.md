@@ -38,6 +38,26 @@ editor behaviors exist only to satisfy these, so changing one changes the editor
 
 4. **End of file always gets a newline**, likely replacing a space.
 
+5. **A no-break space is spelled the way the project stores it.** The project setting
+   `platformScripture.allowInvisibleCharacters` (Paratext's `AllowInvisibleChars`) decides: off
+   (the default), the USFM spells U+00A0 as `~` and the project cannot hold a literal tilde; on, the
+   USFM holds U+00A0 itself and `~` is an ordinary character. Every `UsjReaderWriter` that writes a
+   project's USFM gets the setting as `shouldAllowInvisibleCharacters`, and every editor host puts
+   it in the editor's `ViewOptions.allowInvisibleCharacters` (`getEditorViewOptions` in the
+   scripture editor web view), so Standard view keeps `~` and U+00A0 apart (with the setting on it
+   holds a stored U+00A0 as an internal stand-in, U+001A, drawn as a blank the width of a space by
+   the editor's `NBSP_STAND_IN_FONT_FAMILY`, which must lead every Scripture `font-family` — the
+   vendored `_usj-nodes.scss` puts it first). Every op, clipboard flavor and callback text the
+   editor gives a host has U+00A0, but text a host reads from the editor's display (a DOM
+   selection, an element's `textContent`) still holds the stand-in, so it goes through the editor's
+   `toUsfmNbspSpelling` before it is copied or searched for. Attribute values follow Paratext 9,
+   which never converts `~` or U+00A0 inside a value: Standard and Unformatted views hold a value's
+   U+00A0 as the stand-in under either setting, and a value's `~` is always a tilde (`\periph`
+   attributes and a `\vp` not folded into its verse are body text, as in Paratext 9).
+
+   _Consequence:_ a writer or editor that does not get the setting rewrites every no-break space or
+   every tilde of such a project the next time it saves.
+
 ---
 
 ## 2. The markers map is the declared-property source
@@ -410,19 +430,42 @@ instead. `getUsj()` never carries it, and `setUsj` drops every annotation, so th
 from its own anchors — `annotationInfoByIdRef` in `platform-scripture-editor.web-view.tsx` keeps
 each range.
 
-**An annotation paints exactly what it holds, so find it by its ranges, never its class.** A display
-byte held in full gets the same CSS classes as a `<mark>`, plus `display-annotation`; one held only
-in part is painted with a CSS Custom Highlight that the editor styles from the host's own class
-rules — `background-color`, `color`, `text-decoration` and `text-shadow` carry over and a bottom
-border becomes an underline, while every other property and `:hover` apply only to bytes painted as
-elements. Whitespace between two held bytes in one block is painted; whitespace at the edges never
-is, and bytes the view does not display paint nothing. So no element carries `annotationId-<id>`
-where a highlight paints: measure, scroll to or hit-test an annotation with
-`EditorRef.getAnnotationRanges(type, id)`, as `editor-dom.util.ts` does. CSS keyed on the class
-keeps working. An annotation inside a collapsed note's content — its undisplayed `\cat` included —
-is not shown and never paints the caller, as in Paratext 9; it reappears when the note is expanded
-and still reports its removal. Rationale: `adr-editor-annotations-paint-exactly` and
-`adr-editor-collapsed-note-hides-its-annotations` in
+**An annotation paints exactly what it holds, as classes on real elements; measure it by its
+ranges.** Every annotation paints as CSS classes on elements — content text in a `<mark>`, and a
+display byte with the same classes plus `display-annotation` — so every host class rule, any
+property and `:hover` included, applies to everything it paints, and `CSS.highlights` is never used.
+Outside Standard view a verse number's own view rules can outrank an annotation's style: Formatted
+draws the verse badge, the Simple gutter view sets `background: none` on `span.verse`, and the
+`.text-spacing … .verse` spacing rules beat the annotation class on a wholly held `span.verse`, so
+there an annotation's background does not show on a verse number and its padding and margin never
+reach one. An editable carrier (a marker glyph, a chapter glyph, a verse, an attribute run, an
+editable caller, an unmatched closer) held only in part is cut into sibling pieces of its own class
+and `data-*` attributes, and only the held pieces carry the annotation's classes: `\v<NBSP>4 ` held
+on its `4` renders as three `span.verse[data-number="4"]` pieces, `\v<NBSP>`, `4` and ` `. So a
+selector for a carrier can match several pieces — the carrier's own node is the first, which
+`querySelector` and Playwright's `.first()` find, and every later piece's element carries
+`data-piece-continuation` — and a box rule on a carrier class repeats on every piece unless it is
+scoped to the head piece with `:not([data-piece-continuation])`. A read-only decorator held in part
+keeps its root whole and draws sub-spans carrying the classes and `data-annotation-keys` over the
+held characters. Whitespace between two held bytes in one block is painted, on its own element;
+whitespace at the edges never is, and bytes the view does not display paint nothing. Measure, scroll
+to or hit-test an annotation with `EditorRef.getAnnotationRanges(type, id)` — one range over each
+painted element's contents, in document order — as `editor-dom.util.ts` does, rather than
+re-deriving the painting rules from classes. The first element an annotation paints, by document
+order, also carries `editor-typed-markStart-<type>` and its last `editor-typed-markEnd-<type>` (one
+element carries both); a box style draws one box over everything it paints by keeping the whole
+value on the base class and removing the inline-start and inline-end sides and corners from an
+element that is not the first or last. The annotation style data provider does this with any
+registered `border`, `borderRadius`, `padding` and `margin` value through override rules at the base
+class's own specificity, placed after every base rule:
+`.editor-typed-mark-<type>:where(:not(.editor-typed-markStart-<type>, …))` and the same for the end,
+whose `:not()` also lists that edge class of every other registered type setting the property, so an
+element at another annotation's edge keeps that side, and a view rule that outranks the base class
+(the formatted views' verse-number spacing) is never overridden. An annotation inside a collapsed
+note's content — its undisplayed `\cat` included — is not shown and never paints the caller, as in
+Paratext 9; it reappears when the note is expanded and still reports its removal. Rationale:
+`adr-editor-annotations-paint-by-element`, `adr-editor-annotations-paint-exactly`,
+`adr-editor-annotation-edge-classes` and `adr-editor-collapsed-note-hides-its-annotations` in
 [`Architecture-Decisions.md`](Architecture-Decisions.md).
 
 `onRemove`: each `<mark>` reports its own removal when it goes away — one call per `<mark>`, whatever

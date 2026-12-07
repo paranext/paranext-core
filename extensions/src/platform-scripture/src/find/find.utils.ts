@@ -1,19 +1,31 @@
 import type { Scope } from 'platform-bible-react';
 import {
+  charAt,
   escapeStringRegexp,
   formatReplacementString,
   isPlatformError,
   isSelectableInvisibleCharOrWhiteSpace,
   LanguageStrings,
+  LocalizeKey,
   normalizeProjectId,
   PlatformError,
   ScrollGroupId,
   SEARCH_WHITESPACE_GROUP_PREFIX,
   SELECTABLE_INVISIBLE_CHAR_OR_WHITESPACE_CLASS,
+  substring,
 } from 'platform-bible-utils';
-import { FindJobStatus, FindJobStatusReport, FindOptions } from 'platform-scripture';
+import {
+  FindJobStatus,
+  FindJobStatusReport,
+  FindOptions,
+  FindResult,
+  ReplaceOutcome,
+} from 'platform-scripture';
 import type { OpenProjectTabWithWebView } from '../hooks/use-open-project-tabs';
 import { isExtraMaterialBookId } from './extra-material.utils';
+import type { LocalizedBookData } from './find-types';
+import type { MarkerReplaceAction } from './structure-protection.util';
+import { transformUsfmText } from './usfm-tokens.util';
 
 /** Maps invisible/whitespace code points to visible stand-in symbols */
 const INVISIBLE_CHAR_SYMBOLS: Record<string, string> = {
@@ -94,17 +106,40 @@ export function preserveTrailingSpaces(text: string): string {
  * - ALL CAPS match → ALL CAPS replacement
  * - Title Case match (first letter capital) → Title Case replacement
  * - Otherwise → replacement as-is
+ *
+ * Only the replacement's text changes case. Its markers, verse and chapter numbers, and attributes
+ * are left as typed, since upper-casing `\v` would write a marker that does not exist.
  */
 export function applyPreserveCase(matchedText: string, replacementText: string): string {
   if (!replacementText || !matchedText) return replacementText;
   if (matchedText === matchedText.toUpperCase() && matchedText !== matchedText.toLowerCase()) {
-    return replacementText.toUpperCase();
+    return transformUsfmText(replacementText, (text) => text.toUpperCase());
   }
-  const firstChar = matchedText[0];
+  // By character, not UTF-16 code unit: a cased letter outside the Basic Multilingual Plane, such
+  // as Adlam's, is two code units, and neither half has a case of its own.
+  const firstChar = charAt(matchedText, 0);
   if (firstChar === firstChar.toUpperCase() && firstChar !== firstChar.toLowerCase()) {
-    return replacementText[0].toUpperCase() + replacementText.slice(1);
+    let isFirstText = true;
+    return transformUsfmText(replacementText, (text) => {
+      if (!isFirstText) return text;
+      isFirstText = false;
+      return charAt(text, 0).toUpperCase() + substring(text, 1);
+    });
   }
   return replacementText;
+}
+
+/**
+ * The USFM that replacing `result` writes: the replace term, after any preserve-case change. The
+ * marker decision and the write must both use this, or the user could agree to one text and get
+ * another.
+ */
+export function getUsfmToInsert(
+  result: Pick<FindResult, 'text'>,
+  replaceTerm: string,
+  preserveCase: boolean,
+): string {
+  return preserveCase ? applyPreserveCase(result.text ?? '', replaceTerm) : replaceTerm;
 }
 
 /**
@@ -115,12 +150,33 @@ export function applyPreserveCase(matchedText: string, replacementText: string):
  * skipped-clause joined with a space. A translation has to be free to punctuate between the two
  * clauses, reorder them, or merge them, and each count needs its own singular form — one skipped
  * result is the ordinary case, and "Skipped 1 results" is what a shared plural template produces.
+ *
+ * `changedCount` is how many results were not written because their text changed after the search.
+ * When it is nonzero the message reports "N of M" with M covering all three counts; M is at least 2
+ * there, so "of 1 results" cannot occur.
  */
 export function buildReplacedAllMessage(
   localizedStrings: LanguageStrings,
   replacedCount: number,
   skippedCount: number,
+  changedCount = 0,
 ): string {
+  if (changedCount > 0) {
+    if (replacedCount === 0) {
+      return skippedCount === 0
+        ? localizedStrings['%webView_find_replace_textChangedAllResults%']
+        : localizedStrings['%webView_find_replace_textChangedOrMarkerAllResults%'];
+    }
+    return formatReplacementString(
+      skippedCount === 0
+        ? localizedStrings['%webView_find_replacedNOfMResultsTextChanged%']
+        : localizedStrings['%webView_find_replacedNOfMResultsTextChangedOrMarker%'],
+      {
+        replacedCount: replacedCount.toString(),
+        totalCount: (replacedCount + skippedCount + changedCount).toString(),
+      },
+    );
+  }
   if (skippedCount === 0) {
     return replacedCount === 1
       ? localizedStrings['%webView_find_replacedOneOccurrence%']
@@ -147,6 +203,73 @@ export function buildReplacedAllMessage(
       );
 }
 
+/** The reference of a result as Find writes it for the user: `GEN 1:3`. */
+export function formatResultReference(
+  result: Pick<FindResult, 'start'>,
+  bookName = result.start.verseRef.book,
+): string {
+  const { chapterNum, verse, verseNum } = result.start.verseRef;
+  return `${bookName} ${chapterNum}:${verse || verseNum}`;
+}
+
+/**
+ * The book of a result as a result card names it: the localized name, else the localized ID, else
+ * the book ID.
+ */
+export function getResultBookName(
+  result: Pick<FindResult, 'start'>,
+  localizedBookData: Map<string, Pick<LocalizedBookData, 'localizedId' | 'localizedName'>>,
+): string {
+  const { book } = result.start.verseRef;
+  const bookData = localizedBookData.get(book);
+  return bookData?.localizedName ?? bookData?.localizedId ?? book;
+}
+
+/** The message for each reason a single Replace skips a match. */
+export const SKIPPED_MATCH_MESSAGE_KEYS: Record<
+  Exclude<MarkerReplaceAction, 'replace' | 'confirm'>,
+  LocalizeKey
+> = {
+  chapterMarker: '%webView_find_replace_skippedChapterMarker%',
+  oneEndedMarker: '%webView_find_replace_skippedOneEndedMarker%',
+  structureProtected: '%webView_find_replace_skippedStructureProtected%',
+};
+
+/**
+ * Builds the message telling the user that a match Replace may not touch is being skipped. The
+ * reference names the book as the result card does.
+ */
+export function buildSkippedMatchMessage(
+  action: keyof typeof SKIPPED_MATCH_MESSAGE_KEYS,
+  result: Pick<FindResult, 'start' | 'text'>,
+  localizedStrings: LanguageStrings,
+  localizedBookData: Map<string, Pick<LocalizedBookData, 'localizedId' | 'localizedName'>>,
+): string {
+  return formatReplacementString(localizedStrings[SKIPPED_MATCH_MESSAGE_KEYS[action]], {
+    reference: formatResultReference(result, getResultBookName(result, localizedBookData)),
+    text: result.text,
+  });
+}
+
+/**
+ * Collects the results `replace()` declined to write because their text changed after the search.
+ * `outcomes[i]` belongs to `groups[i]`, and each changed index addresses that group's `results`,
+ * which are in the same order as the ranges sent.
+ */
+export function getChangedResults<T>(
+  groups: Array<{ results: T[] }>,
+  outcomes: ReplaceOutcome[],
+): Set<T> {
+  const changed = new Set<T>();
+  outcomes.forEach((outcome, groupIndex) => {
+    outcome.changedIndexes.forEach((changedIndex) => {
+      const skipped = groups[groupIndex]?.results[changedIndex];
+      if (skipped !== undefined) changed.add(skipped);
+    });
+  });
+  return changed;
+}
+
 /**
  * Narrows the snapshots Replace All took before writing to only the books whose `replace()` call
  * actually committed, given the outcomes in the order the calls were issued.
@@ -160,21 +283,49 @@ export function buildReplacedAllMessage(
  * The written books come from the outcomes, not from the snapshots, so a book that wrote but whose
  * snapshot could not be read is reported in `writtenBookIdsWithoutSnapshot` rather than dropped:
  * nothing can roll it back, and the caller has to tell the user it still holds its replacements.
+ *
+ * @param rangeCountsInReplaceOrder How many ranges each call sent, in the order the calls were
+ *   issued. When given, a fulfilled book whose every range came back in
+ *   {@link ReplaceOutcome.changedIndexes} counts as unwritten too: it was skipped whole, so it still
+ *   holds whatever someone else put there. When omitted, every fulfilled book counts as written.
  */
 export function selectWrittenBookSnapshots(
   bookSnapshots: Map<string, string>,
   bookIdsInReplaceOrder: string[],
-  replaceOutcomes: PromiseSettledResult<unknown>[],
+  replaceOutcomes: PromiseSettledResult<ReplaceOutcome | undefined>[],
+  rangeCountsInReplaceOrder?: number[],
 ): { writtenBookSnapshots: Map<string, string>; writtenBookIdsWithoutSnapshot: string[] } {
   const writtenBookSnapshots = new Map<string, string>();
   const writtenBookIdsWithoutSnapshot: string[] = [];
   bookIdsInReplaceOrder.forEach((bookId, outcomeIndex) => {
-    if (replaceOutcomes[outcomeIndex]?.status !== 'fulfilled') return;
+    const outcome = replaceOutcomes[outcomeIndex];
+    if (outcome?.status !== 'fulfilled') return;
+    const rangeCount = rangeCountsInReplaceOrder?.[outcomeIndex];
+    if (rangeCount !== undefined && (outcome.value?.changedIndexes.length ?? 0) >= rangeCount)
+      return;
     const snapshot = bookSnapshots.get(bookId);
     if (snapshot === undefined) writtenBookIdsWithoutSnapshot.push(bookId);
     else writtenBookSnapshots.set(bookId, snapshot);
   });
   return { writtenBookSnapshots, writtenBookIdsWithoutSnapshot };
+}
+
+/**
+ * Whether Replace All has to search again once its cancel window closes. A revert puts back every
+ * book Replace All wrote, so after a successful one the list is still valid — unless some results
+ * were skipped because their text changed after the search: those already point at text that has
+ * moved, which no revert undoes, so the list is stale either way.
+ */
+export function shouldSearchAgainAfterReplaceAll({
+  isCancelled,
+  isRevertSuccessful,
+  changedCount,
+}: {
+  isCancelled: boolean;
+  isRevertSuccessful: boolean;
+  changedCount: number;
+}): boolean {
+  return !(isCancelled && isRevertSuccessful) || changedCount > 0;
 }
 
 /**
@@ -493,12 +644,13 @@ export function prunePresentBookIds(
  *   tabs left at all.
  * - Returns `undefined` when no tabs are open anywhere.
  *
- * Wherever several tabs qualify, an EDITOR wins over a reference panel. Find drives results through
- * the Scripture editor's web view controller, and `resolveTargetEditorWebViewId` matches on
- * (project, scroll group) — so landing on a panel's group while the project also has an editor open
- * in another group leaves that resolver with no match, silently dropping the editor's select and
- * highlight. Panels became candidates here once the picker started listing resources shown only in
- * a reference panel, and they sort ahead of editors by default because they sit in group 0.
+ * Wherever several tabs qualify, an EDITOR wins over a reference panel or the Text Collection. Find
+ * drives results through the Scripture editor's web view controller, and
+ * `resolveTargetEditorWebViewId` matches on (project, scroll group) — so landing on a panel's group
+ * while the project also has an editor open in another group leaves that resolver with no match,
+ * silently dropping the editor's select and highlight. Panels became candidates here once the
+ * picker started listing resources shown only in a reference panel, and they sort ahead of editors
+ * by default because they sit in group 0.
  *
  * @param currentProjectId Find's current project id.
  * @param currentScrollGroupId The currently selected scroll group, or `undefined` before an initial
@@ -570,21 +722,22 @@ export function resolveSelectedProjectScrollGroup(
  * controller — the tab matching the selected `(project, scroll group)` pair, but ONLY when it is a
  * real Scripture editor.
  *
- * The read-only reference panels (model text, Bible texts, commentaries) are searchable and so are
- * listed in the project picker, but they register no web view controller. Handing one of their ids
- * to `useWebViewController(SCRIPTURE_EDITOR_WEBVIEW_TYPE, ...)` leaves it waiting on a controller
- * that never arrives (~20s, then an unhandled rejection) — the same trap `resolveFindInvocation`
- * avoids for the Ctrl+F path.
+ * The read-only reference panels (model text, Bible texts, commentaries) and the Text Collection
+ * are searchable and so are listed in the project picker, but they register no Scripture editor web
+ * view controller. Handing one of their ids to `useWebViewController(SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+ * ...)` leaves it waiting on a controller that never arrives (~20s, then an unhandled rejection) —
+ * the same trap `resolveFindInvocation` avoids for the Ctrl+F path.
  *
  * `undefined` is a correct, expected answer whenever the selected scripture is only open in a
- * reference panel: both result handlers navigate via `setVerseRefSetting` before consulting the
- * controller, so results still navigate — only the editor-side select/highlight is skipped, which
- * is right when no editor is showing that scripture.
+ * reference panel or the Text Collection: both result handlers navigate via `setVerseRefSetting`
+ * before consulting the controller, so results still navigate — only the editor-side
+ * select/highlight is skipped, which is right when no editor is showing that scripture.
  *
  * @param projectId Find's currently selected project id, or `undefined` when none is selected.
  * @param selectedScrollGroupId The selected scroll group, or `undefined` before an initial
  *   selection.
- * @param openTabs Currently open searchable tabs, editors and reference panels alike.
+ * @param openTabs Currently open searchable tabs, editors, reference panels and the Text Collection
+ *   alike.
  * @param scriptureEditorWebViewType The Scripture editor's web view type.
  * @returns The editor tab's web view id, or `undefined` when no editor tab matches.
  */
@@ -605,45 +758,95 @@ export function resolveTargetEditorWebViewId(
 }
 
 /**
- * Resolve which read-only reference panel tab is displaying the selected scripture, so a "go to
- * result" activation can bring that tab to the front.
+ * Resolve which open tab of the given types is displaying the selected scripture: the first tab
+ * whose type is in `webViewTypes` and whose project is `projectId`, in any scroll group.
  *
- * Used only when {@link resolveTargetEditorWebViewId} finds no editor: a project open in a real
- * editor is driven through the editor's web view controller, which also selects and highlights the
- * match. A reference panel exposes no controller, so activating its tab is the whole interaction —
- * a panel following Find's scroll group has already been moved by the write that precedes the
- * activation, so it renders the right place on its own once shown. A panel detached from every
- * scroll group is the exception: it ignores that write, and `useOpenProjectTabs` reports it as
- * group 0 regardless, so it can still be picked here and revealed at an unrelated reference.
+ * It only finds the tab; whether that tab is activated, and what else is asked of it, is the
+ * caller's choice (see {@link resolveGoToResultTarget}). A tab following a scroll group shows that
+ * group's reference. A tab detached from every scroll group does not, yet `useOpenProjectTabs`
+ * reports it as group 0 regardless, so it can still be returned here while showing an unrelated
+ * reference.
  *
  * Deliberately does NOT match on scroll group, unlike the editor resolver. That resolver's group
  * match picks _which_ of several editor tabs a result click drives; here the only action is
- * activating a tab showing this scripture, and the panel's own group membership is what moves its
+ * activating a tab showing this scripture, and the tab's own group membership is what moves its
  * content.
  *
- * When the same resource is open in more than one panel (Bible texts and Commentaries, or two
- * panels in Power mode), the first match wins. Tab order comes from `useOpenProjectTabs`' `Map`
- * iteration, so which panel is revealed is arbitrary — accepted deliberately, because every
- * candidate is showing the same resource at the same reference, so any of them is a correct
- * destination.
+ * When the same resource is open in more than one matching tab (Bible texts and Commentaries, or
+ * two panels in Power mode), the first match wins. Tab order comes from `useOpenProjectTabs`' `Map`
+ * iteration, so which tab is revealed is arbitrary — accepted deliberately, because every candidate
+ * is showing the same resource at the same reference, so any of them is a correct destination.
  *
  * @param projectId Find's currently selected project id, or `undefined` when none is selected.
- * @param openTabs Currently open searchable tabs, editors and reference panels alike.
- * @param referencePanelWebViewTypes The reference panel web view types.
- * @returns The reference panel tab's web view id, or `undefined` when no panel shows this project.
+ * @param openTabs Currently open searchable tabs, of every type.
+ * @param webViewTypes The web view types to match.
+ * @returns The matching tab's web view id, or `undefined` when no tab of those types shows this
+ *   project.
  */
-export function resolveTargetReferencePanelWebViewId(
+export function resolveTargetTabWebViewId(
   projectId: string | undefined,
   openTabs: readonly OpenProjectTabWithWebView[],
-  referencePanelWebViewTypes: ReadonlySet<string>,
+  webViewTypes: ReadonlySet<string>,
 ): string | undefined {
   if (!projectId) return undefined;
   const normalizedProjectId = normalizeProjectId(projectId);
   return openTabs.find(
     (tab) =>
-      referencePanelWebViewTypes.has(tab.webViewType) &&
+      webViewTypes.has(tab.webViewType) &&
       normalizeProjectId(tab.projectId) === normalizedProjectId,
   )?.webViewId;
+}
+
+/** Which tab a Find "go to result" activation drives, from {@link resolveGoToResultTarget}. */
+export type GoToResultTarget =
+  | { kind: 'editor'; webViewId: string }
+  | { kind: 'referencePanel'; webViewId: string }
+  | { kind: 'textCollection'; webViewId: string; projectId: string }
+  | { kind: 'none' };
+
+/**
+ * Chooses the tab a "go to result" activation (double-click or reference click) drives, in this
+ * order:
+ *
+ * 1. The Scripture editor showing the scripture, once its web view controller is ready. While it is
+ *    not, nothing is targeted, even if another tab shows the scripture too.
+ * 2. A revealable reference panel (Bible texts, Commentaries) showing it.
+ * 3. Nothing when only Model text shows it: never revealed, it already follows the scroll group.
+ * 4. The Text Collection, when it shows it and there is a project to reveal.
+ *
+ * @param targets The tabs Find resolved for the selected scripture: `targetEditorWebViewId` from
+ *   {@link resolveTargetEditorWebViewId}; `hasEditorController` whether that editor's controller is
+ *   available; `targetReferencePanelWebViewId` a revealable reference panel showing it;
+ *   `isShownInReferencePanel` whether any reference panel, Model text included, shows it;
+ *   `targetTextCollectionWebViewId` a Text Collection showing it; `projectId` the selected
+ *   project.
+ * @returns The target, or `{ kind: 'none' }` when the activation only moves the scroll group.
+ */
+export function resolveGoToResultTarget({
+  targetEditorWebViewId,
+  hasEditorController,
+  targetReferencePanelWebViewId,
+  isShownInReferencePanel,
+  targetTextCollectionWebViewId,
+  projectId,
+}: {
+  targetEditorWebViewId: string | undefined;
+  hasEditorController: boolean;
+  targetReferencePanelWebViewId: string | undefined;
+  isShownInReferencePanel: boolean;
+  targetTextCollectionWebViewId: string | undefined;
+  projectId: string | undefined;
+}): GoToResultTarget {
+  if (targetEditorWebViewId)
+    return hasEditorController
+      ? { kind: 'editor', webViewId: targetEditorWebViewId }
+      : { kind: 'none' };
+  if (targetReferencePanelWebViewId)
+    return { kind: 'referencePanel', webViewId: targetReferencePanelWebViewId };
+  if (isShownInReferencePanel) return { kind: 'none' };
+  if (targetTextCollectionWebViewId && projectId)
+    return { kind: 'textCollection', webViewId: targetTextCollectionWebViewId, projectId };
+  return { kind: 'none' };
 }
 
 /**
@@ -742,6 +945,94 @@ function isSingleCharacterWord(codePoint: number): boolean {
   );
 }
 
+/** Zero-width regex source asserting that a match starts or ends on a word boundary. */
+type WordBoundaryAssertions = { start: string; end: string };
+
+/**
+ * Builds the assertions that keep a search to whole words, or `undefined` when `searchString` has a
+ * single-character-word character (CJK ideograph, Hiragana, Katakana, etc.): those scripts do not
+ * delimit words with spaces, so the standard non-word-char lookaround logic does not apply. Similar
+ * to Paratext 9's `IsSingleCharacterWord` check in `CreateSearchRegex`.
+ */
+function buildWordBoundaryAssertions(
+  searchString: string,
+  characterCategorizer: CharacterCategorizer,
+): WordBoundaryAssertions | undefined {
+  const containsSingleCharacterWord = [...searchString].some((char) => {
+    const cp = char.codePointAt(0);
+    return cp !== undefined && isSingleCharacterWord(cp);
+  });
+  if (containsSingleCharacterWord) return undefined;
+
+  const {
+    baseCharacterClassRegex: baseClass,
+    diacriticCharacterClassRegex: diacriticClass,
+    wordMedialCharacterRegex: wordMedial,
+    wordBreakRegex,
+  } = characterCategorizer;
+
+  // Detect if the search string contains supplementary-plane characters (code points > U+FFFF). In
+  // UTF-16 these are encoded as surrogate pairs, so a high surrogate in the string is the
+  // reliable indicator. Mirrors P9's `isSurrogatePairSearch = searchFor.Any(char.IsHighSurrogate)`
+  // in `ScrLanguage.CreateSearchRegex`. When true, word boundaries use the positive-lookaround
+  // surrogate path rather than the negative-lookaround non-surrogate path: surrogate code units
+  // are not word characters, so the standard negative-lookahead/lookbehind boundary logic would
+  // misfire on them; the positive path avoids this by anchoring to whitespace/punctuation instead.
+  if (/[\uD800-\uDBFF]/.test(searchString)) {
+    // Punctuation/symbol class mirroring P9's `punctRegex` in `ScrLanguage.CreateSearchRegex`.
+    // Uses the same explicit category list: all Punctuation (Pc Pd Ps Pe Pi Pf Po) and Symbol
+    // (Sm Sc Sk So) general categories, with + to match runs — identical to P9's regex literal.
+    const punctuationRegex = `[\\p{Pc}\\p{Pd}\\p{Ps}\\p{Pe}\\p{Pi}\\p{Pf}\\p{Po}\\p{Sm}\\p{Sc}\\p{Sk}\\p{So}]+`;
+    // Surrogate-path word boundaries mirror P9's regex.AppendFormat calls inside isSurrogatePairSearch:
+    //   start: (?<=^|WordBreakRegex|punctuationRegex)
+    //   end:   (?=$|WordBreakRegex|punctuationRegex)
+    return {
+      start: `(?<=^|${wordBreakRegex}|${punctuationRegex})`,
+      end: `(?=$|${wordBreakRegex}|${punctuationRegex})`,
+    };
+  }
+
+  // Non-surrogate-path word boundaries: negative lookbehind/lookahead asserting the adjacent
+  // character is not a word-forming character (or word-medial if applicable).
+  const wordFormingClass = `[${baseClass}${diacriticClass}]`;
+  return wordMedial
+    ? {
+        start: `(?<!${wordFormingClass}|${wordMedial})`,
+        end: `(?!${wordFormingClass}|${wordMedial})`,
+      }
+    : { start: `(?<!${wordFormingClass})`, end: `(?!${wordFormingClass})` };
+}
+
+/** Whether a word restriction limits where a match may start. */
+function restrictsWordStart(wordRestriction: FindOptions['wordRestriction']): boolean {
+  return wordRestriction === 'wholeWord' || wordRestriction === 'startOfWord';
+}
+
+/** Whether a word restriction limits where a match may end. */
+function restrictsWordEnd(wordRestriction: FindOptions['wordRestriction']): boolean {
+  return wordRestriction === 'wholeWord' || wordRestriction === 'endOfWord';
+}
+
+/**
+ * Builds the word restriction of `options` as the tests `UsjReaderWriter.search` applies to each
+ * match's ends, for use with a regex built with `shouldAssertWordBoundaries` set to `false`.
+ *
+ * The regex's own lookarounds can only see the joined text, where `Isaac` at a paragraph's end runs
+ * into the next paragraph's `And`. `search` knows where the blocks change.
+ */
+export function buildWordEdgeTests(
+  options: Pick<FindOptions, 'searchString' | 'wordRestriction'>,
+  characterCategorizer: CharacterCategorizer,
+): { start?: RegExp; end?: RegExp } {
+  const { searchString, wordRestriction } = options;
+  const assertions = buildWordBoundaryAssertions(searchString, characterCategorizer);
+  if (!assertions) return {};
+  return {
+    ...(restrictsWordStart(wordRestriction) ? { start: new RegExp(assertions.start, 'u') } : {}),
+    ...(restrictsWordEnd(wordRestriction) ? { end: new RegExp(assertions.end, 'u') } : {}),
+  };
+}
+
 /**
  * Builds a JavaScript RegExp that mirrors Paratext 9's find/replace search logic in
  * `ScrLanguage.CreateSearchRegex`
@@ -776,12 +1067,16 @@ function isSingleCharacterWord(codePoint: number): boolean {
  * @param options The find options controlling search behavior
  * @param characterCategorizer The character categorizer settings for the project, used to build
  *   character classes in the regex
+ * @param shouldAssertWordBoundaries Whether the regex itself enforces `options.wordRestriction`.
+ *   Pass `false` when {@link buildWordEdgeTests} will enforce it through `UsjReaderWriter.search`;
+ *   the regex then still prefers, for a trailing whitespace run, a length that ends the word.
  * @returns A compiled RegExp for use in `UsjReaderWriter.search`, paired with
  *   `flexibleWhitespaceAtBlockBoundaries` when the query is not a regex
  */
 export function buildSearchRegex(
   options: FindOptions,
   characterCategorizer: CharacterCategorizer,
+  shouldAssertWordBoundaries = true,
 ): RegExp {
   const {
     searchString,
@@ -792,67 +1087,26 @@ export function buildSearchRegex(
     ignoreWhitespaceDifferences: ignoreWhitespace,
   } = options;
 
-  const {
-    baseCharacterClassRegex: baseClass,
-    diacriticCharacterClassRegex: diacriticClass,
-    wordMedialCharacterRegex: wordMedial,
-    wordBreakRegex,
-    allowInvisibleCharacters,
-  } = characterCategorizer;
+  const { diacriticCharacterClassRegex: diacriticClass, allowInvisibleCharacters } =
+    characterCategorizer;
 
-  // Detect if the search string contains supplementary-plane characters (code points > U+FFFF). In
-  // UTF-16 these are encoded as surrogate pairs, so a high surrogate in the string is the
-  // reliable indicator. Mirrors P9's `isSurrogatePairSearch = searchFor.Any(char.IsHighSurrogate)`
-  // in `ScrLanguage.CreateSearchRegex`. When true, word boundaries use the positive-lookaround
-  // surrogate path rather than the negative-lookaround non-surrogate path: surrogate code units
-  // are not word characters, so the standard negative-lookahead/lookbehind boundary logic would
-  // misfire on them; the positive path avoids this by anchoring to whitespace/punctuation instead.
-  const isSurrogatePairSearch = /[\uD800-\uDBFF]/.test(searchString);
-
-  // Build the word-forming character class used in non-surrogate-path boundaries.
-  const wordFormingClass = `[${baseClass}${diacriticClass}]`;
-
-  // Punctuation/symbol class mirroring P9's `punctRegex` in `ScrLanguage.CreateSearchRegex`.
-  // Uses the same explicit category list: all Punctuation (Pc Pd Ps Pe Pi Pf Po) and Symbol
-  // (Sm Sc Sk So) general categories, with + to match runs — identical to P9's regex literal.
-  const punctuationRegex = `[\\p{Pc}\\p{Pd}\\p{Ps}\\p{Pe}\\p{Pi}\\p{Pf}\\p{Po}\\p{Sm}\\p{Sc}\\p{Sk}\\p{So}]+`;
-
-  // Surrogate-path word boundaries mirror P9's regex.AppendFormat calls inside isSurrogatePairSearch:
-  //   start: (?<=^|WordBreakRegex|punctuationRegex)
-  //   end:   (?=$|WordBreakRegex|punctuationRegex)
-  const surrogateWordLookbehind = `(?<=^|${wordBreakRegex}|${punctuationRegex})`;
-  const surrogateWordLookahead = `(?=$|${wordBreakRegex}|${punctuationRegex})`;
-
-  // Non-surrogate-path word boundaries: negative lookbehind/lookahead asserting the adjacent
-  // character is not a word-forming character (or word-medial if applicable).
-  const wordBoundaryNegLookbehind = wordMedial
-    ? `(?<!${wordFormingClass}|${wordMedial})`
-    : `(?<!${wordFormingClass})`;
-  const wordBoundaryNegLookahead = wordMedial
-    ? `(?!${wordFormingClass}|${wordMedial})`
-    : `(?!${wordFormingClass})`;
+  const wordBoundaries = buildWordBoundaryAssertions(searchString, characterCategorizer);
+  // The end-of-word lookahead a trailing whitespace run must satisfy when it can, for a regex whose
+  // word edges `UsjReaderWriter.search` tests instead. See where the run is built.
+  const trailingRunEndAssertion =
+    !shouldAssertWordBoundaries && restrictsWordEnd(wordRestriction)
+      ? wordBoundaries?.end
+      : undefined;
 
   // Build a RegExp to test individual code points for diacritics (used in ignoreDiacritics loop).
   const isDiacritic = new RegExp(`^[${diacriticClass}]$`, 'u');
-
-  // If any code point in the search string is a single-character-word character (CJK ideograph,
-  // Hiragana, Katakana, etc.), word-boundary assertions are skipped. These scripts do not delimit
-  // words with spaces, so the standard non-word-char lookaround logic does not apply.
-  // Similar to Paratext 9's `IsSingleCharacterWord` check in `CreateSearchRegex`.
-  const containsSingleCharacterWord = [...searchString].some((char) => {
-    const cp = char.codePointAt(0);
-    return cp !== undefined && isSingleCharacterWord(cp);
-  });
 
   let regexStr = '';
 
   // MatchAtBeginningOfWord: use positive lookaround (surrogate path) or negative lookbehind
   // (non-surrogate path) to assert we are at a word boundary.
-  if (
-    !containsSingleCharacterWord &&
-    (wordRestriction === 'wholeWord' || wordRestriction === 'startOfWord')
-  ) {
-    regexStr += isSurrogatePairSearch ? surrogateWordLookbehind : wordBoundaryNegLookbehind;
+  if (shouldAssertWordBoundaries && wordBoundaries && restrictsWordStart(wordRestriction)) {
+    regexStr += wordBoundaries.start;
   }
 
   regexStr += '(';
@@ -939,7 +1193,20 @@ export function buildSearchRegex(
           // collapsing whitespace would match strictly *less* than matching it exactly, which
           // inverts what the option means.
           const runUnit = `${whitespaceClass}${diacriticSuffix}`;
-          runPattern = isInteriorRun ? `(?:${runUnit})*?` : `(?:${runUnit})+?`;
+          if (isInteriorRun) {
+            runPattern = `(?:${runUnit})*?`;
+          } else if (trailingRunEndAssertion && index >= chars.length) {
+            // `search` tests a match's end only after the regex has chosen it, and cannot make it
+            // try another length, so a lazy run that stops inside a word (a space followed by a
+            // zero-width joiner, which is word-forming and also in the whitespace class) would
+            // lose the match. The first branch tries each longer run against the lookahead, as an
+            // in-regex word boundary would. The second keeps the shortest run for `search` to
+            // judge, which is how a run ending a block, where this regex sees the next block's
+            // word, is still found.
+            runPattern = `(?:(?:${runUnit})+?${trailingRunEndAssertion}|${runUnit})`;
+          } else {
+            runPattern = `(?:${runUnit})+?`;
+          }
         } else {
           runPattern = run
             .map((runChar) => `${escapeStringRegexp(runChar)}${diacriticSuffix}`)
@@ -971,11 +1238,8 @@ export function buildSearchRegex(
 
   // MatchAtEndOfWord: use positive lookahead (surrogate path) or negative lookahead (non-surrogate
   // path) to assert the match does not continue into a word.
-  if (
-    !containsSingleCharacterWord &&
-    (wordRestriction === 'wholeWord' || wordRestriction === 'endOfWord')
-  ) {
-    regexStr += isSurrogatePairSearch ? surrogateWordLookahead : wordBoundaryNegLookahead;
+  if (shouldAssertWordBoundaries && wordBoundaries && restrictsWordEnd(wordRestriction)) {
+    regexStr += wordBoundaries.end;
   }
 
   // The `u` flag enables \p{} Unicode property escapes, which are used in word-boundary patterns
@@ -989,7 +1253,7 @@ export function buildSearchRegex(
   // `u` those escapes degrade to literals and the restriction stops working. Regex mode plus a word
   // restriction therefore does compile the user's pattern under `u`, by necessity.
   const needsUnicodeFlag =
-    (!containsSingleCharacterWord && !!(wordRestriction && wordRestriction !== 'none')) ||
+    (!!wordBoundaries && !!(wordRestriction && wordRestriction !== 'none')) ||
     (!!ignoreDiacritics && !useRegex);
   // `d` exposes capture group offsets, which UsjReaderWriter.search needs to tell a whitespace
   // group that matched real whitespace from one that matched nothing. Emitted only when there is

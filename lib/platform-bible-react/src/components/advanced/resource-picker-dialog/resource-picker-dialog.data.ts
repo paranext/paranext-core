@@ -128,7 +128,8 @@ const GENERATED_TYPES: ResourceType[] = [
 function generateResources(count: number): DblResourceData[] {
   return Array.from({ length: count }, (_, i) => ({
     dblEntryUid: `gen-${i}`,
-    displayName: `RES-${i}`,
+    // Zero-padded so, within each language, the picker's alphabetical sort reads as numeric order.
+    displayName: `RES-${i.toString().padStart(4, '0')}`,
     fullName: `Generated Resource ${i}`,
     bestLanguageName: GENERATED_LANGUAGES[i % GENERATED_LANGUAGES.length],
     type: GENERATED_TYPES[i % GENERATED_TYPES.length],

@@ -26,8 +26,9 @@
  * call and surface errors. This pipeline exists because scripture typing hits all three at once.
  */
 
-import { Usj } from '@eten-tech-foundation/scripture-utilities';
+import { MarkerContent, Usj } from '@eten-tech-foundation/scripture-utilities';
 import { areUsjContentsEqualExceptWhitespace } from 'platform-bible-utils';
+import { deepEqualAcrossIframes } from './platform-scripture-editor.utils';
 
 /**
  * Inputs to a single fire of the debounced keystroke-driven PDP save. Everything the fire needs is
@@ -65,9 +66,43 @@ export interface DebouncedPdpSaveParams {
   getEditorUsj: () => Usj | undefined;
 }
 
+const ZERO_WIDTH_NO_BREAK_SPACE = '\uFEFF';
+
+function contentWithoutZeroWidthNoBreakSpaces(content: MarkerContent[]): MarkerContent[] {
+  return content.flatMap((item): MarkerContent[] => {
+    if (typeof item === 'string') {
+      const text = item.replaceAll(ZERO_WIDTH_NO_BREAK_SPACE, '');
+      return text === '' && item !== '' ? [] : [text];
+    }
+    return item.content
+      ? [{ ...item, content: contentWithoutZeroWidthNoBreakSpaces(item.content) }]
+      : [item];
+  });
+}
+
+/**
+ * `usj` with every zero-width no-break space (U+FEFF) taken out of its text. Paratext 9's editor
+ * uses the character only to position its caret and removes every one from the text it saves,
+ * whatever `AllowInvisibleChars` says; marker attributes are left as they are.
+ *
+ * The editor goes on holding a stored one until the chapter is next loaded: taking it out there
+ * would move the offsets the caret and the pending-marker settle work in under the user's typing.
+ * So what the editor reports and what the file holds differ by this character after a save, and
+ * every comparison between the two goes through this function.
+ */
+export function withoutZeroWidthNoBreakSpaces(usj: Usj): Usj {
+  return { ...usj, content: contentWithoutZeroWidthNoBreakSpaces(usj.content) };
+}
+
 /**
  * Decides what an imperative "save the editor's USJ if it changed" should write to the PDP: returns
  * the USJ to save, or `undefined` when there is nothing new to write.
+ *
+ * A stored zero-width no-break space is dropped from what is written and never counts as a change
+ * ({@link withoutZeroWidthNoBreakSpaces}), which gives this Paratext 9's scope: a save the user's
+ * edit caused drops every one in the chapter it rewrites, and a chapter nobody edited is not
+ * written. Other writers of the chapter (Find & Replace, the USFM and USX setters) do not come
+ * through here and keep them, as Paratext 9's do.
  *
  * No literal stripping is needed here: an in-editor command surface with input in flight declares
  * it to the editor (`EditorRef.setTransientInput`), which excludes those bytes from the settled USJ
@@ -78,7 +113,23 @@ export function resolveUsjToSaveToPdp(
   usjFromEditor: Usj,
   usjFromPdp: Usj | undefined,
 ): Usj | undefined {
-  return areUsjContentsEqualExceptWhitespace(usjFromPdp, usjFromEditor) ? undefined : usjFromEditor;
+  const usjToSave = withoutZeroWidthNoBreakSpaces(usjFromEditor);
+  return areUsjContentsEqualExceptWhitespace(
+    usjFromPdp && withoutZeroWidthNoBreakSpaces(usjFromPdp),
+    usjToSave,
+    { ignoreDirectionMarks: true },
+  )
+    ? undefined
+    : usjToSave;
+}
+
+/**
+ * Whether the editor holds more than `savedUsj`, the document a save just sent. The editor's own
+ * document can still hold a zero-width no-break space that save dropped, which is not a change, and
+ * a retry on it would send the same document again for as long as the backend declines it.
+ */
+export function editorHoldsUnsavedChanges(editorUsj: Usj | undefined, savedUsj: Usj): boolean {
+  return !editorUsj || !deepEqualAcrossIframes(withoutZeroWidthNoBreakSpaces(editorUsj), savedUsj);
 }
 
 /**
@@ -92,7 +143,8 @@ export function resolveUsjToSaveToPdp(
  * chapter-marker repair renumbers the marker to the chapter being written, so Paratext's own
  * chapter-number check passes too. So the save is dropped. Its keystrokes are not written to the
  * chapter being left either: they were typed after the user had already asked to move on, and the
- * editor replaces them with the new chapter as soon as it arrives.
+ * editor replaces them with the new chapter as soon as it arrives. They are lost, and
+ * {@link isTypingLostToNavigation} decides when the loss is reported.
  *
  * @param editorDocumentKey Chapter key (`getChapterKey`) of the document the editor holds, or
  *   `undefined` when no document has been applied to it yet — nothing then contradicts the save's
@@ -104,6 +156,55 @@ export function isEditorContentForChapter(
   saveChapterKey: string,
 ): boolean {
   return editorDocumentKey === undefined || editorDocumentKey === saveChapterKey;
+}
+
+/**
+ * Whether a save {@link isEditorContentForChapter} refuses throws away the user's typing, so the
+ * loss is reported. True only while the editor is behind the selection (it still shows a chapter
+ * the user has left, however many chapters ago) and holds something the backend does not have for
+ * that chapter. A late save from a chapter left earlier is not a loss once the editor shows the
+ * selected chapter: any typing it holds there is that chapter's own, which that chapter's save
+ * sends. Nor is a save with nothing new to write, judged as {@link resolveUsjToSaveToPdp} judges
+ * it.
+ *
+ * @param editorDocumentKey Chapter key of the chapter the editor shows
+ * @param selectedChapterKey Chapter key of the chapter selected now
+ * @param editorUsj What the editor holds
+ * @param lastSavedUsj The last chapter delivered to or sent from the editor for the document it
+ *   holds
+ */
+export function isTypingLostToNavigation(
+  editorDocumentKey: string,
+  selectedChapterKey: string,
+  editorUsj: Usj,
+  lastSavedUsj: Usj | undefined,
+): boolean {
+  return (
+    editorDocumentKey !== selectedChapterKey &&
+    resolveUsjToSaveToPdp(editorUsj, lastSavedUsj) !== undefined
+  );
+}
+
+/**
+ * Whether throwing away a waiting save, for an incoming chapter that replaces the editor, loses the
+ * user's edits, so the loss is reported. Not when the editor holds nothing the backend lacked
+ * before that chapter arrived (the edits were undone before the save fired), nor when the incoming
+ * chapter already holds what the editor does. Each is judged as {@link resolveUsjToSaveToPdp} judges
+ * a save.
+ *
+ * @param editorUsj What the editor holds, the waiting edits included
+ * @param lastKnownUsj The last chapter delivered to or sent from the editor before the incoming one
+ * @param incomingUsj The chapter replacing the editor
+ */
+export function isDiscardingEditsALoss(
+  editorUsj: Usj,
+  lastKnownUsj: Usj | undefined,
+  incomingUsj: Usj,
+): boolean {
+  return (
+    resolveUsjToSaveToPdp(editorUsj, lastKnownUsj) !== undefined &&
+    resolveUsjToSaveToPdp(editorUsj, incomingUsj) !== undefined
+  );
 }
 
 /**

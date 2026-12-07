@@ -14,6 +14,26 @@ import { deserialize, getErrorMessage, retryUntil, serialize } from 'platform-bi
 export const WEBSOCKET_PORT = 8876;
 
 /**
+ * WebSocket handshake request header in which a child main launched presents its client secret.
+ * Mirrored by `CLIENT_SECRET_HEADER` in `c-sharp/PapiClient.cs`.
+ */
+export const PAPI_CLIENT_SECRET_HEADER = 'x-papi-client-secret';
+
+/**
+ * WebSocket handshake reply header in which main proves itself to a child it launched. Mirrored by
+ * `SERVER_SECRET_HEADER` in `c-sharp/PapiClient.cs`.
+ */
+export const PAPI_SERVER_SECRET_HEADER = 'x-papi-server-secret';
+
+/**
+ * The two secrets main hands a child it launches: the client secret the child presents in
+ * {@link PAPI_CLIENT_SECRET_HEADER}, and the server secret main returns in
+ * {@link PAPI_SERVER_SECRET_HEADER}. The .NET data provider parses the same JSON shape
+ * (`LaunchSecrets.Parse` in `c-sharp/LaunchSecrets.cs`).
+ */
+export type LaunchSecrets = { clientSecret: string; serverSecret: string };
+
+/**
  * Largest message the WebSocket transport carries. A message over this is not a failed request: the
  * receiver closes the connection with 1009, taking down every request in flight on it and, for the
  * C# data provider, the process itself. Declared here rather than left to the `ws` default so a
@@ -556,11 +576,10 @@ export function getJsonRpcRequestErrorMessagePrefix(code: number): string {
  *
  * The code has to be read back out of the message because `doRequest` flattens every RPC-level
  * error — method-not-found and a handler throwing alike — into a thrown value whose `message` is
- * `JSON-RPC Request error (${code}): ${message}`, with no other machine-readable marker: a "no
- * handler yet" response has no `error.data` at all, and the `platformErrorCode` field is no help
- * either, because it is never populated from C#. `JsonRpc.ExceptionStrategy` is left at its
- * `CommonErrorData` default, which serializes no `Exception.Data`, so `error.data.data` is always
- * absent whatever `PlatformErrorCodes.WithCode` set. Deriving the format from
+ * `JSON-RPC Request error (${code}): ${message}`, with no other machine-readable marker for this
+ * case: a "no handler yet" response has no `error.data` at all, so the thrown error has no platform
+ * error `code` either. (That `code` is set only when a handler that did run threw one, as the .NET
+ * data provider's `PlatformErrorCodes.WithCode` does.) Deriving the format from
  * {@link getJsonRpcRequestErrorMessagePrefix}, the same producer `doRequest` builds the message
  * with, keeps this matcher in lockstep with any reformat there.
  *

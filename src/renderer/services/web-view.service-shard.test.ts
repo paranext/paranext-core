@@ -32,8 +32,8 @@ const ANCHOR_WEB_VIEW_TYPE = 'platformScriptureEditor.bibleTexts';
 const SUPPLEMENT_TAB_ID = 'supplement-tab';
 /**
  * The setting the mocked supplement entry is gated on. A supplement entry without one is enabled
- * unconditionally, which would leave the flag-off branch of the load — the one a vanilla build
- * takes — unreachable from this file, and the flag read itself unobservable.
+ * unconditionally, which would leave the flag-off branch of the load unreachable from this file,
+ * and the flag read itself unobservable.
  */
 const SUPPLEMENT_FLAG_SETTING = 'test.isSupplementEnabled';
 
@@ -154,6 +154,15 @@ vi.mock('@renderer/services/web-view-content-zoom.service', () => ({
   resetContentZoom: resetContentZoomMock,
   setContentZoomAreas: setContentZoomAreasMock,
   setContentZoomActiveArea: setContentZoomActiveAreaMock,
+}));
+
+// The real guard locks this jsdom window's `Error` and `Document.prototype` and refuses a second
+// install; see "The renderer's `createElement` guard" in Security-Guide.md
+vi.mock('@renderer/services/renderer-create-element-guard.util', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@renderer/services/renderer-create-element-guard.util')
+  >()),
+  installCreateElementGuard: vi.fn(() => ({ rendererBundleFileName: '' })),
 }));
 
 // The host only needs the `TAB_TYPE_SETTINGS_TAB` string constant from this component file, but
@@ -1119,8 +1128,8 @@ describe('handleSwitchToSimpleMode', () => {
     const host = await importHost();
     const fakeDockLayout = createFakeDockLayout();
     host.registerDockLayout(fakeDockLayout);
-    // Eight resources ahead of the one usable project. Read-only projects reach the recents list
-    // now that the titlebar picker offers them, so a head like this is reachable in practice.
+    // Eight resources ahead of the one usable project. A build whose titlebar picker offered
+    // resources recorded each one opened in the recents list, so a head like this can still occur.
     const resourceIds = Array.from({ length: 8 }, (_unused, index) => `proj-resource-${index}`);
     const getRecentProjects = vi.fn(async () => [...resourceIds, 'proj-editable']);
     dataProviderGetMock.mockImplementation(async (dataProviderId: string) =>
@@ -3875,6 +3884,7 @@ describe('React web view bootstrap teardown', () => {
       createRoot: vi.fn(() => root),
       React: { createElement: vi.fn(() => ({})) },
       WebViewErrorBoundary: () => undefined,
+      ShortcutKeysLocalizationRoot: () => undefined,
       papi: { webViews: { onDidUpdateWebView: vi.fn(() => unsubscribeUpdateWebView) } },
       getSavedWebViewDefinition: () =>
         canRender ? { id: 'wv-react', webViewType: 'test.type' } : undefined,
@@ -3945,6 +3955,39 @@ describe('React web view bootstrap teardown', () => {
     // A replaced document's root would otherwise keep rendering inside the parent's React, with
     // `window` now resolving to the replacement document's half-initialized globals
     expect(root.unmount).toHaveBeenCalledTimes(1);
+  });
+
+  test("gives the frame the main window's shared platform-bible-react contexts", async () => {
+    const content = await openReactWebViewContent();
+    // The bridge as generated, with the key names the service interpolated
+    const bridgeStart = content.indexOf("// The web view's own copy of platform-bible-react");
+    const bridgeEnd = content.indexOf(
+      'window.SillsdevScripture = window.parent.SillsdevScripture;',
+    );
+    expect(bridgeStart).toBeGreaterThanOrEqual(0);
+    expect(bridgeEnd).toBeGreaterThan(bridgeStart);
+    const bridge = content.slice(bridgeStart, bridgeEnd);
+
+    const inTooltipKey = Symbol.for('platform-bible-react.context.inTooltip');
+    const localizationKey = Symbol.for('platform-bible-react.context.shortcutKeysLocalization');
+    const inTooltipSentinel = { name: 'main window inTooltip context' };
+    const localizationSentinel = { name: 'main window shortcutKeysLocalization context' };
+    const frame: Record<string | symbol, unknown> = {
+      parent: {
+        [inTooltipKey]: inTooltipSentinel,
+        [localizationKey]: localizationSentinel,
+        // A slot under a non-registry symbol of the same description is not what copies look up
+        [Symbol('platform-bible-react.context.inTooltip')]: 'wrong slot',
+      },
+    };
+
+    // `window` is passed in rather than made the context's global: a contextified global does not
+    // pass symbol-keyed writes through to the object behind it. `Symbol.for` keys are shared across
+    // realms, so the slots the frame ends up with are the ones every copy inside it reads
+    vm.runInNewContext(bridge, vm.createContext({ window: frame }));
+
+    expect(frame[inTooltipKey]).toBe(inTooltipSentinel);
+    expect(frame[localizationKey]).toBe(localizationSentinel);
   });
 
   test('captures the root registration function before it deletes the parent window', async () => {
@@ -4062,6 +4105,99 @@ describe('React web view bootstrap teardown', () => {
 
     expect(root.unmount).toHaveBeenCalledTimes(1);
     expect(unsubscribeUpdateWebView).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createElement guard wiring', () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  test('installs the guard once on this window for every forbidden and restricted tag, and rejects by throwing', async () => {
+    const { installCreateElementGuard } = await import(
+      '@renderer/services/renderer-create-element-guard.util'
+    );
+    const installMock = vi.mocked(installCreateElementGuard);
+    installMock.mockClear();
+    await primeWebViewOpenPath();
+
+    expect(installMock).toHaveBeenCalledTimes(1);
+    const options = installMock.mock.calls[0][0];
+    expect(options.realm).toBe(window);
+    expect([...options.restrictedTagNames].sort()).toEqual(
+      [
+        'a',
+        'area',
+        'base',
+        'body',
+        'dialog',
+        'embed',
+        'form',
+        'frame',
+        'frameset',
+        'head',
+        'iframe',
+        'link',
+        'meta',
+        'object',
+        'portal',
+        'script',
+        'title',
+      ].sort(),
+    );
+    expect(() => options.onRejected('script', 'Error\n    at somewhere')).toThrow(
+      'Rejected creating new script tag on renderer document! Not allowed.',
+    );
+  });
+
+  // `LogError` logs through `logger.error` as it is constructed; a plain `Error` does not
+  test.each([
+    { isPackaged: false, caller: 'somewhere', logsError: true },
+    { isPackaged: false, caller: 'evil.web-view.html', logsError: false },
+    { isPackaged: true, caller: 'evil.web-view.html', logsError: true },
+  ])(
+    'a rejection with isPackaged $isPackaged from $caller logs an error: $logsError',
+    async ({ isPackaged, caller, logsError }) => {
+      const { installCreateElementGuard } = await import(
+        '@renderer/services/renderer-create-element-guard.util'
+      );
+      const { logger } = await import('@shared/services/logger.service');
+      const installMock = vi.mocked(installCreateElementGuard);
+      installMock.mockClear();
+      const previousIsPackaged = globalThis.isPackaged;
+      globalThis.isPackaged = isPackaged;
+      try {
+        await primeWebViewOpenPath();
+      } finally {
+        globalThis.isPackaged = previousIsPackaged;
+      }
+      const { onRejected } = installMock.mock.calls[0][0];
+      vi.mocked(logger.error).mockClear();
+
+      expect(() => onRejected('script', `Error\n    at ${caller}:1:1`)).toThrow(
+        'Rejected creating new script tag on renderer document! Not allowed.',
+      );
+      expect(logger.error).toHaveBeenCalledTimes(logsError ? 1 : 0);
+    },
+  );
+
+  test('logs an allowed tag with its calling trail at debug level', async () => {
+    const { installCreateElementGuard } = await import(
+      '@renderer/services/renderer-create-element-guard.util'
+    );
+    const { logger } = await import('@shared/services/logger.service');
+    const installMock = vi.mocked(installCreateElementGuard);
+    installMock.mockClear();
+    await primeWebViewOpenPath();
+    vi.mocked(logger.debug).mockClear();
+
+    installMock.mock.calls[0][0].onAllowed('iframe', 'Error\n    at trusted:1:1');
+
+    expect(logger.debug).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Allowed iframe on renderer document\..*\nStack: Error\n {4}at trusted:1:1$/s,
+      ),
+    );
   });
 });
 

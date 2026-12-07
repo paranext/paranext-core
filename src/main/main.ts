@@ -55,11 +55,14 @@ import { startOnboardingTourServiceRouter } from '@main/services/onboarding-tour
 import { startScrollGroupNavigationCommands } from '@main/services/scroll-group-navigation.commands';
 import { startDataProtectionService } from '@main/services/data-protection.service-host';
 import { registerDisplayMediaRequestHandler } from '@main/services/display-media-request.util';
-import { registerLeakedCertificateCheck } from '@main/services/leaked-certificate-check.util';
+import { registerUsersnapNetworkErrorLogging } from '@main/services/usersnap-network-error-log.util';
+import { registerPapiPortRequestBlock } from '@main/services/papi-port-request-block.util';
+import { registerAppUriScheme } from '@main/services/app-uri-scheme-registration.util';
 import { dotnetDataProvider } from '@main/services/dotnet-data-provider.service';
 import { enhancedResourceProtocolService } from '@main/services/enhanced-resource-protocol.service';
 import { extensionAssetProtocolService } from '@main/services/extension-asset-protocol.service';
 import { extensionHostService } from '@main/services/extension-host.service';
+import { stopChildProcessesInOrder } from '@main/services/process-shutdown-order.util';
 import { startNetworkObjectStatusService } from '@main/services/network-object-status.service-host';
 import { registerPowerMonitorListeners } from '@main/services/power-monitor-logging.service';
 import { startProjectLookupService } from '@main/services/project-lookup.service-host';
@@ -70,6 +73,8 @@ import {
 import {
   performShutdownTasks,
   performWindowCloseTasks,
+  resumeSyncQueue,
+  shouldResumeSyncQueue,
   startWindowCloseTasksWithoutWaiting,
 } from '@main/shutdown-tasks';
 import type { WindowCloseDecision } from '@main/services/window-close-decision.service';
@@ -223,7 +228,6 @@ import {
   getCommandLineArgument,
   getCommandLineSwitch,
 } from '@node/utils/command-line.util';
-import { distrustLeakedCertificateRootsInNode } from '@node/utils/leaked-certificates.util';
 import { resolveHtmlPath } from '@node/utils/util';
 import {
   DEV_MODE_QUERY_PARAMETER,
@@ -268,11 +272,6 @@ import {
   wait,
   waitForDuration,
 } from 'platform-bible-utils';
-
-// Before this process opens any TLS connection. The modules imported above open none when they
-// load.
-// TODO(PT-3111): Remove once Electron blocks the leaked eMudhra certificates itself
-distrustLeakedCertificateRootsInNode();
 
 // #region Helper functions
 
@@ -749,11 +748,9 @@ async function main() {
   // Note that this condition (`process.defaultApp`) is not quite the same as whether we're
   // packaged, so we're not using `globalThis.isPackaged` here.
   if (process.defaultApp && args.length > 2) args[2] = path.resolve(args[2]);
-  if (!app.setAsDefaultProtocolClient(APP_URI_SCHEME, launchPath, args)) {
-    logger.error(
-      `Could not register ${launchPath} (arguments: ${args}) as the ${APP_URI_SCHEME}:// URI handler. Electron reported the failure without a cause, so links using this scheme will not open the app.`,
-    );
-  }
+  registerAppUriScheme(APP_URI_SCHEME, launchPath, args, (protocol, executablePath, protocolArgs) =>
+    app.setAsDefaultProtocolClient(protocol, executablePath, protocolArgs),
+  );
   if (process.platform === 'darwin') {
     // Use OSX's event to handle navigation
     app.on('open-url', (_event, url) => handleUri(url));
@@ -873,6 +870,13 @@ async function main() {
     // settle only the new one, the question would never resolve, and the app would sit half-quit
     // with its latch set.
     if (isFirstWindow) resetShutdownLatchesForNewSession();
+
+    // Shutdown tasks paused the sync queue when the previous session's last window closed; the
+    // process outlived it (macOS), so the new session's first window resumes it. Not awaited.
+    // resumeSyncQueue logs its own failures and never rejects; the catch only guards the floating
+    // promise.
+    if (shouldResumeSyncQueue(isFirstWindow, hasCreatedWindowThisProcess))
+      resumeSyncQueue().catch(() => {});
 
     // The flags the process was launched with describe how to show the window that launch is
     // producing, and nothing after it. "No windows tracked" is not that window: on macOS the app
@@ -2377,10 +2381,14 @@ async function main() {
         unsubscribeBounded('the macOS menubar', unsubscribeMenubar),
       ]);
 
-      await Promise.all([
-        dotnetDataProvider.waitForClose(PROCESS_CLOSE_TIME_OUT_MS),
-        extensionHostService.waitForClose(PROCESS_CLOSE_TIME_OUT_MS),
-      ]);
+      await stopChildProcessesInOrder({
+        waitForExtensionHostToClose: () =>
+          extensionHostService.waitForClose(PROCESS_CLOSE_TIME_OUT_MS),
+        closeWebSocketClients: () =>
+          networkService.closeWebSocketClients(INTENTIONAL_CLOSE_CODE, 'app shutdown'),
+        waitForDataProviderToClose: () =>
+          dotnetDataProvider.waitForClose(PROCESS_CLOSE_TIME_OUT_MS),
+      });
       // Windows are normally destroyed by now, so this closes nothing; it is the backstop for a
       // port still open when the network goes down, so it reads as an intentional close.
       closeAllPapiPorts(INTENTIONAL_CLOSE_CODE, 'app shutdown');
@@ -2431,9 +2439,15 @@ async function main() {
       // web views with `allowSameOrigin: false` and any other iframe are denied (see
       // `selectDisplayMediaSource`).
       registerDisplayMediaRequestHandler(session.defaultSession, USERSNAP_SPACE_API_KEY);
+      // Logs why Usersnap requests failed, which the renderer cannot see. This takes defaultSession's
+      // only onCompleted and onErrorOccurred listeners (Electron keeps one per event), so route any
+      // other use of those events through it rather than registering another.
+      registerUsersnapNetworkErrorLogging(session.defaultSession, USERSNAP_SPACE_API_KEY);
 
-      // TODO(PT-3111): Remove once Electron blocks the leaked eMudhra certificates itself
-      registerLeakedCertificateCheck(session.defaultSession);
+      // Web views can borrow the renderer's native WebSocket, so the PAPI port is closed to every
+      // renderer window here. This owns the default session's only `onBeforeRequest` listener;
+      // registering another would replace it and silently reopen the port.
+      registerPapiPortRequestBlock(session.defaultSession);
 
       // Install Chromium devtools extensions once (not per-window)
       if (isDebug) {
@@ -2796,7 +2810,10 @@ async function main() {
       params: [],
       result: {
         name: 'return value',
-        schema: { type: 'string', enum: ['granted', 'unconfirmed', 'unreadable', 'deferred'] },
+        schema: {
+          type: 'string',
+          enum: ['granted', 'unconfirmed', 'unreadable', 'deferred', 'notYetSynced'],
+        },
       },
     },
   });

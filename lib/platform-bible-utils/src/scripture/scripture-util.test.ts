@@ -8,6 +8,7 @@ import {
   formatScrRefRange,
   formatScrRefWithOptions,
   getBookIdsFromBooksPresent,
+  getBooksPresentFromBookIds,
   getLocalizedIdFromBookNumber,
   getLocalizeKeyForScrollGroupId,
   getLocalizeKeysForScrollGroupIds,
@@ -490,6 +491,39 @@ describe('normalizeScriptureSpaces', () => {
 });
 
 describe('areUsjContentsEqualExceptWhitespace', () => {
+  describe('ignoreDirectionMarks', () => {
+    const usjWith = (text: string): Usj => ({
+      type: 'USJ',
+      version: '3.1',
+      content: [{ type: 'para', marker: 'p', content: [text] }],
+    });
+
+    it('treats added LRM/RLM as equal only when asked', () => {
+      const plain = usjWith('In the beginning');
+      const marked = usjWith('In\u200E the\u200F beginning\u200E');
+      expect(areUsjContentsEqualExceptWhitespace(plain, marked)).toBe(false);
+      expect(
+        areUsjContentsEqualExceptWhitespace(plain, marked, { ignoreDirectionMarks: true }),
+      ).toBe(true);
+    });
+
+    it('does not treat other bidi characters as ignorable', () => {
+      expect(
+        areUsjContentsEqualExceptWhitespace(usjWith('abc'), usjWith('a\u061Cbc'), {
+          ignoreDirectionMarks: true,
+        }),
+      ).toBe(false);
+    });
+
+    it('still reports a real text change', () => {
+      expect(
+        areUsjContentsEqualExceptWhitespace(usjWith('abc'), usjWith('a\u200Ebd'), {
+          ignoreDirectionMarks: true,
+        }),
+      ).toBe(false);
+    });
+  });
+
   it('should return true for crazy whitespace around and inside in-line markers', () => {
     const usj1: Usj = {
       type: 'USJ',
@@ -806,6 +840,27 @@ describe('getBookIdsFromBooksPresent', () => {
     const result = getBookIdsFromBooksPresent(overlong);
     expect(result).toEqual(['GEN']);
     expect(result).not.toContain('***');
+  });
+});
+
+describe('getBooksPresentFromBookIds', () => {
+  test('flags each listed book at its canonical position, at full canon length', () => {
+    const booksPresent = getBooksPresentFromBookIds(['LEV', 'GEN']);
+    expect(booksPresent).toHaveLength(Canon.allBookIds.length);
+    expect(booksPresent.startsWith('101')).toBe(true);
+    expect(booksPresent.slice(3)).not.toContain('1');
+  });
+
+  test('round-trips through getBookIdsFromBooksPresent in canonical order', () => {
+    expect(getBookIdsFromBooksPresent(getBooksPresentFromBookIds(['MAT', 'GEN', 'REV']))).toEqual([
+      'GEN',
+      'MAT',
+      'REV',
+    ]);
+  });
+
+  test('ignores ids that name no canonical book', () => {
+    expect(getBooksPresentFromBookIds(['XYZ', ''])).toBe('0'.repeat(Canon.allBookIds.length));
   });
 });
 

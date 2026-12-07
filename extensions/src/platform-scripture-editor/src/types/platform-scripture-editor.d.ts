@@ -207,6 +207,50 @@ declare module 'platform-scripture-editor' {
 
   // #endregion editor WebViewController messages
 
+  // #region Text Collection WebViewController
+
+  /** Asks the Text Collection to reveal one resource's cell. */
+  export type TextCollectionMessageRevealResource = {
+    method: 'revealResource';
+    /** The project whose cell to reveal */
+    projectId: string;
+  };
+
+  /**
+   * Messages sent to the Text Collection web view
+   *
+   * @experimental The set of Text Collection messages may expand.
+   */
+  export type TextCollectionWebViewMessage = TextCollectionMessageRevealResource;
+
+  /**
+   * Controller for a Text Collection web view (`platformScriptureEditor.scriptureTextGrid`)
+   *
+   * @experimental The set of Text Collection controller methods may expand.
+   */
+  export type TextCollectionWebViewController = NetworkableObject<{
+    /**
+     * Bring `projectId`'s cell into view and outline it until the next pointer press in the grid,
+     * key press, or reveal, or until the tab is hidden. Keyboard focus moves to the verse-view row,
+     * or to the scroll area holding the text in chapter and aligned views, and the resource is
+     * announced to screen readers when the focused element does not name it.
+     *
+     * The Text Collection holds the request until its tab is shown and its resources have loaded.
+     * It drops the request if the tab stays hidden for more than a few seconds or is hidden again
+     * before the resources load, so a tab shown later does not jump. It is a no-op when the
+     * resource is not shown, and when a single resource is shown in verse or chapter view, which
+     * has no cells to choose between.
+     *
+     * @param projectId The project whose cell to reveal. Matched without regard to case.
+     * @returns Resolves once the request is delivered, not once the cell is revealed, and does not
+     *   say whether a cell was found. Rejects (or, through a revoked proxy, throws) if the request
+     *   cannot be delivered, for example because the web view has closed.
+     */
+    revealResource(projectId: string): Promise<void>;
+  }>;
+
+  // #endregion Text Collection WebViewController
+
   // #region editor selection tracking
 
   /**
@@ -394,10 +438,12 @@ declare module 'platform-scripture-editor' {
      * If a localized string is passed in, the following replacement strings will be processed in
      * the localized string:
      *
-     * - `{projectId}`: The name of the project opened in the editor (`platform.name` setting)
-     * - `{editable}`: Will be replaced with an empty string for non-editable projects and the
-     *   localized value of `%webView_platformScriptureEditor_title_editable_indicator%` (in
-     *   English, `(Editable)`) for editable projects.
+     * - `{projectName}`: The name of the project opened in the editor (`platform.name` setting), or
+     *   its id when the name is unavailable
+     * - `{projectId}`: Same as `{projectName}`. Prefer `{projectName}`.
+     * - `{editable}`: The localized editable or read-only indicator (in English, `(Editable)` or
+     *   `(Read-only)`), or nothing for a resource (the placeholder and the space next to it are
+     *   removed).
      */
     title?: string | LocalizeKey;
     /** Tooltip that is shown when hovering over the webview title */
@@ -455,7 +501,10 @@ declare module 'platform-scripture-editor' {
     redo(): Promise<void>;
     /** Toggle the visibility of the footnotes pane in the editor */
     toggleFootnotesPaneVisibility(): Promise<void>;
-    /** Toggle the visibility of the footnotes pane in the editor */
+    /**
+     * Move the footnotes pane between the bottom and beside the text, opening it if it is hidden.
+     * Resolves to the location the pane moves to
+     */
     changeFootnotesPaneLocation(): Promise<'bottom' | 'trailing'>;
     /**
      * Add or update decorations in the editor. New decoration definitions with the same id
@@ -555,6 +604,21 @@ declare module 'platform-scripture-editor' {
    * extensions to define custom annotation styles while supporting theme variables.
    *
    * Supports CSS custom properties (e.g., `var(--primary)`) for theme-aware styling.
+   *
+   * An annotation can paint several elements — a verse number and the text after it, text on both
+   * sides of a character style's edge. `border`, `borderRadius`, `padding` and `margin` are drawn
+   * as one box across them whatever their value (a `var()`, three or four values, an elliptical
+   * radius, `!important`): every element gets the value as written, then loses the leading sides
+   * (and corners) unless it is the first element and the trailing sides unless it is the last. Each
+   * element's top and bottom follow its own font size and baseline, so over a raised, smaller verse
+   * number they sit inside the text's. An annotation that paints one element is drawn as the style
+   * reads. A view's own rule that outranks the annotation's class keeps its value: outside Standard
+   * view a verse number keeps its own padding and margin, unless the style's value is `!important`.
+   * Where annotations of two registered types paint one element, the element shows one value per
+   * property: the `!important` one, or else (also when both are) the one of the type registered
+   * later. That property's sides follow the same type: the element keeps a side where it is that
+   * type's annotation's first or last element, and loses it in the middle. The type is picked
+   * property by property, so two types setting different box properties each draw their own there.
    */
   export type AnnotationStyleProperties = {
     /**
@@ -569,7 +633,9 @@ declare module 'platform-scripture-editor' {
     backgroundColor?: string;
 
     /**
-     * Border style.
+     * Border style. Drawn as one box around everything an annotation paints: the top and bottom
+     * border on every element, the leading border on the first and the trailing border on the
+     * last.
      *
      * @example '1px solid red'
      *
@@ -578,7 +644,8 @@ declare module 'platform-scripture-editor' {
     border?: string;
 
     /**
-     * Border radius for rounded corners.
+     * Border radius for rounded corners. Only the outer corners of everything an annotation paints
+     * stay rounded: the leading corners of its first element and the trailing corners of its last.
      *
      * @example '4px'
      *
@@ -627,7 +694,8 @@ declare module 'platform-scripture-editor' {
     fontWeight?: string | number;
 
     /**
-     * Margin.
+     * Margin. The top and bottom apply to every element an annotation paints and the horizontal
+     * parts only before its first element and after its last.
      *
      * @example '2px'
      *
@@ -645,7 +713,8 @@ declare module 'platform-scripture-editor' {
     opacity?: string | number;
 
     /**
-     * Padding.
+     * Padding. The top and bottom apply to every element an annotation paints and the horizontal
+     * parts only inside the leading side of its first element and the trailing side of its last.
      *
      * @example '2px'
      *
@@ -788,6 +857,7 @@ declare module 'papi-shared-types' {
     PlatformScriptureEditorWebViewController,
     SelectionChangeEvent,
     ShowResourceInReferencePanelResult,
+    TextCollectionWebViewController,
   } from 'platform-scripture-editor';
   import type { ResourceType } from 'platform-bible-utils';
   // @ts-ignore: TS2307 - Cannot find module '@papi/core' or its corresponding type declarations
@@ -849,6 +919,22 @@ declare module 'papi-shared-types' {
      *   and value semantics are not yet a settled contract and may change.
      */
     'platformScriptureEditor.markerSettleDelayMs': number;
+    /**
+     * Hidden: the resource the Bible texts and Commentaries panels last showed for each project, so
+     * each project shows its own after a project switch or a restart. Keyed by the kind of resource
+     * the panel lists, then by project id (the empty string for no project open).
+     * `selectedResourceId` is what the panel shows; `userPickedResourceId` is the resource the user
+     * last chose themselves, which tells it apart from one the panel fell back to.
+     *
+     * Write it with `platformScriptureEditor.updateResourceSelection`, which merges one project's
+     * entry into it, rather than setting it whole.
+     */
+    'platformScriptureEditor.resourceSelectionByProjectId': Partial<
+      Record<
+        Extract<ResourceType, 'ScriptureResource' | 'CommentaryResource'>,
+        Record<string, { selectedResourceId?: string; userPickedResourceId?: string }>
+      >
+    >;
   }
 
   export interface CommandHandlers {
@@ -863,12 +949,20 @@ declare module 'papi-shared-types' {
      *   editor. Honored in `platform.interfaceMode === 'power'`. Ignored in `platform.interfaceMode
      *   === 'simple'` — every open routes to the editor column regardless of which tab the caller
      *   named.
+     * @param webViewIdToCloseOnOpen Optional ID of the web view the user opened the project from,
+     *   such as Home. Honored in `platform.interfaceMode === 'simple'` only: once the project has
+     *   opened, that web view is closed before the "Updating project view" cover lifts, so it is
+     *   never seen in front of the project, and the project is recorded as recently opened, which
+     *   the closed web view can no longer do. Nothing is closed when the open fails. The close can
+     *   tear down the caller before this command answers, so a caller passing its own ID must not
+     *   rely on code after the call.
      * @returns WebView id for new editor WebView or `undefined` if the user canceled the dialog
      */
     'platformScriptureEditor.openScriptureEditor': (
       projectId?: string | undefined,
       options?: OpenEditorOptions,
       existingTabIdToReplace?: string,
+      webViewIdToCloseOnOpen?: string,
     ) => Promise<string | undefined>;
 
     /**
@@ -948,8 +1042,8 @@ declare module 'papi-shared-types' {
     'platformScriptureEditor.toggleFootnotes': (webViewId: string | undefined) => Promise<void>;
 
     /**
-     * Changes the location of the footnotes pane (if visible) for the given the WebView ID,
-     * toggling between showing it at the bottom or side-by-side.
+     * Moves the footnotes pane between the bottom and beside the text for the given WebView ID,
+     * opening it if it is hidden.
      *
      * @param webViewId The WebView ID of the scripture editor or resource viewer.
      */
@@ -1067,6 +1161,22 @@ declare module 'papi-shared-types' {
       projectId?: string,
     ) => Promise<string | undefined>;
     /**
+     * Changes the resource the Bible texts or Commentaries panel keeps for one project, in the
+     * `platformScriptureEditor.resourceSelectionByProjectId` setting. Every other project's, and
+     * the other panel's, is kept. Writes run one at a time in the order they arrive, so two quick
+     * changes cannot undo each other.
+     *
+     * @param resourceType 'ScriptureResource' for the Bible Texts tab, 'CommentaryResource' for the
+     *   Commentaries tab
+     * @param projectId The project, or `undefined` for a panel with no project open
+     * @param update The fields to change; a field left `undefined` keeps its value
+     */
+    'platformScriptureEditor.updateResourceSelection': (
+      resourceType: Extract<ResourceType, 'ScriptureResource' | 'CommentaryResource'>,
+      projectId: string | undefined,
+      update: { selectedResourceId?: string; userPickedResourceId?: string },
+    ) => Promise<void>;
+    /**
      * Shows a locally-installed resource in the tab for its kind — Commentaries for commentaries,
      * Bible texts for Bible texts and for resources the catalog does not describe — and brings that
      * tab to the front. Unless the team's list already has it, the resource is added to the current
@@ -1125,5 +1235,6 @@ declare module 'papi-shared-types' {
 
   export interface WebViewControllers {
     'platformScriptureEditor.react': PlatformScriptureEditorWebViewController;
+    'platformScriptureEditor.scriptureTextGrid': TextCollectionWebViewController;
   }
 }

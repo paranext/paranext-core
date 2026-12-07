@@ -145,6 +145,8 @@
       "%settings_platformScriptureEditor_group_label%": "Scripture Editor",
       "%settings_platformScriptureEditor_markerSettleDelayMs_description%": "Experimental: how many milliseconds of typing inactivity before the editor finishes (settles) pending marker edits in place, in editable marker views. Default 1000, the editor's own idle delay. 0 settles immediately after each edit; -1 turns the idle timer off so edits settle only when the cursor moves away.",
       "%settings_platformScriptureEditor_markerSettleDelayMs_label%": "Marker settle delay (ms)",
+      "%settings_platformScriptureEditor_resourceSelectionByProjectId_description%": "The Bible text and commentary last shown for each project.",
+      "%settings_platformScriptureEditor_resourceSelectionByProjectId_label%": "Bible text and commentary per project",
       "%temp_webView_platformScriptureEditor_changeFootnotePaneLocation%": "Change footnote pane location",
       "%versionHistoryCommit_beforeInsertCrossReference%": "Before inserting cross reference",
       "%versionHistoryCommit_beforeInsertEndnote%": "Before inserting endnote",
@@ -205,6 +207,7 @@
       "%webView_platformScriptureEditor_charactersInventory%": "Inventory: Characters...",
       "%webView_platformScriptureEditor_configureChecks%": "Configure Checks...",
       "%webView_platformScriptureEditor_copy%": "Copy",
+      "%webView_platformScriptureEditor_copySelection%": "Copy selection",
       "%webView_platformScriptureEditor_copyrightInfo%": "Copyright Info",
       "%webView_platformScriptureEditor_cut%": "Cut",
       "%webView_platformScriptureEditor_edit%": "Edit",
@@ -219,6 +222,8 @@
       "%webView_platformScriptureEditor_error_bookNotFoundResource%": "This book does not exist in this resource.",
       "%webView_platformScriptureEditor_error_chapterMarkerCorrected_format%": "Project {projectName}: The chapter marker in {book} {chapter} did not match the chapter, so it was corrected.",
       "%webView_platformScriptureEditor_error_editActionBlocked%": "Editing isn't available right now, so nothing changed.",
+      "%webView_platformScriptureEditor_error_editsLost_format%": "Project {projectName}: Your last changes in {book} {chapter} were not saved. Please check that chapter and make those changes again.",
+      "%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%": "Project {projectName}: {book} {chapter} was changed outside this editor, so your last changes there were not saved. Please check that chapter and make those changes again.",
       "%webView_platformScriptureEditor_error_noTextSelected%": "Please select a range of text before inserting a comment.",
       "%webView_platformScriptureEditor_error_permissions_format%": "Project {projectName}: You do not have permission to edit this chapter.",
       "%webView_platformScriptureEditor_error_removeCharacterMarkerFailed%": "The character marker could not be removed. Your text was not changed.",
@@ -236,6 +241,10 @@
       "%webView_platformScriptureEditor_hiddenContentDelete_skip%": "Skip over",
       "%webView_platformScriptureEditor_hiddenContentDelete_title%": "Delete hidden content?",
       "%webView_platformScriptureEditor_info%": "Info",
+      "%webView_platformScriptureEditor_info_unstorableTextBlockedTyping%": "\\ and // can't be typed in this view.",
+      "%webView_platformScriptureEditor_info_unstorableTextRefusedDeletion%": "Not deleted: that would join two / into //, which can't be added in this view.",
+      "%webView_platformScriptureEditor_info_unstorableTextRefusedMove%": "Not moved: dropping it there would put \\ or // in the text, which can't be added in this view.",
+      "%webView_platformScriptureEditor_info_unstorableTextRemovedFromPaste%": "Removed \\ and // from the pasted text. They can't be added in this view.",
       "%webView_platformScriptureEditor_insert%": "Insert",
       "%webView_platformScriptureEditor_insertCommentAtSelection%": "Insert comment",
       "%webView_platformScriptureEditor_insertCrossReferenceAtSelection%": "Insert cross-reference",
@@ -258,8 +267,10 @@
       "%webView_platformScriptureEditor_repeatedWordsInventory%": "Inventory: Repeated Words...",
       "%webView_platformScriptureEditor_resetZoomToDefault%": "Zoom reset",
       "%webView_platformScriptureEditor_resetZoomToDefault_2%": "Zoom 100%",
+      "%webView_platformScriptureEditor_settingUnreadable_withheld_banner%": "The text isn't shown because a project setting the editor needs to save it safely couldn't be read",
       "%webView_platformScriptureEditor_shareLayout_ariaLabel%": "Share layout with team",
       "%webView_platformScriptureEditor_showBibleTextsPanel%": "Bible texts",
+      "%webView_platformScriptureEditor_showBooks%": "Show books",
       "%webView_platformScriptureEditor_showCheckResults%": "Show Check Results...",
       "%webView_platformScriptureEditor_showCommentariesPanel%": "Commentaries",
       "%webView_platformScriptureEditor_showCommentsPanel%": "Comments",
@@ -288,6 +299,7 @@
       "%webView_platformScriptureEditor_title_editable_indicator%": "(Editable)",
       "%webView_platformScriptureEditor_title_editable_no_project%": "Scripture Editor",
       "%webView_platformScriptureEditor_title_format%": "{projectId} {editable}",
+      "%webView_platformScriptureEditor_title_format_2%": "{projectName} {editable}",
       "%webView_platformScriptureEditor_title_readonly_indicator%": "(Read-only)",
       "%webView_platformScriptureEditor_title_readonly_no_project%": "Resource Viewer",
       "%webView_platformScriptureEditor_tools%": "Tools",
@@ -322,12 +334,14 @@
       "%webView_resourcePanel_installedButUnavailable%": "The resource is installed but couldn't be opened.",
       "%webView_resourcePanel_installing%": "Installing resource…",
       "%webView_resourcePanel_loading%": "Loading…",
+      "%webView_resourcePanel_loadingResources%": "Loading resources",
       "%webView_resourcePanel_noProject%": "No project selected.",
       "%webView_resourcePanel_otherResources%": "Other resources",
       "%webView_resourcePanel_removeFailed%": "Couldn't remove the resource from your list. Please try again.",
       "%webView_resourcePanel_resourceRemoved%": "{resourceName} was removed from your list. It's still installed if you want to add it back.",
       "%webView_resourcePanel_retry%": "Try again",
       "%webView_resourcePanel_selecting%": "Selecting resource…",
+      "%webView_resourcePanel_selectionNotStored%": "Couldn't switch to that resource. Please try again.",
       "%webView_resourcePanel_settingsUnavailable%": "Couldn't load your resources. They will appear once they're available.",
       "%webView_resourcePanel_teamResourcesCaption%": "Only a project administrator can remove these.",
       "%webView_resourcePanel_textUnavailable%": "This text could not be loaded.",
@@ -356,6 +370,7 @@
       "%webView_scriptureTextGrid_chapterContext_close%": "Close chapter view",
       "%webView_scriptureTextGrid_emptyState_prompt%": "No texts to display. Open {viewOptionsLabel} to choose which texts to show.",
       "%webView_scriptureTextGrid_retry%": "Try again",
+      "%webView_scriptureTextGrid_revealAnnouncement%": "Result shown in {resourceName}",
       "%webView_scriptureTextGrid_title_multiple%": "Text Collection",
       "%webView_scriptureTextGrid_viewOptions_adminSharedLock%": "Shared by administrator",
       "%webView_scriptureTextGrid_viewOptions_chapter%": "Chapter",
@@ -527,6 +542,8 @@
       "%settings_platformScriptureEditor_group_label%": "Editor de Escrituras",
       "%settings_platformScriptureEditor_markerSettleDelayMs_description%": "Experimental: cuántos milisegundos de inactividad de escritura antes de que el editor complete (asiente) las ediciones de marcadores pendientes en su lugar, en las vistas de marcadores editables. Valor predeterminado: 1000, el retraso de inactividad propio del editor. 0 asienta inmediatamente después de cada edición; -1 desactiva el temporizador de inactividad, de modo que las ediciones se asientan solo cuando el cursor se aleja.",
       "%settings_platformScriptureEditor_markerSettleDelayMs_label%": "Retraso de asentamiento de marcadores (ms)",
+      "%settings_platformScriptureEditor_resourceSelectionByProjectId_description%": "El texto bíblico y el comentario que se mostraron por última vez en cada proyecto.",
+      "%settings_platformScriptureEditor_resourceSelectionByProjectId_label%": "Texto bíblico y comentario por proyecto",
       "%temp_webView_platformScriptureEditor_changeFootnotePaneLocation%": "Cambiar la ubicación del panel de notas al pie",
       "%webView_footnoteList_close%": "Cerrar el panel de notas al pie",
       "%webView_footnoteList_empty%": "Este capítulo no tiene notas al pie.",
@@ -583,6 +600,7 @@
       "%webView_platformScriptureEditor_charactersInventory%": "Inventario: Caracteres...",
       "%webView_platformScriptureEditor_configureChecks%": "Configurar verificaciones...",
       "%webView_platformScriptureEditor_copy%": "Copiar",
+      "%webView_platformScriptureEditor_copySelection%": "Copiar selección",
       "%webView_platformScriptureEditor_copyrightInfo%": "Información de copyright",
       "%webView_platformScriptureEditor_cut%": "Cortar",
       "%webView_platformScriptureEditor_edit%": "Editar",
@@ -597,6 +615,8 @@
       "%webView_platformScriptureEditor_error_bookNotFoundResource%": "Este libro no existe en este recurso.",
       "%webView_platformScriptureEditor_error_chapterMarkerCorrected_format%": "Proyecto {projectName}: El marcador de capítulo en {book} {chapter} no coincidía con el capítulo, por lo que se corrigió.",
       "%webView_platformScriptureEditor_error_editActionBlocked%": "La edición no está disponible en este momento, así que no cambió nada.",
+      "%webView_platformScriptureEditor_error_editsLost_format%": "Proyecto {projectName}: Sus últimos cambios en {book} {chapter} no se guardaron. Revise ese capítulo y vuelva a hacerlos.",
+      "%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%": "Proyecto {projectName}: {book} {chapter} se cambió fuera de este editor, por lo que sus últimos cambios allí no se guardaron. Revise ese capítulo y vuelva a hacerlos.",
       "%webView_platformScriptureEditor_error_noTextSelected%": "Por favor, seleccione un rango de texto antes de insertar un comentario.",
       "%webView_platformScriptureEditor_error_permissions_format%": "Proyecto {projectName}: No tiene permiso para editar este capítulo.",
       "%webView_platformScriptureEditor_error_removeCharacterMarkerFailed%": "No se pudo quitar el marcador de carácter. Su texto no cambió.",
@@ -614,6 +634,10 @@
       "%webView_platformScriptureEditor_hiddenContentDelete_skip%": "Saltar",
       "%webView_platformScriptureEditor_hiddenContentDelete_title%": "¿Eliminar contenido oculto?",
       "%webView_platformScriptureEditor_info%": "Información",
+      "%webView_platformScriptureEditor_info_unstorableTextBlockedTyping%": "\\ y // no se pueden escribir en esta vista.",
+      "%webView_platformScriptureEditor_info_unstorableTextRefusedDeletion%": "No se eliminó: uniría dos / en //, que no se puede agregar en esta vista.",
+      "%webView_platformScriptureEditor_info_unstorableTextRefusedMove%": "No se movió: soltarlo ahí pondría \\ o // en el texto, que no se pueden agregar en esta vista.",
+      "%webView_platformScriptureEditor_info_unstorableTextRemovedFromPaste%": "Se quitaron \\ y // del texto pegado. No se pueden agregar en esta vista.",
       "%webView_platformScriptureEditor_insert%": "Insertar",
       "%webView_platformScriptureEditor_insertCommentAtSelection%": "Insertar comentario",
       "%webView_platformScriptureEditor_insertCrossReferenceAtSelection%": "Insertar referencia cruzada",
@@ -636,8 +660,10 @@
       "%webView_platformScriptureEditor_repeatedWordsInventory%": "Inventario: Palabras repetidas...",
       "%webView_platformScriptureEditor_resetZoomToDefault%": "Restablecer el zoom al valor predeterminado",
       "%webView_platformScriptureEditor_resetZoomToDefault_2%": "Zoom 100%",
+      "%webView_platformScriptureEditor_settingUnreadable_withheld_banner%": "El texto no se muestra porque no se pudo leer una configuración del proyecto que el editor necesita para guardarlo de forma segura",
       "%webView_platformScriptureEditor_shareLayout_ariaLabel%": "Compartir diseño con el equipo",
       "%webView_platformScriptureEditor_showBibleTextsPanel%": "Textos bíblicos",
+      "%webView_platformScriptureEditor_showBooks%": "Mostrar libros",
       "%webView_platformScriptureEditor_showCheckResults%": "Mostrar resultados de verificación...",
       "%webView_platformScriptureEditor_showCommentariesPanel%": "Comentarios bíblicos",
       "%webView_platformScriptureEditor_showCommentsPanel%": "Comentarios de proyecto",
@@ -666,6 +692,7 @@
       "%webView_platformScriptureEditor_title_editable_indicator%": "(editable)",
       "%webView_platformScriptureEditor_title_editable_no_project%": "Editor de Escrituras",
       "%webView_platformScriptureEditor_title_format%": "{projectId} {editable}",
+      "%webView_platformScriptureEditor_title_format_2%": "{projectName} {editable}",
       "%webView_platformScriptureEditor_title_readonly_indicator%": "(solo lectura)",
       "%webView_platformScriptureEditor_title_readonly_no_project%": "Visor de recursos",
       "%webView_platformScriptureEditor_tools%": "Herramientas",
@@ -700,12 +727,14 @@
       "%webView_resourcePanel_installedButUnavailable%": "El recurso está instalado, pero no se pudo abrir.",
       "%webView_resourcePanel_installing%": "Instalando recurso…",
       "%webView_resourcePanel_loading%": "Cargando…",
+      "%webView_resourcePanel_loadingResources%": "Cargando recursos",
       "%webView_resourcePanel_noProject%": "Ningún proyecto seleccionado.",
       "%webView_resourcePanel_otherResources%": "Otros recursos",
       "%webView_resourcePanel_removeFailed%": "No se pudo quitar el recurso de su lista. Vuelva a intentarlo.",
       "%webView_resourcePanel_resourceRemoved%": "Se quitó {resourceName} de su lista. Sigue instalado por si quiere volver a agregarlo.",
       "%webView_resourcePanel_retry%": "Reintentar",
       "%webView_resourcePanel_selecting%": "Seleccionando recurso…",
+      "%webView_resourcePanel_selectionNotStored%": "No se pudo cambiar a ese recurso. Vuelva a intentarlo.",
       "%webView_resourcePanel_settingsUnavailable%": "No se pudieron cargar tus recursos. Aparecerán cuando estén disponibles.",
       "%webView_resourcePanel_teamResourcesCaption%": "Solo un administrador del proyecto puede quitarlos.",
       "%webView_resourcePanel_textUnavailable%": "No se pudo cargar este texto.",
@@ -734,6 +763,7 @@
       "%webView_scriptureTextGrid_chapterContext_close%": "Cerrar vista de capítulo",
       "%webView_scriptureTextGrid_emptyState_prompt%": "No hay textos para mostrar. Abra {viewOptionsLabel} para elegir qué textos mostrar.",
       "%webView_scriptureTextGrid_retry%": "Reintentar",
+      "%webView_scriptureTextGrid_revealAnnouncement%": "Resultado mostrado en {resourceName}",
       "%webView_scriptureTextGrid_title_multiple%": "Colección de textos",
       "%webView_scriptureTextGrid_viewOptions_adminSharedLock%": "Compartido por el administrador",
       "%webView_scriptureTextGrid_viewOptions_chapter%": "Capítulo",
@@ -1288,6 +1318,18 @@
     "%webView_footnoteList_header%": {
       "fallbackKey": "%Paratext.ProjectMenu.ProjectPropertiesForm.showInFootnotes.HeaderText%"
     },
+    "%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%": {
+      "deprecationInfo": {
+        "date": "2026-11-23",
+        "message": "Removed. Restricted texts can now be chosen as a Base or Model text, and each one's own copyright notice says how it may be used, so the Base/Model explanation no longer carries a copyright note. No replacement key."
+      }
+    },
+    "%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%": {
+      "deprecationInfo": {
+        "date": "2026-11-23",
+        "message": "Removed with %webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%, the note it introduced. No replacement key."
+      }
+    },
     "%webView_modelTextPanel_emptyState_moreInfo_body%": {
       "deprecationInfo": {
         "date": "2026-09-30",
@@ -1414,6 +1456,16 @@
     },
     "%webView_platformScriptureEditor_syncEditBlocked_banner_2%": {
       "fallbackKey": "%webView_platformScriptureEditor_syncEditBlocked_banner%"
+    },
+    "%webView_platformScriptureEditor_title_format%": {
+      "deprecationInfo": {
+        "date": "2026-09-23",
+        "message": "The project's name now fills a {projectName} placeholder, matching other per-project titles, rather than {projectId}. The new key is %webView_platformScriptureEditor_title_format_2%."
+      }
+    },
+    "%webView_platformScriptureEditor_title_format_2%": {
+      "fallbackKey": "%webView_platformScriptureEditor_title_format%",
+      "notes": "Scripture editor tab title. {projectName} is the project's short name; {editable} becomes \"(Editable)\" or \"(Read-only)\" for a project, and is removed for a resource together with the space next to it. Keep {editable} separated from the rest of the title by spaces only, with no brackets, dashes or other punctuation around it, or a resource's title keeps that punctuation (for example \"NBV21 -\")."
     },
     "%webView_scriptureTextGrid_viewOptions_adminSharedLock%": {
       "deprecationInfo": {

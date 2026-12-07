@@ -38,16 +38,15 @@ type MockWireProject = {
   isRestrictedAsBase: boolean;
 };
 
-const { mockLocalizedValues, mockRecentProjects, mockWireProjects } = vi.hoisted(() => {
-  // Annotated rather than asserted: `undefined`/`[]`/`{}` would otherwise narrow to types no test
-  // can assign a real fixture to.
-  const localizedValues: { value: { [key: string]: string } } = { value: {} };
+const { mockRecentProjects, mockWireProjects, mockUseLocalizedProjectTitle } = vi.hoisted(() => {
+  // Annotated rather than asserted: `undefined`/`[]` would otherwise narrow to types no test can
+  // assign a real fixture to.
   const recentProjects: { value: unknown } = { value: undefined };
   const wireProjects: { value: MockWireProject[] } = { value: [] };
   return {
-    mockLocalizedValues: localizedValues,
     mockRecentProjects: recentProjects,
     mockWireProjects: wireProjects,
+    mockUseLocalizedProjectTitle: vi.fn<(options: { projectId?: string }) => string | undefined>(),
   };
 });
 
@@ -80,16 +79,11 @@ vi.mock('@papi/frontend/react', async () => {
     // Echo each requested key back as its own value, which is what useLocalizedStrings does before
     // it resolves. The shared `%projectSelector_*%` block is the exception — the picker treats a
     // key echoed as its own value as unresolved, so those get a resolved-looking value instead.
-    // A test delivers a translation for any key through `mockLocalizedValues`.
     useLocalizedStrings: (keys: string[]) => [
-      Object.fromEntries(
-        keys.map((key) => [
-          key,
-          mockLocalizedValues.value[key] ?? (isSharedKey(key) ? valueFor(key) : key),
-        ]),
-      ),
+      Object.fromEntries(keys.map((key) => [key, isSharedKey(key) ? valueFor(key) : key])),
       false,
     ],
+    useLocalizedProjectTitle: mockUseLocalizedProjectTitle,
     useProjectSetting: (_projectId: unknown, _key: unknown, defaultValue: unknown) => [
       defaultValue,
       vi.fn(),
@@ -191,8 +185,8 @@ function getGroupByTrigger(popover: HTMLElement): HTMLElement {
 }
 
 afterEach(() => {
-  mockLocalizedValues.value = {};
   vi.clearAllMocks();
+  mockUseLocalizedProjectTitle.mockReturnValue(undefined);
 });
 
 describe('ManageBooksWebView sidebar project grouping', () => {
@@ -292,6 +286,79 @@ describe('ManageBooksWebView sidebar project grouping', () => {
   });
 });
 
+describe('ManageBooksWebView tab title', () => {
+  it("sets the tab title from the project's localized title", async () => {
+    mockRecentProjects.value = [];
+    mockWireProjects.value = [wireProject({})];
+    mockUseLocalizedProjectTitle.mockReturnValue('Manage books — A');
+
+    const ManageBooksWebView = getManageBooksWebView();
+    const props = makeProps();
+    render(<ManageBooksWebView {...props} />);
+
+    await waitFor(() =>
+      expect(props.updateWebViewDefinition).toHaveBeenCalledWith({
+        projectId: 'PROJECT-A',
+        title: 'Manage books — A',
+      }),
+    );
+    expect(mockUseLocalizedProjectTitle).toHaveBeenCalledWith({
+      localizeKey: '%manageBooks_dialog_titleWithProject%',
+      projectId: 'PROJECT-A',
+    });
+  });
+
+  it('retitles the tab when another project is picked', async () => {
+    mockRecentProjects.value = [];
+    mockWireProjects.value = [
+      wireProject({ projectId: 'PROJECT-A', name: 'A', fullName: 'Project A' }),
+      wireProject({ projectId: 'PROJECT-B', name: 'B', fullName: 'Project B' }),
+    ];
+    mockUseLocalizedProjectTitle.mockImplementation(({ projectId }) =>
+      projectId === 'PROJECT-B' ? 'Manage books — B' : 'Manage books — A',
+    );
+
+    const ManageBooksWebView = getManageBooksWebView();
+    const props = makeProps();
+    render(<ManageBooksWebView {...props} />);
+    await waitFor(() =>
+      expect(props.updateWebViewDefinition).toHaveBeenLastCalledWith({
+        projectId: 'PROJECT-A',
+        title: 'Manage books — A',
+      }),
+    );
+
+    const { user, popover } = await openSidebarPicker();
+    await user.click(await within(popover).findByRole('option', { name: /Project B/ }));
+
+    await waitFor(() =>
+      expect(props.updateWebViewDefinition).toHaveBeenLastCalledWith({
+        projectId: 'PROJECT-B',
+        title: 'Manage books — B',
+      }),
+    );
+    expect(mockUseLocalizedProjectTitle).toHaveBeenLastCalledWith({
+      localizeKey: '%manageBooks_dialog_titleWithProject%',
+      projectId: 'PROJECT-B',
+    });
+  });
+
+  it('leaves the tab title alone while the title is loading', async () => {
+    mockRecentProjects.value = [];
+    mockWireProjects.value = [wireProject({})];
+    mockUseLocalizedProjectTitle.mockReturnValue(undefined);
+
+    const ManageBooksWebView = getManageBooksWebView();
+    const props = makeProps();
+    render(<ManageBooksWebView {...props} />);
+
+    expect(await screen.findByTestId('manage-books-sidebar-project-trigger')).toBeInTheDocument();
+    expect(props.updateWebViewDefinition).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: expect.anything() }),
+    );
+  });
+});
+
 describe('ManageBooksWebView create reference picker', () => {
   it('lists a project the backend restricts as a base, but not as a choice', async () => {
     mockRecentProjects.value = [];
@@ -328,63 +395,5 @@ describe('ManageBooksWebView create reference picker', () => {
     expect(niv).toHaveAttribute('aria-disabled', 'true');
     // The flag, not the project's being a resource, is what disables the row.
     expect(kjv).not.toHaveAttribute('aria-disabled', 'true');
-  });
-});
-
-describe('ManageBooksWebView tab title', () => {
-  const TITLE_KEY = '%manageBooks_dialog_title%';
-
-  /** Every title the web view has handed to `updateWebViewDefinition`, in call order. */
-  function appliedTitles(props: WebViewProps): unknown[] {
-    return vi
-      .mocked(props.updateWebViewDefinition)
-      .mock.calls.map(([definition]) => definition.title)
-      .filter((title) => title !== undefined);
-  }
-
-  it('applies the title when the translation arrives while the first fetch is in flight', async () => {
-    mockRecentProjects.value = [];
-    mockWireProjects.value = [wireProject({})];
-    const props = makeProps();
-    const ManageBooksWebView = getManageBooksWebView();
-
-    // The first render sees the seed (key echoed as value) and resolves the English fallback. The
-    // re-render delivers the shipped `en` value, which equals that fallback, so the title text is
-    // unchanged — but the re-render still cancels the first render's fetch.
-    const { rerender } = render(<ManageBooksWebView {...props} />);
-    mockLocalizedValues.value = { [TITLE_KEY]: 'Manage books' };
-    rerender(<ManageBooksWebView {...props} />);
-
-    await waitFor(() => expect(appliedTitles(props)).toContain('Manage books — PROJECT-A'));
-  });
-
-  it('replaces the title when a translation arrives, and does not reapply an unchanged one', async () => {
-    mockRecentProjects.value = [];
-    mockWireProjects.value = [wireProject({})];
-    const props = makeProps();
-    const ManageBooksWebView = getManageBooksWebView();
-
-    const { rerender } = render(<ManageBooksWebView {...props} />);
-    await waitFor(() => expect(appliedTitles(props)).toEqual(['Manage books — PROJECT-A']));
-
-    mockLocalizedValues.value = { [TITLE_KEY]: 'Gérer les livres' };
-    rerender(<ManageBooksWebView {...props} />);
-    await waitFor(() =>
-      expect(appliedTitles(props)).toEqual([
-        'Manage books — PROJECT-A',
-        'Gérer les livres — PROJECT-A',
-      ]),
-    );
-
-    rerender(<ManageBooksWebView {...props} />);
-    // Let any fetch a re-run would have started settle before asserting nothing new was applied.
-    await screen.findByTestId('manage-books-sidebar-project-trigger');
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-    expect(appliedTitles(props)).toEqual([
-      'Manage books — PROJECT-A',
-      'Gérer les livres — PROJECT-A',
-    ]);
   });
 });

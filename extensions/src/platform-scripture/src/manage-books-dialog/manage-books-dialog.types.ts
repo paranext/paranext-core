@@ -196,6 +196,12 @@ export type EstherTemplate = 'lxx' | 'vulgate' | 'modern_scholars';
 /* ------------------------------------------------------------------ */
 
 /**
+ * Localization key of the tab title for a project. Shared by the WebView provider's opening title
+ * and the WebView's updates on a project switch, so the two cannot drift.
+ */
+export const MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY = '%manageBooks_dialog_titleWithProject%';
+
+/**
  * All localization keys consumed by `ManageBooksDialog`. Pass to `useLocalizedStrings` to obtain a
  * `ManageBooksDialogLocalizedStrings` map and forward it via the `localizedStrings` prop.
  */
@@ -256,8 +262,8 @@ export const MANAGE_BOOKS_DIALOG_STRING_KEYS = Object.freeze([
   '%manageBooks_genericError%',
   '%manageBooks_projectSelector_versificationSectionHeading%',
   '%manageBooks_projectSelector_versificationUnknownSectionHeading%',
-  // Create "Based on" disabled-row tooltip. A core resource picker string shared with the model
-  // text pickers, so it lives in core's localization files rather than this extension's.
+  // Create "Based on" disabled-row tooltip. A core string, so it lives in core's localization
+  // files rather than this extension's.
   '%restrictedModelOrBaseText_disabledReason%',
   // Section headings for the built-in `type` grouping in the manage-books project pickers. The
   // wire carries the raw PT9 `ProjectType` enum value with no display name, so the web view maps

@@ -10,6 +10,9 @@ import { type Direction, readDirection } from '@/utils/dir-helper.util';
 // CUSTOM: Added Z_INDEX_ABOVE_DOCK import so SelectContent can render above modal dialogs (see
 // its usage below) — matches the fix already applied to PopoverContent for the same reason.
 import { Z_INDEX_ABOVE_DOCK } from '@/components/z-index';
+// CUSTOM: Added useGatedCloseAutoFocus import so SelectContent can skip Radix's trigger refocus
+// when that focus would cross frames (see its usage below)
+import { useGatedCloseAutoFocus } from '@/hooks/use-dismiss-on-window-blur.hook';
 
 /**
  * Select components display a list of options for the user to pick from—triggered by a button.
@@ -89,8 +92,14 @@ function SelectContent({
   align = 'center',
   // CUSTOM: Destructure style to merge with the shared z-index constant below
   style,
+  // CUSTOM: Destructure onCloseAutoFocus so the caller's handler runs inside the gated handler below
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+  // CUSTOM: Select closes itself on window blur and then focuses its trigger; a focus across frames
+  // blurs the window the user moved to and closes the menu they opened there, so the
+  // close-auto-focus follows the same rule as the wrappers that close on blur.
+  const handleCloseAutoFocus = useGatedCloseAutoFocus(onCloseAutoFocus);
   // CUSTOM: Added readDirection() call; children wrapped in <div dir={dir}> for RTL text direction
   const dir: Direction = readDirection();
   return (
@@ -123,6 +132,9 @@ function SelectContent({
         style={{ zIndex: Z_INDEX_ABOVE_DOCK, ...style }}
         position={position}
         align={align}
+        // CUSTOM: Gated close-auto-focus (see handleCloseAutoFocus above); placed before the spread
+        // so the caller's onCloseAutoFocus, destructured above, cannot replace it
+        onCloseAutoFocus={handleCloseAutoFocus}
         {...props}
       >
         <SelectScrollUpButton />
@@ -165,13 +177,18 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       // CUSTOM: Added pr-twp to apply Platform.Bible's Tailwind CSS scope isolation
+      // CUSTOM: Replaced tw:pe-8 tw:ps-1.5 with tw:pe-1.5 tw:ps-7 so the space kept for the check
+      // indicator is on the leading side, matching the checkbox and radio items of the menu
+      // components
       className={cn(
-        'pr-twp tw:relative tw:flex tw:w-full tw:cursor-default tw:items-center tw:gap-1.5 tw:rounded-md tw:py-1 tw:pe-8 tw:ps-1.5 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:not-data-[variant=destructive]:focus:**:text-accent-foreground tw:data-disabled:pointer-events-none tw:data-disabled:opacity-50 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4 tw:*:[span]:last:flex tw:*:[span]:last:items-center tw:*:[span]:last:gap-2',
+        'pr-twp tw:relative tw:flex tw:w-full tw:cursor-default tw:items-center tw:gap-1.5 tw:rounded-md tw:py-1 tw:pe-1.5 tw:ps-7 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:not-data-[variant=destructive]:focus:**:text-accent-foreground tw:data-disabled:pointer-events-none tw:data-disabled:opacity-50 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4 tw:*:[span]:last:flex tw:*:[span]:last:items-center tw:*:[span]:last:gap-2',
         className,
       )}
       {...props}
     >
-      <span className="tw:pointer-events-none tw:absolute tw:end-2 tw:flex tw:size-4 tw:items-center tw:justify-center">
+      {/* CUSTOM: Moved the check indicator from tw:end-2 to tw:start-1.5 so it sits on the
+          leading side, like the checkbox and radio items of the menu components */}
+      <span className="tw:pointer-events-none tw:absolute tw:start-1.5 tw:flex tw:size-4 tw:items-center tw:justify-center">
         <SelectPrimitive.ItemIndicator>
           <IconCheck className="tw:pointer-events-none" />
         </SelectPrimitive.ItemIndicator>

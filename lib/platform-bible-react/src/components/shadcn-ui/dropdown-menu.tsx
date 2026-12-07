@@ -8,6 +8,8 @@ import {
   menuVariants,
   useMenuContext,
 } from '@/context/menu.context';
+// CUSTOM: Dismiss the menu when the window blurs (a click into another iframe)
+import { useDismissOnWindowBlur } from '@/hooks/use-dismiss-on-window-blur.hook';
 // CUSTOM: Import readDirection for RTL support
 import { Direction, readDirection } from '@/utils/dir-helper.util';
 import { cn } from '@/utils/shadcn-ui/utils';
@@ -117,14 +119,29 @@ function DropdownMenuContent({
   // CUSTOM: Destructure style so we can merge the shared z-index constant into it
   style,
   children,
+  // CUSTOM: Destructure ref (a regular prop in React 19) and onCloseAutoFocus so
+  // useDismissOnWindowBlur can compose them with its own
+  ref,
+  onCloseAutoFocus,
   ...props
 }: DropdownMenuContentProps) {
   // CUSTOM: Use readDirection for RTL support — wraps children in dir div to mirror layout
   const dir: Direction = readDirection();
+  // CUSTOM: Added useDismissOnWindowBlur so the menu closes when the window loses focus. A click
+  // into another iframe never reaches this document, so the window's blur stands in for the outside
+  // press; see the hook's TSDoc. DropdownMenuSubContent is not wired: a sub-menu closes with its
+  // root menu. The returned ref callback also forwards the caller's ref, and the returned
+  // onCloseAutoFocus also keeps focus out of another frame on close and, after the OS window was
+  // deactivated, returns focus to the trigger itself, while still calling the caller's handler.
+  const blurDismissProps = useDismissOnWindowBlur({ ref, onCloseAutoFocus });
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
+        // CUSTOM: ref and onCloseAutoFocus from useDismissOnWindowBlur (it finds the content's
+        // parent, keeps focus out of another frame on close and restores the trigger after the OS
+        // window was deactivated)
+        {...blurDismissProps}
         sideOffset={sideOffset}
         align={align}
         className={cn(
@@ -225,7 +242,10 @@ function DropdownMenuCheckboxItem({
       data-slot="dropdown-menu-checkbox-item"
       data-inset={inset}
       className={cn(
-        'tw:relative tw:flex tw:cursor-default tw:items-center tw:gap-1.5 tw:rounded-md tw:py-1 tw:pe-8 tw:ps-1.5 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:focus:**:text-accent-foreground tw:data-inset:ps-7 tw:data-disabled:pointer-events-none tw:data-disabled:opacity-50 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
+        // CUSTOM: Replaced tw:pe-8 tw:ps-1.5 with tw:pe-1.5 tw:ps-7 so the space kept for the
+        // check indicator is on the leading side, matching MenubarCheckboxItem/MenubarRadioItem; the
+        // item text then lines up with tw:data-inset:ps-7 labels and items
+        'tw:relative tw:flex tw:cursor-default tw:items-center tw:gap-1.5 tw:rounded-md tw:py-1 tw:pe-1.5 tw:ps-7 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:focus:**:text-accent-foreground tw:data-inset:ps-7 tw:data-disabled:pointer-events-none tw:data-disabled:opacity-50 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
         className,
         // CUSTOM: Apply variant-driven styles from menu context
         menuVariants({ variant: context.variant }),
@@ -236,7 +256,9 @@ function DropdownMenuCheckboxItem({
       {...props}
     >
       <span
-        className="tw:pointer-events-none tw:absolute tw:end-2 tw:flex tw:items-center tw:justify-center"
+        // CUSTOM: Moved the indicator from tw:end-2 to tw:start-1.5 and gave it tw:size-4 so the
+        // check sits on the leading side, matching MenubarCheckboxItem/MenubarRadioItem
+        className="tw:pointer-events-none tw:absolute tw:start-1.5 tw:flex tw:size-4 tw:items-center tw:justify-center"
         data-slot="dropdown-menu-checkbox-item-indicator"
       >
         <DropdownMenuPrimitive.ItemIndicator>
@@ -273,7 +295,10 @@ function DropdownMenuRadioItem({
       data-slot="dropdown-menu-radio-item"
       data-inset={inset}
       className={cn(
-        'tw:relative tw:flex tw:cursor-default tw:items-center tw:gap-1.5 tw:rounded-md tw:py-1 tw:pe-8 tw:ps-1.5 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:focus:**:text-accent-foreground tw:data-inset:ps-7 tw:data-disabled:pointer-events-none tw:data-disabled:opacity-50 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
+        // CUSTOM: Replaced tw:pe-8 tw:ps-1.5 with tw:pe-1.5 tw:ps-7 so the space kept for the
+        // check indicator is on the leading side, matching MenubarCheckboxItem/MenubarRadioItem; the
+        // item text then lines up with tw:data-inset:ps-7 labels and items
+        'tw:relative tw:flex tw:cursor-default tw:items-center tw:gap-1.5 tw:rounded-md tw:py-1 tw:pe-1.5 tw:ps-7 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:focus:**:text-accent-foreground tw:data-inset:ps-7 tw:data-disabled:pointer-events-none tw:data-disabled:opacity-50 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4',
         className,
         // CUSTOM: Apply variant-driven styles from menu context
         menuVariants({ variant: context.variant }),
@@ -283,7 +308,9 @@ function DropdownMenuRadioItem({
       {...props}
     >
       <span
-        className="tw:pointer-events-none tw:absolute tw:end-2 tw:flex tw:items-center tw:justify-center"
+        // CUSTOM: Moved the indicator from tw:end-2 to tw:start-1.5 and gave it tw:size-4 so the
+        // check sits on the leading side, matching MenubarCheckboxItem/MenubarRadioItem
+        className="tw:pointer-events-none tw:absolute tw:start-1.5 tw:flex tw:size-4 tw:items-center tw:justify-center"
         data-slot="dropdown-menu-radio-item-indicator"
       >
         <DropdownMenuPrimitive.ItemIndicator>

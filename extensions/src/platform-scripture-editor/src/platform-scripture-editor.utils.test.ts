@@ -20,10 +20,14 @@ import {
   findEditorUsjNotes,
   finalizeProjectSwitch,
   formatEditorTitle,
+  getEditorTitleEditability,
+  getEditorTabIconName,
+  isProjectPublished,
   getTabTitleProjectName,
   generateParagraphMenuListItems,
   getNextViewTypeInCycle,
   getSimpleModeRootClassNames,
+  CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
   createUnsupportedProjectIdsCache,
   getProjectUnsupportedReason,
   buildScriptureEditorWebViewState,
@@ -47,6 +51,7 @@ import {
   buildScriptureTextGridWebView,
   resolveGridProviderProjectId,
   updateRelatedChecksSidePanel,
+  updateRelatedFindAndChecksPanels,
   updateRelatedTextCollectionPanel,
   SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE,
   type OpenEditorDispatch,
@@ -618,6 +623,12 @@ interface PickerMocks {
    * candidate ids only passes if the picker normalizes them.
    */
   setUnsupportedIds: (ids: string[]) => void;
+  /**
+   * Marks the given project ids as published resources: their `platform.base` PDP reads
+   * `platform.isPublished` as `true`. The batched metadata lookup does not report them, as when the
+   * resources' factory has not registered yet.
+   */
+  setPublishedIds: (ids: string[]) => void;
   /** Synthesize an `object:onDidCreateNetworkObject` event for an object of this type. */
   fireNetworkObjectCreated: (objectType: string) => void;
   /** `true` once the driver has unsubscribed from `object:onDidCreateNetworkObject`. */
@@ -700,8 +711,13 @@ function createPickerMocks(): PickerMocks {
   const setCanUserEditScripture = (projectId: string, canEdit: boolean) => {
     canUserEditScriptureByProjectId.set(projectId, canEdit);
   };
+  // Published resources answer `platform.isPublished` through the project's own PDP, and are absent
+  // from the batched metadata lookup below.
+  const publishedProjectIds = new Set<string>();
   const mockProjectDataProvidersGet = vi.fn(async (_interface: string, projectId: string) => ({
     canUserEditScripture: async () => canUserEditScriptureByProjectId.get(projectId) ?? true,
+    getSetting: async (key: string) =>
+      key === 'platform.isPublished' ? publishedProjectIds.has(projectId.toUpperCase()) : undefined,
   }));
 
   // Backs the picker's unsupported-project lookup. Answers for each id it is asked about, with the
@@ -769,6 +785,9 @@ function createPickerMocks(): PickerMocks {
     },
     setUnsupportedIds: (ids: string[]) => {
       ids.forEach((id) => unsupportedProjectIds.add(id.toUpperCase()));
+    },
+    setPublishedIds: (ids: string[]) => {
+      ids.forEach((id) => publishedProjectIds.add(id.toUpperCase()));
     },
     fireNetworkObjectCreated: (objectType: string) => {
       const listener = networkEventListeners.get('object:onDidCreateNetworkObject');
@@ -2118,6 +2137,151 @@ describe('openDefaultActiveProjectIfApplicable', () => {
     ).toEqual(['p1']);
   });
 
+  it('skips a published resource in the recent projects and opens the next one', async () => {
+    // Builds whose title-bar picker offered resources recorded them as recently opened, and the
+    // picker fills the Simple editor column, which shows projects.
+    const {
+      papi,
+      mockGetSetting,
+      mockGetAllOpenWebViewDefinitions,
+      mockSendCommand,
+      setRecentProjects,
+      setPublishedIds,
+    } = createPickerMocks();
+    mockGetSetting.mockResolvedValue('simple');
+    mockGetAllOpenWebViewDefinitions.mockResolvedValue(
+      asWebViews([{ webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE, projectId: undefined }]),
+    );
+    setRecentProjects(['res', 'p1']);
+    setPublishedIds(['res']);
+    mockSendCommand.mockImplementation(async (commandName: string) => {
+      if (commandName === 'platformScriptureEditor.openScriptureEditor') return undefined;
+      throw new Error(`Unexpected command in test: ${commandName}`);
+    });
+
+    const outcome = await openDefaultActiveProjectIfApplicable(papi);
+
+    expect(outcome).toBe('filled');
+    expect(
+      mockSendCommand.mock.calls
+        .filter(([cmd]) => cmd === 'platformScriptureEditor.openScriptureEditor')
+        .map(([, id]) => id),
+    ).toEqual(['p1']);
+  });
+
+  it('opens a recent project whose published setting cannot be read', async () => {
+    const {
+      papi,
+      mockGetSetting,
+      mockGetAllOpenWebViewDefinitions,
+      mockSendCommand,
+      mockProjectDataProvidersGet,
+      mockWarn,
+      setRecentProjects,
+    } = createPickerMocks();
+    mockGetSetting.mockResolvedValue('simple');
+    mockGetAllOpenWebViewDefinitions.mockResolvedValue(
+      asWebViews([{ webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE, projectId: undefined }]),
+    );
+    setRecentProjects(['p1']);
+    mockProjectDataProvidersGet.mockRejectedValue(new Error('pdp unavailable'));
+    mockSendCommand.mockImplementation(async (commandName: string) => {
+      if (commandName === 'platformScriptureEditor.openScriptureEditor') return undefined;
+      throw new Error(`Unexpected command in test: ${commandName}`);
+    });
+
+    const outcome = await openDefaultActiveProjectIfApplicable(papi);
+
+    expect(outcome).toBe('filled');
+    expect(
+      mockSendCommand.mock.calls
+        .filter(([cmd]) => cmd === 'platformScriptureEditor.openScriptureEditor')
+        .map(([, id]) => id),
+    ).toEqual(['p1']);
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('pdp unavailable'));
+  });
+
+  it('checks each recent project on its own when one can be neither read nor opened', async () => {
+    const {
+      papi,
+      mockGetSetting,
+      mockGetAllOpenWebViewDefinitions,
+      mockSendCommand,
+      mockProjectDataProvidersGet,
+      setRecentProjects,
+      setPublishedIds,
+    } = createPickerMocks();
+    mockGetSetting.mockResolvedValue('simple');
+    mockGetAllOpenWebViewDefinitions.mockResolvedValue(
+      asWebViews([{ webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE, projectId: undefined }]),
+    );
+    setRecentProjects(['bad', 'res', 'p1']);
+    setPublishedIds(['res']);
+    const defaultProjectDataProvidersGet = mockProjectDataProvidersGet.getMockImplementation();
+    mockProjectDataProvidersGet.mockImplementation(async (interfaceName, projectId) => {
+      if (projectId === 'bad' || !defaultProjectDataProvidersGet)
+        throw new Error('pdp unavailable');
+      return defaultProjectDataProvidersGet(interfaceName, projectId);
+    });
+    // An unreadable project counts as a project, so it must also fail to open for the walk to move on.
+    mockSendCommand.mockImplementation(async (commandName: string, projectId: string) => {
+      if (commandName !== 'platformScriptureEditor.openScriptureEditor')
+        throw new Error(`Unexpected command in test: ${commandName}`);
+      if (projectId === 'bad') throw new Error('cannot open');
+      return undefined;
+    });
+
+    const outcome = await openDefaultActiveProjectIfApplicable(papi);
+
+    expect(outcome).toBe('filled');
+    expect(
+      mockSendCommand.mock.calls
+        .filter(([cmd]) => cmd === 'platformScriptureEditor.openScriptureEditor')
+        .map(([, id]) => id),
+    ).toEqual(['bad', 'p1']);
+  });
+
+  it('falls through to the shared projects when every recent project is a published resource', async () => {
+    const {
+      papi,
+      mockGetSetting,
+      mockGetAllOpenWebViewDefinitions,
+      mockSendCommand,
+      setRecentProjects,
+      setPublishedIds,
+    } = createPickerMocks();
+    mockGetSetting.mockResolvedValue('simple');
+    mockGetAllOpenWebViewDefinitions.mockResolvedValue(
+      asWebViews([{ webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE, projectId: undefined }]),
+    );
+    setRecentProjects(['res1', 'res2']);
+    setPublishedIds(['res1', 'res2']);
+    mockSendCommand.mockImplementation(async (commandName: string) => {
+      if (commandName === 'paratextBibleSendReceive.getSharedProjects') {
+        return {
+          p1: {
+            id: 'p1',
+            name: 'P1',
+            fullName: 'P1',
+            language: 'en',
+            editedStatus: 'edited',
+            lastSendReceiveDate: '2026-01-01T00:00:00Z',
+          },
+        };
+      }
+      return undefined;
+    });
+
+    const outcome = await openDefaultActiveProjectIfApplicable(papi);
+
+    expect(outcome).toBe('filled');
+    expect(
+      mockSendCommand.mock.calls
+        .filter(([cmd]) => cmd === 'platformScriptureEditor.openScriptureEditor')
+        .map(([, id]) => id),
+    ).toEqual(['p1']);
+  });
+
   it('opens the first recent project when none is unsupported (positive control)', async () => {
     const {
       papi,
@@ -3027,7 +3191,13 @@ type SyncGateStub = {
   /** `platform.interfaceMode` */
   mode?: 'simple' | 'power' | typeof READ_THROWS;
   /** The `platform.getAutomaticSyncConsent` command */
-  consent?: 'granted' | 'unconfirmed' | 'unreadable' | 'deferred' | typeof READ_THROWS;
+  consent?:
+    | 'granted'
+    | 'unconfirmed'
+    | 'unreadable'
+    | 'deferred'
+    | 'notYetSynced'
+    | typeof READ_THROWS;
 };
 
 /**
@@ -3081,21 +3251,78 @@ function createSyncMockPapi(gate: SyncGateStub = {}, projectKind: ProjectKind = 
  * of the outgoing project, then a deep sync of the incoming one.
  */
 const PROJECT_SWITCH_SYNC_COMMANDS = [
-  'paratextBibleSendReceive.sendReceiveProjects',
-  'paratextBibleSendReceive.syncProjects',
+  'paratextBibleSendReceive.requestSync',
+  'paratextBibleSendReceive.requestSync',
 ];
 
+const REQUEST_SYNC = 'paratextBibleSendReceive.requestSync';
+
+/** What the network service throws when no handler is registered for `command`. */
+function notRegisteredError(command: string) {
+  return new Error(`JSON-RPC Request error (-32601): No handler found for ${command}`);
+}
+
+/** Makes `requestSync` reject with `error` while every other command resolves. */
+function rejectRequestSync(
+  mockSendCommand: { mockImplementation: (fn: (commandName: string) => Promise<void>) => unknown },
+  error: Error,
+) {
+  mockSendCommand.mockImplementation(async (commandName: string) => {
+    if (commandName === REQUEST_SYNC) throw error;
+  });
+}
+
 describe('syncOnProjectSwitch', () => {
-  it('calls syncProjects with the incoming project ID', async () => {
+  it('requests the outgoing and incoming projects through the queue with source autoSync', async () => {
     const { papi, mockSendCommand } = createSyncMockPapi();
 
-    await syncOnProjectSwitch(papi, 'proj-incoming', undefined, 'simple');
+    await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
 
-    expect(mockSendCommand).toHaveBeenCalledWith(
-      'paratextBibleSendReceive.syncProjects',
-      ['proj-incoming'],
-      true,
+    expect(mockSendCommand.mock.calls).toEqual([
+      [REQUEST_SYNC, ['proj-outgoing'], 'autoSync', { includeConnected: false }],
+      [
+        REQUEST_SYNC,
+        ['proj-incoming'],
+        'autoSync',
+        { includeConnected: true, suppressNotification: true },
+      ],
+    ]);
+  });
+
+  it('reports a missing requestSync as a failed sync, with no direct commands', async () => {
+    const { papi, mockSendCommand, mockWarn } = createSyncMockPapi();
+    rejectRequestSync(mockSendCommand, notRegisteredError(REQUEST_SYNC));
+
+    await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
+
+    expect(mockSendCommand.mock.calls.map(([cmd]) => cmd)).toEqual(PROJECT_SWITCH_SYNC_COMMANDS);
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('proj-outgoing'));
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('proj-incoming'));
+  });
+
+  it('warns and does not retry for any other rejection', async () => {
+    const { papi, mockSendCommand, mockWarn } = createSyncMockPapi();
+    rejectRequestSync(mockSendCommand, new Error('Project is locked by another user'));
+
+    await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
+
+    expect(mockSendCommand.mock.calls.map(([cmd]) => cmd)).toEqual(PROJECT_SWITCH_SYNC_COMMANDS);
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('proj-outgoing'));
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('proj-incoming'));
+  });
+
+  it('treats a removed request as quiet: info log, no warning', async () => {
+    const { papi, mockSendCommand, mockWarn, mockInfo } = createSyncMockPapi();
+    rejectRequestSync(
+      mockSendCommand,
+      new Error('JSON-RPC Request error (-32000): Removed from the sync queue (SR_REMOVED)'),
     );
+
+    await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
+
+    expect(mockWarn).not.toHaveBeenCalled();
+    expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining('removed from the sync queue'));
+    expect(mockSendCommand.mock.calls.map(([cmd]) => cmd)).toEqual(PROJECT_SWITCH_SYNC_COMMANDS);
   });
 
   it('keeps the progress toast for the incoming sync in Power mode', async () => {
@@ -3103,9 +3330,9 @@ describe('syncOnProjectSwitch', () => {
 
     await syncOnProjectSwitch(papi, 'proj-incoming', undefined, 'power');
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.syncProjects', [
-      'proj-incoming',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-incoming'], 'autoSync', {
+      includeConnected: true,
+    });
   });
 
   it('keeps the progress toast for the incoming sync when the mode is unknown', async () => {
@@ -3113,19 +3340,19 @@ describe('syncOnProjectSwitch', () => {
 
     await syncOnProjectSwitch(papi, 'proj-incoming', undefined, undefined);
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.syncProjects', [
-      'proj-incoming',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-incoming'], 'autoSync', {
+      includeConnected: true,
+    });
   });
 
-  it('calls sendReceiveProjects with only the outgoing project ID when provided, even in Simple mode', async () => {
+  it('requests the outgoing project without connected resources, even in Simple mode', async () => {
     const { papi, mockSendCommand } = createSyncMockPapi();
 
     await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.sendReceiveProjects', [
-      'proj-outgoing',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-outgoing'], 'autoSync', {
+      includeConnected: false,
+    });
   });
 
   it('syncs the incoming project last, so its result is the one reported', async () => {
@@ -3134,42 +3361,37 @@ describe('syncOnProjectSwitch', () => {
     // switched to rather than the one they left.
     const { papi, mockSendCommand } = createSyncMockPapi();
     const callOrder: string[] = [];
-    mockSendCommand.mockImplementation(async (commandName: string) => {
-      callOrder.push(commandName);
+    mockSendCommand.mockImplementation(async (_commandName: string, projectIds: string[]) => {
+      callOrder.push(...projectIds);
     });
 
     await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
 
-    expect(callOrder).toEqual([
-      'paratextBibleSendReceive.sendReceiveProjects',
-      'paratextBibleSendReceive.syncProjects',
-    ]);
+    expect(callOrder).toEqual(['proj-outgoing', 'proj-incoming']);
   });
 
-  it('does not call sendReceiveProjects when outgoingProjectId is undefined', async () => {
+  it('requests no outgoing sync when outgoingProjectId is undefined', async () => {
     const { papi, mockSendCommand } = createSyncMockPapi();
 
     await syncOnProjectSwitch(papi, 'proj-incoming', undefined, 'simple');
 
-    expect(mockSendCommand.mock.calls.map(([cmd]) => cmd)).not.toContain(
-      'paratextBibleSendReceive.sendReceiveProjects',
-    );
+    expect(mockSendCommand.mock.calls.map(([, projectIds]) => projectIds)).toEqual([
+      ['proj-incoming'],
+    ]);
   });
 
   it('still syncs the incoming project when the outgoing flush throws', async () => {
     const { papi, mockSendCommand } = createSyncMockPapi();
-    mockSendCommand.mockImplementation(async (commandName: string) => {
-      if (commandName === 'paratextBibleSendReceive.sendReceiveProjects')
-        throw new Error('S/R failed');
+    mockSendCommand.mockImplementation(async (_commandName: string, projectIds: string[]) => {
+      if (projectIds[0] === 'proj-outgoing') throw new Error('S/R failed');
     });
 
     await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
 
-    expect(mockSendCommand).toHaveBeenCalledWith(
-      'paratextBibleSendReceive.syncProjects',
-      ['proj-incoming'],
-      true,
-    );
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-incoming'], 'autoSync', {
+      includeConnected: true,
+      suppressNotification: true,
+    });
   });
 
   it('resolves without throwing when both syncs fail', async () => {
@@ -3183,8 +3405,8 @@ describe('syncOnProjectSwitch', () => {
 
   it('logs a warning when the incoming sync fails', async () => {
     const { papi, mockSendCommand, mockWarn } = createSyncMockPapi();
-    mockSendCommand.mockImplementation(async (commandName: string) => {
-      if (commandName === 'paratextBibleSendReceive.syncProjects') throw new Error('sync failed');
+    mockSendCommand.mockImplementation(async (_commandName: string, projectIds: string[]) => {
+      if (projectIds[0] === 'proj-incoming') throw new Error('sync failed');
     });
 
     await syncOnProjectSwitch(papi, 'proj-incoming', undefined, 'simple');
@@ -3194,9 +3416,8 @@ describe('syncOnProjectSwitch', () => {
 
   it('logs a warning when the outgoing sync fails', async () => {
     const { papi, mockSendCommand, mockWarn } = createSyncMockPapi();
-    mockSendCommand.mockImplementation(async (commandName: string) => {
-      if (commandName === 'paratextBibleSendReceive.sendReceiveProjects')
-        throw new Error('S/R failed');
+    mockSendCommand.mockImplementation(async (_commandName: string, projectIds: string[]) => {
+      if (projectIds[0] === 'proj-outgoing') throw new Error('S/R failed');
     });
 
     await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
@@ -3210,9 +3431,9 @@ describe('syncOnProjectSwitch', () => {
 
     await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.sendReceiveProjects', [
-      'proj-outgoing',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-outgoing'], 'autoSync', {
+      includeConnected: false,
+    });
   });
 
   it('skips the outgoing sync for a published resource but still syncs the incoming project', async () => {
@@ -3223,7 +3444,12 @@ describe('syncOnProjectSwitch', () => {
     await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
 
     expect(mockSendCommand.mock.calls).toEqual([
-      ['paratextBibleSendReceive.syncProjects', ['proj-incoming'], true],
+      [
+        REQUEST_SYNC,
+        ['proj-incoming'],
+        'autoSync',
+        { includeConnected: true, suppressNotification: true },
+      ],
     ]);
   });
 
@@ -3235,9 +3461,9 @@ describe('syncOnProjectSwitch', () => {
 
     await syncOnProjectSwitch(papi, 'proj-incoming', 'proj-outgoing', 'simple');
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.sendReceiveProjects', [
-      'proj-outgoing',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-outgoing'], 'autoSync', {
+      includeConnected: false,
+    });
   });
 
   it('sends both sync commands once first-run sync consent is granted', async () => {
@@ -3255,6 +3481,7 @@ describe('syncOnProjectSwitch', () => {
     ['the first-run wizard has not been answered', 'unconfirmed'],
     ['the first-run flag cannot be read', 'unreadable'],
     ['the user chose "Don\'t sync yet" earlier this session', 'deferred'],
+    ['the first successful sync has not happened yet', 'notYetSynced'],
   ] as const)('syncs nothing while %s', async (_, consent) => {
     const { papi, mockSendCommand, mockInfo } = createSyncMockPapi({ consent });
 
@@ -3645,10 +3872,52 @@ describe('syncOnSwitchToPower', () => {
 
     await syncOnSwitchToPower(papi, 'proj-1');
 
-    // Exactly one argument: no `suppressNotification`, so the progress and failure toasts show
+    // No `suppressNotification`, so the progress and failure toasts show
     expect(mockSendCommand.mock.calls).toEqual([
-      ['paratextBibleSendReceive.sendReceiveProjects', ['proj-1']],
+      [REQUEST_SYNC, ['proj-1'], 'autoSync', { includeConnected: false }],
     ]);
+  });
+
+  it('reports a missing requestSync as a failed sync, with no direct command', async () => {
+    const { papi, mockSendCommand, mockWarn } = createSwitchToPowerMockPapi({
+      seed: PROJ_1_UNSENT,
+    });
+    rejectRequestSync(mockSendCommand, notRegisteredError(REQUEST_SYNC));
+
+    await syncOnSwitchToPower(papi, 'proj-1');
+
+    expect(mockSendCommand.mock.calls).toEqual([
+      [REQUEST_SYNC, ['proj-1'], 'autoSync', { includeConnected: false }],
+    ]);
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('proj-1'));
+  });
+
+  it('warns and does not retry for any other rejection', async () => {
+    const { papi, mockSendCommand, mockWarn } = createSwitchToPowerMockPapi({
+      seed: PROJ_1_UNSENT,
+    });
+    rejectRequestSync(mockSendCommand, new Error('offline'));
+
+    await syncOnSwitchToPower(papi, 'proj-1');
+
+    expect(mockSendCommand).toHaveBeenCalledTimes(1);
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('proj-1'));
+  });
+
+  it('treats a removed request as quiet: info log, no warning', async () => {
+    const { papi, mockSendCommand, mockWarn, mockInfo } = createSwitchToPowerMockPapi({
+      seed: PROJ_1_UNSENT,
+    });
+    rejectRequestSync(
+      mockSendCommand,
+      new Error('JSON-RPC Request error (-32000): Removed from the sync queue (SR_REMOVED)'),
+    );
+
+    await syncOnSwitchToPower(papi, 'proj-1');
+
+    expect(mockSendCommand).toHaveBeenCalledTimes(1);
+    expect(mockWarn).not.toHaveBeenCalled();
+    expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining('removed from the sync queue'));
   });
 
   it('starts no sync when the project holds nothing to send', async () => {
@@ -3728,11 +3997,25 @@ describe('syncOnSwitchToPower', () => {
 
     await syncOnSwitchToPower(papi, 'proj-1');
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.sendReceiveProjects', [
-      'proj-1',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-1'], 'autoSync', {
+      includeConnected: false,
+    });
     // Every other automatic sync would skip here, so the log has to say why this one ran
     expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining('does not stop this sync'));
+  });
+
+  it('syncs when the first successful sync has not happened yet', async () => {
+    // Leaving Simple is the user's own act, and the unsent changes are what it exists to send
+    const { papi, mockSendCommand } = createSwitchToPowerMockPapi({
+      consent: 'notYetSynced',
+      seed: PROJ_1_UNSENT,
+    });
+
+    await syncOnSwitchToPower(papi, 'proj-1');
+
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-1'], 'autoSync', {
+      includeConnected: false,
+    });
   });
 
   it('syncs nothing when the consent check rejects (fails closed)', async () => {
@@ -3784,7 +4067,7 @@ describe('syncOnSwitchToPower', () => {
     await Promise.all([first, second]);
 
     expect(mockSendCommand.mock.calls).toEqual([
-      ['paratextBibleSendReceive.sendReceiveProjects', ['proj-1']],
+      [REQUEST_SYNC, ['proj-1'], 'autoSync', { includeConnected: false }],
     ]);
   });
 
@@ -3848,9 +4131,9 @@ describe('syncOnSwitchToPower', () => {
 
     await syncOnSwitchToPower(papi, 'proj-1');
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.sendReceiveProjects', [
-      'proj-1',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-1'], 'autoSync', {
+      includeConnected: false,
+    });
   });
 
   it.each([
@@ -3866,9 +4149,9 @@ describe('syncOnSwitchToPower', () => {
 
     await syncOnSwitchToPower(papi, 'proj-1');
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.sendReceiveProjects', [
-      'proj-1',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-1'], 'autoSync', {
+      includeConnected: false,
+    });
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('internet setting'));
   });
 
@@ -3953,19 +4236,19 @@ function createFinalizeMockPapi(
 }
 
 describe('finalizeProjectSwitch', () => {
-  it('syncs the incoming project only via syncProjects (finalizeProjectSwitch has no outgoing project by design)', async () => {
+  it('requests only the incoming project through the queue (finalizeProjectSwitch has no outgoing project by design)', async () => {
     const { papi, mockSendCommand } = createFinalizeMockPapi();
 
     await finalizeProjectSwitch(papi, 'proj-1', undefined);
 
-    expect(mockSendCommand).toHaveBeenCalledWith(
-      'paratextBibleSendReceive.syncProjects',
-      ['proj-1'],
-      true,
-    );
-    expect(mockSendCommand.mock.calls.map(([cmd]) => cmd)).not.toContain(
-      'paratextBibleSendReceive.sendReceiveProjects',
-    );
+    expect(mockSendCommand.mock.calls).toEqual([
+      [
+        REQUEST_SYNC,
+        ['proj-1'],
+        'autoSync',
+        { includeConnected: true, suppressNotification: true },
+      ],
+    ]);
   });
 
   it('keeps the progress toast when the user has switched back to Power mode', async () => {
@@ -3973,9 +4256,9 @@ describe('finalizeProjectSwitch', () => {
 
     await finalizeProjectSwitch(papi, 'proj-1', undefined);
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.syncProjects', [
-      'proj-1',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-1'], 'autoSync', {
+      includeConnected: true,
+    });
   });
 
   it('still syncs, with the progress toast, when the mode read rejects', async () => {
@@ -3983,9 +4266,9 @@ describe('finalizeProjectSwitch', () => {
 
     await finalizeProjectSwitch(papi, 'proj-1', undefined);
 
-    expect(mockSendCommand).toHaveBeenCalledWith('paratextBibleSendReceive.syncProjects', [
-      'proj-1',
-    ]);
+    expect(mockSendCommand).toHaveBeenCalledWith(REQUEST_SYNC, ['proj-1'], 'autoSync', {
+      includeConnected: true,
+    });
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('platform.interfaceMode'));
   });
 
@@ -5247,7 +5530,11 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple', 'character-marker-indicators']);
+    ).toEqual([
+      'editor-container-simple',
+      CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
+      'character-marker-indicators',
+    ]);
   });
 
   it('leaves the indicator off when the text cannot be typed into', () => {
@@ -5258,7 +5545,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: true,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until the interface mode is known', () => {
@@ -5270,7 +5557,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: true,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until edit permissions are known', () => {
@@ -5282,8 +5569,30 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: undefined,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
+
+  // The bar's own gate ignores read-only state and the interface-mode load, so the class that
+  // reserves its space must too: a bar without its reservation paints over project text.
+  it.each(
+    [false, true].flatMap((isInterfaceModeLoading) =>
+      [false, true, undefined].map((isDurablyReadOnly) => ({
+        isInterfaceModeLoading,
+        isDurablyReadOnly,
+      })),
+    ),
+  )(
+    'marks the root as hosting the character-marker bar wherever Simple shows it (interface mode loading $isInterfaceModeLoading, read-only $isDurablyReadOnly)',
+    ({ isInterfaceModeLoading, isDurablyReadOnly }) => {
+      expect(
+        getSimpleModeRootClassNames({
+          isPowerMode: false,
+          isInterfaceModeLoading,
+          isDurablyReadOnly,
+        }),
+      ).toContain(CHARACTER_MARKER_BAR_HOST_CLASS_NAME);
+    },
+  );
 
   it('adds no Simple-mode classes in Power mode', () => {
     expect(
@@ -5644,22 +5953,37 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: undefined,
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
+        isUsjSettled: false,
       }),
     ).toBe('loading');
   });
 
-  it('returns "loading" for a caller whose hook is not seeded with a default', () => {
-    // The Bible texts panel passes `EMPTY_USJ` as its hook's default, so its value is an object from
-    // the first render and this pair does not occur there. Kept because the state is part of this
-    // function's contract for any caller reading a hook without a seeded default, and because the
-    // alternative — falling to `'ready'` — would mount an editor with nothing to put in it.
+  it('returns "loading" while nothing has arrived and the subscription is still working', () => {
+    // The state a caller reaches by seeding its hook with `undefined` (the Bible texts panel): no
+    // chapter in hand and none refused, so the honest answer is a spinner. Falling to `'ready'`
+    // here would mount an editor with nothing to put in it.
     expect(
       resolveResourceContentState({
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
+        isUsjSettled: false,
       }),
     ).toBe('loading');
+  });
+
+  it('returns "failed" when the subscription settles having delivered nothing', () => {
+    // `ChapterUSJ`'s `getData` is `Usj | undefined` and the extender PDP returns `undefined` for a
+    // falsy USX, so this is a real delivery, not an absence of one. Reported rather than spun on:
+    // an unending spinner with no message is the "stuck loading" symptom itself.
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: undefined,
+        currentBookNum: GENESIS,
+        isUsjSettled: true,
+      }),
+    ).toBe('failed');
   });
 
   it('returns "ready" once chapter data has arrived', () => {
@@ -5668,6 +5992,7 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: { type: 'USJ', version: '3.1', content: [] },
         currentBookNum: GENESIS,
+        isUsjSettled: true,
       }),
     ).toBe('ready');
   });
@@ -5678,6 +6003,7 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: missingBook(GENESIS),
         currentBookNum: GENESIS,
+        isUsjSettled: true,
       }),
     ).toBe('bookNotAvailable');
   });
@@ -5697,6 +6023,7 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: missingBook(MATTHEW),
         currentBookNum: GENESIS,
+        isUsjSettled: true,
       }),
     ).toBe('loading');
   });
@@ -5709,6 +6036,7 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: missingBook(GENESIS, 'someOtherProject'),
         currentBookNum: GENESIS,
+        isUsjSettled: true,
       }),
     ).toBe('loading');
   });
@@ -5727,6 +6055,7 @@ describe('resolveResourceContentState', () => {
           content: [`Book number ${GENESIS} not found in project ${PROJECT_ID}.`],
         },
         currentBookNum: GENESIS,
+        isUsjSettled: true,
       }),
     ).toBe('ready');
   });
@@ -5741,6 +6070,7 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: 'abc123',
         usjPossiblyError: missingBook(GENESIS, 'ABC123'),
         currentBookNum: GENESIS,
+        isUsjSettled: true,
       }),
     ).toBe('bookNotAvailable');
   });
@@ -5754,6 +6084,7 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: missingBook(0),
         currentBookNum: 0,
+        isUsjSettled: true,
       }),
     ).toBe('loading');
   });
@@ -5770,8 +6101,25 @@ describe('resolveResourceContentState', () => {
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: newPlatformError(new Error('Project abc123 is not available')),
         currentBookNum: GENESIS,
+        isUsjSettled: true,
       }),
     ).toBe('failed');
+  });
+
+  it('withholds a failure while a read for it is still in flight', () => {
+    // The data layer holds the last delivered value across a resubscription — it resets `isLoading`,
+    // never `data` — so an error stays in hand while the next attempt runs. Naming it then would
+    // report a failure for a read that has not finished, and it is what makes the retry affordance
+    // look inert: re-driving the read would otherwise leave the identical message on screen for the
+    // whole round trip.
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: newPlatformError(new Error('Project abc123 is not available')),
+        currentBookNum: GENESIS,
+        isUsjSettled: false,
+      }),
+    ).toBe('loading');
   });
 });
 
@@ -5788,7 +6136,7 @@ describe('formatEditorTitle', () => {
     const title = await formatEditorTitle(
       TITLE_FORMAT_KEY,
       'project-1',
-      false,
+      'editable',
       mockGetProjectName,
       mockGetLocalizedStrings,
     );
@@ -5799,11 +6147,42 @@ describe('formatEditorTitle', () => {
     const title = await formatEditorTitle(
       TITLE_FORMAT_KEY,
       'project-1',
-      true,
+      'readOnly',
       mockGetProjectName,
       mockGetLocalizedStrings,
     );
     expect(title).toBe('My Project (Read-only)');
+  });
+
+  it('fills {projectName} in the default title format', async () => {
+    const getLocalizedStrings = vi.fn().mockResolvedValue({
+      '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+      '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+      '%webView_platformScriptureEditor_title_format_2%': '{projectName} {editable}',
+    });
+    const title = await formatEditorTitle(
+      undefined,
+      'project-1',
+      'editable',
+      mockGetProjectName,
+      getLocalizedStrings,
+    );
+    expect(title).toBe('My Project (Editable)');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['whitespace-only', '   '],
+    ['missing', undefined],
+  ])('shows the project id when the name is %s', async (_description, projectName) => {
+    const title = await formatEditorTitle(
+      TITLE_FORMAT_KEY,
+      'project-1',
+      'editable',
+      vi.fn().mockResolvedValue(projectName),
+      mockGetLocalizedStrings,
+    );
+    expect(title).toBe('project-1 (Editable)');
   });
 
   it.each([
@@ -5812,18 +6191,104 @@ describe('formatEditorTitle', () => {
     ['formatted', false, 'Project (Editable)'],
   ])('titles a saved %s view (Power: %s) as "%s"', async (viewType, isPowerMode, expected) => {
     const stub = vi.fn().mockResolvedValue({
-      '%webView_platformScriptureEditor_title_format%': '{projectId} {editable}',
+      '%webView_platformScriptureEditor_title_format_2%': '{projectName} {editable}',
       '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
       '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
     });
     const title = await formatEditorTitle(
       undefined,
       'p1',
-      showsReadOnlyPreview(viewType, isPowerMode),
+      showsReadOnlyPreview(viewType, isPowerMode) ? 'readOnly' : 'editable',
       async () => 'Project',
       stub,
     );
     expect(title).toBe(expected);
+  });
+
+  it('shows a resource title as the short name alone', async () => {
+    const title = await formatEditorTitle(
+      undefined,
+      'project-1',
+      'resource',
+      async () => 'engWEBUS',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        '%webView_platformScriptureEditor_title_format_2%': '{projectName} {editable}',
+      }),
+    );
+    expect(title).toBe('engWEBUS');
+  });
+
+  it('leaves no leading space when a translation puts {editable} first', async () => {
+    const title = await formatEditorTitle(
+      TITLE_FORMAT_KEY,
+      'project-1',
+      'resource',
+      async () => 'engWEBUS',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        [TITLE_FORMAT_KEY]: '{editable} {projectName}',
+      }),
+    );
+    expect(title).toBe('engWEBUS');
+  });
+
+  it('keeps the spacing inside a project name in a resource title', async () => {
+    const title = await formatEditorTitle(
+      undefined,
+      'project-1',
+      'resource',
+      async () => 'eng  WEB',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        '%webView_platformScriptureEditor_title_format_2%': '{projectName} {editable}',
+      }),
+    );
+    expect(title).toBe('eng  WEB');
+  });
+
+  it('removes only the space beside {editable} when a translation puts it in the middle', async () => {
+    const title = await formatEditorTitle(
+      TITLE_FORMAT_KEY,
+      'project-1',
+      'resource',
+      async () => 'engWEBUS',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        [TITLE_FORMAT_KEY]: '{projectName} {editable} extra',
+      }),
+    );
+    expect(title).toBe('engWEBUS extra');
+  });
+
+  it.each([
+    ['an editable resource', true, false, 'resource'],
+    ['a read-only project', false, true, 'readOnly'],
+    ['an editable project', false, false, 'editable'],
+    ['a read-only resource', true, true, 'resource'],
+  ])('maps %s to its title editability', (_label, isResource, isReadOnly, expected) => {
+    expect(getEditorTitleEditability(isResource, isReadOnly)).toBe(expected);
+  });
+});
+
+describe('getEditorTabIconName', () => {
+  it.each([undefined, 'book-open', 'file-text'])(
+    'shows the resource icon on a resource tab whatever was saved (%s)',
+    (savedIconName) => {
+      expect(getEditorTabIconName(true, savedIconName)).toBe('book-open');
+    },
+  );
+
+  it('keeps the saved icon name on a tab that is not a resource', () => {
+    expect(getEditorTabIconName(false, 'file-text')).toBe('file-text');
+  });
+
+  it('keeps an unset icon name unset on a tab that is not a resource', () => {
+    expect(getEditorTabIconName(false, undefined)).toBeUndefined();
   });
 });
 
@@ -6228,12 +6693,14 @@ describe('getTabTitleProjectName', () => {
   function papiWithSettings(settings: Record<string, unknown>) {
     const mockGetSetting = vi.fn(async (key: string) => settings[key]);
     const mockGet = vi.fn().mockResolvedValue({ getSetting: mockGetSetting });
+    const mockWarn = vi.fn();
     // Mocking just the part of the PAPI that we need for these tests
     // eslint-disable-next-line no-type-assertion/no-type-assertion
     const papi = {
       projectDataProviders: { get: mockGet },
+      logger: { warn: mockWarn },
     } as unknown as typeof PapiBackend;
-    return { papi, mockGet, mockGetSetting };
+    return { papi, mockGet, mockGetSetting, mockWarn };
   }
 
   it('shows the short name, not the full name', async () => {
@@ -6247,10 +6714,56 @@ describe('getTabTitleProjectName', () => {
     expect(await getTabTitleProjectName(papi, 'project-1')).toBe('WEB');
   });
 
-  it('falls back to the project id when the project has no short name', async () => {
-    const { papi } = papiWithSettings({});
+  it.each([
+    ['no short name', {}],
+    ['an empty short name', { 'platform.name': '' }],
+  ])('falls back to the project id when the project has %s', async (_description, settings) => {
+    const { papi } = papiWithSettings(settings);
 
     expect(await getTabTitleProjectName(papi, 'project-1')).toBe('project-1');
+  });
+
+  it('falls back to the project id and warns when the lookup fails', async () => {
+    const { papi, mockGet, mockWarn } = papiWithSettings({});
+    mockGet.mockRejectedValue(new Error('provider unavailable'));
+
+    expect(await getTabTitleProjectName(papi, 'project-1')).toBe('project-1');
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('provider unavailable'));
+  });
+});
+
+describe('isProjectPublished', () => {
+  function papiWithPublished(read: () => unknown) {
+    const mockWarn = vi.fn();
+    // Mocking just the part of the PAPI that we need for these tests
+    // eslint-disable-next-line no-type-assertion/no-type-assertion
+    const papi = {
+      projectDataProviders: {
+        get: vi.fn().mockResolvedValue({
+          getSetting: vi.fn(async (key: string) => (key === 'platform.isPublished' ? read() : 'x')),
+        }),
+      },
+      logger: { warn: mockWarn },
+    } as unknown as typeof PapiBackend;
+    return { papi, mockWarn };
+  }
+
+  it('is true when the project is published', async () => {
+    const { papi } = papiWithPublished(() => true);
+    expect(await isProjectPublished(papi, 'p1')).toBe(true);
+  });
+
+  it('is false and warns when reading the setting throws', async () => {
+    const { papi, mockWarn } = papiWithPublished(() => {
+      throw new Error('setting unavailable');
+    });
+    expect(await isProjectPublished(papi, 'p1')).toBe(false);
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('setting unavailable'));
+  });
+
+  it('is false for a non-boolean value', async () => {
+    const { papi } = papiWithPublished(() => 'true');
+    expect(await isProjectPublished(papi, 'p1')).toBe(false);
   });
 });
 
@@ -6304,6 +6817,60 @@ describe('updateRelatedFindPanel', () => {
 });
 
 // #endregion updateRelatedFindPanel
+
+describe('updateRelatedFindAndChecksPanels', () => {
+  it('re-points Checks only once Find has finished', async () => {
+    const { papi, mockSendCommand } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    let finishFind: () => void = () => {};
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject')
+        await new Promise<void>((resolve) => {
+          finishFind = resolve;
+        });
+    });
+
+    const update = updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2');
+    await vi.waitFor(() =>
+      expect(mockSendCommand).toHaveBeenCalledWith(
+        'platformScripture.updateFindProject',
+        'proj-b',
+        'editor-2',
+      ),
+    );
+    expect(mockSendCommand).not.toHaveBeenCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      expect.anything(),
+      expect.anything(),
+    );
+
+    finishFind();
+    await update;
+
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+
+  it('re-points Checks even when Find fails, and resolves', async () => {
+    const { papi, mockSendCommand, mockWarn } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject') throw new Error('find is down');
+    });
+
+    await expect(
+      updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2'),
+    ).resolves.toBeUndefined();
+
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('find is down'));
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+});
 
 // #region resolveGridProviderProjectId
 
@@ -6709,14 +7276,14 @@ describe('resolveNoteVerseRef (picking a note navigates to its verse)', () => {
     });
   });
 
-  // The editor stamps its documents 3.1 and the markers map is declared for 3.0; left uncorrected,
-  // the reader warns on every pick.
-  it("reads the editor's own document version without logging it", () => {
-    expect(chapterWithNotesInTwoVerses.version).toBe('3.1');
+  // The editor hands back the version the PDP served (3.0 from ParatextData), which is the version
+  // the markers map is declared for; a mismatch would warn on every pick.
+  it('reads a document at the version ParatextData serves without logging it', () => {
+    const servedChapter: Usj = { ...chapterWithNotesInTwoVerses, version: '3.0' };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      expect(resolveNoteVerseRef(chapterWithNotesInTwoVerses, 1, currentScrRef)?.verseNum).toBe(4);
-      expect(findEditorUsjNotes(chapterWithNotesInTwoVerses)).toHaveLength(2);
+      expect(resolveNoteVerseRef(servedChapter, 1, currentScrRef)?.verseNum).toBe(4);
+      expect(findEditorUsjNotes(servedChapter)).toHaveLength(2);
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();

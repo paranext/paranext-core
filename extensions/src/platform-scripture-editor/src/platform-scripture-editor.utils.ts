@@ -21,17 +21,14 @@ import type PapiBackend from '@papi/backend';
 import type PapiFrontend from '@papi/frontend';
 // Type-only: `main.ts` reaches this module in the extension host, where the `require` shim supplies
 // only `papi`, so this package must never become a runtime import here (see the note at the top of
-// this file). `USJ_VERSION` is used solely under `typeof`, so `import type` keeps it erased.
-import type {
-  MarkerContent,
-  MarkerObject,
-  Usj,
-  USJ_VERSION,
-} from '@eten-tech-foundation/scripture-utilities';
+// this file).
+import type { MarkerContent, MarkerObject, Usj } from '@eten-tech-foundation/scripture-utilities';
 import {
   aggregateUnsubscribers,
+  formatProjectTitle,
   formatReplacementString,
   getErrorMessage,
+  getProjectDisplayName,
   isLocalizeKey,
   isString,
   isWhiteSpace,
@@ -49,10 +46,11 @@ import {
   UsjReaderWriter,
   UsjTextContentLocation,
 } from 'platform-bible-utils';
+import { isSyncRequestRemovedError, REQUEST_SYNC_COMMAND } from 'platform-bible-utils/experimental';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import type { ScriptureEditorViewType, ScriptureRange } from 'platform-scripture-editor';
 import type { SharedProjectsInfo } from 'platform-scripture';
-import type { UnsyncedChangesSnapshot } from 'paratext-bible-send-receive';
+import type { SyncRequestOptions, UnsyncedChangesSnapshot } from 'paratext-bible-send-receive';
 import type { InternetUse } from 'paratext-registration';
 import type { SettingTypes } from 'papi-shared-types';
 import type { MutableRefObject } from 'react';
@@ -152,9 +150,22 @@ function isScriptureEditorViewType(viewType: unknown): viewType is ScriptureEdit
 }
 
 /**
+ * The root class that reserves the space the character-marker bar occupies beside the text (see
+ * `_simple-mode.scss`, which spells it as a literal). Only the Scripture editor's root carries it;
+ * see {@link getSimpleModeRootClassNames}.
+ */
+export const CHARACTER_MARKER_BAR_HOST_CLASS_NAME = 'character-marker-bar-host';
+
+/**
  * The Simple-mode marker classes for the Scripture editor's root element (see `_simple-mode.scss`).
+ * `character-marker-bar-host` reserves the space the character-marker bar occupies beside the text.
  * `character-marker-indicators` turns on the tint and hover line for character markers with no
  * visible style.
+ *
+ * The bar is shown whenever the editor is not in Power mode, including while it is read-only and
+ * while the interface mode loads, so `character-marker-bar-host` is on in all of those cases too: a
+ * bar without its reservation paints over project text. The read-only Simple panels (Model Text,
+ * resource texts) have no bar and must never carry this class.
  *
  * The character-marker indicator warns against typing inside a marker, so it is on only where the
  * text can be typed into, and stays off until that is known: `isPowerMode` reads `false` while the
@@ -175,8 +186,9 @@ export function getSimpleModeRootClassNames({
   isDurablyReadOnly: boolean | undefined;
 }): string[] {
   if (isPowerMode) return [];
-  if (isInterfaceModeLoading || isDurablyReadOnly !== false) return ['editor-container-simple'];
-  return ['editor-container-simple', 'character-marker-indicators'];
+  const simpleClassNames = ['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME];
+  if (isInterfaceModeLoading || isDurablyReadOnly !== false) return simpleClassNames;
+  return [...simpleClassNames, 'character-marker-indicators'];
 }
 
 /**
@@ -274,21 +286,6 @@ export function valuesAreDeeplyEqual(a: unknown, b: unknown): boolean {
 // Alias that makes the "across iframes" intent explicit for callers that prefer it.
 // Exported with this syntax to preserve the TSDocs
 export { valuesAreDeeplyEqual as deepEqualAcrossIframes };
-
-/**
- * Corrects editor USJ version from 3.1 to 3.0. Returns a shallow clone of the object passed in.
- *
- * Currently, this is appropriate to do because the editor seems to work properly with 3.0, but it
- * doesn't handle the version well right now. It always sets it to 3.1 even if it started as 3.0.
- * When we better deal with USFM version differences and when Paratext 9 adds 3.1.2 support, we will
- * need to change how we're handling this.
- */
-export function correctEditorUsjVersion(editorUsj: Usj): Usj {
-  // Use version 3.0 because `ParatextData.dll` serves 3.0 but the editor isn't handling version
-  // well right now
-  // eslint-disable-next-line no-type-assertion/no-type-assertion
-  return { ...editorUsj, version: '3.0' as typeof USJ_VERSION };
-}
 
 /** Whether `jsonPath` names the very last item of `usj`: the last item at every level. */
 function isFinalItemOfDocument(usj: Usj, jsonPath: string): boolean {
@@ -876,15 +873,11 @@ export function decideNoteSessionUpdate(state: NoteSessionUpdateState): NoteSess
  * The notes in a document the editor produced, in document order - the list the footnotes pane
  * shows and `EditorRef.getNoteIndex` indexes.
  *
- * The editor stamps its documents with a USJ version the markers map is not declared for, and
- * `UsjReaderWriter` warns on every read when that happens; this corrects the version first (see
- * {@link correctEditorUsjVersion}) so reading the notes on every keystroke logs nothing.
- *
  * @param editorUsj A document from the editor (`EditorRef.getUsj`) or the PDP
  * @returns The notes, as `UsjReaderWriter.findAllNotes` returns them
  */
 export function findEditorUsjNotes(editorUsj: Usj): MarkerObject[] {
-  return new UsjReaderWriter(correctEditorUsjVersion(editorUsj), {
+  return new UsjReaderWriter(editorUsj, {
     markersMap: USFM_MARKERS_MAP_PARATEXT_3_0,
   }).findAllNotes();
 }
@@ -944,8 +937,7 @@ export function resolveNoteVerseRef(
 ): SerializedVerseRef | undefined {
   if (!usj || noteIndex < 0) return undefined;
   try {
-    // Corrected for the same reason as in `findEditorUsjNotes`.
-    const usjReaderWriter = new UsjReaderWriter(correctEditorUsjVersion(usj), {
+    const usjReaderWriter = new UsjReaderWriter(usj, {
       markersMap: USFM_MARKERS_MAP_PARATEXT_3_0,
     });
     const note = usjReaderWriter.findAllNotes()[noteIndex];
@@ -970,39 +962,109 @@ export function resolveNoteVerseRef(
 
 // #region Editor Title Formatting
 
-const PROJECT_ID_TITLE_FORMAT_STRING_KEY = '%webView_platformScriptureEditor_title_format%';
+const PROJECT_TITLE_FORMAT_STRING_KEY = '%webView_platformScriptureEditor_title_format_2%';
 const EDITABLE_KEY = '%webView_platformScriptureEditor_title_editable_indicator%';
 const READONLY_KEY = '%webView_platformScriptureEditor_title_readonly_indicator%';
 const RESOURCE_VIEWER_KEY = '%webView_platformScriptureEditor_title_readonly_no_project%';
 const SCRIPTURE_EDITOR_KEY = '%webView_platformScriptureEditor_title_editable_no_project%';
 
+/**
+ * How an editor tab's title describes the project: `'editable'` and `'readOnly'` fill `{editable}`
+ * with the matching indicator, and `'resource'` fills it with nothing, so a resource's tab reads as
+ * its short name alone.
+ */
+export type EditorTitleEditability = 'editable' | 'readOnly' | 'resource';
+
+/**
+ * Picks the title editability for a tab. A resource is always `'resource'`, whatever its read-only
+ * state: a resource is never editable, so an indicator would only repeat that.
+ */
+export function getEditorTitleEditability(
+  isResource: boolean,
+  isReadOnly: boolean,
+): EditorTitleEditability {
+  if (isResource) return 'resource';
+  if (isReadOnly) return 'readOnly';
+  return 'editable';
+}
+
+/**
+ * Picks the icon name an editor tab shows. A resource tab shows the book icon whatever was saved.
+ *
+ * Any other tab keeps its saved name. An editor tab's project never changes in place, so a saved
+ * `'book-open'` exists only on a resource tab; keeping the saved name preserves the resource icon
+ * when the published-state lookup fails while a layout is restored.
+ *
+ * @param isResource Whether the tab's project is a published resource
+ * @param savedIconName The icon name saved with the tab's layout, if any
+ */
+export function getEditorTabIconName(
+  isResource: boolean,
+  savedIconName: string | undefined,
+): string | undefined {
+  return isResource ? 'book-open' : savedIconName;
+}
+
+/**
+ * Removes the `{editable}` placeholder from a title format together with one adjacent run of
+ * whitespace: the run before it, or the run after it when nothing precedes it. Whitespace anywhere
+ * else in the format is left alone.
+ */
+function removeEditablePlaceholder(titleFormat: string): string {
+  const match = /(\s*)\{editable\}/.exec(titleFormat);
+  if (!match) return titleFormat;
+  const before = titleFormat.slice(0, match.index);
+  const after = titleFormat.slice(match.index + match[0].length);
+  return before === '' ? after.trimStart() : before + after;
+}
+
+/**
+ * Builds the editor's tab title. A localize key title is localized, then `{projectName}` is
+ * replaced with the project's short name (or its id when the name is unavailable) and `{editable}`
+ * with the editable or read-only indicator, or with nothing for a resource (the placeholder is
+ * removed from the format together with the whitespace beside it, and the title's ends are trimmed;
+ * spacing elsewhere, including inside the project name, is kept). `{projectId}` is replaced with
+ * the short name too, for titles written before `{projectName}` existed.
+ *
+ * @param editability Which indicator `{editable}` shows. Without a project id, `'resource'` behaves
+ *   like `'readOnly'`.
+ * @param getProjectName Gets the project's `platform.name` setting. When it resolves to something
+ *   missing, blank, or not a string, the title shows the project id instead.
+ */
 export async function formatEditorTitle(
   unformattedTitle: string | undefined,
   projectId: string | undefined,
-  isReadOnly: boolean,
-  getProjectName: (projectId: string) => Promise<string>,
+  editability: EditorTitleEditability,
+  getProjectName: (projectId: string) => Promise<unknown>,
   getLocalizedStrings: (selectors: LocalizationSelectors) => Promise<LanguageStrings>,
 ): Promise<string> {
   let title = unformattedTitle;
   if (!title) {
-    if (projectId) title = PROJECT_ID_TITLE_FORMAT_STRING_KEY;
-    else title = isReadOnly ? RESOURCE_VIEWER_KEY : SCRIPTURE_EDITOR_KEY;
+    if (projectId) title = PROJECT_TITLE_FORMAT_STRING_KEY;
+    else title = editability === 'editable' ? SCRIPTURE_EDITOR_KEY : RESOURCE_VIEWER_KEY;
   }
   if (isLocalizeKey(title)) {
     const localizedStrings = await getLocalizedStrings({
       localizeKeys: [EDITABLE_KEY, READONLY_KEY, title],
     });
     const localizedTitleFormatStr = localizedStrings[title];
-    const localizedEditable = localizedStrings[EDITABLE_KEY];
-    const localizedReadonly = localizedStrings[READONLY_KEY];
+    const hasNoIndicator = editability === 'resource' && !!projectId;
+    let editable = localizedStrings[READONLY_KEY];
+    if (hasNoIndicator) editable = '';
+    else if (editability === 'editable') editable = localizedStrings[EDITABLE_KEY];
 
-    let projectName = projectId;
-    if (projectId) projectName = await getProjectName(projectId);
+    const titleFormatStr = hasNoIndicator
+      ? removeEditablePlaceholder(localizedTitleFormatStr)
+      : localizedTitleFormatStr;
 
-    title = formatReplacementString(localizedTitleFormatStr, {
-      projectId: projectName,
-      editable: isReadOnly ? localizedReadonly : localizedEditable,
-    });
+    if (projectId) {
+      const projectName = getProjectDisplayName(projectId, await getProjectName(projectId));
+      title = formatProjectTitle(titleFormatStr, projectId, projectName, {
+        projectId: projectName,
+        editable,
+      });
+    } else title = formatReplacementString(titleFormatStr, { projectId, editable });
+    if (hasNoIndicator) title = title.trim();
   }
 
   return title;
@@ -1022,21 +1084,27 @@ export async function formatEditorTitle(
  * setting feeds them; without this seam, a swap to `platform.fullName` changes every tab title and
  * no test notices.
  *
- * The project-id fallback is defensive rather than reachable in production: the C# data provider
- * special-cases `platform.name` to `scrText.Name`, and the setting carries a contribution default,
- * so a project served by it always answers. It guards a third-party project data provider that does
- * not, and an unavailable provider.
+ * The id fallback covers a provider with no `platform.name` (for example a third-party provider)
+ * and a failed lookup, such as a project removed while the app was closed. It uses
+ * `getProjectDisplayName`'s rule, so the tab agrees with every other per-project title.
  *
  * @param papi The PAPI backend.
  * @param projectId The project whose name the tab shows.
- * @returns The project's short name, or the project id when it has none.
+ * @returns The project's short name, or the project id when it has none or the lookup fails.
  */
 export async function getTabTitleProjectName(
   papi: typeof PapiBackend,
   projectId: string,
 ): Promise<string> {
-  const pdp = await papi.projectDataProviders.get('platform.base', projectId);
-  return (await pdp.getSetting('platform.name')) ?? projectId;
+  try {
+    const pdp = await papi.projectDataProviders.get('platform.base', projectId);
+    return getProjectDisplayName(projectId, await pdp.getSetting('platform.name'));
+  } catch (e) {
+    papi.logger.warn(
+      `Error getting the name of project ${projectId} for its title: ${getErrorMessage(e)}`,
+    );
+    return projectId;
+  }
 }
 
 // #endregion Editor Title Formatting
@@ -1635,8 +1703,16 @@ export type DefaultProjectPickerOutcome =
  * Try to open the most-recently-used project from the `platformScripture.recentlyOpenedProjects`
  * data provider. Returns `'filled'` if a recent project was successfully opened, or `undefined` if
  * the service is unavailable, the recents list is empty, every recent project is unsupported (see
- * {@link createUnsupportedProjectIdsCache}), or every recent project fails to open (in which case
- * the caller should fall through to the S/R-based picker).
+ * {@link createUnsupportedProjectIdsCache}) or a published resource, or every recent project fails
+ * to open (in which case the caller should fall through to the S/R-based picker).
+ *
+ * A published resource is skipped because the picker fills the Simple editor column, which shows
+ * projects; the recently-opened list can still hold one recorded by a build whose title-bar picker
+ * offered resources. Each candidate is asked on its own, as it is reached, rather than in one batch
+ * with the others: a lookup for one named project waits for the factory that provides it, while a
+ * batch answered by the projects' factory alone would leave a resource whose factory has not
+ * registered yet looking like a project. A failed read counts as a project, so the picker still
+ * fills the editor.
  */
 async function tryOpenFromRecentlyOpened(
   papi: typeof PapiBackend,
@@ -1660,6 +1736,12 @@ async function tryOpenFromRecentlyOpened(
         if (unsupported.has(normalizeProjectId(projectId))) {
           papi.logger.debug(
             `Default active project picker: recent project ${projectId} is unsupported, trying next`,
+          );
+          return undefined;
+        }
+        if (await isProjectPublished(papi, projectId)) {
+          papi.logger.debug(
+            `Default active project picker: recent project ${projectId} is a published resource, trying next`,
           );
           return undefined;
         }
@@ -2035,15 +2117,51 @@ export function startDefaultProjectPicker(papi: typeof PapiBackend): Unsubscribe
 // #region Project-Switch Sync
 
 /**
+ * Asks the Send/Receive extension's sync queue to sync `projectIds` as an automatic sync. A request
+ * that was taken out of the queue before it ran (the user removed it, or it was dropped at quit) is
+ * not a failure and only logs at info. Any other rejection is rethrown for the caller to report.
+ *
+ * The queue skips an automatic request for a project whose sync is already running or waiting with
+ * at least the same scope (a request that includes connected resources is not covered by a waiting
+ * one that does not), so edits made during that run go out with the project's next sync.
+ *
+ * The mode, the first-run consent and `suppressNotification` are decided by the caller when it
+ * requests, and a queued request runs later under that decision. If a sync is already running, the
+ * request can wait behind it, and the user can switch interface mode before it starts: a queued
+ * switch-to-Power sync then still runs after the switch back to Simple, and a queued Simple
+ * project-switch sync still runs, without notifications, after a switch to Power. The window needs
+ * a running sync plus a mode change before the queued run starts, and the sync only sends or
+ * receives what the project had pending, so it is accepted. The queue itself re-checks only the
+ * scheduled-sync engine's own "still wanted" condition at run start.
+ */
+async function requestAutoSync(
+  papi: typeof PapiBackend,
+  projectIds: string[],
+  options: SyncRequestOptions,
+): Promise<void> {
+  try {
+    await papi.commands.sendCommand(REQUEST_SYNC_COMMAND, projectIds, 'autoSync', options);
+  } catch (e) {
+    if (isSyncRequestRemovedError(e)) {
+      papi.logger.info(
+        `Automatic sync of ${projectIds.join(', ')} was removed from the sync queue`,
+      );
+      return;
+    }
+    throw e;
+  }
+}
+
+/**
  * Fire-and-forget helper that flushes the outgoing project, then syncs the incoming one. Each sync
  * is independently error-isolated so a failure in one doesn't block the other. Called after a
  * Simple-mode replace-tab project switch, and by `finalizeProjectSwitch` after a Power -> Simple
  * mode switch — by which time the user may be back in Power mode.
  *
- * Uses `paratextBibleSendReceive.syncProjects` for the incoming project because it also pulls
- * connected resources and translation partners (deep sync). Uses the shallower
- * `paratextBibleSendReceive.sendReceiveProjects` for the outgoing project because we only need to
- * flush any local edits — a full deep sync is unnecessary on the way out.
+ * Both syncs request through `paratextBibleSendReceive.requestSync` (the sync queue). The incoming
+ * project asks for a deep sync (it also pulls connected resources and translation partners). The
+ * outgoing project asks for the shallower plain sync because we only need to flush any local edits
+ * — a full deep sync is unnecessary on the way out.
  *
  * The incoming project syncs LAST because these are two separate backend runs and the sync
  * indicator reports the most recent one. Whichever runs last is the verdict the user is shown, and
@@ -2064,11 +2182,8 @@ export function startDefaultProjectPicker(papi: typeof PapiBackend): Unsubscribe
  * `interfaceMode` is the caller's read of `platform.interfaceMode` (`undefined` when that read
  * failed). The incoming sync suppresses the dotnet progress toast only for a known `'simple'`,
  * where the toolbar sync indicator is its surface; any other value keeps the toast, since the
- * indicator may not be mounted. The flag is sent only when it is `true`: a dotnet `SyncProjects`
- * that predates the parameter rejects a two-argument call, so omitting it keeps the toast-keeping
- * cases working against that backend. The outgoing `sendReceiveProjects` keeps its toast: its
- * `suppressNotification` would also hide the failure toast, which is this claimless sync's only
- * failure surface.
+ * indicator may not be mounted. The outgoing request keeps its toast: `suppressNotification` would
+ * also hide the failure toast, which is this claimless sync's only failure surface.
  *
  * Gated on first-run sync consent: neither Send/Receive command runs unless the
  * `platform.getAutomaticSyncConsent` command answers `granted`. That command is the main process's
@@ -2107,9 +2222,9 @@ export async function syncOnProjectSwitch(
 
   if (outgoingProjectId && !(await isProjectPublished(papi, outgoingProjectId))) {
     try {
-      await papi.commands.sendCommand('paratextBibleSendReceive.sendReceiveProjects', [
-        outgoingProjectId,
-      ]);
+      // Skipped when the outgoing project's sync is already running or waiting; edits made during
+      // that run go out with the project's next sync.
+      await requestAutoSync(papi, [outgoingProjectId], { includeConnected: false });
     } catch (e) {
       papi.logger.warn(
         `Project-switch sync: outgoing sync for ${outgoingProjectId} failed: ${getErrorMessage(e)}`,
@@ -2122,12 +2237,10 @@ export async function syncOnProjectSwitch(
     // toolbar indicator mounts only in Simple mode, so switching to Power while a suppressed sync
     // runs leaves it with no progress surface until it ends. Accepted in
     // `adr-sync-surface-per-interface-mode`.
-    const flag: [true] | [] = interfaceMode === 'simple' ? [true] : [];
-    await papi.commands.sendCommand(
-      'paratextBibleSendReceive.syncProjects',
-      [incomingProjectId],
-      ...flag,
-    );
+    await requestAutoSync(papi, [incomingProjectId], {
+      includeConnected: true,
+      ...(interfaceMode === 'simple' ? { suppressNotification: true } : {}),
+    });
   } catch (e) {
     papi.logger.warn(
       `Project-switch sync: incoming sync for ${incomingProjectId} failed: ${getErrorMessage(e)}`,
@@ -2292,10 +2405,12 @@ const projectIdsDecidingSyncOnSwitchToPower = new Set<string>();
  * - The user chose "Don't sync yet" this session (`deferred`), the first-run flag cannot be read
  *   (`unreadable`), or the consent request rejects. Asked before and after the wait for unsent
  *   changes, so a decline during the wait still counts. An `unconfirmed` answer does NOT skip it: a
- *   user who started in Power mode never sees the wizard that records consent. See
+ *   user who started in Power mode never sees the wizard that records consent. Nor does
+ *   `notYetSynced`: the switch is the user's own act, and the unsent changes are what it sends. See
  *   `adr-switch-to-power-sends-unsent-changes`.
- * - The mode no longer reads `'power'` when the sync would start: the switch back to Simple makes its
- *   own (consent-gated) sync decision, and anything still unsent goes on the next switch to Power.
+ * - The mode no longer reads `'power'` when the sync is requested: the switch back to Simple makes
+ *   its own (consent-gated) sync decision, and anything still unsent goes on the next switch to
+ *   Power.
  * - The saved internet setting turns Send/Receive off (`VpnRequired` or `Disabled`). Whether the
  *   machine is actually online cannot be known without trying, so offline is left to the sync's own
  *   failure notification.
@@ -2331,7 +2446,7 @@ export async function syncOnSwitchToPower(
   if (!shouldSync) return;
 
   try {
-    await papi.commands.sendCommand('paratextBibleSendReceive.sendReceiveProjects', [projectId]);
+    await requestAutoSync(papi, [projectId], { includeConnected: false });
   } catch (e) {
     papi.logger.warn(`Switch-to-Power sync of ${projectId} failed: ${getErrorMessage(e)}`);
   }
@@ -2339,12 +2454,12 @@ export async function syncOnSwitchToPower(
 
 /**
  * The first-run sync consent gate's answer when it lets the switch-to-Power sync run, or
- * `undefined` (logged) when it does not. Only `granted` and `unconfirmed` let it run, so an answer
- * this does not know fails closed.
+ * `undefined` (logged) when it does not. Only `granted`, `unconfirmed` and `notYetSynced` let it
+ * run, so an answer this does not know fails closed.
  */
 async function getSwitchToPowerSyncConsent(
   papi: typeof PapiBackend,
-): Promise<'granted' | 'unconfirmed' | undefined> {
+): Promise<'granted' | 'unconfirmed' | 'notYetSynced' | undefined> {
   let consent;
   try {
     consent = await papi.commands.sendCommand('platform.getAutomaticSyncConsent');
@@ -2354,7 +2469,8 @@ async function getSwitchToPowerSyncConsent(
     );
     return undefined;
   }
-  if (consent === 'granted' || consent === 'unconfirmed') return consent;
+  if (consent === 'granted' || consent === 'unconfirmed' || consent === 'notYetSynced')
+    return consent;
   papi.logger.info(`Switch-to-Power sync skipped: first-run sync consent is ${consent}`);
   return undefined;
 }
@@ -2685,7 +2801,10 @@ export function createUnsupportedProjectIdsCache(
  * recoverable on the next switch, while staying put would leave a panel silently on the outgoing
  * project.
  */
-async function isProjectPublished(papi: typeof PapiBackend, projectId: string): Promise<boolean> {
+export async function isProjectPublished(
+  papi: typeof PapiBackend,
+  projectId: string,
+): Promise<boolean> {
   try {
     const pdp = await papi.projectDataProviders.get('platform.base', projectId);
     return (await pdp.getSetting('platform.isPublished')) === true;
@@ -2759,14 +2878,15 @@ export async function openOrUpdateRelatedPanels(
  * change reaches the provider. Declared as a named type rather than passed as an object literal
  * because an inline literal would trip TypeScript's excess-property check.
  *
- * Exported so `scriptureTextGridWebViewProvider` in `main.ts` types its `openWebViewOptions` with
- * this same type, which catches a _rename_ of `projectId` on either side via the object literal's
- * excess-property check. It does NOT catch an omission: `projectId` has to stay optional, so `{
- * bringToFront: false }` still typechecks and the provider's `openWebViewOptions.projectId ??
- * savedWebView.projectId` would quietly fall back to the stale saved id, leaving the panel on the
- * outgoing project with `typecheck` green. `resolveGridProviderProjectId` pins that precedence and
- * `buildScriptureTextGridWebView` is what the provider calls, so both the rule and its use are
- * covered. (Mirrors `FindWebViewOptions`, which Find exports once and uses on both sides.)
+ * Exported so `ScriptureTextGridWebViewFactory` in `scripture-text-grid-web-view.factory.ts` types
+ * its `openWebViewOptions` with this same type, which catches a _rename_ of `projectId` on either
+ * side via the object literal's excess-property check. It does NOT catch an omission: `projectId`
+ * has to stay optional, so `{ bringToFront: false }` still typechecks and the provider's
+ * `openWebViewOptions.projectId ?? savedWebView.projectId` would quietly fall back to the stale
+ * saved id, leaving the panel on the outgoing project with `typecheck` green.
+ * `resolveGridProviderProjectId` pins that precedence and `buildScriptureTextGridWebView` is what
+ * the provider calls, so both the rule and its use are covered. (Mirrors `FindWebViewOptions`,
+ * which Find exports once and uses on both sides.)
  */
 export type TextCollectionPanelOptions = OpenWebViewOptions & { projectId?: string };
 
@@ -2996,6 +3116,25 @@ export async function updateRelatedChecksSidePanel(
   } catch (e) {
     papi.logger.warn(`Error updating checks side panel project: ${getErrorMessage(e)}`);
   }
+}
+
+/**
+ * Re-points Find and then Checks at `projectId`: {@link updateRelatedFindPanel}, and once it has
+ * finished, {@link updateRelatedChecksSidePanel}. For a caller that need not wait for either.
+ *
+ * Never throws, since neither of them does.
+ *
+ * @param papi The instance of papi both helpers use
+ * @param projectId The id of the project both panels should follow from now on
+ * @param editorWebViewId Id of the editor web view the switch produced
+ */
+export async function updateRelatedFindAndChecksPanels(
+  papi: typeof PapiBackend,
+  projectId: string,
+  editorWebViewId: string | undefined,
+): Promise<void> {
+  await updateRelatedFindPanel(papi, projectId, editorWebViewId);
+  await updateRelatedChecksSidePanel(papi, projectId, editorWebViewId);
 }
 
 // #endregion Text Connection Panels
@@ -3409,24 +3548,54 @@ export type ResourceContentState = 'loading' | 'bookNotAvailable' | 'failed' | '
  *
  * @param options.resourceProjectId The project id the panel is reading from, or `undefined` if a
  *   resource has not resolved to one yet.
- * @param options.usjPossiblyError The chapter USJ, a `PlatformError`, or `undefined` if none yet. A
- *   caller that seeds its data hook with a default (the Bible texts panel passes `EMPTY_USJ`) never
- *   passes `undefined`; for those, `resourceProjectId` not having resolved yet is what produces
- *   `'loading'`.
+ * @param options.usjPossiblyError The chapter USJ, a `PlatformError`, or `undefined` if none yet.
+ *   Whether `undefined` can reach here at all is the caller's choice of seed for its data hook. A
+ *   caller seeding `undefined` (e.g., the Bible texts panel) says "nothing has arrived" through
+ *   this value directly. One seeding a blank USJ (e.g.,
+ *   `scripture-text-grid/resource-cell.component.tsx`) never can, because a blank USJ is neither
+ *   `undefined` nor falsy, and must distinguish not-yet-arrived some other way — there,
+ *   `resourceProjectId` not having resolved yet, plus the `isLoading` its own `deriveCellState`
+ *   takes.
  * @param options.currentBookNum The book number the panel is currently displaying. A value of 0 or
  *   less means the panel has no book it can name, so no claim is made about one.
+ * @param options.isUsjSettled Whether the chapter subscription has stopped loading. Answers "is the
+ *   value in hand the CURRENT read's?", which both terminal branches need, because the data layer
+ *   holds the last delivered value across a resubscription — it resets `isLoading`, never `data`.
+ *
+ *   Escalating out of `'loading'`: distinguishes an `undefined` that has not arrived yet from one
+ *   that IS the answer — the data type's `getData` is `Usj | undefined` and the extender PDP
+ *   returns `undefined` for a falsy USX, so a delivered `undefined` is reachable and would
+ *   otherwise spin forever. This reports that case as `'failed'`, which is the honest answer for
+ *   the only reference it can reach here — chapter 0, the book's front matter. For a real chapter
+ *   the resource panel decides first that a delivered nothing is an EMPTY chapter and renders that
+ *   message instead; see its `isBlankChapter`. A retry cannot change a deterministic `undefined`,
+ *   so that precedence is what keeps an inert control off the state.
+ *
+ *   Entering `'loading'`: an error with a read in flight is the previous attempt's, so it is withheld
+ *   rather than named. Without this, re-driving a failed read leaves the identical message on
+ *   screen for the whole round trip and the retry affordance reads as inert.
+ *
+ *   The flag is re-armed from an effect, so for one render after a selector change it still reads
+ *   settled. With USJ or `undefined` in hand that is invisible (the value is the previous
+ *   reference's USJ, not `undefined`); with a stale error in hand it shows the old failure for a
+ *   single render before the spinner replaces it.
  * @returns Which of the four content states to render.
  */
 export function resolveResourceContentState({
   resourceProjectId,
   usjPossiblyError,
   currentBookNum,
+  isUsjSettled,
 }: {
   resourceProjectId: string | undefined;
   usjPossiblyError: unknown;
   currentBookNum: number;
+  isUsjSettled: boolean;
 }): ResourceContentState {
-  if (!resourceProjectId || usjPossiblyError === undefined) return 'loading';
+  if (!resourceProjectId) return 'loading';
+  // Nothing in hand. Still on its way until the subscription says otherwise; once it has settled,
+  // `undefined` is the delivered answer and there is no text to show.
+  if (usjPossiblyError === undefined) return isUsjSettled ? 'failed' : 'loading';
   if (!isPlatformError(usjPossiblyError)) return 'ready';
 
   // Parsed once and compared, rather than calling `isMissingBookOnScreen` and then
@@ -3440,6 +3609,14 @@ export function resolveResourceContentState({
   // the same ordering `deriveCellState` uses for the Scripture Text Grid, so the two surfaces cannot
   // give opposite answers about one error.
   if (missingBook || isMissingBookError(usjPossiblyError)) return 'loading';
+
+  // An error with a read already in flight belongs to the PREVIOUS attempt. The data layer holds
+  // the last delivered value across a resubscription — it resets `isLoading`, never `data` — so the
+  // error survives both a retry and a plain navigation, and reporting it would name a failure for a
+  // reference whose read has not finished. This is also what makes the retry affordance legible:
+  // without it, re-driving the read leaves the identical message on screen for the whole round
+  // trip, so pressing the button looks like it did nothing.
+  if (!isUsjSettled) return 'loading';
 
   // Any other failure is terminal: the value in hand is an error rather than USJ, and nothing
   // re-emits until the data provider does. Naming it beats both a spinner that never resolves and an

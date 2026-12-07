@@ -5,6 +5,7 @@ import {
   isJSONRPCResponses,
   JSONRPCClient,
   JSONRPCErrorCode,
+  JSONRPCErrorResponse,
   JSONRPCRequest,
   JSONRPCResponse,
   JSONRPCServer,
@@ -42,6 +43,34 @@ import {
   SingleNotificationDocumentation,
 } from '@shared/models/openrpc.model';
 import { getErrorMessage } from 'platform-bible-utils';
+import {
+  ConnectionIdentity,
+  getRefusedRequestMessage,
+  isCallAllowed,
+  isRegistrationAllowed,
+  parseAllowedCallers,
+} from '@shared/data/request-access.data';
+import type { RequestCallerProcess } from '@shared/models/network.model';
+
+/**
+ * Narrows a handler's error to what requesters need: its `code` and `message`, plus the platform
+ * error code the .NET data provider sends in `error.data.data.platformErrorCode` (read by
+ * `doRequest` in the network service). The rest of `error.data` (exception type names, stack, inner
+ * exceptions) can hold absolute paths and is never relayed, because browser pages connect to this
+ * server too.
+ */
+function relayableError(error: JSONRPCErrorResponse['error']): JSONRPCErrorResponse['error'] {
+  const { code, message } = error;
+  const outer: unknown = error.data;
+  const inner: unknown =
+    outer && typeof outer === 'object' && 'data' in outer ? outer.data : undefined;
+  const platformErrorCode: unknown =
+    inner && typeof inner === 'object' && 'platformErrorCode' in inner
+      ? inner.platformErrorCode
+      : undefined;
+  if (typeof platformErrorCode !== 'string') return { code, message };
+  return { code, message, data: { data: { platformErrorCode } } };
+}
 
 /**
  * Whether the app is on its way down, as {@link RpcServer.onWebSocketClose} needs to know to
@@ -67,15 +96,19 @@ export function setAppShutdownSignal(signal: () => boolean): void {
 }
 
 /**
- * Request types main refuses from connections that could be a browser page, an extension web view
- * or a renderer. See the TODO(PT-2893) in {@link RpcServer.processMessage}.
+ * Reads the options a client sent with `network:registerMethod`, which arrive as untrusted JSON.
+ *
+ * @returns The `allowedCallers` the client declared, or `undefined` when it declared none
+ * @throws When the options are not an object, or `allowedCallers` is malformed
  */
-const REQUEST_TYPES_REFUSED_TO_BROWSERS_AND_RENDERERS: ReadonlySet<string> = new Set([
-  // REGISTRY_TOKEN_REQUEST_TYPE from `src/node/services/request-registry-tokens.service-model.ts`,
-  // spelled out because importing it would publish that module in `papi.d.ts`. The real-socket
-  // tests send the constant itself, so they fail if the two drift apart.
-  'requestRegistryTokens:getAccessToken',
-]);
+function parseRegistrationOptions(options: unknown): RequestCallerProcess[] | undefined {
+  // JSON carries a missing optional parameter as `null`
+  // eslint-disable-next-line no-null/no-null
+  if (options === undefined || options === null) return undefined;
+  if (typeof options !== 'object' || Array.isArray(options))
+    throw new Error('registration options must be an object');
+  return parseAllowedCallers('allowedCallers' in options ? options.allowedCallers : undefined);
+}
 
 type PropagateEventMethod = <T>(source: RpcServer, eventType: string, event: T) => void;
 
@@ -91,6 +124,8 @@ type AnnounceClientDisconnectMethod = (removedMethodNames: string[]) => void;
  */
 export class RpcServer implements IRpcHandler {
   connectionStatus: ConnectionStatus = ConnectionStatus.Disconnected;
+  /** Which process is on the other end of this connection, as main determined when accepting it */
+  readonly identity: ConnectionIdentity;
   /**
    * Whether {@link onWebSocketClose} has already run for the current socket.
    *
@@ -122,14 +157,11 @@ export class RpcServer implements IRpcHandler {
   private readonly propagateEventMethod: PropagateEventMethod;
   /** Called by an RpcServer once its client's methods have been removed from the registry */
   private readonly announceClientDisconnectMethod: AnnounceClientDisconnectMethod;
-  /** See the constructor's `isWebSocketWithoutOrigin` */
-  private readonly isWebSocketWithoutOrigin: boolean;
 
   /**
-   * @param isWebSocketWithoutOrigin Whether the client connected over a WebSocket whose handshake
-   *   carried no `Origin` header. Only such a client may send the request types main refuses to
-   *   browsers and renderers. Defaults to false, so a connection nobody vouched for is refused
-   *   them.
+   * @param identity Which process is on the other end, as main determined when accepting the
+   *   connection. Defaults to `'unidentified'`, so a connection nobody vouched for gets no more
+   *   than an unknown client.
    */
   constructor(
     name: string,
@@ -138,14 +170,14 @@ export class RpcServer implements IRpcHandler {
     rpcMethodDetailsByMethodName: Map<string, RegisteredRpcMethodDetails>,
     rpcEventDetailsByEventName: IRpcEventRegistry,
     announceClientDisconnectMethod: AnnounceClientDisconnectMethod,
-    isWebSocketWithoutOrigin = false,
+    identity: ConnectionIdentity = 'unidentified',
   ) {
     bindClassMethods.call(this);
     this.name = name;
     this.ws = webSocket;
     this.propagateEventMethod = propagateEventMethod;
     this.announceClientDisconnectMethod = announceClientDisconnectMethod;
-    this.isWebSocketWithoutOrigin = isWebSocketWithoutOrigin;
+    this.identity = identity;
 
     // Uncomment the following to log every message sent
     /*
@@ -183,11 +215,12 @@ export class RpcServer implements IRpcHandler {
   }
 
   // TODO(PT-4495): Nothing calls this. `RpcWebSocketListener.disconnect()` closes the WebSocket
-  // server without iterating its `RpcServer`s, so live client sockets are never closed and
-  // `IRpcHandler.disconnect`'s documented "on servers: disconnects from all clients" is unmet —
-  // which is also why `INTENTIONAL_CLOSE_CODE` never leaves main. Fixing it means changing what
-  // shutdown does to live sockets, so it belongs with the reconnect/teardown work rather than in a
-  // diagnosis-only change.
+  // server without iterating its `RpcServer`s, so `networkService.shutdown()` leaves live client
+  // sockets open and `IRpcHandler.disconnect`'s documented "on servers: disconnects from all
+  // clients" is unmet. The quit sequence closes the websocket clients itself beforehand, through
+  // `RpcWebSocketListener.closeWebSocketClients`, so the data provider can shut down; the network
+  // teardown still does not. Fixing it means changing what shutdown does to live sockets, so it
+  // belongs with the reconnect/teardown work rather than in a diagnosis-only change.
   async disconnect(): Promise<void> {
     if (this.connectionStatus === ConnectionStatus.Disconnected) return;
     if (!this.ws) {
@@ -246,9 +279,32 @@ export class RpcServer implements IRpcHandler {
     }
   }
 
-  registerRemoteMethod(methodName: string, methodDocs?: SingleMethodDocumentation): boolean {
+  registerRemoteMethod(
+    methodName: string,
+    methodDocs?: SingleMethodDocumentation,
+    options?: unknown,
+  ): boolean {
+    let allowedCallers: RequestCallerProcess[] | undefined;
+    try {
+      allowedCallers = parseRegistrationOptions(options);
+    } catch (error) {
+      logger.warn(
+        `Refused to register '${methodName}' for ${this.describePeer()}: ${getErrorMessage(error)}`,
+      );
+      return false;
+    }
+    if (!isRegistrationAllowed(methodName, this.identity)) {
+      logger.warn(
+        `Refused to register '${methodName}' for ${this.describePeer()} (${this.identity})`,
+      );
+      return false;
+    }
     if (this.rpcMethodDetailsByMethodName.has(methodName)) return false;
-    this.rpcMethodDetailsByMethodName.set(methodName, { handler: this, methodDocs });
+    this.rpcMethodDetailsByMethodName.set(methodName, {
+      handler: this,
+      methodDocs,
+      allowedCallers,
+    });
     return true;
   }
 
@@ -345,8 +401,9 @@ export class RpcServer implements IRpcHandler {
     // A close with no completed handshake is the fingerprint this ticket exists to make greppable —
     // but on the way down it is also the ordinary case, not a fault. Main's server is still
     // listening while the extension host calls `process.exit()` and each renderer process is torn
-    // down, so every peer's socket dies with 1006 on a normal quit. Reporting those at `warn` would
-    // fire on every shutdown and bury the signal under the routine.
+    // down, so every peer's socket dies with 1006 on a normal quit — except the data provider's,
+    // which main closes with the intentional code first. Reporting those at `warn` would fire on
+    // every shutdown and bury the signal under the routine.
     const diedDuringShutdown = !isClean && isAppShuttingDown();
     const shutdownNote = diedDuringShutdown ? ', expected during app shutdown' : '';
     // No method count here on purpose: the number that belongs on a close line is what this socket
@@ -413,23 +470,25 @@ export class RpcServer implements IRpcHandler {
       const requests: JSONRPCRequest[] = isJSONRPCRequest(message) ? [message] : message;
       const promises = requests.map(async (request) => {
         try {
-          // TODO(PT-2893): An insecure temporary stopgap, not a security boundary; replace it with
-          // PT-2893's caller identification. Browsers always send `Origin` on a WebSocket handshake
-          // and page script can't remove it, and web views can drive their renderer's MessagePort,
-          // so this keeps browser pages and extension web views from minting Registry tokens. It
-          // trusts a header instead of identifying the caller, so any local process that leaves
-          // `Origin` out still gets through. Checked before the event branch too, so the request
-          // type can't be sent on as an event either.
-          if (
-            !this.isWebSocketWithoutOrigin &&
-            REQUEST_TYPES_REFUSED_TO_BROWSERS_AND_RENDERERS.has(request.method)
-          ) {
-            logger.warn(`Refused '${request.method}' from ${this.describePeer()}`);
+          const isAllowed = () =>
+            isCallAllowed(
+              request.method,
+              this.identity,
+              this.rpcMethodDetailsByMethodName.get(request.method)?.allowedCallers,
+            );
+          const logRefusal = () =>
+            logger.warn(
+              `Refused '${request.method}' from ${this.describePeer()} (${this.identity})`,
+            );
+          // Checked before the event branch, so a restricted request type can't be sent on as an
+          // event either
+          if (!isAllowed()) {
+            logRefusal();
             if (request.id)
               sendPayloadToWebSocket(
                 this.ws,
                 createErrorResponse(
-                  `'${request.method}' is not available on this connection`,
+                  getRefusedRequestMessage(request.method),
                   JSONRPCErrorCode.MethodNotFound,
                   request.id,
                 ),
@@ -441,16 +500,38 @@ export class RpcServer implements IRpcHandler {
             this.propagateEventMethod(this, request.method, request.params);
             return;
           }
-          const response = await this.request(
-            // Assert the required type
-            // eslint-disable-next-line no-type-assertion/no-type-assertion
-            request.method as SerializedRequestType,
-            request.params,
+          // Checked again on every attempt: the handler a request waits for may restrict its
+          // callers when it registers. A refusal is answered as a missing handler, so it is retried
+          // like one and sent once the attempts run out.
+          let isRefused = false;
+          const response = await requestWithRetry(
+            async () => {
+              isRefused = !isAllowed();
+              if (isRefused)
+                return createErrorResponse(
+                  getRefusedRequestMessage(request.method),
+                  JSONRPCErrorCode.MethodNotFound,
+                );
+              return this.request(
+                // Assert the required type
+                // eslint-disable-next-line no-type-assertion/no-type-assertion
+                request.method as SerializedRequestType,
+                request.params,
+                true,
+              );
+            },
+            this.name,
+            request.method,
           );
+          if (isRefused) logRefusal();
           const payload =
             'result' in response
               ? createSuccessResponse(response.result, request.id)
-              : createErrorResponse(response.error.message, response.error.code, request.id);
+              : {
+                  jsonrpc: response.jsonrpc,
+                  id: request.id,
+                  error: relayableError(response.error),
+                };
           sendPayloadToWebSocket(this.ws, payload);
         } catch (error) {
           this.handleError(`Error handling request: ${getErrorMessage(error)}`, request);

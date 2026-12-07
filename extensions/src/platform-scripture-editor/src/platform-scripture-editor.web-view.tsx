@@ -10,16 +10,12 @@ import {
   getEnterMenuItems,
   getMarkerMenuItems,
   GENERATOR_NOTE_CALLER,
-  getDefaultViewOptions,
-  getViewOptions,
   HIDDEN_NOTE_CALLER,
   isInsertEmbedOpOfType,
   MarkerMenuContext,
   MarkerMenuItem,
-  PARAGRAPH_STRUCTURE_VIEW_MODE,
   SelectionRange,
   SetUsjOptions,
-  STANDARD_VIEW_MODE,
   StructureProtectionMode,
   StyleInfo,
   TypedMarkOnClick,
@@ -28,16 +24,12 @@ import {
   UsjNodeOptions,
   ViewOptions,
 } from '@eten-tech-foundation/platform-editor';
-import {
-  MarkerObject,
-  Usj,
-  USJ_TYPE,
-  USJ_VERSION,
-} from '@eten-tech-foundation/scripture-utilities';
+import { MarkerObject, Usj, USJ_TYPE } from '@eten-tech-foundation/scripture-utilities';
 import type { WebViewProps } from '@papi/core';
 import papi, { logger } from '@papi/frontend';
 import {
   useData,
+  useEvaluatedMenu,
   useLocalizedStrings,
   useProjectData,
   useProjectDataProvider,
@@ -96,6 +88,7 @@ import {
   useMarkerPaletteFocusOutCapture,
   useMarkerPaletteSessionWriters,
   type FootnoteEditorMarkerPalette,
+  type OpenTabMenuInOverlay,
 } from 'platform-bible-react/experimental';
 import {
   ABORTED,
@@ -106,6 +99,7 @@ import {
   isLocalizeKey,
   isPlatformError,
   LocalizeKey,
+  createMenuTemplateVars,
   serialize,
 } from 'platform-bible-utils';
 import {
@@ -127,7 +121,10 @@ import { useAnnotationStyleSheet } from './annotations/use-annotation-stylesheet
 import { useChapterCopyLimit } from './copy-limit/use-chapter-copy-limit.hook';
 import { useIsProjectDataLoading } from './copy-limit/use-is-project-data-loading.hook';
 import { useCommentaryMarkerStyles } from './use-commentary-marker-styles.hook';
-import { substituteProjectNameInMenu } from './menu-label-substitution.util';
+import {
+  substituteProjectNameInMenu,
+  substituteResourceNameInColumnHeading,
+} from './menu-label-substitution.util';
 import {
   StructureProtectionButton,
   STRUCTURE_PROTECTION_BUTTON_STRING_KEYS,
@@ -173,13 +170,20 @@ import {
   isEditMenuCommand,
 } from './edit-menu-actions.util';
 import { createFlushableDebouncer } from './flushable-debouncer.util';
-import { isEditorContentForChapter, performDebouncedPdpSave } from './debounced-pdp-save.util';
+import {
+  editorHoldsUnsavedChanges,
+  isDiscardingEditsALoss,
+  isEditorContentForChapter,
+  isTypingLostToNavigation,
+  performDebouncedPdpSave,
+} from './debounced-pdp-save.util';
 import {
   PLATFORM_CARET_RESTORE_TIMERS,
   isCaretPlacedAt,
   scheduleCaretRestore,
   ScheduledCaretRestore,
 } from './caret-restore.util';
+import { getEditorViewOptions } from './editor-view-options.util';
 import {
   applyChapterSavePreparation,
   CARET_AT_DOCUMENT_END,
@@ -195,25 +199,36 @@ import {
   SYNC_EDIT_BLOCKED_REGEX,
 } from './save-failure-report.util';
 import { withWriteInFlightGuard } from './write-in-flight-guard.util';
-import { resolveFindSelectionText } from './find-trigger.util';
+import { resolveMenuFindSelectionText } from './find-trigger.util';
 import { useOpenFindShortcut } from './use-open-find-shortcut.hook';
 import { useSelectionSnapshot } from './use-selection-snapshot.hook';
 import { usePauseEditing } from './use-pause-editing.hook';
+import { type NotifyLostEdits, useLostEditsReport } from './use-lost-edits-report.hook';
 import { EditorDocumentSelector, useEditorPdpSync } from './use-editor-pdp-sync.hook';
+import {
+  getChapterForEditor,
+  useAllowInvisibleCharacters,
+} from './use-allow-invisible-characters.hook';
+import { useEditorFocusLocation } from './use-editor-focus-location.hook';
 import { toBookChapterKey, useScrollToRange } from './use-scroll-to-range.hook';
 import { applyEditorScrRefReport } from './editor-scr-ref-report.util';
-import { useProjectStylesheet } from './use-project-stylesheet.hook';
+import {
+  projectStylesheetMode,
+  useFootnotePaneFontStylesheet,
+  useProjectStylesheet,
+} from './use-project-stylesheet.hook';
 import { FootnotesLayout } from './platform-scripture-editor-footnotes.component';
 import {
   availableScrollGroupIds,
   bookHoldsChapters,
   canAddChapterNumber,
-  correctEditorUsjVersion,
   decideNoteCallerClickAction,
   decideNoteSessionUpdate,
   deepEqualAcrossIframes,
   findEditorUsjNotes,
   formatEditorTitle,
+  getEditorTabIconName,
+  getEditorTitleEditability,
   generateParagraphMenuListItems,
   getSimpleModeRootClassNames,
   getViewTypeToSave,
@@ -245,6 +260,7 @@ import {
   shouldProtectAddChapterNumber,
   shouldPublishPaneDocument,
   showCommentThreadForInterfaceMode,
+  showsReadOnlyPreview,
   UNSUPPORTED_REASON_WEB_VIEW_STATE_KEY,
   usesPaneNoteModel,
 } from './platform-scripture-editor.utils';
@@ -258,7 +274,12 @@ import {
   CONTEXT_MENU_ACTION_TO_NOTE_KIND,
   createInsertContextMenuItems,
   deriveReadOnlyFlags,
+  discardRowEditsAndPendingSave,
+  getEditorWebViewContextKeyNames,
+  getEditorWebViewContextKeys,
+  hasNonCollapsedSelection,
   flushRowEditsThenSave,
+  isFocusLeavingContainer,
   forgetCaretSnapshotIfParaMarkerSelected,
   isEditorContextMenuOpen,
   generateInlineMarkerMenuListItems,
@@ -270,6 +291,8 @@ import {
   NOTE_INSERT_CONFIG,
   resolvePaletteItemStrings,
   parseCallerSequenceSetting,
+  doesPaneSessionOwnContent,
+  type PaneEditingSession,
   resolveEditingSessionActivity,
   restoreSelectionIfLost,
   returnFocusToScriptureTextIfDocumentFocused,
@@ -284,6 +307,7 @@ import { CharacterMarkerBar } from './character-marker-bar/character-marker-bar.
 import { REMOVE_CHARACTER_MARKER_STRING_KEYS } from './character-marker-bar/use-remove-character-marker.hook';
 import {
   INLINE_MARKERS_MENU_TRIGGER,
+  shouldClaimInlineMarkersMenuTrigger,
   shouldOpenInlineMarkersMenu,
   shouldRoutePaletteKey,
 } from './palette-key-routing.util';
@@ -299,6 +323,11 @@ import {
   SyncBlockedBanner,
   SYNC_BLOCKED_BANNER_STRING_KEYS,
 } from './sync-blocked-banner.component';
+import {
+  SettingUnreadableBanner,
+  SETTING_UNREADABLE_BANNER_STRING_KEYS,
+} from './setting-unreadable-banner.component';
+import { createUnstorableTextNotifier } from './unstorable-text-notice.utils';
 import { COPYRIGHT_NOTICE_STRING_KEYS } from './copyright-notice/copyright-notice.const';
 import { ProjectCopyrightNotice } from './copyright-notice/project-copyright-notice.component';
 import {
@@ -341,6 +370,7 @@ const EDITOR_LOCALIZED_STRINGS: LocalizeKey[] = [
   ...NO_PROJECT_VIEW_STRING_KEYS,
   ...TEAM_LAYOUT_BUTTON_STRING_KEYS,
   ...SYNC_BLOCKED_BANNER_STRING_KEYS,
+  ...SETTING_UNREADABLE_BANNER_STRING_KEYS,
   ...COPYRIGHT_NOTICE_STRING_KEYS,
   HIDDEN_CONTENT_DELETE_PROMPT_KEY,
   // Not read by this file. Loaded here so that whichever component mounts the character-marker menu
@@ -374,6 +404,8 @@ const EDITOR_LOCALIZED_STRINGS: LocalizeKey[] = [
   '%versionHistoryCommit_beforeInsertEndnote%',
   '%webView_platformScriptureEditor_error_bookNotFoundResource%',
   '%webView_platformScriptureEditor_error_chapterMarkerCorrected_format%',
+  '%webView_platformScriptureEditor_error_editsLost_format%',
+  '%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%',
   '%webView_platformScriptureEditor_error_permissions_format%',
   '%webView_platformScriptureEditor_error_saveFailed_format%',
   // The one listing of this key. Named via the const so the sync-blocked message, its severity, and
@@ -433,11 +465,17 @@ const scrollGroupLocalizedStringKeys = getLocalizeKeysForScrollGroupIds(availabl
  */
 // scripture text extraction now handled by legacyCommentManager.createCommentUsj
 
-const defaultUsj: Usj = correctEditorUsjVersion({
+/**
+ * Stands in for the chapter until the PDP delivers it. "3.0" because that is the version
+ * ParatextData serves, and this web view reads the editor's documents with a 3.0 markers map that
+ * warns on any other version. The editor itself is never handed this placeholder (a spinner shows
+ * instead); the footnotes pane and the blank-chapter check read it until the chapter arrives.
+ */
+const defaultUsj: Usj = {
   type: USJ_TYPE,
-  version: USJ_VERSION,
+  version: '3.0',
   content: [],
-});
+};
 
 const defaultEditorDecorations: EditorDecorations = {};
 
@@ -512,22 +550,6 @@ type MarkerMenuAnchorContext = MarkerMenuContext & {
   anchorRect?: { x: number; y: number; width: number; height: number };
 };
 
-// Return the appropriate ViewOptions for the given webview `viewType`.
-// Centralizes the logic so initialization and effects can call the same helper
-// instead of duplicating the shallow-copy code.
-const getViewOptionsForType = (
-  viewType: ScriptureEditorViewType,
-  isPowerMode: boolean,
-): ViewOptions => {
-  if (viewType === 'standard') {
-    return getViewOptions(STANDARD_VIEW_MODE) ?? getDefaultViewOptions();
-  }
-  // Power users get to choose their own view options, so don't force the paragraph-structure
-  // preset on them.
-  if (isPowerMode) return getDefaultViewOptions();
-  return getViewOptions(PARAGRAPH_STRUCTURE_VIEW_MODE) ?? getDefaultViewOptions();
-};
-
 /**
  * Notification ids for one editor's own save notices, so its own repeats update one toast each.
  *
@@ -550,6 +572,7 @@ function PlatformScriptureEditor({
   id: webViewId,
   projectId,
   title,
+  iconName,
   useWebViewState,
   useWebViewScrollGroupScrRef,
   updateWebViewDefinition,
@@ -574,6 +597,12 @@ function PlatformScriptureEditor({
         (confirmOptions) => papi.dialogs.showDialog('platform.confirm', confirmOptions),
       ),
     [],
+  );
+
+  /** Tells the user when the editor removes `\` or `//`, or refuses an edit that would create one. */
+  const handleUnstorableTextRemoved = useMemo(
+    () => createUnstorableTextNotifier(papi.notifications.send, webViewId),
+    [webViewId],
   );
   const [scrollGroupLocalizedStrings] = useLocalizedStrings(scrollGroupLocalizedStringKeys);
 
@@ -631,12 +660,20 @@ function PlatformScriptureEditor({
    */
   const editingNoteSessionRefreshedAt = useRef<number | undefined>(undefined);
   /**
-   * `Date.now()` of the last user edit inside the footnotes pane's row editor. The pane applies its
-   * edits to the text as they are made, so it claims the text against incoming PDP updates the way
-   * the Scripture editor does — for a window after an edit, not for the life of the session (see
-   * `resolveEditingSessionActivity`).
+   * `Date.now()` of the last user edit made in this view (`undefined` until the first one): a LOCAL
+   * edit in the Scripture editor (stamped in {@link handleEditorialUsjChange} for `'local'`-source
+   * changes only — the same signal that schedules the debounced PDP save), or an edit in the
+   * footnotes pane's row editor, which applies its edits to the text as they are made. One stamp
+   * for both, because the user moves between them without anything in between being an edit:
+   * inserting a footnote puts the caret in its pane row, and clicking a row or the text moves it
+   * back and forth. `useEditorPdpSync` and `resolveEditingSessionActivity` hold incoming PDP
+   * updates back while focus is in either and this edit is within `EDITOR_OWNERSHIP_WINDOW_MS`.
+   * External applies never refresh it (see the stamp site in `handleEditorialUsjChange`); edits in
+   * the footnote popover do not either, since the popover applies nothing until Save and holds
+   * updates back for its whole session instead. `useEditorPdpSync` clears it when a Send/Receive
+   * starts and when focus reaches another web view.
    */
-  const lastPaneNoteEditAt = useRef<number | undefined>(undefined);
+  const lastLocalEditTimestamp = useRef<number | undefined>(undefined);
 
   // The comment editor popover and the live anchor it is placed against
   const [showCommentEditor, setShowCommentEditor] = useState<boolean>(false);
@@ -687,7 +724,7 @@ function PlatformScriptureEditor({
       pendingComment?.anchoredText === undefined ||
       !hasPendingCommentTextChanged(
         { range: pendingComment.range, anchoredText: pendingComment.anchoredText },
-        correctEditorUsjVersion(usj),
+        usj,
       )
     )
       return;
@@ -913,6 +950,15 @@ function PlatformScriptureEditor({
     return textDirectionPossiblyError || defaultTextDirection;
   }, [textDirectionPossiblyError]);
 
+  // Whether the project keeps `~` (a literal tilde) and a no-break space distinct. Off, its USFM
+  // spells a no-break space `~`; on, both are written as themselves. Anything here that turns this
+  // project's USJ into USFM has to spell it the project's way. Never guessed: the chapter is held
+  // back from the editor until it has been read (`usjForEditor`), and a setting that cannot be
+  // read shows a banner in place of the editor. `false` below only fills the view options while no
+  // editor is showing.
+  const allowInvisibleCharactersSetting = useAllowInvisibleCharacters(projectId);
+  const allowInvisibleCharacters = allowInvisibleCharactersSetting.value ?? false;
+
   // The next two reactive signals gate whether the Scripture Editor is writable: whether the
   // project itself is editable (`platform.isEditable`) and whether the current user has a
   // non-Observer Scripture-edit role. Both fail OPEN below (return `true`, i.e. don't block
@@ -936,6 +982,29 @@ function PlatformScriptureEditor({
     }
     return isProjectEditablePossiblyError;
   }, [isProjectEditablePossiblyError]);
+
+  // `platform.isPublished` is the project-kind classification (resource vs project); `isReadOnly` /
+  // `platform.isEditable` is Scripture-text edit PERMISSION and says nothing about kind. Only the
+  // former may decide whether the user is told "this book is not in this resource", which is a
+  // statement of fact with no remedy. Same distinction the open path draws in this extension's
+  // `main.ts`, where the comment on `isPublished` spells out why the two must not be conflated.
+  // Defaults to false so an unresolved setting shows the actionable project message rather than
+  // wrongly telling a project owner their project is a resource.
+  const [isPublishedPossiblyError, , , isIsPublishedLoading] = useProjectSetting(
+    projectId,
+    'platform.isPublished',
+    false,
+  );
+
+  const isResource = useMemo(() => {
+    if (isPlatformError(isPublishedPossiblyError)) {
+      logger.warn(
+        `Error getting whether the project is published: ${getErrorMessage(isPublishedPossiblyError)}`,
+      );
+      return false;
+    }
+    return isPublishedPossiblyError;
+  }, [isPublishedPossiblyError]);
 
   const [canUserEditScripturePossiblyError, , canUserEditScriptureLoading] = useProjectData(
     'platformScripture.scriptureEditPermissions',
@@ -1007,8 +1076,9 @@ function PlatformScriptureEditor({
   // not offer verse selection (the picker falls back to chapter-level submission).
   const currentBookNum = useMemo(() => Canon.bookIdToNumber(scrRef.book), [scrRef.book]);
 
-  // Project stylesheet-derived style info for the current book; feeds
-  // `generateUsjCss` via `useProjectStylesheet` below and `EditorOptions.styleInfo`.
+  // Project stylesheet-derived style info for the current book; feeds `useProjectStylesheet` below
+  // (`generateUsjCss` in the Standard view, `generateUsjFontCss` in the formatted view) and
+  // `EditorOptions.styleInfo`.
   // Disabled (undefined source, the hook's no-subscription state) while `currentBookNum` is not a
   // real book: an unrecognized book id resolves to 0, which the backend rejects, so an enabled
   // subscription delivered nothing but PlatformErrors — same guard as the versification fetch
@@ -1152,6 +1222,44 @@ function PlatformScriptureEditor({
     footnotesPaneVisibleRef.current = footnotesPaneVisible;
   }, [footnotesPaneVisible]);
 
+  const isPreview = useMemo(
+    () => showsReadOnlyPreview(viewType, isPowerMode),
+    [viewType, isPowerMode],
+  );
+
+  // Whether the main editor's own selection is a range. Only a selection the editor reports changes
+  // it: an `undefined` report is a blur (opening a menu blurs the editor, whose selection stays and
+  // is what Copy copies), so it leaves the value alone. A chapter change or a Scripture view switch
+  // replaces the editor's content and drops its selection without reporting one, so each clears it,
+  // as does new text from outside replacing the open chapter (`setEditorUsj`).
+  const [hasSelection, setHasSelection] = useState(false);
+
+  useEffect(() => {
+    setHasSelection(false);
+  }, [scrRef.book, scrRef.chapterNum, viewType]);
+
+  // Publish the per-tab facts the menu's `enabledWhen` / `checkedWhen` expressions read, and remove
+  // them when this web view closes. Hidden case: a hidden tab keeps publishing and its menu keeps
+  // re-evaluating on every key change (the hook subscribes regardless of visibility), so it is
+  // current whenever the tab is shown; nothing waits for activation. `hasSelection` is data-driven
+  // too, so a selection or chapter change in a hidden tab needs no catch-up.
+  useEffect(() => {
+    const keys = getEditorWebViewContextKeys(webViewId, {
+      isReadOnly,
+      isPreview,
+      isSyncBlocked,
+      footnotesPaneVisible,
+      hasSelection,
+    });
+    Object.entries(keys).forEach(([key, value]) => papi.contextKeys.set(key, value));
+  }, [webViewId, isReadOnly, isPreview, isSyncBlocked, footnotesPaneVisible, hasSelection]);
+
+  useEffect(() => {
+    return () => {
+      getEditorWebViewContextKeyNames(webViewId).forEach((key) => papi.contextKeys.remove(key));
+    };
+  }, [webViewId]);
+
   const isPowerModeRef = useRef(isPowerMode);
 
   useEffect(() => {
@@ -1210,8 +1318,7 @@ function PlatformScriptureEditor({
    * Publishes the editor's document to the pane, but only when the NOTES in it differ from what the
    * pane already holds — see {@link shouldPublishPaneDocument} for why, and for the rule itself.
    */
-  const publishLiveEditorUsjIfNotesChanged = useCallback((editorUsj: Usj) => {
-    const usj = correctEditorUsjVersion(editorUsj);
+  const publishLiveEditorUsjIfNotesChanged = useCallback((usj: Usj) => {
     let notes: MarkerObject[] | undefined;
     try {
       notes = findEditorUsjNotes(usj);
@@ -1234,7 +1341,7 @@ function PlatformScriptureEditor({
    */
   const replacePaneDocument = useCallback((editorUsj: Usj | undefined) => {
     publishedPaneNotesRef.current = undefined;
-    setLiveEditorUsj(editorUsj && correctEditorUsjVersion(editorUsj));
+    setLiveEditorUsj(editorUsj);
   }, []);
 
   /**
@@ -1702,13 +1809,16 @@ function PlatformScriptureEditor({
       if (
         unformattedTitle === NO_UPDATE_TITLE ||
         projectName === defaultProjectName ||
-        resolvedIsDurablyReadOnly === undefined
+        resolvedIsDurablyReadOnly === undefined ||
+        // `isResource` defaults to false while loading; formatting then would show a resource's
+        // read-only indicator until the setting arrives.
+        isIsPublishedLoading
       )
         return NO_UPDATE_TITLE;
       const updatedTitle = await formatEditorTitle(
         unformattedTitle,
         projectId,
-        resolvedIsDurablyReadOnly,
+        getEditorTitleEditability(isResource, resolvedIsDurablyReadOnly),
         async () => projectName,
         papi.localization.getLocalizedStrings,
       );
@@ -1717,7 +1827,15 @@ function PlatformScriptureEditor({
       if (updatedTitle === title) return NO_UPDATE_TITLE;
 
       return updatedTitle;
-    }, [resolvedIsDurablyReadOnly, title, projectId, projectName, unformattedTitle]),
+    }, [
+      resolvedIsDurablyReadOnly,
+      isResource,
+      isIsPublishedLoading,
+      title,
+      projectId,
+      projectName,
+      unformattedTitle,
+    ]),
     NO_UPDATE_TITLE,
   );
 
@@ -1730,9 +1848,20 @@ function PlatformScriptureEditor({
     });
   }, [newTitleIfUpdated, updateWebViewDefinition]);
 
-  const viewOptions = useMemo<ViewOptions>(() => {
-    return getViewOptionsForType(viewType, isPowerMode);
-  }, [viewType, isPowerMode]);
+  // Give a resource tab the book icon once `platform.isPublished` is read: the factory picks the
+  // icon when the tab opens, and its lookup can fail and leave a resource on the project icon.
+  // `getEditorTabIconName` only ever swaps in the book icon, so a project, a setting still loading
+  // (`isResource` is then its default, false) or one that cannot be read keeps the tab's own icon.
+  useEffect(() => {
+    const correctedIconName = getEditorTabIconName(isResource, iconName);
+    if (correctedIconName !== iconName) updateWebViewDefinition({ iconName: correctedIconName });
+  }, [isResource, iconName, updateWebViewDefinition]);
+
+  const viewOptions = useMemo<ViewOptions>(
+    () => getEditorViewOptions(viewType, isPowerMode, allowInvisibleCharacters),
+    [viewType, isPowerMode, allowInvisibleCharacters],
+  );
+  const viewMarkerMode = viewOptions.markerMode;
 
   /**
    * Always-current {@link closeFootnoteEditor}, which is declared far below this point: the ref
@@ -1784,14 +1913,17 @@ function PlatformScriptureEditor({
     // A reload replaces every Lexical key, the note the open editor is bound to included, so no
     // note session survives it on EITHER surface — one left open would keep applying into a note
     // that is gone, and `replaceEmbedUpdate` can only log the stale key and drop the edit. A pane
-    // row's pending edits are saved before an external replace gets here
-    // (`flushPendingDebouncedSave`, which `useEditorPdpSync` calls first); anything else the note
-    // editor had not applied yet is overwritten, exactly as the incoming document overwrites the
-    // rest of the chapter.
+    // row's pending edits are landed and reported as lost before an external replace gets here
+    // (`discardUnsavedEdits`, which `useEditorPdpSync` calls first); anything else the note editor
+    // had not applied yet is overwritten, exactly as the incoming document overwrites the rest of
+    // the chapter.
     if (editingNoteKey.current) closeFootnoteEditorRef.current(false);
     // An external apply never reaches `onUsjChange`, so a pending comment is checked here too.
     discardPendingCommentIfAnchorChanged.current(usj);
     editorRef.current?.setUsj(usj, options);
+    // Replacing the document drops the editor's selection without reporting it, so Copy has nothing
+    // to copy until the user selects again.
+    setHasSelection(false);
     // A hidden pane is left without a document; showing it fetches the editor's, which is this one
     // from here on (`getUsj()` returns what `setUsj` was just handed).
     if (footnotesPaneRenderedRef.current) replacePaneDocument(usj);
@@ -1973,10 +2105,9 @@ function PlatformScriptureEditor({
     // document end). The validation turns either case into a warning instead of a mis-anchored
     // comment or a crash.
     const editorUsj = editorRef.current?.getUsj();
-    const editorUsjCorrected = editorUsj ? correctEditorUsjVersion(editorUsj) : undefined;
     let anchoredText: string | undefined;
-    if (editorUsjCorrected) {
-      const validation = validateCommentSelection(selection, editorUsjCorrected);
+    if (editorUsj) {
+      const validation = validateCommentSelection(selection, editorUsj);
       if ('notice' in validation) {
         if (validation.warning) logger.warn(validation.warning);
         papi.notifications.send({ message: validation.notice, severity: 'warning' });
@@ -1984,7 +2115,7 @@ function PlatformScriptureEditor({
       }
       annotationRange.start = { ...validation.range.start };
       annotationRange.end = { ...validation.range.end };
-      anchoredText = readCommentRangeText(validation.range, editorUsjCorrected);
+      anchoredText = readCommentRangeText(validation.range, editorUsj);
     }
 
     // Try to find the selected text element to anchor the popover to. No rendered editor content
@@ -2090,6 +2221,7 @@ function PlatformScriptureEditor({
       structureProtectionMode,
       // A read-only editor makes no edits, so there is nothing to ask about.
       onHiddenContentDelete: isReadOnlyEffective ? undefined : handleHiddenContentDelete,
+      onUnstorableTextRemoved: isReadOnlyEffective ? undefined : handleUnstorableTextRemoved,
       hasSpellCheck: false,
       nodes: nodeOptions,
       textDirection: textDirectionEffective,
@@ -2117,15 +2249,17 @@ function PlatformScriptureEditor({
           ),
           insertComment: insertCommentAtCurrentSelection,
         },
-        { isReadOnly: isReadOnlyEffective, canUserCreateComments, isSyncBlocked },
+        { isReadOnly: isReadOnlyEffective, canUserCreateComments, isSyncBlocked, isResource },
       ),
     }),
     [
       isReadOnlyEffective,
       structureProtectionMode,
       handleHiddenContentDelete,
+      handleUnstorableTextRemoved,
       canUserCreateComments,
       isSyncBlocked,
+      isResource,
       textDirectionEffective,
       nodeOptions,
       viewOptions,
@@ -2236,6 +2370,18 @@ function PlatformScriptureEditor({
               if (current) endPaneNoteEdit();
               setFootnotesPaneVisible(!current);
             },
+          );
+          break;
+        }
+        case 'changeFootnotesPaneLocation': {
+          // `FootnotesLayout` moves the pane; this opens it too, so the user sees where it went.
+          // Opening re-wraps the text the same way the visibility toggle does, so it keeps the
+          // text's scroll position the same way.
+          if (footnotesPaneVisibleRef.current) break;
+          keepScrollPositionAcross(
+            editorContainerRef.current?.querySelector<HTMLElement>('.editor-container') ??
+              undefined,
+            () => setFootnotesPaneVisible(true),
           );
           break;
         }
@@ -2408,9 +2554,6 @@ function PlatformScriptureEditor({
           }
           break;
         }
-        case 'changeFootnotesPaneLocation': {
-          break;
-        } // handled in FootnoteLayout
         default:
           // Unknown method name
           logger.debug(
@@ -2470,7 +2613,12 @@ function PlatformScriptureEditor({
     if (!showMarkersMenu) editorRef.current?.focus();
   }, [showMarkersMenu]);
 
-  const showInlineMarkersMenu = useCallback(() => {
+  /**
+   * Opens the inline marker menu at the DOM selection.
+   *
+   * @returns `false` if there is no selection to anchor the menu or no marker items to offer.
+   */
+  const showInlineMarkersMenu = useCallback((): boolean => {
     // Only shows the markers menu if there is currently a selection in the editor and there are
     // existing marker menu items to be shown
     const currentSelection = window.getSelection();
@@ -2483,7 +2631,7 @@ function PlatformScriptureEditor({
       const contextElement = rangeElement?.closest('.editor-input') ?? rangeElement;
       // A selection outside any element has nothing to anchor to; opening anyway would place the
       // menu against a previous selection.
-      if (!contextElement) return;
+      if (!contextElement) return false;
       markersMenuAnchor.setSource({
         measure: () => {
           const rect = measureBox(range);
@@ -2492,22 +2640,27 @@ function PlatformScriptureEditor({
         contextElement,
       });
       setShowMarkersMenu(true);
+      return true;
     }
+    return false;
   }, [inlineMarkerMenuItems, markersMenuAnchor]);
 
   // Need to add a window listener for click events that will close the markers menu when you click
   // outside. There is another `onClick` listener for the marker menu that prevents click events
   // from being passed to this listener if the marker menu is being clicked. Those click events are
-  // handled separately.
+  // handled separately. A click in another iframe or the main toolbar never reaches this document,
+  // so the window's blur stands in for it.
   useEffect(() => {
     const clickListener = () => {
       if (showMarkersMenu) setShowMarkersMenu(false);
     };
 
     window.addEventListener('click', clickListener);
+    window.addEventListener('blur', clickListener);
 
     return () => {
       window.removeEventListener('click', clickListener);
+      window.removeEventListener('blur', clickListener);
     };
   }, [showMarkersMenu]);
 
@@ -2808,7 +2961,7 @@ function PlatformScriptureEditor({
 
   // Ctrl+F opens Find for this editor's own project. Uses the same hook as the read-only reference
   // panels so there is a single Ctrl+F→openFind implementation across every scripture tab type.
-  useOpenFindShortcut(webViewId, projectId);
+  useOpenFindShortcut(webViewId, projectId, viewOptions);
 
   // `.editor-input` is the Lexical content element (the same selector the marker-menu handler uses).
   const getSelectionBeforePointerPress = useSelectionSnapshot('.editor-input');
@@ -2826,8 +2979,12 @@ function PlatformScriptureEditor({
    */
   const getMenuFindSelectionText = useCallback(
     () =>
-      resolveFindSelectionText(window.getSelection()?.toString(), getSelectionBeforePointerPress()),
-    [getSelectionBeforePointerPress],
+      resolveMenuFindSelectionText(
+        window.getSelection()?.toString(),
+        getSelectionBeforePointerPress(),
+        viewOptions,
+      ),
+    [getSelectionBeforePointerPress, viewOptions],
   );
 
   // Listen for the marker menu trigger to open the marker menu, for F7 (footnotes), Ctrl+E (toggle
@@ -2852,22 +3009,47 @@ function PlatformScriptureEditor({
             (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'n');
     };
 
-    // CAPTURE phase: the Standard-view `\`/Enter marker palettes must run BEFORE Lexical's own
-    // root-element keydown listener. Lexical dispatches KEY_ENTER_COMMAND synchronously from that
+    // CAPTURE phase: the keys this listener claims (the Standard-view `\`/Enter marker palette
+    // triggers and session keys, and the inline marker menu's `\` in a hidden-marker view) must run
+    // BEFORE Lexical's own root-element keydown listener. Lexical dispatches KEY_ENTER_COMMAND synchronously from that
     // listener, so a window BUBBLE-phase handler runs too late — the paragraph has already split
     // before it can preventDefault. Registering in capture puts this ahead of Lexical.
     // Every claimed key (the `\`/Enter triggers and the whole in-session table: filter
     // characters, Space, Arrow/Enter/Escape/Backspace) additionally stopPropagations so Lexical
     // never processes it — under the ACTIVE palette nothing of the palette's may land in the
     // document. Keys the table declines (IME composition, pure modifiers, chords, resumed-typing
-    // dismissals) still propagate. The non-standard-view interception (the inline marker menu)
-    // lives in the bubble-phase `handleKeyDown` below.
-    const handleStandardViewTriggers = (event: KeyboardEvent) => {
+    // dismissals) still propagate. The inline marker menu of the other views opens from the
+    // bubble-phase `handleKeyDown` below, except in a hidden-marker view, where this listener
+    // claims its trigger too (see `shouldClaimInlineMarkersMenuTrigger`).
+    const handleCaptureKeyTriggers = (event: KeyboardEvent) => {
       // Never intercept IME composition keys: an Enter (or `\`) that confirms or feeds a
       // CJK/complex-script candidate arrives with `isComposing` (keyCode 229) and must reach
       // Lexical's own composition-guarded handlers, not open a marker palette. This capture-phase
       // listener runs ahead of MarkerEditPlugin's `editor.isComposing()` guard, so it needs its own.
       if (event.isComposing || event.keyCode === 229) return;
+
+      // A hidden-marker view's editor refuses a typed `\` with a "can't be typed" notice, so the
+      // inline menu's trigger is taken here, before the editor sees it. Claimed only when the key
+      // is used — the menu opens, or the right-click menu swallows it as the bubble-phase path
+      // does — so with no menu to open the editor still refuses the key and says why.
+      if (
+        currentSelectionRef.current &&
+        shouldClaimInlineMarkersMenuTrigger({
+          key: event.key,
+          isMenuShown: showMarkersMenu,
+          isEditorFocused: !!editorRef.current?.isFocused(),
+          isReadOnly: isReadOnlyEffective,
+          isChapterLoading: isChapterLoadingRef.current,
+          viewType,
+          markerMode: viewMarkerMode,
+        })
+      ) {
+        if (isEditorContextMenuOpen(editorContainerRef.current) || showInlineMarkersMenu()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
 
       // Scoped to the MAIN editor instance via `isFocused()`, not a global `.editor-input` query:
       // the footnote-editor popover renders its own `.editor-input`, and a captured element goes
@@ -2928,9 +3110,8 @@ function PlatformScriptureEditor({
         // Enter is claimed in EVERY modifier state, which is why this tests the key alone (PT9
         // parity: KeyPressEditHandler has no modifier check). An unclaimed Ctrl/Alt/Meta+Enter
         // would let Lexical plain-split the paragraph — the unmarked empty-paragraph merge problem
-        // this palette exists to prevent — and Shift+Enter's soft line break has no USFM
-        // representation, so it serializes as a plain space: the same data problem as an unmarked
-        // split.
+        // this palette exists to prevent — and Shift+Enter is Enter here too: the editor library
+        // runs a line break as Enter, since one has no USFM representation.
         if (event.key === 'Enter') {
           // The editor's own right-click menu is up: HANDED DOWN rather than claimed here, so the
           // menu's own listener gets the press. See `isEditorContextMenuOpen`.
@@ -2958,6 +3139,7 @@ function PlatformScriptureEditor({
             isMenuShown: showMarkersMenu,
             isEditorFocused: !!editorRef.current?.isFocused(),
             isReadOnly: isReadOnlyEffective,
+            isChapterLoading: isChapterLoadingRef.current,
             viewType,
           })
         ) {
@@ -3028,11 +3210,11 @@ function PlatformScriptureEditor({
       }
     };
 
-    window.addEventListener('keydown', handleStandardViewTriggers, { capture: true });
+    window.addEventListener('keydown', handleCaptureKeyTriggers, { capture: true });
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      window.removeEventListener('keydown', handleStandardViewTriggers, { capture: true });
+      window.removeEventListener('keydown', handleCaptureKeyTriggers, { capture: true });
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [
@@ -3046,6 +3228,7 @@ function PlatformScriptureEditor({
     showCommentEditor,
     webViewId,
     viewType,
+    viewMarkerMode,
     styleInfo,
     openMarkerPaletteAtCaret,
     openMarkerPalette,
@@ -3057,8 +3240,16 @@ function PlatformScriptureEditor({
   // Apply annotation styles from extensions
   useAnnotationStyleSheet();
 
-  // Apply the project stylesheet-derived CSS (standard view only)
-  useProjectStylesheet(styleInfo, textDirectionEffective === 'rtl', viewType === 'standard');
+  // Apply the project stylesheet: whole sheet in Standard view, fonts only elsewhere
+  useProjectStylesheet(
+    styleInfo,
+    textDirectionEffective === 'rtl',
+    projectStylesheetMode(viewType),
+  );
+
+  // The footnotes pane's read-only rows need the project fonts in every view. This is pure CSS, so a
+  // hidden tab needs no catch-up when it becomes visible.
+  useFootnotePaneFontStylesheet(styleInfo);
 
   // Load PT9-derived marker styles when the open project is a supported commentary
   useCommentaryMarkerStyles(projectId);
@@ -3152,11 +3343,11 @@ function PlatformScriptureEditor({
   }, [scrRef.book, scrRef.chapterNum, scrRef.versificationStr]);
 
   // The localized name of the book on screen (e.g. "Jonah"), for the chapter-marker correction
-  // notice. One key rather than the whole canon: the only book this web view ever has to name is
-  // the one it is editing. `%Book.<id>%` resolves for every canonical id — the localization service
-  // backfills the English names into the backup language — but a web view renders before the
-  // strings arrive, so an unresolved lookup falls back to the 3-letter id rather than putting a raw
-  // `%Book.JON%` in a toast.
+  // notice and, through `useLostEditsReport`, the lost-edits notice. One key rather
+  // than the whole canon: a book this web view names is always one it has shown. `%Book.<id>%`
+  // resolves for every canonical id — the localization service backfills the English names into the
+  // backup language — but a web view renders before the strings arrive, so an unresolved lookup
+  // falls back to the 3-letter id rather than putting a raw `%Book.JON%` in a toast.
   const bookNameLocalizeKeys = useMemo<LocalizeKey[]>(
     () => [`%Book.${scrRef.book}%`],
     [scrRef.book],
@@ -3205,9 +3396,13 @@ function PlatformScriptureEditor({
         isPowerMode,
         isInterfaceModeLoading,
         mainViewOptions: options.view,
-        standardViewOptions: getViewOptionsForType('standard', isPowerMode),
+        standardViewOptions: getEditorViewOptions(
+          'standard',
+          isPowerMode,
+          allowInvisibleCharacters,
+        ),
       }),
-    [isPowerMode, isInterfaceModeLoading, options.view],
+    [isPowerMode, isInterfaceModeLoading, options.view, allowInvisibleCharacters],
   );
   /**
    * {@link footnotesPaneViewOptions}, held while a row-editor session ends. When the pane stops
@@ -3283,6 +3478,12 @@ function PlatformScriptureEditor({
     return [defaultUsj, !isBookMissingHere];
   }, [usjFromPdpError, usjFromPdpPossiblyError, currentBookNum, projectId]);
 
+  // The chapter as the editor may have it: withheld (the spinner shows) until the project's
+  // `allowInvisibleCharacters` has been read (a banner shows instead when it cannot be) — see
+  // `getChapterForEditor`. Everything that mounts or fills the editor reads this rather than
+  // `usjFromPdp`, so the content arrives with the editor.
+  const usjForEditor = getChapterForEditor(usjFromPdp, allowInvisibleCharactersSetting);
+
   // A book the project simply lacks is ordinary navigation rather than a fault, so it is logged at
   // `debug`, which packaged builds drop (`global-this.model.ts` runs at `info` when packaged). That
   // is deliberate: it fires on every navigation into a missing book, and the quiet path is the
@@ -3322,6 +3523,39 @@ function PlatformScriptureEditor({
   }, [usjFromPdpError, currentBookNum, projectId]);
   const usjSentToPdp = useRef<Usj | undefined>(usjFromPdp);
   const currentlyWritingUsjToPdp = useRef(false);
+  // What the latest write to start sends, so the one in flight while `currentlyWritingUsjToPdp` is
+  // set. Unlike `usjSentToPdp`, which `useEditorPdpSync` moves to every delivery, nothing else
+  // moves it: a delivery that arrives mid-write says nothing about what that write carries.
+  const usjBeingWrittenToPdp = useRef<Usj | undefined>(undefined);
+
+  // Tells the user that their latest edits in a chapter were not saved, so they can check it and
+  // make them again.
+  const notifyLostEdits = useCallback<NotifyLostEdits>(
+    (book, chapterNum, replacedByUpdate, routeToThisEditor) =>
+      papi.notifications
+        .send({
+          message: formatReplacementString(
+            localizedStrings[
+              replacedByUpdate
+                ? '%webView_platformScriptureEditor_error_editsReplacedByUpdate_format%'
+                : '%webView_platformScriptureEditor_error_editsLost_format%'
+            ],
+            { projectName, book, chapter: chapterNum },
+          ),
+          severity: 'error',
+          // Stays up until dismissed: each loss is reported once, and the notice is the only record
+          // of which chapter to check, often read after the user has moved on to another one.
+          duration: 0,
+          webViewId: routeToThisEditor ? webViewId : undefined,
+        })
+        .catch((error) => {
+          logger.warn(`Error notifying about edits that were not saved: ${getErrorMessage(error)}`);
+        }),
+    [localizedStrings, projectName, webViewId],
+  );
+  // The edits the editor holds without having sent them, and the report when they are lost.
+  const lostEdits = useLostEditsReport(scrRef.book, localizedBookName, notifyLostEdits);
+
   // Which save rejection the user has already been told about. A chapter the backend refuses is
   // refused again on every save for as long as the user keeps typing, so this is what turns that
   // run of identical rejections into one report; a write that completes clears it. Both transitions
@@ -3672,6 +3906,9 @@ function PlatformScriptureEditor({
   const paneSelectedIndexRef = useRef<number | undefined>(undefined);
   /** Whether DOM focus is inside the footnotes pane (its row list or its inline row editor). */
   const paneHasFocusRef = useRef(false);
+  // Sends the waiting save when focus leaves the footnotes pane. Behind a ref because the save is
+  // declared after the pane's focus handlers; assigned with the other claim-loss flushes.
+  const flushOnLeavingPaneRef = useRef<() => void>(() => {});
   /** The footnotes pane row holding DOM focus (Tab or the arrow keys), if any. */
   const paneFocusedRowIndexRef = useRef<number | undefined>(undefined);
 
@@ -3727,6 +3964,9 @@ function PlatformScriptureEditor({
       // text while the user types in the pane. The settle writes no DOM selection into the text
       // while focus is elsewhere.
       if (hasFocus) editorRef.current?.commitPendingMarkerEdits();
+      // Leaving the pane ends its claim on the chapter, and its edits are not the text's to claim,
+      // so send them now rather than leave them to an update arriving before the debounce fires.
+      else flushOnLeavingPaneRef.current();
       applyCallerHighlight();
     },
     [applyCallerHighlight],
@@ -3761,15 +4001,6 @@ function PlatformScriptureEditor({
   const chapterKey = getChapterKey(scrRef.book, scrRef.chapterNum, scrRef.versificationStr);
   const chapterKeyRef = useRef(chapterKey);
   chapterKeyRef.current = chapterKey;
-
-  /**
-   * `Date.now()` of the last LOCAL editor edit (`undefined` until the first one). Stamped in
-   * {@link handleEditorialUsjChange} for `'local'`-source changes only — the same signal that
-   * schedules the debounced PDP save — and read by `useEditorPdpSync`, whose
-   * `EDITOR_OWNERSHIP_WINDOW_MS` contract lets the focused editor defer incoming PDP updates only
-   * while a local edit is recent. External applies never refresh it (see the stamp site).
-   */
-  const lastLocalEditTimestamp = useRef<number | undefined>(undefined);
 
   // The chapter document the editor is actually holding, which trails the selected chapter after
   // navigation until the new chapter's content arrives. Recorded by `useEditorPdpSync`.
@@ -3825,6 +4056,26 @@ function PlatformScriptureEditor({
         logger.debug(
           `Not saving the editor's content for ${editorDocumentKey} to ${savedChapterKey}: the editor has not loaded that chapter yet`,
         );
+        // After navigation the editor keeps showing the chapter it is leaving until the next one
+        // loads, and a save of an edit made there is scheduled for the next chapter. Typing, pasting
+        // and the like are held off meanwhile (`usePauseEditing`), but an edit that does not come
+        // through the editor's own keyboard, such as one from the footnotes pane, still lands. If its
+        // save fires before the next chapter arrives, it lands here and the edit is lost, so it is
+        // held like any other unsent edits, and reported if the editor is replaced or closes before
+        // a later save sends them — also when the user moves on again before the next chapter
+        // loads, and the save flushed on that second move is the one refused. `usjSentToPdp` holds
+        // the last chapter delivered or sent for the document the editor holds.
+        if (
+          editorDocument &&
+          editorDocumentKey &&
+          isTypingLostToNavigation(
+            editorDocumentKey,
+            chapterKeyRef.current,
+            usjFromEditor,
+            usjSentToPdp.current,
+          )
+        )
+          lostEdits.recordHeld(lostEdits.describeChapter(editorDocument), 'navigation');
         return Promise.resolve(false);
       }
 
@@ -3832,7 +4083,7 @@ function PlatformScriptureEditor({
       // (`setTransientInput`), so what arrives here is already the document we mean to save.
       const { usjToSave, shouldAnnounceRepairOnWrite } = applyChapterSavePreparation({
         preparation: prepareUsjForChapterSave(
-          correctEditorUsjVersion(usjFromEditor),
+          usjFromEditor,
           usjFromPdp,
           savedChapterSelector.chapterNum,
           // Only acted on when the repair is pushed back, which happens only while this editor
@@ -3850,10 +4101,11 @@ function PlatformScriptureEditor({
         // the chapter line, far from wherever the user has started typing. `document.hasFocus()`
         // rather than the editor's own `isFocused()`: this web view is an iframe, and the editor
         // element stays its document's `activeElement` after the window it lives in has lost focus.
-        // An open palette or note editor never stamps that edit time, so it is asked about
-        // directly, with the same staleness bound the PDP sync uses — and unconditionally, since a
-        // focused palette is an overlay outside this iframe, so the window is blurred exactly when
-        // the session most needs protecting. Resolved here rather than through
+        // An open palette or footnote popover never stamps that edit time (a pane row's edits do,
+        // but not while the row sits idle), so an open session is asked about directly, with the
+        // same staleness bound the PDP sync uses — and unconditionally, since a focused palette is
+        // an overlay outside this iframe, so the window is blurred exactly when the session most
+        // needs protecting. Resolved here rather than through
         // `isEditingSessionActive`, which also closes a stale note session: a save is no place to
         // close the user's editor.
         isUserEditing:
@@ -3878,6 +4130,11 @@ function PlatformScriptureEditor({
             ? () => notifyChapterMarkerCorrected(savedBookName, savedChapterSelector.chapterNum)
             : undefined,
         );
+      // `usjFromPdp` is the chapter a running write started from, not what it sends, so an editor
+      // matching it (an edit undone back to it) still has something waiting behind that write.
+      if (currentlyWritingUsjToPdp.current) return saveUsjToPdpInternal(usjFromEditor);
+      // The backend already has what the editor holds, so no edits of this chapter are waiting.
+      lostEdits.forgetHeld(savedChapterKey);
       return Promise.resolve(false);
     }
 
@@ -3952,9 +4209,7 @@ function PlatformScriptureEditor({
           hasLoadedDocument: () => {
             if (outgoingFirstBlock && editorRoot?.contains(outgoingFirstBlock)) return false;
             const editorUsj = editorRef.current?.getUsj();
-            return (
-              !!editorUsj && deepEqualAcrossIframes(correctEditorUsjVersion(editorUsj), repairedUsj)
-            );
+            return !!editorUsj && deepEqualAcrossIframes(editorUsj, repairedUsj);
           },
           setSelection: (selection) => editorRef.current?.setSelection(selection),
           isCaretAt: (target) => {
@@ -4052,14 +4307,50 @@ function PlatformScriptureEditor({
         return false;
       }
 
+      // Another write is in flight, so this one does not start. Its content is not lost while the
+      // editor stays on this chapter: when the in-flight write's update comes back,
+      // `useEditorPdpSync` sends whatever the editor holds by then. It is lost if the editor
+      // leaves the chapter, closes, or is replaced by an update first, which
+      // `lostEdits.report` warns about. If no update comes back (the write fails, or is declined
+      // while another update arrived during it), nothing sends it until the next edit. Checked here
+      // rather than left to the guard, whose verdict arrives only after an `await`, so the held
+      // chapter is recorded synchronously: a flush on leaving reads it straight after flushing.
+      if (currentlyWritingUsjToPdp.current) {
+        // A save carrying exactly what the running write sends holds nothing back — a push-back
+        // from an update that arrived mid-write, say, with the editor unchanged since — and it means
+        // the editor no longer holds anything newer than that write.
+        if (
+          usjBeingWrittenToPdp.current &&
+          deepEqualAcrossIframes(newUsj, usjBeingWrittenToPdp.current)
+        ) {
+          lostEdits.forgetHeld(savedChapterKey);
+          return false;
+        }
+        lostEdits.recordHeld(
+          {
+            chapterKey: savedChapterKey,
+            book: savedBookName,
+            chapterNum: savedChapterSelector.chapterNum,
+          },
+          'runningSave',
+        );
+        logger.debug(
+          `saveUsjToPdp: waiting for the save of ${savedChapterKey} already in progress; the ` +
+            "editor's latest changes are sent when that save's update comes back",
+        );
+        return false;
+      }
+
       const deliveriesAtWriteStart = pdpDeliveryCount.current;
       try {
         // `withWriteInFlightGuard` holds `currentlyWritingUsjToPdp` for exactly the duration of the
         // write and clears it when the write settles — so it is never reset mid-write by an
-        // unrelated PDP update and never left stuck. It is a no-op (`ran: false`) when a write is
-        // already in flight, which is how we avoid triggering multiple concurrent writes.
+        // unrelated PDP update and never left stuck. It is also a no-op (`ran: false`) when a write
+        // is already in flight, but the check above returns before reaching it then.
         const outcome = await withWriteInFlightGuard(currentlyWritingUsjToPdp, () => {
           usjSentToPdp.current = newUsj;
+          usjBeingWrittenToPdp.current = newUsj;
+          lostEdits.forgetHeld(savedChapterKey);
           return rawSave(newUsj);
         });
         if (!outcome.ran) {
@@ -4082,15 +4373,9 @@ function PlatformScriptureEditor({
             }
             return false;
           }
-          // A save arriving while another write is in flight is DROPPED here, not queued: the
-          // debouncer has already consumed its pending args, and the echo-driven push-back only
-          // re-pushes while the editor still shows this document — so a chapter-switch flush
-          // that lands on a held guard loses those edits outright. Surface it loudly until a
-          // re-queue exists.
+          // A write already in flight is caught before the guard, above, so this is not expected.
           logger.warn(
-            'saveUsjToPdp: dropped a save because another PDP write was already in flight — ' +
-              'no retry is queued for this content, so if this was a chapter-switch flush the ' +
-              'flushed edits did not reach the PDP',
+            `saveUsjToPdp: did not save ${savedChapterKey}: another save started in the meantime`,
           );
           return false;
         }
@@ -4139,9 +4424,9 @@ function PlatformScriptureEditor({
             );
             return true;
           }
-          let editorUsj = editorRef.current?.getUsj();
-          if (editorUsj) editorUsj = correctEditorUsjVersion(editorUsj);
-          if (!deepEqualAcrossIframes(editorUsj, newUsj)) saveUsjToPdpIfUpdatedInternal(editorUsj);
+          const editorUsj = editorRef.current?.getUsj();
+          if (editorHoldsUnsavedChanges(editorUsj, newUsj))
+            saveUsjToPdpIfUpdatedInternal(editorUsj);
         }
         return true;
       } catch (e) {
@@ -4165,6 +4450,9 @@ function PlatformScriptureEditor({
           try {
             if (usjFromPdp && editorRef.current) {
               usjSentToPdp.current = usjFromPdp;
+              // The revert takes back the edits held behind this write too, and the failure is
+              // reported below, so leaving the chapter must not report them again.
+              lostEdits.forgetHeld(savedChapterKey);
               // Forced: when the refused edit is a marker edit still in progress — a chapter or
               // verse number retyped — the stored document can equal the editor's own record from
               // before that edit, which the editor would take for a re-send of old text and keep
@@ -4200,6 +4488,7 @@ function PlatformScriptureEditor({
     notifyChapterMarkerCorrected,
     saveNotificationIds,
     webViewId,
+    lostEdits,
   ]);
 
   // #endregion PDP Save Write Path
@@ -4303,10 +4592,16 @@ function PlatformScriptureEditor({
    * instance — nothing reaches this main editor (and its `handleEditorialUsjChange` refresh) until
    * an apply lands on the parent — so without this stamp a user composing a note for longer than
    * the staleness bound would have a LIVE session reaped as orphaned mid-edit.
+   *
+   * An edit in a footnotes-pane row also stamps `lastLocalEditTimestamp`, since the row applies its
+   * edits to the text as they are made. That stamp is what holds incoming PDP updates back for
+   * `EDITOR_OWNERSHIP_WINDOW_MS` while focus is in the pane or back in the text (see
+   * `resolveEditingSessionActivity` and `useEditorPdpSync`); dropping it lets an update replace a
+   * row the user is typing in.
    */
   const onFootnoteEditorNoteEdit = useCallback(() => {
     editingNoteSessionRefreshedAt.current = Date.now();
-    if (paneEditingIndexRef.current !== undefined) lastPaneNoteEditAt.current = Date.now();
+    if (paneEditingIndexRef.current !== undefined) lastLocalEditTimestamp.current = Date.now();
   }, []);
 
   // A note-editing session belongs to the chapter it was opened in: the note's editor key does not
@@ -4595,22 +4890,50 @@ function PlatformScriptureEditor({
   // `chapterKeyRef.current` (already the NEW chapter here) — a mismatch saves the captured content
   // via the captured save fn instead of reading the now-swapped editor. Unmount runs the same
   // cleanup, covering web-view dispose.
+  //
+  // Edits the flush cannot send are not reported here but when the next chapter replaces the
+  // editor (`discardUnsavedEdits`): until then the editor still shows them, and the user may come
+  // back to the chapter in time for them to be sent.
   useEffect(() => {
     return () => {
       saveUsjToPdpDebounced.flush();
     };
   }, [saveUsjToPdpDebounced, scrRef.book, scrRef.chapterNum, scrRef.versificationStr]);
 
-  // (2) Focus loss / page teardown: best-effort flush on window blur and pagehide/beforeunload.
-  // The underlying save is async (a papi network send); on teardown paths there is no guarantee
-  // the send completes before the renderer dies — this is deliberately best-effort, matching the
-  // reliability of any async work in these events. On plain blur the send proceeds normally.
+  // Reports edits still held when the editor goes away without `pagehide` having reported them.
+  // Flushes first, so a save the flush holds back is counted whichever cleanup React runs first;
+  // after the chapter-switch cleanup's flush, this one has nothing left to send.
+  useEffect(() => {
+    return () => {
+      saveUsjToPdpDebounced.flush();
+      lostEdits.report('editorClosed');
+    };
+  }, [saveUsjToPdpDebounced, lostEdits]);
+
+  // (2) Focus loss / page teardown: best-effort flush on window blur, on focus leaving the editor
+  // for something else in this web view, and on pagehide/beforeunload. Each of these ends the
+  // editor's claim on the chapter (see `useEditorPdpSync`), and an incoming chapter the editor has
+  // no claim on throws away edits still waiting to be saved, so they are sent at once rather than
+  // when the debounce would fire. A save already in flight still holds the flushed one back, as
+  // anywhere else. The underlying save is async (a papi network send); on teardown paths there is
+  // no guarantee the send completes before the renderer dies — this is deliberately best-effort,
+  // matching the reliability of any async work in these events. On plain blur the send proceeds
+  // normally.
+  //
+  // Held edits are reported on `pagehide`, which fires when the editor closes, reloads, or the app
+  // quits, and runs after `beforeunload` and before the unmount's chapter-switch cleanup.
+  // `beforeunload` does not report: it can be cancelled, leaving the editor open.
   useEffect(() => {
     const flush = () => {
       flushRowEditsThenSave(
         paneEditingIndexRef.current !== undefined ? paneNoteEditorRef.current : undefined,
         saveUsjToPdpDebounced,
       );
+    };
+    const flushOnPageHide = () => {
+      lostEdits.markClosing();
+      flush();
+      lostEdits.report('editorClosed');
     };
     const flushOnBlur = () => {
       // A FOCUSED marker palette is an overlay OUTSIDE this iframe, so opening one blurs this
@@ -4622,40 +4945,76 @@ function PlatformScriptureEditor({
       if (paletteSession.current !== undefined) return;
       flush();
     };
+    // Focus moving to a toolbar or another control in this web view leaves the window focused, so
+    // `blur` does not fire, but the editor no longer has focus and so no longer claims the chapter.
+    // Scoped to the editor itself, not `editorContainerRef`, which also holds the footnotes pane:
+    // the editor's claim rests on the editor having focus, so focus moving into the pane can end it
+    // too, whenever the pane does not hold the claim itself. Sending the save there costs nothing
+    // when the pane does hold it.
+    const flushOnLeavingEditor = (event: FocusEvent) => {
+      if (
+        isFocusLeavingContainer(
+          editorContainerRef.current?.querySelector('.editor-container'),
+          event.target,
+          event.relatedTarget,
+        )
+      )
+        flushOnBlur();
+    };
+    flushOnLeavingPaneRef.current = flushOnBlur;
     window.addEventListener('blur', flushOnBlur);
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('focusout', flushOnLeavingEditor);
+    window.addEventListener('pagehide', flushOnPageHide);
     window.addEventListener('beforeunload', flush);
     return () => {
+      flushOnLeavingPaneRef.current = () => {};
       window.removeEventListener('blur', flushOnBlur);
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('focusout', flushOnLeavingEditor);
+      window.removeEventListener('pagehide', flushOnPageHide);
       window.removeEventListener('beforeunload', flush);
     };
-  }, [saveUsjToPdpDebounced]);
+  }, [saveUsjToPdpDebounced, lostEdits]);
 
   /**
-   * (3) External replace: fires the pending debounced save, if one is pending, and returns that
-   * invocation's promise (`undefined` when nothing was pending). Passed to `useEditorPdpSync`,
-   * whose replace path calls it just before an external PDP update overwrites the editor — so
-   * recent keystrokes still inside the trailing window are written through the normal save pipeline
-   * instead of being silently discarded (see the "recent typing wins" comment there). Stable
-   * identity (reads only the stable debouncer) so it never re-triggers the sync effect.
+   * (3) External replace: throws away edits the editor has not saved, and reports them, just before
+   * an incoming chapter the editor has no claim on replaces it. Passed to `useEditorPdpSync`, whose
+   * replace path explains why the incoming chapter wins. The edits are named after the chapter the
+   * editor holds, which is the one they were typed in. Stable identity, so it never re-triggers the
+   * sync effect.
    */
-  const flushPendingDebouncedSave = useCallback(
-    () =>
-      flushRowEditsThenSave(
+  const discardUnsavedEdits = useCallback(
+    (
+      cause: 'replacedByUpdate' | 'leftChapter',
+      lastKnownUsj: Usj | undefined,
+      incomingUsj: Usj,
+    ) => {
+      const discarded = discardRowEditsAndPendingSave(
         paneEditingIndexRef.current !== undefined ? paneNoteEditorRef.current : undefined,
         saveUsjToPdpDebounced,
-      ),
-    [saveUsjToPdpDebounced],
+      );
+      const editorDocument = editorDocumentSelector.current;
+      const lostIn = editorDocument ? lostEdits.describeChapter(editorDocument) : undefined;
+      // Read only when edits were thrown away, and after the row's edits have landed, so they count.
+      const editorUsj = discarded ? editorRef.current?.getUsj() : undefined;
+      const isLoss = !!editorUsj && isDiscardingEditsALoss(editorUsj, lastKnownUsj, incomingUsj);
+      // Nothing is lost when the editor holds only what it last sent or received, even with a save
+      // held behind a running write: that held save carried edits the user has since undone.
+      if (discarded && !isLoss && lostIn) lostEdits.forgetHeld(lostIn.chapterKey);
+      lostEdits.report(cause, isLoss ? lostIn : undefined);
+    },
+    [saveUsjToPdpDebounced, lostEdits],
   );
 
   const handleEditorialUsjChange = useCallback(
     (usj: Usj, ops?: DeltaOp[], source?: DeltaSource, insertedNodeKey?: string) => {
       // Stamp the last LOCAL edit — the recency signal behind useEditorPdpSync's
       // EDITOR_OWNERSHIP_WINDOW_MS focused-deferral contract. Gated on the editor's own change
-      // source: `'local'` is what typing, marker applies, and other user-originated editor
-      // updates report, while programmatic applies (e.g. the footnote popover's
-      // `replaceEmbedUpdate` save) report `'remote'`. An EXTERNAL apply (`setEditorUsj` →
+      // source: `'local'` is what typing, marker applies, inserting a footnote, cross reference or
+      // endnote (`insertMarker`), and other user-originated editor updates report, while
+      // programmatic applies (e.g. the footnote popover's `replaceEmbedUpdate` save) report
+      // `'remote'`. The insert's stamp is the only edit that holds a new note's pane row before
+      // anything is typed in it; `footnote-pane-holds-updates-after-insert.spec.ts` fails if the
+      // insert stops reporting `'local'`. An EXTERNAL apply (`setEditorUsj` →
       // `EditorRef.setUsj`) must never refresh this stamp, and it cannot: the editor loads
       // external content under its change-suppression tag (`EXTERNAL_USJ_MUTATION_TAG`, skipped by
       // the editor's own single commit listener, `handleCommit` in `Editor.tsx`), so it never
@@ -4791,6 +5150,7 @@ function PlatformScriptureEditor({
   const handleSelectionChange = useCallback(
     async (change: SelectionRange | undefined) => {
       currentSelectionRef.current = change;
+      if (change) setHasSelection(hasNonCollapsedSelection(change));
 
       // Convert to ScriptureRangeUsjVerseRefChapterLocation format
       let scriptureSelection: ScriptureRangeUsjVerseRefChapterLocation | undefined;
@@ -4827,6 +5187,10 @@ function PlatformScriptureEditor({
     [scrRef, webViewId],
   );
 
+  // Where focus is decides whether `useEditorPdpSync` may apply an incoming same-chapter update,
+  // and whether the footnotes pane still claims the text (`isEditingSessionActive`).
+  const { getFocusLocation, focusLocationKey } = useEditorFocusLocation(webViewId);
+
   // Sync editor content with PDP data. The write-in-flight guard (`currentlyWritingUsjToPdp`) is
   // owned entirely by the save path (`withWriteInFlightGuard`), so it is not passed here.
   // The editor owns its content while a marker-palette session (this editor's, or a note editor's)
@@ -4835,32 +5199,44 @@ function PlatformScriptureEditor({
   // Lexical key and kills the session (live-observed: the popover's Save no-oping, the editor
   // "jumping to the top" mid-insert). A footnotes-pane session claims less. Its row editor saves as it goes, like the Scripture
   // editor, so it holds updates back only on the Scripture editor's terms: focus in the pane and an
-  // edit there within the ownership window. Past that, a differing update replaces the document and
-  // ends the session (`setEditorUsj`) rather than being overwritten by this view's older copy.
+  // edit in this view (the text or a pane row) within the ownership window, with the same settle
+  // hold while focus may be moving (`isFootnotesPaneOwner`), and a Send/Receive or a visit to
+  // another web view ends that claim (`useEditorPdpSync` forgets `lastLocalEditTimestamp`). Past
+  // that, a differing update replaces the document and ends the session (`setEditorUsj`) rather
+  // than being overwritten by this view's older copy.
   // A note session past its staleness bound is the exception — that key is orphaned bookkeeping
   // from a popover that died without cleanup, and until the time bound existed it wedged sync
   // until the user happened to click another note caller. `resolveEditingSessionActivity` makes
   // the live/stale call; a stale session is closed through the normal footnote-editor close path
   // (popover state stays consistent) and stops deferring.
-  // Wrapped in useCallback (reads only refs; `closeFootnoteEditor` is itself stable) so its
-  // identity is stable; a fresh arrow each render would re-run useEditorPdpSync's effect on every
-  // render, firing an immediate non-debounced push-back save that partially defeats the 700ms
-  // save debounce.
+  // Wrapped in useCallback (reads only refs; `closeFootnoteEditor` and `getFocusLocation` are
+  // themselves stable) so its identity is stable; a fresh arrow each render would re-run
+  // useEditorPdpSync's effect on every render, firing an immediate non-debounced push-back save
+  // that partially defeats the 700ms save debounce.
+  const getPaneEditingSession = useCallback(
+    (): PaneEditingSession | undefined =>
+      paneEditingIndexRef.current !== undefined
+        ? {
+            // The row editor keeps DOM focus while the window itself is away (`paneHasFocusRef`
+            // does not: it tracks the visible caret), and its typing is what deferral protects.
+            hasFocus: paneHasFocusRef.current || !!paneNoteEditorRef.current?.containsFocus(),
+            focusLocation: getFocusLocation(),
+            lastEditAtMs: lastLocalEditTimestamp.current,
+          }
+        : undefined,
+    [getFocusLocation],
+  );
+  const isFootnotesPaneOwner = useCallback(
+    () => doesPaneSessionOwnContent(editingNoteKey.current, getPaneEditingSession(), Date.now()),
+    [getPaneEditingSession],
+  );
   const isEditingSessionActive = useCallback(() => {
     const activity = resolveEditingSessionActivity({
       hasPaletteSession: paletteSession.current !== undefined || noteEditorPalettesOpen.current > 0,
       editingNoteKey: editingNoteKey.current,
       noteSessionRefreshedAtMs: editingNoteSessionRefreshedAt.current,
       nowMs: Date.now(),
-      paneSession:
-        paneEditingIndexRef.current !== undefined
-          ? {
-              // The row editor keeps DOM focus while the window itself is away (`paneHasFocusRef`
-              // does not: it tracks the visible caret), and its typing is what deferral protects.
-              hasFocus: paneHasFocusRef.current || !!paneNoteEditorRef.current?.containsFocus(),
-              lastEditAtMs: lastPaneNoteEditAt.current,
-            }
-          : undefined,
+      paneSession: getPaneEditingSession(),
     });
     if (activity.isNoteSessionStale) {
       logger.warn(
@@ -4871,25 +5247,29 @@ function PlatformScriptureEditor({
       closeFootnoteEditor(false);
     }
     return activity.isActive;
-  }, [closeFootnoteEditor]);
+  }, [closeFootnoteEditor, getPaneEditingSession]);
   useEditorPdpSync({
-    usjFromPdp,
+    usjFromPdp: usjForEditor,
     documentSelector: chapterUsjSelector,
     editorRef,
     usjSentToPdp,
     setEditorUsj,
     saveUsjToPdpIfUpdated,
-    flushPendingDebouncedSave,
+    discardUnsavedEdits,
     isEditingSessionActive,
+    isFootnotesPaneOwner,
     lastLocalEditTimestamp,
     editorDocumentSelector,
+    getFocusLocation,
+    focusLocationKey,
+    isSyncBlocked,
   });
 
   // On loading the first time, scroll the selected verse into view and set focus to the editor
   useEffect(() => {
     if (
-      usjFromPdp &&
-      (usjFromPdp.content?.length ?? 0) > 0 &&
+      usjForEditor &&
+      (usjForEditor.content?.length ?? 0) > 0 &&
       !hasFirstRetrievedScripture.current
     ) {
       // Wait before scrolling to make sure there is time for the editor to load
@@ -4912,7 +5292,7 @@ function PlatformScriptureEditor({
 
     // Do nothing in destructor since we didn't do anything. TypeScript requires a returned function
     return () => {};
-  }, [usjFromPdp, scrRef, consumeRangeScrollClaimFor]);
+  }, [usjForEditor, scrRef, consumeRangeScrollClaimFor]);
 
   // Scroll the selected verse into view
   useEffect(() => {
@@ -5099,7 +5479,7 @@ function PlatformScriptureEditor({
   useEffect(() => {
     // Do not add the scripture-font class if the editor isn't rendered (see `renderEditor`)
     if (!bookExists) return;
-    if (!usjFromPdp || usjFromPdp === defaultUsj) return;
+    if (!usjForEditor || usjForEditor === defaultUsj) return;
 
     const cancelRunOnLoad = runOnFirstLoad(() => {
       const editorElement = document.querySelector('.editor-inner');
@@ -5111,14 +5491,14 @@ function PlatformScriptureEditor({
     return () => {
       cancelRunOnLoad();
     };
-  }, [bookExists, usjFromPdp]);
+  }, [bookExists, usjForEditor]);
 
   const [webViewMenuPossiblyError] = useData(papi.menuData.dataProviderName).WebViewMenu(
     SCRIPTURE_EDITOR_WEBVIEW_TYPE,
     DEFAULT_WEBVIEW_MENU,
   );
 
-  const webViewMenu = useMemo(() => {
+  const webViewMenuRaw = useMemo(() => {
     if (isPlatformError(webViewMenuPossiblyError)) {
       logger.warn(
         `Failed to load web view menu for ${SCRIPTURE_EDITOR_WEBVIEW_TYPE}`,
@@ -5129,11 +5509,31 @@ function PlatformScriptureEditor({
     return webViewMenuPossiblyError;
   }, [webViewMenuPossiblyError]);
 
+  // Context keys embed the project id in its canonical upper-case form, so the id a tab was opened
+  // with must be normalized before it is substituted into a menu condition.
+  const menuTemplateVars = useMemo(
+    () =>
+      createMenuTemplateVars({
+        webViewId,
+        webViewType: SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+        projectId,
+      }),
+    [webViewId, projectId],
+  );
+
+  const evaluatedTopMenu = useEvaluatedMenu(webViewMenuRaw.topMenu, menuTemplateVars);
+
   // Menu labels are localized once for every editor, so the project name stays as the
-  // `{projectName}` placeholder (for example the Sync item's "Sync {projectName}") until here.
+  // `{projectName}` placeholder (for example the Sync item's "Sync {projectName}") until here. A
+  // resource also names its Project column heading after its short name.
   const projectMenuData = useMemo(
-    () => substituteProjectNameInMenu(webViewMenu.topMenu, projectName),
-    [webViewMenu.topMenu, projectName],
+    () =>
+      substituteResourceNameInColumnHeading(
+        substituteProjectNameInMenu(evaluatedTopMenu, projectName),
+        isResource,
+        projectName,
+      ),
+    [evaluatedTopMenu, projectName, isResource],
   );
 
   const [booksPresentPossiblyError] = useProjectSetting(
@@ -5141,29 +5541,6 @@ function PlatformScriptureEditor({
     'platformScripture.booksPresent',
     BOOKS_PRESENT_DEFAULT,
   );
-
-  // `platform.isPublished` is the project-kind classification (resource vs project); `isReadOnly` /
-  // `platform.isEditable` is Scripture-text edit PERMISSION and says nothing about kind. Only the
-  // former may decide whether the user is told "this book is not in this resource", which is a
-  // statement of fact with no remedy. Same distinction the open path draws in this extension's
-  // `main.ts`, where the comment on `isPublished` spells out why the two must not be conflated.
-  // Defaults to false so an unresolved setting shows the actionable project message rather than
-  // wrongly telling a project owner their project is a resource.
-  const [isPublishedPossiblyError, , , isIsPublishedLoading] = useProjectSetting(
-    projectId,
-    'platform.isPublished',
-    false,
-  );
-
-  const isResource = useMemo(() => {
-    if (isPlatformError(isPublishedPossiblyError)) {
-      logger.warn(
-        `Error getting whether the project is published: ${getErrorMessage(isPublishedPossiblyError)}`,
-      );
-      return false;
-    }
-    return isPublishedPossiblyError;
-  }, [isPublishedPossiblyError]);
 
   const booksPresent = useMemo(() => {
     if (isPlatformError(booksPresentPossiblyError)) {
@@ -5219,6 +5596,11 @@ function PlatformScriptureEditor({
         );
     },
     [getMenuFindSelectionText, runEditMenuCommand, webViewId],
+  );
+
+  const openMenuInOverlay = useCallback<OpenTabMenuInOverlay>(
+    (menu, menuOptions) => papi.overlays.showTabMenu(menu, webViewId, menuOptions),
+    [webViewId],
   );
 
   function renderEditor() {
@@ -5322,7 +5704,12 @@ function PlatformScriptureEditor({
         </>
       );
     }
-    if (!usjFromPdp || usjFromPdp === defaultUsj) {
+    // The chapter is withheld while the setting that decides how it is saved cannot be read; the
+    // banner says why nothing shows, and the editor mounts once the setting is read.
+    if (allowInvisibleCharactersSetting.isUnreadable) {
+      return <SettingUnreadableBanner localizedStrings={localizedStrings} />;
+    }
+    if (!usjForEditor || usjForEditor === defaultUsj) {
       return (
         <div className="tw:flex tw:items-center tw:justify-center tw:h-full">
           <Spinner />
@@ -5410,16 +5797,17 @@ function PlatformScriptureEditor({
             the stored value arrives — taking Lexical's undo history and the scroll position with it.
             An empty slot renders nothing beside the editor.
 
-            `hasGutterParaMarkers` is checked here because it is the OTHER half of the condition the
-            gutter reservation in `_simple-mode.scss` matches on
-            (`.editor-container-simple .usfm.psc-gutter-markers`). Gating the bar on the same two
-            things the CSS does keeps the bar and the space it occupies inseparable: if this view ever
-            stops using the paragraph-structure preset — a Simple view-option chooser would do it —
-            the reservation and the bar disappear together instead of leaving the bar painting over
-            project text. The reservation cannot simply be broadened to match `!isPowerMode` alone,
-            because `_simple-mode.scss` is compiled into the resource-text and model-text panels too,
-            and both apply `editor-container-simple` unconditionally to an editor that has no gutter
-            markers. */}
+            The bar is gated on the same things the gutter reservation in `_simple-mode.scss`
+            matches on (`.editor-container-simple.character-marker-bar-host
+            .usfm.psc-gutter-markers`): the root carries both classes exactly when `!isPowerMode`
+            (see `getSimpleModeRootClassNames`), and `hasGutterParaMarkers` is the editor's gutter
+            class. Gating both on the same conditions keeps the bar and the space it occupies
+            inseparable: if this view ever stops using the paragraph-structure preset — a Simple
+            view-option chooser would do it — the reservation and the bar disappear together instead
+            of leaving the bar painting over project text. The reservation cannot match on
+            `editor-container-simple` alone, because `_simple-mode.scss` is compiled into the
+            resource-text and model-text panels too: both apply that class and have no bar, and the
+            model text panel renders gutter markers. */}
           <CharacterMarkerBarOverlay
             bar={
               isPowerMode || !viewOptions.hasGutterParaMarkers ? undefined : (
@@ -5507,6 +5895,7 @@ function PlatformScriptureEditor({
         onSelectProjectMenuItem={menuCommandHandler}
         onSelectViewInfoMenuItem={menuCommandHandler}
         projectMenuData={projectMenuData}
+        openMenuInOverlay={openMenuInOverlay}
         className={[
           'scripture-editor-tab-nav tw:z-10',
           ...(isPowerMode ? [] : ['scripture-editor-tab-nav-simple']),
@@ -5648,9 +6037,10 @@ function PlatformScriptureEditor({
                 isPaneVisible={footnotesPaneRendered}
                 // The editor's live document when it has one: the pane and the editor's
                 // `getNoteIndex` must index the same document, and `usjFromPdp` lags the editor
-                // by the save debounce. The pane is shown only once `usjFromPdp` exists, so the
-                // placeholder is never what it lists.
-                usj={liveEditorUsj ?? usjFromPdp ?? defaultUsj}
+                // by the save debounce. Otherwise the chapter as the editor may have it, so the
+                // pane lists nothing (under `isLoading`) while the chapter is withheld from an
+                // editor that is not mounted and could not open a row for editing.
+                usj={liveEditorUsj ?? usjForEditor ?? defaultUsj}
                 onFootnoteSelected={handleFootnoteSelected}
                 useWebViewState={useWebViewState}
                 localizedStrings={localizedStrings}
@@ -5677,11 +6067,14 @@ function PlatformScriptureEditor({
                 // editor or the popover) owns focus and the pane must not pull it away.
                 focusRowOnFocusRequest={usesPaneModel && noteEditingSurface === 'none'}
                 onPaneFocusChange={handlePaneFocusChange}
-                // The placeholder the data hook serves until the chapter arrives, while the text
-                // beside it shows a spinner.
-                isLoading={!liveEditorUsj && usjFromPdp === defaultUsj}
+                // The placeholder the data hook serves until the chapter arrives, or the chapter
+                // withheld from the editor until the project's `allowInvisibleCharacters` is read:
+                // the text beside the pane shows a spinner for both.
+                isLoading={!liveEditorUsj && (!usjForEditor || usjForEditor === defaultUsj)}
                 zoomAreaLabel={localizedStrings[FOOTNOTES_ZOOM_AREA_LABEL_KEY]}
                 copyLimit={editorOptionsWithCopyLimit.copyLimit}
+                rowEditorViewOptions={rowEditorViewOptions}
+                allowInvisibleCharacters={allowInvisibleCharactersSetting.value}
               >
                 {/* Render the editor inside the container decorations without re-mounting on re-parent */}
                 <OutPortal node={editorPortalNode} />

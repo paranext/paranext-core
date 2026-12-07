@@ -5,10 +5,10 @@ import {
   LAUNCH_PHASE_TIMEOUT_MS,
   requireIsolatedProjectRoot,
   SAMPLE_WEB_PROJECT_ID,
+  sendCommandFromPage,
   sendPapiRequestOnce,
   waitForPapiMethodRegistered,
 } from './helpers';
-import { suppressOnboardingTour } from './onboarding-tour.page';
 
 // Re-exported so the specs that reach for it through this module keep working: it is defined in
 // helpers.ts, which is the lower-level module and the single home for it.
@@ -25,6 +25,12 @@ export interface OpenScriptureEditorOptions {
    * over, which is what this guard exists to prove in the first place.
    */
   skipInitialLayoutGuard?: boolean;
+  /**
+   * The `OpenEditorOptions` passed to the open command as its second argument, e.g. `{ viewType:
+   * 'formatted' }` to open a view other than the interface mode's default. A view type passed here
+   * is persisted in the web view's state, so it wins over the power-mode Standard default.
+   */
+  editorOptions?: Record<string, unknown>;
 }
 const WEBSOCKET_PORT = 8876;
 const COMMAND_TIMEOUT_MS = 30_000;
@@ -127,19 +133,10 @@ export async function sendCommandWithId(
   webViewId: string,
   areaId?: string,
 ): Promise<void> {
-  await page.evaluate(
-    ([cmd, id, area]) => {
-      // The renderer exposes `papi` on `globalThis`, untyped here (same pattern as
-      // scripture-text-grid-zoom.spec.ts's afterEach cleanup).
-      // eslint-disable-next-line no-type-assertion/no-type-assertion
-      const win = window as unknown as {
-        papi: { commands: { sendCommand: (c: string, ...a: unknown[]) => Promise<unknown> } };
-      };
-      return area === undefined
-        ? win.papi.commands.sendCommand(cmd, id)
-        : win.papi.commands.sendCommand(cmd, id, area);
-    },
-    [commandName, webViewId, areaId] as const,
+  await sendCommandFromPage(
+    page,
+    commandName,
+    ...(areaId === undefined ? [webViewId] : [webViewId, areaId]),
   );
 }
 
@@ -160,6 +157,38 @@ export async function ensureFootnotesVisible(
   }
   await footnotesRoot.waitFor({ state: 'attached', timeout: 20_000 });
 }
+
+const BUNDLED_SAMPLE_WEB_DIR = path.resolve(__dirname, '../../c-sharp/assets/WEB');
+
+/**
+ * Builds a `prepareProjectRoot` callback that puts a copy of the bundled sample WEB project into
+ * the isolated project root with `DefaultFont` and `DefaultFontSize` rewritten in its
+ * `Settings.xml`. The copy keeps the sample's project id, so every sample-project helper works
+ * unchanged, and the backend skips its sample install because the root is no longer empty. The font
+ * has to be on disk before the app starts: nothing writes it through PAPI, and the project's style
+ * info is read from the loaded project. The font need not be installed; computed styles report the
+ * declared family.
+ */
+export function installSampleProjectWithFont(options: {
+  fontName: string;
+  fontSize: number;
+}): (projectRoot: string) => void {
+  return (projectRoot) => {
+    const target = path.join(projectRoot, 'WEB');
+    fs.cpSync(BUNDLED_SAMPLE_WEB_DIR, target, { recursive: true });
+    const settingsPath = path.join(target, 'Settings.xml');
+    let settings = fs.readFileSync(settingsPath, 'utf-8');
+    const fontTag = /<DefaultFont>[^<]*<\/DefaultFont>/;
+    const sizeTag = /<DefaultFontSize>[^<]*<\/DefaultFontSize>/;
+    if (!fontTag.test(settings) || !sizeTag.test(settings))
+      throw new Error('The sample project Settings.xml has no DefaultFont or DefaultFontSize tag.');
+    settings = settings
+      .replace(fontTag, () => `<DefaultFont>${options.fontName}</DefaultFont>`)
+      .replace(sizeTag, () => `<DefaultFontSize>${options.fontSize}</DefaultFontSize>`);
+    fs.writeFileSync(settingsPath, settings);
+  };
+}
+
 /**
  * Poll until the ProjectLookupService advertises the bundled sample WEB project. The generic
  * `waitForAtLeastOneProjectMetadata` is NOT sufficient here: other PDP factories (e.g. the lexical
@@ -167,7 +196,9 @@ export async function ensureFootnotesVisible(
  * registered or finished installing the sample project into an empty isolated root — observed as a
  * `-32601 'object:platform.Paratext-pdpf.…' not found` failure on cold first launches.
  */
-async function waitForSampleProjectMetadata(timeoutMs = LAUNCH_PHASE_TIMEOUT_MS): Promise<void> {
+export async function waitForSampleProjectMetadata(
+  timeoutMs = LAUNCH_PHASE_TIMEOUT_MS,
+): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -229,6 +260,18 @@ export async function makeSampleProjectEditable(): Promise<void> {
 }
 
 /**
+ * Make the installed sample WEB project read-only again (`Editable=F`), the reverse of
+ * {@link makeSampleProjectEditable}. An editor tab opened while the project was editable stays an
+ * editor tab, so its menu then follows the project's live editable state.
+ *
+ * Writes project data, so it refuses to run unless the app was launched with `isolatedProjectRoot:
+ * true`, for the reason {@link makeSampleProjectEditable} gives.
+ */
+export async function makeSampleProjectReadOnly(): Promise<void> {
+  await sendSampleProjectPdpRequest('setSetting', ['platform.isEditable', false]);
+}
+
+/**
  * Turn off the current user's paragraph-structure lock on the installed sample WEB project. Simple
  * mode treats an unset preference as locked, which disables the toolbar's paragraph-style dropdown
  * and refuses structural edits, so a Simple-mode spec that changes paragraph markers needs this.
@@ -263,7 +306,7 @@ async function sendSampleProjectPdpRequest<T>(method: string, args: unknown[]): 
  * generic any-project wait is racy, and LAUNCH_PHASE_TIMEOUT_MS for why this factory in particular
  * needs the cold-boot budget.
  */
-async function getSampleProjectDataProviderId(): Promise<string> {
+export async function getSampleProjectDataProviderId(): Promise<string> {
   await waitForPapiMethodRegistered(
     'object:platform.Paratext-pdpf.getProjectDataProviderId',
     WEBSOCKET_PORT,
@@ -349,20 +392,33 @@ export async function setSampleProjectBookUsfm(
   if (!isWritten) throw new Error(`Sample project did not accept USFM for ${book.book}`);
 }
 
-/** The text after the book code on the `\id` line {@link prepareEmptySampleBook} writes. */
+/**
+ * The default text after the book code and a hyphen on the `\id` line {@link prepareEmptySampleBook}
+ * writes.
+ */
 export const EMPTY_BOOK_ID_TEXT = 'empty book';
 
 /**
- * Makes the sample WEB project editable and cuts one of its books down to its `\id` line, as a
- * newly created book is, then reads it back so a failed write fails here rather than as a later
- * timeout. Writes project data, so it needs `isolatedProjectRoot: true` like
+ * Makes the sample WEB project editable and cuts one of its books down to its `\id` line, plus any
+ * header lines, as a newly created book is, then reads it back so a failed write fails here rather
+ * than as a later timeout. Writes project data, so it needs `isolatedProjectRoot: true` like
  * {@link setSampleProjectBookUsfm}.
  *
  * @param book Any reference in the book; only `book` is read.
+ * @param headerLines The lines that follow the `\id` line, such as `\h JON`, without line endings.
+ *   Defaults to none.
+ * @param idText The text after the book code and a hyphen on the `\id` line. Defaults to
+ *   {@link EMPTY_BOOK_ID_TEXT}.
  * @returns The book's USFM as written, which is also all of its chapter 1.
  */
-export async function prepareEmptySampleBook(book: SampleChapterRef): Promise<string> {
-  const usfm = `\\id ${book.book} - ${EMPTY_BOOK_ID_TEXT}\r\n`;
+export async function prepareEmptySampleBook(
+  book: SampleChapterRef,
+  headerLines: string[] = [],
+  idText: string = EMPTY_BOOK_ID_TEXT,
+): Promise<string> {
+  const usfm = [`\\id ${book.book} - ${idText}`, ...headerLines]
+    .map((line) => `${line}\r\n`)
+    .join('');
   await makeSampleProjectEditable();
   await setSampleProjectBookUsfm(book, usfm);
   const chapterOne = await getSampleProjectChapterUsfm({ ...book, chapterNum: 1 });
@@ -428,7 +484,7 @@ async function openEditorViaCommand(
 
     const editorId = await sendPapiRequestOnce<string | undefined>(
       `command:${commandName}`,
-      [projectId],
+      options.editorOptions ? [projectId, options.editorOptions] : [projectId],
       WEBSOCKET_PORT,
       60_000,
     );
@@ -452,17 +508,20 @@ async function openEditorViaCommand(
  *
  * @param mainPage The Electron main window page
  * @param projectId The id of the project to open the editable Scripture editor for
+ * @param options Caller overrides — see {@link OpenScriptureEditorOptions}
  * @returns The editor's webViewId
  */
 export async function openEditableScriptureEditorForProject(
   mainPage: Page,
   projectId: string,
+  options: OpenScriptureEditorOptions = {},
 ): Promise<string> {
   return openEditorViaCommand(
     mainPage,
     'platformScriptureEditor.openScriptureEditor',
     projectId,
     'an editable Scripture editor',
+    options,
   );
 }
 
@@ -475,34 +534,48 @@ function escapeForRegExp(value: string): string {
 }
 
 /**
+ * Pattern for the text of the top-match row's reference span, which holds the formatted reference
+ * and nothing else (the book id is a sibling span). It requires the span to start with `reference`
+ * and the number to have ended there: a following digit means a longer number ("Mark 40:1" for
+ * "Mark 4"), while a numbered book's id never reaches this span.
+ */
+export function topMatchReferencePattern(reference: string): RegExp {
+  return new RegExp(`^${escapeForRegExp(reference)}(?!\\d)`, 'i');
+}
+
+/**
  * Navigate the main toolbar's book-chapter-verse control (drives scroll group A).
  *
  * Commits with Enter only AFTER the top-match row displays the typed reference: the control parses
  * the input asynchronously, so an immediate Enter can race the parse and commit the previous
- * reference (observed as "typed EXO 2:3, still on Genesis 1:1"). The `(?!\d)` anchor keeps a
+ * reference (observed as "typed EXO 2:3, still on Genesis 1:1"). The match is made against the
+ * row's first span alone (see {@link topMatchReferencePattern}), whose `(?!\d)` anchor keeps a
  * wrong-chapter row from false-matching — "Mark 4" accepts "Mark 4:1" but rejects "Mark 40:1".
  *
- * A `\b` anchor cannot do that job here. The row renders the reference and the book id as adjacent
- * spans with no whitespace between them, so `hasText` sees one run of "Jonah 1:1JON" — a digit
- * followed by a letter, which is not a word boundary, so `\b` never matches any verse-level
- * reference. `(?!\d)` asserts what the anchor is actually for: the number must have ended.
+ * The row renders the reference and the book id as two adjacent spans with no whitespace between
+ * them, so the row's whole text reads like "1 Samuel 17:11SA". Matching that run would let a
+ * numbered book's id digit stand in for the end of the verse number; the reference span carries no
+ * id, so the anchor sees only the reference.
  *
  * Deliberately NOT keyed on cmdk's `data-selected` highlight: that highlight sits on a cell of the
  * chapter preview grid below this row, never on the row itself, and Enter submits the row's
  * reference rather than whatever cmdk has highlighted.
  *
  * Pass `reference` with the ENGLISH book name ("Exodus 2:3", not "EXO 2:3"): the row renders the
- * book name localized, and the app under test runs in English, so a book CODE never matches.
+ * book name localized, and the app under test runs in English, so a book CODE never matches. Spell
+ * the name as the row shows it: Daniel and Esther read "Daniel (Hebrew)" and "Esther (Hebrew)".
  */
 export async function navigateToolbarBcv(mainPage: Page, reference: string): Promise<void> {
-  // Simple-mode specs never reach `waitForHomeTab` (that layout has no Home tab), so this is the
-  // one place every caller passes through before the tour could block the click below.
-  await suppressOnboardingTour(mainPage);
   await mainPage.locator('button[aria-label="book-chapter-trigger"]').first().click();
   const input = mainPage.locator('[data-radix-popper-content-wrapper] input');
   await input.fill(reference);
+  // The reference is the row's first DIRECT child span and the book id is its sibling (see the
+  // top-match `CommandItem` in book-chapter-control.component.tsx), so `:scope >` keeps a nested
+  // first-child span from standing in for it.
   const topMatchRow = mainPage.locator('[data-radix-popper-content-wrapper] [cmdk-item]', {
-    hasText: new RegExp(`${escapeForRegExp(reference)}(?!\\d)`, 'i'),
+    has: mainPage.locator(':scope > span:first-child', {
+      hasText: topMatchReferencePattern(reference),
+    }),
   });
   await topMatchRow.first().waitFor({ timeout: 10_000 });
   await input.press('Enter');

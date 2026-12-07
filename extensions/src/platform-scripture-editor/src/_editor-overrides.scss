@@ -53,13 +53,29 @@ $find-current-result-highlight-bg: rgb(255 213 0 / 40%);
 
 // Find/Replace current-result highlight.
 // Applied to the matched text via setAnnotation(range, 'find-result-highlight',
-// 'find-current-result') from the Find web view (platform-scripture/src/find.web-view.tsx), which
-// wraps the match in a TypedMarkNode carrying this class. Semi-transparent amber so it reads on top
-// of the ::selection color above (selectRange selects the same match) and stays distinct from the
-// focused and unfocused selection in both light and dark mode.
+// 'find-current-result') from the Find web view (platform-scripture/src/find.web-view.tsx). The
+// editor puts this class on every element the match covers: a TypedMarkNode `<mark>` around its
+// plain text, and any verse number, marker glyph or read-only span it also holds. Semi-transparent
+// amber so it reads on top of the ::selection color above (selectRange selects the same match) and
+// stays distinct from the focused and unfocused selection in both light and dark mode.
 .editor-typed-mark-external-find-result-highlight {
   background-color: $find-current-result-highlight-bg;
-  border-radius: 2px;
+}
+
+// A match the editor paints as several elements (a verse number and the text after it, text on both
+// sides of a character style's edge) rounds only its outer corners: the leading corners of its
+// first element and the trailing corners of its last. Each selector names the base class too, so it
+// outranks the corner overrides a registered annotation style puts on the sides where an element is
+// not that annotation's edge (specificity (0,1,0)), and a match inside such an annotation keeps its
+// corners, unless that style's `borderRadius` is `!important`.
+.editor-typed-mark-external-find-result-highlight.editor-typed-markStart-external-find-result-highlight {
+  border-start-start-radius: 2px;
+  border-end-start-radius: 2px;
+}
+
+.editor-typed-mark-external-find-result-highlight.editor-typed-markEnd-external-find-result-highlight {
+  border-start-end-radius: 2px;
+  border-end-end-radius: 2px;
 }
 
 // The Find web view also calls selectRange on the current match, so the native ::selection color
@@ -323,7 +339,11 @@ button.toolbar-item {
   background: var(--background);
 }
 
-.formatted-font .verse {
+// The verse badge, in the theme's colour. Standard view (`marker-editable`) has none, as in PT9,
+// so an annotation's background can paint a verse number. `:where` keeps the specificity of
+// `.formatted-font .verse`, so the gutter view's `background: none` still wins (the obvious
+// `.formatted-font:not(.marker-editable) .verse` is (0,3,0) and would beat it).
+.formatted-font:where(:not(.marker-editable)) .verse {
   background-color: var(--secondary);
 }
 
@@ -405,27 +425,13 @@ button {
 // `--foreground` is the bar token by measured contrast (>= 3:1 against --background and --accent in
 // every built-in theme), pinned by paragraph-marker-selection-contrast.test.ts.
 //
-// The gutter width is a registered length so it computes once, on `.psc-gutter-markers`. The
-// gutter's own `--psc-gutter-width` is an unregistered `4em`, which would otherwise resolve in each
-// paragraph's own font size: on a `\mt1` (166%) the bar would overshoot the editor's edge and be
-// clipped, and on an `\s1` (0.8rem) it would stop short inside the gutter. `--para-indent` stays per
-// paragraph, since it is that paragraph's own indent compensation.
-@property --psc-para-marker-gutter-width {
-  syntax: '<length>';
-  inherits: true;
-  initial-value: 0;
-}
-
-.psc-gutter-markers {
-  --psc-para-marker-gutter-width: var(--psc-gutter-width, 4em);
-}
-
+// `--psc-gutter-width` is a registered length (_usj-nodes.scss), so it computes once, on
+// `.psc-gutter-markers`, and the reach is the same on a `\mt1` (166%) or a `\cd` (91%) as on a `\p`.
+// `--para-indent` stays per paragraph, since it is that paragraph's own indent compensation.
 .psc-gutter-markers .para.psc-para-marker-selected {
-  --psc-para-marker-selection-reach: calc(
-    var(--psc-para-marker-gutter-width) + var(--para-indent, 0px)
-  );
-  // Muted text in the row (the `\s1`-`\s3` headings and the empty-verse placeholder) drops below
-  // 4.5:1 on the fill in the light theme, so while selected it takes the fill's own foreground.
+  --psc-para-marker-selection-reach: calc(var(--psc-gutter-width) + var(--para-indent, 0px));
+  // Muted text in the row (the empty-verse placeholder) drops below 4.5:1 on the fill in the
+  // light theme, so while selected it takes the fill's own foreground.
   --muted-foreground: var(--accent-foreground);
 
   background-color: var(--accent);
@@ -440,10 +446,42 @@ button {
     var(--psc-para-marker-selection-reach) 0 0 0 var(--foreground);
 }
 
+// At rest the glyph is regular weight, so only a selected row's glyph is bold. Without this it
+// would inherit its paragraph's weight, and a `\s`/`\s1` heading's glyph would look selected.
+.psc-gutter-markers .para > .marker:not(.verse):not(.chapter):first-child {
+  font-weight: 400;
+}
+
 // 0,7,0, one class more specific than the base gutter glyph rule in _usj-nodes.scss.
 .psc-gutter-markers .para.psc-para-marker-selected > .marker:not(.verse):not(.chapter):first-child {
   color: var(--accent-foreground);
   font-weight: 700;
+}
+
+// The tint on a gutter marker armed for the two-step merge is placed from the text bounds the editor
+// publishes, `--para-merge-armed-text-left` and `--para-merge-armed-text-width`. The editor measures
+// them with `getBoundingClientRect`, in on-screen pixels with the content zoom already applied, but
+// the tint that reads them is inside the zoom area, where CSS `zoom` multiplies them again: at any
+// level but 100 % it would land beside the marker's text and be too wide. Dividing the published
+// values by the area's factor cancels the second zoom. The 3px around the text
+// (`$armed-marker-padding` in `_usj-nodes.scss`) is a length in the text's own scale, so it is not
+// divided. Without published bounds (no layout), the width falls back to the marker's whole box: the
+// fallback is `100%` times the factor, so the division leaves it whole. One class more specific than
+// the rule in `_usj-nodes.scss`, so the order the two are compiled in does not matter.
+.usfm.psc-gutter-markers
+  .para
+  > .marker.para-merge-armed:not(.verse):not(.chapter):first-child::before {
+  left: calc(
+    var(--para-merge-armed-text-left, 0px) /
+      var(--platform-content-zoom-main, var(--platform-content-zoom-default, 1)) - 3px
+  );
+  width: calc(
+    var(
+        --para-merge-armed-text-width,
+        calc(100% * var(--platform-content-zoom-main, var(--platform-content-zoom-default, 1)))
+      ) /
+      var(--platform-content-zoom-main, var(--platform-content-zoom-default, 1)) + 6px
+  );
 }
 
 // Forced colors (e.g. Windows high contrast) drop box-shadow and replace the --accent fill with the

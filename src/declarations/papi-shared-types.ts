@@ -110,6 +110,9 @@ declare module 'papi-shared-types' {
      * A call while a restart is already in flight (from its start until the new extension host
      * announces its start) joins that restart and resolves with it, at once if the new process is
      * already forked, rather than stopping the host that is still starting.
+     *
+     * Only the app's windows, including any WebView in them, and the extension host may call it;
+     * other connections are refused with `MethodNotFound`.
      */
     'platform.restartExtensionHost': () => Promise<void>;
     /**
@@ -129,21 +132,27 @@ declare module 'papi-shared-types' {
     'platform.restart': () => Promise<void>;
     /** Get the operating system platform */
     'platform.getOSPlatform': () => Promise<string | undefined>;
-    /** Get the current log file content for debugging purposes */
+    /**
+     * Get the current log file content for debugging purposes. Only the app's windows, including
+     * any WebView in them, may call it; the extension host and other connections are refused with
+     * `MethodNotFound`.
+     */
     'platform.getLogFileContent': () => Promise<string>;
     /** If the browser window is in full screen */
     'platform.isFullScreen': () => Promise<boolean>;
     /**
      * Whether the first-run sync consent gate allows an automatic Simple-mode Send/Receive to start
      * now: `granted`; `unconfirmed` when the first-run wizard has not been answered; `unreadable`
-     * when its completion flag could not be read; or `deferred` when the user chose "Don't sync
-     * yet" earlier in this app session. Only meaningful in Simple mode: the completion flag is
-     * never written in Power mode, so a Power-mode sync must not consult this.
+     * when its completion flag or the first-sync state could not be read; `deferred` when the user
+     * chose "Don't sync yet" earlier in this app session; or `notYetSynced` when the first
+     * Send/Receive (`platform.firstSyncState` is `pending`) has not succeeded yet. Only meaningful
+     * in Simple mode: the completion flag is never written in Power mode, so a Power-mode sync must
+     * not consult this.
      *
      * @experimental This command is unstable and may change or disappear without notice
      */
     'platform.getAutomaticSyncConsent': () => Promise<
-      'granted' | 'unconfirmed' | 'unreadable' | 'deferred'
+      'granted' | 'unconfirmed' | 'unreadable' | 'deferred' | 'notYetSynced'
     >;
     /**
      * Withhold automatic Simple-mode Send/Receive for the rest of this app session. Called when the
@@ -374,9 +383,16 @@ declare module 'papi-shared-types' {
      * Forget first-run progress and restart into the first-run wizard, in Simple mode, as a new
      * user — or a Paratext 9 user launching Platform.Bible for the first time — would see it. Also
      * clears the orientation tour's completion and whether the user was asked for an internet-use
-     * choice (`platform.internetUseChoiceAsked`), and turns `platform.syncOnStartup` and
-     * `platform.showRegistrationReminderOnStartup` back on. Works in installed builds: press F12
-     * and run `await papi.commands.sendCommand('platform.resetFirstRun')` in the console.
+     * choice (`platform.internetUseChoiceAsked`), sets `platform.firstSyncState` to `pending` so
+     * the wizard's Sync step returns and automatic syncs wait until a sync succeeds again (a later
+     * successful Send/Receive sets it back to `synced`), and turns `platform.syncOnStartup` and
+     * `platform.showRegistrationReminderOnStartup` back on. It writes `pending` even in a build
+     * without Send/Receive, where no sync can clear it, so afterwards
+     * `platform.getAutomaticSyncConsent` answers `notYetSynced` there from then on; such a build
+     * runs no automatic syncs, so nothing is held back. Works in installed builds: press F12 and
+     * run `await papi.commands.sendCommand('platform.resetFirstRun')` in the console. Only the
+     * app's windows, including any WebView in them, may call it; the extension host and other
+     * connections are refused with `MethodNotFound`.
      *
      * @param options What to do with the Paratext registration; see {@link ResetFirstRunOptions}
      * @experimental This command is unstable and may change or disappear without notice
@@ -481,6 +497,9 @@ declare module 'papi-shared-types' {
 
   // #region User Settings
 
+  /** Whether the user's first Send/Receive has succeeded. See `platform.firstSyncState`. */
+  export type FirstSyncState = 'unknown' | 'pending' | 'synced';
+
   /**
    * Types corresponding to each user setting available in Platform.Bible. Keys are setting names,
    * and values are setting data types. Extensions can add more user setting types with
@@ -579,6 +598,18 @@ declare module 'papi-shared-types' {
      * finished and the wizard should gate the app on the next simple-mode startup.
      */
     'platform.firstRunComplete': boolean;
+    /**
+     * Whether the user's first Send/Receive has succeeded, so the first-run wizard knows whether to
+     * keep reopening its Sync step. Hidden; managed by the first-run flow and the Send/Receive
+     * backend, not user-configurable.
+     *
+     * - `'unknown'` (default): never written. This setup predates the state or no wizard has run.
+     * - `'pending'`: a first run started and no sync has succeeded yet.
+     * - `'synced'`: a sync has succeeded at least once.
+     *
+     * Treat anything other than `'pending'` as "has synced".
+     */
+    'platform.firstSyncState': FirstSyncState;
     /**
      * Whether to perform automatic startup sync. Hidden; not exposed in the settings UI. Read on
      * each launch by the Simple-mode startup sync only — Power mode never reads it. Absent or

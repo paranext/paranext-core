@@ -187,6 +187,38 @@ const testUSFM2SACh3Usj = JSON.parse(readTestDataFile('testUSFM-2SA-3.usj'));
  */
 const testUSFM2SACh3UsjCorrected = JSON.parse(readTestDataFile('testUSFM-2SA-3-corrected.usj'));
 
+/** TestUSFM 2 Samuel 4 in USFM, at rest in Paratext 9: standard USFM chapters 1-3 do not use. */
+const testUSFM2SACh4Usfm = readTestDataFile('testUSFM-2SA-4.usfm');
+
+/** TestUSFM 2 Samuel 5 in USFM, at rest in Paratext 9: deliberately damaged USFM. */
+const testUSFM2SACh5Usfm = readTestDataFile('testUSFM-2SA-5.usfm');
+
+/** TestUSFM 1 Samuel 1 in USFM, at rest in Paratext 9: a book start with introduction material. */
+const testUSFM1SACh1Usfm = readTestDataFile('testUSFM-1SA-1.usfm');
+
+/**
+ * TestUSFM 2 Samuel 4: ParatextData's USX (`pdp-usx/testUSFM-2SA-4-ch4.usx`) converted by
+ * `usxStringToUsj`, with version 3.1 replaced with 3.0 in the USJ marker.
+ */
+const testUSFM2SACh4Usj = JSON.parse(readTestDataFile('testUSFM-2SA-4.usj'));
+
+/**
+ * TestUSFM 2 Samuel 5: ParatextData's USX (`pdp-usx/testUSFM-2SA-5-ch5.usx`) converted by
+ * `usxStringToUsj`, with the following modifications:
+ *
+ * - Version 3.1 replaced with 3.0 in the USJ marker.
+ * - Each of the three nameless paragraphs (`<para style="">`, from `\ 2`, `\ text` and the bare `\`
+ *   at the end of verse 3) has `marker: ""` in place of the `style: ""` property `usxStringToUsj`
+ *   leaves behind when it drops an empty style. The empty marker is the author's own bytes.
+ */
+const testUSFM2SACh5Usj = JSON.parse(readTestDataFile('testUSFM-2SA-5.usj'));
+
+/**
+ * TestUSFM 1 Samuel 1: ParatextData's USX (`pdp-usx/testUSFM-1SA-1-ch1.usx`) converted by
+ * `usxStringToUsj`, with version 3.1 replaced with 3.0 in the USJ marker.
+ */
+const testUSFM1SACh1Usj = JSON.parse(readTestDataFile('testUSFM-1SA-1.usj'));
+
 // #endregion testUSFM test data - in Paratext 9 USFM 3.0 format
 
 // #region testUSFM test data - in canonical 3.1 format
@@ -1295,6 +1327,86 @@ describe('Find USJ details for text searches', () => {
     return regex;
   };
 
+  describe('search with wordEdges', () => {
+    // MAT 1:1 ends one paragraph with "Abraham." and 1:2 begins the next with "Abraham became".
+    const notFollowedByLetter = /(?!\p{L})/u;
+    const notPrecededByLetter = /(?<!\p{L})/u;
+
+    test('passes an end on a block change whatever its test says', () => {
+      const usjDoc = new UsjReaderWriter(matthew1And2Usj);
+
+      // Joined, the next character is the letter "A", so the plain lookahead finds nothing here.
+      const joined = usjDoc.search(/of Abraham\.(?!\p{L})/gu);
+      expect(joined.map((match) => match.text)).not.toContain('of Abraham.');
+
+      const results = usjDoc.search(/of Abraham\./g, { wordEdges: { end: notFollowedByLetter } });
+      expect(results.map((match) => match.text)).toContain('of Abraham.');
+    });
+
+    test('passes a start on a block change whatever its test says', () => {
+      const usjDoc = new UsjReaderWriter(matthew1And2Usj);
+
+      // Joined, the previous character is the period, so make a test that a period fails.
+      const notPrecededByPeriod = /(?<!\.)/u;
+      const atBlockStart = /Abraham became/g;
+      expect(usjDoc.search(/(?<!\.)Abraham became/gu)).toEqual([]);
+
+      const results = usjDoc.search(atBlockStart, { wordEdges: { start: notPrecededByPeriod } });
+      expect(results.map((match) => match.text)).toEqual(['Abraham became']);
+    });
+
+    test('discards a match failing its test away from a block change', () => {
+      const usjDoc = new UsjReaderWriter(matthew1And2Usj);
+
+      const insideAWord = /nealog/g;
+      expect(usjDoc.search(insideAWord).length).toBeGreaterThan(0);
+      expect(usjDoc.search(insideAWord, { wordEdges: { start: notPrecededByLetter } })).toEqual([]);
+      expect(usjDoc.search(insideAWord, { wordEdges: { end: notFollowedByLetter } })).toEqual([]);
+    });
+
+    test('finds a later match overlapping a discarded one', () => {
+      const usjDoc = new UsjReaderWriter(matthew1And2Usj);
+
+      // In "Abraham" the first alternative matches "Ab", which the test rejects with an "r" next.
+      // Only resuming inside that rejected match can reach "braham".
+      const results = usjDoc.search(/Ab|braham/g, { wordEdges: { end: notFollowedByLetter } });
+
+      expect(results.map((match) => match.text)).toContain('braham');
+    });
+
+    test('leaves the caller’s test objects untouched', () => {
+      const usjDoc = new UsjReaderWriter(matthew1And2Usj);
+      const end = /(?!\p{L})/gu;
+      end.lastIndex = 5;
+
+      usjDoc.search(/Abraham/g, { wordEdges: { end } });
+
+      expect(end.lastIndex).toBe(5);
+    });
+
+    test('is not confused by an NFD search, whose offsets differ from the original', () => {
+      // Each precomposed letter before the match decomposes into two, so the NFD offset of the
+      // block change is past the original one. A letter follows it, so only the block change passes.
+      const usjDoc = new UsjReaderWriter({
+        type: 'USJ',
+        // testing 3.0. Usj can be any version, but the `Usj` type says only 3.1
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        version: '3.0' as typeof USJ_VERSION,
+        content: [
+          { type: 'para', marker: 'p', content: ['Café crème brûlée of Abraham.'] },
+          { type: 'para', marker: 'p', content: ['Abraham became'] },
+        ],
+      });
+
+      const results = usjDoc.search(/of Abraham\./g, {
+        normalizationForm: 'NFD',
+        wordEdges: { end: notFollowedByLetter },
+      });
+
+      expect(results.map((match) => match.text)).toContain('of Abraham.');
+    });
+  });
+
   test('search bridges a whitespace gap only at a block boundary 3.0', () => {
     const usjDoc = new UsjReaderWriter(matthew1And2Usj);
 
@@ -1827,6 +1939,134 @@ describe('Find USJ details for text searches', () => {
     });
     expect(matches.length).toBe(1);
     expect(matches[0].text).toBe('résumé.Suite');
+  });
+
+  describe('search with NFD normalization and characters that decompose', () => {
+    // Builds the pattern the finder emits for an NFD search term: every letter that is not itself a
+    // combining mark may be followed by any number of marks.
+    function nfdSearchRegex(term: string): RegExp {
+      const source = Array.from(term.normalize('NFD'))
+        .map((character) =>
+          /\p{M}/u.test(character) ? character : `${character}[\\p{Mn}\\p{Mc}\\p{Lm}]*`,
+        )
+        .join('');
+      return new RegExp(source, 'gu');
+    }
+
+    function searchNfd(text: string, term: string) {
+      const usjDoc = new UsjReaderWriter({
+        type: 'USJ',
+        // testing 3.0. Usj can be any version, but the `Usj` type says only 3.1
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        version: '3.0' as typeof USJ_VERSION,
+        content: [{ type: 'para', marker: 'p', content: [text] }],
+      });
+      return usjDoc.search(nfdSearchRegex(term), { normalizationForm: 'NFD' });
+    }
+
+    function offsetsOf(result: ReturnType<typeof searchNfd>[number]) {
+      return [
+        'offset' in result.start.documentLocation ? result.start.documentLocation.offset : -1,
+        'offset' in result.end.documentLocation ? result.end.documentLocation.offset : -1,
+      ];
+    }
+
+    test('drops an NFD match that ends inside a Hangul syllable 3.0', () => {
+      expect(searchNfd('한나', '하')).toEqual([]);
+    });
+
+    test('drops an NFD match that starts inside a Hangul syllable 3.0', () => {
+      expect(searchNfd('하', 'ᅡ')).toEqual([]);
+    });
+
+    describe('Hangul stored decomposed', () => {
+      const decomposedHanNa = '한나'.normalize('NFD');
+      const decomposedHa = '하'.normalize('NFD');
+
+      test('drops a match that ends before a final consonant 3.0', () => {
+        expect(searchNfd(decomposedHanNa, '하')).toEqual([]);
+      });
+
+      test('drops a match that ends before a vowel 3.0', () => {
+        expect(searchNfd(decomposedHa, 'ᄒ')).toEqual([]);
+      });
+
+      test('drops a match that starts at a vowel or a final consonant 3.0', () => {
+        expect(searchNfd(decomposedHa, 'ᅡ')).toEqual([]);
+        expect(searchNfd(decomposedHanNa, 'ᆫ')).toEqual([]);
+      });
+
+      test('keeps a vowel at the very start of the text, which has no syllable to continue 3.0', () => {
+        expect(searchNfd('ᅡ', 'ᅡ')).toHaveLength(1);
+      });
+
+      test('drops a match that ends before a Jamo Extended-B vowel or final consonant 3.0', () => {
+        expect(searchNfd('하ퟋ', '하')).toEqual([]);
+        expect(searchNfd('ᄒힰ', 'ᄒ')).toEqual([]);
+      });
+
+      test('finds whole syllables and maps them to exactly those syllables 3.0', () => {
+        const first = searchNfd(decomposedHanNa, '한');
+        expect(first.map((result) => result.text)).toEqual(['한'.normalize('NFD')]);
+        expect(offsetsOf(first[0])).toEqual([0, 3]);
+
+        const second = searchNfd(decomposedHanNa, '나');
+        expect(second.map((result) => result.text)).toEqual(['나'.normalize('NFD')]);
+        expect(offsetsOf(second[0])).toEqual([3, 5]);
+      });
+
+      test('a dropped partial match does not hide a later real match 3.0', () => {
+        const results = searchNfd('한하'.normalize('NFD'), '하');
+        expect(results.map((result) => result.text)).toEqual([decomposedHa]);
+        expect(offsetsOf(results[0])).toEqual([3, 5]);
+      });
+    });
+
+    test('drops an NFD match that starts on the mark of a precomposed letter 3.0', () => {
+      expect(searchNfd('é', '́')).toEqual([]);
+    });
+
+    test('drops a precomposed syllable followed by a final consonant 3.0', () => {
+      expect(searchNfd('한', '하')).toEqual([]);
+    });
+
+    test('finds a whole Hangul syllable and maps it to exactly that syllable 3.0', () => {
+      const first = searchNfd('한나', '한');
+      expect(first.map((result) => result.text)).toEqual(['한']);
+      expect(offsetsOf(first[0])).toEqual([0, 1]);
+
+      const second = searchNfd('한나', '나');
+      expect(second.map((result) => result.text)).toEqual(['나']);
+      expect(offsetsOf(second[0])).toEqual([1, 2]);
+    });
+
+    test('a dropped partial match does not hide a later real match 3.0', () => {
+      const results = searchNfd('한하', '하');
+      expect(results.map((result) => result.text)).toEqual(['하']);
+      expect(offsetsOf(results[0])).toEqual([1, 2]);
+
+      expect(searchNfd('하하', '하')).toHaveLength(2);
+    });
+
+    test('Devanagari nukta letters match as whole characters 3.0', () => {
+      expect(searchNfd('क़लम', 'क').map((result) => result.text)).toEqual(['क़']);
+
+      const precomposed = searchNfd('क़', 'क');
+      expect(precomposed.map((result) => result.text)).toEqual(['क़']);
+      expect(offsetsOf(precomposed[0])).toEqual([0, 1]);
+    });
+
+    test('Tibetan stacked letters match as whole characters 3.0', () => {
+      const results = searchNfd('གྷ', 'ག');
+      expect(results.map((result) => result.text)).toEqual(['གྷ']);
+      expect(offsetsOf(results[0])).toEqual([0, 1]);
+    });
+
+    test('Latin precomposed letters still match whole 3.0', () => {
+      const results = searchNfd('é', 'e');
+      expect(results.map((result) => result.text)).toEqual(['é']);
+      expect(offsetsOf(results[0])).toEqual([0, 1]);
+    });
   });
 
   test('search terminates on a pattern that can match the empty string 3.0', () => {
@@ -2550,6 +2790,48 @@ describe('toUsfm transforms USJ 3.0 to Paratext USFM 3.0', () => {
     expect(resultingUsfm).toBe(testUSFM2SACh3Usfm);
   });
 
+  test('2SA 4 testUSFM', () => {
+    const usjDoc = new UsjReaderWriter(testUSFM2SACh4Usj, usjReaderWriterOptionsParatext3_0);
+
+    const resultingUsfm = usjDoc.toUsfm();
+    expect(resultingUsfm).toBe(testUSFM2SACh4Usfm);
+  });
+
+  // Byte-for-byte equal to the at-rest text except for the accepted writer convention of breaking
+  // the line after `\c 5` before `\ca` (the 2SA 1-3 fixtures, saved in Paratext 9's Unformatted
+  // view, keep that break too). Normalizing only that break keeps every other byte pinned.
+  test('2SA 5 testUSFM matches modulo the line break before the chapter alternate number', () => {
+    const usjDoc = new UsjReaderWriter(testUSFM2SACh5Usj, usjReaderWriterOptionsParatext3_0);
+
+    const resultingUsfm = usjDoc.toUsfm();
+    expect(resultingUsfm.replace('\\c 5\n \\ca', '\\c 5 \\ca')).toBe(testUSFM2SACh5Usfm);
+  });
+
+  test('2SA 5 keeps the space between the chapter alternate number and a following top-level ca', () => {
+    const usjDoc = new UsjReaderWriter(testUSFM2SACh5Usj, usjReaderWriterOptionsParatext3_0);
+
+    expect(usjDoc.toUsfm()).toContain('\\ca 5a\\ca* \\ca 5b\\ca*');
+  });
+
+  test('2SA 5 testUSFM after the chapter line', () => {
+    const usjDoc = new UsjReaderWriter(testUSFM2SACh5Usj, usjReaderWriterOptionsParatext3_0);
+    const afterChapterLine = (usfm: string) => {
+      const firstParagraph = usfm.indexOf('\\p\n');
+      expect(firstParagraph).toBeGreaterThan(0);
+      return usfm.slice(firstParagraph);
+    };
+
+    const resultingUsfm = usjDoc.toUsfm();
+    expect(afterChapterLine(resultingUsfm)).toBe(afterChapterLine(testUSFM2SACh5Usfm));
+  });
+
+  test('1SA 1 testUSFM', () => {
+    const usjDoc = new UsjReaderWriter(testUSFM1SACh1Usj, usjReaderWriterOptionsParatext3_0);
+
+    const resultingUsfm = usjDoc.toUsfm();
+    expect(resultingUsfm).toBe(testUSFM1SACh1Usfm);
+  });
+
   // Pins closing-marker suppression for implicitly closed char markers. ParatextData emits
   // `closed="false"` on char markers whose closing marker is absent in the source USFM (common for
   // footnote/cross-reference content like \fr and \ft), and editors that skip rendering those
@@ -2968,6 +3250,75 @@ describe('Marker problems are reported once each, not once per occurrence', () =
     // document is malformed, and the writer silently emits the USJ's type instead.
     expect(fewReports.some((report) => report.includes('Mismatching marker type'))).toBe(true);
     expect(manyReports).toHaveLength(fewReports.length);
+  });
+});
+
+describe('shouldAllowInvisibleCharacters (the project setting platformScripture.allowInvisibleCharacters)', () => {
+  const NBSP = '\u00A0';
+  /** A chapter carrying a no-break space and a tilde in verse text and inside a character span. */
+  const usjWithNbspAndTilde: Usj = {
+    type: USJ_TYPE,
+    // testing 3.0. Usj can be any version, but the `Usj` type says only 3.1
+    // eslint-disable-next-line no-type-assertion/no-type-assertion
+    version: '3.0' as typeof USJ_VERSION,
+    content: [
+      { type: 'book', marker: 'id', code: 'MAT', content: [] },
+      { type: 'chapter', marker: 'c', number: '1', sid: 'MAT 1' },
+      {
+        type: 'para',
+        marker: 'p',
+        content: [
+          { type: 'verse', marker: 'v', number: '1', sid: 'MAT 1:1' },
+          `one${NBSP}two three~four `,
+          { type: 'char', marker: 'nd', content: [`five${NBSP}six`] },
+          ' seven',
+        ],
+      },
+    ],
+  };
+
+  function readerWriter(shouldAllowInvisibleCharacters?: boolean): UsjReaderWriter {
+    return new UsjReaderWriter(usjWithNbspAndTilde, {
+      ...usjReaderWriterOptionsParatext3_0,
+      shouldAllowInvisibleCharacters,
+    });
+  }
+
+  test('off (the default): toUsfm spells a no-break space as ~, and a ~ stays ~', () => {
+    const usfm = readerWriter().toUsfm();
+
+    expect(usfm).toContain('one~two three~four \\nd five~six\\nd* seven');
+    expect(usfm).not.toContain(NBSP);
+    expect(readerWriter(false).toUsfm()).toBe(usfm);
+  });
+
+  test('on: toUsfm writes a no-break space and a ~ verbatim and distinct', () => {
+    const usfm = readerWriter(true).toUsfm();
+
+    expect(usfm).toContain(`one${NBSP}two three~four \\nd five${NBSP}six\\nd* seven`);
+  });
+
+  test('either way, USFM indices and USJ locations agree, because ~ and a no-break space are one code unit each', () => {
+    const textAfterNbsps: UsjDocumentLocation = { jsonPath: '$.content[2].content[3]', offset: 1 };
+    const [off, on] = [readerWriter(false), readerWriter(true)];
+
+    const offLocation = off.usjDocumentLocationToUsfmVerseRefVerseLocation(textAfterNbsps);
+    const onLocation = on.usjDocumentLocationToUsfmVerseRefVerseLocation(textAfterNbsps);
+    expect(onLocation).toEqual(offLocation);
+
+    const offIndex = off.usfmVerseLocationToIndexInUsfm(offLocation);
+    expect(on.usfmVerseLocationToIndexInUsfm(onLocation)).toBe(offIndex);
+    expect(off.toUsfm().substring(offIndex)).toMatch(/^seven\s*$/);
+    expect(on.toUsfm().substring(offIndex)).toMatch(/^seven\s*$/);
+  });
+
+  test('either way, search reads the USJ text, so ~ matches only a tilde and a no-break space matches only itself', () => {
+    [false, true].forEach((shouldAllowInvisibleCharacters) => {
+      const rw = readerWriter(shouldAllowInvisibleCharacters);
+
+      expect(rw.search(/~/g).map(({ text }) => text)).toEqual(['~']);
+      expect(rw.search(/\u00A0/g)).toHaveLength(2);
+    });
   });
 });
 

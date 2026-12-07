@@ -145,8 +145,10 @@ function DefaultHomeDecorator(Story: (update?: { args: HomeProps }) => ReactElem
             { projectId },
           ),
         onSendReceiveProject: (projectId) =>
-          alertCommand('paratextBibleSendReceive.sendReceiveProjects', {
+          alertCommand('paratextBibleSendReceive.requestSync', {
             projectIds: [projectId],
+            source: 'home',
+            options: { includeConnected: false },
           }),
         onOpenGetResources: () => alertCommand('platformGetResources.openGetResources'),
         onGetStarted: () => alertCommand('platform.openWindow', { url: GET_STARTED_URL }),
@@ -236,6 +238,69 @@ function SendReceiveErrorDecorator(Story: (update?: { args: HomeProps }) => Reac
 
 export const SendReceiveError: Story = {
   decorators: [SendReceiveErrorDecorator],
+};
+
+/**
+ * A sync is running for the undownloaded shared project `HPUX-S/R`: its row shows a spinner. The
+ * edited project `Pr4--S/R` waits in the sync queue for the next run, so its row shows "Waiting…",
+ * which takes it out of the queue when clicked. Every other row's Get and Sync stays enabled: a
+ * click is queued.
+ */
+function SyncInProgressDecorator(Story: (update?: { args: HomeProps }) => ReactElement) {
+  return (
+    <Story
+      args={{
+        localizedStringsWithLoadingState: [localizedStrings, false],
+        localProjectsInfo: staticLocalProjectsAndResources,
+        sharedProjectsInfo: staticProjectsAndResources,
+        isSendReceiveInProgress: true,
+        activeSendReceiveProjects: ['17'],
+        waitingProjectIds: ['13'],
+        headerContent: (
+          <>
+            <HomeIcon size="36" />
+            <CardTitle>Home</CardTitle>
+          </>
+        ),
+      }}
+    />
+  );
+}
+
+/**
+ * A sync is running. Also what Home shows for a sync started elsewhere: the Sync dialog, auto-sync,
+ * startup or a project switch.
+ */
+export const SyncInProgress: Story = {
+  decorators: [SyncInProgressDecorator],
+};
+
+/**
+ * Home opens while a sync that started elsewhere holds the server list: the spinner shows with a
+ * line saying a sync is running and the projects load when it finishes.
+ */
+function LoadingDuringSyncDecorator(Story: (update?: { args: HomeProps }) => ReactElement) {
+  return (
+    <Story
+      args={{
+        localizedStringsWithLoadingState: [localizedStrings, false],
+        localProjectsInfo: staticLocalProjectsAndResources,
+        remoteProjectsState: 'loading',
+        isServerListExpectedAfterSync: true,
+        isSendReceiveInProgress: true,
+        headerContent: (
+          <>
+            <HomeIcon size="36" />
+            <CardTitle>Home</CardTitle>
+          </>
+        ),
+      }}
+    />
+  );
+}
+
+export const LoadingDuringSync: Story = {
+  decorators: [LoadingDuringSyncDecorator],
 };
 
 /**
@@ -378,8 +443,10 @@ function UnsupportedProjectWithLocalEditsDecorator(
         onOpenProject: (projectId) =>
           alertCommand('platformScriptureEditor.openScriptureEditor', { projectId }),
         onSendReceiveProject: (projectId) =>
-          alertCommand('paratextBibleSendReceive.sendReceiveProjects', {
+          alertCommand('paratextBibleSendReceive.requestSync', {
             projectIds: [projectId],
+            source: 'home',
+            options: { includeConnected: false },
           }),
       }}
     />

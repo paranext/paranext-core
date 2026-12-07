@@ -15,8 +15,10 @@
  * graph from `main.ts` and enforces this.
  */
 
+import type { FocusSubject } from '@papi/core';
 import { logger } from '@papi/frontend';
 import {
+  deepEqual,
   isBlockMarker,
   isLocalizeKey,
   LanguageStrings,
@@ -46,7 +48,7 @@ import {
   showsReadOnlyPreview,
   type NoteSessionUpdateDecision,
 } from './platform-scripture-editor.utils';
-import { EDITOR_OWNERSHIP_WINDOW_MS } from './use-editor-pdp-sync.hook';
+import { EDITOR_OWNERSHIP_WINDOW_MS, type EditorFocusLocation } from './use-editor-pdp-sync.hook';
 import { WRITE_GUARD_RELEASE_AFTER_MS } from './write-in-flight-guard.util';
 
 /**
@@ -229,7 +231,7 @@ export function returnFocusToScriptureTextIfDocumentFocused(
 /**
  * Lands a footnotes-pane row editor's pending edits in the document, then flushes the debounced
  * save that reads the document — for the paths that must not lose the last few keystrokes (page
- * teardown, and an external replace about to overwrite the document).
+ * teardown, and the editor losing its claim on the chapter).
  *
  * The order matters: the row's latest keystrokes sit in the row editor's own live-apply debounce,
  * not yet in the document, so a save flushed first would write the document without them. Landing
@@ -247,6 +249,43 @@ export function flushRowEditsThenSave(
   rowEditor?.flushPendingEdits();
   if (!save.isPending()) return undefined;
   return save.flush();
+}
+
+/**
+ * Throws away the edits the editor has not started saving, for an incoming chapter that is about to
+ * replace the document while the editor has no claim on it: the incoming chapter wins, so these
+ * edits are lost rather than written over it. A footnotes-pane row editor's pending edits are
+ * landed in the document first, so they count as unsaved edits too.
+ *
+ * @param rowEditor The open row editor, or `undefined`/`null` when no row session is open
+ * @param save The web view's debounced save
+ * @returns Whether any unsaved edits were thrown away
+ */
+export function discardRowEditsAndPendingSave(
+  rowEditor: Pick<FootnoteEditorHandle, 'flushPendingEdits'> | null | undefined,
+  save: Pick<FlushableDebouncer<unknown[]>, 'isPending' | 'cancel'>,
+): boolean {
+  rowEditor?.flushPendingEdits();
+  if (!save.isPending()) return false;
+  save.cancel();
+  return true;
+}
+
+/**
+ * Whether a `focusout` event moves focus from inside `container` to somewhere outside it, including
+ * out of the window altogether (the event's `relatedTarget` is `null` then).
+ *
+ * @param container The element focus is leaving, or `null` when it is not rendered
+ * @param target The `focusout` event's target: the element losing focus
+ * @param relatedTarget The `focusout` event's `relatedTarget`: the element gaining focus, if any
+ */
+export function isFocusLeavingContainer(
+  container: Pick<Node, 'contains'> | null | undefined,
+  target: EventTarget | null | undefined,
+  relatedTarget: EventTarget | null | undefined,
+): boolean {
+  if (!container || !(target instanceof Node) || !container.contains(target)) return false;
+  return !(relatedTarget instanceof Node) || !container.contains(relatedTarget);
 }
 
 /**
@@ -281,16 +320,51 @@ export interface EditingSessionActivityInput {
   /**
    * Set when the open note session is the footnotes pane's row editor; `undefined` for the popover.
    * The row editor applies each edit to the text as it is made, as the Scripture editor itself
-   * does, so it holds incoming updates back on the Scripture editor's terms: only while focus is in
-   * the pane and a note was edited there within {@link EDITOR_OWNERSHIP_WINDOW_MS}. The popover
-   * applies nothing until Save, so its session holds them back until it closes or goes stale.
+   * does, so it holds incoming updates back on the Scripture editor's terms (see
+   * {@link doesPaneSessionOwnContent}). The popover applies nothing until Save, so its session holds
+   * them back until it closes or goes stale.
    */
-  paneSession?: {
-    /** Whether DOM focus is inside the footnotes pane. */
-    hasFocus: boolean;
-    /** `Date.now()` of the last edit made in the pane's row editor, or `undefined` if none was. */
-    lastEditAtMs: number | undefined;
-  };
+  paneSession?: PaneEditingSession;
+}
+
+/** An open note session in the footnotes pane's row editor. */
+export interface PaneEditingSession {
+  /** Whether DOM focus is inside the footnotes pane. */
+  hasFocus: boolean;
+  /**
+   * Where the window's focus is. DOM focus in the pane survives a click into another web view, so
+   * only `'thisEditor'` lets the pane claim the text. While focus is `'settling'`,
+   * `useEditorPdpSync` holds the delivery instead, as it does for the Scripture text.
+   */
+  focusLocation: EditorFocusLocation;
+  /**
+   * `Date.now()` of the last edit made in this view — in the Scripture text or the pane's row
+   * editor — or `undefined` if none was. One stamp for both, so a footnote just inserted from the
+   * text (which puts the caret in its row before anything is typed there) or a row clicked right
+   * after typing in the text is held for the rest of the window.
+   */
+  lastEditAtMs: number | undefined;
+}
+
+/**
+ * Whether the footnotes pane owns the chapter's content, as the focused Scripture editor does: a
+ * note session is open in the pane, focus is in the pane, and the view (the text or a pane row) was
+ * edited within {@link EDITOR_OWNERSHIP_WINDOW_MS}. Says nothing about where the window's focus is;
+ * {@link resolveEditingSessionActivity} and `useEditorPdpSync` each decide what that means for an
+ * incoming update.
+ */
+export function doesPaneSessionOwnContent(
+  editingNoteKey: string | undefined,
+  paneSession: PaneEditingSession | undefined,
+  nowMs: number,
+): boolean {
+  return (
+    editingNoteKey !== undefined &&
+    paneSession !== undefined &&
+    paneSession.hasFocus &&
+    paneSession.lastEditAtMs !== undefined &&
+    nowMs - paneSession.lastEditAtMs < EDITOR_OWNERSHIP_WINDOW_MS
+  );
 }
 
 /**
@@ -322,14 +396,14 @@ export interface EditingSessionActivityInput {
  * session suppresses.
  *
  * Tracked as PT-4817. The intended fix is a staleness bound like the note session's refreshed-at
- * bound — a palette session defers only within the editor-ownership window of the last local edit,
- * after which the update applies and the change guard closes the palette — not dismissing the
+ * bound — a palette session defers only within the editor-ownership window of the last edit in this
+ * view, after which the update applies and the change guard closes the palette — not dismissing the
  * palette on unrelated keys. An automatic Send/Receive dismisses the palette before it writes, so
  * that particular collision is closed; other external writers can still be overwritten.
  *
- * A pane session is never reported stale: it stops holding updates back once the user stops editing
- * in it (see {@link EditingSessionActivityInput.paneSession}), and the update it then lets through
- * ends the session itself.
+ * A pane session is never reported stale: it stops holding updates back once nothing in the view
+ * has been edited for the window (see {@link EditingSessionActivityInput.paneSession}), and the
+ * update it then lets through ends the session itself.
  *
  * @returns `isActive` — whether any live session should keep deferring incoming PDP updates;
  *   `isNoteSessionStale` — whether an open note session exceeded the bound (the caller must clear
@@ -344,11 +418,11 @@ export function resolveEditingSessionActivity({
 }: EditingSessionActivityInput): { isActive: boolean; isNoteSessionStale: boolean } {
   const isNoteSessionOpen = editingNoteKey !== undefined;
   if (isNoteSessionOpen && paneSession) {
-    const ownsContent =
-      paneSession.lastEditAtMs !== undefined &&
-      nowMs - paneSession.lastEditAtMs < EDITOR_OWNERSHIP_WINDOW_MS;
     return {
-      isActive: hasPaletteSession || (paneSession.hasFocus && ownsContent),
+      isActive:
+        hasPaletteSession ||
+        (paneSession.focusLocation === 'thisEditor' &&
+          doesPaneSessionOwnContent(editingNoteKey, paneSession, nowMs)),
       isNoteSessionStale: false,
     };
   }
@@ -536,8 +610,8 @@ export type ReadOnlyInputs = {
  *   (which decides whether the formatted view is Preview), rather than relying on the fail-open
  *   default values during that window: a briefly-writable editor is worse than a briefly-read-only
  *   one.
- * - `isDurablyReadOnly`: the same reasons minus the loading states and minus `isSyncBlocked`, a
- *   transient freeze during an automatic Send/Receive rather than a real read-only state. Used for
+ * - `isDurablyReadOnly`: the same reasons minus the loading states, minus `isSyncBlocked` (a
+ *   transient freeze during an automatic Send/Receive rather than a real read-only state). Used for
  *   the tab title so it does not relabel "(Read-only)" and back on every scheduled sync; the
  *   sync-blocked banner already communicates that transient state.
  * - `isReadOnlyForTitle`: `isDurablyReadOnly`, or `undefined` while editability, permission or the
@@ -584,9 +658,11 @@ export function deriveReadOnlyFlags({
  * insert — is directly unit-testable against injected fakes rather than only observable end to
  * end.
  *
- * Checks read-only BEFORE calling `commitSnapshot`: a read-only top-menu click (which reaches this
- * with no prior gate — the menu item itself has no enablement) must not write a forced, empty
- * version-history commit. The refusal is logged, not shown to the user.
+ * Checks read-only BEFORE calling `commitSnapshot`. The menu items are gated by `enabledWhen`
+ * (`adr-menus-gate-declaratively-with-context-keys`), but a request can still reach this while the
+ * editor is read-only — through the editor's keyboard shortcut, a direct command call, or a menu
+ * gate that has not caught up with the editor's state — and a refused insert must not write a
+ * forced, empty version-history commit. The refusal is logged, not shown to the user.
  *
  * @param kind Which textual note to insert.
  * @param hasEditor Whether the editor is currently mounted.
@@ -672,20 +748,28 @@ export interface InsertContextMenuState {
   isReadOnly: boolean;
   canUserCreateComments: boolean;
   isSyncBlocked: boolean;
+  /**
+   * Whether the project is a resource (`platform.isPublished`). A resource can never be edited or
+   * commented on, so it gets no insert items at all rather than disabled ones.
+   */
+  isResource: boolean;
 }
 
 /**
  * Build the editor context-menu insert items. MUST stay in parity with the Insert top-menu's
  * `platformScriptureEditor.insert` column (`contributions/menus.json`, every group in that column)
  * — same items, same order; pinned by the parity test in
- * `platform-scripture-editor.web-view.utils.test.ts`.
+ * `platform-scripture-editor.web-view.utils.test.ts`. A resource gets none of them, mirroring the
+ * `when` that removes the same items from the top menu; the editor then shows only its built-in
+ * clipboard entries.
  */
 export function createInsertContextMenuItems(
   localizedStrings: LanguageStrings,
   actions: InsertContextMenuActions,
   state: InsertContextMenuState,
 ): ContextMenuOptionConfig[] {
-  const { isReadOnly, canUserCreateComments, isSyncBlocked } = state;
+  const { isReadOnly, canUserCreateComments, isSyncBlocked, isResource } = state;
+  if (isResource) return [];
   return [
     {
       title: localizedStrings[INSERT_COMMENT_TITLE_KEY],
@@ -750,4 +834,89 @@ export function createInsertContextMenuItems(
  */
 export function isEditorContextMenuOpen(editorContainer: Element | null | undefined): boolean {
   return isEditorContextMenuOpenFor(editorContainer);
+}
+
+/** The facts one editor web view publishes about itself; both key functions below map over this */
+const EDITOR_WEB_VIEW_CONTEXT_FACTS = [
+  'isReadOnly',
+  'isPreview',
+  'isSyncBlocked',
+  'footnotesPaneVisible',
+  'hasSelection',
+] as const;
+
+function getEditorWebViewContextKeyPrefix(webViewId: string): string {
+  return `platformScriptureEditor.webView.${webViewId}`;
+}
+
+/**
+ * Lists the names of the context keys one editor web view publishes, for removing them when it
+ * closes. Derived from the same fact list as {@link getEditorWebViewContextKeys}, so the two cannot
+ * disagree.
+ *
+ * @param webViewId The web view's id
+ * @returns The full context key names, one per published fact
+ */
+export function getEditorWebViewContextKeyNames(webViewId: string): string[] {
+  const prefix = getEditorWebViewContextKeyPrefix(webViewId);
+  return EDITOR_WEB_VIEW_CONTEXT_FACTS.map((fact) => `${prefix}.${fact}`);
+}
+
+/**
+ * Where keyboard focus is, from this editor's point of view (see {@link EditorFocusLocation}).
+ * Projects the subject to a web view id as core's `getWebViewIdFromFocusSubject` does (extensions
+ * cannot import it at runtime).
+ *
+ * - Another web view, by its iframe or its tab: `'anotherWebView'`.
+ * - This editor's iframe while its document lacks focus: `'settling'` (the subject is stale).
+ * - Anything else is `'thisEditor'`, including `'other'` (menus outside the dock), dialog tabs and
+ *   unknown focus, so the editor's own menus and confirm dialogs never release its hold.
+ *
+ * @param focusSubject The window's current focus subject, `undefined` if unknown
+ * @param ownWebViewId This editor's web view id
+ * @param doesEditorDocumentHaveFocus Whether this editor's document currently has focus
+ */
+export function getEditorFocusLocation(
+  focusSubject: FocusSubject | undefined,
+  ownWebViewId: string,
+  doesEditorDocumentHaveFocus: boolean,
+): EditorFocusLocation {
+  let subjectWebViewId: string | undefined;
+  if (focusSubject?.focusType === 'webView') subjectWebViewId = focusSubject.id;
+  else if (focusSubject?.focusType === 'tab' && focusSubject.tabType === 'webView')
+    subjectWebViewId = focusSubject.id;
+
+  if (subjectWebViewId === undefined) return 'thisEditor';
+  if (subjectWebViewId !== ownWebViewId) return 'anotherWebView';
+  if (focusSubject?.focusType === 'webView' && !doesEditorDocumentHaveFocus) return 'settling';
+  return 'thisEditor';
+}
+
+/**
+ * Whether a selection is a range (start and end differ) rather than a caret.
+ *
+ * @param selection The editor's selection, `undefined` when it reports none
+ * @returns `false` for no selection, a missing end or an end equal to the start
+ */
+export function hasNonCollapsedSelection(selection: SelectionRange | undefined): boolean {
+  if (!selection?.end) return false;
+  return !deepEqual(selection.end, selection.start);
+}
+
+/**
+ * Names the context keys one editor web view publishes about itself, which its menu items'
+ * `enabledWhen` / `checkedWhen` expressions read.
+ *
+ * @param webViewId The web view's id
+ * @param state The facts to publish
+ * @returns Context key name -> value, one entry per published fact
+ */
+export function getEditorWebViewContextKeys(
+  webViewId: string,
+  state: Record<(typeof EDITOR_WEB_VIEW_CONTEXT_FACTS)[number], boolean>,
+): Record<string, boolean> {
+  const prefix = getEditorWebViewContextKeyPrefix(webViewId);
+  return Object.fromEntries(
+    EDITOR_WEB_VIEW_CONTEXT_FACTS.map((fact) => [`${prefix}.${fact}`, state[fact]]),
+  );
 }

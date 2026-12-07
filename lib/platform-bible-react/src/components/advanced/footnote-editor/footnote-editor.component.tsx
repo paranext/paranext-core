@@ -21,6 +21,7 @@ import {
 import { Copy } from 'lucide-react';
 import {
   isImeCompositionKeyEvent,
+  refusesTypedMarkerTrigger,
   type MarkerPaletteKeyEvent,
 } from '@/components/advanced/marker-palette-keydown.util';
 import {
@@ -54,7 +55,6 @@ import {
   deepEqual,
   getErrorMessage,
   isPlatformError,
-  truncateToCopyLimit,
   type PaletteItem,
 } from 'platform-bible-utils';
 import type { PaletteDriver, PaletteKeyForwarding } from 'platform-bible-utils/experimental';
@@ -79,7 +79,11 @@ import { FootnoteTypeDropdown } from './footnote-type-dropdown.component';
 import { FootnoteCallerType, FootnoteEditorLocalizedStrings } from './footnote-editor.types';
 import { isEditorContextMenuOpenFor } from '../editor-context-menu.util';
 import { MarkerMenu } from '../marker-menu.component';
-import { generateInlineMarkerMenuListItems, isUnclosedNoteOp } from './footnote-editor.utils';
+import {
+  generateInlineMarkerMenuListItems,
+  getWholeNoteSelection,
+  isUnclosedNoteOp,
+} from './footnote-editor.utils';
 import { FootnoteCaretPosition } from '../footnotes/footnotes.types';
 
 /**
@@ -696,7 +700,7 @@ export default function FootnoteEditor({
       // "Insert cross-reference" / "Insert comment" items). Those items' onSelect closures are
       // bound to the OUTER main-document editorRef, so surfacing them inside this popover would
       // let a right-click here silently mutate the main document. The popover keeps only the
-      // built-in Cut/Copy/Paste context-menu items.
+      // built-in Cut/Copy/Paste/Paste as Plain Text context-menu items.
       contextMenu: undefined,
       markerMenuTrigger: defaultMarkerMenuTrigger,
       hasExternalUI: true,
@@ -1112,16 +1116,45 @@ export default function FootnoteEditor({
     }
   }, [scrRef.book, scrRef.chapterNum]);
 
-  const handleCopy = async () => {
-    const editorInput = editorParentRef.current?.getElementsByClassName('editor-input')[0];
-    if (!editorInput?.textContent) return;
-    // The Copy button honors the same copy limit as a copy from the editor itself.
-    const text = truncateToCopyLimit(editorInput.textContent, editorOptions.copyLimit);
-    if (!text) return;
+  /**
+   * Copies the whole note through the editor's own copy, so the clipboard gets what Ctrl+C on the
+   * note puts there: its USFM, with each space the editor displays as a no-break space written as a
+   * space and a stored no-break space as the project spells it, cut to the copy limit the way the
+   * editor cuts any copy (a note that does not fit whole copies nothing).
+   *
+   * The copy works on the editor's selection, so the note is selected for it and the user's
+   * selection is put back afterwards — all in this one handler: the editor commits the three
+   * selection changes as one, so the caret never visibly leaves where it was and a marker edit
+   * pending under it is not settled by a departure. When focus left the editor for the click,
+   * Lexical may have dropped the selection; the one captured as focus left is then what the user
+   * last saw, and the note's own text is the last resort, as {@link restoreSelectionIfLost} chooses.
+   * The copy moves DOM focus into the editor, so focus goes back to whatever held it — the Copy
+   * button itself after a click.
+   */
+  const handleCopy = () => {
+    const editor = editorRef.current;
+    const wholeNote = getWholeNoteSelection(editor?.getUsj());
+    if (!editor || !wholeNote) return;
+    const ownerDocument = editorParentRef.current?.ownerDocument ?? document;
+    const { activeElement: focusedBefore } = ownerDocument;
+    const selectionBefore = editor.getSelection() ?? lastFocusOutSelectionRef.current;
+    editor.setSelection(wholeNote);
     try {
-      await navigator.clipboard.writeText(text);
-    } catch (error) {
-      console.warn(`Could not copy the footnote to the clipboard: ${getErrorMessage(error)}`);
+      editor.copy();
+    } finally {
+      // A copy that throws still leaves the user's selection and focus where they were.
+      if (selectionBefore) editor.setSelection(selectionBefore);
+      else editor.selectNote(0);
+      // Reading the selection back commits the queued selection update now (it answers against the
+      // document `getUsj` would return), and that commit is what moves DOM focus into the editor, so
+      // focus can only be handed back after it.
+      editor.getSelection();
+      if (ownerDocument.activeElement !== focusedBefore) {
+        if (focusedBefore instanceof HTMLElement && focusedBefore !== ownerDocument.body)
+          focusedBefore.focus({ preventScroll: true });
+        else if (ownerDocument.activeElement instanceof HTMLElement)
+          ownerDocument.activeElement.blur();
+      }
     }
   };
 
@@ -1260,15 +1293,20 @@ export default function FootnoteEditor({
     ],
   );
 
-  const showInlineMarkersMenu = useCallback(() => {
+  /**
+   * Opens the inline markers menu at the DOM selection.
+   *
+   * @returns `false` if there is no selection to anchor the menu or no marker items to offer.
+   */
+  const showInlineMarkersMenu = useCallback((): boolean => {
     // Only shows the markers menu if there is currently a selection in the editor and there are
     // existing marker menu items to be shown
     const currentSelection = window.getSelection();
     if (!inlineMarkerMenuItems.length || !currentSelection || currentSelection.rangeCount === 0)
-      return;
+      return false;
     // A selection with nothing to anchor to has nowhere to place the menu.
     const contextElement = editorParentRef.current;
-    if (!contextElement) return;
+    if (!contextElement) return false;
     const range = currentSelection.getRangeAt(0).cloneRange();
     markersMenuAnchor.setSource({
       measure: () => {
@@ -1278,6 +1316,7 @@ export default function FootnoteEditor({
       contextElement,
     });
     setShowMarkersMenu(true);
+    return true;
   }, [inlineMarkerMenuItems, markersMenuAnchor]);
 
   /**
@@ -1443,16 +1482,19 @@ export default function FootnoteEditor({
   // Need to add a window listener for click events that will close the markers menu when you click
   // outside. There is another `onClick` listener for the marker menu that prevents click events
   // from being passed to this listener if the marker menu is being clicked. Those click events are
-  // handled separately.
+  // handled separately. A click in another iframe or the main toolbar never reaches this document,
+  // so the window's blur stands in for it.
   useEffect(() => {
     const clickListener = () => {
       if (showMarkersMenu) setShowMarkersMenu(false);
     };
 
     window.addEventListener('click', clickListener);
+    window.addEventListener('blur', clickListener);
 
     return () => {
       window.removeEventListener('click', clickListener);
+      window.removeEventListener('blur', clickListener);
     };
   }, [showMarkersMenu]);
 
@@ -1591,6 +1633,49 @@ export default function FootnoteEditor({
       };
     }
 
+    // Enter inside the note is the `\fp` footnote-paragraph break only in the editor's marker-edit
+    // engine, which runs only when markers are editable. Here Enter (and Shift+Enter) would be
+    // Lexical's own paragraph split / line break: the split puts the caret in the scaffolding
+    // paragraph after the note, where whatever is typed next is dropped on Save (Save writes only
+    // the note). So Enter does nothing here, as the editor's own `NoteEnterGuardPlugin` also
+    // swallows Enter inside a note in these views. Claimed in CAPTURE so Lexical's root-element
+    // listeners never see it; `beforeinput` covers the platforms and input methods that request
+    // the break without a keydown.
+    // TODO(PT-4909): Let Enter insert `\fp` here once these views support it.
+    const isEditorFocusedWithoutMenu = () => {
+      const editorInput = getEditorInput();
+      if (!editorInput || document.activeElement !== editorInput) return false;
+      // The popover's own right-click menu takes Enter to run its highlighted item.
+      return !isEditorContextMenuOpenFor(editorParentRef.current);
+    };
+    const swallowEnter = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || isImeCompositionKeyEvent(event)) return;
+      if (!isEditorFocusedWithoutMenu()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const swallowParagraphInput = (event: InputEvent) => {
+      if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return;
+      if (!isEditorFocusedWithoutMenu()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    // Where the editor refuses a typed `\` (see `refusesTypedMarkerTrigger`), the trigger is claimed
+    // here, in capture, whenever it is used — the menu opens, or this popover's right-click menu
+    // swallows it as the main editor's does.
+    const claimTriggerInHiddenView = (event: KeyboardEvent) => {
+      if (event.key !== defaultMarkerMenuTrigger || showMarkersMenu) return;
+      if (isImeCompositionKeyEvent(event)) return;
+      const editorInput = getEditorInput();
+      if (!editorInput || document.activeElement !== editorInput) return;
+      if (isEditorContextMenuOpenFor(editorParentRef.current) || showInlineMarkersMenu()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const isHiddenMarkerView = refusesTypedMarkerTrigger(options.view?.markerMode);
+
     const handleKeyDown = (event: KeyboardEvent) => {
       const editorInput = getEditorInput();
       // Shows the marker menu if it isn't already being shown and if the editor is currently selected
@@ -1609,9 +1694,17 @@ export default function FootnoteEditor({
     };
 
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', swallowEnter, { capture: true });
+    document.addEventListener('beforeinput', swallowParagraphInput, { capture: true });
+    if (isHiddenMarkerView)
+      document.addEventListener('keydown', claimTriggerInHiddenView, { capture: true });
 
     return () => {
+      if (isHiddenMarkerView)
+        document.removeEventListener('keydown', claimTriggerInHiddenView, { capture: true });
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', swallowEnter, { capture: true });
+      document.removeEventListener('beforeinput', swallowParagraphInput, { capture: true });
     };
   }, [
     showMarkersMenu,

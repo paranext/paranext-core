@@ -1,11 +1,17 @@
 import { vi } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import {
+  OverlayContextMenu,
   OverlayContextMenuPresentational,
   OverlayContextMenuItem,
   OverlayContextMenuResult,
 } from './overlay-context-menu.component';
+
+vi.mock('@renderer/hooks/papi-hooks', () => ({
+  useLocalizedStrings: vi.fn(() => [{}]),
+}));
 
 // Radix DropdownMenu uses ResizeObserver internally; jsdom doesn't provide it, so we stub a no-op
 // implementation. The methods intentionally don't use `this` since they're empty stubs.
@@ -46,6 +52,34 @@ describe('OverlayContextMenuPresentational', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Paste' }));
 
     expect(onSelect).toHaveBeenCalledWith({ itemId: 'paste' } satisfies OverlayContextMenuResult);
+  });
+
+  it('should ignore the outside press a window blur produces', async () => {
+    const onDismiss = vi.fn();
+
+    render(
+      <OverlayContextMenuPresentational
+        items={[{ type: 'item', id: 'copy', label: 'Copy' }]}
+        position={position}
+        onSelect={vi.fn()}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    // Radix attaches its outside-press listener on the next tick
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    // The shared wrapper answers a window blur with a marked outside press
+    fireEvent.blur(window);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // Positive control: an ordinary outside press still dismisses
+    fireEvent.pointerDown(document.body);
+    expect(onDismiss).toHaveBeenCalled();
   });
 
   it('should not call onSelect when a disabled item is clicked', () => {
@@ -158,6 +192,74 @@ describe('OverlayContextMenuPresentational', () => {
 
       vi.useRealTimers();
     });
+
+    describe('when the items change while open', () => {
+      const renameSubmenu = (rename: OverlayContextMenuItem): OverlayContextMenuItem => ({
+        type: 'submenu',
+        id: 'ext.more',
+        label: 'More Actions',
+        items: [rename],
+      });
+      const rename: OverlayContextMenuItem = { type: 'item', id: 'rename', label: 'Rename' };
+
+      function renderOpenSubmenu(items: OverlayContextMenuItem[]) {
+        vi.useFakeTimers();
+        const view = render(
+          <OverlayContextMenuPresentational
+            items={items}
+            position={position}
+            onSelect={vi.fn()}
+            onDismiss={vi.fn()}
+          />,
+        );
+        fireEvent.pointerEnter(screen.getByText('More Actions'));
+        act(() => {
+          vi.advanceTimersByTime(200);
+        });
+        return view;
+      }
+
+      function rerenderWith(view: ReturnType<typeof render>, items: OverlayContextMenuItem[]) {
+        view.rerender(
+          <OverlayContextMenuPresentational
+            items={items}
+            position={position}
+            onSelect={vi.fn()}
+            onDismiss={vi.fn()}
+          />,
+        );
+      }
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('keeps an open submenu open when an item appears above it', () => {
+        const view = renderOpenSubmenu([renameSubmenu(rename)]);
+        expect(screen.getByText('Rename')).toBeInTheDocument();
+
+        rerenderWith(view, [{ type: 'item', id: 'ext.new', label: 'New' }, renameSubmenu(rename)]);
+
+        expect(screen.getByText('Rename')).toBeInTheDocument();
+      });
+
+      it('disables a submenu item in place', () => {
+        const view = renderOpenSubmenu([renameSubmenu(rename)]);
+
+        const disabledRename: OverlayContextMenuItem = {
+          type: 'item',
+          id: 'rename',
+          label: 'Rename',
+          disabled: true,
+        };
+        rerenderWith(view, [renameSubmenu(disabledRename)]);
+
+        expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+      });
+    });
   });
 
   describe('dismissal', () => {
@@ -203,6 +305,104 @@ describe('OverlayContextMenuPresentational', () => {
     });
   });
 
+  describe('reporting Escape', () => {
+    it('reports Escape in the menu before it dismisses', () => {
+      const calls: string[] = [];
+
+      render(
+        <OverlayContextMenuPresentational
+          items={[{ type: 'item', id: 'copy', label: 'Copy' }]}
+          position={position}
+          onSelect={vi.fn()}
+          onDismiss={() => calls.push('dismiss')}
+          onEscape={() => calls.push('escape')}
+        />,
+      );
+
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+      expect(calls).toEqual(['escape', 'dismiss']);
+    });
+
+    it('reports Escape pressed inside a submenu, which closes the whole menu', () => {
+      const calls: string[] = [];
+
+      render(
+        <OverlayContextMenuPresentational
+          items={[
+            {
+              type: 'submenu',
+              label: 'More',
+              items: [{ type: 'item', id: 'inner', label: 'Inner' }],
+            },
+          ]}
+          position={position}
+          onSelect={vi.fn()}
+          onDismiss={() => calls.push('dismiss')}
+          onEscape={() => calls.push('escape')}
+        />,
+      );
+
+      const trigger = screen.getByRole('menuitem', { name: 'More' });
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+      const inner = screen.getByRole('menuitem', { name: 'Inner' });
+      fireEvent.keyDown(inner, { key: 'Escape' });
+
+      expect(calls).toEqual(['escape', 'dismiss']);
+    });
+
+    it('writes the overlay id to the menu content and to its submenu content', () => {
+      render(
+        <OverlayContextMenuPresentational
+          items={[
+            {
+              type: 'submenu',
+              label: 'More',
+              items: [{ type: 'item', id: 'inner', label: 'Inner' }],
+            },
+          ]}
+          position={position}
+          onSelect={vi.fn()}
+          onDismiss={vi.fn()}
+          overlayId="menu-x"
+        />,
+      );
+
+      expect(screen.getByRole('menu')).toHaveAttribute('data-overlay-id', 'menu-x');
+      const trigger = screen.getByRole('menuitem', { name: 'More' });
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+      const inner = screen.getByRole('menuitem', { name: 'Inner' });
+      expect(inner.closest('[data-overlay-id="menu-x"]')).not.toBeNull();
+    });
+
+    it('does not report an outside press as Escape', async () => {
+      const onEscape = vi.fn();
+      const onDismiss = vi.fn();
+
+      render(
+        <OverlayContextMenuPresentational
+          items={[{ type: 'item', id: 'copy', label: 'Copy' }]}
+          position={position}
+          onSelect={vi.fn()}
+          onDismiss={onDismiss}
+          onEscape={onEscape}
+        />,
+      );
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+
+      fireEvent.pointerDown(document.body);
+
+      expect(onDismiss).toHaveBeenCalled();
+      expect(onEscape).not.toHaveBeenCalled();
+    });
+  });
+
   describe('scale', () => {
     const items: OverlayContextMenuItem[] = [{ type: 'item', id: 'copy', label: 'Copy' }];
 
@@ -220,6 +420,27 @@ describe('OverlayContextMenuPresentational', () => {
       // jsdom leaves an unassigned inline style property `undefined` rather than '', so check both.
       expect(menu.style.zoom || '').toBe('');
       expect(menu.style.maxWidth).toBe('');
+    });
+  });
+
+  describe('OverlayContextMenu', () => {
+    it("requests the menu's prefetched keys", () => {
+      render(
+        <OverlayContextMenu
+          overlay={{
+            type: 'contextMenu',
+            id: 'menu-1',
+            webViewId: 'wv',
+            items: [{ type: 'item', id: 'a', label: '%a%' }],
+            localizeKeys: ['%a%', '%b%'],
+            position,
+            resolve: vi.fn(),
+            reject: vi.fn(),
+          }}
+        />,
+      );
+
+      expect(useLocalizedStrings).toHaveBeenCalledWith(['%a%', '%b%']);
     });
   });
 });
