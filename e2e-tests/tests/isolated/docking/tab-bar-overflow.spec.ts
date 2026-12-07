@@ -48,7 +48,7 @@ const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 
 /**
  * The overflow list that is open. rc-tabs keeps each group's list in the DOM once it has opened,
- * hidden, so a window with two crowded groups holds two.
+ * marking a closed one `dock-dropdown-hidden`, so a window with two crowded groups holds two.
  */
 const OPEN_OVERFLOW_LIST = '.dock-dropdown:not(.dock-dropdown-hidden) .dock-dropdown-menu';
 
@@ -92,7 +92,7 @@ const MIN_TITLE_TO_CLOSE_GAP_PX = 12;
 /** What one header shows: its web view id, width, and whether its title is cut short */
 type HeaderState = { id: string; width: number; isShortened: boolean; isInBar: boolean };
 
-/** What one tab bar shows; `overflowButtonWidth` includes the gap before the button */
+/** What one tab bar shows; `overflowButtonWidth` includes the space before the button */
 type BarState = { headers: HeaderState[]; hasOverflowButton: boolean; overflowButtonWidth: number };
 
 // #region probes
@@ -120,14 +120,16 @@ async function readBar(page: Page, panelId: string): Promise<BarState> {
       '.dock-nav-operations:not(.dock-nav-operations-hidden)',
     );
     const overflowButtonRect = overflowButton?.getBoundingClientRect();
-    const barGap = parseFloat(
-      getComputedStyle(panel.querySelector('.dock-extra-content') ?? panel).columnGap,
-    );
+    const extraContentRect = panel.querySelector('.dock-extra-content')?.getBoundingClientRect();
     return {
       headers,
       hasOverflowButton: !!overflowButton,
-      // The button's box plus the gap the bar puts before it (`$tab-bar-extra-gap`)
-      overflowButtonWidth: overflowButtonRect ? overflowButtonRect.width + barGap : 0,
+      // The room the button takes from the bar: from the end of the content before it (the "+"
+      // button's box) to its own end, so any space between the two counts too
+      overflowButtonWidth:
+        overflowButtonRect && extraContentRect
+          ? overflowButtonRect.right - extraContentRect.right
+          : (overflowButtonRect?.width ?? 0),
     };
   }, panelSelector(panelId));
 }
@@ -259,6 +261,10 @@ async function waitForBarToSettle(page: Page, panelId: string): Promise<void> {
 
 /** Open the panel's overflow list and wait for its rows. */
 async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
+  expect(
+    (await readBar(page, panelId)).hasOverflowButton,
+    `group ${panelId} no longer overflows, so it has no overflow list to open`,
+  ).toBe(true);
   const list = page.locator(OPEN_OVERFLOW_LIST);
   await expect(async () => {
     await panelLocator(page, panelId).locator('.dock-nav-more').hover();
@@ -344,12 +350,15 @@ test.describe('crowded Power-mode tab bar', () => {
       }
     });
 
-    expect(steps[0].bar.hasOverflowButton, `no overflow list at ${steps[0].width}px`).toBe(false);
+    expect(
+      steps[0].bar.hasOverflowButton,
+      `the overflow list already shows at ${steps[0].width}px; the sweep must start wider`,
+    ).toBe(false);
     const overflowIndex = steps.findIndex((step) => step.bar.hasOverflowButton);
     expect(
       overflowIndex,
-      `some width down to ${steps[steps.length - 1].width}px moved a tab into the overflow list ` +
-        `(a floating group that stops shrinking above that would also fail here)`,
+      `no tab moved into the overflow list down to ${steps[steps.length - 1].width}px ` +
+        `(or the floating group stopped shrinking above that)`,
     ).toBeGreaterThan(0);
 
     await test.step('both headers stay in the bar, shortened, before the list appears', async () => {
@@ -398,9 +407,10 @@ test.describe('crowded Power-mode tab bar', () => {
       // bar while it shows, so today a hidden tab returns only once the group is wider, by about
       // that width, than where it was hidden. This step pins that it does return within that
       // width; a fix would let it return at the width where it was hidden.
-      const latestReturnAt = hiddenAt + hiddenBar.overflowButtonWidth + RESIZE_STEP_PX;
+      const latestReturnAt =
+        hiddenAt + hiddenBar.overflowButtonWidth + RESIZE_STEP_PX + ROUNDING_SLACK_PX;
       let returnedAt: number | undefined;
-      for (let width = hiddenAt + 10; width <= latestReturnAt + 10; width += 10) {
+      for (let width = hiddenAt + 10; width <= latestReturnAt; width += 10) {
         // Sequential on purpose: each resize must settle before the next one is read
         // eslint-disable-next-line no-await-in-loop
         const settled = await resizeFloat(page, panelId, width);
@@ -414,8 +424,8 @@ test.describe('crowded Power-mode tab bar', () => {
       }
       expect(
         returnedAt,
-        `the hidden tab came back by ${latestReturnAt}px: where it was hidden (${hiddenAt}px) ` +
-          `plus the overflow button (${hiddenBar.overflowButtonWidth}px)`,
+        `the hidden tab did not come back by ${latestReturnAt}px: where it was hidden ` +
+          `(${hiddenAt}px) plus the overflow button (${hiddenBar.overflowButtonWidth}px) and a step`,
       ).toBeDefined();
     });
   });
@@ -530,11 +540,18 @@ test.describe('crowded Power-mode tab bar', () => {
       const remaining = barTabIds.slice(1);
       await resizeFloat(page, barPanelId, 320);
       // An active last tab keeps the bar scrolled to its end, so the first visible header is cut off
-      // at its start. When it is not active, it may be hidden, so pick it from the overflow list.
+      // at its start. Activate it by its header when that is in the bar, else from the list.
       const lastTab = remaining[remaining.length - 1];
       if ((await activeTabId(page, barPanelId)) !== lastTab) {
-        await openOverflowList(page, barPanelId);
-        await overflowRow(page, lastTab).locator('.platform-tab-title-text').click();
+        const lastHeader = (await readBar(page, barPanelId)).headers.find(
+          (header) => header.id === lastTab,
+        );
+        if (lastHeader?.isInBar) {
+          await tabButton(page, lastTab).locator('.platform-tab-title-text').click();
+        } else {
+          await openOverflowList(page, barPanelId);
+          await overflowRow(page, lastTab).locator('.platform-tab-title-text').click();
+        }
         await expect.poll(() => activeTabId(page, barPanelId)).toBe(lastTab);
       }
       await waitForBarToSettle(page, barPanelId);
