@@ -128,12 +128,14 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   /**
    * Gets an extension's project data identified by `dataScope` in this project
    *
-   * A stored document that cannot be decoded as text is never returned with characters replaced:
-   * the call rejects instead, so a caller cannot mistake a corrupt document for a good one. Do not
-   * answer that rejection by writing a fresh value, which would overwrite whatever the document
-   * still holds. For a document that is not valid UTF-8, the Paratext project's PDP rejects with a
-   * `PlatformError` whose `code` is `DATA_LOSS` and whose message names the `extensionName` and
-   * `dataQualifier`.
+   * The Paratext project's PDP rejects a document that is not valid UTF-8 with a `PlatformError`
+   * whose `code` is `DATA_LOSS` and whose message names the `extensionName` and `dataQualifier`,
+   * rather than resolving with characters replaced. A document that starts with a UTF-16 or UTF-32
+   * byte order mark is the exception: it is decoded leniently in that encoding. Other PDPs should
+   * likewise reject when a stored document cannot be decoded as text.
+   *
+   * Treat a rejection as unknown contents, never as an empty document: writing a fresh value
+   * overwrites whatever the document still holds.
    *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider
@@ -144,10 +146,10 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   /**
    * Sets an extension's project data identified by `dataScope` in this project
    *
-   * The Paratext project's PDP rejects `data` that holds an unpaired surrogate (which has no UTF-8
-   * encoding) instead of storing a replacement character, and it leaves the stored document
-   * unchanged. A call from TypeScript with such `data` is refused earlier, when the request is
-   * deserialized, so its rejection does not carry `INVALID_ARGUMENT`.
+   * The Paratext project's PDP rejects `data` that is `undefined`, `null`, or holds an unpaired
+   * surrogate (which has no UTF-8 encoding) and leaves the stored document unchanged; pass `""` to
+   * clear a document. A call from TypeScript with an unpaired surrogate is refused earlier, when
+   * the request is deserialized, so its rejection does not carry `INVALID_ARGUMENT`.
    *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider
