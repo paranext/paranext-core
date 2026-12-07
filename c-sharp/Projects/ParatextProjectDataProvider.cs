@@ -1946,6 +1946,13 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         if (settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE)
             return CopyrightNotice.FromScrText(scrText);
 
+        // The project type and base project are parts of the one TranslationInfo setting
+        if (settingName == ProjectSettingsNames.PB_PROJECT_TYPE)
+            return scrText.Settings.TranslationInfo.Type.InternalValue;
+        if (settingName == ProjectSettingsNames.PB_BASE_PROJECT_ID)
+            return scrText.Settings.TranslationInfo.BaseProjectGuid?.ToString().ToUpperInvariant()
+                ?? "";
+
         // Text direction comes from the project's ldml file, not from Settings.xml
         if (paratextSettingName == ProjectSettingsNames.PT_TEXT_DIRECTION)
             return scrText.RightToLeft ? "rtl" : "ltr";
@@ -2069,6 +2076,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE
             || settingName == ProjectSettingsNames.PB_IS_REGISTERED
             || settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR
+            || settingName == ProjectSettingsNames.PB_PROJECT_TYPE
+            || settingName == ProjectSettingsNames.PB_BASE_PROJECT_ID
         )
             throw new InvalidOperationException($"{settingName} is a read-only computed setting.");
 

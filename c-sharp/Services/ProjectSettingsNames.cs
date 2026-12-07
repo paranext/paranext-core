@@ -60,6 +60,22 @@ public sealed class ProjectSettingsNames
     /// </summary>
     public const string PB_COPYRIGHT_NOTICE = "platformScripture.copyrightNotice";
 
+    /// <summary>
+    /// The project's type: the internal value of <c>TranslationInfo.Type</c> (e.g. "Standard",
+    /// "BackTranslation", "Daughter"). A computed, read-only setting: Settings.xml stores the type
+    /// and the base project together in one <c>TranslationInfo</c> value, so no Paratext setting
+    /// name maps to the type alone.
+    /// </summary>
+    public const string PB_PROJECT_TYPE = "platformScripture.projectType";
+
+    /// <summary>
+    /// The id of the project this one is based on (<c>TranslationInfo.BaseProjectGuid</c>), in the
+    /// uppercase form of PAPI project ids. An empty string when the project has no base project or
+    /// <c>TranslationInfo</c> names the base only by its short name (no GUID). A computed, read-only
+    /// setting, like <see cref="PB_PROJECT_TYPE"/>.
+    /// </summary>
+    public const string PB_BASE_PROJECT_ID = "platformScripture.baseProjectId";
+
     public const string PB_TEXT_DIRECTION = "platform.textDirection";
     public const string PT_TEXT_DIRECTION = "TextDirection";
 

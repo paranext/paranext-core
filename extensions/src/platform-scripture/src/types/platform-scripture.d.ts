@@ -3737,6 +3737,23 @@ declare module 'papi-shared-types' {
      * settings surface.
      */
     'platformScripture.copyrightNotice': CopyrightNotice;
+
+    /**
+     * The project's type, as Paratext stores it in the `TranslationInfo` field of `Settings.xml`:
+     * e.g. `Standard`, `BackTranslation`, `Daughter`, `TransliterationManual`,
+     * `TransliterationWithEncoder`, `StudyBibleAdditions`, or `Auxiliary`. Read-only through the
+     * settings surface.
+     */
+    'platformScripture.projectType': string;
+
+    /**
+     * The project ID of the project this project is based on (e.g. the project a back translation
+     * or daughter translates), as named in the `TranslationInfo` field of `Settings.xml`. Empty
+     * string when the project has no base project or `TranslationInfo` names the base only by its
+     * short name. The base project might not be available on this machine. Read-only through the
+     * settings surface.
+     */
+    'platformScripture.baseProjectId': string;
   }
 
   export interface NetworkEvents {
