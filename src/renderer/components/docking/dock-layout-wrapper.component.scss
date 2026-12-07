@@ -443,22 +443,23 @@ can currently reach. */
 }
 
 // Power mode: tab headers shrink to equal widths and shorten their titles with an ellipsis before
-// rc-tabs moves any tab into the overflow list. rc-tabs decides what overflows from the headers'
-// rendered widths, so narrower headers delay the overflow by themselves.
+// any tab moves into the overflow list. The tab list (power-tab-nav-list.component.tsx) decides how
+// many tabs it shows from each tab's floor, which its hidden measuring row rebuilds from the same
+// sizes (`_tab-bar-metrics.scss`); keep the two in step.
 //
 // Equal widths: `flex: 1 1 0` shares the bar's room equally among the headers, and the
 // `max-width: max-content` above keeps a header whose whole title fits in its share at its own
-// width, handing the rest to the others. With room for every full title nothing shrinks.
+// width, handing the rest to the others. With room for every full title nothing shrinks. While
+// some tabs are in the overflow list, the tab list lifts that cap so the shown headers fill the bar.
 //
 // The floor is the icon plus about eight characters of title and the ellipsis, or the whole title
 // when that is shorter. It is the minimum of the title text's grid column, set by a hidden copy of
 // the title capped at the floor width (`.platform-tab-title-floor`, rendered by the tab title in
 // Power mode) in the same grid cell, rather than by a `min-width` on the header: a grid column adds
-// only its minimum to its container's min-content width, so every box from the title up to
-// `.dock-nav-list` gets the floor as its automatic minimum (`min-width: auto`) while its natural
-// width still fits the whole title. That keeps `.dock-nav-list` at least as wide as its headers
-// once they all reach the floor, which rc-tabs needs: it reads the list's `offsetWidth` as the
-// width of its content when it scrolls the active tab into view and decides which tabs overflow.
+// only its minimum to its container's min-content width, so every box from the title up to the
+// header gets the floor as its automatic minimum (`min-width: auto`) while its natural width still
+// fits the whole title. A drawn header therefore never gets narrower than the floor the tab list
+// counted for it.
 $power-tab-title-text-min-width: tab-bar-metrics.$power-tab-title-text-min-width;
 
 $tab-close-icon-size: tab-bar-metrics.$tab-close-icon-size;
@@ -507,10 +508,9 @@ $power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
 // An inactive header shows its close button only on hover, so the room kept for it is the first
 // thing to give way as the header shrinks; the title shortens only once that room is gone. The
 // button itself is placed over the header's end, taking no room, so hovering changes no width
-// or layout (rc-tabs measures header widths, and the tab-bar drop zone depends on them). The room
-// is kept by a spacer instead: a grid with one `minmax(0, room)` column adds the room to the
-// header's natural width but nothing to its narrowest, and its huge shrink factor makes it give
-// way before the title. With room for every full title, an inactive header is exactly as wide as
+// or layout (the tab-bar drop zone depends on header widths). The room is kept by a spacer
+// instead: a grid with one `minmax(0, room)` column adds the room to the header's natural width
+// but nothing to its narrowest, and its huge shrink factor makes it give way before the title. With room for every full title, an inactive header is exactly as wide as
 // the active one, so activating a tab shifts nothing.
 [data-interface-mode='power'] .dock-style-platform-bible .dock-tab:not(.dock-tab-active) {
   .drag-initiator {
