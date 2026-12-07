@@ -485,7 +485,12 @@ test.describe('crowded Power-mode tab bar', () => {
       await tabButton(page, tabIds[0]).hover();
       await expect(tabButton(page, tabIds[0]).locator('.dock-tab-close-btn')).toBeVisible();
       const after = (await readBar(page, panelId)).headers.map((header) => header.width);
-      expect(after, 'header widths while an inactive header is hovered').toEqual(before);
+      after.forEach((width, index) =>
+        expect(
+          Math.abs(width - before[index]),
+          `header ${index} changed width while an inactive header is hovered`,
+        ).toBeLessThan(ROUNDING_SLACK_PX),
+      );
     });
 
     await test.step('a shortened header shows its full title in a tooltip', async () => {

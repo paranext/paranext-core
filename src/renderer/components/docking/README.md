@@ -138,7 +138,7 @@ rc-tabs, which rc-dock renders its tab bars with, is installed at `11.16.1` (hoi
 (`rc-tabs-visible-range-patch.test.tsx` pins it):
 
 - `TabNavList`/`TabNode`: a tab outside the bar's visible range, at either end, gets
-  `.dock-tab-outside-range`, which Power mode hides with `visibility: hidden` (it keeps its place, so
+  `.dock-tab-outside-range` (never the active tab, which rc-tabs keeps in view), which Power mode hides with `visibility: hidden` (it keeps its place, so
   rc-tabs' measurements don't change): a tab is shown whole in the bar or only in the overflow list.
 
 A changed patch is not picked up by an existing install: patch-package fails to apply it over the

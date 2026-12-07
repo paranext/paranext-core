@@ -31,18 +31,10 @@ index eca033e..6dc226a 100644
      onClick: onInternalClick
    }, /*#__PURE__*/React.createElement("div", {
 diff --git a/node_modules/rc-tabs/es/TabNavList/index.js b/node_modules/rc-tabs/es/TabNavList/index.js
-index 60d1095..844e80c 100644
+index 60d1095..9413041 100644
 --- a/node_modules/rc-tabs/es/TabNavList/index.js
 +++ b/node_modules/rc-tabs/es/TabNavList/index.js
-@@ -286,6 +286,7 @@ function TabNavList(props, ref) {
-       visibleStart = _useVisibleRange2[0],
-       visibleEnd = _useVisibleRange2[1];
- 
-+
-   var tabNodeStyle = {};
- 
-   if (tabPosition === 'top' || tabPosition === 'bottom') {
-@@ -294,6 +295,13 @@ function TabNavList(props, ref) {
+@@ -294,6 +294,15 @@ function TabNavList(props, ref) {
      tabNodeStyle.marginTop = tabBarGutter;
    }
  
@@ -51,16 +43,18 @@ index 60d1095..844e80c 100644
 +   *
 +   * Every tab gets `outsideRange` when it lies outside the visible range, at either end of the bar,
 +   * so it can be hidden there: it is in the overflow list instead, and drawing it half cut off in
-+   * the bar as well is confusing.
++   * the bar as well is confusing. The active tab never does: rc-tabs keeps it scrolled into view,
++   * and it falls outside the range only when the bar is narrower than it, when part of it beats
++   * none of it.
 +   */
    var tabNodes = tabs.map(function (tab, i) {
      var key = tab.key;
      return /*#__PURE__*/React.createElement(TabNode, {
-@@ -307,6 +315,7 @@ function TabNavList(props, ref) {
+@@ -307,6 +316,7 @@ function TabNavList(props, ref) {
        closable: tab.closable,
        editable: editable,
        active: key === activeKey,
-+      outsideRange: i < visibleStart || i > visibleEnd,
++      outsideRange: key !== activeKey && (i < visibleStart || i > visibleEnd),
        renderWrapper: children,
        removeAriaLabel: locale === null || locale === void 0 ? void 0 : locale.removeAriaLabel,
        ref: getBtnRef(key),
@@ -97,18 +91,10 @@ index 24cdda0..3f7a057 100644
      onClick: onInternalClick
    }, /*#__PURE__*/React.createElement("div", {
 diff --git a/node_modules/rc-tabs/lib/TabNavList/index.js b/node_modules/rc-tabs/lib/TabNavList/index.js
-index 4e31520..8a16b08 100644
+index 4e31520..3b03a72 100644
 --- a/node_modules/rc-tabs/lib/TabNavList/index.js
 +++ b/node_modules/rc-tabs/lib/TabNavList/index.js
-@@ -319,6 +319,7 @@ function TabNavList(props, ref) {
-       visibleStart = _useVisibleRange2[0],
-       visibleEnd = _useVisibleRange2[1];
- 
-+
-   var tabNodeStyle = {};
- 
-   if (tabPosition === 'top' || tabPosition === 'bottom') {
-@@ -327,6 +328,13 @@ function TabNavList(props, ref) {
+@@ -327,6 +327,15 @@ function TabNavList(props, ref) {
      tabNodeStyle.marginTop = tabBarGutter;
    }
  
@@ -117,16 +103,18 @@ index 4e31520..8a16b08 100644
 +   *
 +   * Every tab gets `outsideRange` when it lies outside the visible range, at either end of the bar,
 +   * so it can be hidden there: it is in the overflow list instead, and drawing it half cut off in
-+   * the bar as well is confusing.
++   * the bar as well is confusing. The active tab never does: rc-tabs keeps it scrolled into view,
++   * and it falls outside the range only when the bar is narrower than it, when part of it beats
++   * none of it.
 +   */
    var tabNodes = tabs.map(function (tab, i) {
      var key = tab.key;
      return /*#__PURE__*/React.createElement(_TabNode.default, {
-@@ -340,6 +348,7 @@ function TabNavList(props, ref) {
+@@ -340,6 +349,7 @@ function TabNavList(props, ref) {
        closable: tab.closable,
        editable: editable,
        active: key === activeKey,
-+      outsideRange: i < visibleStart || i > visibleEnd,
++      outsideRange: key !== activeKey && (i < visibleStart || i > visibleEnd),
        renderWrapper: children,
        removeAriaLabel: locale === null || locale === void 0 ? void 0 : locale.removeAriaLabel,
        ref: getBtnRef(key),
