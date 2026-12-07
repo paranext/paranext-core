@@ -1,5 +1,5 @@
-import '@testing-library/jest-dom';
 // @vitest-environment jsdom
+import '@testing-library/jest-dom';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -371,6 +371,7 @@ describe('Simple mode close button on a floating tab', () => {
   });
 
   it('carries drag-ignore and keeps a press from moving focus', () => {
+    // `.dock-fbox` is rc-dock's float box: the close button of the floating tab
     const closeButton = document.querySelector('.dock-fbox .dock-tab-close-btn');
     if (!closeButton) throw new Error('a closable floating tab in Simple mode has no close button');
 
