@@ -64,7 +64,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'power-tab-bar-next-previous-tab',
     purpose:
-      'Switch to the next or previous tab of the tab group, including tabs that are only in its overflow list; at the group’s first or last tab, move to the neighbouring tab group. Mirrored in a right-to-left layout',
+      'Switch to the tab after or before the focused tab in its tab group, including tabs that are only in its overflow list; at the group’s first or last tab, move to the neighbouring tab group. Mirrored in a right-to-left layout. (Simple mode keeps rc-dock’s own arrow handling, which steps from the active tab.)',
     category: 'Navigation',
     context: 'Power mode: focus on a tab in a tab bar',
     keys: { macOS: '→ / ←', windows: '→ / ←', linux: '→ / ←' },

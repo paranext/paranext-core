@@ -302,19 +302,25 @@ export function PowerTabNavList({
     focusTabButton(tab.key);
   };
 
-  /** Arrow keys walk all tabs of the group in order; Home and End go to its first and last tab. */
-  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  /**
+   * Arrow keys walk all tabs of the group in order from the focused tab; Home and End go to its
+   * first and last tab. rc-dock's own handling, which Simple mode keeps, steps from the active
+   * tab.
+   */
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, focusedKey: string) => {
     const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight';
     const backKey = rtl ? 'ArrowRight' : 'ArrowLeft';
+    // Arrows step from the tab that has focus, which need not be the active one
+    const focusedIndex = tabs.findIndex((tab) => tab.key === focusedKey);
     let targetIndex: number | undefined;
-    if (event.key === forwardKey) targetIndex = activeIndex + 1;
-    else if (event.key === backKey) targetIndex = activeIndex - 1;
+    if (event.key === forwardKey) targetIndex = focusedIndex + 1;
+    else if (event.key === backKey) targetIndex = focusedIndex - 1;
     else if (event.key === 'Home') targetIndex = 0;
     else if (event.key === 'End') targetIndex = tabs.length - 1;
     else return;
 
     if (targetIndex >= 0 && targetIndex < tabs.length) {
-      if (targetIndex !== activeIndex) activateByOffset(event, targetIndex);
+      if (targetIndex !== focusedIndex) activateByOffset(event, targetIndex);
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -358,7 +364,7 @@ export function PowerTabNavList({
               activate(event);
               return;
             }
-            onTabKeyDown(event);
+            onTabKeyDown(event, tab.key);
           }}
         >
           {tab.header}
