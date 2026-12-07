@@ -2,6 +2,9 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import { sendCommandFromPageWithoutWaiting, waitForDockLayoutLoaded } from './helpers';
 
+/** A small React web view every build ships, which the "+" button opens */
+export const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
+
 /** The global overlay rc-dock positions over whatever drop target the pointer is on. */
 export const DROP_INDICATOR = '.dock-layout > .dock-drop-indicator';
 
