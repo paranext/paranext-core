@@ -30,7 +30,14 @@
       flex: 1 1 0;
     }
 
-    .dock-tab {
+    // The list fills the wrap too, or the headers could only share the list's own width
+    > .dock-nav-wrap > .dock-nav-list {
+      flex-grow: 1;
+    }
+
+    // Beats the TAB HEADER region's `max-width: max-content` on every header, which is scoped by
+    // `.dock-layout .dock-panel.dock-style-platform-bible`, so a short title stretches too
+    > .dock-nav-wrap > .dock-nav-list > .dock-tab {
       max-width: none;
     }
 
