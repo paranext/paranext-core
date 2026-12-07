@@ -29,6 +29,7 @@ import { test, expect } from '../../../fixtures/isolated.fixture';
 import { waitForAppReady } from '../../../fixtures/helpers';
 import {
   DRAGGING_LAYER,
+  NEW_TAB_WEB_VIEW_TYPE,
   DROP_INDICATOR,
   type Point,
   type TabBar,
@@ -39,8 +40,6 @@ import {
   tabButton,
   tabIdsOf,
 } from '../../../fixtures/dock-tab-helpers';
-
-const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 
 /**
  * The flex gap between the drop zone and the "+" button (`$tab-bar-extra-gap` in
