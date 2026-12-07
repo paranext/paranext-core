@@ -188,6 +188,28 @@ const DEV_BUNDLES = [
   },
 ];
 
+/**
+ * Builds the bundled extensions into `extensions/dist` once, and waits for the build to finish.
+ *
+ * The renderer dev server starts an extension builder in watch mode, alongside the first app
+ * launch. When the extension sources changed since `extensions/dist` was last built, that builder
+ * rewrites files there a few seconds into the launch. The app watches `extensions/dist` in
+ * development, so it then restarts every extension and reloads every open web view, tearing down
+ * the editor in the middle of the first test of the run. Building here first leaves the watcher
+ * nothing to write: webpack does not rewrite an output whose content is unchanged.
+ *
+ * Throws if the build fails, so the run stops instead of testing extensions from an earlier build.
+ *
+ * @param rootDir The repo root
+ * @param run Runs a shell command synchronously; `execSync` outside of tests
+ */
+export function buildExtensionsBeforeLaunch(
+  rootDir: string,
+  run: (command: string, options: { cwd: string; stdio: 'inherit' }) => unknown = execSync,
+): void {
+  run('npm run build:extensions', { cwd: rootDir, stdio: 'inherit' });
+}
+
 // Playwright global setup requires this signature even though config is unused
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export default async function globalSetup(_config: FullConfig): Promise<void> {
@@ -281,6 +303,11 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
     // never started: a developer's own `npm start`, or a server another concurrent run still needs.
     clearInheritedPidFile(path.join(rootDir, 'e2e-tests', '.dev-server.pid'));
   } else {
+    // Only when this run starts the server: a reused server's own builder keeps `extensions/dist`
+    // current, and a second webpack writing the same build cache alongside it is not safe
+    console.log('Building extensions...');
+    buildExtensionsBeforeLaunch(rootDir);
+
     console.log('Starting renderer dev server...');
     // Log the dev server's output instead of discarding it. When this process dies mid-run, every
     // subsequent test fails with `Window URL: chrome-error://chromewebdata/` — the renderer cannot

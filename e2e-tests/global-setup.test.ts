@@ -13,6 +13,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  buildExtensionsBeforeLaunch,
   clearInheritedPidFile,
   devServerSpawnFlags,
   markDevServerLogRunBoundary,
@@ -93,6 +94,27 @@ describe('clearing an inherited dev-server pid file', () => {
 
     existsSpy.mockRestore();
     unlinkSpy.mockRestore();
+  });
+});
+
+describe('buildExtensionsBeforeLaunch', () => {
+  it('runs the one-shot extension build once, in the repo root', () => {
+    const calls: { command: string; cwd: unknown }[] = [];
+    const run = (command: string, options: { cwd?: unknown }) => {
+      calls.push({ command, cwd: options.cwd });
+    };
+
+    buildExtensionsBeforeLaunch('/repo', run);
+
+    expect(calls).toEqual([{ command: 'npm run build:extensions', cwd: '/repo' }]);
+  });
+
+  it('stops the run when the extension build fails, rather than launching against old extensions', () => {
+    const run = () => {
+      throw new Error('webpack exited with code 1');
+    };
+
+    expect(() => buildExtensionsBeforeLaunch('/repo', run)).toThrow('webpack exited with code 1');
   });
 });
 
