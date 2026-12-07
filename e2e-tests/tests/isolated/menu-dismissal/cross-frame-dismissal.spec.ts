@@ -187,6 +187,8 @@ test.describe('menus dismiss when the click lands in another frame', () => {
     await openEditableScriptureEditorForProject(mainPage, project.projectId);
     await expect(mainPage.locator(BCV_TRIGGER).first()).toBeEnabled({ timeout: 15_000 });
     const editorFrame = await findScriptureEditorFrame(mainPage);
+    // The "Updating project view" cover can still be up from the dock rebuild, over the toolbar
+    await waitForOverlayGone(mainPage, 30_000);
     const toolbarPoint = await getToolbarNeutralPoint(mainPage);
     await mainPage.mouse.move(toolbarPoint.x, toolbarPoint.y);
     await expect(editorFrame.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
@@ -257,6 +259,31 @@ test.describe('menus dismiss when the click lands in another frame', () => {
 
     await mainPage.mouse.click(editorPoint.x, editorPoint.y);
     await expect(tabMenu).toHaveCount(0);
+  });
+
+  test('a paragraph marker tooltip lets a click through to what is beneath it', async ({
+    mainPage,
+  }) => {
+    const editorFrame = await openEditor(mainPage);
+    const editorPoint = await getEditorClickPoint(mainPage, editorFrame);
+
+    // Resting on a paragraph shows its marker tooltip, which can cover the editor's toolbar
+    await mainPage.mouse.move(editorPoint.x, editorPoint.y);
+    const tooltipWrapper = editorFrame.locator('[data-radix-popper-content-wrapper]').filter({
+      has: editorFrame.locator('[data-paragraph-marker-tooltip]'),
+    });
+    await expect(tooltipWrapper).toBeVisible();
+
+    // Hit-test the middle of the tooltip in the editor's own document: what a click there lands on
+    const hitIsInTooltip = await tooltipWrapper.evaluate((wrapper) => {
+      const box = wrapper.getBoundingClientRect();
+      const hit = wrapper.ownerDocument.elementFromPoint(
+        box.x + box.width / 2,
+        box.y + box.height / 2,
+      );
+      return !!hit && wrapper.contains(hit);
+    });
+    expect(hitIsInTooltip).toBe(false);
   });
 
   test('editor hamburger closes on a click on the main toolbar', async ({ mainPage }) => {
