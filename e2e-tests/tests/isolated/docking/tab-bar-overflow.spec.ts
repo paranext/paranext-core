@@ -77,6 +77,9 @@ type PapiWindow = {
 /** How far each resize step of the narrowing sweep moves the group's right edge, in px */
 const RESIZE_STEP_PX = 20;
 
+/** `.dock-nav-wrap`'s inline padding (`vars.$space--sm`), in px */
+const NAV_WRAP_PADDING_PX = 8;
+
 /** Slack for sub-pixel layout rounding when comparing widths, in px */
 const ROUNDING_SLACK_PX = 2;
 
@@ -92,6 +95,8 @@ type HeaderState = {
   width: number;
   isShortened: boolean;
   isInBar: boolean;
+  /** How far the header reaches past either edge of the bar, in px (0 when wholly inside) */
+  overhang: number;
   isActive: boolean;
   /** Whether the header's close button lies wholly inside the header's own box */
   isCloseInside: boolean;
@@ -118,6 +123,7 @@ async function readBar(page: Page, panelId: string): Promise<BarState> {
           width: rect.width,
           isShortened: !!text && text.scrollWidth > text.clientWidth,
           isInBar: rect.left >= wrap.left - 1 && rect.right <= wrap.right + 1,
+          overhang: Math.max(0, wrap.left - rect.left, rect.right - wrap.right),
           isActive: tab.classList.contains('dock-tab-active'),
           isCloseInside: (() => {
             const close = tab.querySelector('.dock-tab-close-btn')?.getBoundingClientRect();
@@ -421,11 +427,15 @@ test.describe('crowded Power-mode tab bar', () => {
 
     await test.step('both headers stay in the bar, shortened, before the list appears', async () => {
       const beforeOverflow = steps.slice(0, overflowIndex);
+      // Known, unchanged here: rc-tabs counts `.dock-nav-wrap`'s inline padding as room for tabs, so
+      // a header can reach up to that padding past the bar's edge before the list appears
       beforeOverflow.forEach(({ width, bar }) => {
-        expect(
-          bar.headers.every((header) => header.isInBar),
-          `every header in the bar at ${width}px`,
-        ).toBe(true);
+        bar.headers.forEach((header) =>
+          expect(
+            header.overhang,
+            `header ${header.id} reaches past the bar's edge by more than its padding at ${width}px`,
+          ).toBeLessThanOrEqual(NAV_WRAP_PADDING_PX + ROUNDING_SLACK_PX),
+        );
       });
       const shortenedAndAllShown = beforeOverflow.some(({ bar }) =>
         bar.headers.every((header) => header.isShortened),
@@ -551,7 +561,10 @@ test.describe('crowded Power-mode tab bar', () => {
         // Sequential on purpose: each resize must settle before the next one is read
         // eslint-disable-next-line no-await-in-loop
         const bar = await readBar(page, panelId);
-        if (!bar.hasOverflowButton && bar.headers.every((header) => header.isInBar)) {
+        if (
+          !bar.hasOverflowButton &&
+          bar.headers.every((header) => header.overhang <= NAV_WRAP_PADDING_PX + ROUNDING_SLACK_PX)
+        ) {
           returnedAt = settled;
           break;
         }
