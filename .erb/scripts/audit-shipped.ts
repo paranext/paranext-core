@@ -23,20 +23,18 @@ const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'];
  * Npm's bulk advisory endpoint on the public registry. It takes `{ name: [versions] }` and answers,
  * keyed by name, with the advisories whose range covers any version sent. npm's registry, proxy and
  * certificate settings do not apply to this request, so a network that needs them fails the query,
- * and the run exits with 2.
+ * and the run exits with 2. Node's fetch takes a proxy from `HTTPS_PROXY` only when
+ * `NODE_USE_ENV_PROXY=1` is set.
  */
 const BULK_ADVISORY_URL = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
 /** Fetch's own timeouts run to minutes, so a stalled request would otherwise hold up the run. */
 const QUERY_TIMEOUT_MS = 60_000;
 /**
  * A row sent with every query, whose long-published advisory must come back. A shipped set usually
- * has no advisories, so an empty answer cannot on its own show that the query worked.
+ * has no advisories, so an empty answer cannot on its own show that the query worked. The advisory
+ * is found by its id in the URL, so a change in how the URL is written does not fail the run.
  */
-const CANARY = {
-  name: 'minimist',
-  version: '1.2.5',
-  url: 'https://github.com/advisories/GHSA-xvch-5gv4-984h',
-};
+const CANARY = { name: 'minimist', version: '1.2.5', advisoryId: 'GHSA-xvch-5gv4-984h' };
 /** The scripture-editors packages, which paranext-core links. No check here reads their code. */
 const EDITOR_PACKAGES = [
   '@eten-tech-foundation/platform-editor',
@@ -195,10 +193,10 @@ export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<Q
     });
     return list;
   };
-  if (!advisoriesFor(CANARY).some((a) => a.url === CANARY.url))
+  if (!advisoriesFor(CANARY).some((a) => a.url.includes(CANARY.advisoryId)))
     throw new Error(
-      `npm's advisory endpoint did not report ${CANARY.url} for ${npmKey(CANARY)}, so its ` +
-        'answer cannot be trusted',
+      `npm's advisory endpoint did not report ${CANARY.advisoryId} for ${npmKey(CANARY)}, so ` +
+        'its answer cannot be trusted',
     );
 
   const found = new Map<string, Advisory[]>();
@@ -224,7 +222,10 @@ export async function postBulkAdvisories(payload: Record<string, string[]>): Pro
     // A network failure is a bare "fetch failed" whose cause holds the reason.
     const cause =
       err instanceof Error && err.cause !== undefined ? `: ${messageOf(err.cause)}` : '';
-    throw new Error(`could not reach npm's advisory endpoint: ${messageOf(err)}${cause}`);
+    throw new Error(
+      `could not reach npm's advisory endpoint: ${messageOf(err)}${cause}. Behind a proxy, set ` +
+        'HTTPS_PROXY and NODE_USE_ENV_PROXY=1.',
+    );
   }
   if (!response.ok) throw new Error(`npm's advisory endpoint answered HTTP ${response.status}`);
   try {
@@ -414,11 +415,14 @@ export async function auditShipped(
     if (left.length) target.unchecked = left;
   });
   report.notCovered.push(...unchecked);
+  // Core's rows hold the versions core ships, so the claim needs them among what was checked.
   const allRows = queued.flatMap(({ rows }) => rows);
-  report.editorsChecked = EDITOR_PACKAGES.every((name) => {
-    const editorRows = allRows.filter((row) => row.name === name);
-    return !!editorRows.length && editorRows.every((row) => !uncheckedKeys.has(npmKey(row)));
-  });
+  report.editorsChecked =
+    queued.some(({ target }) => target === core) &&
+    EDITOR_PACKAGES.every((name) => {
+      const editorRows = allRows.filter((row) => row.name === name);
+      return !!editorRows.length && editorRows.every((row) => !uncheckedKeys.has(npmKey(row)));
+    });
   return report;
 }
 

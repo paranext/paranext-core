@@ -169,6 +169,13 @@ describe('queryAdvisories', () => {
     ).rejects.toThrow(/did not report .*GHSA-xvch-5gv4-984h for minimist@1\.2\.5/);
   });
 
+  it("finds the canary's advisory by its id, however its URL is written", async () => {
+    const answer = { minimist: [entry(`${canaryUrl}/`, '>=1.0.0 <1.2.6')] };
+    await expect(
+      queryAdvisories([{ name: 'a', version: '1.0.0' }], answering(answer)),
+    ).resolves.toEqual({ found: new Map(), unchecked: [] });
+  });
+
   it('sends a package whose name is also an object property', async () => {
     const post = answering(canary);
     await queryAdvisories([{ name: 'constructor', version: '1.0.0' }], post);
@@ -586,10 +593,13 @@ describe('auditShipped', () => {
 
   it("keeps checking the listings when core's files cannot be read, and prints both", async () => {
     fs.rmSync(path.join(repo, 'THIRD-PARTY-NOTICES.lock.json'));
-    writeStudio([listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0'])]);
+    const listed = [...editorRows.map(npmKey), 'a@1.0.0'];
+    writeStudio([listingOf('paratext-assistant', 'checking-assistant', listed)]);
     const query = queryFinding();
     const report = await auditShipped(repo, studio(), query);
-    expect(query).toHaveBeenCalledWith([{ name: 'a', version: '1.0.0' }]);
+    expect(query.mock.calls[0][0].map(npmKey)).toEqual(listed);
+    // The listing names both editor packages, but core's own versions of them went unread.
+    expect(report.editorsChecked).toBe(false);
     expect(report.targets[1].found?.size).toBe(0);
     expect(report.notCovered).toEqual([
       {
