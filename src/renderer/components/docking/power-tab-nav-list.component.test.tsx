@@ -64,10 +64,10 @@ function panes(keys: string[], onHeaderMouseDown?: () => void): ReactNode[] {
 }
 
 function renderStrip(
-  props: Partial<PowerTabNavListProps> & { keys?: string[] } = {},
+  props: Partial<PowerTabNavListProps> & { keys?: string[]; onAncestorClick?: () => void } = {},
   context: Partial<DockContext> = {},
 ) {
-  const { keys = KEYS, ...rest } = props;
+  const { keys = KEYS, onAncestorClick, ...rest } = props;
   const onTabClick = vi.fn();
   const dockContext = createDockContext({ find: vi.fn(() => undefined), ...context });
   const element = (overrides: Partial<PowerTabNavListProps> = {}) =>
@@ -76,7 +76,8 @@ function renderStrip(
       { value: dockContext },
       createElement(
         'div',
-        { className: 'dock-bar' },
+        // Stands in for rc-dock's panel, whose React click handler sits above the bar
+        { className: 'dock-bar', onClick: onAncestorClick },
         createElement(PowerTabNavList, {
           id: 'tabs',
           activeKey: keys[0],
@@ -222,6 +223,17 @@ describe('PowerTabNavList', () => {
     // rc-dock reports the end of every drag, a drop or a cancel, with no scope
     act(() => dragStateListeners.forEach((listener) => listener(undefined)));
     expect(document.querySelector('.dock-dropdown')).toBeNull();
+  });
+
+  it("keeps the overflow button's click from reaching the panel, which would take focus back", async () => {
+    navWidth = navWidthFor(4);
+    const onPanelClick = vi.fn();
+    renderStrip({ onAncestorClick: onPanelClick });
+
+    await openOverflowList();
+
+    expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+    expect(onPanelClick).not.toHaveBeenCalled();
   });
 
   it('activates a tab picked from the overflow list', async () => {
