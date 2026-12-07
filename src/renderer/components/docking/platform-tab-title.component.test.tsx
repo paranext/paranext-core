@@ -707,7 +707,7 @@ describe('PlatformTabTitle shortened title tooltip (Power mode)', () => {
     await act(async () => {});
 
     const floor = container.querySelector('.platform-tab-title-floor');
-    expect(floor?.textContent).toBe('Tab title');
+    expect(floor).toHaveAttribute('data-title', 'Tab title');
     expect(floor).toHaveAttribute('aria-hidden', 'true');
   });
 
@@ -813,5 +813,26 @@ describe('PlatformTabTitle icon', () => {
     const iconBox = title?.querySelector<HTMLElement>('.tab-menu-icon');
     expect(iconBox).not.toBeNull();
     expect(iconBox?.style.backgroundImage).toBe('');
+  });
+});
+
+describe('PlatformTabTitle title text in Power mode', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('holds its title as text once: the floor copy is drawn from an attribute', async () => {
+    vi.mocked(useInterfaceMode).mockReturnValue(['power', undefined, true]);
+    const { container } = render(<PlatformTabTitle text="Key terms" id="tab-1" />);
+    await act(async () => {});
+
+    const header = container.querySelector('.platform-tab-title');
+    expect(header?.textContent?.split('Key terms')).toHaveLength(2);
+    expect(screen.getAllByText('Key terms', { exact: true })).toHaveLength(1);
+    // The floor copy still exists, so a Power header keeps its floor width
+    expect(container.querySelector('.platform-tab-title-floor')).toHaveAttribute(
+      'data-title',
+      'Key terms',
+    );
   });
 });

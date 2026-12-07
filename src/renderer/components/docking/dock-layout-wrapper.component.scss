@@ -502,6 +502,11 @@ $power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
     white-space: nowrap;
     visibility: hidden;
     pointer-events: none;
+
+    // The title, from an attribute rather than as text: see the tab title component
+    &::after {
+      content: attr(data-title);
+    }
   }
 }
 
