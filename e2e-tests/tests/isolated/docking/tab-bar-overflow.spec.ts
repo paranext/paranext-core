@@ -46,6 +46,12 @@ import {
 /** A small React web view every build ships */
 const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 
+/**
+ * The overflow list that is open. rc-tabs keeps each group's list in the DOM once it has opened,
+ * hidden, so a window with two crowded groups holds two.
+ */
+const OPEN_OVERFLOW_LIST = '.dock-dropdown:not(.dock-dropdown-hidden) .dock-dropdown-menu';
+
 /** Titles long enough that a header has to shorten them well before the floor */
 const LONG_TITLES = [
   'Translator notes for the Gospel of Mark',
@@ -135,7 +141,7 @@ async function panelWidth(page: Page, panelId: string): Promise<number> {
 
 /** The overflow list's rows: each row's tab id and the rects of its row, title and close button. */
 async function readOverflowRows(page: Page) {
-  return page.locator('.dock-dropdown-menu-item').evaluateAll((rows) =>
+  return page.locator(`${OPEN_OVERFLOW_LIST} .dock-dropdown-menu-item`).evaluateAll((rows) =>
     rows.map((row) => {
       const rect = (element: Element | null) => {
         const box = element?.getBoundingClientRect();
@@ -253,7 +259,7 @@ async function waitForBarToSettle(page: Page, panelId: string): Promise<void> {
 
 /** Open the panel's overflow list and wait for its rows. */
 async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
-  const list = page.locator('.dock-dropdown-menu');
+  const list = page.locator(OPEN_OVERFLOW_LIST);
   await expect(async () => {
     await panelLocator(page, panelId).locator('.dock-nav-more').hover();
     await expect(list).toBeVisible({ timeout: 2_000 });
@@ -263,7 +269,7 @@ async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
 
 /** The overflow list's row for the tab showing `webViewId`. */
 function overflowRow(page: Page, webViewId: string): Locator {
-  return page.locator('.dock-dropdown-menu-item', {
+  return page.locator(`${OPEN_OVERFLOW_LIST} .dock-dropdown-menu-item`, {
     has: page.locator(`[data-web-view-id="${webViewId}"]`),
   });
 }
@@ -272,6 +278,14 @@ async function centerOf(locator: Locator): Promise<Point> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('element has no box');
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** The ids of the tabs the open overflow list shows, other than the panel's active tab. */
+async function listedInactiveTabs(page: Page, panelId: string): Promise<string[]> {
+  const active = await activeTabId(page, panelId);
+  const listed = (await readOverflowRows(page)).map((row) => row.id).filter((id) => id !== active);
+  if (listed.length === 0) throw new Error('the overflow list shows no inactive tab');
+  return listed;
 }
 
 /** The id of the panel's active tab. */
@@ -417,7 +431,11 @@ test.describe('crowded Power-mode tab bar', () => {
     await test.step('every row shows its close button without hovering, at the row end', async () => {
       await openOverflowList(page, panelId);
       const rows = await readOverflowRows(page);
-      expect(rows.map((row) => row.id).sort()).toEqual([...tabIds].sort());
+      // The list holds the tabs rc-tabs does not count as visible in the bar
+      expect(rows.length, 'rows in the overflow list').toBeGreaterThan(1);
+      rows.forEach((row) =>
+        expect(tabIds, `row ${row.id} is one of the group's tabs`).toContain(row.id),
+      );
       const closeRights = rows.map((row) => row.close?.right ?? Number.NaN);
       rows.forEach((row) => {
         if (!row.row || !row.title || !row.close) throw new Error(`row ${row.id} is incomplete`);
@@ -437,8 +455,8 @@ test.describe('crowded Power-mode tab bar', () => {
     });
 
     await test.step('a click on a row’s name switches to that tab and closes nothing', async () => {
-      const target = tabIds[0];
       const list = await openOverflowList(page, panelId);
+      const target = (await listedInactiveTabs(page, panelId))[0];
       await overflowRow(page, target).locator('.platform-tab-title-text').click();
       await expect(list).toBeHidden();
       await expect.poll(() => activeTabId(page, panelId)).toBe(target);
@@ -447,7 +465,8 @@ test.describe('crowded Power-mode tab bar', () => {
 
     await test.step('a press on a row’s close button released elsewhere changes nothing', async () => {
       await openOverflowList(page, panelId);
-      const start = await centerOf(overflowRow(page, tabIds[1]).locator('.dock-tab-close-btn'));
+      const [target] = await listedInactiveTabs(page, panelId);
+      const start = await centerOf(overflowRow(page, target).locator('.dock-tab-close-btn'));
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
       await page.mouse.move(start.x + 40, start.y + 200, { steps: 8 });
@@ -458,21 +477,25 @@ test.describe('crowded Power-mode tab bar', () => {
     });
 
     await test.step('a click on a row’s close button closes that row’s tab', async () => {
+      const before = await tabIdsOf(page, panelId);
       await openOverflowList(page, panelId);
-      await overflowRow(page, tabIds[1]).locator('.dock-tab-close-btn').click();
+      const [target] = await listedInactiveTabs(page, panelId);
+      await overflowRow(page, target).locator('.dock-tab-close-btn').click();
       await expect
         .poll(() => tabIdsOf(page, panelId))
-        .toEqual(tabIds.filter((id) => id !== tabIds[1]));
+        .toEqual(before.filter((id) => id !== target));
     });
 
     await test.step('a middle click on a row closes that row’s tab', async () => {
+      const before = await tabIdsOf(page, panelId);
       await openOverflowList(page, panelId);
-      await overflowRow(page, tabIds[2])
+      const [target] = await listedInactiveTabs(page, panelId);
+      await overflowRow(page, target)
         .locator('.platform-tab-title-text')
         .click({ button: 'middle' });
       await expect
         .poll(() => tabIdsOf(page, panelId))
-        .toEqual(tabIds.filter((id) => id !== tabIds[1] && id !== tabIds[2]));
+        .toEqual(before.filter((id) => id !== target));
     });
 
     // A fresh group for the tab bar's close button, so the list's closes above don't shift it
@@ -506,8 +529,15 @@ test.describe('crowded Power-mode tab bar', () => {
     await test.step('the "x" of a header cut off at the bar’s edge closes its tab', async () => {
       const remaining = barTabIds.slice(1);
       await resizeFloat(page, barPanelId, 320);
-      // Activating the last tab scrolls the bar so the first visible header is cut off at its start
-      await tabButton(page, remaining[remaining.length - 1]).click();
+      // An active last tab keeps the bar scrolled to its end, so the first visible header is cut off
+      // at its start. When it is not active, it may be hidden, so pick it from the overflow list.
+      const lastTab = remaining[remaining.length - 1];
+      if ((await activeTabId(page, barPanelId)) !== lastTab) {
+        await openOverflowList(page, barPanelId);
+        await overflowRow(page, lastTab).locator('.platform-tab-title-text').click();
+        await expect.poll(() => activeTabId(page, barPanelId)).toBe(lastTab);
+      }
+      await waitForBarToSettle(page, barPanelId);
       const cutOff = await page.evaluate((selector) => {
         const panel = document.querySelector(selector);
         const wrap = panel?.querySelector('.dock-nav-wrap')?.getBoundingClientRect();
@@ -530,8 +560,18 @@ test.describe('crowded Power-mode tab bar', () => {
       }, panelSelector(barPanelId));
       expect(cutOff, 'a header cut off at the bar’s start with its "x" showing').toBeDefined();
       if (!cutOff) return;
-      await tabButton(page, cutOff).hover();
-      await tabButton(page, cutOff).locator('.dock-tab-close-btn').click();
+      // A press that focuses the tab makes rc-tabs scroll it into view, moving the "x" out from under
+      // the pointer before the release. So press and release at the button's on-screen position,
+      // holding as a person's click does, long enough for such a scroll to land.
+      const header = tabButton(page, cutOff);
+      const headerBox = await header.boundingBox();
+      if (!headerBox) throw new Error(`tab ${cutOff} has no box`);
+      await page.mouse.move(headerBox.x + headerBox.width - 4, headerBox.y + headerBox.height / 2);
+      const close = await centerOf(header.locator('.dock-tab-close-btn'));
+      await page.mouse.move(close.x, close.y, { steps: 3 });
+      await page.mouse.down();
+      await page.waitForTimeout(150);
+      await page.mouse.up();
       await expect
         .poll(() => tabIdsOf(page, barPanelId))
         .toEqual(remaining.filter((id) => id !== cutOff));
