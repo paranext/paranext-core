@@ -241,9 +241,13 @@ export function PowerTabNavList({
   // the stylesheet) and closes when the drag ends, however it ends.
   useEffect(() => {
     if (!isOverflowListOpen) return undefined;
+    // rc-dock reports a press anywhere in the bar, the overflow button included, as a drag state
+    // change with no scope when it is released, even when no drag started; so only an end that
+    // follows a start closes the list
+    let hasDragStarted = false;
     const onDragStateChange = (scope: unknown) => {
-      // rc-dock reports the end of a drag with a scope of `null`
-      if (!scope) setIsOverflowListOpen(false);
+      if (scope) hasDragStarted = true;
+      else if (hasDragStarted) setIsOverflowListOpen(false);
     };
     addDragStateListener(onDragStateChange);
     return () => removeDragStateListener(onDragStateChange);
