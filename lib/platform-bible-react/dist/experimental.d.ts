@@ -954,7 +954,8 @@ export declare function getResourcePickerBodyState(input: {
 /**
  * Presentational dialog content for picking a DBL resource. Renders three sections — Already
  * Selected, Installed, and Available to Download — derived from `allResources` and
- * `selectedResourceIds`. Supports text search and language filtering.
+ * `selectedResourceIds`, each ordered by language, then short name, then full name. Supports text
+ * search and language filtering.
  *
  * Does not include an outer `Dialog` or `DialogContent` wrapper; the host (paranext-core dialog
  * infrastructure or a Storybook decorator) is responsible for providing that context.
@@ -1950,8 +1951,8 @@ export declare function NavigationHistoryButtons({ canGoBack, canGoForward, back
  * Model Text panel shows the same explanation in its empty state), so every consumer resolves them
  * from there.
  *
- * Each `...Term` key is the bold lead-in to the definition or note that follows it, and carries its
- * own punctuation so a translator controls it.
+ * Each `...Term` key is the bold lead-in to the definition that follows it, and carries its own
+ * punctuation so a translator controls it.
  *
  * @experimental This export is unstable and may change shape or disappear without notice
  */
@@ -1961,9 +1962,7 @@ export declare const BASE_OR_MODEL_TEXT_EXPLANATION_STRING_KEYS: readonly [
 	"%webView_modelTextPanel_emptyState_baseOrModel_baseDefinition%",
 	"%webView_modelTextPanel_emptyState_baseOrModel_modelTerm%",
 	"%webView_modelTextPanel_emptyState_baseOrModel_modelDefinition%",
-	"%webView_modelTextPanel_emptyState_baseOrModel_admin%",
-	"%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%",
-	"%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%"
+	"%webView_modelTextPanel_emptyState_baseOrModel_admin%"
 ];
 /** @experimental This export is unstable and may change shape or disappear without notice */
 export type BaseOrModelTextExplanationLocalizedStrings = {
@@ -1977,10 +1976,10 @@ export type BaseOrModelTextExplanationProps = {
 	className?: string;
 };
 /**
- * What Base and Model texts are, who chooses one, and the copyright caveat, as five paragraphs with
- * each term in bold beside what it introduces. Shown behind a "More info" disclosure by both the
- * Model Text panel's empty state and the Team layout dialog, which each own their own toggle; one
- * component so the two can never explain Base and Model differently.
+ * What Base and Model texts are and who chooses one, as four paragraphs with each term in bold
+ * beside what it introduces. Shown behind a "More info" disclosure by both the Model Text panel's
+ * empty state and the Team layout dialog, which each own their own toggle; one component so the two
+ * can never explain Base and Model differently.
  *
  * @experimental This export is unstable and may change shape or disappear without notice
  */

@@ -7,13 +7,17 @@ import {
   isTargetForRun,
   NO_RESULT_DESCRIPTION,
   noResultFailureDescription,
-  parseChangedPaths,
+  splitNulTerminated,
+  uncommittedBuildOutput,
+  changedSnapshotPaths,
+  DELETED_MARKER,
   parseTarget,
   PLACEHOLDER_DESCRIPTION,
   selectLibraryPullRequests,
   shouldReportResult,
   staleDistInstructions,
   STATUS_CONTEXT,
+  SUPERSEDED_DESCRIPTION,
   UNREADABLE_RESULT_DESCRIPTION,
 } from './library-dist.util';
 
@@ -28,6 +32,16 @@ describe('isLibraryPath', () => {
     'package-lock.json',
     'package.json',
     'tsconfig.json',
+    'dev-packages.json',
+    '.gitignore',
+    '.gitattributes',
+    '.github/workflows/library-dist-check.yml',
+    '.erb/scripts/library-dist/verify-library-dist.ts',
+    '.erb/scripts/postinstall.ts',
+    '.erb/scripts/stage-dev-packages.ts',
+    '.erb/scripts/stage-dev-packages.util.ts',
+    'patches/rc-dock+3.3.2.patch',
+    'src/shared/data/themes.data.json',
   ])('treats %s as a library path', (filePath) => expect(isLibraryPath(filePath)).toBe(true));
 
   it.each([
@@ -38,6 +52,11 @@ describe('isLibraryPath', () => {
     'extensions/package.json',
     'lib/papi-dts/package.json',
     'extensions/tsconfig.json',
+    '.github/workflows/library-dist-report.yml',
+    '.github/workflows/library-dist-recheck.yml',
+    '.erb/scripts/library-dist-other/a.ts',
+    'extensions/.gitignore',
+    'src/patches/a.patch',
   ])('does not treat %s as a library path', (filePath) =>
     expect(isLibraryPath(filePath)).toBe(false),
   );
@@ -195,6 +214,21 @@ describe('buildStatus', () => {
       'Check failed unexpectedly; see the run log',
     ));
 
+  it('never posts success for a run that never wrote a description', () =>
+    expect(buildStatus('success', PLACEHOLDER_DESCRIPTION, 'https://x')).toMatchObject({
+      state: 'failure',
+      description: 'Check ended without a result; re-run the check',
+    }));
+
+  it.each(['success', 'failure'])(
+    'fails a %s run that was superseded, since it checked nothing',
+    (conclusion) =>
+      expect(buildStatus(conclusion, SUPERSEDED_DESCRIPTION, 'https://x')).toMatchObject({
+        state: 'failure',
+        description: 'Check skipped because the pull request had moved on; re-run the check',
+      }),
+  );
+
   it('truncates the description to 140 characters', () =>
     expect(buildStatus('failure', 'x'.repeat(200), 'https://x').description).toHaveLength(140));
 });
@@ -218,41 +252,84 @@ describe('staleDistInstructions', () => {
     ));
 });
 
-describe('parseChangedPaths', () => {
-  it('returns nothing for a clean tree', () => {
-    expect(parseChangedPaths('')).toEqual([]);
-  });
+describe('splitNulTerminated', () => {
+  it('returns nothing for empty output', () => expect(splitNulTerminated('')).toEqual([]));
 
-  it('returns modified, deleted and untracked paths', () => {
-    const output = [
-      ' M lib/platform-bible-react/dist/index.js',
-      ' D lib/platform-bible-react/dist/resizable.js',
-      '?? lib/platform-bible-utils/dist/shared.js',
-      '',
-    ].join('\0');
-    expect(parseChangedPaths(output)).toEqual([
+  it('keeps paths with spaces and non-ASCII characters as written', () =>
+    expect(splitNulTerminated('lib/a b.js\0src/café.json\0')).toEqual([
+      'lib/a b.js',
+      'src/café.json',
+    ]));
+});
+
+describe('changedSnapshotPaths', () => {
+  it('reports nothing when the build changed nothing', () =>
+    expect(
+      changedSnapshotPaths(new Map([['notes.txt', 'h1']]), new Map([['notes.txt', 'h1']])),
+    ).toEqual([]));
+
+  it('reports a file the build changed or created, inside dist or not', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map(),
+        new Map([
+          ['src/shared/data/themes.data.json', 'h2'],
+          ['lib/platform-bible-react/dist/new.js', 'h3'],
+        ]),
+      ),
+    ).toEqual(['lib/platform-bible-react/dist/new.js', 'src/shared/data/themes.data.json']));
+
+  it('reports a file that was already changed and that the build rewrote differently', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map([['src/shared/data/themes.data.json', 'mine']]),
+        new Map([['src/shared/data/themes.data.json', 'built']]),
+      ),
+    ).toEqual(['src/shared/data/themes.data.json']));
+
+  it('reports a changed file that the build rewrote back to the committed content', () =>
+    expect(
+      changedSnapshotPaths(new Map([['src/shared/data/themes.data.json', 'mine']]), new Map()),
+    ).toEqual(['src/shared/data/themes.data.json']));
+
+  it('reports a file the build deleted', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map(),
+        new Map([['lib/platform-bible-react/dist/old.js', DELETED_MARKER]]),
+      ),
+    ).toEqual(['lib/platform-bible-react/dist/old.js']));
+
+  it('ignores an unrelated edit the build did not touch', () =>
+    expect(
+      changedSnapshotPaths(
+        new Map([['src/main/main.ts', 'mine']]),
+        new Map([
+          ['src/main/main.ts', 'mine'],
+          ['lib/platform-bible-react/dist/index.js', 'built'],
+        ]),
+      ),
+    ).toEqual(['lib/platform-bible-react/dist/index.js']));
+});
+
+describe('uncommittedBuildOutput', () => {
+  it('lists uncommitted files under either dist/ and the generated themes file', () =>
+    expect(
+      uncommittedBuildOutput([
+        'lib/platform-bible-react/dist/index.js',
+        'src/main/main.ts',
+        'lib/platform-bible-utils/dist/index.d.ts',
+        'src/shared/data/themes.data.json',
+        'lib/platform-bible-react/src/index.ts',
+      ]),
+    ).toEqual([
       'lib/platform-bible-react/dist/index.js',
-      'lib/platform-bible-react/dist/resizable.js',
-      'lib/platform-bible-utils/dist/shared.js',
-    ]);
-  });
+      'lib/platform-bible-utils/dist/index.d.ts',
+      'src/shared/data/themes.data.json',
+    ]));
 
-  it('keeps a path with spaces and non-ASCII characters as written', () => {
-    expect(parseChangedPaths('?? lib/platform-bible-react/dist/my café.js\0')).toEqual([
-      'lib/platform-bible-react/dist/my café.js',
-    ]);
-  });
-
-  it('reports a rename once, by its new path', () => {
-    const output = [
-      'R  lib/platform-bible-react/dist/new.js',
-      'lib/platform-bible-react/dist/old.js',
-      ' M lib/platform-bible-react/dist/index.js',
-      '',
-    ].join('\0');
-    expect(parseChangedPaths(output)).toEqual([
-      'lib/platform-bible-react/dist/new.js',
-      'lib/platform-bible-react/dist/index.js',
-    ]);
-  });
+  it('lists nothing when only other files are uncommitted', () =>
+    expect(
+      uncommittedBuildOutput(['src/main/main.ts', 'lib/platform-bible-react/distro.ts']),
+    ).toEqual([]));
 });

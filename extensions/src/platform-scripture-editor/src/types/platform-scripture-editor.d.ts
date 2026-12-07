@@ -604,6 +604,21 @@ declare module 'platform-scripture-editor' {
    * extensions to define custom annotation styles while supporting theme variables.
    *
    * Supports CSS custom properties (e.g., `var(--primary)`) for theme-aware styling.
+   *
+   * An annotation can paint several elements — a verse number and the text after it, text on both
+   * sides of a character style's edge. `border`, `borderRadius`, `padding` and `margin` are drawn
+   * as one box across them whatever their value (a `var()`, three or four values, an elliptical
+   * radius, `!important`): every element gets the value as written, then loses the leading sides
+   * (and corners) unless it is the first element and the trailing sides unless it is the last. Each
+   * element's top and bottom follow its own font size and baseline, so over a raised, smaller verse
+   * number they sit inside the text's. An annotation that paints one element is drawn as the style
+   * reads. A view's own rule that outranks the annotation's class keeps its value: outside Standard
+   * view a verse number keeps its own padding and margin, unless the style's value is `!important`.
+   * Where annotations of two registered types paint one element, the element shows one value per
+   * property: the `!important` one, or else (also when both are) the one of the type registered
+   * later. That property's sides follow the same type: the element keeps a side where it is that
+   * type's annotation's first or last element, and loses it in the middle. The type is picked
+   * property by property, so two types setting different box properties each draw their own there.
    */
   export type AnnotationStyleProperties = {
     /**
@@ -618,7 +633,9 @@ declare module 'platform-scripture-editor' {
     backgroundColor?: string;
 
     /**
-     * Border style.
+     * Border style. Drawn as one box around everything an annotation paints: the top and bottom
+     * border on every element, the leading border on the first and the trailing border on the
+     * last.
      *
      * @example '1px solid red'
      *
@@ -627,7 +644,8 @@ declare module 'platform-scripture-editor' {
     border?: string;
 
     /**
-     * Border radius for rounded corners.
+     * Border radius for rounded corners. Only the outer corners of everything an annotation paints
+     * stay rounded: the leading corners of its first element and the trailing corners of its last.
      *
      * @example '4px'
      *
@@ -676,7 +694,8 @@ declare module 'platform-scripture-editor' {
     fontWeight?: string | number;
 
     /**
-     * Margin.
+     * Margin. The top and bottom apply to every element an annotation paints and the horizontal
+     * parts only before its first element and after its last.
      *
      * @example '2px'
      *
@@ -694,7 +713,8 @@ declare module 'platform-scripture-editor' {
     opacity?: string | number;
 
     /**
-     * Padding.
+     * Padding. The top and bottom apply to every element an annotation paints and the horizontal
+     * parts only inside the leading side of its first element and the trailing side of its last.
      *
      * @example '2px'
      *
@@ -929,12 +949,20 @@ declare module 'papi-shared-types' {
      *   editor. Honored in `platform.interfaceMode === 'power'`. Ignored in `platform.interfaceMode
      *   === 'simple'` — every open routes to the editor column regardless of which tab the caller
      *   named.
+     * @param webViewIdToCloseOnOpen Optional ID of the web view the user opened the project from,
+     *   such as Home. Honored in `platform.interfaceMode === 'simple'` only: once the project has
+     *   opened, that web view is closed before the "Updating project view" cover lifts, so it is
+     *   never seen in front of the project, and the project is recorded as recently opened, which
+     *   the closed web view can no longer do. Nothing is closed when the open fails. The close can
+     *   tear down the caller before this command answers, so a caller passing its own ID must not
+     *   rely on code after the call.
      * @returns WebView id for new editor WebView or `undefined` if the user canceled the dialog
      */
     'platformScriptureEditor.openScriptureEditor': (
       projectId?: string | undefined,
       options?: OpenEditorOptions,
       existingTabIdToReplace?: string,
+      webViewIdToCloseOnOpen?: string,
     ) => Promise<string | undefined>;
 
     /**

@@ -140,11 +140,17 @@ describe('usj-nodes.css vendored editor stylesheet', () => {
     // In Standard view a verse is a VerseNode — editable text whose content is literally `\v 4 `,
     // so the caret rests INSIDE this span and the grey badge from `.formatted-font .verse` would
     // sit directly behind it. PT9's Standard view has no badge there; the formatted, non-editable
-    // views keep theirs.
-    it('drops the verse badge background in Standard view', () => {
+    // views keep theirs. Left out, not overridden: an override would also paint over an
+    // annotation's own background on a verse number it holds.
+    it('gives the verse badge background only to the views without editable markers', () => {
       expect(css).toMatch(
-        rule(['.formatted-font.marker-editable .verse'], 'background-color: transparent;'),
+        rule(
+          ['.formatted-font:where(:not(.marker-editable)) .verse'],
+          'background-color: rgba(222, 222, 222, 1);',
+        ),
       );
+      expect(css).not.toMatch(/\.formatted-font \.verse \{[^}]*background-color/);
+      expect(css).not.toMatch(/\.formatted-font\.marker-editable \.verse \{[^}]*background-color/);
     });
 
     // The marker's own text carries the USFM separator space in this mode, so the box spacing
@@ -194,7 +200,16 @@ describe('usj-nodes.css vendored editor stylesheet', () => {
     // carries a complete color value here, so `var()` resolves; the literal stays only as the
     // fallback for a host that defines no such token.
     it('resolves the hover color against the host theme', () => {
-      expect(css).toMatch(rule(['.attribute:hover'], 'color: var(--foreground'));
+      // Every piece of a run an annotation cuts lifts with the hovered one.
+      expect(css).toMatch(
+        rule(
+          [
+            '.attribute:hover',
+            ':is(.char, .attribute-run, .unknown-block):has(> .attribute:hover) > .attribute',
+          ],
+          'color: var(--foreground',
+        ),
+      );
       expect(css).toMatch(rule(['.attribute-run:hover'], 'color: var(--foreground'));
     });
   });
@@ -270,6 +285,14 @@ describe('usj-nodes.css vendored editor stylesheet', () => {
     });
   });
 
+  // A collapsed note hides its content's text, and must hide a `<mark>` around it too, or an
+  // annotation's box style would draw an empty sliver beside the caller.
+  describe('collapsed note content', () => {
+    it('hides an annotation mark inside it, so no box style draws beside the caller', () => {
+      expect(css).toMatch(rule(['.note.collapsed mark'], 'display: none;'));
+    });
+  });
+
   describe('real-table box', () => {
     // PT9 boxes every table it renders (ScriptureBase.css `table`/`td`/`td.markercell`), and so
     // does the editor library. `th` is named alongside `td` because ImmutableTableCellNode emits a
@@ -342,10 +365,10 @@ describe('usj-nodes.css vendored editor stylesheet', () => {
     // upstream commits, and nothing structural keeps their rule sets in agreement — with each
     // suite asserting only its own copy's rules, a fix (the RTL/bidi gutter isolation, the
     // ::after outline) can land in one copy and silently miss the other. The shipping suite
-    // carries the same pins, so a fix landing in one copy fails the other's suite until it is
-    // forwarded. The gutter indent-compensation block is covered structurally instead: the
-    // extension's usj-nodes-scss-coverage.test.ts derives it from each copy's base rules and
-    // compares the two copies' results, so no pin is needed for it here.
+    // carries a twin of each pin the copies share, so a fix landing in one copy fails the other's
+    // suite until it is forwarded. The gutter indent-compensation block is covered structurally
+    // instead: the extension's usj-nodes-scss-coverage.test.ts derives it from each copy's base
+    // rules and compares the two copies' results, so no pin is needed for it here.
     /** The declarations of the rule whose whole selector list is `selectors`. */
     const ruleBody = (selectors: string[]) =>
       new RegExp(`(?:^|\\}|;)\\s*${selectors.map(escape).join(',\\s*')}\\s*\\{([^}]*)\\}`).exec(
@@ -365,6 +388,14 @@ describe('usj-nodes.css vendored editor stylesheet', () => {
     it('renders the active-text outline via ::after, never ::before (book-code collision)', () => {
       expect(css).toMatch(/\.psc-active-focus \.psc-active-text::after\s*\{/);
       expect(declarations).not.toMatch(/\.psc-active-focus \.psc-active-text::before/);
+    });
+    it('keeps the gutter chapter and verse number styles out of the Model Text panel', () => {
+      const gate = '.psc-gutter-markers:where(:not(.model-text-root *))';
+      expect(declarations).toContain(`${gate} .usfm_v,`);
+      expect(declarations).toContain(`${gate} span.verse {`);
+      expect(declarations).toContain(`${gate} .usfm_c {`);
+      expect(declarations).toContain(`${gate} .usfm_c::after {`);
+      expect(declarations).not.toMatch(/\.psc-gutter-markers (\.usfm_[cv]|span\.verse)\b/);
     });
     describe('gutter marker geometry', () => {
       const markerSelectors = [

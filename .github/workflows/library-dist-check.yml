@@ -15,11 +15,15 @@ on:
   push:
     branches: ['main', 'release-prep', 'hotfix-*']
 
-# One run per pull request, and one per pushed commit, so a newer push to a pull request cancels an
-# older run but back-to-back pushes to a base branch each keep their own check. An edit that does not
-# change the base gets a group of its own, so a title edit never cancels a real check.
+# One group per pull request and head commit, and one per pushed commit. A newer run at the same
+# commit (a base change, or the recheck re-running it) cancels the older one, whose result would be
+# for the old base. Runs at different commits never cancel each other: the recheck re-runs a commit's
+# run when the pull request may already have a newer head, and that re-run must not cancel the newer
+# head's own check. The pull request number keeps two pull requests that share a head commit apart.
+# An edit that does not change the base gets a group of its own, so a title edit never cancels a
+# real check.
 concurrency:
-  group: library-dist-${{ github.event_name == 'push' && github.sha || (github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id)) || github.event.pull_request.number }}
+  group: library-dist-${{ github.event_name == 'push' && github.sha || (github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id)) || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
   cancel-in-progress: true
 
 permissions:
@@ -56,19 +60,32 @@ jobs:
             printf '{"sha":"%s","attempt":%s,"description":"Checking"}' "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
           else
             PR="$EVENT_PR"
-            # Written before the lookup so a failed lookup still uploads a target and the report
-            # posts a failure, rather than nothing. The report skips it if the head has moved on.
-            printf '{"pr":%s,"sha":"%s","attempt":%s,"description":"Checking"}' "$PR" "$EVENT_HEAD_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
-            # Looked up at run time, so a re-run checks the pull request's current head and base.
-            # One retry covers a transient API error.
+            # Always the commit the run was started for, which is the commit GitHub labels it with,
+            # so every result the report accepts is for the commit it checked. Written before the
+            # lookup so a failed lookup still uploads a target and the report posts a failure,
+            # rather than nothing.
+            HEAD_SHA="$EVENT_HEAD_SHA"
+            printf '{"pr":%s,"sha":"%s","attempt":%s,"description":"Checking"}' "$PR" "$HEAD_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
+            # The base is looked up at run time, so a re-run after a change of base checks against the
+            # current base. One retry covers a transient API error.
             PR_FIELDS='"\(.head.sha) \(.base.ref)"'
-            read -r HEAD_SHA BASE_REF < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq "$PR_FIELDS" \
+            read -r CURRENT_HEAD_SHA BASE_REF < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq "$PR_FIELDS" \
               || { sleep 5; gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq "$PR_FIELDS"; })
-            [ -n "$HEAD_SHA" ] && [ -n "$BASE_REF" ] || { echo "Could not look up pull request #$PR"; exit 1; }
+            [ -n "$CURRENT_HEAD_SHA" ] && [ -n "$BASE_REF" ] || { echo "Could not look up pull request #$PR"; exit 1; }
             echo "pr=$PR" >> "$GITHUB_OUTPUT"
             echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
             echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
-            printf '{"pr":%s,"sha":"%s","attempt":%s,"description":"Checking"}' "$PR" "$HEAD_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
+            # A newer push's own run checks the pull request, so this one stops without building and
+            # the report skips it, because its commit is no longer the head. Stopping also avoids
+            # merging a commit a force push may have removed from the pull request's ref. If the
+            # commit is the head again by the time the report runs, the report posts a failure
+            # asking for a re-run, never a success. "Superseded" is SUPERSEDED_DESCRIPTION in
+            # .erb/scripts/library-dist/library-dist.util.ts.
+            if [ "$CURRENT_HEAD_SHA" != "$HEAD_SHA" ]; then
+              echo "Pull request #$PR has moved on to $CURRENT_HEAD_SHA; not checking $HEAD_SHA"
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              printf '{"pr":%s,"sha":"%s","attempt":%s,"description":"Superseded"}' "$PR" "$HEAD_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
+            fi
           fi
 
       - name: Upload the target early
@@ -81,16 +98,18 @@ jobs:
       # A pull request is checked as merged into its base's current tip; a push is checked at the
       # pushed commit.
       - uses: actions/checkout@v4
+        if: steps.target.outputs.superseded != 'true'
         with:
           ref: ${{ steps.target.outputs.pr != '' && steps.target.outputs.base_ref || steps.target.outputs.head_sha }}
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
+        if: steps.target.outputs.superseded != 'true'
         with:
           node-version-file: package.json
 
       - name: Merge the pull request into its base
-        if: steps.target.outputs.pr != ''
+        if: steps.target.outputs.pr != '' && steps.target.outputs.superseded != 'true'
         env:
           PR: ${{ steps.target.outputs.pr }}
           HEAD_SHA: ${{ steps.target.outputs.head_sha }}
@@ -104,26 +123,29 @@ jobs:
             exit 1
           fi
 
+      # `--no-renames` lists both paths of a move, so a file moved out of a library folder still counts
+      # as a library change (it can take Tailwind classes out of the build).
       - name: Classify the change
         id: classify
+        if: steps.target.outputs.superseded != 'true'
         env:
           PR: ${{ steps.target.outputs.pr }}
           HEAD_SHA: ${{ steps.target.outputs.head_sha }}
           DIFF_FROM: ${{ steps.target.outputs.diff_from }}
         run: |
           if [ -n "$PR" ]; then
-            FILES=$(git diff --name-only "$(git merge-base HEAD^1 "$HEAD_SHA")" "$HEAD_SHA")
+            FILES=$(git diff --name-only --no-renames "$(git merge-base HEAD^1 "$HEAD_SHA")" "$HEAD_SHA")
           elif [ -z "$DIFF_FROM" ] || [ "$DIFF_FROM" = 0000000000000000000000000000000000000000 ]; then
             FILES=lib/platform-bible-react/
           else
-            FILES=$(git diff --name-only "$DIFF_FROM" HEAD)
+            FILES=$(git diff --name-only --no-renames "$DIFF_FROM" HEAD)
           fi
           LIBRARY=$(printf '%s\n' "$FILES" | node .erb/scripts/library-dist/classify-library-change.ts)
           [ "$LIBRARY" = true ] || [ "$LIBRARY" = false ] || { echo "Unexpected classification: $LIBRARY"; exit 1; }
           echo "library=$LIBRARY" >> "$GITHUB_OUTPUT"
 
       - name: No library changes
-        if: steps.classify.outputs.library != 'true'
+        if: steps.target.outputs.superseded != 'true' && steps.classify.outputs.library != 'true'
         run: node .erb/scripts/library-dist/write-description.ts "No library changes"
 
       - name: Install
@@ -133,10 +155,17 @@ jobs:
       - name: Rebuild and compare dist
         if: steps.classify.outputs.library == 'true'
         run: |
-          if npm run verify:library-dist; then
+          # Exit code 3 is STALE_BUILD_OUTPUT_EXIT_CODE in .erb/scripts/library-dist/library-dist.util.ts:
+          # the build changed files, in dist/ or elsewhere. Any other failure means the build or the
+          # comparison broke, and rebuilding would not help.
+          npm run verify:library-dist && CODE=0 || CODE=$?
+          if [ "$CODE" = 0 ]; then
             node .erb/scripts/library-dist/write-description.ts "dist matches a fresh build"
-          else
+          elif [ "$CODE" = 3 ]; then
             node .erb/scripts/library-dist/write-description.ts "dist is stale: rebuild with build:pbu and build:pbr, commit; see the run log if it still differs"
+            exit 1
+          else
+            node .erb/scripts/library-dist/write-description.ts "Library build failed; see the run log"
             exit 1
           fi
 

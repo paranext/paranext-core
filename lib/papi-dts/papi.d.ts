@@ -4720,6 +4720,11 @@ declare module 'shared/models/project-data-provider.model' {
     /**
      * Gets an extension's project data identified by `dataScope` in this project
      *
+     * Rejects, preferably with a `PlatformError` whose `code` is `DATA_LOSS`, when the stored
+     * document cannot be decoded as text without losing data, rather than resolving with characters
+     * replaced. Treat a rejection as unknown contents, never as an empty document: writing a fresh
+     * value overwrites whatever the document still holds.
+     *
      * @param dataScope Information about what data is being referenced by the calling extension given
      *   to this Project Data Provider
      * @returns Extension project data in this project for an extension to use in serving its
@@ -4728,6 +4733,9 @@ declare module 'shared/models/project-data-provider.model' {
     getExtensionData(dataScope: ExtensionDataScope): Promise<string | undefined>;
     /**
      * Sets an extension's project data identified by `dataScope` in this project
+     *
+     * Rejects `data` that cannot be stored without loss, or that is `undefined` or `null`, and leaves
+     * the stored document unchanged. Pass `""` to clear a document.
      *
      * @param dataScope Information about what data is being referenced by the calling extension given
      *   to this Project Data Provider
@@ -6200,6 +6208,26 @@ declare module 'shared/services/web-view.service-model' {
       webViewId: WebViewId,
       options?: ReloadWebViewOptions,
     ): Promise<WebViewId | undefined>;
+    /**
+     * Closes an open WebView, in whichever window holds it, the same way the user closing its tab
+     * does: {@link WebViewServiceType.onDidCloseWebView} fires, and a window whose dock this leaves
+     * with no tab docked gets Home docked in it or closes, as after the user's own close.
+     *
+     * A WebView can close itself by passing its own id (`WebViewProps.id`). Make this the last thing
+     * it does: the close can tear down the WebView's iframe before the returned promise settles, so
+     * code after it may never run.
+     *
+     * @param webViewId The ID of the WebView to close
+     * @returns Promise that resolves to `true` if the WebView was closed, or `false` if no window had
+     *   it open
+     * @throws If the WebView's tab is one the user cannot close (`isClosable: false`), such as the
+     *   tabs that make up Simple mode's layout
+     * @throws If no window claimed the WebView and some window could not be asked. The WebView may be
+     *   in the window that did not answer, so `false` there would be indistinguishable from the
+     *   WebView genuinely not being open.
+     * @experimental This method is new and may change
+     */
+    closeWebView(webViewId: WebViewId): Promise<boolean>;
     /** @deprecated 6 November 2024. Renamed to {@link getOpenWebViewDefinition} */
     getSavedWebViewDefinition(webViewId: string): Promise<SavedWebViewDefinition | undefined>;
     /**
@@ -7559,7 +7587,8 @@ declare module 'papi-shared-types' {
          * @param callback Function to run with the updated data corresponding to the `dataScope`.
          *   If there is an error while retrieving the updated data, the function will run with a
          *   {@link PlatformError} instead of the data. You can call {@link isPlatformError} on this
-         *   value to check if it is an error.
+         *   value to check if it is an error. A document that cannot be decoded as text arrives
+         *   this way too (see `getExtensionData`), so do not treat an error as an empty document.
          * @param options Various options to adjust how the subscriber emits updates
          * @returns Unsubscriber to stop listening for updates
          */
@@ -10172,12 +10201,6 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
      * one that is already on disk. Defaults to true.
      */
     allowSelectingInstalled?: boolean;
-    /**
-     * When true, texts whose licensing terms prohibit their use as a model or base for a new
-     * translation are shown greyed out, with the reason, and cannot be picked. Set it when picking a
-     * model text, not a reference text. Defaults to false.
-     */
-    disableRestrictedModelTexts?: boolean;
   };
   /**
    * What the Resource Picker dialog returns: the resource the user chose, and whether they chose to

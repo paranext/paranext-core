@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orderCssModuleIds } from './inject-css.vite-plugin';
+import { isCssModule, orderCssModuleIds } from './inject-css.vite-plugin';
 
 /** Builds an import lookup from a module graph written as `id -> imported ids, in order`. */
 function importsOf(graph: Record<string, string[]>) {
@@ -56,4 +56,15 @@ describe('orderCssModuleIds', () => {
     };
     expect(orderCssModuleIds(['index.ts'], importsOf(graph), isCss)).toEqual(['b.css', 'a.css']);
   });
+});
+
+describe('isCssModule', () => {
+  it.each(['/src/index.css', '/src/theme.less'])('captures the stylesheet %s', (id) =>
+    expect(isCssModule(id)).toBe(true),
+  );
+
+  it.each(['/src/index.css?inline', '/src/index.css?raw', '/src/index.css?url', '/src/index.ts'])(
+    'leaves %s alone',
+    (id) => expect(isCssModule(id)).toBe(false),
+  );
 });

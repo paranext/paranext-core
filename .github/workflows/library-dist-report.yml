@@ -17,8 +17,10 @@ permissions:
 
 jobs:
   report:
-    # A cancelled run was superseded by a newer one for the same pull request, which reports instead.
-    # A skipped run is a pull request edit that did not change the base, so there is nothing to report.
+    # A cancelled run is replaced by a newer run at the same commit (a base change) or by the
+    # recheck's re-run of it. A run cancelled by hand reports nothing, and its commit keeps the
+    # status it had until the check runs again. A skipped run is a pull request edit that did not
+    # change the base, so there is nothing to report.
     if: github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-22.04
     steps:
