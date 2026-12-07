@@ -322,7 +322,6 @@
   },
   "overrides": {
     "@vitest/expect": "^3.2.4",
-    "rc-tabs": "11.16.1",
     "eslint-config-airbnb": {
       "eslint-plugin-react-hooks": "$eslint-plugin-react-hooks"
     },
