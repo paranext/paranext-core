@@ -447,6 +447,36 @@ namespace TestParanextDataProvider.Projects
         }
 
         [Test]
+        public void SetExtensionData_Null_ThrowsAndKeepsTheStoredDocument()
+        {
+            DummyParatextProjectDataProvider provider =
+                new(PdpName, Client, _projectDetails, ParatextProjects);
+            SetExtensionData(provider, "myExtension", "data.json", "original");
+
+            var exception = Assert.Throws<ArgumentNullException>(
+                () => SetExtensionData(provider, "myExtension", "data.json", null!)
+            );
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(PlatformErrorCodes.TryGetCode(exception!, out var code), Is.True);
+                Assert.That(code, Is.EqualTo(PlatformErrorCodes.InvalidArgument));
+                Assert.That(exception!.Message, Does.Contain("'myExtension'"));
+                Assert.That(exception.Message, Does.Contain("'data.json'"));
+                Assert.That(
+                    provider.GetExtensionData(
+                        new ProjectDataScope
+                        {
+                            ExtensionName = "myExtension",
+                            DataQualifier = "data.json",
+                        }
+                    ),
+                    Is.EqualTo("original")
+                );
+            });
+        }
+
+        [Test]
         public void SetExtensionData_WriteLockUnavailable_CreatesNothing()
         {
             DummyParatextProjectDataProvider provider =

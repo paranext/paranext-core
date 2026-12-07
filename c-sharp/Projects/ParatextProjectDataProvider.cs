@@ -482,18 +482,14 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     #region Extension Data
 
     /// <summary>
-    /// How extension data is stored: UTF-8 with a byte order mark, strict in both directions, so
-    /// nothing is ever silently replaced with U+FFFD. If an extension reads a document, modifies
-    /// it, and writes it back, a replaced character would be saved for good and spread to every
-    /// clone by Send/Receive.
+    /// Extension data's encoding: UTF-8 with a byte order mark, strict in both directions so nothing
+    /// is silently replaced with U+FFFD. See adr-extension-data-is-strict-utf-8.
     /// </summary>
     /// <remarks>
-    /// The byte order mark must stay in this encoding's preamble for reads to be strict.
-    /// <see cref="StreamReader"/> strips a preamble that matches its encoding and keeps that
-    /// encoding. If the encoding has no preamble, <see cref="StreamReader"/>'s byte order mark
-    /// detection swaps in the lenient <see cref="Encoding.UTF8"/> instead, and every document this
-    /// provider writes starts with the mark. That detection still decodes a document starting with a
-    /// UTF-16 or UTF-32 byte order mark leniently in that encoding; this provider never writes one.
+    /// The byte order mark must stay in the preamble: without it, <see cref="StreamReader"/>'s byte
+    /// order mark detection swaps in the lenient <see cref="Encoding.UTF8"/> for every document this
+    /// provider writes. A UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    /// encoding.
     /// </remarks>
     private static readonly UTF8Encoding s_extensionDataEncoding =
         new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
@@ -502,8 +498,12 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     /// Gets an extension's document. An absent document reads as "".
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The document is not valid UTF-8. Carries <see cref="PlatformErrorCodes.DataLoss"/>, and its
-    /// message names the extension and data qualifier.
+    /// The document is not valid UTF-8 (carries <see cref="PlatformErrorCodes.DataLoss"/>; the
+    /// message names the extension and data qualifier), or the extension name or data qualifier is
+    /// missing.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The extension name and data qualifier compose into a stream name the project refuses.
     /// </exception>
     public override object? GetExtensionData(ProjectDataScope scope)
     {
@@ -547,8 +547,13 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     /// Replaces an extension's document with <paramref name="data"/>, creating it if needed.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// <paramref name="data"/> holds an unpaired surrogate, so it has no UTF-8 encoding. Carries
-    /// <see cref="PlatformErrorCodes.InvalidArgument"/>; the stored document is left as it was.
+    /// <paramref name="data"/> is null or holds an unpaired surrogate, which has no UTF-8 encoding
+    /// (carries <see cref="PlatformErrorCodes.InvalidArgument"/>; the stored document is left as it
+    /// was), or the extension name and data qualifier compose into a stream name the project
+    /// refuses.
+    /// </exception>
+    /// <exception cref="InvalidDataException">
+    /// The extension name or data qualifier is missing.
     /// </exception>
     public override bool SetExtensionData(ProjectDataScope scope, string data)
     {
@@ -557,6 +562,19 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             throw new InvalidDataException("Must provide an extension name");
         if (string.IsNullOrEmpty(scope.DataQualifier))
             throw new InvalidDataException("Must provide a data qualifier");
+
+        // A JavaScript caller's undefined arrives as null; storing "" for it would wipe the document
+        if (data == null)
+        {
+            var missing = new ArgumentNullException(
+                nameof(data),
+                $"Extension data '{scope.DataQualifier}' of extension '{scope.ExtensionName}' "
+                    + "cannot be set to null; pass \"\" to clear it"
+            );
+            missing.Data[PlatformErrorCodes.PlatformErrorCodeDataKey] =
+                PlatformErrorCodes.InvalidArgument;
+            throw missing;
+        }
 
         // Encoded before the document is opened, so text that cannot be encoded fails the write
         // without truncating what is already stored
