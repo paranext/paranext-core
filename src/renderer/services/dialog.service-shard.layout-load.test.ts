@@ -145,6 +145,7 @@ function makeLiveDockLayout() {
       loadedLayouts.push(layout);
     },
     getAllWebViewDefinitions: () => [...dockedWebViews],
+    getOpenTabCount: () => dockedWebViews.length + dockedTabs.length,
     getWebViewDefinition: (webViewId: string) =>
       dockedWebViews.find((webView) => webView.id === webViewId),
     addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
@@ -397,6 +398,57 @@ describe('a dialog racing a layout load in flight', () => {
 
     releaseLayoutGet({ kind: 'empty' });
     await reloading;
+  });
+});
+
+describe('a dialog opened while this window’s first layout load is in flight', () => {
+  test('stays open after the load and can still be answered', async () => {
+    // A dialog asked for the moment a window appears lands while that window still waits on main
+    // for its saved layout. The load began against an empty dock, so the dialog does not wait for
+    // it; the load has to see the dialog's tab and leave the dock alone, or the dialog vanishes and
+    // its requestor is answered as though the user had dismissed it.
+    let releaseLayoutGet: (response: unknown) => void = () => {};
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      if (requestType !== 'windowLayout:get') return undefined;
+      return new Promise((resolve) => {
+        releaseLayoutGet = resolve;
+      });
+    });
+    const webViewModule = await import('@renderer/services/web-view.service-shard');
+    const { dockLayout, loadedLayouts, dockedTabs } = makeLiveDockLayout();
+    webViewModule.registerDockLayout(dockLayout);
+    await webViewModule.startWebViewServiceShard();
+    await vi.waitFor(() =>
+      expect(mocks.networkRequest).toHaveBeenCalledWith('windowLayout:get', expect.anything()),
+    );
+    const dialogModule = await import('./dialog.service-shard');
+    await dialogModule.startDialogServiceShard();
+    const dialogShard = findPublishedShard<DialogShard>('showDialog');
+
+    const showing = dialogShard.showDialog(ALERT_DIALOG_TYPE, { prompt: 'Alert message' });
+    await vi.waitFor(() =>
+      expect(dockedTabs.map((tab) => tab.tabType)).toContain(ALERT_DIALOG_TYPE),
+    );
+    const dialogTab = dockedTabs.find((tab) => tab.tabType === ALERT_DIALOG_TYPE);
+    if (!dialogTab) throw new Error('the dialog tab was not docked');
+
+    releaseLayoutGet({ kind: 'empty' });
+    // Wait until the load has made its decision: either it wrote the dock or it stood down
+    const { logger } = await import('@shared/services/logger.service');
+    await vi.waitFor(() =>
+      expect(
+        loadedLayouts.length > 0 ||
+          vi
+            .mocked(logger.debug)
+            .mock.calls.some(([message]) => /dropping a layout load/i.test(String(message))),
+      ).toBe(true),
+    );
+
+    expect(loadedLayouts).toEqual([]);
+    expect(dialogModule.hasDialogRequest(dialogTab.id)).toBe(true);
+    dialogModule.resolveDialogRequest(dialogTab.id, 'answered');
+    await expect(showing).resolves.toBe('answered');
   });
 });
 
