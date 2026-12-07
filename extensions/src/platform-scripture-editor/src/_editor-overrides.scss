@@ -496,8 +496,8 @@ button {
 
 // The paragraph-marker tooltip is informational only and its content already lets the pointer
 // through (see ParagraphMarkerTooltipOverlay). Radix positions that content in a wrapper of its own,
-// which would otherwise still take the pointer: shown over the toolbar, it swallowed a click on the
-// buttons beneath it. Only this tooltip's wrapper: other tooltips keep hoverable content.
+// which takes the pointer unless told otherwise; keep it transparent too, so the tooltip never blocks
+// the toolbar or text beneath it. Only this tooltip's wrapper: other tooltips keep hoverable content.
 [data-radix-popper-content-wrapper]:has([data-paragraph-marker-tooltip]) {
   pointer-events: none;
 }

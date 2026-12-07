@@ -363,7 +363,7 @@ Always enter the editor's iframe first when you want the full hamburger.
 
 **The menu renders in the main page, not in the iframe.** The button is inside the iframe, but the editor opens its menu through the overlay service, which draws it in the main window's document (`adr-tab-menus-open-in-the-overlay`). So after clicking the button, `frame-reset` before targeting menu items. Every surface of that menu (submenus included) carries `data-overlay-tab-menu`; the Platform menubar's menus do not. Role-name matching is a substring match, so `"name":"Settings"` also matches "Project settings" — use a name unique within the open menu.
 
-**Navigation pattern** (open project from Home → click hamburger → click menu item):
+**Navigation pattern** (open project from Home → click hamburger → click menu item). Fill in an item the hamburger actually shows — list them with the debugging recipe below; some tools' items are hidden from this menu (the Markers Checklist opens by command instead):
 
 ```bash
 # Assumes the project is already open as a tab. If not, open it from Home first
@@ -372,8 +372,8 @@ echo '{"cmd":"frame-by-title","title":"wgPIDGIN (Editable)"}
 {"cmd":"click","selector":"button[aria-label=\"Project\"]"}
 {"cmd":"frame-reset"}
 {"cmd":"wait-ms","ms":300}
-{"cmd":"click","role":"menuitem","name":"Markers Checklist"}
-{"cmd":"wait","selector":".dock-tab","hasText":"Markers Checklist","timeout":10000}
+{"cmd":"click","role":"menuitem","name":"<item label>"}
+{"cmd":"wait","selector":".dock-tab","hasText":"<title of the tab it opens>","timeout":10000}
 {"cmd":"quit"}' | node .claude/skills/visual-verification/scripts/pw-server.mjs 2>/dev/null
 ```
 

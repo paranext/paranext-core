@@ -409,7 +409,7 @@ describe('ParagraphMarkerTooltipOverlay hit-testing', () => {
    * Selectors of the editor stylesheet's rules that turn pointer events off. The stylesheet every
    * editor web view loads is compiled, so the test sees what ships rather than the source text.
    */
-  const pointerEventsNoneSelectors = (() => {
+  const getPointerEventsNoneSelectors = () => {
     const selectors: string[] = [];
     postcss.parse(compile(join(__dirname, '../_editor-overrides.scss')).css).walkRules((rule) => {
       if (
@@ -420,7 +420,7 @@ describe('ParagraphMarkerTooltipOverlay hit-testing', () => {
         selectors.push(...rule.selectors);
     });
     return selectors;
-  })();
+  };
 
   it("lets the pointer through the open tooltip's positioning wrapper, not only its content", () => {
     renderEditor();
@@ -434,6 +434,8 @@ describe('ParagraphMarkerTooltipOverlay hit-testing', () => {
     // Radix positions the tooltip in a wrapper of its own, which takes the pointer unless styled
     const wrapper = queryTooltip()?.closest('[data-radix-popper-content-wrapper]');
     expect(wrapper).toBeInstanceOf(HTMLElement);
-    expect(pointerEventsNoneSelectors.some((selector) => wrapper?.matches(selector))).toBe(true);
+    expect(getPointerEventsNoneSelectors().some((selector) => wrapper?.matches(selector))).toBe(
+      true,
+    );
   });
 });
