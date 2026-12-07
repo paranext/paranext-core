@@ -79,7 +79,9 @@ files_moved_between_processes() {
 #
 # While a merge is being concluded, a line counts as added only if it is new against every parent.
 # Otherwise every line the merge brings in from the other branch would be checked as if this commit
-# had written it.
+# had written it. A merge is recognized by MERGE_HEAD, which `git merge --squash` and
+# `git cherry-pick --no-commit` do not write, so the lines those bring in are all checked when the
+# result is committed.
 get_added_lines() {
   local mode="${1:-}" merge_head_file added parent
   merge_head_file=$(git rev-parse --git-path MERGE_HEAD)
@@ -112,12 +114,24 @@ record_lines() {
 run_localization_check() {
   echo "Checking localization keys..."
 
-  # Extract all %key% patterns from the code lines the commit adds to TS/TSX files outside lib/.
-  # Tests, stories and comment lines are skipped: they use made-up keys that never reach the UI.
+  # Extract all %key% patterns from the code lines the commit adds to shipping TS/TSX files outside
+  # lib/. Code that never ships and comments are skipped, since their keys are often made up:
+  # - Tests and test support: *.test, *.spec and *.test-utils files, fixtures, e2e-tests/, and
+  #   testing/, __tests__/ and __mocks__/ folders.
+  # - Storybook: *.stories files and stories/ folders (src/stories/ holds the main Storybook's own
+  #   pages, which define their own strings).
+  # - A line that starts with a comment marker (//, /* or *), and a `//` comment after code. A line
+  #   inside a block comment that starts with anything else is still read, so a placeholder there
+  #   has to be reworded. A `//` counts only after whitespace, so the one in a URL does not.
   local keys_used
   keys_used=$(get_added_lines |
-    awk -F'\t' '$1 ~ /\.tsx?$/ && $1 !~ /^lib\// && $1 !~ /\.(test|spec|stories)\.tsx?$/' |
-    record_lines | grep -vE '^[[:space:]]*(//|/\*|\*)' | grep -oE '%[a-zA-Z0-9_.]+%' | sort -u)
+    awk -F'\t' '
+      $1 !~ /\.tsx?$/ || $1 ~ /^(lib|e2e-tests)\// { next }
+      $1 ~ /\.(test|spec|stories|test-utils|fixtures?)\.tsx?$/ { next }
+      ("/" $1) ~ /\/(testing|__tests__|__mocks__|fixtures|stories)\// { next }
+      { print }
+    ' |
+    record_lines | grep -vE '^[[:space:]]*(//|/\*|\*)' | sed -E 's#[[:space:]]//.*$##' | grep -oE '%[a-zA-Z0-9_.]+%' | sort -u)
 
   if [[ -z "$keys_used" ]]; then
     echo "No localization keys in the code lines added to TS/TSX files (excluding lib/ and tests)"
