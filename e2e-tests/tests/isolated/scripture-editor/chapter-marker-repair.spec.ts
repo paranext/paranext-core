@@ -42,6 +42,7 @@ import {
   PDP_REQUEST_TIMEOUT_MS,
   WEBSOCKET_PORT,
 } from '../../../fixtures/chapter-marker-helpers';
+import { EDITOR_SAVE_DEBOUNCE_MS } from '../../../fixtures/editor-save-debounce';
 import { sendPapiRequestOnce } from '../../../fixtures/helpers';
 import {
   findScriptureEditorFrame,
@@ -69,12 +70,6 @@ const DEFAULT_TEST_TIMEOUT_MS = 120_000;
 const COLD_START_TIMEOUT_MS = 3 * DEFAULT_TEST_TIMEOUT_MS;
 /** The budget of a step added after the cold start: the app is up, so the config's default. */
 const WARM_STEP_TIMEOUT_MS = DEFAULT_TEST_TIMEOUT_MS;
-
-/**
- * How long the editor waits after the last edit before it saves on its own: `PDP_SAVE_DEBOUNCE_MS`
- * in the Scripture editor extension, which this spec cannot import.
- */
-const PDP_SAVE_DEBOUNCE_MS = 700;
 
 /** The correction notice for Jonah 1, the chapter every editor repair in the first test is made to. */
 const JONAH_1_CORRECTION_MESSAGE = chapterMarkerCorrectionMessage(1, 'Jonah');
@@ -347,7 +342,7 @@ test.describe('scripture editor chapter-marker repair', () => {
       // Otherwise the trailing save ran first and made the correction, and this step proves nothing
       // about the save sent when focus leaves the editor.
       expect(msSinceLastKey, 'focus moved before the trailing save could fire').toBeLessThan(
-        PDP_SAVE_DEBOUNCE_MS,
+        EDITOR_SAVE_DEBOUNCE_MS,
       );
 
       await expect

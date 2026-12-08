@@ -770,6 +770,7 @@ describe('applyChapterSavePreparation', () => {
     expect(applyRepairToEditor).not.toHaveBeenCalled();
     expect(notifyRepair).not.toHaveBeenCalled();
     expect(result).toEqual({ usjToSave: TO_SAVE, shouldAnnounceRepairOnWrite: false });
+    expect(result.pushBackSkippedBecause).toBeUndefined();
   });
 });
 
