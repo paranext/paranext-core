@@ -30,7 +30,8 @@ declare global {
 
 /**
  * The line the renderer's notification service logs for every notification it is sent, whether it
- * opens a toast or updates one already showing.
+ * opens a toast or updates one already showing: `send` in
+ * `src/renderer/services/notification.service-shard.ts`, whose unit test pins this prefix.
  */
 const RECEIVED_NOTIFICATION_LOG = 'Notification service shard received notification: ';
 
