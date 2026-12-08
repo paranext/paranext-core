@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with code in the paranex
 
 ## Project Overview
 
-Platform.Bible is extensible Bible translation software built on Electron with a TypeScript/React frontend and .NET 8 backend data provider. The core platform provides a minimal framework with functionality delivered primarily through extensions, giving developers flexibility to create and share their desired Bible translation experience.
+Platform.Bible is extensible Bible translation software built on Electron with a TypeScript/React frontend and .NET 10 backend data provider. The core platform provides a minimal framework with functionality delivered primarily through extensions, giving developers flexibility to create and share their desired Bible translation experience.
 
 ## Reference Documentation
 
@@ -20,15 +20,18 @@ Read these when you need depth on a topic. Keep them in mind when writing or rev
 | Extensions              | [Extension-Development-Guide.md](.context/standards/Extension-Development-Guide.md) | Extension anatomy, PAPI, data providers, WebViews, contributions, type declarations |
 | Entry Points            | [Entry-Point-Guide.md](.context/standards/Entry-Point-Guide.md)           | Menus, commands, command handlers, WebView layout options    |
 | UI Components           | [Component-Selection-Quick-Reference.md](.context/standards/Component-Selection-Quick-Reference.md) · [Component-Builder-Patterns.md](.context/standards/Component-Builder-Patterns.md) | platform-bible-react component selection, styling, forms; web-view/provider/PAPI/styling patterns |
+| Data Fidelity           | [Scripture-Data-Fidelity-Catalog.md](.context/standards/Scripture-Data-Fidelity-Catalog.md) | The authoritative loss catalog: every known transformation between disk USFM and the editor, each with a fix/accept verdict — **add a row whenever a conversion-layer change transforms data**; the composed round-trip and sweep suites pin it |
 | Standard View           | [Standard-View-Invariants.md](.context/standards/Standard-View-Invariants.md) | **Read before touching anything Standard view depends on here** — the USJ/USFM writer contract, the markers map, the marker palette key table, the footnote editor, the C# serialization approval gate. The editor engine's own invariants live in the `scripture-editors` repo at `docs/standard-view-invariants.md`; each half is readable alone |
 | Localization            | [Localization-Guide.md](.context/standards/Localization-Guide.md)         | i18n store/APIs, fallback chain, RTL, immutable strings, C# localization |
 | Git and GitHub          | [Git-Guide.md](.context/standards/Git-Guide.md)                           | Branch structure, squash-merge, template merges              |
+| Electron upgrades       | [Electron-Upgrade-Guide.md](.context/standards/Electron-Upgrade-Guide.md) | Upgrading Electron and the Node.js it bundles across every repo: the pin rule, repo inventory, order of work, where it broke, verification |
 | Code Review             | [Code-Review-Guide.md](.context/standards/Code-Review-Guide.md)           | Reviewable, code-steward, review workflow, auto-merge        |
 | Current Epic            | [Current-Epic.md](.context/standards/Current-Epic.md)                     | What the current epic is, where it is articulated (roadmap, JIRA sprint board, Discord), is work item in epic? |
 | Security                | [Security-Guide.md](.context/standards/Security-Guide.md)                 | CSP, module import restrictions, extension sandboxing        |
 | PT9 Feature Inventory   | [paratext-9-features/](.context/research/paratext-9-features/README.md) | Catalogue of Paratext 9 features (entry points, forms, classes, sources) — used by `/investigate-prd` |
 | Capability Designs      | [designs/](.context/designs/)                                             | Design specs + implementation plans for capabilities (e.g. `/investigate-prd`) |
 | Startup performance     | [README.md](README.md#startup-performance-timing)                         | Enable `PT_STARTUP_MARKS`, capture marks, render the waterfall (`npm run startup-waterfall`), packaged-vs-dev caveat |
+| First-run wizard reset  | [README.md](README.md#resetting-the-first-run-wizard)                     | Bring the setup wizard back (`platform.resetFirstRun`, registered/unregistered Paratext 9 user), demo mode, where the registration lives |
 
 ## Terminology
 
@@ -45,7 +48,7 @@ Read these when you need depth on a topic. Keep them in mind when writing or rev
 | Desktop Framework  | Electron                              |
 | Frontend           | React, TypeScript, SCSS, Tailwind CSS |
 | Backend (Node)     | TypeScript, WebSocket (JSON-RPC 2.0)  |
-| Backend (Data)     | .NET 8 / C#                           |
+| Backend (Data)     | .NET 10 / C#                          |
 | Build System       | Webpack                               |
 | Testing            | Vitest, Storybook                     |
 | Package Management | npm workspaces (monorepo)             |
@@ -54,23 +57,24 @@ Read these when you need depth on a topic. Keep them in mind when writing or rev
 
 ### Multi-Process Architecture
 
-The application runs as four separate processes that communicate via JSON-RPC over WebSocket:
+The application runs as four kinds of process that communicate via JSON-RPC: the renderer windows over an Electron MessagePort, the extension host and the .NET data provider over WebSocket on port 8876.
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                    Main Process (Electron)               │
-│  • Window management & app lifecycle                     │
-│  • Spawns and manages child processes                    │
-└────────────────┬────────────────────────────────────────┘
-                 │ JSON-RPC over WebSocket (port 8876)
-    ┌────────────┼────────────┬───────────────────┐
-    │            │            │                   │
-┌───▼────────┐ ┌─▼──────────┐ ┌▼────────────────┐
+┌──────────────────────────────────────────────────────────────┐
+│                    Main Process (Electron)                   │
+│  • Window management & app lifecycle                         │
+│  • Spawns and manages child processes                        │
+│  • WebSocket server on port 8876                             │
+│  • One MessagePort per renderer window                       │
+└──────┬─────────────┬─────────────────────────────────────────┘
+       │ JSON-RPC    │ JSON-RPC over WebSocket (port 8876)
+       │ MessagePort ├───────────────┐
+┌──────▼─────┐ ┌─────▼──────┐ ┌──────▼──────────┐
 │ Renderer   │ │ Extension  │ │ .NET Data       │
-│ (React UI) │ │ Host       │ │ Provider        │
-│            │ │            │ │                 │
+│ (React UI, │ │ Host       │ │ Provider        │
+│ per window)│ │            │ │                 │
 │ • Web UI   │ │ • Loads    │ │ • Project data  │
-│ • Dialogs  │ │  extensions│ │ • Paratext     │
+│ • Dialogs  │ │  extensions│ │ • Paratext      │
 │ • WebViews │ │ • PAPI     │ │   integration   │
 └────────────┘ └────────────┘ └─────────────────┘
 ```
@@ -270,7 +274,7 @@ Never skip pre-commit hooks (`--no-verify`, `-n`, `HUSKY=0`) — they run the se
 ## Version Management
 
 - Use Node.js version specified in `package.json` → `volta.node` (recommend using Volta)
-- Requires .NET 8 SDK
+- Requires .NET 10 SDK
 
 ## Links
 

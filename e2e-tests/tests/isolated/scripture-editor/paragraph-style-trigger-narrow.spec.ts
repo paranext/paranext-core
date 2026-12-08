@@ -13,10 +13,10 @@
  *
  * This spec shrinks the WINDOW, which bottoms out at `WINDOW_MIN_WIDTH_PX` (900). The narrower half
  * — a splitter drag to the editor column's own 297px floor inside a full-screen window — is
- * `paragraph-style-trigger-column-floor.spec.ts`.
+ * `gutter-marker-no-overlap.spec.ts`.
  *
- * ONE test() per spec file (isolated-fixture / second-Electron-instance constraint — see
- * standard-default-power-mode.spec.ts). Run: `npm run test:e2e:isolated scripture-editor`.
+ * One test(): the isolated fixture starts a new app for every test(). Run: `npm run
+ * test:e2e:isolated scripture-editor`.
  */
 import { test, expect } from '../../../fixtures/isolated.fixture';
 import { setWindowWidth } from '../../../fixtures/helpers';
@@ -30,7 +30,7 @@ import {
 
 test.use({
   interfaceMode: 'power',
-  electronLaunchOptions: { isolatedProjectRoot: true, envOverrides: { DEV_NOISY: 'false' } },
+  electronLaunchOptions: { isolatedProjectRoot: true },
 });
 
 /** Sub-pixel layout rounding shows up as a 1px excess that is not a real overrun. */
@@ -101,20 +101,27 @@ test.describe('paragraph-style trigger at narrow editor widths', () => {
             await setWindowWidth(electronApp, mainPage, width);
             await expect(trigger).toBeVisible();
 
-            const overrunPx = await trigger.evaluate((el) => {
-              // The zone is the trigger's grandparent: the button sits inside the disabled-action
-              // tooltip wrapper, which is the zone's own flex item.
-              const zone = el.parentElement?.parentElement;
-              if (!zone) return Number.NaN;
-              return Math.round(
-                el.getBoundingClientRect().right - zone.getBoundingClientRect().right,
-              );
-            });
+            // setWindowWidth only bounds its post-resize reflow wait (a hidden/occluded window
+            // suspends requestAnimationFrame indefinitely, so it can return before layout has
+            // actually settled) — the flex re-layout can still land a frame or two later. Retry the
+            // whole measure-and-assert pass, re-reading the boxes fresh each time, matching
+            // title-bar-narrow-width.spec.ts's same-class assertion.
+            await expect(async () => {
+              const overrunPx = await trigger.evaluate((el) => {
+                // The zone is the trigger's grandparent: the button sits inside the disabled-action
+                // tooltip wrapper, which is the zone's own flex item.
+                const zone = el.parentElement?.parentElement;
+                if (!zone) return Number.NaN;
+                return Math.round(
+                  el.getBoundingClientRect().right - zone.getBoundingClientRect().right,
+                );
+              });
 
-            expect(
-              overrunPx,
-              `At a ${width}px window the paragraph-style trigger overruns its toolbar zone by ${overrunPx}px, so its trailing border and chevron are clipped instead of the label ellipsising`,
-            ).toBeLessThanOrEqual(ROUNDING_TOLERANCE_PX);
+              expect(
+                overrunPx,
+                `At a ${width}px window the paragraph-style trigger overruns its toolbar zone by ${overrunPx}px, so its trailing border and chevron are clipped instead of the label ellipsising`,
+              ).toBeLessThanOrEqual(ROUNDING_TOLERANCE_PX);
+            }).toPass({ timeout: 10_000 });
           }),
         ),
       Promise.resolve(),

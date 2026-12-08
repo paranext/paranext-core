@@ -1,6 +1,8 @@
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { getFirstRunStatus, subscribeToFirstRun } from '@renderer/services/first-run-store';
 import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
+import { useIsConnectionLost } from '@renderer/hooks/use-is-connection-lost.hook';
+import { useTourHeldForFirstSync } from '@renderer/hooks/use-tour-held-for-first-sync.hook';
 import { LocalizeKey } from 'platform-bible-utils';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
@@ -9,6 +11,7 @@ import {
   SIMPLE_PANEL_ID_RESOURCES,
 } from '@renderer/components/docking/simple-layout.data';
 import { Tour, TourStep, TOUR_LOCALIZE_KEYS } from './tour.component';
+import { STEP_LOCALIZE_KEYS } from './onboarding-tour.const';
 import {
   getTourReplayCount,
   readTourDone,
@@ -25,28 +28,17 @@ import {
 // yet seen it (new users after the wizard, existing users on their next launch), then never again
 // on its own thanks to the localStorage flag. That is the intended behavior; Help > Show the tour
 // again is the deliberate way back to it.
+//
+// One exception to "anyone with status `app`": where Send/Receive is available, the tour is held
+// until the user's first sync has succeeded, so it does not open over the wizard's returning Sync
+// step. Holding only delays the opening — it never writes the done flag — and a replay is never
+// held.
 
 /**
  * The toolbar's Profile button. The only stop Power mode shares with Simple, so it is both a step
  * target below and what the readiness gate waits for in Power.
  */
 const PROFILE_TRIGGER_SELECTOR = '[data-testid="user-profile-popover-trigger"]';
-
-const STEP_LOCALIZE_KEYS: LocalizeKey[] = [
-  '%onboardingTour_step_project_title%',
-  '%onboardingTour_step_project_description%',
-  '%onboardingTour_step_modelText_title%',
-  '%onboardingTour_step_modelText_description%',
-  '%onboardingTour_step_resources_title%',
-  '%onboardingTour_step_resources_description%',
-  // The Send/Receive stop's heading reuses the toolbar's own label for the control it spotlights,
-  // rather than shipping a third "Sync" for translators alongside %toolbar_sync% and
-  // %firstRun_button_sync%.
-  '%toolbar_sync%',
-  '%onboardingTour_step_sendReceive_description%',
-  '%onboardingTour_step_profile_title%',
-  '%onboardingTour_step_profile_description%',
-];
 
 // The tour's own chrome keys come from Tour itself, so the button/counter half of this list has a
 // single source rather than being restated here.
@@ -75,6 +67,8 @@ function OnboardingTourNotYetDone({ isReplay }: { isReplay: boolean }) {
   const persistedTourDone = useSyncExternalStore(subscribeToTourDone, readTourDone);
   const tourDone = finishedThisSession || (!isReplay && persistedTourDone);
 
+  const isTourHeldForFirstSync = useTourHeldForFirstSync();
+
   const [strings, isLoading] = useLocalizedStrings(LOCALIZE_KEYS);
 
   const handleFinish = useCallback(() => {
@@ -82,8 +76,8 @@ function OnboardingTourNotYetDone({ isReplay }: { isReplay: boolean }) {
     setFinishedThisSession(true);
   }, []);
 
-  // Stop order is deliberately semantic — project, then model text, then resources, then the two
-  // toolbar controls — and is NOT mirrored for RTL. The sequence follows what a new user needs to
+  // Stop order is deliberately semantic — project, then Base or Model text, then resources, then the
+  // two toolbar controls — and is NOT mirrored for RTL. The sequence follows what a new user needs to
   // understand in order, not where the columns sit on screen; only each card's *placement* is
   // direction-aware (Tour resolves the logical `start`/`end` sides below).
   const steps: TourStep[] = useMemo(
@@ -100,8 +94,8 @@ function OnboardingTourNotYetDone({ isReplay }: { isReplay: boolean }) {
       },
       {
         target: `[data-dockid="${SIMPLE_PANEL_ID_MODEL_TEXT}"]`,
-        title: strings['%onboardingTour_step_modelText_title%'] ?? '',
-        description: strings['%onboardingTour_step_modelText_description%'] ?? '',
+        title: strings['%onboardingTour_step_baseOrModelText_title%'] ?? '',
+        description: strings['%onboardingTour_step_baseOrModelText_description%'] ?? '',
         side: 'end',
         spotlightPadding: 1,
       },
@@ -114,18 +108,18 @@ function OnboardingTourNotYetDone({ isReplay }: { isReplay: boolean }) {
       },
       {
         // Conditional stop: the sync button it anchors to renders only where Send/Receive is
-        // installed, which is Paratext 10 Studio. In plain Platform.Bible `toolbar-sync-area`
+        // installed, which is Paratext 10. In plain Platform.Bible `toolbar-sync-area`
         // stays an empty zero-size wrapper, so Tour skips this stop and the tour runs with four —
         // expected there, not a defect. Nothing here changes between the two builds.
         target: '[data-testid="toolbar-sync-area"]',
         title: strings['%toolbar_sync%'] ?? '',
-        description: strings['%onboardingTour_step_sendReceive_description%'] ?? '',
+        description: strings['%onboardingTour_step_sendReceive_description_2%'] ?? '',
         side: 'bottom',
       },
       {
         target: PROFILE_TRIGGER_SELECTOR,
         title: strings['%onboardingTour_step_profile_title%'] ?? '',
-        description: strings['%onboardingTour_step_profile_description%'] ?? '',
+        description: strings['%onboardingTour_step_profile_description_2%'] ?? '',
         side: 'bottom',
       },
     ],
@@ -138,7 +132,11 @@ function OnboardingTourNotYetDone({ isReplay }: { isReplay: boolean }) {
   // moved") describes a layout Power does not have. Auto-showing that single stop unprompted to
   // every Power user would be noise, so the unrequested path stays Simple-only.
   const mightShow =
-    (!isPowerMode || isReplay) && firstRunStatus.kind === 'app' && !tourDone && !isLoading;
+    (!isPowerMode || isReplay) &&
+    firstRunStatus.kind === 'app' &&
+    !tourDone &&
+    !isLoading &&
+    (isReplay || !isTourHeldForFirstSync);
   // What "ready" means depends on the mode, because the modes anchor to different things: Simple
   // waits for the dock layout's project panel, Power for the toolbar button its one stop spotlights.
   // The wait exists because the dock layout initializes asynchronously (loadLayout() is a PAPI
@@ -203,16 +201,20 @@ function OnboardingTourNotYetDone({ isReplay }: { isReplay: boolean }) {
  *   replay runs in Power too, reduced by `Tour` to the stops whose anchors exist there)
  * - The app is not yet unlocked (`firstRunStatus.kind !== 'app'` — still loading or in the wizard)
  * - The tour has already been completed or skipped, and no replay has been requested
+ * - The first sync is still pending where Send/Receive is available, and this is not a replay
+ * - This renderer has lost its connection to the network
  *
  * Completion is recorded on Done and on Skip (Escape routes through Skip), and only then. Quitting
- * or reloading with the tour still open leaves the flag unwritten, so the tour resumes from stop 1
- * on the next launch: a user who never reached the end has not yet been oriented, and the whole
- * point of the tour is that they are.
+ * or reloading with the tour still open — or losing the connection, which closes a _running_ tour
+ * by unmounting it — leaves the flag unwritten, so the tour resumes from stop 1 on the next launch:
+ * a user who never reached the end has not yet been oriented, and the whole point of the tour is
+ * that they are.
  *
  * RTL is handled entirely inside `Tour` (logical `start`/`end` sides resolved via
  * `readDirection()`); this component never reads layout direction.
  */
 export function OnboardingTour() {
+  const isConnectionLost = useIsConnectionLost();
   // Replay requests arrive from the Help menu by way of the onboarding tour service shard. The
   // count is also the remount key, so asking again while the tour is open restarts it from stop 1
   // rather than leaving it wherever it was.
@@ -222,9 +224,27 @@ export function OnboardingTour() {
   // strings subscription and first-run/power-mode hooks for a tour that can never show. Read once
   // at mount, since only a replay can reopen the tour after that.
   const [doneAtMount] = useState(readTourDone);
-  // React components render nothing via null.
-  // eslint-disable-next-line no-null/no-null
-  if (doneAtMount && replayCount === 0) return null;
+  // Stand the tour down entirely once the connection is lost, rather than only muting its keys.
+  // The overlay's Escape handler routes through `onSkip`, which persists the done flag — so the one
+  // key a stuck user is most likely to press would spend a tour they never saw, permanently and
+  // across windows, on the way to the only action left to them (a reload). Unmounting is what
+  // withdraws that handler and the card's focus trap together, leaving Escape and Tab to the
+  // connection-lost state's own shell as the keyboard-shortcut catalog describes. A tour
+  // interrupted this way resumes from stop 1 after the reload, which is the same thing quitting
+  // mid-tour already does: an interrupted user has not been oriented.
+  //
+  // This also covers reloading while the server is still down: the renderer's first connect fails,
+  // which latches the store as never connected, and that counts as lost here. The latch lands only
+  // once the connect gives up (up to about 10 s, the connect timeout); until then the readiness
+  // gate keeps the tour closed, because localization is reached over the socket that has not
+  // opened, so `isLoading` never resolves. One edge neither reaches: the latch is per renderer
+  // while the done flag is `localStorage` shared across windows, so a second window whose socket
+  // survived can still spend the flag; there the user has a working app and a visible tour, so
+  // dismissing it is a genuine dismissal.
+  if (isConnectionLost) return undefined;
+
+  if (doneAtMount && replayCount === 0) return undefined;
+
   return <OnboardingTourNotYetDone key={replayCount} isReplay={replayCount > 0} />;
 }
 

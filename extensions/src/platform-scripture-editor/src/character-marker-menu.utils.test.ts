@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { isCharacterMarker } from 'platform-bible-utils';
+import { isCharacterMarker, usfmMarkers } from 'platform-bible-utils';
 import { MutableRefObject } from 'react';
 import { EditorRef } from '@eten-tech-foundation/platform-editor';
 import { generateCharacterMarkerMenuListItems } from './character-marker-menu.utils';
@@ -71,6 +71,31 @@ describe('generateCharacterMarkerMenuListItems', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it('does nothing but close the menu while a chapter is loading', () => {
+    const { ref, insertMarker } = makeMockEditorRef();
+    const close = vi.fn();
+    const removeCharacterMarker = vi.fn();
+    const changeCharacterMarker = vi.fn();
+    const withNone = generateCharacterMarkerMenuListItems(ref, close, {}, PARENT, {
+      isChapterLoading: () => true,
+    });
+    const withApplied = generateCharacterMarkerMenuListItems(ref, close, {}, PARENT, {
+      currentCharacterMarker: 'nd',
+      removeCharacterMarker,
+      changeCharacterMarker,
+      isChapterLoading: () => true,
+    });
+
+    withNone.find((item) => item.marker === 'bd')?.action();
+    withApplied.find((item) => item.marker === 'bd')?.action();
+    withApplied[0].action();
+
+    expect(insertMarker).not.toHaveBeenCalled();
+    expect(changeCharacterMarker).not.toHaveBeenCalled();
+    expect(removeCharacterMarker).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(3);
+  });
+
   it('never disallows an item, so structure protection cannot block a character marker', () => {
     const { ref } = makeMockEditorRef();
     const items = generateCharacterMarkerMenuListItems(ref, noop, {}, PARENT);
@@ -100,6 +125,21 @@ describe('generateCharacterMarkerMenuListItems', () => {
     // has no children at all, so an empty menu there is correct rather than a bug.
     expect(generateCharacterMarkerMenuListItems(ref, noop, {}, 'nd')).toEqual([]);
     expect(generateCharacterMarkerMenuListItems(ref, noop, {}, 'c')).toEqual([]);
+  });
+
+  it('returns [] for the \\id line, though usfmMarkers lists `ior` among its children', () => {
+    const { ref } = makeMockEditorRef();
+    // Positive control: the data does list a character marker under `id`, so an empty menu below
+    // comes from the `\id` rule and not from the data.
+    const idChildren = Object.values(usfmMarkers.id.children ?? {}).flat();
+    expect(idChildren).toContain('ior');
+
+    expect(
+      generateCharacterMarkerMenuListItems(ref, noop, {}, 'id', {
+        currentCharacterMarker: 'ior',
+        removeCharacterMarker: vi.fn(),
+      }),
+    ).toEqual([]);
   });
 
   it('returns [] for a parent with no character children even when remove is available', () => {

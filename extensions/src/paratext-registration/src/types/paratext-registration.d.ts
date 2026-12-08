@@ -75,7 +75,10 @@ declare module 'paratext-registration' {
    *
    * Note: these settings only apply to operations ParatextData.dll performs, not the whole app.
    * Note: passwords are returned masked as `********`, and the app must be restarted for changes to
-   * fully take effect.
+   * fully take effect. Sending back the mask keeps the saved password, but not for a new
+   * destination: changing `proxyHost`/`proxyPort` or `overrideDBLServer`/`overrideDBLApiServer`
+   * while sending the mask is refused with `INVALID_ARGUMENT` and nothing is saved. Send the real
+   * `proxyPassword`/`dblPassword` instead. Clearing a host is exempt.
    */
   export type IInternetSettingsDataProvider = IDataProvider<InternetSettingsDataTypes>;
 }
@@ -84,8 +87,10 @@ declare module 'papi-shared-types' {
   import type {
     RegistrationData,
     InternetSettings,
+    InternetUse,
     IInternetSettingsDataProvider,
   } from 'paratext-registration';
+  import type { ResetFirstRunRegistration } from 'papi-shared-types';
 
   export interface CommandHandlers {
     /**
@@ -99,9 +104,28 @@ declare module 'papi-shared-types' {
      * Show the Paratext Registration Internet Settings window with which the user defines internet
      * settings for connecting to the Paratext Registration
      *
+     * Always opens with the (otherwise hidden) server-selection control locked — the dialog may
+     * still show it live if the persisted server is already something other than Production. This
+     * is also the `clickCommand` target of two notifications, which invoke it with the
+     * notification's own id as an argument; taking no parameters means that argument can never be
+     * mistaken for a request to unlock the control. See `showInternetSettingsWithServerSelection`
+     * for the one-shot unlock.
+     *
      * @returns Id of the internet settings web view
      */
     'paratextRegistration.showInternetSettings': () => Promise<string | undefined>;
+    /**
+     * Show the Paratext Registration Internet Settings window with the (otherwise hidden)
+     * server-selection control unlocked for this one open — the counterpart to
+     * `showInternetSettings` for the deliberate Shift-click/Shift-Entered "Internet & connectivity"
+     * gesture. The other input to the dialog's decision about whether to show the control — whether
+     * the server is already something other than Production — is read live by the dialog itself.
+     *
+     * @returns Id of the internet settings web view
+     */
+    'paratextRegistration.showInternetSettingsWithServerSelection': () => Promise<
+      string | undefined
+    >;
     /**
      * Gets information about user's current Paratext Registry user information in
      * `ParatextData.dll`
@@ -137,6 +161,37 @@ declare module 'papi-shared-types' {
       registrationData: RegistrationData,
     ) => Promise<boolean>;
     /**
+     * Whether the current registration is the one Platform.Bible copied from Paratext 9 when it
+     * first set up its own ParatextData folder (false if it was entered in Platform.Bible).
+     *
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextRegistration.isRegistrationCopiedFromParatext9': () => Promise<boolean>;
+    /**
+     * The internet use Paratext 9 has saved now, read from the newest Paratext 8 or 9 install on
+     * this computer. Read-only: Paratext 9's settings are never changed. Differs from
+     * Platform.Bible's own setting, which is copied from Paratext 9 only once and which startup
+     * changes from `VpnRequired` to `Disabled`.
+     *
+     * @returns The saved value, or nothing when Paratext 9 is not installed or its setting cannot
+     *   be read. Nothing arrives as `null` over the network, so compare against the values rather
+     *   than checking for `undefined`.
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextRegistration.getParatext9InternetUse': () => Promise<InternetUse | undefined>;
+    /**
+     * Registration half of `platform.resetFirstRun`, which is the command to call: it also resets
+     * first-run progress and restarts the app, which this needs afterwards. Developer and tester
+     * tool, not for extensions to call: it can delete the user's registration. Only ever touches
+     * Platform.Bible's own ParatextData folder; Paratext 9's registration is never changed. Only
+     * the main process may call it; every other connection is refused with `MethodNotFound`.
+     *
+     * @param mode See {@link ResetFirstRunRegistration}
+     * @throws If ParatextData is not using Platform.Bible's own folder
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextRegistration.resetForFirstRun': (mode: ResetFirstRunRegistration) => Promise<void>;
+    /**
      * @deprecated Use the `paratextRegistration.internetSettingsDataProvider` data provider's
      *   `getInternetSettings` instead. Retained as a thin wrapper for backward compatibility and
      *   will be removed in a future release.
@@ -152,7 +207,9 @@ declare module 'papi-shared-types' {
      *   `setInternetSettings` instead. Retained as a thin wrapper for backward compatibility and
      *   will be removed in a future release.
      *
-     *   Sets the user's ParatextData.dll internet settings.
+     *   Sets the user's ParatextData.dll internet settings. Refuses the same changes the data
+     *   provider's `setInternetSettings` refuses: moving a saved password to a new host without
+     *   supplying that password.
      *
      *   Note: the application must be restarted after this to fully reflect changes.
      */

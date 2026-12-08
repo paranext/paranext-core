@@ -1,12 +1,9 @@
 name: Publish
 run-name: Publish release v${{ github.event.inputs.version }} on ${{ github.head_ref || github.ref_name }}
 
-# Make sure these match with the matrix.os values below
-env:
-  OS_WINDOWS: windows-latest
-  OS_MACOS: macos-15
-  # The Ubuntu version must align with the "core" version in electron-builder.json5
-  OS_LINUX: ubuntu-22.04
+# Every step that calls a remote service gets `timeout-minutes: 90`: above the slowest successful
+# run on record, so a slow service still passes, but a stall fails with its diagnostics. The job's
+# 180-minute cap only catches what the step caps miss; a job timeout cancels, skipping diagnostics.
 
 on:
   workflow_dispatch:
@@ -33,45 +30,48 @@ on:
 
 jobs:
   publish:
-    name: Release on ${{ matrix.os }}, .Net ${{ matrix.dotnet_version }}
+    name: Release on ${{ matrix.os }}
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
 
     permissions:
       contents: write
 
     strategy:
       matrix:
-        # Make sure these match with the env values above
-        os: [windows-latest, macos-15, ubuntu-22.04]
-        dotnet_version: [8.0.x]
+        # Steps pick their OS with `runner.os`, so changing a runner label here is the whole change.
+        os:
+          - windows-latest
+          # Move with the `||` defaults in test.yml and package-main.yml. Pinned because newer macOS
+          # images are often slow to get a runner.
+          - macos-15
+          # The Ubuntu version must align with the "core" version in electron-builder.json5
+          - ubuntu-22.04
 
     steps:
       - name: Output Workflow Dispatch Inputs
         run: echo "${{ toJSON(github.event.inputs) }}"
 
       - name: Install MacPorts
-        if: ${{ matrix.os == env.OS_MACOS }}
-        uses: paranext/setup-macports@v0.2.0
-
-      - name: Update MacPorts ports tree
-        if: ${{ matrix.os == env.OS_MACOS }}
-        # Not using `-v` for verbose because it is very slow and does not add much value
-        run: |
-          sudo port sync
+        if: ${{ runner.os == 'macOS' }}
+        timeout-minutes: 90
+        uses: paranext/setup-macports@v0.3.0
 
       - name: Install loader tools on macOS
-        if: ${{ matrix.os == env.OS_MACOS }}
+        if: ${{ runner.os == 'macOS' }}
+        timeout-minutes: 90
         run: |
           sudo port -v install ld64
 
       - name: Install icu4c on macOS
-        if: ${{ matrix.os == env.OS_MACOS }}
+        if: ${{ runner.os == 'macOS' }}
+        timeout-minutes: 90
         run: |
           sudo port -v install icu @78.3_1 +universal
 
       - name: Fixup loader paths for icu4c
-        if: ${{ matrix.os == env.OS_MACOS }}
+        if: ${{ runner.os == 'macOS' }}
         # LIB_DEPENDENCIES are of the form "<ICU lib short name> <dependency as ICU lib short name>"
         # For example, libicuuc (shortened to "uc") depends on libicudata (shortened to "data")
         # Dependencies can be seen by running "dyld_info -dependents /path/to/something.dylib"
@@ -92,10 +92,13 @@ jobs:
           done <<< "$LIB_DEPENDENCIES"
 
       - name: Install snap tools on Linux
-        if: ${{ matrix.os == env.OS_LINUX }}
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
         run: |
-          sudo apt update
-          sudo apt install -y snapd
+          # apt is safe to kill mid-download; snap is not (snapd keeps the change running), so only
+          # apt gets a per-command bound.
+          timeout 10m sudo apt update
+          timeout 10m sudo apt install -y snapd
           # The snap store CDN intermittently answers a download with a 502 and snapd
           # gives up on the first try, failing the job before the build even starts.
           retry() {
@@ -133,12 +136,14 @@ jobs:
           sudo iptables -P FORWARD ACCEPT
 
       - name: Checkout git repo
+        timeout-minutes: 90
         uses: actions/checkout@v4
 
       - name: Install .NET
+        timeout-minutes: 90
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: ${{ matrix.dotnet_version }}
+          global-json-file: global.json
 
       - name: Read package.json
         id: package_json
@@ -159,15 +164,18 @@ jobs:
           exit 1
 
       - name: Install Volta and toolchain
+        timeout-minutes: 90
         uses: volta-cli/action@v4
 
       - name: Install Node and NPM
+        timeout-minutes: 90
         uses: actions/setup-node@v4
         with:
           node-version: ${{ fromJson(steps.package_json.outputs.volta).node }}
           cache: npm
 
       - name: Install packages and build
+        timeout-minutes: 90
         run: |
           npm ci
           npm run build
@@ -197,7 +205,8 @@ jobs:
         run: npm run verify:third-party-notices:shipping-set
 
       - name: Prepare release - Windows
-        if: ${{ matrix.os == env.OS_WINDOWS }}
+        if: ${{ runner.os == 'Windows' }}
+        timeout-minutes: 90
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -206,7 +215,8 @@ jobs:
           move release\\build\\*Setup*.exe release\\staged
 
       - name: Code signing - Windows
-        if: ${{ matrix.os == env.OS_WINDOWS }}
+        if: ${{ runner.os == 'Windows' }}
+        timeout-minutes: 90
         # See https://github.com/cognitedata/code-sign-action/blob/main/README.md for descriptions
         env:
           CERTIFICATE_HOST: ${{ secrets.WIN_CODE_SIGNING_CERT_HOST }}
@@ -220,7 +230,8 @@ jobs:
           path-to-binary: 'release\\staged'
 
       - name: Prepare release - macOS
-        if: ${{ matrix.os == env.OS_MACOS }}
+        if: ${{ runner.os == 'macOS' }}
+        timeout-minutes: 90
         env:
           # The APPLE_* values are used for auto updates signing
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -244,7 +255,8 @@ jobs:
       # below, and that step excludes Linux. Internal Linux builds come from `package-main.yml`,
       # which uploads a per-platform artifact on every push.
       - name: Prepare release - Linux
-        if: ${{ matrix.os == env.OS_LINUX }}
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
         env:
           # no hardlinks so dependencies are copied
           USE_HARD_LINKS: false
@@ -252,13 +264,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --linux
+          # In the same block rather than a following step: a broken snap should fail the release
+          # build here, before anything downstream treats it as a good one.
+          npm run assert:snap-metadata
 
       # The Linux failures worth debugging leave their evidence outside the build's own
       # output: snapcraft's log holds the real mksquashfs error rather than the bare
       # "mksquashfs call failed:" that reaches the console, and if the kernel ever kills
       # the build for memory it names the process it chose only in dmesg.
       - name: Capture Linux failure diagnostics
-        if: ${{ failure() && matrix.os == env.OS_LINUX }}
+        if: ${{ failure() && runner.os == 'Linux' }}
         run: |
           echo "=== kernel OOM activity ==="
           sudo dmesg --ctime 2>/dev/null | grep -iE "out of memory|oom-kill|killed process" || echo "(no OOM entries in dmesg)"
@@ -266,9 +281,12 @@ jobs:
           sudo dmesg --ctime 2>/dev/null | tail -40 || true
           echo "=== memory ==="; free -h; swapon --show || true
           echo "=== disk ==="; df -h /
+          echo "=== processes (a timed-out step leaves its children running) ==="
+          ps -eo pid,etime,rss,args --sort=-rss | head -25
 
       - name: Upload snapcraft logs (Linux)
-        if: ${{ failure() && matrix.os == env.OS_LINUX }}
+        if: ${{ failure() && runner.os == 'Linux' }}
+        timeout-minutes: 90
         uses: actions/upload-artifact@v4
         with:
           name: snapcraft-logs
@@ -277,14 +295,15 @@ jobs:
           if-no-files-found: warn
 
       # Creates the tag, the draft and the generated notes, and attaches NO binaries. The release is
-      # a fixed point in Git history for the Paratext 10 Studio build to construct its own releases
+      # a fixed point in Git history for the Paratext 10 build to construct its own releases
       # from, not a download (see LICENSING.md, "The distributed application"). `artifacts` is an
       # optional input, so omitting it leaves everything else about the release intact.
       #
       # One leg only: with no per-platform asset to contribute, running on all three would race three
       # jobs to create the same release.
       - name: Publish draft release
-        if: ${{ matrix.os == env.OS_LINUX }}
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
         uses: ncipollo/release-action@v1
         with:
           # Need to allow updates in order to re-run this workflow against an existing draft
@@ -308,7 +327,8 @@ jobs:
 
       - name: Upload release assets to S3
         id: upload_s3
-        if: ${{ inputs.uploadReleaseAssets && matrix.os != env.OS_LINUX }}
+        if: ${{ inputs.uploadReleaseAssets && runner.os != 'Linux' }}
+        timeout-minutes: 90
         uses: shallwefootball/upload-s3-action@v1.3.3
         with:
           aws_key_id: ${{ secrets.AWS_S3_RELEASE_ACCESS_KEY_ID }}
@@ -319,12 +339,13 @@ jobs:
           destination_dir: ${{ vars.AWS_S3_RELEASE_DIRECTORY }}/${{ inputs.version}}/${{ runner.os }}
 
       - name: Print S3 upload result
-        if: ${{ inputs.uploadReleaseAssets && matrix.os != env.OS_LINUX }}
+        if: ${{ inputs.uploadReleaseAssets && runner.os != 'Linux' }}
         run: |
           echo "S3 upload object_key: ${{ steps.upload_s3.outputs.object_key }}; object_locations: ${{ steps.upload_s3.outputs.object_locations }}"
 
       - name: Checkout bump ref
-        if: ${{ matrix.os == env.OS_LINUX && inputs.newVersionAfterPublishing != '' && inputs.bumpRef != '' && inputs.bumpRef != (github.head_ref || github.ref_name) }}
+        if: ${{ runner.os == 'Linux' && inputs.newVersionAfterPublishing != '' && inputs.bumpRef != '' && inputs.bumpRef != (github.head_ref || github.ref_name) }}
+        timeout-minutes: 90
         uses: actions/checkout@v4
         with:
           clean: false
@@ -334,7 +355,8 @@ jobs:
       # requires gitleaks on PATH and blocks the commit without it (see README "Install gitleaks"),
       # and gitleaks is not part of the runner image.
       - name: Install gitleaks for the pre-commit hook
-        if: ${{ matrix.os == env.OS_LINUX && inputs.newVersionAfterPublishing != '' }}
+        if: ${{ runner.os == 'Linux' && inputs.newVersionAfterPublishing != '' }}
+        timeout-minutes: 90
         env:
           GITLEAKS_VERSION: 8.30.1
         run: |
@@ -345,14 +367,15 @@ jobs:
           "$HOME/.local/bin/gitleaks" version
 
       - name: Bump repo versions
-        if: ${{ matrix.os == env.OS_LINUX && inputs.newVersionAfterPublishing != '' }}
+        if: ${{ runner.os == 'Linux' && inputs.newVersionAfterPublishing != '' }}
+        timeout-minutes: 90
         uses: ./.github/actions/bump-versions-action
         with:
           newVersion: ${{ inputs.newVersionAfterPublishing }}
 
       # Enable tmate debugging of manually-triggered workflows if the input option was provided
       - name: Setup tmate session
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
         uses: mxschmitt/action-tmate@v3
         with:
           limit-access-to-actor: true

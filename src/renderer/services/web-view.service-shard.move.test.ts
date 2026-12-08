@@ -58,6 +58,14 @@ vi.mock('@renderer/services/web-view-state.service', () => ({
   getFullWebViewStateById: vi.fn(),
   setFullWebViewStateById: vi.fn(),
 }));
+// The real guard locks this jsdom window's `Error` and `Document.prototype` and refuses a second
+// install; see "The renderer's `createElement` guard" in Security-Guide.md
+vi.mock('@renderer/services/renderer-create-element-guard.util', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@renderer/services/renderer-create-element-guard.util')
+  >()),
+  installCreateElementGuard: vi.fn(() => ({ rendererBundleFileName: '' })),
+}));
 vi.mock('@renderer/components/settings-tabs/settings-tab.component', () => ({
   TAB_TYPE_SETTINGS_TAB: 'settings-tab',
 }));
@@ -65,8 +73,6 @@ vi.mock('@renderer/services/usersnap.service', () => ({
   closeOpenUsersnapForm: vi.fn(),
   isUsersnapFormCurrentlyOpen: vi.fn(),
   openUsersnapForm: vi.fn(),
-  USERSNAP_PROJECT_REPORT_ISSUE_API_KEY: '',
-  USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY: '',
 }));
 
 // Mock dock layouts and the published shard object both cross the shared model's opaque
@@ -80,10 +86,14 @@ vi.mock('@renderer/services/usersnap.service', () => ({
  */
 const EMPTY_LAYOUT = { dockbox: { mode: 'horizontal', children: [] } } as unknown as LayoutInfo;
 
-/** Narrow view of the published shard covering only the two move methods under test */
+/**
+ * Narrow view of the published shard covering the two move methods under test, and `closeWebView`,
+ * which closes a tab the same way the move's close half does
+ */
 type MoveShard = {
   captureAndCloseWebView(webViewId: WebViewId): Promise<SavedWebViewDefinition | undefined>;
   adoptWebView(savedWebViewDefinition: SavedWebViewDefinition): Promise<WebViewId | undefined>;
+  closeWebView(webViewId: WebViewId): Promise<boolean>;
 };
 
 /**
@@ -168,7 +178,7 @@ beforeEach(() => {
   );
 });
 
-const WINDOW_SCOPED_DEFINITION: WebViewDefinition = {
+const EXISTING_DEFINITION: WebViewDefinition = {
   id: 'abc-w2',
   webViewType: 'test.type',
   contentType: 'html',
@@ -191,7 +201,7 @@ describe('captureAndCloseWebView', () => {
     // that somehow fell behind can never travel to the target in place of the live value.
     const { getFullWebViewStateById } = await import('@renderer/services/web-view-state.service');
     vi.mocked(getFullWebViewStateById).mockReturnValue({ scroll: 5 });
-    const { shard } = await shardOverDockLayout(WINDOW_SCOPED_DEFINITION);
+    const { shard } = await shardOverDockLayout(EXISTING_DEFINITION);
 
     const captured = await shard.captureAndCloseWebView('abc-w2');
 
@@ -202,7 +212,7 @@ describe('captureAndCloseWebView', () => {
     const { deleteFullWebViewStateById } = await import(
       '@renderer/services/web-view-state.service'
     );
-    const { shard } = await shardOverDockLayout(WINDOW_SCOPED_DEFINITION);
+    const { shard } = await shardOverDockLayout(EXISTING_DEFINITION);
 
     await shard.captureAndCloseWebView('abc-w2');
 
@@ -210,28 +220,63 @@ describe('captureAndCloseWebView', () => {
   });
 
   test('capture closes the tab it captured', async () => {
-    const { shard, removedTabIds } = await shardOverDockLayout(WINDOW_SCOPED_DEFINITION);
+    const { shard, removedTabIds } = await shardOverDockLayout(EXISTING_DEFINITION);
 
     await shard.captureAndCloseWebView('abc-w2');
 
     expect(removedTabIds).toEqual(['abc-w2']);
   });
+});
 
-  test('capture strips the window scope off the captured id', async () => {
-    // Unlike the fixtures above, this pins the actual strip transform, so the suffix has to be a
-    // real window id shape or the strip silently no-ops and the assertion passes for the wrong
-    // reason
-    const realWindowId = '11111111-1111-4111-8111-111111111111';
-    const { getFullWebViewStateById } = await import('@renderer/services/web-view-state.service');
-    vi.mocked(getFullWebViewStateById).mockReturnValue({});
-    const { shard } = await shardOverDockLayout({
-      ...WINDOW_SCOPED_DEFINITION,
-      id: `abc-w${realWindowId}`,
+describe('closeWebView', () => {
+  test('closes the tab of a web view this window holds, and answers true', async () => {
+    const { shard, removedTabIds } = await shardOverDockLayout(EXISTING_DEFINITION);
+
+    await expect(shard.closeWebView('abc-w2')).resolves.toBe(true);
+
+    expect(removedTabIds).toEqual(['abc-w2']);
+  });
+
+  test('answers false, and closes nothing, for a web view this window does not hold', async () => {
+    const { shard, removedTabIds } = await shardOverDockLayout(EXISTING_DEFINITION);
+
+    await expect(shard.closeWebView('missing-id')).resolves.toBe(false);
+
+    expect(removedTabIds).toEqual([]);
+  });
+
+  test('refuses, and closes nothing, for a tab the user cannot close', async () => {
+    // Simple mode's fixed layout is made of such tabs; the user has no way to bring one back
+    const { shard, removedTabIds } = await shardOverDockLayout({
+      ...EXISTING_DEFINITION,
+      isClosable: false,
     });
 
-    const captured = await shard.captureAndCloseWebView(`abc-w${realWindowId}`);
+    await expect(shard.closeWebView('abc-w2')).rejects.toThrow(/isClosable: false/);
 
-    expect(captured?.id).toBe('abc');
+    expect(removedTabIds).toEqual([]);
+  });
+
+  test('closes a tab that is explicitly closable', async () => {
+    const { shard, removedTabIds } = await shardOverDockLayout({
+      ...EXISTING_DEFINITION,
+      isClosable: true,
+    });
+
+    await expect(shard.closeWebView('abc-w2')).resolves.toBe(true);
+
+    expect(removedTabIds).toEqual(['abc-w2']);
+  });
+
+  test('refuses a web view id that is not a string', async () => {
+    const { shard, removedTabIds } = await shardOverDockLayout(EXISTING_DEFINITION);
+
+    // The wire has no types; a caller can send whatever it likes
+    // eslint-disable-next-line no-type-assertion/no-type-assertion
+    await expect(shard.closeWebView(42 as unknown as string)).rejects.toThrow(
+      /closeWebView needs a web view id/,
+    );
+    expect(removedTabIds).toEqual([]);
   });
 });
 
@@ -240,7 +285,7 @@ describe('argument validation', () => {
   // with anything. These pin that they check rather than trust.
 
   test('capture refuses a web view id that is not a string', async () => {
-    const { shard } = await shardOverDockLayout(WINDOW_SCOPED_DEFINITION);
+    const { shard } = await shardOverDockLayout(EXISTING_DEFINITION);
 
     // The wire has no types; a caller can send whatever it likes
     // eslint-disable-next-line no-type-assertion/no-type-assertion

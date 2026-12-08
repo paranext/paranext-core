@@ -9,6 +9,7 @@ import * as papiCore from '@shared/services/papi-core.service';
 import papiFrontend, { Papi } from '@renderer/services/papi-frontend.service';
 import { getModuleSimilarApiMessage } from '@shared/utils/util';
 import { WebViewErrorBoundary as WebViewErrorBoundaryComponent } from '@renderer/components/web-view-error-boundary.component';
+import { ShortcutKeysLocalizationRoot as ShortcutKeysLocalizationRootComponent } from '@renderer/components/shortcut-keys-localization-root.component';
 import { useWebViewState } from '@renderer/hooks/use-web-view-state.hook';
 import { useWebViewScrollGroupScrRef } from '@renderer/hooks/use-web-view-scroll-group-scr-ref.hook';
 import * as papiReact from '@renderer/services/papi-frontend-react.service';
@@ -74,7 +75,9 @@ const webViewModules: Readonly<Record<WebViewModuleSpecifier, any>> = {
 // A `Map` rather than the record itself, because `webViewRequire` is handed an arbitrary string by
 // extension code: indexing a plain object with one answers every `Object.prototype` member -
 // `constructor`, `toString`, `valueOf` - as though it were a module this renderer supplies.
-const moduleMap = new Map(Object.entries(webViewModules));
+// Typed read-only so the lookups `webViewRequire` runs against cannot be widened by a later
+// `moduleMap.set(...)` anywhere below: the record above protects the table, this protects the map.
+const moduleMap: ReadonlyMap<string, unknown> = new Map(Object.entries(webViewModules));
 
 const registeredModuleList = [...WEB_VIEW_MODULE_SPECIFIERS].sort().join(', ');
 
@@ -90,7 +93,7 @@ function webViewRequire(moduleName: string) {
   if (module) return module;
   throw new Error(
     `Only these modules can be required in WebViews: ${registeredModuleList}. ${getModuleSimilarApiMessage(
-      module,
+      moduleName,
     )}`,
   );
 }
@@ -101,6 +104,27 @@ type SillsdevScriptureType = typeof SillsdevScripture;
 type WebViewRequire = typeof webViewRequire;
 type WebViewCleanup = {
   unmountRoot: () => void;
+};
+
+/**
+ * The React root a web view's bootstrap created in one document of its iframe, as the bootstrap
+ * reports it to the renderer. The root renders through the renderer's React, so it outlives the
+ * document that created it unless something in the renderer unmounts it.
+ */
+export type RegisteredWebViewRoot = {
+  /** Unmount the root. Calling it again after the root is unmounted does nothing. */
+  unmountRoot: () => void;
+  /**
+   * The document the root was created in. The renderer hands the root to the web view whose iframe
+   * is showing this document.
+   */
+  document: Document;
+  /**
+   * Whether the document has run its `unload` handlers. The bootstrap sets it from an `unload`
+   * listener it adds when it creates the root, so a root whose loaded document is gone while this
+   * is still `false` was not unmounted by the document itself.
+   */
+  hasUnloaded: boolean;
 };
 
 // `declare global` augmentation requires `var` declarations; they cannot be `const`/`let`.
@@ -118,9 +142,15 @@ declare global {
   // pane. Exposed here for the same reason as `createRoot`: the web view service renders it from
   // inside the iframe's generated script, where only globals are in scope.
   var WebViewErrorBoundary: typeof WebViewErrorBoundaryComponent;
+  // Wraps each web view's root element so every shortcut keycap in it gets its tooltip strings.
+  // Exposed here for the same reason as `WebViewErrorBoundary`.
+  var ShortcutKeysLocalizationRoot: typeof ShortcutKeysLocalizationRootComponent;
   var SillsdevScripture: SillsdevScriptureType;
   // Web view cleanup functions for iframe content
   var webViewCleanup: WebViewCleanup;
+  // Called by each React web view's bootstrap with the root it created, so the web view component
+  // can unmount the root once its document is replaced
+  var registerWebViewRootById: (webViewId: string, root: RegisteredWebViewRoot) => void;
 }
 /* eslint-enable */
 
@@ -133,6 +163,7 @@ globalThis.ReactDom = ReactDOM;
 globalThis.ReactDOMClient = ReactDOMClient;
 globalThis.createRoot = ReactDOMClient.createRoot;
 globalThis.WebViewErrorBoundary = WebViewErrorBoundaryComponent;
+globalThis.ShortcutKeysLocalizationRoot = ShortcutKeysLocalizationRootComponent;
 globalThis.SillsdevScripture = SillsdevScripture;
 globalThis.webViewRequire = webViewRequire;
 // We store the hook reference because we need it to bind it to the webview's iframe 'window' context

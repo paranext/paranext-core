@@ -42,6 +42,15 @@ Going the other way, some cases that look like they need grapheme awareness and 
 - **An ASCII haystack with an arbitrary needle** — such as an English book name or a 3-letter canon
   id searched with a user-typed query. Every cluster in an ASCII haystack is one code unit, so the
   two index spaces coincide and a non-ASCII needle cannot match either way.
+- **A machine-composed key taken apart on the boundary it was assembled on.** When the code builds
+  a key by native concatenation — `${extensionName}/${dataQualifier}` — and stores and looks it up
+  by exact `===`, splitting it back must be native too: the partner of a native join is a native
+  split. Grapheme matching disagrees with exact-string storage. A value that begins with a combining
+  mark fuses it onto the `/` into one cluster, so grapheme `startsWith(key, extensionName + '/')`
+  is `false` for a key the exact lookup finds, and the entry silently drops out of a listing while
+  a read still returns it. That the parts are extension-derived (see above) does not change this:
+  nothing is being searched for in text. `hello-rock3`'s `listExtensionDataQualifiers` is the
+  shipped example.
 
 When a site does not qualify but is hot, the answer is a single reused `GraphemeString` instance,
 not native `String`. Segmenting once and reusing is the fix for a loop that re-segments; it is not
@@ -82,5 +91,6 @@ throws anyway, from somewhere else.
 `platform-bible-utils` and `platform-bible-react` are consumed through their committed `dist/`, and
 the root `npm run build` does not rebuild them. A source change in either package that is not
 accompanied by `npm run build:pbu` / `npm run build:pbr` and a committed `dist/` **does not ship**,
-and CI cannot see the skew. `platform-bible-react`'s bundle embeds `platform-bible-utils`' `dist`,
-so rebuilding the latter requires rebuilding the former too.
+and the `Library dist current` check fails a PR whose `dist/` is stale. `platform-bible-react` imports
+`platform-bible-utils` (it does not bundle it), but its build and type bundle read the utilities
+library's built `dist/`, so rebuild `platform-bible-utils` before `platform-bible-react`.

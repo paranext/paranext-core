@@ -1,4 +1,13 @@
 /**
+ * PARKED — no Playwright config collects this file, and it has never run to completion. It is kept
+ * as the written scenarios for the Markers checklist (epic PT-2049, "Inventory & Checklists"). It
+ * attaches to a running app over CDP in Power mode and needs the `wgPIDGIN` project; it writes
+ * evidence screenshots under `.context/features/markers-checklist/proofs/e2e-evidence`. To work on
+ * it, remove the markers-checklist glob from `testIgnore` in `e2e-tests/playwright-cdp.config.ts`
+ * (the ignore also applies to a file named on the command line). See
+ * `e2e-tests/tests/markers-checklist/README.md`.
+ */
+/**
  * Feature: markers-checklist Work Package: UI-PKG-003 — Marker Settings Dialog (wiring phase)
  *
  * RED-phase functional tests. All tests use `test(...)` because the wiring layer that opens the
@@ -30,7 +39,11 @@
  */
 import type { FrameLocator, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/cdp.fixture';
-import { waitForAppReady } from '../../fixtures/helpers';
+import { sendOpenMarkersChecklistCommand, waitForAppReady } from '../../fixtures/helpers';
+
+// The suite's layout is written for Power mode, and the editor menu hides the Markers Checklist item
+// in both modes, so the checklist is opened by command.
+test.use({ requiredInterfaceMode: 'power' });
 
 // -----------------------------------------------------------------------------
 // Helpers — Platform.Bible bootstrap
@@ -71,16 +84,10 @@ async function openMarkersChecklistTool(page: Page): Promise<void> {
     return;
   }
 
-  // Navigate via the scripture editor's hamburger menu. The menu item is declared in
-  // platform-scripture-editor/contributions/menus.json under the inventory group, firing
-  // `platformScripture.openMarkersChecklist` with the editor's webViewId as context (which is
-  // how the handler resolves the active projectId).
-  const editorFrame = page.frameLocator(`iframe[title*="${PROJECT_NAME}" i][title*="Editable" i]`);
-  await editorFrame.locator("button[aria-label='Project']").first().click();
-  await editorFrame
-    .getByRole('menuitem', { name: /Markers Checklist/i })
-    .first()
-    .click();
+  // Send `platformScripture.openMarkersChecklist` with the editor's webViewId as context (which is
+  // how the handler resolves the active projectId). The editor's menu hides its Markers Checklist
+  // item, so the command is the way in.
+  await sendOpenMarkersChecklistCommand(page);
 
   await expect(page.locator('.dock-tab', { hasText: CHECKLIST_TAB_TITLE_PATTERN })).toBeVisible({
     timeout: 30_000,
@@ -111,8 +118,8 @@ async function openMarkerSettingsDialog(page: Page): Promise<FrameLocator> {
   // The web-view chrome renders the hamburger (`aria-label="View Info"`) inside the iframe.
   await frame.locator("button[aria-label='View Info']").first().click();
 
-  // Settings... menu item — match exactly to disambiguate from "Open Project Settings..."
-  // injected by default contributions.
+  // Settings... menu item. Matched exactly so it cannot match the default contributions'
+  // "Project settings" item.
   await frame.getByRole('menuitem', { name: 'Settings...', exact: true }).click();
 
   // Primary dialog title assertion — confirms `MarkerSettingsDialog` mounted with `open={true}`.

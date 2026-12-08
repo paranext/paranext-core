@@ -65,6 +65,7 @@ export function TabToolbar({
   centerAreaChildren,
   endAreaChildren,
   menuButtonIcon,
+  openMenuInOverlay,
 }: TabToolbarProps) {
   return (
     <TabToolbarContainer className={`tw:w-full tw:border-b ${className}`} id={id}>
@@ -75,6 +76,8 @@ export function TabToolbar({
           tabLabel="Project"
           icon={menuButtonIcon ?? <Menu />}
           buttonVariant="ghost"
+          showSectionHeadings
+          openMenuInOverlay={openMenuInOverlay}
         />
       )}
       {/* Absorbing zone. `tw:min-w-0` is what lets the flex algorithm shrink this below its content
@@ -112,6 +115,8 @@ export function TabToolbar({
             tabLabel="View Info"
             icon={<EllipsisVertical />}
             className="tw:h-full"
+            showSectionHeadings
+            openMenuInOverlay={openMenuInOverlay}
           />
         )}
         {endAreaChildren}

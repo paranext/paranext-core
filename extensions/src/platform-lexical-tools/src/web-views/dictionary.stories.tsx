@@ -121,6 +121,108 @@ const seedEntries: Entry[] = [
   },
 ];
 
+/**
+ * An entry with long sense definitions and many Strong's codes, as some real SDBH/SDBG entries
+ * have. The details must wrap these inside a narrow pane instead of scrolling sideways.
+ */
+const longTextEntry: Entry = {
+  id: 'H1980',
+  lexicalReferenceTextId: 'SDBH',
+  lexicalReferenceTextVersion: VERSION,
+  lemma: 'הָלַךְ',
+  strongsCodes: ['A1946', 'A1981', 'H1980', 'H1981', 'H3212', 'H3213'],
+  domains: [{ taxonomy: 'Lexical Semantic Domains', code: '117', label: 'Motion' }],
+  occurrences: {
+    WLC: [{ verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 }, wordNum: 4 }],
+  },
+  senses: {
+    s1: {
+      id: 's1',
+      entryId: 'H1980',
+      lexicalReferenceTextId: 'SDBH',
+      lexicalReferenceTextVersion: VERSION,
+      bcp47Code: 'en',
+      definition:
+        '= action by which humans, deities, or animals move forward, usually towards a destination, without saying anything about the manner in which they move; also used of time and of events that come about',
+      glosses: ['to come', 'to go', 'to walk', 'to proceed', 'to travel', 'to depart'],
+      strongsCodes: ['H1980', 'H3212'],
+      domains: [
+        { taxonomy: 'Lexical Semantic Domains', code: '117', label: 'Motion' },
+        { taxonomy: 'Lexical Semantic Domains', code: '096', label: 'Journey' },
+      ],
+      occurrences: {
+        WLC: [{ verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 }, wordNum: 4 }],
+      },
+    },
+    s2: {
+      id: 's2',
+      entryId: 'H1980',
+      lexicalReferenceTextId: 'SDBH',
+      lexicalReferenceTextVersion: VERSION,
+      bcp47Code: 'en',
+      definition:
+        '= behavior by which people conduct their lives according to a particular pattern of conduct or set of values, especially with regard to obedience to God and his commands',
+      glosses: ['to live', 'to behave', 'to conduct oneself'],
+      strongsCodes: ['H1980'],
+      domains: [{ taxonomy: 'Lexical Semantic Domains', code: '088', label: 'Behavior' }],
+      occurrences: {
+        WLC: [{ verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 }, wordNum: 4 }],
+      },
+    },
+  },
+};
+
+/**
+ * An entry whose definitions use the markup MARBLE writes: links to other entries (one of which is
+ * not in the dictionary), Bible references, italics, an abbreviation and a line break. Its second
+ * sense occurs only in GEN 2, so in GEN 1 it is dimmed and can be hidden.
+ */
+const markupEntry: Entry = {
+  id: 'H776',
+  lexicalReferenceTextId: 'SDBH',
+  lexicalReferenceTextVersion: VERSION,
+  lemma: 'אֶרֶץ',
+  strongsCodes: ['H776'],
+  domains: [{ taxonomy: 'Lexical Semantic Domains', code: '004', label: 'Land' }],
+  occurrences: {
+    WLC: [
+      { verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 }, wordNum: 7 },
+      { verseRef: { book: 'GEN', chapterNum: 2, verseNum: 4 }, wordNum: 6 },
+    ],
+  },
+  senses: {
+    s1: {
+      id: 's1',
+      entryId: 'H776',
+      lexicalReferenceTextId: 'SDBH',
+      lexicalReferenceTextVersion: VERSION,
+      bcp47Code: 'en',
+      definition:
+        '= the dry land, |ias opposed to|i* the sea, as {L:created<SDBH:בָּרָא>} by God; see {S:00100101000000 00100101200000} and {S:00100100100000-00100100200000} | {A:cf.} {L:a word not in this dictionary<SDBH:לֹא־נִמְצָא>}',
+      glosses: ['earth', 'land'],
+      strongsCodes: ['H776'],
+      domains: [{ taxonomy: 'Lexical Semantic Domains', code: '004', label: 'Land' }],
+      occurrences: {
+        WLC: [{ verseRef: { book: 'GEN', chapterNum: 1, verseNum: 1 }, wordNum: 7 }],
+      },
+    },
+    s2: {
+      id: 's2',
+      entryId: 'H776',
+      lexicalReferenceTextId: 'SDBH',
+      lexicalReferenceTextVersion: VERSION,
+      bcp47Code: 'en',
+      definition: '= the whole world, |bincluding|b* the people who live in it',
+      glosses: ['world'],
+      strongsCodes: ['H776'],
+      domains: [{ taxonomy: 'Lexical Semantic Domains', code: '004', label: 'Land' }],
+      occurrences: {
+        WLC: [{ verseRef: { book: 'GEN', chapterNum: 2, verseNum: 4 }, wordNum: 6 }],
+      },
+    },
+  },
+};
+
 /** Whether an entry has any occurrence matching the scope-filtered selector. */
 function entryMatchesScope(
   entry: Entry,
@@ -150,11 +252,14 @@ type HarnessConfig = {
 
 /**
  * Thin in-memory service container: serves the seed entries scoped to the current reference,
- * returns the full entry on demand, and announces occurrence navigation via `alertCommand`.
+ * returns the full entry on demand, looks up entries opened from definition links, and announces
+ * occurrence navigation via `alertCommand`.
  */
 function DictionaryHarness({ config }: { config: HarnessConfig }) {
   const entries = config.entries ?? seedEntries;
   const [scrRef, setScrRef] = useState<SerializedVerseRef>(DEFAULT_SCR_REF);
+  // The web view keeps this as a setting; here it lasts for the story
+  const [areLessRelevantSensesHidden, setAreLessRelevantSensesHidden] = useState(false);
 
   const getEntries = useCallback(
     async (scope: DictionaryScope, ref: SerializedVerseRef): Promise<DictionaryEntriesResult> => {
@@ -180,6 +285,15 @@ function DictionaryHarness({ config }: { config: HarnessConfig }) {
     [entries],
   );
 
+  // Links can point at any entry in the dictionary, not only those in the current chapter
+  const getEntryByLemma = useCallback(
+    async (dictionaryId: string, lemma: string) =>
+      [...entries, ...seedEntries].find(
+        (e) => e.lexicalReferenceTextId === dictionaryId && e.lemma === lemma,
+      ),
+    [entries],
+  );
+
   const onSelectOccurrence = useCallback((scrRefOfOccurrence: SerializedVerseRef) => {
     // In the app the webview navigates the scroll group; here we announce it and update local state.
     alertCommand('platformScriptureEditor.selectRange', { verseRef: scrRefOfOccurrence });
@@ -193,6 +307,9 @@ function DictionaryHarness({ config }: { config: HarnessConfig }) {
       onSelectOccurrence={onSelectOccurrence}
       getEntries={getEntries}
       getFullEntry={getFullEntry}
+      getEntryByLemma={getEntryByLemma}
+      areLessRelevantSensesHidden={areLessRelevantSensesHidden}
+      onAreLessRelevantSensesHiddenChange={setAreLessRelevantSensesHidden}
     />
   );
 }
@@ -220,6 +337,29 @@ export const EntryList: Story = {
 /** Exactly one entry matches — the detail view renders directly without the list. */
 export const SingleEntry: Story = {
   decorators: [createDecorator({ entries: [seedEntries[0]] })],
+};
+
+/**
+ * Definitions with MARBLE markup. Follow "created" to open another entry, or a Bible reference to
+ * go to it. "a word not in this dictionary" turns into plain text once its lookup finds nothing.
+ * The second sense occurs only in GEN 2, so it is dimmed here and can be hidden.
+ */
+export const DefinitionMarkup: Story = {
+  decorators: [createDecorator({ entries: [markupEntry] })],
+};
+
+/**
+ * Long sense definitions and many Strong's codes in a pane as narrow as a Simple-mode column. The
+ * definitions and the header wrap; nothing in the details should scroll sideways.
+ */
+export const LongTextInNarrowPane: Story = {
+  decorators: [
+    () => (
+      <div className="tw:w-[380px] tw:border tw:border-border">
+        <DictionaryHarness config={{ entries: [longTextEntry] }} />
+      </div>
+    ),
+  ],
 };
 
 /** Entries are still loading — the skeleton placeholders render. */

@@ -44,6 +44,19 @@ export const CHARACTER_MARKER_MENU_STRING_KEYS = Object.freeze([
   REMOVE_CHARACTER_MARKERS_KEY,
 ] as const);
 
+/** Every USFM marker's description key, so marker-menu rows can show each marker's description. */
+export const ALL_USFM_MARKER_DESCRIPTION_KEYS = Object.values(usfmMarkers)
+  .map((marker) => marker.description)
+  .filter((description) => !!description);
+
+/**
+ * Block markers whose own text takes no character markers, even though `usfmMarkers` lists some
+ * among their children. `\id`'s children are the markers that may follow it in the book's opening,
+ * and its Introduction group brings in `ior`, which belongs inside an `\io` line. The `\id` line
+ * itself holds only the book code and a description.
+ */
+const BLOCK_MARKERS_WITHOUT_CHARACTER_MARKERS: ReadonlySet<string> = new Set(['id']);
+
 /**
  * Whether a marker row's action would do nothing, so the row must render unavailable rather than
  * silently swallowing the click.
@@ -109,9 +122,9 @@ function isMarkerRowInert(
  *   it never falls back to adding, because adding nests.
  * @returns The list of character marker menu items, sorted by marker code. Empty when
  *   `parentMarker` is absent or contributes no character markers — whether it has no children at
- *   all (e.g. `c`) or only non-character children (e.g. `mt`). That wins over the remove row, so
- *   the result is `[]` even when a marker is applied and `removeCharacterMarker` is supplied; the
- *   menu never offers "Remove" with nothing to add.
+ *   all (e.g. `c`), only non-character children (e.g. `mt`), or is the `\id` line. That wins over
+ *   the remove row, so the result is `[]` even when a marker is applied and `removeCharacterMarker`
+ *   is supplied; the menu never offers "Remove" with nothing to add.
  */
 export function generateCharacterMarkerMenuListItems(
   editorRef: MutableRefObject<EditorRef | null>,
@@ -155,9 +168,15 @@ export function generateCharacterMarkerMenuListItems(
      * (`adr-character-marker-removal-peels-one-layer`). Omit to offer no remove row at all.
      */
     removeCharacterMarker?: (marker?: string) => void;
+    /**
+     * Reports whether another chapter is loading, during which the editor still shows the chapter
+     * being left and an edit would be dropped. Every row only closes the menu while it returns
+     * `true`. Omitting it never blocks.
+     */
+    isChapterLoading?: () => boolean;
   },
 ): MarkerMenuItem[] {
-  if (!parentMarker) return [];
+  if (!parentMarker || BLOCK_MARKERS_WITHOUT_CHARACTER_MARKERS.has(parentMarker)) return [];
 
   const markerDetails = usfmMarkers[parentMarker];
   if (!markerDetails?.children) return [];
@@ -167,6 +186,7 @@ export function generateCharacterMarkerMenuListItems(
     coverage,
     changeCharacterMarker,
     removeCharacterMarker,
+    isChapterLoading,
   } = characterMarkerOptions ?? {};
   // Defense-in-depth: the caller is expected to pass an already-filtered marker (the editor's
   // `contextMarker` run through `isCharacterMarker`), so this should normally already be a
@@ -222,6 +242,10 @@ export function generateCharacterMarkerMenuListItems(
             !!changeCharacterMarker,
           ),
           action: () => {
+            if (isChapterLoading?.()) {
+              closeMarkersMenu();
+              return;
+            }
             // Toggle off: the marker already covers the whole selection, so picking it again means
             // "take it away". Applying it again would nest an identical character marker.
             if (selectionState === 'all' && removeCharacterMarker) removeCharacterMarker(marker);
@@ -288,6 +312,10 @@ export function generateCharacterMarkerMenuListItems(
         // covered, so it always has something to do.
         isDisabled: false,
         action: () => {
+          if (isChapterLoading?.()) {
+            closeMarkersMenu();
+            return;
+          }
           removeCharacterMarker();
           closeMarkersMenu();
         },
@@ -298,6 +326,10 @@ export function generateCharacterMarkerMenuListItems(
         // See the row above: never inert.
         isDisabled: false,
         action: () => {
+          if (isChapterLoading?.()) {
+            closeMarkersMenu();
+            return;
+          }
           // Non-null: `hasSomethingToRemove` is true and `isMixedCoverage` is false here, so
           // `currentCharacterMarker` is set.
           removeCharacterMarker(currentCharacterMarker);

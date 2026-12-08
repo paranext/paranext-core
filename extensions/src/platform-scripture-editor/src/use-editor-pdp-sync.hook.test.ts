@@ -20,16 +20,19 @@ import type { EditorRef } from '@eten-tech-foundation/platform-editor';
 import {
   EDITOR_OWNERSHIP_WINDOW_MS,
   EditorDocumentSelector,
+  EditorFocusLocation,
+  FOCUS_SETTLE_GRACE_MS,
   NON_CONVERGENCE_WARN_THRESHOLD,
   useEditorPdpSync,
 } from './use-editor-pdp-sync.hook';
 
-const { mockLoggerDebug, mockLoggerWarn } = vi.hoisted(() => ({
+const { mockLoggerDebug, mockLoggerWarn, mockLoggerInfo } = vi.hoisted(() => ({
+  mockLoggerInfo: vi.fn(),
   mockLoggerDebug: vi.fn(),
   mockLoggerWarn: vi.fn(),
 }));
 vi.mock('@papi/frontend', () => ({
-  logger: { debug: mockLoggerDebug, warn: mockLoggerWarn, info: vi.fn(), error: vi.fn() },
+  logger: { debug: mockLoggerDebug, warn: mockLoggerWarn, info: mockLoggerInfo, error: vi.fn() },
 }));
 
 /**
@@ -43,6 +46,7 @@ const lastLocalEditTimestamp: { current: number | undefined } = { current: undef
 beforeEach(() => {
   mockLoggerDebug.mockClear();
   mockLoggerWarn.mockClear();
+  mockLoggerInfo.mockClear();
   lastLocalEditTimestamp.current = Date.now();
 });
 
@@ -297,6 +301,61 @@ describe('useEditorPdpSync', () => {
     expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled(); // no cross-chapter save-back
   });
 
+  // An edit made before the switch would otherwise still claim the chapter the editor now shows:
+  // coming back to a chapter whose last save is still running loads the copy from before that save,
+  // and the save's own update would then be deferred and that older copy pushed over it.
+  it('applies, rather than defers, a later update of the chapter it navigated to when nothing has been edited there', () => {
+    const lev15 = makeChapterUsj('15', 'Chapter fifteen text.', { verseNumber: '1' });
+    const lev15Saved = makeChapterUsj('15', 'Chapter fifteen text, saved.', { verseNumber: '1' });
+    let editorUsj: Usj = levUsj;
+
+    const setUsjSpy = vi.fn((usj: Usj) => {
+      editorUsj = usj;
+    });
+    const saveUsjToPdpIfUpdated = vi.fn();
+    const editorRef: { current: EditorRef | null } = {
+      // EditorRef has many members; casting from a minimal stub is intentional in tests
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      current: {
+        setUsj: setUsjSpy,
+        getUsj: () => editorUsj,
+        isFocused: () => true,
+      } as unknown as EditorRef,
+    };
+    const usjSentToPdp: { current: Usj | undefined } = { current: undefined };
+    const setEditorUsj = { current: (usj: Usj) => setUsjSpy(usj) };
+
+    const { rerender } = renderHook(
+      ({
+        usjFromPdp,
+        documentSelector,
+      }: {
+        usjFromPdp: Usj;
+        documentSelector: EditorDocumentSelector;
+      }) => {
+        useEditorPdpSync({
+          usjFromPdp,
+          documentSelector,
+          editorRef,
+          usjSentToPdp,
+          lastLocalEditTimestamp,
+          setEditorUsj,
+          saveUsjToPdpIfUpdated,
+        });
+      },
+      { initialProps: { usjFromPdp: levUsj, documentSelector: lev14Selector } },
+    );
+    // The user edits LEV 14, then navigates to LEV 15.
+    lastLocalEditTimestamp.current = Date.now();
+    act(() => rerender({ usjFromPdp: lev15, documentSelector: lev15Selector }));
+    setUsjSpy.mockClear();
+
+    act(() => rerender({ usjFromPdp: lev15Saved, documentSelector: lev15Selector }));
+
+    expect(setUsjSpy).toHaveBeenCalledWith(lev15Saved);
+    expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+  });
+
   // Regression: cross-BOOK navigation to the SAME chapter number while focused. Chapter USJ
   // carries no book marker, so a content-derived identity collapses to the chapter number alone
   // — GEN 1 and EXO 1 read as the "same document", the new book's content was deferred, and
@@ -541,25 +600,23 @@ describe('useEditorPdpSync', () => {
     expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
   });
 
-  // Recent typing wins: keystrokes still inside the debounce's trailing window when an external
-  // delivery replaces the UNFOCUSED editor must be WRITTEN (the flush fires them through the save
-  // pipeline before the replace), not silently discarded. The mirror case — focus still in the
-  // editor — pushes them via the deferral branch, so without the flush, focus at the delivery
-  // instant decided between "pushed" and "lost".
-  describe('pending-save flush on the replace path', () => {
+  // Without a claim, the incoming chapter wins: keystrokes still inside the debounce's trailing
+  // window when an external delivery replaces the UNFOCUSED editor are thrown away
+  // (`discardUnsavedEdits`) before the replace, and the user is told. The mirror case — focus still
+  // in the editor — pushes them via the deferral branch.
+  describe('unsaved edits on the replace path', () => {
     const typedContent = makeChapterUsj('14', 'This is the law of the leper. plus fresh typing');
     const externalChange = makeChapterUsj('14', 'Externally edited text.');
 
     /**
      * Mounts the hook on an UNFOCUSED editor showing LEV 14's typed content, with the initial
-     * delivery already applied. `events` logs 'flush' and 'replace' in call order; `setFlushImpl`
-     * installs what the flush callback does (the callback's identity stays stable, as in the web
-     * view).
+     * delivery already applied. `events` logs 'discard' and 'replace' in call order.
      */
     function setUpUnfocusedEditorShowingLev14() {
       const events: string[] = [];
-      let flushImpl: () => Promise<void> | undefined = () => undefined;
-      const flushPendingDebouncedSave = vi.fn(() => flushImpl());
+      const discardUnsavedEdits = vi.fn(() => {
+        events.push('discard');
+      });
       const setUsjSpy = vi.fn(() => {
         events.push('replace');
       });
@@ -586,78 +643,38 @@ describe('useEditorPdpSync', () => {
             lastLocalEditTimestamp,
             setEditorUsj,
             saveUsjToPdpIfUpdated,
-            flushPendingDebouncedSave,
+            discardUnsavedEdits,
           });
         },
         { initialProps: { usjFromPdp: levUsj } },
       );
       setUsjSpy.mockClear();
-      flushPendingDebouncedSave.mockClear();
+      discardUnsavedEdits.mockClear();
       events.length = 0;
 
-      return {
-        rerender,
-        events,
-        setUsjSpy,
-        saveUsjToPdpIfUpdated,
-        usjSentToPdp,
-        flushPendingDebouncedSave,
-        setFlushImpl: (impl: () => Promise<void> | undefined) => {
-          flushImpl = impl;
-        },
-      };
+      return { rerender, events, setUsjSpy, saveUsjToPdpIfUpdated, discardUnsavedEdits };
     }
 
-    it("flushes the pending save BEFORE replacing, then routes the flushed write's echo to a replace", () => {
-      const echoOfTyped = { ...typedContent, content: [...typedContent.content] };
-      const harness = setUpUnfocusedEditorShowingLev14();
-      const { rerender, events, setUsjSpy, saveUsjToPdpIfUpdated, usjSentToPdp } = harness;
-      let isSavePending = true; // ONE save is pending when the external delivery lands
-      harness.setFlushImpl(() => {
-        if (!isSavePending) return undefined;
-        isSavePending = false;
-        events.push('flush');
-        // What the real save pipeline does synchronously during a flush: record its own content
-        // as the last thing sent while the PDP write goes into flight.
-        usjSentToPdp.current = typedContent;
-        return Promise.resolve();
-      });
-
-      // An external write lands while the editor is unfocused with a save still pending.
-      act(() => rerender({ usjFromPdp: externalChange }));
-
-      expect(harness.flushPendingDebouncedSave).toHaveBeenCalledOnce();
-      // The flush must run before the replace overwrites the editor content the save reads.
-      expect(events).toEqual(['flush', 'replace']);
-      expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
-      // The incoming (now stale) delivery — not the flushed write's own content — must be
-      // recorded as last-sent, so the flushed write's echo below reads as external and replaces.
-      expect(usjSentToPdp.current).toBe(externalChange);
-
-      setUsjSpy.mockClear();
-      // The flushed write's echo arrives: it must REPLACE the editor (converging on the typed
-      // content), not be mistaken for identical-to-sent and answered by re-pushing the stale
-      // externally-delivered content back over the flushed keystrokes.
-      act(() => rerender({ usjFromPdp: echoOfTyped }));
-      expect(setUsjSpy).toHaveBeenCalledWith(echoOfTyped);
-      expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
-    });
-
-    it('replaces exactly as before when no save is pending', () => {
-      const { rerender, setUsjSpy, saveUsjToPdpIfUpdated, usjSentToPdp } =
+    // Writing the editor's unsaved copy now would put a chapter that predates the outside change
+    // back on disk over it, so the edits are thrown away (and reported) instead of saved.
+    it('throws away unsaved edits for an outside change, before the replace, and saves nothing', () => {
+      const { rerender, events, setUsjSpy, saveUsjToPdpIfUpdated, discardUnsavedEdits } =
         setUpUnfocusedEditorShowingLev14();
 
       act(() => rerender({ usjFromPdp: externalChange }));
 
-      expect(setUsjSpy).toHaveBeenCalledOnce();
+      expect(discardUnsavedEdits).toHaveBeenCalledOnce();
+      // Judged against the chapter last delivered and the one replacing it.
+      expect(discardUnsavedEdits).toHaveBeenCalledWith('replacedByUpdate', levUsj, externalChange);
+      // Before the replace, while the edits are still the editor's.
+      expect(events).toEqual(['discard', 'replace']);
       expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
-      expect(usjSentToPdp.current).toBe(externalChange);
       expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
     });
 
-    it('does not flush while the FOCUSED editor defers the delivery (the push-back path is untouched)', () => {
+    it('does not throw anything away while the FOCUSED editor defers the delivery (the push-back path is untouched)', () => {
       const normalizedEcho = makeChapterUsj('14', 'This is the law of the leper. \\q1');
-      const flushPendingDebouncedSave = vi.fn(() => Promise.resolve());
+      const discardUnsavedEdits = vi.fn();
       const setUsjSpy = vi.fn();
       const saveUsjToPdpIfUpdated = vi.fn();
       const editorRef: { current: EditorRef | null } = {
@@ -682,22 +699,103 @@ describe('useEditorPdpSync', () => {
             lastLocalEditTimestamp,
             setEditorUsj,
             saveUsjToPdpIfUpdated,
-            flushPendingDebouncedSave,
+            discardUnsavedEdits,
           });
         },
         { initialProps: { usjFromPdp: levUsj } },
       );
       setUsjSpy.mockClear();
       saveUsjToPdpIfUpdated.mockClear();
-      flushPendingDebouncedSave.mockClear();
+      discardUnsavedEdits.mockClear();
 
       // A differing same-document echo while actively editing: deferred and pushed back — the
-      // deferral already carries the keystrokes up, so the flush must stay out of it.
+      // editor claims the chapter, so its edits are kept and sent, not thrown away.
       act(() => rerender({ usjFromPdp: normalizedEcho }));
 
       expect(setUsjSpy).not.toHaveBeenCalled();
       expect(saveUsjToPdpIfUpdated).toHaveBeenCalled();
-      expect(flushPendingDebouncedSave).not.toHaveBeenCalled();
+      expect(discardUnsavedEdits).not.toHaveBeenCalled();
+    });
+  });
+
+  // The web view reads the editor's document identity to refuse a save whose content came from a
+  // different chapter than the one it writes to. After navigation, the editor keeps the chapter it
+  // is leaving — still editable — until the new chapter arrives, and a save typed in that window is
+  // scheduled for the NEW chapter. The replace path throws those edits away and reports them, so the
+  // identity it reads there must still name the chapter the editor is holding, which is the one the
+  // edits were typed in.
+  describe("the caller's editor document selector", () => {
+    const lev15 = makeChapterUsj('15', 'Chapter fifteen text.', { verseNumber: '1' });
+
+    function setUpEditorShowingLev14(onDiscard: () => void) {
+      const editorDocumentSelector: { current: EditorDocumentSelector | undefined } = {
+        current: undefined,
+      };
+      const discardUnsavedEdits = vi.fn(() => onDiscard());
+      const editorRef: { current: EditorRef | null } = {
+        // EditorRef has many members; casting from a minimal stub is intentional in tests
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        current: {
+          setUsj: vi.fn(),
+          getUsj: () => levUsj,
+          isFocused: () => true,
+        } as unknown as EditorRef,
+      };
+      const usjSentToPdp: { current: Usj | undefined } = { current: undefined };
+      const setEditorUsj = { current: vi.fn() };
+
+      const { rerender } = renderHook(
+        ({
+          usjFromPdp,
+          documentSelector,
+        }: {
+          usjFromPdp: Usj;
+          documentSelector: EditorDocumentSelector;
+        }) => {
+          useEditorPdpSync({
+            usjFromPdp,
+            documentSelector,
+            editorRef,
+            usjSentToPdp,
+            lastLocalEditTimestamp,
+            setEditorUsj,
+            saveUsjToPdpIfUpdated: vi.fn(),
+            discardUnsavedEdits,
+            editorDocumentSelector,
+          });
+        },
+        { initialProps: { usjFromPdp: levUsj, documentSelector: lev14Selector } },
+      );
+      discardUnsavedEdits.mockClear();
+      return { rerender, editorDocumentSelector, discardUnsavedEdits };
+    }
+
+    it('names the applied chapter, and keeps naming it while the next chapter is loading', () => {
+      const { rerender, editorDocumentSelector } = setUpEditorShowingLev14(() => {});
+      expect(editorDocumentSelector.current).toBe(lev14Selector);
+
+      // Navigated to LEV 15: the selector moves at once, the data does not.
+      act(() => rerender({ usjFromPdp: levUsj, documentSelector: lev15Selector }));
+      expect(editorDocumentSelector.current).toBe(lev14Selector);
+
+      act(() => rerender({ usjFromPdp: lev15, documentSelector: lev15Selector }));
+      expect(editorDocumentSelector.current).toBe(lev15Selector);
+    });
+
+    it('still names the chapter being left while the arriving chapter throws its unsaved edits away', () => {
+      const seenDuringDiscard: (EditorDocumentSelector | undefined)[] = [];
+      // The first delivery replaces (and so discards) on mount, before `harness` exists.
+      let recordDiscard = () => {};
+      const harness = setUpEditorShowingLev14(() => recordDiscard());
+      recordDiscard = () => seenDuringDiscard.push(harness.editorDocumentSelector.current);
+      act(() => harness.rerender({ usjFromPdp: levUsj, documentSelector: lev15Selector }));
+
+      act(() => harness.rerender({ usjFromPdp: lev15, documentSelector: lev15Selector }));
+
+      // Another chapter arriving is navigation, not a change made outside the editor.
+      expect(harness.discardUnsavedEdits).toHaveBeenCalledWith('leftChapter', levUsj, lev15);
+      expect(seenDuringDiscard).toEqual([lev14Selector]);
+      expect(harness.editorDocumentSelector.current).toBe(lev15Selector);
     });
   });
 
@@ -1011,6 +1109,75 @@ describe('useEditorPdpSync', () => {
     expect(setUsjSpy).toHaveBeenCalledWith(levUsj);
   });
 
+  describe('an editor unmounted while the web view holds its chapter back', () => {
+    /** Mounts the hook on `levUsj`, then unmounts the editor while no chapter is given to it. */
+    function renderThenHoldChapterBack() {
+      const setUsjSpy = vi.fn();
+      const saveUsjToPdpIfUpdated = vi.fn();
+      const editorRef: { current: EditorRef | null } = {
+        // EditorRef has many members; casting from a minimal stub is intentional in tests
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        current: { setUsj: setUsjSpy, isFocused: () => false } as unknown as EditorRef,
+      };
+      const usjSentToPdp: { current: Usj | undefined } = { current: undefined };
+      const setEditorUsj = { current: (usj: Usj) => setUsjSpy(usj) };
+      const { rerender } = renderHook<void, { usjFromPdp: Usj | undefined }>(
+        ({ usjFromPdp }) => {
+          useEditorPdpSync({
+            usjFromPdp,
+            documentSelector: lev14Selector,
+            editorRef,
+            usjSentToPdp,
+            lastLocalEditTimestamp,
+            setEditorUsj,
+            saveUsjToPdpIfUpdated,
+          });
+        },
+        { initialProps: { usjFromPdp: levUsj } },
+      );
+      // Positive control: the first load reached the editor, so the calls below are its second.
+      expect(setUsjSpy).toHaveBeenCalledOnce();
+      setUsjSpy.mockClear();
+
+      // Simulates React unmounting an element ref, which uses null
+      // eslint-disable-next-line no-null/no-null
+      editorRef.current = null;
+      act(() => rerender({ usjFromPdp: undefined }));
+
+      const remountEditor = () => {
+        // EditorRef has many members; casting from a minimal stub is intentional in tests
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        editorRef.current = { setUsj: setUsjSpy, isFocused: () => false } as unknown as EditorRef;
+      };
+      return { rerender, remountEditor, setUsjSpy, saveUsjToPdpIfUpdated };
+    }
+
+    it('gives the fresh editor the chapter when the same delivery comes back', () => {
+      const { rerender, remountEditor, setUsjSpy, saveUsjToPdpIfUpdated } =
+        renderThenHoldChapterBack();
+
+      remountEditor();
+      act(() => rerender({ usjFromPdp: levUsj }));
+
+      expect(setUsjSpy).toHaveBeenCalledOnce();
+      expect(setUsjSpy).toHaveBeenCalledWith(levUsj);
+      expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+    });
+
+    it('gives the fresh editor the chapter when a new delivery of it comes back, rather than saving', () => {
+      const { rerender, remountEditor, setUsjSpy, saveUsjToPdpIfUpdated } =
+        renderThenHoldChapterBack();
+
+      const levUsjNewRef = { ...levUsj, content: [...levUsj.content] };
+      remountEditor();
+      act(() => rerender({ usjFromPdp: levUsjNewRef }));
+
+      expect(setUsjSpy).toHaveBeenCalledOnce();
+      expect(setUsjSpy).toHaveBeenCalledWith(levUsjNewRef);
+      expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+    });
+  });
+
   // Logging: an incoming update that the hook does NOT apply to the editor is logged. A single
   // deferral during active editing is almost always the editor's own USFM round-trip, so it is a
   // debug line, not a warning.
@@ -1097,12 +1264,10 @@ describe('useEditorPdpSync', () => {
     expect(mockLoggerWarn).not.toHaveBeenCalled();
   });
 
-  // The editor reports USJ version 3.1 while the PDP serves 3.0, and
   // `areUsjContentsEqualExceptWhitespace` shallow-compares every top-level property except
-  // `content` — `version` included. Comparing a RAW editor document against PDP content is
-  // therefore false whatever the content says, which made the convergence branch unreachable in
-  // the app while every fixture here used 3.1 on both sides and passed. Pin the real pairing.
-  it('treats a converged round trip as converged even though the editor reports 3.1 and the PDP 3.0', () => {
+  // `content` — `version` included — so a raw comparison would call this round trip unconverged on
+  // the version alone, with the content identical.
+  it('treats a converged round trip as converged even when the versions differ', () => {
     const editorContent: Usj = { ...makeChapterUsj('14', 'match'), version: '3.1' };
     const differentInitial: Usj = { ...makeChapterUsj('14', 'other'), version: '3.0' };
     const convergedEcho: Usj = { ...makeChapterUsj('14', 'match'), version: '3.0' };
@@ -1142,6 +1307,52 @@ describe('useEditorPdpSync', () => {
     act(() => rerender({ usjFromPdp: convergedEcho }));
 
     // Converged: nothing to apply and nothing to push back.
+    expect(setUsjSpy).not.toHaveBeenCalled();
+    expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
+  // The editor keeps a stored U+FEFF on screen after a save has dropped it from the file, so the
+  // file's text differing by that character alone is a round trip that converged.
+  it('treats a round trip that differs only by a dropped zero-width no-break space as converged', () => {
+    const editorContent = makeChapterUsj('14', 'ma\uFEFFtch');
+    const differentInitial = makeChapterUsj('14', 'other');
+    const convergedEcho = makeChapterUsj('14', 'match');
+
+    const setUsjSpy = vi.fn();
+    const saveUsjToPdpIfUpdated = vi.fn();
+    const editorRef: { current: EditorRef | null } = {
+      // EditorRef has many members; casting from a minimal stub is intentional in tests
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      current: {
+        setUsj: setUsjSpy,
+        getUsj: () => editorContent,
+        isFocused: () => true,
+      } as unknown as EditorRef,
+    };
+    const usjSentToPdp: { current: Usj | undefined } = { current: undefined };
+    const setEditorUsj = { current: (usj: Usj) => setUsjSpy(usj) };
+
+    const { rerender } = renderHook(
+      ({ usjFromPdp }: { usjFromPdp: Usj }) => {
+        useEditorPdpSync({
+          usjFromPdp,
+          documentSelector: lev14Selector,
+          editorRef,
+          usjSentToPdp,
+          lastLocalEditTimestamp,
+          setEditorUsj,
+          saveUsjToPdpIfUpdated,
+        });
+      },
+      { initialProps: { usjFromPdp: differentInitial } },
+    );
+    setUsjSpy.mockClear();
+    saveUsjToPdpIfUpdated.mockClear();
+    mockLoggerWarn.mockClear();
+
+    act(() => rerender({ usjFromPdp: convergedEcho }));
+
     expect(setUsjSpy).not.toHaveBeenCalled();
     expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
     expect(mockLoggerWarn).not.toHaveBeenCalled();
@@ -1754,10 +1965,10 @@ describe('useEditorPdpSync', () => {
   });
 
   // The ownership contract: the focused editor owns the chapter's data for
-  // EDITOR_OWNERSHIP_WINDOW_MS after the user's last LOCAL edit. Inside the window, a differing
-  // same-document incoming defers to the editor and pushes local content up; past it, focus alone
-  // confers nothing — the incoming applies as if the editor were unfocused, so a parked caret can
-  // never overwrite a Send/Receive merge or another app's concurrent write indefinitely.
+  // EDITOR_OWNERSHIP_WINDOW_MS after the user's last edit in this view. Inside the window, a
+  // differing same-document incoming defers to the editor and pushes local content up; past it,
+  // focus alone confers nothing — the incoming applies as if the editor were unfocused, so a parked
+  // caret can never overwrite a Send/Receive merge or another app's concurrent write indefinitely.
   describe('focused-editor ownership window', () => {
     const externalChange = makeChapterUsj('14', 'Externally merged text.');
     const newerEditorContent = makeChapterUsj('14', 'This is the law of the leper. typed more');
@@ -1847,8 +2058,9 @@ describe('useEditorPdpSync', () => {
       // First external update applies (window expired)...
       act(() => rerender({ usjFromPdp: externalChange }));
       expect(setUsjSpy).toHaveBeenCalledOnce();
-      // ...and applying it must not refresh the last-local-edit stamp: only a LOCAL edit does.
-      expect(lastLocalEditTimestamp.current).toBe(Date.now() - EDITOR_OWNERSHIP_WINDOW_MS);
+      // ...and applying it must not refresh the last-local-edit stamp: only a LOCAL edit does. The
+      // apply forgets it instead, since the editor no longer holds that edit.
+      expect(lastLocalEditTimestamp.current).toBeUndefined();
 
       // So a second external update arriving right after (still no local edit) also applies
       // instead of being deferred behind a window the apply would have re-armed.
@@ -1858,6 +2070,555 @@ describe('useEditorPdpSync', () => {
       expect(setUsjSpy).toHaveBeenCalledOnce();
       expect(setUsjSpy).toHaveBeenCalledWith(secondExternalChange);
       expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+    });
+
+    // Each web view is its own iframe and remembers its own focused element, so the editor still
+    // reports focus after the user clicks into another web view (such as Find). Where focus really
+    // is comes from `getFocusLocation`, and a Send/Receive (`isSyncBlocked`) ends the editor's claim.
+    describe('focus location and Send/Receive', () => {
+      interface HarnessProps {
+        usjFromPdp: Usj;
+        documentSelector?: EditorDocumentSelector;
+        focusLocationKey?: unknown;
+        isSyncBlocked?: boolean;
+      }
+
+      /**
+       * Renders the hook on LEV 14 with `levUsj` applied and a recent local edit. `update` merges
+       * new props into the current ones and rerenders, so each call hands the hook fresh values.
+       */
+      function renderWithFocusLocation({
+        getFocusLocation,
+        isFocused = true,
+        isEditingSessionActive,
+        isFootnotesPaneOwner,
+        discardUnsavedEdits,
+        initialIsSyncBlocked,
+        omitFocusAndSyncParams = false,
+      }: {
+        getFocusLocation?: () => EditorFocusLocation;
+        isFocused?: boolean;
+        isEditingSessionActive?: () => boolean;
+        isFootnotesPaneOwner?: () => boolean;
+        discardUnsavedEdits?: Parameters<typeof useEditorPdpSync>[0]['discardUnsavedEdits'];
+        initialIsSyncBlocked?: boolean;
+        omitFocusAndSyncParams?: boolean;
+      }) {
+        const setUsjSpy = vi.fn();
+        const saveUsjToPdpIfUpdated = vi.fn();
+        const editorRef: { current: EditorRef | null } = {
+          // EditorRef has many members; casting from a minimal stub is intentional in tests
+          // eslint-disable-next-line no-type-assertion/no-type-assertion
+          current: {
+            setUsj: setUsjSpy,
+            getUsj: () => newerEditorContent,
+            isFocused: () => isFocused,
+          } as unknown as EditorRef,
+        };
+        const usjSentToPdp: { current: Usj | undefined } = { current: undefined };
+        const setEditorUsj = { current: (usj: Usj) => setUsjSpy(usj) };
+
+        let props: HarnessProps = {
+          usjFromPdp: levUsj,
+          focusLocationKey: {},
+          isSyncBlocked: initialIsSyncBlocked,
+        };
+        const { rerender, unmount } = renderHook(
+          ({ usjFromPdp, documentSelector, focusLocationKey, isSyncBlocked }: HarnessProps) => {
+            useEditorPdpSync({
+              usjFromPdp,
+              documentSelector: documentSelector ?? lev14Selector,
+              editorRef,
+              usjSentToPdp,
+              lastLocalEditTimestamp,
+              setEditorUsj,
+              saveUsjToPdpIfUpdated,
+              discardUnsavedEdits,
+              isEditingSessionActive,
+              isFootnotesPaneOwner,
+              ...(omitFocusAndSyncParams
+                ? {}
+                : { getFocusLocation, focusLocationKey, isSyncBlocked }),
+            });
+          },
+          { initialProps: props },
+        );
+        setUsjSpy.mockClear();
+        saveUsjToPdpIfUpdated.mockClear();
+        lastLocalEditTimestamp.current = Date.now();
+
+        const update = (changes: Partial<HarnessProps>) => {
+          props = { ...props, ...changes };
+          act(() => rerender(props));
+        };
+        return { update, unmount, setUsjSpy, saveUsjToPdpIfUpdated };
+      }
+
+      it('applies an incoming same-chapter update when focus is in another web view, despite a recent edit', () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'anotherWebView',
+        });
+
+        update({ usjFromPdp: externalChange });
+
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+      });
+
+      describe('after focus visits another web view and comes back', () => {
+        it('applies a differing delivery rather than pushing the editor copy over it', () => {
+          let focusLocation: EditorFocusLocation = 'thisEditor';
+          const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+            getFocusLocation: () => focusLocation,
+          });
+
+          focusLocation = 'anotherWebView';
+          update({ focusLocationKey: {} });
+          focusLocation = 'thisEditor';
+          update({ focusLocationKey: {} });
+          update({ usjFromPdp: externalChange });
+
+          expect(setUsjSpy).toHaveBeenCalledOnce();
+          expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+          expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+        });
+
+        it('claims the chapter again on the next keystroke', () => {
+          let focusLocation: EditorFocusLocation = 'thisEditor';
+          const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+            getFocusLocation: () => focusLocation,
+          });
+
+          focusLocation = 'anotherWebView';
+          update({ focusLocationKey: {} });
+          focusLocation = 'thisEditor';
+          update({ focusLocationKey: {} });
+          lastLocalEditTimestamp.current = Date.now();
+          update({ usjFromPdp: externalChange });
+
+          expect(setUsjSpy).not.toHaveBeenCalled();
+          expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+        });
+
+        it('gives the claim up again on every later visit', () => {
+          let focusLocation: EditorFocusLocation = 'thisEditor';
+          const { update, setUsjSpy } = renderWithFocusLocation({
+            getFocusLocation: () => focusLocation,
+          });
+
+          focusLocation = 'anotherWebView';
+          update({ focusLocationKey: {} });
+          focusLocation = 'thisEditor';
+          update({ focusLocationKey: {} });
+          lastLocalEditTimestamp.current = Date.now();
+          focusLocation = 'anotherWebView';
+          update({ focusLocationKey: {} });
+          focusLocation = 'thisEditor';
+          update({ focusLocationKey: {} });
+          update({ usjFromPdp: externalChange });
+
+          expect(setUsjSpy).toHaveBeenCalledOnce();
+          expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+        });
+      });
+
+      it('keeps the claim when focus settles back without leaving for another web view', () => {
+        let focusLocation: EditorFocusLocation = 'thisEditor';
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => focusLocation,
+        });
+
+        focusLocation = 'settling';
+        update({ focusLocationKey: {} });
+        focusLocation = 'thisEditor';
+        update({ focusLocationKey: {} });
+        update({ usjFromPdp: externalChange });
+
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+      });
+
+      it('holds without saving while focus is settling, then applies once focus lands in another web view', async () => {
+        let focusLocation: EditorFocusLocation = 'settling';
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => focusLocation,
+        });
+
+        update({ usjFromPdp: externalChange });
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+
+        focusLocation = 'anotherWebView';
+        update({ focusLocationKey: {} });
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+
+        // The grace timer for the held delivery was cancelled when it was decided.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_GRACE_MS);
+        });
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+      });
+
+      it('holds while settling, then applies the update once the grace period passes', async () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'settling',
+        });
+
+        update({ usjFromPdp: externalChange });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_GRACE_MS - 1);
+        });
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+        expect(mockLoggerInfo).toHaveBeenCalledOnce();
+        expect(mockLoggerInfo).toHaveBeenCalledWith(
+          expect.stringContaining('focus did not settle'),
+        );
+      });
+
+      it('defers and saves when focus has come back to this editor by the time the grace period passes', async () => {
+        let focusLocation: EditorFocusLocation = 'settling';
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => focusLocation,
+        });
+
+        update({ usjFromPdp: externalChange });
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+
+        // The user is back in this window's editor, but no new focus subject was delivered.
+        focusLocation = 'thisEditor';
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_GRACE_MS);
+        });
+
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+        expect(mockLoggerInfo).not.toHaveBeenCalled();
+      });
+
+      it('applies a delivery for a different chapter at once while focus is settling (navigation)', () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'settling',
+        });
+
+        const lev15Usj = makeChapterUsj('15', 'When any man hath a running issue.');
+        update({ documentSelector: lev15Selector, usjFromPdp: lev15Usj });
+
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(lev15Usj);
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('defers and saves at once, without waiting for the grace period, for an active editing session while focus is settling', () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'settling',
+          isEditingSessionActive: () => true,
+        });
+
+        update({ usjFromPdp: externalChange });
+
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      // The pane's focus does not count as the text having focus, so it reaches the hold through its
+      // own predicate.
+      describe('while the footnotes pane owns the chapter', () => {
+        // The web view's session check claims the chapter for the pane only at `'thisEditor'`.
+        const paneSession = (getFocusLocation: () => EditorFocusLocation) => ({
+          getFocusLocation,
+          isFocused: false,
+          isFootnotesPaneOwner: () => true,
+          isEditingSessionActive: () => getFocusLocation() === 'thisEditor',
+        });
+
+        it('holds without saving while focus settles, then applies once focus lands in another web view', () => {
+          let focusLocation: EditorFocusLocation = 'settling';
+          const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation(
+            paneSession(() => focusLocation),
+          );
+
+          update({ usjFromPdp: externalChange });
+          expect(setUsjSpy).not.toHaveBeenCalled();
+          expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+
+          focusLocation = 'anotherWebView';
+          update({ focusLocationKey: {} });
+          expect(setUsjSpy).toHaveBeenCalledOnce();
+          expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+          expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+        });
+
+        it('applies the update, throwing unsaved edits away first, once the grace period passes', async () => {
+          const discardUnsavedEdits = vi.fn();
+          const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+            ...paneSession(() => 'settling'),
+            discardUnsavedEdits,
+          });
+          discardUnsavedEdits.mockClear();
+
+          update({ usjFromPdp: externalChange });
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_GRACE_MS - 1);
+          });
+          expect(setUsjSpy).not.toHaveBeenCalled();
+
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1);
+          });
+          expect(discardUnsavedEdits).toHaveBeenCalledOnce();
+          expect(discardUnsavedEdits).toHaveBeenCalledWith(
+            'replacedByUpdate',
+            levUsj,
+            externalChange,
+          );
+          expect(setUsjSpy).toHaveBeenCalledOnce();
+          expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+          expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+        });
+
+        it('defers and saves once focus settles back in this editor', () => {
+          let focusLocation: EditorFocusLocation = 'settling';
+          const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation(
+            paneSession(() => focusLocation),
+          );
+
+          update({ usjFromPdp: externalChange });
+          expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+
+          focusLocation = 'thisEditor';
+          update({ focusLocationKey: {} });
+          expect(setUsjSpy).not.toHaveBeenCalled();
+          expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+        });
+
+        it('applies at once when the pane does not own the chapter', () => {
+          const { update, setUsjSpy } = renderWithFocusLocation({
+            ...paneSession(() => 'settling'),
+            isFootnotesPaneOwner: () => false,
+          });
+
+          update({ usjFromPdp: externalChange });
+
+          expect(setUsjSpy).toHaveBeenCalledOnce();
+          expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+          expect(vi.getTimerCount()).toBe(0);
+        });
+
+        describe('and its claim comes from the recent edit in this view', () => {
+          // Mirrors the web view: the pane reads the same stamp as the text, so its claim lasts as
+          // long as that edit is remembered, whichever surface made it.
+          function panePredicates(getFocusLocation: () => EditorFocusLocation) {
+            const isFootnotesPaneOwner = () => lastLocalEditTimestamp.current !== undefined;
+            return {
+              getFocusLocation,
+              isFocused: false,
+              isFootnotesPaneOwner,
+              isEditingSessionActive: () =>
+                getFocusLocation() === 'thisEditor' && isFootnotesPaneOwner(),
+            };
+          }
+
+          it('still defers while the edit in this view is remembered', () => {
+            const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation(
+              panePredicates(() => 'thisEditor'),
+            );
+
+            update({ usjFromPdp: externalChange });
+
+            expect(setUsjSpy).not.toHaveBeenCalled();
+            expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+          });
+
+          it('applies a differing delivery after focus visits another web view and comes back', () => {
+            let focusLocation: EditorFocusLocation = 'thisEditor';
+            const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation(
+              panePredicates(() => focusLocation),
+            );
+
+            focusLocation = 'anotherWebView';
+            update({ focusLocationKey: {} });
+            focusLocation = 'thisEditor';
+            update({ focusLocationKey: {} });
+            update({ usjFromPdp: externalChange });
+
+            expect(setUsjSpy).toHaveBeenCalledOnce();
+            expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+            expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+          });
+
+          it('applies a differing delivery after a Send/Receive starts', () => {
+            const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation(
+              panePredicates(() => 'thisEditor'),
+            );
+
+            update({ isSyncBlocked: true });
+            update({ usjFromPdp: externalChange });
+
+            expect(setUsjSpy).toHaveBeenCalledOnce();
+            expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+            expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+          });
+        });
+
+        it('asks about the editing session once per decision, because asking has side effects', () => {
+          const isEditingSessionActive = vi.fn(() => true);
+          const { update } = renderWithFocusLocation({
+            ...paneSession(() => 'settling'),
+            isEditingSessionActive,
+          });
+          isEditingSessionActive.mockClear();
+
+          update({ usjFromPdp: externalChange });
+
+          expect(isEditingSessionActive).toHaveBeenCalledOnce();
+        });
+      });
+
+      it('applies a held delivery without saving once a Send/Receive blocks the editor, throwing unsaved edits away', () => {
+        const discardUnsavedEdits = vi.fn();
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'settling',
+          discardUnsavedEdits,
+          initialIsSyncBlocked: false,
+        });
+        discardUnsavedEdits.mockClear();
+
+        update({ usjFromPdp: externalChange });
+        expect(setUsjSpy).not.toHaveBeenCalled();
+
+        update({ isSyncBlocked: true });
+
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+        expect(discardUnsavedEdits).toHaveBeenCalledWith(
+          'replacedByUpdate',
+          levUsj,
+          externalChange,
+        );
+      });
+
+      it('keeps one grace timer per held delivery and leaves none behind on unmount', () => {
+        const { update, unmount } = renderWithFocusLocation({
+          getFocusLocation: () => 'settling',
+        });
+
+        update({ usjFromPdp: externalChange });
+        expect(vi.getTimerCount()).toBe(1);
+        update({ usjFromPdp: makeChapterUsj('14', 'A later merge.') });
+        expect(vi.getTimerCount()).toBe(1);
+
+        unmount();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('drops a held delivery when the chapter changes before focus settles', async () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'settling',
+        });
+
+        update({ usjFromPdp: externalChange });
+        // Navigation: the selector moves on while the held LEV 14 delivery is still the latest data.
+        update({ documentSelector: lev15Selector });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_GRACE_MS);
+        });
+        // LEV 14's bytes must never be applied, or saved, as LEV 15.
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+
+        const lev15Usj = makeChapterUsj('15', 'When any man hath a running issue.');
+        update({ usjFromPdp: lev15Usj });
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(lev15Usj);
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+      });
+
+      it('stops owning the chapter once a Send/Receive blocks the editor, even if the merge arrives after the block', () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'thisEditor',
+          initialIsSyncBlocked: false,
+        });
+
+        update({ isSyncBlocked: true });
+        update({ isSyncBlocked: false });
+        update({ usjFromPdp: externalChange });
+
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+      });
+
+      it('throws unsaved edits away, rather than saving them, when a Send/Receive merge replaces the editor', () => {
+        const discardUnsavedEdits = vi.fn();
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          isFocused: false,
+          discardUnsavedEdits,
+          initialIsSyncBlocked: false,
+        });
+        discardUnsavedEdits.mockClear();
+
+        update({ isSyncBlocked: true, usjFromPdp: externalChange });
+
+        expect(discardUnsavedEdits).toHaveBeenCalledOnce();
+        expect(discardUnsavedEdits).toHaveBeenCalledWith(
+          'replacedByUpdate',
+          levUsj,
+          externalChange,
+        );
+        expect(saveUsjToPdpIfUpdated).not.toHaveBeenCalled();
+        expect(setUsjSpy).toHaveBeenCalledOnce();
+        expect(setUsjSpy).toHaveBeenCalledWith(externalChange);
+      });
+
+      it('defers when focus is in this editor', () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          getFocusLocation: () => 'thisEditor',
+        });
+
+        update({ usjFromPdp: externalChange });
+
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+      });
+
+      it('defers for an active editing session even while a Send/Receive blocks the editor', () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          isFocused: false,
+          isEditingSessionActive: () => true,
+          initialIsSyncBlocked: true,
+        });
+
+        update({ usjFromPdp: externalChange });
+
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+      });
+
+      it('defers as a focused recent editor when no focus location or sync state is passed', () => {
+        const { update, setUsjSpy, saveUsjToPdpIfUpdated } = renderWithFocusLocation({
+          omitFocusAndSyncParams: true,
+        });
+
+        update({ usjFromPdp: externalChange });
+
+        expect(setUsjSpy).not.toHaveBeenCalled();
+        expect(saveUsjToPdpIfUpdated).toHaveBeenCalledOnce();
+      });
     });
   });
 });

@@ -7,7 +7,7 @@ import {
   getExtensionContributedKeys,
   getFallbackRedirectedKeys,
   readShippedLocale,
-} from '@node/utils/locale-assets.test-helper';
+} from '@node/utils/locale-assets.test-utils';
 
 // Guards the shipped localization sources against a key that a component asks for but no shipping
 // source defines. This file has no paired module by design: its subject is the locale assets
@@ -22,9 +22,9 @@ import {
 // resolves (localization.service-host.ts). That is exactly how
 // `%markerMenu_searchPlaceholder_character%` reached main.
 //
-// `.husky/lib/ai-hooks.sh` `run_localization_check` enforces the same rule on staged diffs. Keep the
-// two definitions of "shipping source" in step: a new locale directory or a moved contributions
-// path needs editing in both places.
+// `.husky/lib/staged-file-checks.sh` `run_localization_check` enforces the same rule on staged
+// diffs. Keep the two definitions of "shipping source" in step: a new locale directory or a moved
+// contributions path needs editing in both places.
 
 // The two locales the marker-menu parity block below checks. Six locales ship (see
 // getShippedLocaleTags) — these two are the ones any marker-menu key is expected to carry, since

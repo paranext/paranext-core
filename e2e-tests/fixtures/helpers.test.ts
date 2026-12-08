@@ -5,16 +5,31 @@
  * `assertDeclaredWindowSize` takes only `evaluate`, not the full Playwright `Page`, so these drive
  * it directly with a stub instead of a real browser connection.
  */
-import { describe, expect, it, vi } from 'vitest';
+import path from 'path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   assertDeclaredWindowSize,
+  buildLaunchEnv,
   ASSERT_INTERFACE_MODE_TIMEOUT_MS,
   DEFAULT_WINDOW_SIZE,
   isLocalizedAboutMenuItem,
   isPopoverTriggerExpanded,
+  killProcessTree,
   LAUNCH_PHASE_TIMEOUT_MS,
-  resolveRaceLeg,
 } from './helpers';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A {@link killProcessTree} `deps` bundle whose calls are all spies a test can assert on. */
+function killProcessTreeDeps() {
+  return {
+    isPidAlive: vi.fn().mockReturnValue(true),
+    execFileSync: vi.fn(),
+    kill: vi.fn().mockReturnValue(true),
+  };
+}
 
 /** A stub whose `evaluate` resolves to the given window size, whatever function is passed in. */
 function pageReporting(size: { width: number; height: number }): {
@@ -108,48 +123,144 @@ describe('isLocalizedAboutMenuItem', () => {
   });
 });
 
-describe('resolveRaceLeg', () => {
-  // Playwright's real TargetClosedError never sets `this.name`, so a fixture for it has to be a
-  // distinctly-named subclass — matching `error.name` here would pass even if resolveRaceLeg
-  // regressed to checking the wrong property.
-  class TargetClosedError extends Error {}
+describe('killProcessTree', () => {
+  describe('on win32', () => {
+    it('walks the whole tree with taskkill when the pid is alive', () => {
+      const deps = killProcessTreeDeps();
 
-  it('reports a plain timeout as inconclusive', () => {
-    const timeoutError = new Error('locator.waitFor: Timeout 5000ms exceeded.');
-    timeoutError.name = 'TimeoutError';
+      killProcessTree(4242, 'SIGKILL', 'win32', deps);
 
-    expect(resolveRaceLeg(timeoutError)).toBe('inconclusive');
+      expect(deps.isPidAlive).toHaveBeenCalledExactlyOnceWith(4242);
+      expect(deps.execFileSync).toHaveBeenCalledExactlyOnceWith(
+        'taskkill',
+        ['/pid', '4242', '/t', '/f'],
+        { stdio: 'pipe', timeout: 10_000 },
+      );
+      expect(deps.kill).not.toHaveBeenCalled();
+    });
+
+    it('does not call taskkill when the pid is not alive', () => {
+      const deps = killProcessTreeDeps();
+      deps.isPidAlive.mockReturnValue(false);
+
+      killProcessTree(4242, 'SIGKILL', 'win32', deps);
+
+      expect(deps.execFileSync).not.toHaveBeenCalled();
+    });
+
+    it('warns, but does not throw, when taskkill itself fails', () => {
+      const deps = killProcessTreeDeps();
+      deps.execFileSync.mockImplementation(() => {
+        throw new Error('no such process');
+      });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      expect(() => killProcessTree(4242, 'SIGKILL', 'win32', deps)).not.toThrow();
+
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('no such process'));
+    });
   });
 
-  it('does not match on error.name alone — TargetClosedError never sets it', () => {
-    // Guards the exact regression this function was rewritten to avoid: a real TargetClosedError
-    // reports `.name === "Error"` (inherited from Error.prototype), so a fixture that only sets
-    // `.name` to the string "TargetClosedError" without being that class must NOT match either —
-    // otherwise the test would pass for the wrong reason.
-    const lookalike = new Error('Target page, context or browser has been closed');
-    lookalike.name = 'TargetClosedError';
+  describe('on POSIX (darwin/linux)', () => {
+    it('signals the process group first, and never falls back when that succeeds', () => {
+      const deps = killProcessTreeDeps();
 
-    expect(resolveRaceLeg(lookalike)).toBe('inconclusive');
+      killProcessTree(4242, 'SIGKILL', 'linux', deps);
+
+      expect(deps.kill).toHaveBeenCalledExactlyOnceWith(-4242, 'SIGKILL');
+      expect(deps.execFileSync).not.toHaveBeenCalled();
+      expect(deps.isPidAlive).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the bare pid when the group signal throws', () => {
+      const deps = killProcessTreeDeps();
+      deps.kill.mockImplementationOnce(() => {
+        throw new Error('ESRCH');
+      });
+
+      killProcessTree(4242, 'SIGKILL', 'darwin', deps);
+
+      expect(deps.kill).toHaveBeenNthCalledWith(1, -4242, 'SIGKILL');
+      expect(deps.kill).toHaveBeenNthCalledWith(2, 4242, 'SIGKILL');
+    });
+
+    it('does not throw when both the group and bare-pid signals fail', () => {
+      const deps = killProcessTreeDeps();
+      deps.kill.mockImplementation(() => {
+        throw new Error('ESRCH');
+      });
+
+      expect(() => killProcessTree(4242, 'SIGKILL', 'linux', deps)).not.toThrow();
+      expect(deps.kill).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe('buildLaunchEnv', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  it('rethrows a TargetClosedError instead of collapsing it to inconclusive', () => {
-    const closedError = new TargetClosedError('Target page, context or browser has been closed');
-
-    expect(() => resolveRaceLeg(closedError)).toThrow(/page, its context, or the browser closed/);
+  it('launches quiet even when the shell exports DEV_NOISY=true', () => {
+    // Both ways a launcher could read the shell: the real environment and the `childEnv` copy.
+    vi.stubEnv('DEV_NOISY', 'true');
+    expect(buildLaunchEnv({ DEV_NOISY: 'true' }, '/tmp/profile').DEV_NOISY).toBe('false');
   });
 
-  it('attaches the original error as the cause of the rethrow', () => {
-    const closedError = new TargetClosedError('Target page, context or browser has been closed');
+  it('lets envOverrides turn DEV_NOISY on', () => {
+    const env = buildLaunchEnv({ DEV_NOISY: 'false' }, '/tmp/profile', {
+      envOverrides: { DEV_NOISY: 'true' },
+    });
+    expect(env.DEV_NOISY).toBe('true');
+  });
 
-    let caught: unknown;
-    try {
-      resolveRaceLeg(closedError);
-    } catch (err) {
-      caught = err;
-    }
+  it('hides DevTools when the shell does not set PT_NO_DEVTOOLS', () => {
+    // The shell reaches buildLaunchEnv only through `childEnv`; a value in the real environment
+    // that `childEnv` lacks must not leak in.
+    vi.stubEnv('PT_NO_DEVTOOLS', 'false');
+    expect(buildLaunchEnv({}, '/tmp/profile').PT_NO_DEVTOOLS).toBe('true');
+  });
 
-    expect(caught).toBeInstanceOf(Error);
-    const cause = caught instanceof Error ? caught.cause : undefined;
-    expect(cause).toBe(closedError);
+  it('shows DevTools when the shell exports PT_NO_DEVTOOLS=false', () => {
+    vi.stubEnv('PT_NO_DEVTOOLS', undefined);
+    expect(buildLaunchEnv({ PT_NO_DEVTOOLS: 'false' }, '/tmp/profile').PT_NO_DEVTOOLS).toBe(
+      'false',
+    );
+  });
+
+  it('lets envOverrides hide DevTools over the shell value', () => {
+    const env = buildLaunchEnv({ PT_NO_DEVTOOLS: 'false' }, '/tmp/profile', {
+      envOverrides: { PT_NO_DEVTOOLS: 'true' },
+    });
+    expect(env.PT_NO_DEVTOOLS).toBe('true');
+  });
+
+  it('pins the test defaults over the shell', () => {
+    const env = buildLaunchEnv(
+      { NODE_ENV: 'production', PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT: 'false' },
+      '/tmp/profile',
+      { isolatedProjectRoot: true },
+    );
+    expect(env.NODE_ENV).toBe('development');
+    expect(env.PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT).toBe('true');
+    expect(env.PLATFORM_BIBLE_PROJECT_ROOT_FOLDER).toBe(path.join('/tmp/profile', 'projects'));
+  });
+
+  it('leaves the project root unset unless the launch asks for an isolated one', () => {
+    expect(buildLaunchEnv({}, '/tmp/profile').PLATFORM_BIBLE_PROJECT_ROOT_FOLDER).toBeUndefined();
+  });
+
+  it('lets envOverrides win over the pinned test defaults', () => {
+    const env = buildLaunchEnv({}, '/tmp/profile', {
+      isolatedProjectRoot: true,
+      envOverrides: {
+        NODE_ENV: 'production',
+        PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT: 'false',
+        PLATFORM_BIBLE_PROJECT_ROOT_FOLDER: '/elsewhere',
+      },
+    });
+    expect(env.NODE_ENV).toBe('production');
+    expect(env.PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT).toBe('false');
+    expect(env.PLATFORM_BIBLE_PROJECT_ROOT_FOLDER).toBe('/elsewhere');
   });
 });

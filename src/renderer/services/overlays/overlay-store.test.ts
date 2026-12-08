@@ -13,7 +13,9 @@ import {
   resolveAndRemoveOverlay,
   rejectAndRemoveOverlay,
   updateOverlayContent,
+  updateContextMenuItems,
   updateCommandPaletteState,
+  hasOverlayOfType,
 } from './overlay-store';
 
 function createContextMenuEntry(
@@ -286,6 +288,43 @@ describe('overlay-store', () => {
     });
   });
 
+  describe('updateContextMenuItems', () => {
+    it('replaces the items of a context menu, returns true and notifies once', () => {
+      addOverlay(createContextMenuEntry('menu-1', 'webview-1'));
+      const listener = vi.fn();
+      subscribe(listener);
+
+      const nextItems: OverlayContextMenuItem[] = [{ type: 'item', id: 'next', label: 'Next' }];
+      expect(updateContextMenuItems('menu-1', nextItems)).toBe(true);
+
+      const overlay = getOverlayById('menu-1');
+      expect(overlay?.type === 'contextMenu' && overlay.items).toEqual(nextItems);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns false without notifying for a popover', () => {
+      addOverlay({
+        type: 'popover',
+        id: 'popover-1',
+        webViewId: 'webview-1',
+        request: { anchor: { x: 1, y: 2 }, content: { type: 'text', body: 'x' } },
+        content: { type: 'text', body: 'x' },
+        position: { x: 1, y: 2 },
+        resolve: vi.fn(),
+        reject: vi.fn(),
+      });
+      const listener = vi.fn();
+      subscribe(listener);
+
+      expect(updateContextMenuItems('popover-1', [])).toBe(false);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('returns false when the overlay is missing', () => {
+      expect(updateContextMenuItems('nonexistent', [])).toBe(false);
+    });
+  });
+
   describe('updateCommandPaletteState', () => {
     it('should update filterText and clamp selectedIndex to the new itemCount', () => {
       const entry = createCommandPaletteEntry('palette-1', 'webview-1', undefined, {
@@ -439,6 +478,46 @@ describe('overlay-store', () => {
 
       clearAllOverlays();
       expect(listener).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hasOverlayOfType', () => {
+    it('returns false when the store is empty', () => {
+      expect(hasOverlayOfType('modalDialog')).toBe(false);
+    });
+
+    it('returns true once a matching overlay is added', () => {
+      const modalEntry: OverlayEntry = {
+        type: 'modalDialog',
+        id: 'modal-1',
+        webViewId: 'webview-1',
+        Component: vi.fn(),
+        props: {},
+        resolve: vi.fn(),
+        reject: vi.fn(),
+      };
+      addOverlay(modalEntry);
+      expect(hasOverlayOfType('modalDialog')).toBe(true);
+    });
+
+    it('returns false again after the matching overlay is removed', () => {
+      const modalEntry: OverlayEntry = {
+        type: 'modalDialog',
+        id: 'modal-1',
+        webViewId: 'webview-1',
+        Component: vi.fn(),
+        props: {},
+        resolve: vi.fn(),
+        reject: vi.fn(),
+      };
+      addOverlay(modalEntry);
+      resolveAndRemoveOverlay('modal-1', 'modalDialog', undefined);
+      expect(hasOverlayOfType('modalDialog')).toBe(false);
+    });
+
+    it('returns false when only an overlay of a different type exists', () => {
+      addOverlay(createContextMenuEntry('overlay-1', 'webview-1'));
+      expect(hasOverlayOfType('modalDialog')).toBe(false);
     });
   });
 

@@ -6,13 +6,24 @@
  * behalf.
  */
 
-import { LocalizeKey, PaletteItem, PlatformError } from 'platform-bible-utils';
+import {
+  Localized,
+  LocalizeKey,
+  MenuItemContainingCommand,
+  MultiColumnMenu,
+  PaletteItem,
+  PlatformError,
+} from 'platform-bible-utils';
 import type { PaletteKeyForwarding } from 'platform-bible-utils/experimental';
 // Type-only, deliberately: this module is the overlay service's cross-process CONTRACT, and a
 // runtime value import from `platform-bible-react` here pulled the whole component library into
 // every consumer of these types. The implementation half lives in
 // `overlay-palette-filter.util.ts`.
-import type { PaletteFilterMode } from 'platform-bible-react/experimental';
+import type {
+  PaletteFilterMode,
+  TabMenuOverlayOptions,
+  TabMenuTriggerRect,
+} from 'platform-bible-react/experimental';
 import type { ReactElement } from 'react';
 import type { OverlayContextMenuItem } from '@renderer/components/overlays/overlay-context-menu.component';
 
@@ -143,11 +154,16 @@ export interface CommandPaletteRequest {
    *
    * Set this when an exact, predictable match list matters more than forgiving lookup — marker
    * palettes do, because the rendered list participates in commit semantics (typing a marker and
-   * pressing Space must agree byte-for-byte with what is displayed). Palettes with
-   * {@link CommandPaletteRequest.keyForwarding} and passive palettes always match by containment
-   * regardless of this option: their filtered list is resolved by the HOST (commits and forwarded
-   * keys are answered from it), and the host's filter must agree exactly with what is on screen —
-   * cmdk's scorer is not reimplemented host-side.
+   * pressing Space must agree byte-for-byte with what is displayed).
+   *
+   * Some palettes match host-side regardless of this option, because their filtered list is
+   * resolved by the HOST — commits and forwarded keys are answered from it, so the host's filter
+   * must agree exactly with what is on screen, and cmdk's scorer is not reimplemented host-side.
+   * Which rule they get depends on the palette:
+   *
+   * - `passive`, or {@link CommandPaletteRequest.focusTarget} `'list'` — label PREFIX match, mirroring
+   *   PT9's marker dropdown.
+   * - {@link CommandPaletteRequest.keyForwarding} WITHOUT `'list'` focus — containment.
    */
   disableFuzzyMatching?: boolean;
   /**
@@ -181,6 +197,36 @@ export interface CommandPaletteRequest {
    * shown, so matching always runs against the same label text the palette displays.
    */
   passive?: boolean;
+  /**
+   * Which element inside the palette takes keyboard focus when it opens. Defaults to `'input'` —
+   * the palette's search box, which owns the query and the arrow-key highlight itself.
+   *
+   * `'list'` focuses the palette's result list instead and renders the search box read-only,
+   * showing the host-driven {@link IOverlayService.updateCommandPalette} filter text exactly as
+   * {@link CommandPaletteRequest.passive} does. The requester keeps ownership of every key semantic:
+   * EVERY keydown the palette receives is handed to {@link PaletteKeyForwarding.onKey}, not only the
+   * keys named in {@link PaletteKeyForwarding.keys}, so one table decides what each key means.
+   *
+   * It also changes how the list MATCHES, for the same reason `passive` does: the host resolves the
+   * filtered list, so matching moves host-side and becomes a label PREFIX match rather than cmdk's
+   * fuzzy scoring or containment. A consumer adopting `'list'` for the focus behavior alone gets
+   * that change too.
+   *
+   * @remarks
+   * Focusing something that cannot be edited is what keeps composed input out: an IME or a dead key
+   * starts composing in any focused text box, no matter what the palette cancels, which would put
+   * candidate text in the palette and — once a composition is under way — out of reach of per-key
+   * rules. With focus on the list, no composition starts and a dead key arrives as an ordinary
+   * keydown.
+   *
+   * Ignored when `passive` is true, which takes no focus at all.
+   *
+   * `'list'` REQUIRES {@link CommandPaletteRequest.keyForwarding} (unless `passive`), and a request
+   * without it is rejected. A list-focused palette drives nothing itself: its filter renders
+   * read-only and it handles no key but Escape, so with no requester answering for the keys there
+   * is no way to type, navigate or commit.
+   */
+  focusTarget?: 'input' | 'list';
   /**
    * Keys the REQUESTING session claims while this palette is open, and where to send them.
    *
@@ -228,13 +274,21 @@ export interface CommandPaletteRequest {
  */
 export type { PaletteFilterMode };
 
+// ── Tab Menu Types ──
+
+/**
+ * Re-exported from `platform-bible-react`, whose tab menu trigger builds these options, so what the
+ * trigger sends and what {@link IOverlayService.showTabMenu} accepts cannot drift apart.
+ */
+export type { TabMenuOverlayOptions, TabMenuTriggerRect };
+
 // ── Service Interface ──
 
 /**
  * JSDOC SOURCE overlayService
  *
- * Service for showing overlays (context menus, popovers, command palettes) that render outside
- * iframe boundaries in the renderer's top-level document. Renderer-only service.
+ * Service for showing overlays (context menus, tab menus, popovers, command palettes) that render
+ * outside iframe boundaries in the renderer's top-level document. Renderer-only service.
  *
  * Extensions in sandboxed WebView iframes cannot render UI above other content or outside their
  * iframe bounds. This service accepts overlay requests from WebViews, translates their
@@ -242,15 +296,18 @@ export type { PaletteFilterMode };
  * renderer's React tree. Each method returns a promise that resolves when the user interacts with
  * the overlay or it is dismissed.
  *
- * Only one overlay of each type (context menu, popover, command palette) can be active per WebView
- * at a time. Requesting a new overlay of the same type from the same WebView replaces the previous
- * one and rejects its promise with a PlatformError with code ABORTED.
+ * Only one overlay of each type (context menu, tab menu, popover, command palette) can be active
+ * per WebView at a time. Requesting a new overlay of the same type from the same WebView replaces
+ * the previous one and rejects its promise with a PlatformError with code ABORTED.
  */
 export interface IOverlayService {
   /**
    * Shows a context menu from menu.json contributions registered for the given webViewType. Fetches
    * menu data, renders the menu, and auto-executes the selected command. Returns the command string
    * that was executed, or undefined if dismissed.
+   *
+   * The menu is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+   * at.
    *
    * @param webViewType The webViewType to look up in the menu data service
    * @param webViewId The ID of the WebView requesting the context menu. Pass `globalThis.webViewId`
@@ -266,10 +323,50 @@ export interface IOverlayService {
     options?: { position?: { x: number; y: number } },
   ): Promise<string | undefined>;
   /**
+   * Shows one of a WebView's tab toolbar menus over the whole window, so a narrow tab cannot cut it
+   * or its submenus off. Laid out as the tab menu is in the WebView.
+   *
+   * Unlike {@link showContextMenu}, this runs no command: it settles with the item the user picked
+   * and the WebView runs it, so a handler that acts inside the WebView (one that needs the click's
+   * user activation, for the clipboard) still can. Focus is back in the WebView by the time it
+   * settles with a pick.
+   *
+   * In a WebView, pass `TabToolbar` or `TabFloatingMenu` an `openMenuInOverlay` of `(menu, options)
+   * => papi.overlays.showTabMenu(menu, webViewId, options)` rather than calling it yourself.
+   *
+   * The menu shows the data it was opened with: changes to the menu while it is open (an item's
+   * enabled or checked state, for example) appear the next time it opens.
+   *
+   * The menu is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+   * at.
+   *
+   * @param menu The localized menu to show, as the WebView would show it
+   * @param webViewId The ID of the WebView requesting the menu. Pass `globalThis.webViewId` from
+   *   within a WebView iframe.
+   * @param options Where the menu's trigger is (`anchor`, in pixels relative to the WebView's
+   *   iframe; the menu opens below it, aligned with its start edge), and whether it was opened from
+   *   the keyboard (`focusFirstItem`, so the menu opens with its first item focused).
+   * @returns The item the user picked, or `undefined` if the menu closed without a pick
+   * @throws PlatformError with code FAILED_PRECONDITION if the requesting WebView is not visible
+   * @throws PlatformError with code RESOURCE_EXHAUSTED if a duplicate request arrives within the
+   *   debounce cooldown
+   * @throws PlatformError with code INVALID_ARGUMENT if the menu is empty or too large
+   * @throws PlatformError with code ABORTED if replaced by another tab menu from the same WebView
+   * @experimental This method is unstable and may change or disappear without notice
+   */
+  showTabMenu(
+    menu: Localized<MultiColumnMenu>,
+    webViewId: string,
+    options: TabMenuOverlayOptions,
+  ): Promise<Localized<MenuItemContainingCommand> | undefined>;
+  /**
    * Shows a popover anchored to the specified position. Unlike context menus and modals, popovers
    * return immediately with an overlay ID rather than waiting for dismissal. Use
    * {@link onPopoverDismissed} to await the result, {@link updatePopover} to change content, and
    * {@link dismissPopover} to close it programmatically.
+   *
+   * The popover is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+   * at.
    *
    * @param request The popover anchor, content, and behavioral options
    * @param webViewId The ID of the WebView requesting the popover. Pass `globalThis.webViewId` from
@@ -316,6 +413,9 @@ export interface IOverlayService {
    * `LocalizeKey` item text (`label`/`description`/`badge`) is resolved to localized strings when
    * the palette is shown, so all filtering — the palette's own search box and text forwarded via
    * {@link updateCommandPalette} — matches against the text the user actually sees.
+   *
+   * The palette is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+   * at.
    *
    * @param request The items, optional anchor position, and display options
    * @param webViewId The ID of the WebView requesting the command palette
@@ -382,6 +482,7 @@ export interface IOverlayService {
  * Discriminated union on `type`:
  *
  * - `'contextMenu'` — An active context menu with translated position and menu items.
+ * - `'tabMenu'` — An active tab menu with its menu data and the translated trigger rectangle.
  * - `'modalDialog'` — An active modal dialog with its type-specific options.
  * - `'popover'` — An active popover with mutable `content` (updatable via `updatePopover`).
  * - `'commandPalette'` — An active command palette with searchable/filterable items.
@@ -398,10 +499,34 @@ export type OverlayEntry =
       webViewId: string;
       /** Menu items to render */
       items: OverlayContextMenuItem[];
+      /**
+       * Keys for every item the menu can show, collected from the unevaluated menu so that an item
+       * that appears while the menu is open already has its label localized.
+       *
+       * @experimental This field is unstable and may change or disappear without notice
+       */
+      localizeKeys?: LocalizeKey[];
       /** Document-relative position (already translated from iframe coordinates and clamped) */
       position: { x: number; y: number };
       /** Settles the caller's promise with the selected command string, or `undefined` if dismissed */
       resolve: (result: string | undefined) => void;
+      /** Rejects the caller's promise (e.g., with a PlatformError with code ABORTED) */
+      reject: (error: PlatformError) => void;
+    }
+  | {
+      type: 'tabMenu';
+      /** Unique overlay identifier generated by the service */
+      id: string;
+      /** The WebView that requested this overlay. Used to enforce one-per-type-per-WebView. */
+      webViewId: string;
+      /** The localized menu to render */
+      menu: Localized<MultiColumnMenu>;
+      /** The trigger's rectangle in the document (translated from iframe coordinates) */
+      anchor: TabMenuTriggerRect;
+      /** Whether the menu opens with its first item focused, because the keyboard opened it */
+      focusFirstItem: boolean;
+      /** Settles the caller's promise with the picked item, or `undefined` if dismissed */
+      resolve: (item: Localized<MenuItemContainingCommand> | undefined) => void;
       /** Rejects the caller's promise (e.g., with a PlatformError with code ABORTED) */
       reject: (error: PlatformError) => void;
     }
@@ -485,6 +610,7 @@ export type OverlayEntry =
  */
 export type OverlayResolveType = {
   contextMenu: string | undefined;
+  tabMenu: Localized<MenuItemContainingCommand> | undefined;
   modalDialog: unknown;
   popover: string | undefined;
   commandPalette: string | undefined;

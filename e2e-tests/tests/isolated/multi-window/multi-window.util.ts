@@ -11,7 +11,9 @@
  */
 import { ElectronApplication, Page, expect } from '@playwright/test';
 import {
+  killProcessTree,
   sendPapiRequestOnce,
+  waitForDockLayoutLoaded,
   waitForOverlayGone,
   waitForPapiMethodRegistered,
 } from '../../../fixtures/helpers';
@@ -19,11 +21,13 @@ import {
 export const WEBSOCKET_PORT = 8876;
 
 /**
- * Fixed web view id of the Home tab in the non-noisy dev layout. Source:
- * `src/renderer/testing/test-layout.data.ts` (the `DEV_NOISY=false` branch). The renderer suffixes
- * every web view id from a shared layout with the window it loads into (`-w1`, `-w2`, …; see
- * `src/renderer/components/docking/window-scoped-web-view-ids.util.ts`), so the rendered
- * `data-web-view-id` is this UUID plus that suffix.
+ * Baked web view id of the Home tab slot in the non-noisy dev layout — its identity in the data
+ * file (`src/renderer/testing/test-layout.data.ts`, the `DEV_NOISY=false` branch), not a runtime
+ * id. Every materialization of a baked layout mints a fresh id for its web views (see
+ * `mintFreshWebViewIds` in `src/renderer/components/docking/mint-web-view-ids.util.ts`), so this
+ * value never appears in a live `data-web-view-id` — read a window's actual Home tab id off the DOM
+ * with {@link getHomeTabWebViewId} instead. No code in these suites reads this constant; it stays
+ * here as the documented identity of the slot the other helpers' doc comments point back to.
  */
 export const HOME_TAB_UUID = '7fc0e34a-d601-4995-fadc-92daa9ef713f';
 
@@ -213,8 +217,27 @@ export async function getFocusedWindowId(): Promise<string | undefined> {
  * window before falling back to delivering the focus notification at the Electron boundary itself.
  * Activation requests that a compositor honors at all are honored within a second or two, so ten
  * seconds of retries means it will not cooperate.
+ *
+ * Deliberately NOT shared with {@link RAISE_FOCUS_SYNTHESIS_BUDGET_MS} below, though the two do the
+ * same thing. The synthetic event satisfies `getFocusedWindowId()` but leaves `win.isFocused()`
+ * false, so every second spent synthesizing is a second in which a caller that goes on to assert
+ * REAL OS focus cannot be satisfied — and callers do assert exactly that, e.g. the
+ * foreground-withholding test in `web-view-move-between-windows.spec.ts`. This budget stays long
+ * enough to give a slow-but-cooperating compositor its chance.
  */
 const OS_FOCUS_COOPERATION_BUDGET_MS = 10_000;
+
+/**
+ * The same fallback for {@link waitForWindowToBeRaised}, which cannot use the budget above.
+ *
+ * That helper waits on a raise the APP asked for, and the renderer only honors the note such a
+ * raise leaves behind for `CROSS_WINDOW_RAISE_FOCUS_CATCH_UP_BOUND_MS` (5000ms,
+ * `src/renderer/services/window-activation.util.ts`). A synthetic focus event delivered after that
+ * bound finds the note already stale, the catch-up declines it, and the assertion the caller is
+ * waiting on can never be satisfied. So this has to stay clearly under that bound — nothing
+ * enforces the relationship, which is why it is written down here.
+ */
+const RAISE_FOCUS_SYNTHESIS_BUDGET_MS = 3000;
 
 /**
  * Give a window focus and wait until the main process routes to it.
@@ -261,6 +284,35 @@ export async function focusWindowAndWaitForRouting(
     (focusedId) => focusedId === windowId,
     30_000,
     `main process to route to window ${windowId}`,
+  );
+}
+
+/**
+ * Wait for the main process to route to `windowId` after something INSIDE THE APP already asked the
+ * OS to raise it (`web-view.service-router.ts`'s cross-window reveal calling `focusWindow`) —
+ * deliberately never drives focus itself the way {@link focusWindowAndWaitForRouting} does, since
+ * doing so would prove this test's own focus-forcing worked rather than the app's raise. Simulates
+ * the compositor's own focus delivery only once a cooperation budget elapses without it, for the
+ * same reason {@link focusWindowAndWaitForRouting} does: this suite's WSLg/Weston compositor is
+ * known to sometimes ignore programmatic re-activation of an already-shown window, regardless of
+ * which code inside the app asked for it.
+ */
+export async function waitForWindowToBeRaised(
+  electronApp: ElectronApplication,
+  windowId: string,
+  timeoutMs: number,
+): Promise<void> {
+  const startTime = Date.now();
+  await pollUntil(
+    async () => {
+      if (Date.now() - startTime >= RAISE_FOCUS_SYNTHESIS_BUDGET_MS) {
+        await withPlatformWindow(electronApp, windowId, (win) => win.emit('focus'));
+      }
+      return getFocusedWindowId();
+    },
+    (focusedId) => focusedId === windowId,
+    timeoutMs,
+    `main process to route to window ${windowId} after it was asked to be raised`,
   );
 }
 
@@ -364,6 +416,107 @@ export function getAppPages(electronApp: ElectronApplication): Page[] {
   return electronApp
     .windows()
     .filter((page) => !page.isClosed() && page.url().includes('windowId='));
+}
+
+/** What `platform.getWindows` reports for one window (`WindowSummary` in the app's window service). */
+export interface ReportedWindow {
+  windowId: string;
+  label: string;
+  isMain: boolean;
+}
+
+/**
+ * The window list the main process reports over PAPI (`platform.getWindows`). It leaves out a
+ * window whose close has begun, so it reflects a closing window before Electron has destroyed it,
+ * and it already includes a window that is still starting up.
+ */
+export async function getReportedWindows(): Promise<ReportedWindow[]> {
+  return sendPapiRequestOnce<ReportedWindow[]>(
+    'command:platform.getWindows',
+    [],
+    WEBSOCKET_PORT,
+    ROUTED_CALL_TIMEOUT_MS,
+  );
+}
+
+/**
+ * How long a count that must NOT change has to hold, for {@link waitForAppWindowCount}'s
+ * `stableForMs`. Whatever would change the count — a close or a new window — starts within main's
+ * handling of the command that came just before the check, so two seconds covers the gap between
+ * that handling and the first poll with room to spare.
+ */
+export const WINDOW_COUNT_STABLE_MS = 2_000;
+
+/**
+ * Wait until the app has exactly `expectedCount` windows, as BOTH views of the window set agree:
+ * Playwright's pages ({@link getAppPages}) and the main process's own window list
+ * ({@link getReportedWindows}).
+ *
+ * The two only agree once a window has really finished arriving or leaving: a window that is on its
+ * way out drops out of the reported list the moment its close begins but stays a page until it is
+ * destroyed, and a window that is being created is reported before its page is attached. So
+ * agreement on the expected count is the positive signal that a window arrived or left.
+ *
+ * Agreement on the first poll cannot show that nothing is ABOUT to change, so a caller asserting
+ * that a count must not change passes `stableForMs`: the agreeing count must then hold on every
+ * poll for that long, and any poll that disagrees restarts the clock — so does a poll that cannot
+ * read the reported window list, since it observed nothing and cannot vouch for the count.
+ * `timeoutMs` bounds the whole wait, stability included.
+ */
+export async function waitForAppWindowCount(
+  electronApp: ElectronApplication,
+  expectedCount: number,
+  timeoutMs: number,
+  label: string,
+  { stableForMs = 0 }: { stableForMs?: number } = {},
+): Promise<void> {
+  let agreedSince: number | undefined;
+  await pollUntil(
+    async () => {
+      const pages = getAppPages(electronApp).length;
+      let reported: number;
+      try {
+        reported = (await getReportedWindows()).length;
+      } catch (error) {
+        // A poll that observed nothing cannot count towards the hold: a close or a new window may
+        // have come and gone in the gap
+        agreedSince = undefined;
+        throw error;
+      }
+      const now = Date.now();
+      if (pages === expectedCount && reported === expectedCount) agreedSince ??= now;
+      else agreedSince = undefined;
+      return { pages, reported, heldMs: agreedSince === undefined ? -1 : now - agreedSince };
+    },
+    ({ heldMs }) => heldMs >= stableForMs,
+    timeoutMs,
+    label,
+    500,
+  );
+}
+
+/**
+ * Wait until the settings service answers the interface-mode read that main's startup window
+ * restore is blocked on. The restore creates the main window first and then blocks on reading
+ * `platform.interfaceMode` (which waits on the extension host) before deciding whether to restore
+ * the other saved windows (`restoreWindows` in `src/main/main.ts`), so once this answers, the
+ * restore is about to create its secondary windows. Nothing observable says when it has finished,
+ * so callers asserting "no extra window came back" follow this with {@link waitForAppWindowCount}
+ * and `stableForMs`.
+ */
+export async function waitForInterfaceModeRead(): Promise<void> {
+  await pollUntil(
+    async () =>
+      sendPapiRequestOnce<string | undefined>(
+        'object:platform.settingsServiceDataProvider-data.get',
+        ['platform.interfaceMode'],
+        WEBSOCKET_PORT,
+        ROUTED_CALL_TIMEOUT_MS,
+      ),
+    (mode) => typeof mode === 'string',
+    120_000,
+    'the settings service to report the interface mode',
+  );
 }
 
 /**
@@ -509,35 +662,39 @@ export async function waitForRendererRegistered(
 }
 
 /**
- * Apply the window-scope suffix a saved-layout web view id carries once it is loaded into a
- * specific window — the same suffix `window-scoped-web-view-ids.util.ts`
- * (`withWindowScopedWebViewIdInTab`) stamps on in the app itself. Centralized here so a change to
- * that scheme surfaces as one place to update instead of every call site's locator silently
- * building against the old id and timing out with nothing to name.
+ * Locator for a window's Home tab title, BY ITS TAB TEXT. Every Home tab renders the same title
+ * ("Home") whatever id it was minted with, so title text is what identifies it whether it came from
+ * the first window's fallback layout or was docked on the fly (see
+ * {@link expectWindowDockHasOnlyHomeTab}) — no fixed id survives to key on (see
+ * {@link HOME_TAB_UUID}). Locale-independent in these suites because they pin
+ * `platform.interfaceLanguage` to English.
+ *
+ * Scoped to `page` already identifies THAT window's Home tab: each `BrowserWindow` gets its own
+ * Playwright `Page`, so page-scoping is the identity boundary, not the tab's id. Matches more than
+ * one element only in a window deliberately holding two Home-titled tabs at once (a legacy-layout
+ * clone, for instance) — such a site must not use this locator unmodified; see its caller in
+ * `window-layout-persistence.spec.ts`'s upgrade test for the pattern that excludes the clone.
  */
-export function windowScopedWebViewId(webViewId: string, windowId: string): string {
-  return `${webViewId}-w${windowId}`;
+export function homeTabTitle(page: Page) {
+  return page.locator('.platform-tab-title', { hasText: 'Home' });
 }
 
 /**
- * A window's Home tab web view id BY ITS FIXED FALLBACK-LAYOUT ID — only valid for a window that
- * loaded the single-Home-tab fallback layout ({@link HOME_TAB_UUID}), i.e. the first window of a
- * fresh profile or one restored from a saved layout that already carried that id. A window whose
- * Home tab was docked on the fly (see {@link expectWindowDockHasOnlyHomeTab}) gets a freshly
- * generated web view id each time, so this is not that id.
+ * Read the web view id a window's Home tab is CURRENTLY rendering under. Every materialization of
+ * the Home tab mints a fresh id (see {@link HOME_TAB_UUID}'s doc), so no fixed constant identifies
+ * it — callers that need the id (to prove focus, a persisted layout, or a move tracks THIS Home tab
+ * and not some other one) must read it off the live DOM once and compare against the captured value
+ * from then on.
+ *
+ * Resolves through {@link homeTabTitle}, so it carries the same single-match precondition: a page
+ * holding more than one Home-titled tab needs its own narrower locator instead of this helper.
  */
-export function homeTabWebViewId(windowId: string): string {
-  return windowScopedWebViewId(HOME_TAB_UUID, windowId);
-}
-
-/**
- * Locator for a window's Home tab title BY ITS FIXED FALLBACK-LAYOUT ID — see
- * {@link homeTabWebViewId}. A window whose Home tab was docked on the fly gets a freshly generated
- * web view id each time, so this locator will not find it — look that one up with
- * {@link webViewTabTitle}, passing the id it minted.
- */
-export function homeTabTitle(page: Page, windowId: string) {
-  return webViewTabTitle(page, homeTabWebViewId(windowId));
+export async function getHomeTabWebViewId(page: Page): Promise<string> {
+  const title = homeTabTitle(page);
+  await expect(title).toBeAttached({ timeout: 60_000 });
+  const id = await title.getAttribute('data-web-view-id');
+  if (!id) throw new Error('Home tab title has no data-web-view-id attribute');
+  return id;
 }
 
 /**
@@ -581,13 +738,14 @@ export async function getHeldWebViewIds(page: Page): Promise<string[]> {
 export const MOVE_COMMAND_TIMEOUT_MS = 180_000;
 
 /**
- * How long {@link expectWindowDockHasOnlyHomeTab} waits after the Home tab attaches before asserting
- * it is the ONLY thing docked. A dock that is about to receive more than Home — e.g. a
- * wrongly-cloned copy of another window's layout landing alongside the docked Home tab — can look
- * identical to a Home-only dock for a moment, since the extra content can arrive after Home does;
- * this settle gives a wrongly-added tab time to appear before the count assertions below.
+ * How long {@link expectWindowDockHasOnlyHomeTab} requires the dock to hold exactly the Home tab
+ * before it passes. Anything the window's own layout load brings is already in the DOM by then (the
+ * helper waits for that load first), so what this leaves time for is a tab the main process routes
+ * in alongside Home. The dock-Home decision and a wrongly-routed extra would both start in main's
+ * handling of the same emptiness report, so they arrive close together. Two seconds covers that
+ * gap, as {@link WINDOW_COUNT_STABLE_MS} does for a window starting or closing.
  */
-const HOME_ONLY_SETTLE_MS = 5_000;
+const HOME_ONLY_STABLE_MS = 2_000;
 
 /**
  * Assert that a window's dock UI is genuinely up and renders EXACTLY the Home tab: one dock tab,
@@ -597,10 +755,8 @@ const HOME_ONLY_SETTLE_MS = 5_000;
  * docks Home instead of staying empty.
  *
  * A freshly docked Home tab is not restored from any saved layout, so it gets a new web view id
- * each time — identity here is asserted by title text ("Home"), not by a fixed id. That text is
- * locale-independent in these suites because they pin `platform.interfaceLanguage` to English.
- * Contrast {@link homeTabTitle}, which locates a Home tab that came from the fixed-id fallback
- * layout.
+ * each time — identity here is asserted by title text ("Home"), the same way {@link homeTabTitle}
+ * locates any window's Home tab.
  *
  * Fails if the window renders zero tabs (Home never got docked) or more than one tab (something
  * besides Home is also present) — which is exactly what a regression to failing the dock-Home
@@ -608,20 +764,47 @@ const HOME_ONLY_SETTLE_MS = 5_000;
  */
 export async function expectWindowDockHasOnlyHomeTab(page: Page): Promise<void> {
   // The dock container itself must render — "no tabs because the UI never came up" must fail, not
-  // pass. Then the startup overlay must clear, signalling async initialization (settings, theme,
-  // layout load) finished.
+  // pass. Then the startup overlay must clear, signalling async initialization (settings, theme)
+  // finished.
   await expect(page.locator('div[class*="dock-layout"]')).toBeAttached({ timeout: 120_000 });
   await waitForOverlayGone(page, 120_000);
+  // The window's own layout load is where a default or cloned layout would come from, and it can
+  // land after the overlay clears. Once it has finished, everything it brought is in the DOM.
+  await waitForDockLayoutLoaded(page, 120_000);
   // Wait for Home itself as the readiness signal, rather than a blind settle before asserting
   // content: the dock-Home decision and the tab's own load both happen asynchronously after the
   // dock container first renders.
   await expect(page.locator('.dock-tab', { hasText: 'Home' })).toHaveCount(1, {
     timeout: 60_000,
   });
-  // Give a wrongly-added extra tab time to become observable before asserting Home is the ONLY one.
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, HOME_ONLY_SETTLE_MS);
-  });
+  // A tab routed in alongside Home can arrive just after it, so Home must hold the dock alone for a
+  // while — on every poll, since any poll that sees more restarts the clock
+  let homeAloneSince: number | undefined;
+  await pollUntil(
+    async () => {
+      try {
+        const counts = {
+          tabs: await page.locator('.dock-tab').count(),
+          titles: await page.locator('.platform-tab-title').count(),
+          iframes: await page.locator('iframe[data-web-view-id]').count(),
+        };
+        const now = Date.now();
+        if (counts.tabs === 1 && counts.titles === 1 && counts.iframes === 1)
+          homeAloneSince ??= now;
+        else homeAloneSince = undefined;
+        return { ...counts, heldMs: homeAloneSince === undefined ? -1 : now - homeAloneSince };
+      } catch (error) {
+        // A poll that observed nothing cannot count towards the hold: a second tab may have come
+        // and gone in the gap
+        homeAloneSince = undefined;
+        throw error;
+      }
+    },
+    ({ heldMs }) => heldMs >= HOME_ONLY_STABLE_MS,
+    60_000,
+    'the dock to hold exactly one tab, one title and one web view iframe',
+    250,
+  );
   await expect(page.locator('.dock-tab')).toHaveCount(1);
   await expect(page.locator('.platform-tab-title')).toHaveCount(1);
   await expect(page.locator('iframe[data-web-view-id]')).toHaveCount(1);
@@ -732,13 +915,7 @@ export async function quitAppAndWaitForExit(
     }),
   ]);
 
-  if (electronProcess.pid) {
-    try {
-      process.kill(-electronProcess.pid, 'SIGKILL');
-    } catch {
-      /* process group already gone */
-    }
-  }
+  if (electronProcess.pid) killProcessTree(electronProcess.pid, 'SIGKILL');
 
   return exitResult;
 }

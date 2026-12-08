@@ -30,13 +30,15 @@ const mocks = vi.hoisted(() => ({
   loggerDebug: vi.fn(),
   loggerWarn: vi.fn(),
   loggerError: vi.fn(),
+  // The default layout supplement the shard reads; tests that need an entry set `tabs`
+  supplement: { tabs: Array.from<unknown>([]) },
 }));
 
 // Same file-level mock set as `web-view.service-shard.test.ts` — this file imports the same
 // module, which still needs its whole dependency graph stubbed to import cleanly, even though
 // these tests never exercise most of it.
 vi.mock('@renderer/components/docking/default-layout-supplement.json', () => ({
-  default: { tabs: [] },
+  default: mocks.supplement,
 }));
 vi.mock('@shared/services/settings.service', () => ({
   settingsService: { get: mocks.settingsGet, subscribe: mocks.settingsSubscribe },
@@ -58,7 +60,8 @@ vi.mock('@shared/services/network.service', () => ({
     mocks.bufferedEmitters.set(eventName, emitter);
     return emitter;
   },
-  getNetworkEvent: () => vi.fn(),
+  // Subscribing answers an unsubscriber, so a test can unregister the dock layout
+  getNetworkEvent: () => vi.fn(() => () => true),
   request: mocks.networkRequest,
 }));
 vi.mock('@shared/services/network-object.service', () => ({
@@ -72,6 +75,14 @@ vi.mock('@renderer/services/web-view-state.service', () => ({
   getFullWebViewStateById: vi.fn(),
   setFullWebViewStateById: vi.fn(),
 }));
+// The real guard locks this jsdom window's `Error` and `Document.prototype` and refuses a second
+// install; see "The renderer's `createElement` guard" in Security-Guide.md
+vi.mock('@renderer/services/renderer-create-element-guard.util', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@renderer/services/renderer-create-element-guard.util')
+  >()),
+  installCreateElementGuard: vi.fn(() => ({ rendererBundleFileName: '' })),
+}));
 vi.mock('@renderer/components/settings-tabs/settings-tab.component', () => ({
   TAB_TYPE_SETTINGS_TAB: 'settings-tab',
 }));
@@ -79,8 +90,6 @@ vi.mock('@renderer/services/usersnap.service', () => ({
   closeOpenUsersnapForm: vi.fn(),
   isUsersnapFormCurrentlyOpen: vi.fn(),
   openUsersnapForm: vi.fn(),
-  USERSNAP_PROJECT_REPORT_ISSUE_API_KEY: '',
-  USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY: '',
 }));
 
 // Mock dock layouts and the published shard object both cross the shared model's opaque
@@ -171,12 +180,17 @@ async function primeProvider(webViewState?: Record<string, unknown>) {
   const { localThemeService } = await import('@renderer/services/theme.service');
   let doesGetWebViewPark = false;
   let parkedWebViewRequests: (() => void)[] = [];
+  // The nonce each web view was created under, as the provider itself received it. Recorded because
+  // it is the only way a test can hold the value `isWebViewNonceCorrect` gates on — the shard mints
+  // nonces privately and hands them out here and nowhere else.
+  const noncesById = new Map<string, string>();
   // `webViewProviderService` and `localThemeService` are mocked as `{}` (file-level mocks above);
   // attaching stub methods needs a type assertion because the plain-object mock type doesn't model
   // them — same reasoning as the equivalent stubs in `web-view.service-shard.test.ts`.
   (webViewProviderService as { getWebViewProvider?: unknown }).getWebViewProvider = vi.fn(
     async () => ({
-      getWebView: async (saved: SavedWebViewDefinition) => {
+      getWebView: async (saved: SavedWebViewDefinition, _options: unknown, nonce?: string) => {
+        if (nonce !== undefined) noncesById.set(saved.id, nonce);
         if (doesGetWebViewPark)
           await new Promise<void>((resolve) => {
             parkedWebViewRequests.push(resolve);
@@ -207,6 +221,15 @@ async function primeProvider(webViewState?: Record<string, unknown>) {
       const parked = parkedWebViewRequests;
       parkedWebViewRequests = [];
       parked.forEach((answer) => answer());
+    },
+    /**
+     * The nonce this web view was created under, as the provider received it — the value
+     * `isWebViewNonceCorrect` gates `postMessageToWebView` on.
+     */
+    nonceFor: (id: string) => {
+      const nonce = noncesById.get(id);
+      if (nonce === undefined) throw new Error(`the provider was never asked for web view ${id}`);
+      return nonce;
     },
   };
 }
@@ -297,6 +320,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.resetModules();
   mocks.bufferedEmitters.clear();
+  mocks.supplement.tabs = [];
   globalThis.open = openWindow;
   localStorage.clear();
   globalThis.windowId = '7';
@@ -855,9 +879,9 @@ describe('content admitted to the dock after the entry point had its say', () =>
   test('a web view refused after its provider answered leaves nothing of it behind', async () => {
     // A refusal this late is not a request that was turned away at the door: the provider has run,
     // so the extension host holds a controller for this web view and the state is persisted under
-    // an id this window's scope is stripped from — both outlive the window that refused. Nothing
-    // else will ever emit a close event for a tab that never joined the dock, so the refusal has
-    // to land where the failed-add cleanup catches it.
+    // its own id — both outlive the window that refused. Nothing else will ever emit a close event
+    // for a tab that never joined the dock, so the refusal has to land where the failed-add cleanup
+    // catches it.
     const { shard, dockedWebViews, provider, emptyTheDockAndBeToldItIsClosing } =
       await windowHoldingOneWebViewWithNothingLoading();
     const { deleteFullWebViewStateById } = await import(
@@ -981,6 +1005,146 @@ describe('content admitted to the dock after the entry point had its say', () =>
     expect(dockedWebViews.map((webView) => webView.id)).toContain('settled-view');
   });
 
+  test('a reload the load left docked keeps the nonce its live view is still using', async () => {
+    // The bail-out for a load that ran to completion entirely inside the provider await has to ask
+    // the same question the two cleanups below it ask: is this web view still docked? A reload
+    // shares the live view's nonce (`getWebViewNonce` hands back the existing one for an open id),
+    // and `isWebViewNonceCorrect` is the sole gate on `postMessageToWebView` — so cleaning up here
+    // without looking would mute an iframe the user is still looking at, permanently and silently.
+    //
+    // The load here keeps what is docked, which is what makes the view survivable and the nonce
+    // still load-bearing when the reload gives up.
+    const {
+      module,
+      dockedWebViews,
+      provider,
+      startReloadWithSavedLayoutHanging,
+      releaseLayoutGet,
+    } = await windowHoldingOneWebViewWithNothingLoading({ doesLoadReplaceTheDock: false });
+
+    const liveNonce = provider.nonceFor('settled-view');
+    // Positive control: the nonce is genuinely the live view's before anything races it, so the
+    // assertion at the end is a negative of something that was true.
+    expect(module.isWebViewNonceCorrect('settled-view', liveNonce)).toBe(true);
+
+    provider.makeTheProviderThink();
+    const reloading = module.reloadWebView('test.type', 'settled-view');
+    reloading.catch(() => {});
+    await provider.waitForTheProviderToBeAsked();
+
+    // A whole load begins and ends inside the provider await — the one shape the generation check
+    // exists to catch, and the one where nothing is left in flight for the wait to find.
+    const { reloading: load } = await startReloadWithSavedLayoutHanging();
+    releaseLayoutGet({ kind: 'empty' });
+    await load;
+
+    provider.releaseTheProvider();
+    await reloading.catch(() => {});
+
+    expect(dockedWebViews.map((webView) => webView.id)).toContain('settled-view');
+    expect(module.isWebViewNonceCorrect('settled-view', liveNonce)).toBe(true);
+  });
+
+  test('a reload the load left docked resolves with the reloaded web view’s id', async () => {
+    // The bail-out this races is a question about residue — whose nonce and state a load that
+    // moved the generation left behind — not about whether this reload may still land. A tab the
+    // load left standing is one this reload can still complete against, and `web-view.component`
+    // reads an undefined resolution as proof the provider declined, which parks a tab still
+    // fetching its content behind its placeholder forever.
+    const {
+      module,
+      dockedWebViews,
+      provider,
+      startReloadWithSavedLayoutHanging,
+      releaseLayoutGet,
+    } = await windowHoldingOneWebViewWithNothingLoading({ doesLoadReplaceTheDock: false });
+
+    provider.makeTheProviderThink();
+    const reloading = module.reloadWebView('test.type', 'settled-view');
+    await provider.waitForTheProviderToBeAsked();
+
+    // A whole load begins and ends inside the provider await — the same generation-moving shape
+    // the test above races — but this dock keeps the named tab standing rather than replacing it.
+    const { reloading: load } = await startReloadWithSavedLayoutHanging();
+    releaseLayoutGet({ kind: 'empty' });
+    await load;
+
+    provider.releaseTheProvider();
+    const reloadedId = await reloading;
+
+    expect(dockedWebViews.map((webView) => webView.id)).toContain('settled-view');
+    expect(reloadedId).toBe('settled-view');
+  });
+
+  test('a web view the load replaced leaves no controller behind', async () => {
+    // The other half of the same bail-out. The provider has run, so the extension host holds a
+    // controller and state is persisted — and a tab that never joined the dock gets no close event
+    // from anywhere else, so nothing would ever dispose either. This is the residue the catch below
+    // clears for the same shape of failure; the early return has to clear it too.
+    const {
+      module,
+      dockedWebViews,
+      provider,
+      startReloadWithSavedLayoutHanging,
+      releaseLayoutGet,
+    } = await windowHoldingOneWebViewWithNothingLoading();
+    const { deleteFullWebViewStateById } = await import(
+      '@renderer/services/web-view-state.service'
+    );
+
+    provider.makeTheProviderThink();
+    const opening = module.openWebView('test.opened');
+    opening.catch(() => {});
+    await provider.waitForTheProviderToBeAsked();
+
+    const { reloading: load } = await startReloadWithSavedLayoutHanging();
+    releaseLayoutGet({ kind: 'empty' });
+    await load;
+
+    provider.releaseTheProvider();
+    const openedId = await opening.catch(() => undefined);
+
+    expect(dockedWebViews.map((webView) => webView.webViewType)).not.toContain('test.opened');
+    expect(openedId).toBeUndefined();
+    // The open answers `undefined`, so the id it was refused under is only recoverable from the
+    // close event — which is also the thing under test. Naming it is what keeps the state assertion
+    // from passing on a stray call for some other view.
+    const refusedId = getClosedWebViewIds().find((id) => id !== 'settled-view');
+    expect(refusedId).toBeDefined();
+    // The close event is what disposes the controller and the nonce; the state is evicted directly
+    expect(deleteFullWebViewStateById).toHaveBeenCalledWith(refusedId);
+  });
+
+  test('a reload the load took keeps the state that brings the view back', async () => {
+    // The other arm of the same bail-out, and the one that must NOT clean up. A reload names a web
+    // view this window already had, so the state is that view's — the refusal further down says why
+    // it stays: it is keyed by the web view rather than the tab, and is what brings the view back
+    // where it lands next. The load that took the tab has already emitted its own close event, so
+    // emitting a second one here would both double-report the close and wipe the state the user
+    // gets back when they switch the mode back.
+    const { module, provider, startReloadWithSavedLayoutHanging, releaseLayoutGet } =
+      await windowHoldingOneWebViewWithNothingLoading();
+    const { deleteFullWebViewStateById } = await import(
+      '@renderer/services/web-view-state.service'
+    );
+    vi.mocked(deleteFullWebViewStateById).mockClear();
+
+    provider.makeTheProviderThink();
+    const reloading = module.reloadWebView('test.type', 'settled-view');
+    reloading.catch(() => {});
+    await provider.waitForTheProviderToBeAsked();
+
+    // A whole load begins and ends inside the provider await, and this one takes what is docked
+    const { reloading: load } = await startReloadWithSavedLayoutHanging();
+    releaseLayoutGet({ kind: 'empty' });
+    await load;
+
+    provider.releaseTheProvider();
+    await reloading.catch(() => {});
+
+    expect(deleteFullWebViewStateById).not.toHaveBeenCalledWith('settled-view');
+  });
+
   test('a tab waits for a load in flight', async () => {
     // Driven straight at the dock write, because that is the whole of what the check there is for:
     // every caller's own wait speaks for the moment its request arrived, and this one speaks for
@@ -1018,5 +1182,305 @@ describe('content admitted to the dock after the entry point had its say', () =>
 
     await expect(addingTab).rejects.toThrow(/closing/);
     expect(dockedTabs.map((tab) => tab.id)).not.toContain('late-tab');
+  });
+});
+
+describe('registerDockLayout reports when the initial layout load has finished', () => {
+  /**
+   * Register over a live dock layout with a finish callback while `windowLayout:get` hangs until
+   * the test answers it, so the test controls when the initial load can finish.
+   */
+  async function registerWithFinishCallback() {
+    let answerLayoutGet: (response: unknown) => void = () => {};
+    mocks.networkRequest.mockImplementation(
+      async (requestType: string) =>
+        new Promise((resolve) => {
+          if (requestType === 'windowLayout:get') answerLayoutGet = resolve;
+          // `stay`, so an empty layout's born-empty report docks nothing unasked
+          else if (requestType === 'windowLayout:emptied') resolve({ action: 'stay' });
+          else resolve(undefined);
+        }),
+    );
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { networkObjectService } = await import('@shared/services/network-object.service');
+    const { dockLayout, loadedLayouts } = makeLiveDockLayout();
+    const loadedLayoutCountAtFinish: number[] = [];
+    const onInitialLayoutLoadFinished = vi.fn(() => {
+      loadedLayoutCountAtFinish.push(loadedLayouts.length);
+    });
+    const unregister = module.registerDockLayout(dockLayout, onInitialLayoutLoadFinished);
+    await module.startWebViewServiceShard();
+    await primeProvider();
+    await vi.waitFor(() =>
+      expect(
+        mocks.networkRequest.mock.calls.some(([requestType]) => requestType === 'windowLayout:get'),
+      ).toBe(true),
+    );
+    const [, shard] = vi.mocked(networkObjectService.set).mock.calls[0];
+    return {
+      shard: shard as unknown as RoutedShard,
+      loadedLayouts,
+      loadedLayoutCountAtFinish,
+      onInitialLayoutLoadFinished,
+      unregister,
+      answerLayoutGet: (response: unknown) => answerLayoutGet(response),
+    };
+  }
+
+  test('does not report while the load still waits on the saved layout', async () => {
+    const { onInitialLayoutLoadFinished, loadedLayouts } = await registerWithFinishCallback();
+
+    await settle();
+
+    expect(loadedLayouts).toEqual([]);
+    expect(onInitialLayoutLoadFinished).not.toHaveBeenCalled();
+  });
+
+  test('reports once, after the load has handed its layout to the dock', async () => {
+    const { onInitialLayoutLoadFinished, loadedLayoutCountAtFinish, answerLayoutGet } =
+      await registerWithFinishCallback();
+
+    answerLayoutGet({ kind: 'empty' });
+
+    await vi.waitFor(() => expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1);
+    expect(loadedLayoutCountAtFinish).toEqual([1]);
+  });
+
+  test('reports when the load stands down because a web view arrived first', async () => {
+    // A routed move into a new window lands while that window's load is still waiting on main. The
+    // load then writes nothing, and never will, so the dock already holds its startup content.
+    const { shard, loadedLayouts, onInitialLayoutLoadFinished, answerLayoutGet } =
+      await registerWithFinishCallback();
+    await shard.adoptWebView({ id: 'moved-view', webViewType: 'test.type' });
+
+    answerLayoutGet({ kind: 'pending-content' });
+
+    await vi.waitFor(() => expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1));
+    expect(loadedLayouts).toEqual([]);
+  });
+
+  test('reports when the initial load stands down at the second checkpoint', async () => {
+    // A non-pending saved layout reads the supplement's flags before it reaches the dock, and that
+    // read is a second stretch in which a web view can arrive. The load then writes nothing.
+    mocks.supplement.tabs = [{ flagSetting: 'test.supplementFlag', tab: { id: 'supplement-tab' } }];
+    let releaseFlag: (value: unknown) => void = () => {};
+    mocks.settingsGet.mockImplementation(async (key: string) => {
+      if (key === 'test.supplementFlag')
+        return new Promise((resolve) => {
+          releaseFlag = resolve;
+        });
+      return key === 'platform.interfaceMode' ? 'power' : false;
+    });
+    const { shard, loadedLayouts, onInitialLayoutLoadFinished, answerLayoutGet } =
+      await registerWithFinishCallback();
+
+    answerLayoutGet({ kind: 'empty' });
+    // Positive control: the load reached the flag read, past the first checkpoint
+    await vi.waitFor(() => expect(mocks.settingsGet).toHaveBeenCalledWith('test.supplementFlag'));
+    await shard.adoptWebView({ id: 'moved-view', webViewType: 'test.type' });
+    releaseFlag(true);
+
+    await vi.waitFor(() => expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1);
+    expect(loadedLayouts).toEqual([]);
+  });
+
+  test('does not report when the load fails', async () => {
+    mocks.settingsGet.mockImplementation(async (key: string) => {
+      if (key === 'platform.interfaceMode') throw new Error('settings are unreachable');
+      return false;
+    });
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { dockLayout } = makeLiveDockLayout();
+    const onInitialLayoutLoadFinished = vi.fn();
+
+    module.registerDockLayout(dockLayout, onInitialLayoutLoadFinished);
+
+    // Positive control: the load did run and fail, so the missing report is the failure's doing
+    await vi.waitFor(() =>
+      expect(mocks.loggerWarn).toHaveBeenCalledWith(
+        expect.stringMatching(/Initial loadLayout failed/),
+      ),
+    );
+    await settle();
+    expect(onInitialLayoutLoadFinished).not.toHaveBeenCalled();
+  });
+
+  test('does not report to a dock layout unregistered before the load finished', async () => {
+    const { loadedLayouts, onInitialLayoutLoadFinished, unregister, answerLayoutGet } =
+      await registerWithFinishCallback();
+
+    unregister();
+    answerLayoutGet({ kind: 'empty' });
+
+    // Positive control: the load still ran to the dock, so the missing report is the unregister's
+    // doing rather than a load that never finished
+    await vi.waitFor(() => expect(loadedLayouts.length).toBe(1));
+    await settle();
+    expect(onInitialLayoutLoadFinished).not.toHaveBeenCalled();
+  });
+
+  test('leaves the report to the load that superseded the initial one', async () => {
+    // An interface-mode switch at startup starts a newer load while the initial one still reads the
+    // mode. The initial load then returns without touching the dock, so it must not report: the
+    // newer load is the one that settles the dock.
+    let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
+    mocks.settingsSubscribe.mockImplementation(
+      async (_key: string, callback: (newMode: unknown) => Promise<void>) => {
+        interfaceModeCallback = callback;
+        return async () => true;
+      },
+    );
+    let readInitialMode: (mode: string) => void = () => {};
+    let modeReads = 0;
+    mocks.settingsGet.mockImplementation(async (key: string) => {
+      if (key !== 'platform.interfaceMode') return false;
+      modeReads += 1;
+      if (modeReads > 1) return 'power';
+      return new Promise((resolve) => {
+        readInitialMode = resolve;
+      });
+    });
+    let answerSwitchLayoutGet: (response: unknown) => void = () => {};
+    let layoutGetCount = 0;
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      if (requestType !== 'windowLayout:get') return undefined;
+      layoutGetCount += 1;
+      return new Promise((resolve) => {
+        answerSwitchLayoutGet = resolve;
+      });
+    });
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { dockLayout, loadedLayouts } = makeLiveDockLayout();
+    const onInitialLayoutLoadFinished = vi.fn();
+    module.registerDockLayout(dockLayout, onInitialLayoutLoadFinished);
+    await vi.waitFor(() => expect(interfaceModeCallback).toBeDefined());
+
+    const switching = interfaceModeCallback?.('power');
+    await vi.waitFor(() => expect(layoutGetCount).toBe(1));
+    readInitialMode('power');
+    await settle();
+
+    // The initial load has returned, superseded, with the dock still empty
+    expect(onInitialLayoutLoadFinished).not.toHaveBeenCalled();
+    expect(loadedLayouts).toEqual([]);
+
+    answerSwitchLayoutGet({ kind: 'empty' });
+    await switching;
+
+    expect(loadedLayouts.length).toBe(1);
+    expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1);
+  });
+
+  test('leaves the report to the load that superseded the initial one when the initial one then fails', async () => {
+    // As above, but the initial load's mode read fails after the switch's load has started: the
+    // failure belongs to a load that no longer owns the dock, so the report still waits for the
+    // newer load.
+    let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
+    mocks.settingsSubscribe.mockImplementation(
+      async (_key: string, callback: (newMode: unknown) => Promise<void>) => {
+        interfaceModeCallback = callback;
+        return async () => true;
+      },
+    );
+    let failInitialModeRead: (error: Error) => void = () => {};
+    let modeReads = 0;
+    mocks.settingsGet.mockImplementation(async (key: string) => {
+      if (key !== 'platform.interfaceMode') return false;
+      modeReads += 1;
+      if (modeReads > 1) return 'power';
+      return new Promise((_resolve, reject) => {
+        failInitialModeRead = reject;
+      });
+    });
+    let answerSwitchLayoutGet: (response: unknown) => void = () => {};
+    let layoutGetCount = 0;
+    mocks.networkRequest.mockImplementation(async (requestType: string) => {
+      if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+      if (requestType !== 'windowLayout:get') return undefined;
+      layoutGetCount += 1;
+      return new Promise((resolve) => {
+        answerSwitchLayoutGet = resolve;
+      });
+    });
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { dockLayout, loadedLayouts } = makeLiveDockLayout();
+    const onInitialLayoutLoadFinished = vi.fn();
+    module.registerDockLayout(dockLayout, onInitialLayoutLoadFinished);
+    await vi.waitFor(() => expect(interfaceModeCallback).toBeDefined());
+
+    const switching = interfaceModeCallback?.('power');
+    await vi.waitFor(() => expect(layoutGetCount).toBe(1));
+    failInitialModeRead(new Error('settings are unreachable'));
+
+    // Positive control: the initial load did run and fail
+    await vi.waitFor(() =>
+      expect(mocks.loggerWarn).toHaveBeenCalledWith(
+        expect.stringMatching(/Initial loadLayout failed/),
+      ),
+    );
+    expect(onInitialLayoutLoadFinished).not.toHaveBeenCalled();
+
+    answerSwitchLayoutGet({ kind: 'empty' });
+    await switching;
+
+    expect(loadedLayouts.length).toBe(1);
+    expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failed superseding load leaves the report for the next load that settles the dock', async () => {
+    // The initial load is superseded by a mode switch whose own load then fails, so nothing has
+    // settled the dock yet: the report stays pending until a third load applies.
+    let interfaceModeCallback: ((newMode: unknown) => Promise<void>) | undefined;
+    mocks.settingsSubscribe.mockImplementation(
+      async (_key: string, callback: (newMode: unknown) => Promise<void>) => {
+        interfaceModeCallback = callback;
+        return async () => true;
+      },
+    );
+    let readInitialMode: (mode: string) => void = () => {};
+    let modeReads = 0;
+    mocks.settingsGet.mockImplementation(async (key: string) => {
+      if (key !== 'platform.interfaceMode') return false;
+      modeReads += 1;
+      if (modeReads === 2) throw new Error('settings are unreachable');
+      if (modeReads > 2) return 'simple';
+      return new Promise((resolve) => {
+        readInitialMode = resolve;
+      });
+    });
+    mocks.networkRequest.mockImplementation(async (requestType: string) =>
+      requestType === 'windowLayout:emptied' ? { action: 'stay' } : undefined,
+    );
+    const module = await import('@renderer/services/web-view.service-shard');
+    const { dockLayout, loadedLayouts } = makeLiveDockLayout();
+    const onInitialLayoutLoadFinished = vi.fn();
+    module.registerDockLayout(dockLayout, onInitialLayoutLoadFinished);
+    await vi.waitFor(() => expect(interfaceModeCallback).toBeDefined());
+
+    // The switch's load starts after the initial one and throws on its mode read
+    await interfaceModeCallback?.('power');
+    readInitialMode('power');
+    await settle();
+
+    // Positive control: the switch's load failed, and the initial load ran on to return superseded
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+      expect.stringMatching(/settings are unreachable/),
+    );
+    expect(modeReads).toBe(2);
+    expect(loadedLayouts).toEqual([]);
+    expect(onInitialLayoutLoadFinished).not.toHaveBeenCalled();
+
+    // A third load applies (simple mode loads its static layout) and fires the report that stayed
+    // pending
+    await interfaceModeCallback?.('simple');
+    await settle();
+
+    expect(loadedLayouts.length).toBe(1);
+    expect(onInitialLayoutLoadFinished).toHaveBeenCalledTimes(1);
   });
 });

@@ -12,6 +12,7 @@ import {
   getJsonRpcRequestErrorMessagePrefix,
   InternalRequestHandler,
   JSON_RPC_REQUEST_TIMED_OUT_MESSAGE_PREFIX,
+  ServerSocketLike,
 } from '@shared/data/rpc.model';
 import {
   AsyncVariable,
@@ -33,7 +34,13 @@ import {
 } from '@shared/services/shared-store.service';
 import { deserializeRequestType, SerializedRequestType } from '@shared/utils/util';
 import { PapiNetworkEventEmitter } from '@shared/models/papi-network-event-emitter.model';
-import { IRpcMethodRegistrar, RpcClientDisconnectEvent } from '@shared/models/rpc.interface';
+import {
+  IRpcLocalClientAcceptor,
+  IRpcMethodRegistrar,
+  IRpcWebSocketClientCloser,
+  RpcClientDisconnectEvent,
+} from '@shared/models/rpc.interface';
+import { isServer } from '@shared/utils/internal-util';
 import { createRpcHandler } from '@shared/services/rpc-handler.factory';
 import { logger } from '@shared/services/logger.service';
 import {
@@ -230,12 +237,9 @@ export async function initialize(): Promise<void> {
         `A subscriber threw while being told a process disconnected, taking ${clientDisconnect.removedMethodNames.length} methods with it; the rest were still told: ${error}`,
     );
 
-    // TODO(main-renderer-shutdown-relay): `onDidDisconnectClient` above fires only in main, so a
-    // renderer never learns that the extension host went away — its own socket is still alive, and
-    // `onDidLoseConnection` below is deliberately local. Telling a renderer needs a main→renderer
-    // network event carrying that case, plus wording of its own ("extensions have stopped working"
-    // is a different claim than "you are disconnected"). Deferred with the two other sites this
-    // marker names; see `adr-connection-lost-is-renderer-local`.
+    // `onDidDisconnectClient` above fires only in main. A renderer learns that the extension host
+    // went away from main's `platform.onDidStopExtensionHost` network event instead (see
+    // `extension-host-lifecycle.model.ts`); `onDidLoseConnection` below is deliberately local.
     unsubscribeFromConnectionLost = relayWhileUp(
       jsonRpc.onDidLoseConnection,
       connectionLostEmitter,
@@ -276,6 +280,67 @@ export const shutdown = async () => {
     eventEmittersByEventType.clear();
   });
 };
+
+/**
+ * Whether an RPC handler can serve a caller-created socket. Only main's `RpcWebSocketListener` can;
+ * the client handlers do not implement the method.
+ */
+function isRpcLocalClientAcceptor(
+  handler: IRpcMethodRegistrar,
+): handler is IRpcMethodRegistrar & IRpcLocalClientAcceptor {
+  return 'acceptLocalClient' in handler && typeof handler.acceptLocalClient === 'function';
+}
+
+/**
+ * Serve `socket` as a client of this process's RPC server, under `name`. Main-process only: it is
+ * how a renderer's MessagePort-backed connection joins the same method and event registries as the
+ * websocket clients on port 8876. Throws rather than returning `false` so the caller can put the
+ * reason in front of the client immediately instead of letting its connect attempt time out.
+ *
+ * @param socket The server end of the client's connection
+ * @param name Label for this client in log lines
+ * @throws If this is not the main process, the network service is not initialized, or its handler
+ *   cannot accept local clients
+ * @experimental
+ */
+export function acceptLocalClient(socket: ServerSocketLike, name: string): void {
+  if (!isServer()) throw new Error('Only the main process can accept a local PAPI client');
+  if (!jsonRpc) throw new Error('The PAPI network service is not initialized');
+  if (!isRpcLocalClientAcceptor(jsonRpc))
+    throw new Error('The PAPI network handler in this process cannot accept local clients');
+  jsonRpc.acceptLocalClient(socket, name);
+}
+
+/**
+ * Whether an RPC handler can close its websocket clients. Only main's `RpcWebSocketListener` can;
+ * the client handlers do not implement the method.
+ */
+function isRpcWebSocketClientCloser(
+  handler: IRpcMethodRegistrar,
+): handler is IRpcMethodRegistrar & IRpcWebSocketClientCloser {
+  return 'closeWebSocketClients' in handler && typeof handler.closeWebSocketClients === 'function';
+}
+
+/**
+ * Close every client connected to this process's PAPI websocket server on port 8876, telling each
+ * why. Main-process only. A client such as the .NET data provider runs until its connection drops,
+ * so this is how main asks it to finish up and exit. Renderers' local connections are left open;
+ * see {@link IRpcWebSocketClientCloser.closeWebSocketClients}.
+ *
+ * Does nothing when the network service is not initialized, since then no client is connected.
+ *
+ * @param code WebSocket close code to send to each client
+ * @param reason Human-readable reason to send to each client
+ * @throws If this is not the main process, or its handler cannot close websocket clients
+ * @experimental
+ */
+export function closeWebSocketClients(code: number, reason: string): void {
+  if (!isServer()) throw new Error('Only the main process has PAPI websocket clients to close');
+  if (!jsonRpc) return;
+  if (!isRpcWebSocketClientCloser(jsonRpc))
+    throw new Error('The PAPI network handler in this process cannot close websocket clients');
+  jsonRpc.closeWebSocketClients(code, reason);
+}
 
 // #endregion
 
@@ -392,20 +457,17 @@ async function doRequest<TParam extends Array<unknown>, TReturn>(
   // (see c-sharp/PlatformErrorCodes.cs), the code is serialized into
   // `error.data.data.platformErrorCode`. Extract it here so it survives the
   // rethrow as a PlatformError with a machine-readable `code` property.
-  // FN-002, Theme 7 — manage-books feature.
   //
-  // The double `.data?.data?` indirection mirrors StreamJsonRpc's wire shape
-  // (Theme 12, 2026-04-30):
+  // The double `.data?.data?` indirection mirrors the data provider's wire shape:
   //   - The OUTER `error.data` is the standard JSON-RPC 2.0 error envelope's
-  //     `data` field (where StreamJsonRpc places its serialized error payload
-  //     for thrown C# exceptions).
-  //   - The INNER `.data` is StreamJsonRpc's serialized representation of
-  //     the C# `Exception.Data` IDictionary, where
-  //     `PlatformErrorCodes.WithCode` writes
-  //     `ex.Data["platformErrorCode"] = code` (decision-registry.json
-  //     `patterns.errorHandling.platformErrorCodes`).
-  // Do NOT flatten this access unless StreamJsonRpc's serialization changes —
-  // both levels are intentional.
+  //     `data` field, where StreamJsonRpc places its `CommonErrorData` (type,
+  //     message, stack) for a thrown C# exception.
+  //   - The INNER `.data` is the `{ platformErrorCode }` object `PapiJsonRpc`
+  //     (c-sharp/PapiJsonRpc.cs) adds to that `CommonErrorData` when the
+  //     exception carries a code.
+  // Main relays only the error's code, message and this platform error code between clients
+  // (`RpcServer.processMessage`), so the code arrives the same in every process. Do NOT flatten
+  // this access without changing `PlatformCodedErrorData` to match — both levels are intentional.
   let platformErrorCode: PlatformErrorCode | undefined;
   if (isJsonRpcResponse(response)) {
     if (!response.error) return response.result;
@@ -475,7 +537,13 @@ export async function registerRequestHandler(
 ): Promise<UnsubscriberAsync> {
   await initialize();
   if (!jsonRpc) throw new Error('RPC handler not set');
-  const success = await jsonRpc.registerMethod(requestType, requestHandler, requestDocs);
+  const allowedCallers = requestHandlerOptions?.allowedCallers;
+  const success = await jsonRpc.registerMethod(
+    requestType,
+    requestHandler,
+    requestDocs,
+    allowedCallers ? { allowedCallers } : undefined,
+  );
   if (!success) throw new Error(`Could not register request handler for ${requestType}`);
   const customTimeoutMs = requestHandlerOptions?.timeoutMilliseconds;
   if (customTimeoutMs !== undefined) setTimeoutMsForRequestType(requestType, customTimeoutMs);

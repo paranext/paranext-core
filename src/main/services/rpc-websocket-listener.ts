@@ -1,23 +1,32 @@
 import { app } from 'electron';
+import type { IncomingMessage } from 'http';
 import {
   ConnectionStatus,
   createErrorResponse,
   createSuccessResponse,
   EventHandler,
   GET_METHODS,
+  INTENTIONAL_CLOSE_CODE,
   InternalRequestHandler,
   REGISTER_EVENT,
   REGISTER_METHOD,
   RequestParams,
   requestWithRetry,
+  ServerSocketLike,
   UNREGISTER_EVENT,
   UNREGISTER_METHOD,
+  MAX_WEBSOCKET_PAYLOAD_BYTES,
+  PAPI_CLIENT_SECRET_HEADER,
+  PAPI_SERVER_SECRET_HEADER,
   WEBSOCKET_PORT,
 } from '@shared/data/rpc.model';
 import {
+  IRpcLocalClientAcceptor,
   IRpcMethodRegistrar,
+  IRpcWebSocketClientCloser,
   RegisteredRpcMethodDetails,
   RpcClientDisconnectEvent,
+  RpcMethodRegistrationOptions,
 } from '@shared/models/rpc.interface';
 import {
   createEmptyOpenRpc,
@@ -35,7 +44,9 @@ import { WebSocketServer } from 'ws';
 import { logger } from '@shared/services/logger.service';
 import { JSONRPCErrorCode, JSONRPCResponse } from 'json-rpc-2.0';
 import { bindClassMethods, SerializedRequestType } from '@shared/utils/util';
+import { ConnectionIdentity, isRegistrationAllowed } from '@shared/data/request-access.data';
 import { RpcServer } from './rpc-server';
+import { IdentifiedLaunch, identifyClientSecret, LaunchedIdentity } from './launch-secrets.service';
 // RpcEventRegistry was extracted to its own file to satisfy max-classes-per-file
 import { RpcEventRegistry } from './rpc-event-registry';
 
@@ -61,6 +72,14 @@ function onServerError(error: unknown): void {
   logger.error(`PAPI websocket server error: ${getErrorMessage(error)}`);
 }
 
+/** HTTP status for a handshake whose client secret matches no current launch */
+const UNKNOWN_SECRET_STATUS = 401;
+/** HTTP status for a handshake whose launch already has an open connection */
+const LAUNCH_ALREADY_CONNECTED_STATUS = 409;
+
+/** The open connection a launched child made, and which launch made it */
+type LaunchedConnection = { socket: ServerSocketLike; launchId: number };
+
 /**
  * Owns the WebSocketServer that listens for clients to connect to the web socket. When a client
  * connects, an RpcServer is created in this same process to service that connection.
@@ -72,7 +91,9 @@ function onServerError(error: unknown): void {
  *
  * Created by the main process on start up when the network service initializes
  */
-export class RpcWebSocketListener implements IRpcMethodRegistrar {
+export class RpcWebSocketListener
+  implements IRpcMethodRegistrar, IRpcLocalClientAcceptor, IRpcWebSocketClientCloser
+{
   connectionStatus: ConnectionStatus = ConnectionStatus.Disconnected;
   /**
    * Event that fires when a connected process goes away, carrying the method names its departure
@@ -94,7 +115,7 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
   private webSocketServer: WebSocketServer | undefined;
   private nextSocketNumber = 1;
   private readonly connectionMutex = new Mutex();
-  private readonly rpcServerBySocket = new Map<WebSocket, RpcServer>();
+  private readonly rpcServerBySocket = new Map<ServerSocketLike, RpcServer>();
   private readonly rpcMethodDetailsByMethodName = new Map<string, RegisteredRpcMethodDetails>();
   private readonly localMethodsByMethodName = new Map<string, InternalRequestHandler>();
   private readonly rpcEventDetailsByEventName = new RpcEventRegistry();
@@ -111,6 +132,13 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
   private readonly warnedForeignAnnouncements = new Set<string>();
   private readonly clientDisconnectEmitter = new PlatformEventEmitter<RpcClientDisconnectEvent>();
   private readonly connectionLostEmitter = new PlatformEventEmitter<void>();
+  /** Handshakes that presented a valid client secret, kept until their connection is set up */
+  private readonly verifiedLaunchByRequest = new WeakMap<IncomingMessage, IdentifiedLaunch>();
+  /** The one open connection each launched child may have */
+  private readonly openConnectionByLaunchedIdentity = new Map<
+    LaunchedIdentity,
+    LaunchedConnection
+  >();
 
   /**
    * @param port Port to listen on. Defaults to `WEBSOCKET_PORT`, which the whole app uses;
@@ -165,8 +193,14 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
       // through a computer network" in play. Making this address configurable would change what
       // downstream licensees are exposed to, so treat that as a licensing decision, not just a
       // networking one.
-      const webSocketServer = new WebSocketServer({ host: 'localhost', port: this.port });
+      const webSocketServer = new WebSocketServer({
+        host: 'localhost',
+        port: this.port,
+        maxPayload: MAX_WEBSOCKET_PAYLOAD_BYTES,
+        verifyClient: this.verifyClient,
+      });
       this.webSocketServer = webSocketServer;
+      webSocketServer.addListener('headers', this.addServerSecretToHandshakeReply);
       webSocketServer.addListener('connection', this.onClientConnect);
       webSocketServer.addListener('close', this.disconnect);
 
@@ -227,6 +261,7 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
         // hazard is not re-entrancy but staleness: left attached, the failed server's `close`
         // arrives after a subsequent attempt has already bound and runs `disconnect` against the
         // NEW server, closing it and reporting Disconnected while `connect()` returned true.
+        webSocketServer.removeListener('headers', this.addServerSecretToHandshakeReply);
         webSocketServer.removeListener('connection', this.onClientConnect);
         webSocketServer.removeListener('close', this.disconnect);
         webSocketServer.close();
@@ -244,6 +279,7 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
   async disconnect(): Promise<void> {
     return this.connectionMutex.runExclusive(() => {
       if (this.webSocketServer) {
+        this.webSocketServer.removeListener('headers', this.addServerSecretToHandshakeReply);
         this.webSocketServer.removeListener('connection', this.onClientConnect);
         this.webSocketServer.removeListener('close', this.disconnect);
         this.webSocketServer.removeListener('error', onServerError);
@@ -293,7 +329,12 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
     methodName: string,
     method: InternalRequestHandler,
     methodDocs?: SingleMethodDocumentation,
+    options?: RpcMethodRegistrationOptions,
   ): Promise<boolean> {
+    if (!isRegistrationAllowed(methodName, 'main')) {
+      logger.warn(`Refused to register '${methodName}' in main: another process owns it`);
+      return false;
+    }
     if (
       this.rpcMethodDetailsByMethodName.has(methodName) ||
       this.localMethodsByMethodName.has(methodName)
@@ -311,7 +352,11 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
       return false;
     }
 
-    this.rpcMethodDetailsByMethodName.set(methodName, { handler: this, methodDocs });
+    this.rpcMethodDetailsByMethodName.set(methodName, {
+      handler: this,
+      methodDocs,
+      allowedCallers: options?.allowedCallers ? [...options.allowedCallers] : undefined,
+    });
     this.localMethodsByMethodName.set(methodName, method);
     return true;
   }
@@ -346,6 +391,45 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
     return this.rpcEventDetailsByEventName.tryUnregister(this, eventName);
   }
 
+  /**
+   * Start serving a caller-created socket as a client of main's RPC server. See
+   * {@link IRpcLocalClientAcceptor.acceptLocalClient}.
+   *
+   * @experimental
+   */
+  acceptLocalClient(socket: ServerSocketLike, name: string): void {
+    if (this.connectionStatus !== ConnectionStatus.Connected)
+      throw new Error(
+        `The PAPI network is not accepting clients (status ${this.connectionStatus})`,
+      );
+    // Only renderers connect this way; `'renderer'` therefore includes their WebViews
+    this.serveClient(socket, name, 'renderer');
+    logger.info(`PAPI client ${name} connected over a local port as renderer`);
+  }
+
+  /**
+   * Close every client the websocket server accepted. See
+   * {@link IRpcWebSocketClientCloser.closeWebSocketClients}.
+   *
+   * @experimental
+   */
+  closeWebSocketClients(code: number, reason: string): void {
+    // `WebSocketServer.clients` holds exactly the sockets the server accepted; local clients never
+    // enter it. It is unreachable once `disconnect()` has cleared the server, so this has to run
+    // first. Copied before iterating because a socket's close handler removes it from the set.
+    const sockets = [...(this.webSocketServer?.clients ?? [])];
+    if (sockets.length === 0) return;
+    logger.info(`Closing ${sockets.length} PAPI websocket clients (${reason})`);
+    sockets.forEach((socket) => {
+      // One socket failing to close must not leave the others, possibly the data provider, open
+      try {
+        socket.close(code, reason);
+      } catch (error) {
+        logger.warn(`Could not close a PAPI websocket client: ${getErrorMessage(error)}`);
+      }
+    });
+  }
+
   generateOpenRpcSchema(): OpenRpc {
     const openRpcSchema = createEmptyOpenRpc(app.getVersion());
     openRpcSchema.methods = [
@@ -364,6 +448,24 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
             required: false,
             summary: 'Documentation for the method in OpenRPC format',
             schema: { type: 'object' },
+          },
+          {
+            name: 'options',
+            required: false,
+            summary:
+              'Registration options. `allowedCallers` lists the processes that may call the method (main always may); when omitted, any connection may. Ignored for request types the platform restricts itself.',
+            schema: {
+              type: 'object',
+              properties: {
+                allowedCallers: {
+                  type: 'array',
+                  items: {
+                    type: 'string',
+                    enum: ['renderer', 'extensionHost', 'dotnetDataProvider'],
+                  },
+                },
+              },
+            },
           },
         ],
         result: {
@@ -604,21 +706,107 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
     );
   }
 
-  private onClientConnect(webSocket: WebSocket): void {
+  /**
+   * Decides whether to complete a WebSocket handshake. A client that presents no secret is served
+   * as `unidentified`. One that presents a secret must present a current launch's client secret,
+   * and that launch must not already have an open connection.
+   *
+   * Never logs the presented header: it may be a real secret sent to the wrong place.
+   */
+  private verifyClient(
+    info: { req: IncomingMessage },
+    callback: (isAccepted: boolean, code?: number) => void,
+  ): void {
+    const presented = info.req.headers[PAPI_CLIENT_SECRET_HEADER];
+    if (presented === undefined) {
+      callback(true);
+      return;
+    }
+    // Node joins a repeated custom header into one string, which matches no secret
+    const verified = typeof presented === 'string' ? identifyClientSecret(presented) : undefined;
+    if (!verified) {
+      logger.warn('Refused a PAPI websocket handshake that presented an unknown client secret');
+      callback(false, UNKNOWN_SECRET_STATUS);
+      return;
+    }
+    if (
+      this.openConnectionByLaunchedIdentity.get(verified.identity)?.launchId === verified.launchId
+    ) {
+      logger.warn(
+        `Refused a PAPI websocket handshake as ${verified.identity}: that launch already has an open connection`,
+      );
+      callback(false, LAUNCH_ALREADY_CONNECTED_STATUS);
+      return;
+    }
+    this.verifiedLaunchByRequest.set(info.req, verified);
+    callback(true);
+  }
+
+  /** Proves main to a child it identified by returning that launch's server secret */
+  private addServerSecretToHandshakeReply(headers: string[], request: IncomingMessage): void {
+    const verified = this.verifiedLaunchByRequest.get(request);
+    if (verified) headers.push(`${PAPI_SERVER_SECRET_HEADER}: ${verified.serverSecret}`);
+  }
+
+  /**
+   * @param upgradeRequest The handshake request, which `ws` always passes. Without one the client
+   *   is served as `unidentified`.
+   */
+  private onClientConnect(webSocket: WebSocket, upgradeRequest?: IncomingMessage): void {
     const socketId = this.nextSocketId;
+    const verified = upgradeRequest && this.verifiedLaunchByRequest.get(upgradeRequest);
+    if (upgradeRequest) this.verifiedLaunchByRequest.delete(upgradeRequest);
+    if (verified && !this.trackLaunchedConnection(webSocket, verified)) {
+      webSocket.close(INTENTIONAL_CLOSE_CODE, 'launch already connected');
+      return;
+    }
+    const identity = verified ? verified.identity : 'unidentified';
+    this.serveClient(webSocket, socketId, identity);
+    // Note: `webSocket.url` is always undefined for server-side sockets, so log the socket id
+    logger.info(`Websocket client ${socketId} connected as ${identity}`);
+  }
+
+  /**
+   * Records the open connection of a launched child. A connection from an earlier launch of the
+   * same child is closed: main has replaced that process, and its socket may not have closed yet.
+   *
+   * @returns `false` when the same launch already has an open connection, which happens only when
+   *   two handshakes with the same secret pass the handshake check together
+   */
+  private trackLaunchedConnection(socket: ServerSocketLike, verified: IdentifiedLaunch): boolean {
+    const previous = this.openConnectionByLaunchedIdentity.get(verified.identity);
+    if (previous?.launchId === verified.launchId) return false;
+    this.openConnectionByLaunchedIdentity.set(verified.identity, {
+      socket,
+      launchId: verified.launchId,
+    });
+    const forgetConnection = () => {
+      socket.removeEventListener('close', forgetConnection);
+      if (this.openConnectionByLaunchedIdentity.get(verified.identity)?.socket === socket)
+        this.openConnectionByLaunchedIdentity.delete(verified.identity);
+    };
+    socket.addEventListener('close', forgetConnection);
+    if (previous) {
+      logger.info(`Closing the previous ${verified.identity} connection: a new launch connected`);
+      previous.socket.close(INTENTIONAL_CLOSE_CODE, 'replaced by a new launch');
+    }
+    return true;
+  }
+
+  /** Attach an `RpcServer` to a socket and track it until the socket closes */
+  private serveClient(socket: ServerSocketLike, name: string, identity: ConnectionIdentity): void {
     const rpcServer = new RpcServer(
-      socketId,
-      webSocket,
+      name,
+      socket,
       this.propagateEvent,
       this.rpcMethodDetailsByMethodName,
       this.rpcEventDetailsByEventName,
       this.announceClientDisconnect,
+      identity,
     );
     rpcServer.connect();
-    this.rpcServerBySocket.set(webSocket, rpcServer);
-    // Note: `webSocket.url` is always undefined for server-side sockets, so log the socket id
-    logger.info(`Websocket client ${socketId} connected`);
-    webSocket.addEventListener('close', this.onClientDisconnect);
+    this.rpcServerBySocket.set(socket, rpcServer);
+    socket.addEventListener('close', this.onClientDisconnect);
   }
 
   // Run by an RpcServer once it has removed its client's methods from the registry
@@ -638,7 +826,7 @@ export class RpcWebSocketListener implements IRpcMethodRegistrar {
   private onClientDisconnect(ev: CloseEvent): void {
     // Assert the correct type
     // eslint-disable-next-line no-type-assertion/no-type-assertion
-    const webSocket = ev.target as WebSocket;
+    const webSocket = ev.target as unknown as ServerSocketLike;
     webSocket.removeEventListener('close', this.onClientDisconnect);
     if (!this.rpcServerBySocket.delete(webSocket)) {
       logger.warn('Close called on a websocket, but no rpc server handler was found for it');

@@ -1,10 +1,10 @@
 {
   "name": "platform-bible",
-  "version": "0.6.0-alpha.1",
+  "version": "0.7.0-alpha.0",
   "marketingVersion": "",
   "marketingVersionMoniker": "",
   "description": "Extensible Bible translation software",
-  "license": "SEE LICENSE IN TERMS-OF-SERVICE.md",
+  "license": "SEE LICENSE IN TERMS-OF-SERVICE.html",
   "author": {
     "name": "Platform",
     "url": "https://github.com/paranext/"

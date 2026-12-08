@@ -6,7 +6,8 @@ import { beforeAll, describe, expect, test, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import RecentSearches from './recent-searches.component';
 
-// Radix measures its content on mount; jsdom ships neither ResizeObserver nor these methods.
+// Radix measures its content on mount, and jsdom ships no ResizeObserver. The hasPointerCapture /
+// scrollIntoView shims it also needs are installed repo-wide by vitest.setup.ts.
 class NoopResizeObserver implements ResizeObserver {
   // Keep an internal record of observed targets so the no-op methods touch `this` and don't trip
   // @typescript-eslint/class-methods-use-this. No test inspects this state.
@@ -28,9 +29,6 @@ class NoopResizeObserver implements ResizeObserver {
 beforeAll(() => {
   if (typeof globalThis.ResizeObserver === 'undefined') {
     globalThis.ResizeObserver = NoopResizeObserver;
-  }
-  if (typeof Element.prototype.scrollIntoView !== 'function') {
-    Element.prototype.scrollIntoView = () => {};
   }
 });
 
@@ -112,6 +110,28 @@ describe('RecentSearches', () => {
     // Without this the list announces as a bare "menu" with N items and nothing says these are
     // recent searches — the group name a heading used to carry programmatically.
     expect(await screen.findByRole('menu', { name: 'Recent' })).toBeInTheDocument();
+  });
+
+  test("the trigger's aria-controls names the open list", async () => {
+    const { user } = renderRecentSearches(RECENT);
+    const trigger = screen.getByRole('button', { name: TRIGGER_NAME });
+
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu');
+
+    expect(menu.id).not.toBe('');
+    expect(trigger.getAttribute('aria-controls')).toBe(menu.id);
+  });
+
+  test("the trigger's aria-controls names the open list when an id is given", async () => {
+    const { user } = renderRecentSearches(RECENT, { id: 'recent-under-test' });
+    const trigger = screen.getByRole('button', { name: TRIGGER_NAME });
+
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu');
+
+    expect(menu.id).toBe('recent-under-test');
+    expect(trigger.getAttribute('aria-controls')).toBe(menu.id);
   });
 
   test('a raw localization key never reaches the screen', async () => {

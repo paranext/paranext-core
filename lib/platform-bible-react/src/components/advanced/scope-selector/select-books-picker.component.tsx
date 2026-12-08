@@ -1,5 +1,5 @@
 import { BookItem } from '@/components/shared/book-item.component';
-import { Button } from '@/components/shadcn-ui/button';
+import { Button, ButtonProps } from '@/components/shadcn-ui/button';
 import {
   Command,
   CommandEmpty,
@@ -9,6 +9,7 @@ import {
   CommandSeparator,
 } from '@/components/shadcn-ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/shadcn-ui/popover';
+import { cn } from '@/utils/shadcn-ui/utils';
 import { ChevronsUpDown } from 'lucide-react';
 import { getSectionForBook, Section } from 'platform-bible-utils';
 import { getSectionLongName, doesBookMatchQuery } from '@/components/shared/book.utils';
@@ -20,7 +21,8 @@ import { SelectBooksLocalizedStrings } from './select-books.types';
 type SelectBooksPickerProps = {
   /**
    * Information about available books, formatted as a 123 character long string as defined in a
-   * projects BooksPresent setting
+   * project's BooksPresent setting. For a list of books that isn't a project's, build it with
+   * `getBooksPresentFromBookIds`.
    */
   availableBookInfo: string;
   /** Array of currently selected book IDs */
@@ -43,6 +45,28 @@ type SelectBooksPickerProps = {
    * otherwise a search for one of its books lands on the bare "no book found".
    */
   disabledSectionExplanations?: Partial<Record<Section, string>>;
+  /** Trigger text while no book is selected. Defaults to the localized "Select books". */
+  placeholder?: string;
+  /**
+   * Trigger text while books are selected, such as a `summarizeSelectedBooks` summary. Defaults to
+   * the localized "Books selected" followed by the count.
+   */
+  customSelectedText?: string;
+  /**
+   * Classes merged over the trigger's `tw:max-w-64 tw:justify-between`; yours win on conflict. Add
+   * `tw:max-w-none` with `tw:w-full`.
+   */
+  buttonClassName?: string;
+  /**
+   * Classes merged over the dropdown's built-ins (500px wide, clamped to the viewport,
+   * height-capped so the search input stays visible); yours win on conflict. Narrow it only to fit
+   * somewhere tight, such as inside another popover, and keep the height cap.
+   */
+  popoverContentClassName?: string;
+  /** Variant of the trigger button. Defaults to `outline`. */
+  buttonVariant?: ButtonProps['variant'];
+  /** Id of the trigger button. */
+  id?: string;
 };
 
 /**
@@ -63,6 +87,12 @@ export function SelectBooksPicker({
   localizedStrings,
   localizedBookNames,
   disabledSectionExplanations,
+  placeholder,
+  customSelectedText,
+  buttonClassName,
+  popoverContentClassName,
+  buttonVariant = 'outline',
+  id: triggerId,
 }: SelectBooksPickerProps) {
   const booksSelectedText = localizedStrings['%webView_book_selector_books_selected%'];
   const selectBooksText = localizedStrings['%webView_book_selector_select_books%'];
@@ -202,18 +232,21 @@ export function SelectBooksPicker({
     >
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          id={triggerId}
+          variant={buttonVariant}
           role="combobox"
           aria-expanded={isBooksSelectorOpen}
-          className="tw:max-w-64 tw:justify-between"
+          className={cn('tw:max-w-64 tw:justify-between', buttonClassName)}
         >
-          {selectedBookIds.length > 0
-            ? `${booksSelectedText}: ${selectedBookIds.length}`
-            : selectBooksText}
+          <span className="tw:min-w-0 tw:truncate">
+            {selectedBookIds.length > 0
+              ? (customSelectedText ?? `${booksSelectedText}: ${selectedBookIds.length}`)
+              : (placeholder ?? selectBooksText)}
+          </span>
           <ChevronsUpDown className="tw:ml-2 tw:h-4 tw:w-4 tw:shrink-0 tw:opacity-50" />
         </Button>
       </PopoverTrigger>
-      {/* Fixed 500px width (clamped to the viewport) so the book grid lays out
+      {/* Fixed 500px width (clamped to the viewport) so the book list lays out
           consistently instead of tracking the trigger width — carried over from
           the pre-refactor BookSelector (markers-checklist work).
 
@@ -224,7 +257,10 @@ export function SelectBooksPicker({
           that clips the search input away entirely, leaving no way to filter.
           The list below shrinks instead so the input stays put. */}
       <PopoverContent
-        className="tw:max-h-(--radix-popover-content-available-height) tw:w-[500px] tw:max-w-[calc(100vw-2rem)] tw:p-0"
+        className={cn(
+          'tw:max-h-(--radix-popover-content-available-height) tw:w-[500px] tw:max-w-[calc(100vw-2rem)] tw:p-0',
+          popoverContentClassName,
+        )}
         align="start"
         collisionPadding={8}
       >

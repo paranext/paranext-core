@@ -2,16 +2,20 @@ import {
   _electron as electron,
   ElectronApplication,
   expect,
+  Frame,
   FrameLocator,
+  Locator,
   Page,
 } from '@playwright/test';
+import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import WebSocket from 'ws';
+import { suppressOnboardingTour } from './onboarding-tour.page';
 import { WINDOW_ID_SHAPE_SOURCE } from './window-id-shape';
 
-const DEFAULT_WEBSOCKET_PORT = 8876;
+export const DEFAULT_WEBSOCKET_PORT = 8876;
 
 // Re-exported so the matchers below and the specs that build their own read one shape from one
 // place. It is defined in its own import-free module so the drift guard can read it without pulling
@@ -50,6 +54,8 @@ const SCOPED_SHARD_METHODS = [
 ];
 
 const RPC_DISCOVER_POLL_INTERVAL_MS = 250;
+/** Poll interval of {@link waitForPapiMethodsRegistered}: one `rpc.discover` fetch per round. */
+const RPC_DISCOVER_SET_POLL_INTERVAL_MS = 100;
 export const PROCESS_READY_TIMEOUT = 120_000;
 
 /**
@@ -93,14 +99,151 @@ export interface ElectronAppContext {
 }
 
 /**
+ * Log tag with the milliseconds elapsed since `startMs`, e.g. `[setup +3412ms]`, so one run's
+ * output shows how long each phase of a launch or teardown took. The tag name stays first so a
+ * search for `[setup` or `[teardown` still finds every line.
+ */
+function elapsedTag(tag: string, startMs: number): string {
+  return `[${tag} +${Date.now() - startMs}ms]`;
+}
+
+/**
+ * Resolves after `ms` milliseconds. The one function every inline `setTimeout`-backed delay in this
+ * file goes through, so a caller that wants to fake or inject the wait has a single seam instead of
+ * a `new Promise((resolve) => setTimeout(resolve, ms))` to spot and swap at each site.
+ */
+export function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** How many times {@link withMainProcessLinkRetry} tries a call that hit a debugger-link error. */
+const MAIN_PROCESS_LINK_ATTEMPTS = 3;
+
+/**
+ * Runs `evaluate` — an `electronApp.evaluate(...)` call — and tries it again when Playwright's link
+ * to the Electron main process drops it. Playwright reports ANY protocol error on that debugger
+ * link as "Execution context was destroyed, most likely because of a navigation." — including one
+ * where nothing was destroyed and the app is still running. Only that error, and only while the app
+ * process is still running, is tried again; anything else, or an app that has exited, is thrown as
+ * is. Use it for calls that can safely run twice, such as reading or writing the clipboard.
+ */
+export async function withMainProcessLinkRetry<R>(
+  electronApp: ElectronApplication,
+  evaluate: () => Promise<R>,
+  /** Waits between attempts; a unit test passes one that resolves at once. */
+  waitBetweenAttempts: (ms: number) => Promise<void> = sleep,
+): Promise<R> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // Sequential retries of one call
+      // eslint-disable-next-line no-await-in-loop
+      return await evaluate();
+    } catch (error) {
+      let isAppRunning: boolean;
+      try {
+        const appProcess = electronApp.process();
+        // Node.js ChildProcess.exitCode/signalCode are null until the process exits
+        // eslint-disable-next-line no-null/no-null
+        isAppRunning = appProcess.exitCode === null && appProcess.signalCode === null;
+      } catch {
+        // A disposed application throws from process(): it is not running, so surface the
+        // original error rather than the one from asking.
+        throw error;
+      }
+      const isLinkError = String(error).includes('Execution context was destroyed');
+      if (!isLinkError || !isAppRunning || attempt >= MAIN_PROCESS_LINK_ATTEMPTS) throw error;
+      // Sequential retries of one call
+      // eslint-disable-next-line no-await-in-loop
+      await waitBetweenAttempts(100);
+    }
+  }
+}
+
+/**
+ * Puts `text` on the real OS clipboard as plain text, from the Electron main process, retrying when
+ * Playwright's link to it drops the call (see {@link withMainProcessLinkRetry}).
+ */
+export function writeClipboardText(electronApp: ElectronApplication, text: string): Promise<void> {
+  return withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(({ clipboard }, plain) => clipboard.writeText(plain), text),
+  );
+}
+
+/** Reads the plain text on the real OS clipboard from the Electron main process, with link retry. */
+export function readClipboardText(electronApp: ElectronApplication): Promise<string> {
+  return withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(({ clipboard }) => clipboard.readText()),
+  );
+}
+
+/** Reads the HTML on the real OS clipboard from the Electron main process, with link retry. */
+export function readClipboardHtml(electronApp: ElectronApplication): Promise<string> {
+  return withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(async ({ clipboard }) => {
+      const [item] = await clipboard.read();
+      if (!item?.types.includes('text/html')) return '';
+      return (await item.getType('text/html')).text();
+    }),
+  );
+}
+
+/**
+ * Reads the plain text and the HTML on the real OS clipboard in ONE main-process call, with link
+ * retry, so both flavours come from the same clipboard contents. Use it when the two are asserted
+ * together: two separate reads can straddle a clipboard change.
+ */
+export function readClipboardTextAndHtml(
+  electronApp: ElectronApplication,
+): Promise<{ text: string; html: string }> {
+  return withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(async ({ clipboard }) => {
+      const [item] = await clipboard.read();
+      const htmlBlob = item?.types.includes('text/html')
+        ? await item.getType('text/html')
+        : undefined;
+      return { text: await clipboard.readText(), html: htmlBlob ? await htmlBlob.text() : '' };
+    }),
+  );
+}
+
+/**
+ * Replaces the real OS clipboard's contents with `data` (`clipboard.write` with one
+ * `ClipboardItem`: each flavour given is set, the others are cleared), from the Electron main
+ * process, with link retry.
+ */
+export function writeClipboard(
+  electronApp: ElectronApplication,
+  data: { text?: string; html?: string },
+): Promise<void> {
+  return withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(
+      ({ clipboard, ClipboardItem }, payload) =>
+        clipboard.write([
+          new ClipboardItem({
+            ...(payload.text !== undefined ? { 'text/plain': payload.text } : {}),
+            ...(payload.html !== undefined ? { 'text/html': payload.html } : {}),
+          }),
+        ]),
+      data,
+    ),
+  );
+}
+
+/**
  * Wait for the given port to stop accepting connections (i.e., be free). Used after teardown to
  * ensure the previous Electron's extension-host WebSocket server has released port 8876 before the
- * next test launches. On Windows, killing the Electron main process does not always kill the
- * extension-host child process immediately; without this wait, the next `waitForWebSocketReady`
- * connects to the dying extension host rather than the new one, causing "Settings service
- * undefined" errors.
+ * next test launches. Even after {@link killProcessTree} has reached the whole tree, the
+ * extension-host child process does not always release the port immediately; without this wait, the
+ * next `waitForWebSocketReady` connects to the dying extension host rather than the new one,
+ * causing "Settings service undefined" errors.
  */
-async function waitForPortFree(port: number, timeout: number): Promise<void> {
+async function waitForPortFree(
+  port: number,
+  timeout: number,
+  pollIntervalMs = 250,
+): Promise<boolean> {
   const startTime = Date.now();
   while (Date.now() - startTime < timeout) {
     // Sequential polling: each probe must finish before starting the next.
@@ -125,19 +268,83 @@ async function waitForPortFree(port: number, timeout: number): Promise<void> {
         resolve(true); // Connection refused → port is free
       });
     });
-    if (isFree) return;
+    if (isFree) return true;
     // Sequential polling: each probe must complete before the next starts.
     // eslint-disable-next-line no-await-in-loop
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 250);
-    });
+    await sleep(pollIntervalMs);
   }
   // Do not throw — if the port is never freed within the window, log and proceed; the next
   // launch will fail its own waitForWebSocketReady with a clearer error.
   console.warn(`[teardown] Port ${port} still in use after ${timeout}ms — proceeding anyway`);
+  return false;
 }
 
-/** Wait for the WebSocket server to be ready on the specified port. */
+/**
+ * Resolves as soon as the launched process has exited or Playwright reports the app closed,
+ * whichever comes first, or after `capMs` if neither does. Never rejects.
+ *
+ * With a live ChildProcess handle the `exit` event is the signal; that matters on Windows, where
+ * the launched pid is a `cmd.exe` wrapper that `taskkill /t` takes down with the rest of the tree.
+ * Without a handle (Playwright disposed it) and with a `pid`, the pid is polled every 100 ms until
+ * the OS reports it dead. `appClosed` is Playwright's own `close` event. The cap only bounds a
+ * process that reports none of these (the port poll that follows is the real readiness check). The
+ * cap timer, the poll and the `exit` listener are all cleaned up when the wait ends.
+ */
+export async function waitForProcessGone(
+  proc: ReturnType<ElectronApplication['process']> | undefined,
+  appClosed: Promise<void>,
+  capMs: number,
+  pid?: number,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  let exitHandler: (() => void) | undefined;
+  let polling = true;
+  const exited = new Promise<void>((resolve) => {
+    if (proc) {
+      // Node.js ChildProcess.exitCode/signalCode are null until the process exits
+      // eslint-disable-next-line no-null/no-null
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        resolve();
+        return;
+      }
+      exitHandler = () => resolve();
+      proc.once('exit', exitHandler);
+    } else if (pid === undefined) {
+      resolve();
+    } else {
+      const poll = async () => {
+        while (polling && isPidAlive(pid)) {
+          // Sequential polling: each probe follows the previous interval.
+          // eslint-disable-next-line no-await-in-loop
+          await sleep(100);
+        }
+        resolve();
+      };
+      // Never rejects out of this fire-and-forget loop: a throwing probe ends the wait instead of
+      // leaving `exited` pending until the cap.
+      poll().catch(() => resolve());
+    }
+  });
+  const capped = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, capMs);
+  });
+  try {
+    await Promise.race([appClosed, exited, capped]);
+  } finally {
+    clearTimeout(timer);
+    polling = false;
+    if (proc && exitHandler) proc.off('exit', exitHandler);
+  }
+}
+
+/** Delay between failed connects in {@link waitForWebSocketReady}. */
+const WEBSOCKET_READY_RETRY_MS = 100;
+
+/**
+ * Wait for the WebSocket server to be ready on the specified port. Each attempt is capped at 2 s: a
+ * refused connect returns at once, so the cap only bounds a server that accepts the TCP connection
+ * but is slow to finish the handshake.
+ */
 async function waitForWebSocketReady(port: number, timeout: number): Promise<void> {
   const startTime = Date.now();
 
@@ -168,10 +375,9 @@ async function waitForWebSocketReady(port: number, timeout: number): Promise<voi
     } catch {
       // Sequential polling: each attempt must finish (or time out) before the next;
       // parallelizing would defeat the retry/backoff.
+      // A refused connect fails immediately, so this is the real retry cadence while the app boots.
       // eslint-disable-next-line no-await-in-loop
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 500);
-      });
+      await sleep(WEBSOCKET_READY_RETRY_MS);
     }
   }
   throw new Error(`WebSocket server not ready on port ${port} after ${timeout}ms`);
@@ -181,16 +387,26 @@ async function waitForWebSocketReady(port: number, timeout: number): Promise<voi
 export interface LaunchElectronAppOptions {
   /**
    * Additional environment variables to merge into the child process environment, applied after the
-   * defaults. Keys present here override the defaults (e.g. `{ DEV_NOISY: 'false' }`).
+   * defaults. Keys present here override the defaults (e.g. `{ DEV_NOISY: 'true' }`). A `DEV_NOISY`
+   * exported in the shell is ignored, so `envOverrides: { DEV_NOISY: 'true' }` is how a spec loads
+   * the test extensions.
    */
   envOverrides?: Record<string, string>;
   /**
    * When true, point the app's Paratext project root at an empty temp folder inside the isolated
    * user-data dir (via the PLATFORM_BIBLE_PROJECT_ROOT_FOLDER env var). The C# backend installs the
-   * bundled sample WEB project into an empty root, so tests get an identical project on any
-   * developer's machine and never read or write the developer's real projects.
+   * bundled sample WEB project into an empty root (the launch always sets
+   * PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT), so tests get an identical project on any developer's
+   * machine and never read or write the developer's real projects.
    */
   isolatedProjectRoot?: boolean;
+  /**
+   * Runs once the isolated project root's path is known and before Electron launches, so a test can
+   * put a project on disk that the backend then loads instead of installing the bundled sample (the
+   * sample is installed only into an empty root). The folder may not exist yet; create it. Requires
+   * {@link LaunchElectronAppOptions.isolatedProjectRoot}.
+   */
+  prepareProjectRoot?: (projectRoot: string) => void;
   /**
    * Absolute path of an existing user-data directory to launch into, instead of creating a fresh
    * temp one. For relaunch tests: pass the `userDataDir` a previous {@link launchElectronApp}
@@ -276,13 +492,15 @@ export async function applyDeclaredWindowSize(
   size: WindowSize,
   howToFix: string,
 ): Promise<void> {
-  await electronApp.evaluate(({ BrowserWindow }, declared) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win) {
-      if (win.isMaximized()) win.unmaximize();
-      win.setSize(declared.width, declared.height);
-    }
-  }, size);
+  await withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(({ BrowserWindow }, declared) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (win) {
+        if (win.isMaximized()) win.unmaximize();
+        win.setSize(declared.width, declared.height);
+      }
+    }, size),
+  );
   await expect(async () => {
     await assertDeclaredWindowSize(page, size, howToFix);
   }).toPass({ timeout: 15_000 });
@@ -295,6 +513,17 @@ const WINDOW_WIDTH_SETTLE_TOLERANCE_PX = 1;
 const WINDOW_WIDTH_SETTLE_TIMEOUT_MS = 20_000;
 
 /**
+ * Budget for the double-rAF wait after the width itself has settled — not the pixel tolerance
+ * above, and much shorter than {@link WINDOW_WIDTH_SETTLE_TIMEOUT_MS}, since a healthy window paints
+ * within a frame or two. Chromium's `backgroundThrottling`, on by default and never overridden for
+ * this app's windows, stops `requestAnimationFrame` entirely for a hidden or occluded window, and
+ * `page.evaluate` carries no timeout of its own, so this wait needs its own bound rather than
+ * relying on the test's overall timeout to end it. Mirrors how `waitForNextPaint`
+ * (`src/renderer/services/web-view.service-shard.ts`) bounds the same double-rAF idiom.
+ */
+const WINDOW_WIDTH_RAF_SETTLE_TIMEOUT_MS = 2_000;
+
+/**
  * Closes the docked DevTools that a dev-mode launch opens.
  *
  * Not cosmetic for any spec that measures. Docked DevTools takes its width out of the renderer's
@@ -303,11 +532,13 @@ const WINDOW_WIDTH_SETTLE_TIMEOUT_MS = 20_000;
  * at the width a user would actually see.
  */
 export async function closeDevTools(electronApp: ElectronApplication): Promise<void> {
-  await electronApp.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows().forEach((win) => {
-      if (win.webContents.isDevToolsOpened()) win.webContents.closeDevTools();
-    });
-  });
+  await withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows().forEach((win) => {
+        if (win.webContents.isDevToolsOpened()) win.webContents.closeDevTools();
+      });
+    }),
+  );
 }
 
 /**
@@ -335,31 +566,111 @@ export async function setWindowWidth(
 ): Promise<void> {
   await closeDevTools(electronApp);
 
-  const settledWidth = await electronApp.evaluate(({ BrowserWindow }, requestedWidth) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    // Throw rather than returning a sentinel: a 0 here would send the poll below into its full
-    // timeout and then fail with a width mismatch, hiding the actual cause.
-    if (!win) throw new Error('No Electron window to resize');
-    if (win.isMaximized()) win.unmaximize();
+  const settledWidth = await withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(({ BrowserWindow }, requestedWidth) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      // Throw rather than returning a sentinel: a 0 here would send the poll below into its full
+      // timeout and then fail with a width mismatch, hiding the actual cause.
+      if (!win) throw new Error('No Electron window to resize');
+      if (win.isMaximized()) win.unmaximize();
 
-    const [outerWidth, height] = win.getSize();
-    // Everything the target depends on is read BEFORE `setSize`, because `setSize` is asynchronous:
-    // reading the size back immediately after it returns the width the window still has, not the one
-    // it is moving to. The target is derived instead — the request clamped by the window's own
-    // `minWidth` (main.ts), converted from outer to content width by the frame delta, since the
-    // renderer's `innerWidth` measures the content box.
-    const frameDelta = outerWidth - win.getContentSize()[0];
-    const target = Math.max(requestedWidth, win.getMinimumSize()[0]) - frameDelta;
+      const [outerWidth, height] = win.getSize();
+      // Everything the target depends on is read BEFORE `setSize`, because `setSize` is asynchronous:
+      // reading the size back immediately after it returns the width the window still has, not the one
+      // it is moving to. The target is derived instead — the request clamped by the window's own
+      // `minWidth` (main.ts), converted from outer to content width by the frame delta, since the
+      // renderer's `innerWidth` measures the content box.
+      const frameDelta = outerWidth - win.getContentSize()[0];
+      const target = Math.max(requestedWidth, win.getMinimumSize()[0]) - frameDelta;
 
-    win.setSize(requestedWidth, height);
-    return target;
-  }, width);
+      win.setSize(requestedWidth, height);
+      return target;
+    }, width),
+  );
 
   await expect
     .poll(async () => Math.abs((await page.evaluate(() => window.innerWidth)) - settledWidth), {
       timeout: WINDOW_WIDTH_SETTLE_TIMEOUT_MS,
     })
     .toBeLessThanOrEqual(WINDOW_WIDTH_SETTLE_TOLERANCE_PX);
+
+  // `window.innerWidth` settling is not the toolbar re-rendering: its `useShrinkStep`
+  // ResizeObserver callback runs a frame later, so a caller that measures right after the poll
+  // above can still catch a pre-shrink `scrollWidth` against a post-shrink `clientWidth`. Two rAFs
+  // guarantee that callback (which runs before the next frame's paint) has landed before this
+  // returns.
+  //
+  // Raced against a bounded sleep rather than awaited outright: a hidden/occluded window suspends
+  // requestAnimationFrame indefinitely (see WINDOW_WIDTH_RAF_SETTLE_TIMEOUT_MS), so this must fail
+  // fast instead of hanging. `Promise.race` never cancels its loser, so the `.catch(() => {})` keeps
+  // the abandoned `evaluate` call from surfacing as an unhandled rejection once the window becomes
+  // visible again after the race has already settled via the sleep.
+  await Promise.race([
+    page
+      .evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      )
+      .catch(() => {}),
+    sleep(WINDOW_WIDTH_RAF_SETTLE_TIMEOUT_MS),
+  ]);
+}
+
+/** Sub-pixel layout rounding shows up as a 1px difference that is not a real height mismatch. */
+const WINDOW_HEIGHT_SETTLE_TOLERANCE_PX = 1;
+
+/** Budget for the renderer to lay out at a height the OS has already granted. */
+const WINDOW_HEIGHT_SETTLE_TIMEOUT_MS = 20_000;
+
+/**
+ * Shortens (or grows) the real OS window's height and waits until the renderer has actually laid
+ * out at the new height.
+ *
+ * The height counterpart to {@link setWindowWidth} — see its doc comment for why a real OS resize
+ * (never `page.setViewportSize()`) is required: that call applies a CDP emulation override that
+ * sets `innerHeight` directly, bypassing whatever floor Electron would otherwise enforce and
+ * letting a spec assert against a height a user could never reach.
+ *
+ * Electron clamps the request to the window's `minimumSize` height, so the settled height is read
+ * back from the window rather than assumed, and the poll compares against THAT.
+ */
+export async function setWindowHeight(
+  electronApp: ElectronApplication,
+  page: Page,
+  height: number,
+): Promise<void> {
+  await closeDevTools(electronApp);
+
+  const settledHeight = await withMainProcessLinkRetry(electronApp, () =>
+    electronApp.evaluate(({ BrowserWindow }, requestedHeight) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      // Throw rather than returning a sentinel: a 0 here would send the poll below into its full
+      // timeout and then fail with a height mismatch, hiding the actual cause.
+      if (!win) throw new Error('No Electron window to resize');
+      if (win.isMaximized()) win.unmaximize();
+
+      const [width, outerHeight] = win.getSize();
+      // Everything the target depends on is read BEFORE `setSize`, because `setSize` is asynchronous:
+      // reading the size back immediately after it returns the height the window still has, not the
+      // one it is moving to. The target is derived instead — the request clamped by the window's own
+      // minimum height (main.ts sets no explicit `minHeight`, so this is Electron's own default),
+      // converted from outer to content height by the frame delta, since the renderer's `innerHeight`
+      // measures the content box.
+      const frameDelta = outerHeight - win.getContentSize()[1];
+      const target = Math.max(requestedHeight, win.getMinimumSize()[1]) - frameDelta;
+
+      win.setSize(width, requestedHeight);
+      return target;
+    }, height),
+  );
+
+  await expect
+    .poll(async () => Math.abs((await page.evaluate(() => window.innerHeight)) - settledHeight), {
+      timeout: WINDOW_HEIGHT_SETTLE_TIMEOUT_MS,
+    })
+    .toBeLessThanOrEqual(WINDOW_HEIGHT_SETTLE_TOLERANCE_PX);
 }
 
 /**
@@ -506,7 +817,7 @@ export async function assertInterfaceMode(
   let lastReadError: unknown;
   try {
     const remainingForRegistration = Math.max(1000, timeoutMs - (Date.now() - start));
-    await waitForPapiMethodRegistered(SETTINGS_GET_METHOD, undefined, remainingForRegistration);
+    await waitForPapiMethodsRegistered([SETTINGS_GET_METHOD], undefined, remainingForRegistration);
     // Polled, not read once: `set()` calls (including our own pin) are async too, so a single read
     // right as the provider registers can still race a write that landed a moment later.
     await expect
@@ -557,6 +868,98 @@ function unreachableDescription(lastReadError: unknown): string {
   return `unknown (every read of the settings service failed; the last said: ${reason})`;
 }
 
+/** Seams {@link killProcessTree} calls through, so a test can watch or fake them. */
+export interface KillProcessTreeDeps {
+  isPidAlive: (pid: number) => boolean;
+  execFileSync: (file: string, args: readonly string[], options: ExecFileSyncOptions) => unknown;
+  kill: (pid: number, signal: NodeJS.Signals) => boolean;
+}
+
+const defaultKillProcessTreeDeps: KillProcessTreeDeps = {
+  isPidAlive,
+  execFileSync,
+  kill: (pid, signal) => process.kill(pid, signal),
+};
+
+/**
+ * Kill an OS process AND everything it spawned, addressed the way the platform actually makes that
+ * possible.
+ *
+ * On POSIX, `-pid` signals the whole process group a `detached: true` launch put the process in;
+ * `pid` alone is the fallback for whatever that misses. Windows has no process groups, so `-pid`
+ * throws there and a plain `process.kill(pid, …)` reaches exactly one process — and for an Electron
+ * app launched by Playwright that process is not even the app: on Windows Playwright starts
+ * Electron through `shell: true` (`playwright-core/lib/server/electron/electron.js`), so
+ * `electronApp.process().pid` names a `cmd.exe` wrapper, and killing it leaves `electron.exe` and
+ * its whole tree — renderer and utility processes, the extension host, the `dotnet watch` .NET data
+ * provider with its own descendants — running as if nothing happened. The orphaned app keeps the
+ * fixed WebSocket port bound, so the next launch's server fails with EADDRINUSE and its renderer
+ * connects to the leftover app instead of its own, and it holds the Chromium cache files the
+ * profile cleanup then cannot delete. `taskkill /pid <pid> /t /f` asks Windows to walk the tree
+ * down from that wrapper instead of signalling one pid.
+ *
+ * `deps` lets a test substitute every OS call this makes without touching a real process.
+ *
+ * On win32, `signal` is not used: `taskkill /f` is always a forced kill, so passing `'SIGTERM'`
+ * there does not ask for — or get — a graceful stop.
+ */
+export function killProcessTree(
+  pid: number,
+  signal: NodeJS.Signals,
+  platform: NodeJS.Platform = process.platform,
+  deps: KillProcessTreeDeps = defaultKillProcessTreeDeps,
+): void {
+  if (platform === 'win32') {
+    if (!deps.isPidAlive(pid)) return;
+    try {
+      deps.execFileSync('taskkill', ['/pid', String(pid), '/t', '/f'], {
+        stdio: 'pipe',
+        timeout: 10_000,
+      });
+    } catch (error) {
+      console.warn(
+        `taskkill for pid ${pid} did not complete cleanly: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    return;
+  }
+  try {
+    deps.kill(-pid, signal);
+  } catch {
+    // Process group may already be gone — fall back to single-process kill
+    try {
+      deps.kill(pid, signal);
+    } catch {
+      /* already dead */
+    }
+  }
+}
+
+/**
+ * The project root the most recent {@link launchElectronApp} pointed the app at through
+ * `PLATFORM_BIBLE_PROJECT_ROOT_FOLDER`, or `undefined` when that launch did not ask for one. Set
+ * per launch, so a later launch without `isolatedProjectRoot` clears it.
+ */
+let isolatedProjectRootDir: string | undefined;
+
+/**
+ * Throws unless the most recent launch used `isolatedProjectRoot: true`, returning that root. Call
+ * it before any PAPI write that mutates project data (a setting, a chapter's USFM): the helpers
+ * address the sample project by its fixed id and the app on the fixed PAPI port, so without an
+ * isolated root the same call would rewrite the developer's own copy of the sample project, with no
+ * restore.
+ */
+export function requireIsolatedProjectRoot(): string {
+  if (!isolatedProjectRootDir || !isolatedProjectRootDir.startsWith(os.tmpdir()))
+    throw new Error(
+      'This helper writes project data and may only run against an app launched with ' +
+        '`isolatedProjectRoot: true` (electronLaunchOptions); the current launch was not.',
+    );
+  return isolatedProjectRootDir;
+}
+
 /**
  * Launch a fresh Electron instance with an isolated user-data directory (or, for relaunch tests, an
  * existing one via {@link LaunchElectronAppOptions.userDataDir}). Returns the app handle, the
@@ -566,8 +969,9 @@ export async function launchElectronApp(
   opts: LaunchElectronAppOptions = {},
 ): Promise<ElectronAppContext> {
   const rootDir = path.resolve(__dirname, '../..');
+  const launchStart = Date.now();
 
-  console.log(`Launching Electron app from project root: ${rootDir}`);
+  console.log(`[setup +0ms] Launching Electron app from project root: ${rootDir}`);
 
   // Use an isolated user-data directory so the singleton instance lock does not
   // conflict with any already-running Platform.Bible instance. A caller-supplied directory (a
@@ -581,34 +985,24 @@ export async function launchElectronApp(
   const pinnedAppGlobalState = !opts.userDataDir;
   if (pinnedAppGlobalState) pinAppGlobalState();
 
-  // VSCode/Claude Code set ELECTRON_RUN_AS_NODE=1 which forces the Electron
-  // binary to run as plain Node.js. We must omit it (do not set it to undefined:
-  // Playwright's env type is Record<string, string>).
-  // NODE_ENV=development so the renderer loads from the webpack dev server.
-  // Omit ELECTRON_RUN_AS_NODE so the Electron child does not inherit it.
-  // Also strip PLATFORM_BIBLE_PROJECT_ROOT_FOLDER: the C# backend honors it, so an ambient value
-  // from the dev/CI shell would silently redirect the project root of suites that did not opt into
-  // isolatedProjectRoot. Only the isolatedProjectRoot branch (or an explicit envOverride) below sets it.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { ELECTRON_RUN_AS_NODE, PLATFORM_BIBLE_PROJECT_ROOT_FOLDER, ...restEnv } = process.env;
-  const env = {
-    ...restEnv,
-    NODE_ENV: 'development',
-    // Enable noisy dev mode so test extensions (helloRock3, helloSomeone, etc.) are loaded.
-    // Only set if not already defined, so other E2E suites can override (e.g. a suite that needs a
-    // clean layout passes `envOverrides: { DEV_NOISY: 'false' }`, which is spread last below).
-    DEV_NOISY: process.env.DEV_NOISY ?? 'true',
-    // Keep DevTools out of the window so the renderer is the size the test asked for.
-    // Docked DevTools eats ~555px of a 1280px window, leaving specs interacting with a dock
-    // they were never sized for. Honored in src/main/main.ts.
-    PT_NO_DEVTOOLS: process.env.PT_NO_DEVTOOLS ?? 'true',
-    // Placing the project root inside userDataDir means the existing teardown rmSync cleans it up.
-    ...(opts.isolatedProjectRoot
-      ? { PLATFORM_BIBLE_PROJECT_ROOT_FOLDER: path.join(userDataDir, 'projects') }
-      : {}),
-    // Caller-supplied overrides take precedence over all defaults above.
-    ...opts.envOverrides,
-  };
+  // Strip PLATFORM_BIBLE_PROJECT_ROOT_FOLDER as well as what electronChildEnv always omits: the C#
+  // backend honors it, so an ambient value from the dev/CI shell would silently redirect the project
+  // root of suites that did not opt into isolatedProjectRoot. Only the isolatedProjectRoot branch (or
+  // an explicit envOverride) below sets it. PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT is stripped and
+  // pinned below for the same reason: the specs rely on the sample project.
+  const restEnv = electronChildEnv(
+    'PLATFORM_BIBLE_PROJECT_ROOT_FOLDER',
+    'PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT',
+  );
+  isolatedProjectRootDir = opts.isolatedProjectRoot
+    ? path.join(userDataDir, 'projects')
+    : undefined;
+  if (opts.prepareProjectRoot) {
+    if (!isolatedProjectRootDir)
+      throw new Error('`prepareProjectRoot` requires `isolatedProjectRoot: true`.');
+    opts.prepareProjectRoot(isolatedProjectRootDir);
+  }
+  const env = buildLaunchEnv(restEnv, userDataDir, opts);
 
   let electronApp: ElectronApplication;
   try {
@@ -622,7 +1016,9 @@ export async function launchElectronApp(
     console.error('Failed to launch Electron:', error);
     // Clean up the temp directory created above — launch never succeeded. Preserved profiles are
     // kept even here so a failed relaunch does not destroy the state under investigation.
-    if (!opts.preserveUserDataDir) fs.rmSync(userDataDir, { recursive: true, force: true });
+    // removeUserDataDirBestEffort never throws, so a lingering Windows lock here can only warn — it
+    // cannot replace `error` below or skip the restore that follows.
+    if (!opts.preserveUserDataDir) removeUserDataDirBestEffort(userDataDir);
     // Unconditional, not gated on whether THIS call pinned: restoreAppGlobalState() is a safe
     // no-op when nothing is pinned, and a relaunch chain's LATER launch failing must still restore
     // the EARLIER launch's still-active pin — nothing else ever will, since that responsibility
@@ -632,31 +1028,25 @@ export async function launchElectronApp(
   }
 
   // Wait for WebSocket server to be ready (port 8876)
-  console.log('Waiting for WebSocket server on port 8876...');
+  console.log(
+    `${elapsedTag('setup', launchStart)} Electron launched; waiting for WebSocket server on port 8876...`,
+  );
   try {
     await waitForWebSocketReady(DEFAULT_WEBSOCKET_PORT, PROCESS_READY_TIMEOUT);
   } catch (error) {
-    // Launch succeeded but WebSocket never became ready — kill the orphaned
-    // Electron process and clean up the temp directory before propagating.
+    // Launch succeeded but WebSocket never became ready — kill the orphaned Electron tree (not just
+    // the pid Playwright hands back; see killProcessTree) and clean up the temp directory before
+    // propagating.
     console.error('WebSocket readiness check failed after Electron launch:', error);
     const proc = electronApp.process();
-    if (proc?.pid) {
-      try {
-        process.kill(-proc.pid, 'SIGKILL');
-      } catch {
-        try {
-          proc.kill('SIGKILL');
-        } catch {
-          /* already dead */
-        }
-      }
-    }
-    if (!opts.preserveUserDataDir) fs.rmSync(userDataDir, { recursive: true, force: true });
+    if (proc?.pid) killProcessTree(proc.pid, 'SIGKILL');
+    // See the matching comment above: removeUserDataDirBestEffort cannot throw here either.
+    if (!opts.preserveUserDataDir) removeUserDataDirBestEffort(userDataDir);
     // See the matching comment above: unconditional and safe either way.
     restoreAppGlobalState();
     throw error;
   }
-  console.log('WebSocket server is ready');
+  console.log(`${elapsedTag('setup', launchStart)} WebSocket server is ready`);
 
   // Register the close listener BEFORE yielding to tests. The 'close' event
   // fires once — if we registered it after use(), it could already be gone by
@@ -677,11 +1067,90 @@ export async function launchElectronApp(
 }
 
 /**
+ * The environment an Electron app launches with: the shell's variables (`childEnv`), then the
+ * pinned test defaults, then the caller's `envOverrides`, which win over everything. One default
+ * yields to the shell: `PT_NO_DEVTOOLS` is `'true'` only when `childEnv` does not set it, so a
+ * developer can still open DevTools while debugging.
+ *
+ * @param childEnv The shell variables to start from, as {@link electronChildEnv} returns them
+ * @param userDataDir The launch's user-data directory; `isolatedProjectRoot` places the project
+ *   root inside it
+ * @param opts The launch options; only `isolatedProjectRoot` and `envOverrides` are read
+ */
+export function buildLaunchEnv(
+  childEnv: Record<string, string>,
+  userDataDir: string,
+  opts: Pick<LaunchElectronAppOptions, 'isolatedProjectRoot' | 'envOverrides'> = {},
+): Record<string, string> {
+  return {
+    ...childEnv,
+    // NODE_ENV=development so the renderer loads from the webpack dev server.
+    NODE_ENV: 'development',
+    // Quiet dev mode: the test extensions (helloRock3, helloSomeone, etc.) stay unloaded, so the
+    // window opens on the normal layout and no test-only web views shift iframe order or slow the
+    // launch. A `DEV_NOISY` exported in the developer's shell is deliberately ignored, so it cannot
+    // change the layout a spec expects. A suite that drives a test extension turns it on with
+    // `envOverrides: { DEV_NOISY: 'true' }`, which is spread last below.
+    DEV_NOISY: 'false',
+    // Keep DevTools out of the window so the renderer is the size the test asked for.
+    // Docked DevTools eats ~555px of a 1280px window, leaving specs interacting with a dock
+    // they were never sized for. Honored in src/main/main.ts. The shell value is honored on
+    // purpose, so a developer can export `PT_NO_DEVTOOLS=false` to see DevTools while debugging;
+    // `envOverrides` still wins.
+    PT_NO_DEVTOOLS: childEnv.PT_NO_DEVTOOLS ?? 'true',
+    // An empty project root gets the sample WEB project the specs open by SAMPLE_WEB_PROJECT_ID
+    PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT: 'true',
+    // Placing the project root inside userDataDir means the existing teardown rmSync cleans it up.
+    ...(opts.isolatedProjectRoot
+      ? { PLATFORM_BIBLE_PROJECT_ROOT_FOLDER: path.join(userDataDir, 'projects') }
+      : {}),
+    // Caller-supplied overrides take precedence over all defaults above.
+    ...opts.envOverrides,
+  };
+}
+
+/**
+ * `process.env` for an Electron child launched through Playwright: string-valued, as Playwright's
+ * `env` requires, and without `ELECTRON_RUN_AS_NODE`, which VS Code and Claude Code set and which
+ * would start the Electron binary as plain Node.js.
+ *
+ * @param alsoOmit Further variables to leave out
+ */
+export function electronChildEnv(...alsoOmit: string[]): Record<string, string> {
+  const omitted = new Set(['ELECTRON_RUN_AS_NODE', ...alsoOmit]);
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] => !omitted.has(entry[0]) && entry[1] !== undefined,
+    ),
+  );
+}
+
+/**
+ * Best-effort removal of a user-data directory: never throws, so a stuck removal only warns instead
+ * of replacing — or, called from a launch failure path, being the only thing that ran after — an
+ * error that already sent the caller here.
+ *
+ * The retry is `fs.rmSync`'s own `maxRetries`/`retryDelay` (linear backoff: `retryDelay * attempt`,
+ * ~5s total across 6 retries), which already covers EBUSY/EMFILE/ENFILE/ENOTEMPTY/EPERM. It exists
+ * because a file lock here can outlive {@link killProcessTree} by a fraction of a second, not by
+ * seconds: on Windows, Chromium's utility process releases its cache journal (e.g.
+ * `Cache\No_Vary_Search\journal.baj`) moments after the tree is killed, not the instant it is.
+ */
+export function removeUserDataDirBestEffort(userDataDir: string): void {
+  try {
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
+  } catch (error) {
+    console.warn(`[teardown] Could not remove ${userDataDir}: ${error}`);
+  }
+}
+
+/**
  * Tear down an Electron instance: kill the process group, wait for close, and clean up the isolated
  * user-data directory.
  */
 export async function teardownElectronApp(ctx: ElectronAppContext): Promise<void> {
   const { electronApp, userDataDir, appClosed, appPid, preserveUserDataDir } = ctx;
+  const teardownStart = Date.now();
 
   // Teardown: kill the OS process and wait for Playwright to passively detect
   // the disconnection via the 'close' event registered above.
@@ -698,30 +1167,15 @@ export async function teardownElectronApp(ctx: ElectronAppContext): Promise<void
   }
   const pid = electronProcess?.pid ?? appPid;
   console.log(
-    `[teardown] Closing Electron app... pid=${pid} exitCode=${electronProcess?.exitCode} signalCode=${electronProcess?.signalCode}`,
+    `${elapsedTag('teardown', teardownStart)} Closing Electron app... pid=${pid} exitCode=${electronProcess?.exitCode} signalCode=${electronProcess?.signalCode}`,
   );
 
-  // On Linux, processLauncher.js spawns Electron with `detached: true`, making
-  // Electron the leader of its own process group. Child processes inherit the
-  // write-ends of Electron's stdout/stderr pipes; killing only the Electron PID
-  // leaves those write-ends open forever. The fix is to kill the ENTIRE process
-  // group (-pid).
-  // NodeJS is the ambient @types/node namespace; the strict staged-file lint
-  // config has no node environment, so it cannot see the global.
-  // eslint-disable-next-line no-undef
-  const killGroup = (sig: NodeJS.Signals) => {
-    if (!pid) return;
-    try {
-      process.kill(-pid, sig);
-    } catch {
-      // Process group may already be gone — fall back to single-process kill
-      try {
-        process.kill(pid, sig);
-      } catch {
-        /* already dead */
-      }
-    }
-  };
+  // On Linux, processLauncher.js spawns Electron with `detached: true`, making Electron the leader
+  // of its own process group; its .NET data-provider and extension-host children inherit the
+  // write-ends of Electron's stdout/stderr pipes, so signalling only that one pid leaves those
+  // write-ends open. On Windows `pid` above is not even Electron's — Playwright launches it through
+  // a `cmd.exe` wrapper there — so a plain kill of it leaves the wrapper's whole child tree running.
+  // See {@link killProcessTree} for how each platform reaches the rest of the tree.
 
   /** Whether the Electron OS process is still running, per the best signal available. */
   const isProcessAlive = (): boolean => {
@@ -739,57 +1193,46 @@ export async function teardownElectronApp(ctx: ElectronAppContext): Promise<void
   if (isProcessAlive()) {
     if (!electronProcess)
       console.log(
-        `[teardown] Playwright handle already disposed but pid ${pid} is still alive — killing anyway...`,
+        `${elapsedTag('teardown', teardownStart)} Playwright handle already disposed but pid ${pid} is still alive — killing anyway...`,
       );
-    console.log('[teardown] Sending SIGKILL to process group...');
-    killGroup('SIGKILL');
-    console.log('[teardown] Waiting for appClosed after SIGKILL (up to 3s)...');
-    await Promise.race([
-      appClosed,
-      new Promise<void>((resolve) => {
-        setTimeout(resolve, 3_000);
-      }),
-    ]);
-    console.log('[teardown] Done waiting after SIGKILL');
+    console.log(`${elapsedTag('teardown', teardownStart)} Sending SIGKILL to process group...`);
+    if (pid) killProcessTree(pid, 'SIGKILL');
+    console.log(
+      `${elapsedTag('teardown', teardownStart)} Waiting for the process to exit after SIGKILL (up to 3s)...`,
+    );
+    await waitForProcessGone(electronProcess, appClosed, 3_000, pid);
+    console.log(`${elapsedTag('teardown', teardownStart)} Done waiting after SIGKILL`);
   } else if (!electronProcess) {
-    console.log('[teardown] Playwright handle already disposed and the OS process has exited.');
+    console.log(
+      `${elapsedTag('teardown', teardownStart)} Playwright handle already disposed and the OS process has exited.`,
+    );
   }
 
   // Wait for the extension-host's WebSocket server (port 8876) to release the port before the next
-  // launch. On Windows, killing the Electron main process does not immediately kill child
-  // processes — the extension host can outlive the main process and keep port 8876 bound, causing
-  // the next test's waitForWebSocketReady to connect to the wrong (dying) server. Runs before the
+  // launch. Even a full-tree kill does not free it instantly — the extension host can take a moment
+  // to unbind after being signalled, and keep port 8876 bound in the meantime, causing the next
+  // test's waitForWebSocketReady to connect to the wrong (dying) server. Runs before the
   // preserve-and-return path too, since a relaunch reuses the same fixed port 8876.
-  console.log('[teardown] Waiting for port 8876 to be free...');
-  await waitForPortFree(DEFAULT_WEBSOCKET_PORT, 15_000);
-  console.log('[teardown] Port 8876 is free');
+  console.log(`${elapsedTag('teardown', teardownStart)} Waiting for port 8876 to be free...`);
+  const portFreed = await waitForPortFree(DEFAULT_WEBSOCKET_PORT, 15_000, 100);
+  if (portFreed) console.log(`${elapsedTag('teardown', teardownStart)} Port 8876 is free`);
 
   // A preserved profile stays on disk so a later launch can relaunch into it (see
   // LaunchElectronAppOptions.preserveUserDataDir). The last teardown of a relaunch chain runs with
   // the flag unset and deletes the directory below.
   if (preserveUserDataDir) {
-    console.log(`[teardown] Preserving user data dir for relaunch: ${userDataDir}`);
-    console.log('[teardown] Complete');
+    console.log(
+      `${elapsedTag('teardown', teardownStart)} Preserving user data dir for relaunch: ${userDataDir}`,
+    );
+    console.log(`${elapsedTag('teardown', teardownStart)} Complete`);
     return;
   }
 
-  console.log('[teardown] Cleaning up user data dir...');
+  console.log(`${elapsedTag('teardown', teardownStart)} Cleaning up user data dir...`);
 
-  // Clean up the isolated user-data directory. On some platforms file locks
-  // may linger briefly after the process group is killed, so retry once.
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  } catch {
-    console.warn('[teardown] First rmSync attempt failed — retrying in 3s...');
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 3_000);
-    });
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
-    } catch (e) {
-      console.warn(`[teardown] Could not remove ${userDataDir}: ${e}`);
-    }
-  }
+  // Clean up the isolated user-data directory. See removeUserDataDirBestEffort for why this retries
+  // rather than trusting the first attempt.
+  removeUserDataDirBestEffort(userDataDir);
 
   // After the app has closed, so its own shutdown writes cannot land on top of what is restored.
   // Not reached when preserveUserDataDir returned above (an intermediate teardown of a relaunch
@@ -797,7 +1240,7 @@ export async function teardownElectronApp(ctx: ElectronAppContext): Promise<void
   // never reaches its final, non-preserving teardown — for global teardown's
   // restoreAppGlobalState()/restoreLeakedSettings() call to recover as a safety net.
   restoreAppGlobalState();
-  console.log('[teardown] Complete');
+  console.log(`${elapsedTag('teardown', teardownStart)} Complete`);
 }
 
 /**
@@ -911,9 +1354,28 @@ export async function waitForPapiMethodRegistered(
   port: number = DEFAULT_WEBSOCKET_PORT,
   timeoutMs = PAPI_METHOD_REGISTRATION_TIMEOUT_MS,
 ): Promise<void> {
-  const isMatch = (name: string) =>
+  await waitForPapiMethodsRegistered([methodName], port, timeoutMs, RPC_DISCOVER_POLL_INTERVAL_MS);
+}
+
+/**
+ * Poll `rpc.discover` until EVERY entry of `methodNames` has a matching registered method, or
+ * `timeoutMs` elapses. One `rpc.discover` fetch per round serves the whole set, so waiting for
+ * several methods costs no more requests than waiting for one. The timeout error names the entries
+ * still missing at the last successful fetch.
+ *
+ * @param methodNames Exact method names or patterns (see {@link waitForPapiMethodRegistered})
+ * @param pollIntervalMs Pause between rounds
+ */
+export async function waitForPapiMethodsRegistered(
+  methodNames: ReadonlyArray<string | RegExp>,
+  port: number = DEFAULT_WEBSOCKET_PORT,
+  timeoutMs = PAPI_METHOD_REGISTRATION_TIMEOUT_MS,
+  pollIntervalMs = RPC_DISCOVER_SET_POLL_INTERVAL_MS,
+): Promise<void> {
+  const isMatch = (methodName: string | RegExp, name: string) =>
     typeof methodName === 'string' ? name === methodName : methodName.test(name);
   const start = Date.now();
+  let missing: ReadonlyArray<string | RegExp> = methodNames;
   while (Date.now() - start < timeoutMs) {
     const remaining = timeoutMs - (Date.now() - start);
     try {
@@ -926,20 +1388,24 @@ export async function waitForPapiMethodRegistered(
         port,
         singleAttemptBudgetMs(remaining),
       );
-      if (result.methods?.some((m) => isMatch(m.name))) return;
+      const registered = result.methods ?? [];
+      missing = methodNames.filter(
+        (methodName) => !registered.some((m) => isMatch(methodName, m.name)),
+      );
+      if (missing.length === 0) return;
     } catch {
       /* next poll */
     }
-    const sleepMs = Math.min(RPC_DISCOVER_POLL_INTERVAL_MS, timeoutMs - (Date.now() - start));
+    const sleepMs = Math.min(pollIntervalMs, timeoutMs - (Date.now() - start));
     if (sleepMs <= 0) break;
     // Sequential polling: each attempt must finish (or time out) before the next;
     // parallelizing would defeat the retry/backoff.
     // eslint-disable-next-line no-await-in-loop
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, sleepMs);
-    });
+    await sleep(sleepMs);
   }
-  throw new Error(`PAPI method "${methodName}" not listed in rpc.discover within ${timeoutMs}ms`);
+  throw new Error(
+    `PAPI method(s) ${missing.map((m) => (typeof m === 'string' ? `"${m}"` : String(m))).join(', ')} not listed in rpc.discover within ${timeoutMs}ms`,
+  );
 }
 
 /**
@@ -999,9 +1465,7 @@ export async function waitForProjectMetadata(
     // Sequential polling: each attempt must finish (or time out) before the next;
     // parallelizing would defeat the retry/backoff.
     // eslint-disable-next-line no-await-in-loop
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, sleepMs);
-    });
+    await sleep(sleepMs);
   }
   throw new Error(
     `Project lookup did not report ${description} within ${timeoutMs}ms (PDP factories may not be registered).`,
@@ -1082,9 +1546,7 @@ export async function waitForMainMenuItem(
     // Sequential polling: each attempt must finish (or time out) before the next;
     // parallelizing would defeat the retry/backoff.
     // eslint-disable-next-line no-await-in-loop
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, sleepMs);
-    });
+    await sleep(sleepMs);
   }
   throw new Error(`Main menu never reported ${description} within ${timeoutMs}ms.`);
 }
@@ -1777,6 +2239,11 @@ export function restoreLeakedSettings(): string[] | undefined {
  * registration to give it and nothing under test that exercises that reminder, so this keeps the
  * recheck from ever firing rather than leaving the suite to race its async resolution.
  *
+ * `platform.internetUseChoiceAsked: true` is pinned so a Power-mode launch does not open the
+ * Internet & connectivity settings on its own: `internet-use-choice-store.ts`'s
+ * `askForInternetUseChoiceIfNeeded` opens them once when the saved internet setting turns off sync
+ * and the Digital Bible Library, which ParatextData's default does.
+ *
  * Exported as a plain function, separate from the fixture that calls it, so its exact contents can
  * be pinned by a unit test without booting Electron.
  */
@@ -1788,6 +2255,7 @@ export function smokeAppSettingsOverrides(
     'platform.interfaceMode': interfaceMode,
     'platform.interfaceLanguage': ['en'],
     'platform.showRegistrationReminderOnStartup': false,
+    'platform.internetUseChoiceAsked': true,
   };
 }
 
@@ -1805,6 +2273,9 @@ export function smokeAppSettingsOverrides(
  * first-run-wizard specs deliberately seed it `false` to exercise the wizard, and the recheck this
  * suppresses only ever runs once it is `true`.
  *
+ * `platform.internetUseChoiceAsked: true` is pinned for the same reason as
+ * {@link smokeAppSettingsOverrides}.
+ *
  * Exported as a plain function, separate from the fixture that calls it, so its exact contents can
  * be pinned by a unit test without booting Electron.
  */
@@ -1815,6 +2286,7 @@ export function isolatedFixtureBaseSettings(
     'platform.interfaceMode': interfaceMode,
     'platform.interfaceLanguage': ['en'],
     'platform.showRegistrationReminderOnStartup': false,
+    'platform.internetUseChoiceAsked': true,
   };
 }
 
@@ -1945,14 +2417,18 @@ export function preConfigureRecentlyOpenedProjects(projectIds: string[]): () => 
 }
 
 /**
- * Escape a value for use inside an XML attribute.
+ * Escape a value for safe use inside XML, either as an attribute value or as element text content.
+ *
+ * Covers the full attribute-value set (`&`, `<`, `>`, `"`, `'`) — escaping the quote characters is
+ * unnecessary in a text node, but harmless there, so this one escaper serves both call shapes
+ * instead of each needing its own narrower version.
  *
  * Needed because one caller feeds in the machine's registered Paratext display name, which is free
  * text a person chose. ParatextData parses the result with `XmlSerializer`, which throws on
  * malformed XML rather than degrading — so an unescaped quote or ampersand in a real name would
  * fail every comment spec on that machine with a corrupt-XML error naming nothing relevant.
  */
-function xmlEscapeAttribute(value: string): string {
+export function escapeXml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -1976,7 +2452,7 @@ export function addUsersToProject(projectDir: string, users: string[]): void {
   const userEntries = users
     .map(
       (name) =>
-        `  <User UserName="${xmlEscapeAttribute(name)}" FirstUser="false" UnregisteredUser="false">
+        `  <User UserName="${escapeXml(name)}" FirstUser="false" UnregisteredUser="false">
     <Role>TeamMember</Role>
     <AllBooks>true</AllBooks>
     <Books/>
@@ -2005,6 +2481,300 @@ export function addUsersToProject(projectDir: string, users: string[]): void {
  */
 export async function waitForOverlayGone(page: Page, timeout: number): Promise<void> {
   await expect(page.locator('.pr-twp [role="status"]')).not.toBeVisible({ timeout });
+}
+
+/**
+ * A window's dock once its initial layout load has finished and React has rendered the result:
+ * `PlatformDockLayout` then sets `data-layout-loaded="true"` on rc-dock's root element
+ * (`LAYOUT_LOADED_ATTRIBUTE` in
+ * `src/renderer/components/docking/platform-dock-layout.component.tsx`). Everything that load
+ * brought is in the DOM by then, and it will not replace the dock again.
+ */
+export const DOCK_LAYOUT_LOADED_SELECTOR = '.dock-layout[data-layout-loaded="true"]';
+
+/**
+ * Wait until a window's initial layout load has finished — see {@link DOCK_LAYOUT_LOADED_SELECTOR}.
+ *
+ * That load can take seconds (it asks the main process for the window's saved layout, with retries)
+ * and replaces the whole dock when it lands, so a tab opened before it is lost or ends up in
+ * another panel. It covers a load that stood down without writing, too: one that found content
+ * already docked (a web view moved into a new window) leaves the dock as it is. It does NOT cover
+ * tabs the main process routes into the window afterwards, such as the Home tab a window born empty
+ * gets.
+ */
+export async function waitForDockLayoutLoaded(page: Page, timeout: number): Promise<void> {
+  try {
+    await page.waitForSelector(DOCK_LAYOUT_LOADED_SELECTOR, { state: 'attached', timeout });
+  } catch (error) {
+    throw new Error(
+      `the dock's initial layout load did not finish within ${timeout} ms (no ` +
+        `${DOCK_LAYOUT_LOADED_SELECTOR}). A load that fails never sets it: a failed initial load ` +
+        'logs "Initial loadLayout failed", and a failed load that replaced it (an interface-mode ' +
+        'switch) logs "Dock layout failed to reload after interface mode change"; look for ' +
+        'either in the renderer log.',
+      { cause: error },
+    );
+  }
+}
+
+/** What the gate is showing, once it is known to be showing something. */
+interface StuckGateObservations {
+  escapeHatchVisible: boolean;
+  onErrorScreen: boolean;
+}
+
+/**
+ * Decide what a stuck first-run gate needs, from what is on screen rather than from what was seen
+ * first.
+ *
+ * The three states overlap in their signals: the error screen shows a heading, an alert AND an
+ * escape hatch simultaneously. A single snapshot can therefore show both a hatch and a heading at
+ * once for one app state — so the snapshot only establishes THAT the gate is stuck, and this
+ * decides what it is, from what the snapshot holds together rather than from which field it
+ * happened to check first.
+ */
+export function decideStuckGateAction({
+  escapeHatchVisible,
+  onErrorScreen,
+}: StuckGateObservations): 'recoverable' | 'wizard' | 'inconclusive' {
+  // A sample only reaches here already confirmed to be showing something: pollFirstRunGate returns
+  // 'cleared' directly once gateVisible is false, so this never has to consider that case — only
+  // which stuck state the snapshot holds.
+  // A way out is a way out, whichever branch offered it.
+  if (escapeHatchVisible) return 'recoverable';
+  // A heading with no alert beside it is the wizard, which offers no way out by design.
+  if (!onErrorScreen) return 'wizard';
+  // The error screen before its hatch has rendered: there IS a way out, just not yet. Naming this
+  // the wizard would report the wrong cause.
+  return 'inconclusive';
+}
+
+/**
+ * Matches the first-run gate's ERROR screen and nothing else.
+ *
+ * Both the error screen and a wizard step can show a `role="alert"`, so its mere presence says
+ * nothing. The difference is where it sits: the error screen puts the role on the container that
+ * WRAPS the dialog's heading, while a wizard step reporting its own problem renders the alert as a
+ * SIBLING of the shell's heading. Keying on presence alone therefore reads a stuck wizard as the
+ * error screen — which does offer a way out — and lets it pass as merely slow.
+ */
+export const TOP_LEVEL_ERROR_SELECTOR = '[role="alert"]:has(h1)';
+
+/**
+ * Whether {@link dismissStuckFirstRunGate} settled the gate one way or another, gave up within its
+ * budget having recognised nothing, or never managed a reliable read of the gate at all — every one
+ * of these cases `waitForAppReady` needs to know about, since its very next step
+ * ({@link waitForOverlayGone}) matches a selector the gate's own loading spinner also matches.
+ */
+type FirstRunGateOutcome = 'settled' | 'inconclusive' | SampleReadFailure;
+
+/**
+ * One snapshot of everything {@link pollFirstRunGate} needs to decide what the first-run gate is
+ * doing, read together so the fields describe a single instant rather than several separate reads
+ * that could straddle a state change.
+ */
+interface FirstRunGateSample {
+  gateVisible: boolean;
+  escapeHatchVisible: boolean;
+  headingVisible: boolean;
+  onErrorScreen: boolean;
+}
+
+/**
+ * {@link pollFirstRunGate} gave up because samples kept failing to read anything, not because the
+ * gate stayed stuck within its budget — distinct from `'inconclusive'` so a caller can tell "the
+ * gate may still be there, we just never got a clean look at it" apart from "we looked and it never
+ * settled", and report the actual triggering error instead of a bare string.
+ */
+interface SampleReadFailure {
+  sampleReadFailure: unknown;
+}
+
+/**
+ * Rethrow a {@link FirstRunGateSample} read failure that means the page, its context, or the browser
+ * closed out from under {@link pollFirstRunGate} — there is no gate left to recover, so reporting
+ * `'inconclusive'` and letting the poll continue would hide that behind what looks like a merely
+ * slow first run. Any other error is left alone: it just means this iteration's read caught nothing
+ * usable, which is ordinary and quiet, so the poll tries again next iteration.
+ *
+ * Told apart by `error.constructor.name`, not `error.name` or the error message: Playwright's
+ * `TargetClosedError` class (`playwright-core/lib/client/errors.js`) never sets `this.name` in its
+ * constructor, unlike its sibling `TimeoutError`, so instances report the inherited `Error.name` of
+ * `"Error"` — a check against `error.name` would silently never match. The class itself is not
+ * exported from `@playwright/test`, so there is nothing to `instanceof` against; its constructor
+ * name survives because Playwright ships this file unminified.
+ */
+export function rethrowIfTargetClosed(error: unknown): void {
+  if (error instanceof Error && error.constructor.name === 'TargetClosedError')
+    throw new Error(
+      'e2e precondition: the page, its context, or the browser closed while waiting for the ' +
+        'first-run gate to resolve — there is no gate left to recover.',
+      { cause: error },
+    );
+}
+
+/** Seams {@link pollFirstRunGate} calls through, so a test can drive its loop without real timers. */
+export interface PollFirstRunGateDeps {
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+}
+
+const defaultPollFirstRunGateDeps: PollFirstRunGateDeps = { sleep, now: () => Date.now() };
+
+/** Consecutive sample failures {@link pollFirstRunGate} tolerates before giving up early. */
+const MAX_CONSECUTIVE_SAMPLE_FAILURES = 3;
+
+/**
+ * Poll a first-run-gate sample until it clears, shows a recognisably stuck state, or the budget
+ * runs out — one snapshot per iteration, deliberately not a race of several `waitFor` calls against
+ * each other.
+ *
+ * `Promise.race` never cancels its losers. On the ordinary path — the gate clears within a poll or
+ * two — every losing `waitFor` would keep polling for up to its own full timeout (the caller's
+ * entire remaining readiness budget, up to ~90 s) after the function that raced them has already
+ * returned. Playwright records each of those dangling waits as a failed step in the trace/HTML
+ * report even though the test passes, and if the page closes before a losing wait times out — the
+ * common case, since most tests finish in well under 90 s — it rejects with `TargetClosedError`
+ * after the race has already settled and nobody is left to handle it: an unhandled rejection
+ * Playwright attributes to whatever happens to be running at that moment. Reading every
+ * discriminator together, once per iteration, leaves nothing outstanding once this returns.
+ *
+ * @param sample Takes one snapshot of the gate's current DOM state. Must not itself time out —
+ *   `dismissStuckFirstRunGate` passes non-auto-waiting reads (`isVisible`/`count`), never a
+ *   `waitFor`, so a slow read never leaves this loop blocked past `timeout`.
+ * @param timeout Budget for the whole poll.
+ * @param deps Sleep/clock seams, injected so tests can drive the loop without waiting in real time;
+ *   defaults to real timers.
+ * @returns `'cleared'` once the gate is gone; the sample itself once it shows a recognisable stuck
+ *   state (an escape hatch or a heading) — the caller needs that exact snapshot, since it is
+ *   already the single consistent observation {@link decideStuckGateAction} requires, not a cue to
+ *   read again; `'inconclusive'` if neither happened within the budget; or a
+ *   {@link SampleReadFailure} carrying the triggering error if 3 samples in a row fail to read
+ *   anything at all (a non-retriable failure, e.g. a selector that will never match, should not
+ *   burn the whole ~90s budget silently, nor be reported the same way as a budget that simply ran
+ *   out with the gate still visible) — the streak resets on the next successful sample, and every
+ *   logged line carries a stable `[e2e-first-run-gate]` prefix.
+ */
+export async function pollFirstRunGate(
+  sample: () => Promise<FirstRunGateSample>,
+  timeout: number,
+  deps: PollFirstRunGateDeps = defaultPollFirstRunGateDeps,
+): Promise<'cleared' | 'inconclusive' | FirstRunGateSample | SampleReadFailure> {
+  const start = deps.now();
+  let hasWarnedOnSampleFailure = false;
+  let consecutiveSampleFailures = 0;
+  for (;;) {
+    let current: FirstRunGateSample | undefined;
+    try {
+      // Sequential polling: each sample must finish before the next is taken.
+      // eslint-disable-next-line no-await-in-loop
+      current = await sample();
+    } catch (error) {
+      rethrowIfTargetClosed(error);
+      // Anything else means nothing recognisable came back this iteration. Keep polling — most
+      // reads like this are ordinary and quiet — but log the first one (once, not every 100ms) and
+      // give up after a short streak of them, so a failure that will never clear on its own does
+      // not silently claim the whole remaining budget.
+      if (!hasWarnedOnSampleFailure) {
+        console.warn(`[e2e-first-run-gate] Sample read failed, will keep polling: ${error}`);
+        hasWarnedOnSampleFailure = true;
+      }
+      consecutiveSampleFailures += 1;
+      if (consecutiveSampleFailures >= MAX_CONSECUTIVE_SAMPLE_FAILURES) {
+        // Logged unconditionally, independent of the notice above: that one only ever fires for the
+        // very first failure of the whole poll, so a later, unrelated streak that actually triggers
+        // this give-up would otherwise leave the console naming the wrong error.
+        console.warn(
+          `[e2e-first-run-gate] Giving up after ${MAX_CONSECUTIVE_SAMPLE_FAILURES} consecutive ` +
+            `sample-read failures: ${error}`,
+        );
+        return { sampleReadFailure: error };
+      }
+    }
+    if (current) {
+      consecutiveSampleFailures = 0;
+      if (!current.gateVisible) return 'cleared';
+      if (current.escapeHatchVisible || current.headingVisible) return current;
+    }
+    if (deps.now() - start >= timeout) return 'inconclusive';
+    // Sequential polling: each sample must finish before the next is taken.
+    // eslint-disable-next-line no-await-in-loop
+    await deps.sleep(100);
+  }
+}
+
+/**
+ * Matches the escape-hatch button's accessible name, whichever step renders it (`identify-step.
+ * component.tsx`'s `%firstRun_button_continueWithoutRegistration%` or `first-run-overlay.component.
+ * tsx`'s `%firstRun_button_continueWithoutFinishingSetup%`) and whether or not its own localized
+ * strings have resolved yet.
+ *
+ * `useLocalizedStrings` returns the raw `%key%` placeholder until its own PAPI round trip resolves,
+ * but the button is already mounted, visible, and clickable at that point — a freshly mounted step
+ * shows the key literally for a beat, not blank or disabled. Matching only the resolved English
+ * text misses that real, interactable button and reads an escape hatch as absent, so this matches
+ * either the localized text or either raw key.
+ */
+export const ESCAPE_HATCH_NAME_PATTERN =
+  /continue without (finishing setup|registration)|%firstRun_button_continueWithout(FinishingSetup|Registration)%/i;
+
+/** Locator reads {@link buildFirstRunGateSample} joins into one snapshot. */
+interface FirstRunGateLocators {
+  gate: { isVisible: () => Promise<boolean> };
+  escapeHatch: { isVisible: () => Promise<boolean> };
+  heading: { isVisible: () => Promise<boolean> };
+  errorScreen: { count: () => Promise<number> };
+}
+
+/**
+ * Join the first-run gate's four DOM reads into one {@link FirstRunGateSample}, tolerating any ONE
+ * of them individually rejecting rather than losing the whole snapshot to it.
+ *
+ * `Promise.allSettled` rather than `Promise.all`: with `.all`, a single rejected discriminator
+ * (escape hatch, heading, or error screen) discards `gateVisible` along with it, so the whole read
+ * counts as a sample failure even when the gate itself was cleanly read as gone or as still up. All
+ * four reads stay concurrent either way — the point of one sample is a single-instant snapshot, not
+ * sequential reads that could straddle a state change.
+ *
+ * `gateVisible` is the one read this cannot paper over: if ITS OWN promise rejected, this rethrows
+ * rather than defaulting it, so {@link pollFirstRunGate}'s streak-counting still treats an
+ * unreadable core signal as a failed sample, same as before this existed. A page/context/browser
+ * closing out from under any of the four reads rethrows immediately, via the same check
+ * {@link rethrowIfTargetClosed} uses, regardless of which one hit it. Once `gateVisible` itself
+ * resolves `false`, its siblings are moot and this returns the all-false shape without looking at
+ * them — an escape hatch or heading rejecting or resolving true means nothing once the gate is
+ * gone.
+ */
+export async function buildFirstRunGateSample(
+  locators: FirstRunGateLocators,
+): Promise<FirstRunGateSample> {
+  const [gateVisible, escapeHatchVisible, headingVisible, errorScreenCount] =
+    await Promise.allSettled([
+      locators.gate.isVisible(),
+      locators.escapeHatch.isVisible(),
+      locators.heading.isVisible(),
+      locators.errorScreen.count(),
+    ]);
+
+  [gateVisible, escapeHatchVisible, headingVisible, errorScreenCount].forEach((settled) => {
+    if (settled.status === 'rejected') rethrowIfTargetClosed(settled.reason);
+  });
+  if (gateVisible.status === 'rejected') throw gateVisible.reason;
+
+  if (!gateVisible.value)
+    return {
+      gateVisible: false,
+      escapeHatchVisible: false,
+      headingVisible: false,
+      onErrorScreen: false,
+    };
+  return {
+    gateVisible: true,
+    escapeHatchVisible:
+      escapeHatchVisible.status === 'fulfilled' ? escapeHatchVisible.value : false,
+    headingVisible: headingVisible.status === 'fulfilled' ? headingVisible.value : false,
+    onErrorScreen: errorScreenCount.status === 'fulfilled' ? errorScreenCount.value > 0 : false,
+  };
 }
 
 /**
@@ -2057,8 +2827,9 @@ export async function waitForOverlayGone(page: Page, timeout: number): Promise<v
  * signal to do that work.
  *
  * Deliberately loud when it fires, with a stable, greppable tag: this is called from
- * `waitForAppReady`, which is about POST-first-run behaviour, never first-run itself (that is
- * `first-run-wizard.spec.ts`, which documents why it cannot call `waitForAppReady` at all), so
+ * `waitForAppReady`, which is about POST-first-run behaviour, never first-run itself (the specs
+ * under `tests/isolated/first-run/` cannot call `waitForAppReady` at all: the first-run overlay's
+ * loading spinner matches the `role="status"` selector `waitForOverlayGone` waits on), so
  * recovering silently here would hide a real, if rare, product-level race behind a passing test.
  *
  * Takes and respects a caller-supplied budget rather than its own fixed timeout, matching every
@@ -2066,109 +2837,13 @@ export async function waitForOverlayGone(page: Page, timeout: number): Promise<v
  * the clock on its own, independent 120 s wait on top of whatever the overall readiness budget
  * already spent getting here.
  */
-/** What the gate is showing, once it is known to be showing something. */
-interface StuckGateObservations {
-  escapeHatchVisible: boolean;
-  onErrorScreen: boolean;
-  /**
-   * Whether the gate is still up at the moment the observations finish. Read LAST, after the two
-   * discriminators, because it is the one that says whether they still describe anything.
-   */
-  gateStillShowing: boolean;
-}
-
-/**
- * Decide what a stuck first-run gate needs, from what is on screen rather than from what was seen
- * first.
- *
- * The three states overlap in their signals: the error screen shows a heading, an alert AND an
- * escape hatch simultaneously. Racing "a hatch appeared" against "a heading appeared" therefore
- * reaches either answer for one app state, depending on which locator settles first — so the race
- * establishes only THAT the gate is stuck, and this decides what it is.
- */
-export function decideStuckGateAction({
-  escapeHatchVisible,
-  onErrorScreen,
-  gateStillShowing,
-}: StuckGateObservations): 'cleared' | 'recoverable' | 'wizard' | 'inconclusive' {
-  // Decided before anything else. The observations are read a round-trip after the gate was seen,
-  // so a gate that resolves in between leaves both discriminators false — the wizard's exact
-  // signature, and the wizard is the branch that fails the whole run. A healthy app that was merely
-  // slow to resolve must not be reported as a settings pin that did not take.
-  if (!gateStillShowing) return 'cleared';
-  // A way out is a way out, whichever branch offered it.
-  if (escapeHatchVisible) return 'recoverable';
-  // A heading with no alert beside it is the wizard, which offers no way out by design.
-  if (!onErrorScreen) return 'wizard';
-  // The error screen before its hatch has rendered: there IS a way out, just not yet. Naming this
-  // the wizard would report the wrong cause.
-  return 'inconclusive';
-}
-
-/**
- * Matches the first-run gate's ERROR screen and nothing else.
- *
- * Both the error screen and a wizard step can show a `role="alert"`, so its mere presence says
- * nothing. The difference is where it sits: the error screen puts the role on the container that
- * WRAPS the dialog's heading, while a wizard step reporting its own problem renders the alert as a
- * SIBLING of the shell's heading. Keying on presence alone therefore reads a stuck wizard as the
- * error screen — which does offer a way out — and lets it pass as merely slow.
- */
-export const TOP_LEVEL_ERROR_SELECTOR = '[role="alert"]:has(h1)';
-
-/**
- * Whether {@link dismissStuckFirstRunGate} settled the gate one way or another, or gave up within
- * its budget having recognised nothing — the case `waitForAppReady` needs to know about, since its
- * very next step ({@link waitForOverlayGone}) matches a selector the gate's own loading spinner also
- * matches.
- */
-type FirstRunGateOutcome = 'settled' | 'inconclusive';
-
-/**
- * What one leg of the stuck-gate race should report, given what it caught.
- *
- * A leg timing out just means the gate has not reached that leg's state yet within the budget —
- * ordinary and quiet. The page, its context, or the browser closing out from under the wait is a
- * different kind of failure: there is no gate left to be stuck, and reporting `'inconclusive'`
- * would hide that behind what looks like a merely slow first run. Rethrown, with the original error
- * attached as `cause`, so it rejects the whole race instead of being collapsed here.
- *
- * Told apart by `error.constructor.name`, not `error.name` or the error message: Playwright's
- * `TargetClosedError` class (`playwright-core/lib/client/errors.js`) never sets `this.name` in its
- * constructor, unlike its sibling `TimeoutError`, so instances report the inherited `Error.name` of
- * `"Error"` — a check against `error.name` would silently never match. The class itself is not
- * exported from `@playwright/test`, so there is nothing to `instanceof` against; its constructor
- * name survives because Playwright ships this file unminified.
- */
-export function resolveRaceLeg(error: unknown): 'inconclusive' {
-  if (error instanceof Error && error.constructor.name === 'TargetClosedError')
-    throw new Error(
-      'e2e precondition: the page, its context, or the browser closed while waiting for the ' +
-        'first-run gate to resolve — there is no gate left to recover.',
-      { cause: error },
-    );
-  return 'inconclusive';
-}
-
-/**
- * Matches the escape-hatch button's accessible name, whichever step renders it (`identify-step.
- * component.tsx`'s `%firstRun_button_continueWithoutRegistration%` or `first-run-overlay.component.
- * tsx`'s `%firstRun_button_continueWithoutFinishingSetup%`) and whether or not its own localized
- * strings have resolved yet.
- *
- * `useLocalizedStrings` returns the raw `%key%` placeholder until its own PAPI round trip resolves,
- * but the button is already mounted, visible, and clickable at that point — a freshly mounted step
- * shows the key literally for a beat, not blank or disabled. Matching only the resolved English
- * text misses that real, interactable button and reads an escape hatch as absent, so this matches
- * either the localized text or either raw key.
- */
-export const ESCAPE_HATCH_NAME_PATTERN =
-  /continue without (finishing setup|registration)|%firstRun_button_continueWithout(FinishingSetup|Registration)%/i;
-
 async function dismissStuckFirstRunGate(page: Page, timeout: number): Promise<FirstRunGateOutcome> {
   const start = Date.now();
   const firstRunDialog = page.getByTestId('first-run-dialog');
-  const escapeHatch = page.getByRole('button', {
+  // Scoped to the dialog, not the whole page: isVisible()/click() both hardcode Playwright's strict
+  // mode, so a second matching button anywhere else on the page would throw a strict-mode violation
+  // out of the sampler's concurrent read instead of resolving to the gate's own escape hatch.
+  const escapeHatch = firstRunDialog.getByRole('button', {
     name: ESCAPE_HATCH_NAME_PATTERN,
   });
   // The wizard branch renders the setup shell and NO escape hatch, so it is the one stuck state
@@ -2182,51 +2857,30 @@ async function dismissStuckFirstRunGate(page: Page, timeout: number): Promise<Fi
   const dialogHeading = firstRunDialog.getByRole('heading', { level: 1 });
   const errorScreen = firstRunDialog.locator(TOP_LEVEL_ERROR_SELECTOR);
 
-  // The race establishes only WHETHER the gate cleared or is stuck showing something; what it is
-  // stuck on is decided afterwards, from the screen itself. Racing the discriminators against each
-  // other would let one app state reach either answer depending on which locator settled first.
-  //
-  // Each leg swallows its own TIMEOUT so the race reports what it SAW rather than rejecting: a
-  // rejection makes the gate's ordinary loading flash a hard failure whenever the remaining budget
-  // is short, which is exactly when this is called. A leg whose page/context/browser closed out
-  // from under it is a different matter — see resolveRaceLeg — and is left to reject the race.
-  const settled = await Promise.race([
-    firstRunDialog
-      .waitFor({ state: 'hidden', timeout })
-      .then(() => 'cleared' as const)
-      .catch((err: unknown) => resolveRaceLeg(err)),
-    escapeHatch
-      .waitFor({ state: 'visible', timeout })
-      .then(() => 'stuck' as const)
-      .catch((err: unknown) => resolveRaceLeg(err)),
-    dialogHeading
-      .waitFor({ state: 'visible', timeout })
-      .then(() => 'stuck' as const)
-      .catch((err: unknown) => resolveRaceLeg(err)),
-  ]);
+  // See pollFirstRunGate's own docblock for why this polls one snapshot per iteration rather than
+  // racing the three `waitFor`s against each other. Local to this call: `isVisible`/`count` never
+  // auto-wait or time out, so the sample itself needs no timeout of its own.
+  const polled = await pollFirstRunGate(
+    () =>
+      buildFirstRunGateSample({
+        gate: firstRunDialog,
+        escapeHatch,
+        heading: dialogHeading,
+        errorScreen,
+      }),
+    timeout,
+  );
 
-  if (settled === 'cleared') return 'settled';
+  if (polled === 'cleared') return 'settled';
+  if (polled === 'inconclusive') return 'inconclusive';
+  if ('sampleReadFailure' in polled) return polled;
 
-  let action: ReturnType<typeof decideStuckGateAction> | 'inconclusive' = 'inconclusive';
-  if (settled === 'stuck') {
-    // Read concurrently, not one after another: a gate that resolves between two sequential awaits
-    // would leave them describing two different instants, which is exactly the inconsistent
-    // combination decideStuckGateAction's own precedence (gateStillShowing decides first) exists to
-    // rule out — but only if the three readings are actually a single snapshot in time.
-    const [escapeHatchVisible, errorScreenCount, gateStillShowing] = await Promise.all([
-      escapeHatch.isVisible(),
-      errorScreen.count(),
-      firstRunDialog.isVisible(),
-    ]);
-    action = decideStuckGateAction({
-      escapeHatchVisible,
-      onErrorScreen: errorScreenCount > 0,
-      gateStillShowing,
-    });
-  }
-
-  // The gate resolved while it was being examined, which is the outcome this whole step wants.
-  if (action === 'cleared') return 'settled';
+  // `polled` is already the single consistent observation decideStuckGateAction needs — reading the
+  // DOM again here could land after the gate moved on and describe an instant this call never saw.
+  const action = decideStuckGateAction({
+    escapeHatchVisible: polled.escapeHatchVisible,
+    onErrorScreen: polled.onErrorScreen,
+  });
 
   if (action === 'wizard')
     throw new Error(
@@ -2274,16 +2928,35 @@ async function dismissStuckFirstRunGate(page: Page, timeout: number): Promise<Fi
 
 /**
  * Build the error `waitForAppReady` should surface when the workspace overlay wait times out right
- * after `dismissStuckFirstRunGate` gave up inconclusive.
+ * after `dismissStuckFirstRunGate` gave up inconclusive, or never got a reliable read of the gate
+ * at all.
  *
  * `waitForOverlayGone`'s `.pr-twp [role="status"]` selector also matches the first-run gate's own
- * loading spinner (see its docblock and `first-run-wizard.spec.ts`), so a gate that is still
- * showing at this point times out here with a generic locator message that gives no hint the gate,
- * not the workspace overlay, is what never went away. Exported so the message this builds is
- * checkable without a live Page.
+ * loading spinner (see its docblock), so a gate that is still showing at this point times out here
+ * with a generic locator message that gives no hint the gate, not the workspace overlay, is what
+ * never went away. Exported so the message this builds is checkable without a live Page.
+ *
+ * @param sampleReadFailure When set, the gate check gave up because samples kept failing to read
+ *   anything (see {@link SampleReadFailure}), rather than because it saw the gate and it never
+ *   settled — the message says so accurately instead of claiming the gate was seen showing
+ *   something unrecognised.
  */
-export function describeInconclusiveOverlayTimeout(originalError: unknown): Error {
+export function describeInconclusiveOverlayTimeout(
+  originalError: unknown,
+  sampleReadFailure?: unknown,
+): Error {
   const reason = originalError instanceof Error ? originalError.message : String(originalError);
+  if (sampleReadFailure !== undefined) {
+    const sampleReason =
+      sampleReadFailure instanceof Error ? sampleReadFailure.message : String(sampleReadFailure);
+    return new Error(
+      'e2e precondition: the workspace overlay never cleared, and the first-run gate check just ' +
+        'before this wait never got a reliable read of the gate at all (repeated sample-read ' +
+        `failures: ${sampleReason}). waitForOverlayGone's ".pr-twp [role="status"]" selector also ` +
+        "matches the gate's own loading spinner, so this timeout may be the gate still showing, " +
+        `not the workspace overlay. Original error: ${reason}`,
+    );
+  }
   return new Error(
     'e2e precondition: the workspace overlay never cleared, and the first-run gate check just ' +
       'before this wait was inconclusive (still showing something unrecognised, or an error ' +
@@ -2293,17 +2966,10 @@ export function describeInconclusiveOverlayTimeout(originalError: unknown): Erro
   );
 }
 
-/**
- * LocalStorage key persisting onboarding-tour completion. Mirrors ONBOARDING_TOUR_DONE_KEY in
- * src/renderer/components/onboarding-tour/onboarding-tour.store.ts — keep in sync (renderer source
- * cannot be imported into the Playwright Node context).
- */
-export const ONBOARDING_TOUR_DONE_KEY = 'platform-bible.onboardingTourComplete';
-
 /** Options accepted by {@link waitForAppReady}. */
 export interface WaitForAppReadyOptions {
   /**
-   * Budget for the whole readiness sequence, shared across its three waits.
+   * Budget for the whole readiness sequence, shared across its waits.
    *
    * @default 90_000
    */
@@ -2322,16 +2988,16 @@ export interface WaitForAppReadyOptions {
  * Wait for the Platform.Bible UI to be fully ready beyond just React mounting. Waits for the
  * platform-dock layout to appear, then for a renderer to finish registering every window-scoped
  * shard the main process routes a command to (the dock can render before that async work
- * completes), then for the rare first-run-gate race to clear if it happened, and finally for the
- * full-screen initialization overlay to clear. The overlay lingers while async services (settings,
- * theme) finish initializing — it must be gone before tests interact with the UI.
+ * completes), then for the rare first-run-gate race to clear if it happened, then for the
+ * full-screen initialization overlay to clear, and finally for the dock's initial layout load to
+ * finish. The overlay lingers while async services (settings, theme) finish initializing — it must
+ * be gone before tests interact with the UI. The layout load can outlast it, and replaces the whole
+ * dock when it lands (see {@link waitForDockLayoutLoaded}). Tab titles may still show `%key%`
+ * localization placeholders when this returns; `waitForFirstLayoutLoad` in `dock-tab-helpers.ts`
+ * also waits for those.
  *
- * Unless `allowOnboardingTour` is set, also suppresses the onboarding tour: in Simple mode with a
- * fresh profile the tour opens automatically (and asynchronously — it waits for the dock layout and
- * localized strings), and its full-screen overlay blocks all pointer events. Writing the done flag
- * makes `OnboardingTour` (which re-reads it each render) refuse to open from that point on, closing
- * the race a visibility check alone would leave; an instance that already opened before the flag
- * landed is dismissed with Escape.
+ * Unless `allowOnboardingTour` is set, also suppresses the onboarding tour — see
+ * {@link suppressOnboardingTour} for why and how.
  */
 export async function waitForAppReady(
   page: Page,
@@ -2342,39 +3008,211 @@ export async function waitForAppReady(
     state: 'attached',
     timeout,
   });
-  // Waited on together: the renderer starts them together too, so they arrive within a poll of one
-  // another and waiting one after another would spend the timeout budget several times over
+  console.log(`${elapsedTag('ready', start)} dock layout attached`);
+  // One discover fetch per poll serves every shard: the renderer starts them together, so they
+  // arrive within a poll of one another and waiting one after another would spend the timeout
+  // budget several times over
   const remainingForShards = Math.max(1000, timeout - (Date.now() - start));
-  await Promise.all(
-    SCOPED_SHARD_METHODS.map((scopedShardMethod) =>
-      waitForPapiMethodRegistered(scopedShardMethod, DEFAULT_WEBSOCKET_PORT, remainingForShards),
-    ),
+  await waitForPapiMethodsRegistered(
+    SCOPED_SHARD_METHODS,
+    DEFAULT_WEBSOCKET_PORT,
+    remainingForShards,
   );
+  console.log(`${elapsedTag('ready', start)} scoped shard methods registered`);
   const remainingForFirstRunGate = Math.max(1000, timeout - (Date.now() - start));
   const gateOutcome = await dismissStuckFirstRunGate(page, remainingForFirstRunGate);
+  console.log(`${elapsedTag('ready', start)} first-run gate settled`);
   const remainingForOverlay = Math.max(1000, timeout - (Date.now() - start));
   // Services like settings and theme finish async work after the dock layout mounts and the shards
   // register, so the overlay can outlast both earlier signals.
   try {
     await waitForOverlayGone(page, remainingForOverlay);
   } catch (error) {
-    // An inconclusive gate is the one prior state that can make this timeout name the wrong cause
-    // — see describeInconclusiveOverlayTimeout. Any other error is left exactly as
-    // waitForOverlayGone reported it.
-    throw gateOutcome === 'inconclusive' ? describeInconclusiveOverlayTimeout(error) : error;
+    // An inconclusive gate, or one whose samples never gave a reliable read, are the prior states
+    // that can make this timeout name the wrong cause — see describeInconclusiveOverlayTimeout. Any
+    // other error is left exactly as waitForOverlayGone reported it.
+    if (gateOutcome === 'inconclusive') throw describeInconclusiveOverlayTimeout(error);
+    if (typeof gateOutcome === 'object' && 'sampleReadFailure' in gateOutcome)
+      throw describeInconclusiveOverlayTimeout(error, gateOutcome.sampleReadFailure);
+    throw error;
   }
-  if (!allowOnboardingTour) {
-    await page.evaluate((key) => {
-      localStorage.setItem(key, 'true');
-    }, ONBOARDING_TOUR_DONE_KEY);
-    // The tour-specific test id (not a generic modal-dialog selector) so an unrelated dialog —
-    // e.g. a real startup error — is never silently Escape-dismissed here.
-    const tourDialog = page.getByTestId('tour-dialog');
-    if (await tourDialog.isVisible()) {
-      await page.keyboard.press('Escape');
-      await expect(tourDialog).not.toBeVisible({ timeout: 5000 });
-    }
+  console.log(`${elapsedTag('ready', start)} initialization overlay gone`);
+  // The overlay clears without waiting for the dock's initial layout load, which then replaces the
+  // whole dock when it lands; a test acting on the dock before that loses what it opened
+  const remainingForLayoutLoad = Math.max(1000, timeout - (Date.now() - start));
+  await waitForDockLayoutLoaded(page, remainingForLayoutLoad);
+  console.log(`${elapsedTag('ready', start)} dock layout loaded`);
+  if (!allowOnboardingTour) await suppressOnboardingTour(page);
+  console.log(`${elapsedTag('ready', start)} ready`);
+}
+
+/** The fields of an open web view definition these helpers read. */
+export interface OpenWebViewSummary {
+  id: string;
+  webViewType: string;
+  projectId?: string;
+}
+
+/**
+ * Read the renderer's currently open web view definitions.
+ *
+ * Queries `papi.webViews.getAllOpenWebViewDefinitions()` rather than the DOM: a web view's type and
+ * bound project are not exposed as DOM attributes — only the `data-web-view-id` it renders once its
+ * id is known. Projected down to {@link OpenWebViewSummary} in the renderer so only these fields
+ * cross the Playwright bridge.
+ */
+export async function getOpenWebViewDefinitions(page: Page): Promise<OpenWebViewSummary[]> {
+  return page.evaluate(async () => {
+    // `globalThis.papi` is set by the renderer and untyped in the Playwright context.
+    // eslint-disable-next-line no-type-assertion/no-type-assertion -- Playwright page has no PAPI types
+    const { papi } = window as unknown as {
+      papi: {
+        webViews: {
+          getAllOpenWebViewDefinitions: () => Promise<OpenWebViewSummary[]>;
+        };
+      };
+    };
+    const definitions = await papi.webViews.getAllOpenWebViewDefinitions();
+    return definitions.map(({ id, webViewType, projectId }) => ({ id, webViewType, projectId }));
+  });
+}
+
+/**
+ * A web view's iframe, resolved once to its live `Frame`.
+ *
+ * Prefer this to a `FrameLocator` for any web view a spec drives repeatedly. A `FrameLocator`
+ * re-resolves its iframe on every call, and in Chromium that resolution is a CDP `DOM.describeNode`
+ * on the iframe element, which serializes the element's attributes — `srcdoc` included, and
+ * `srcdoc` holds the web view's whole inlined bundle (about 15 MB in a development build). Every
+ * read and assertion through a `FrameLocator` then takes seconds before it starts: a `toBeVisible`
+ * with a two-second budget can never pass, and a few steps overrun a five-second product debounce.
+ * Resolving the iframe once pays that cost once.
+ *
+ * Clicks into the frame stay slow even so — Playwright's hit-target check for an element inside an
+ * iframe adopts the iframe element, which is another `describeNode` — so budget seconds per click.
+ *
+ * The returned frame belongs to this iframe only. If the web view is reloaded or closed and
+ * reopened, actions on it fail with "frame was detached" instead of reaching the replacement, so
+ * call this again after anything that replaces the iframe.
+ *
+ * @param iframe The web view's `<iframe>` element in the main page
+ * @param description What the iframe is, for the error when it has no content frame
+ */
+export async function resolveWebViewFrame(iframe: Locator, description: string): Promise<Frame> {
+  await expect(iframe).toBeAttached({ timeout: 30_000 });
+  const frame = await (await iframe.elementHandle())?.contentFrame();
+  if (!frame) throw new Error(`${description} has no content frame`);
+  return frame;
+}
+
+/**
+ * Poll until a web view of `webViewType` is open, and return its id.
+ *
+ * Every materialization of a baked layout mints a fresh id for its web views (see
+ * `mintFreshWebViewIds` in `src/renderer/components/docking/mint-web-view-ids.util.ts`), so a fixed
+ * layout slot's id can never be known ahead of time from a baked constant — it can only be read
+ * live from the app. Queries the renderer's `papi.webViews.getAllOpenWebViewDefinitions()` (the
+ * same mechanism `enhanced-resources` specs use to locate icon-only tabs) rather than the DOM,
+ * because the slot's id is not otherwise exposed by type — only by the `data-web-view-id` it
+ * renders once known.
+ */
+export async function waitForOpenWebViewIdByType(
+  page: Page,
+  webViewType: string,
+  timeoutMs = 120_000,
+): Promise<string> {
+  const start = Date.now();
+  let lastSeenTypes: string[] = [];
+  // Sequential polling: each attempt must finish (or time out) before the next; parallelizing would
+  // defeat the retry/backoff.
+  /* eslint-disable no-await-in-loop */
+  while (Date.now() - start < timeoutMs) {
+    const definitions = await getOpenWebViewDefinitions(page);
+    const id = definitions.find((d) => d.webViewType === webViewType)?.id;
+    if (id) return id;
+    lastSeenTypes = definitions.map((d) => d.webViewType);
+    const sleepMs = Math.min(RPC_DISCOVER_POLL_INTERVAL_MS, timeoutMs - (Date.now() - start));
+    if (sleepMs <= 0) break;
+    await sleep(sleepMs);
   }
+  /* eslint-enable no-await-in-loop */
+  // Lists what WAS open at the final poll: an empty list points at the layout never materializing,
+  // while a non-empty list missing only this type points at the slot being lost after materialization
+  // (e.g. a dock "Replacing tab failed" race during a concurrent auto-open) rather than a lookup bug.
+  throw new Error(
+    `No open web view of type "${webViewType}" within ${timeoutMs}ms (last seen open types: ${
+      lastSeenTypes.length > 0 ? lastSeenTypes.join(', ') : '<none>'
+    })`,
+  );
+}
+
+/**
+ * The slice of the renderer's `papi` that {@link sendCommandFromPage} uses. Type-only: it is erased
+ * before the callback runs in the page.
+ */
+type PagePapiCommands<T> = {
+  papi: { commands: { sendCommand: (commandName: string, ...args: unknown[]) => Promise<T> } };
+};
+
+/**
+ * Sends a PAPI command from inside the app window and waits for its result, exactly as a menu entry
+ * would (the renderer exposes `papi` on `window`, untyped in Playwright's page context). `T` is the
+ * result type the caller expects, and must be JSON-like so Playwright can serialize it back from
+ * the page; the command name and arguments are not checked against PAPI's command map. The
+ * arguments must survive Playwright's `page.evaluate` serialization too. A command that opens a
+ * dialog answers only once the dialog closes: use {@link sendCommandFromPageWithoutWaiting} for
+ * those. For a client over the websocket instead of the page, see `sendCommand` on
+ * `fixtures/papi.fixture.ts` and `fixtures/papi-live.fixture.ts`.
+ */
+export async function sendCommandFromPage<T = unknown>(
+  page: Page,
+  commandName: string,
+  ...args: unknown[]
+): Promise<T> {
+  return page.evaluate(
+    ([name, commandArgs]) => {
+      // The renderer exposes `papi` on `window` without a declared type in the e2e project.
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      const { papi } = window as unknown as PagePapiCommands<T>;
+      return papi.commands.sendCommand(name, ...commandArgs);
+    },
+    [commandName, args] as const,
+  );
+}
+
+/**
+ * Sends a PAPI command from inside the app window and resolves once it is sent, without waiting for
+ * its result. A rejection is logged to the page's console as `<command> failed: <error>` so a
+ * failure does not surface only as a later timeout. Same serialization limit as
+ * {@link sendCommandFromPage}.
+ */
+export async function sendCommandFromPageWithoutWaiting(
+  page: Page,
+  commandName: string,
+  ...args: unknown[]
+): Promise<void> {
+  await page.evaluate(
+    ([name, commandArgs]) => {
+      // The renderer exposes `papi` on `window` without a declared type in the e2e project.
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      const { papi } = window as unknown as PagePapiCommands<unknown>;
+      papi.commands
+        .sendCommand(name, ...commandArgs)
+        .catch((error) => console.error(`${name} failed: ${error}`));
+    },
+    [commandName, args] as const,
+  );
+}
+
+/**
+ * Open the Markers Checklist for the open scripture editor by sending
+ * `platformScripture.openMarkersChecklist` with the editor's web view id; the handler resolves the
+ * project from the web view definition. The editor menu hides the Markers Checklist item in both
+ * interface modes, so the command is the only way in.
+ */
+export async function sendOpenMarkersChecklistCommand(page: Page): Promise<void> {
+  const editorWebViewId = await waitForOpenWebViewIdByType(page, 'platformScriptureEditor.react');
+  await sendCommandFromPage(page, 'platformScripture.openMarkersChecklist', editorWebViewId);
 }
 
 /** Options accepted by {@link openFromEditorHamburger}. */

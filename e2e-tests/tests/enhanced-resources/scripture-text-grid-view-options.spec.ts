@@ -6,9 +6,8 @@
  * The panel renders these controls without a bound project (the TEXTS list is simply empty), so
  * this does not depend on project fixtures.
  *
- * There is no menu/command for the grid (it ships in the default layout), so the test opens it
- * directly via `window.papi.webViews.openWebView` and addresses the web view iframe by its
- * `data-web-view-id` (the tab is icon-only, so it has no title text to match).
+ * The test opens the grid with `papi.webViews.openWebView` and finds its iframe by
+ * `data-web-view-id`.
  *
  * NOT covered here (needs an app relaunch the CDP fixture can't do, plus resource fixtures;
  * verified manually): the user-scope round-trip — add via Get Resources, hover-✕ to remove, uncheck
@@ -16,14 +15,10 @@
  * admin entry stays in the top section) persists.
  */
 import { Page } from '@playwright/test';
-import { test, expect } from '../../fixtures/cdp.fixture';
+import { test, expect } from '../../fixtures/enhanced-resources.fixture';
 import { waitForAppReady } from '../../fixtures/helpers';
-import {
-  chapterViewOption,
-  closeAllNonHomeDockTabs,
-  verseViewOption,
-  viewOptionsButton,
-} from './test-helpers';
+import { closeAllNonHomeDockTabs } from './test-helpers';
+import { chapterViewOption, verseViewOption, viewOptionsButton } from './scripture-text-grid.page';
 
 const SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE = 'platformScriptureEditor.scriptureTextGrid';
 
@@ -56,31 +51,8 @@ test.describe('Scripture Text Grid — View Options panel', () => {
     await closeAllNonHomeDockTabs(mainPage);
   });
 
-  // The grid tab is non-closable, so make it closable via the renderer global before the shared
-  // sweep, otherwise it leaks into later specs. Best-effort: cleanup must not fail the test.
+  // Close the grid so it does not leak into later specs (shared app, persisted layout).
   test.afterEach(async ({ mainPage }) => {
-    await mainPage
-      .evaluate(async (webViewType) => {
-        // The renderer exposes `papi` and `updateWebViewDefinitionById` on `globalThis`, untyped here.
-        // eslint-disable-next-line no-type-assertion/no-type-assertion
-        const win = window as unknown as {
-          papi: {
-            webViews: {
-              getAllOpenWebViewDefinitions: () => Promise<{ id: string; webViewType: string }[]>;
-            };
-          };
-          updateWebViewDefinitionById: (id: string, update: { isClosable: boolean }) => unknown;
-        };
-        const defs = await win.papi.webViews.getAllOpenWebViewDefinitions();
-        await Promise.all(
-          defs
-            .filter((d) => d.webViewType === webViewType)
-            .map((d) => win.updateWebViewDefinitionById(d.id, { isClosable: true })),
-        );
-      }, SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE)
-      .catch(() => {
-        // Ignore — cleanup is best-effort and must not fail the test.
-      });
     await closeAllNonHomeDockTabs(mainPage);
   });
 
@@ -96,13 +68,14 @@ test.describe('Scripture Text Grid — View Options panel', () => {
     // in the test locale).
     await viewOptionsButton(grid).click();
 
-    // VIEW toggle: Verse is the active option; Chapter is now enabled (its renderer shipped), so
-    // the "Coming soon" hint is gone.
+    // VIEW toggle: Verse is the active option; Chapter is enabled, so no "not yet available" hint
+    // renders.
     const verse = verseViewOption(grid);
     const chapter = chapterViewOption(grid);
     await expect(verse).toBeVisible({ timeout: 15_000 });
     await expect(verse).toHaveAttribute('data-state', 'on');
     await expect(chapter).toBeEnabled();
+    await expect(grid.getByText('Chapter view is not yet available')).toHaveCount(0);
     await expect(grid.getByText('Coming soon')).toHaveCount(0);
 
     // TEXTS section header and the Get Resources button are always present (the list itself is empty

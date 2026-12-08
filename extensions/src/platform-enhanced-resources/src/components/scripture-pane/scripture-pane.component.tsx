@@ -79,8 +79,6 @@ export type EnhancedScripturePaneProps = {
   filteredTokenSurface?: string;
   /** When true, every word-kind annotation gets a `marble-highlight` overlay (BHV-301). */
   highlightAllResearchTerms?: boolean;
-  /** Zoom factor applied to the rendered scripture (1.0 = 100%). */
-  scripturePaneZoom?: number;
   /** Loading state - shows a Skeleton placeholder. */
   isLoading?: boolean;
   /** Error message - when set, renders an Alert. Overrides loading/empty states. */
@@ -170,22 +168,22 @@ function buildMarbleOverlayCss(state: {
   const parts: string[] = [];
   if (state.highlightAllOn) {
     parts.push(
-      '.editor-typed-mark-external-marble-word { background-color: var(--er-marble-highlight-all-bg); color: black; border-radius: 2px; }',
+      '.editor-typed-mark-external-marble-word { background-color: var(--er-marble-highlight-all-bg); color: black; }',
     );
   }
   if (state.hoverMatchIds.size > 0) {
     parts.push(
-      `${selectorForAnnotationIds(state.hoverMatchIds)} { background-color: var(--er-marble-hover-match-bg); color: black; border-radius: 2px; }`,
+      `${selectorForAnnotationIds(state.hoverMatchIds)} { background-color: var(--er-marble-hover-match-bg); color: black; }`,
     );
   }
   if (state.filterMatchIds.size > 0) {
     parts.push(
-      `${selectorForAnnotationIds(state.filterMatchIds)} { background-color: var(--er-marble-filter-match-bg); color: black; border-radius: 2px; }`,
+      `${selectorForAnnotationIds(state.filterMatchIds)} { background-color: var(--er-marble-filter-match-bg); color: black; }`,
     );
   }
   if (state.filteredTokenId !== undefined) {
     parts.push(
-      `${selectorForAnnotationIds([state.filteredTokenId])} { background-color: var(--er-marble-filter-bg); color: black; border-radius: 2px; }`,
+      `${selectorForAnnotationIds([state.filteredTokenId])} { background-color: var(--er-marble-filter-bg); color: black; }`,
     );
   }
   return parts.join('\n');
@@ -239,6 +237,17 @@ mark {
      background. Without an explicit color here, marks naturally inherit the surrounding
      scripture color when no overlay is active, and the overlay's 'color: black' wins by being
      the only color rule when an overlay applies. */
+}
+/* A word the editor paints as several elements (a mark cut where another annotation or a char
+   span begins) keeps one rounded outline: only its first element rounds its leading corners and
+   only its last its trailing ones. */
+.editor-typed-markStart-external-marble-word {
+  border-start-start-radius: 2px;
+  border-end-start-radius: 2px;
+}
+.editor-typed-markEnd-external-marble-word {
+  border-start-end-radius: 2px;
+  border-end-end-radius: 2px;
 }
 .editor-typed-mark-external-marble-note {
   cursor: pointer;
@@ -491,6 +500,10 @@ function useLatestRef<T>(value: T): MutableRefObject<T> {
 // `editor.setAnnotation`). Inlining the object literal in JSX caused marks to silently disappear
 // on every parent re-render (e.g. when the MarbleGuide modal opens/closes). See
 // working-docs/2026-05-06-er-hover-regression-design.md.
+//
+// No `allowInvisibleCharacters` here: this pane shows an enhanced resource, not a Paratext project,
+// so there is no `platformScripture.allowInvisibleCharacters` to read. Copying therefore behaves as
+// it does in a project with the setting off, writing each no-break space as `~`.
 const EDITORIAL_OPTIONS = {
   isReadonly: true,
   hasExternalUI: true,
@@ -559,7 +572,6 @@ export function EnhancedScripturePane({
   filteredTokenId,
   filteredTokenSurface,
   highlightAllResearchTerms = false,
-  scripturePaneZoom = 1,
   isLoading = false,
   errorMessage,
   scrRef,
@@ -1211,14 +1223,11 @@ export function EnhancedScripturePane({
       data-testid="er-scripture-pane"
     >
       <div
-        className="tw:flex tw:h-auto tw:min-h-0 tw:flex-1 tw:flex-col tw:overflow-auto"
-        // Inline style is the appropriate primitive for a continuous numeric zoom factor that the
-        // user can drive from the View menu - Tailwind classes can't express arbitrary scales.
         // `overflow-auto` + `min-h-0` + `flex-1` is the same triple the platform-scripture-editor
         // uses on its scrolling region so the editor content scrolls vertically when it exceeds
         // the available pane height; without this the outer `overflow-hidden` simply clips long
         // chapters.
-        style={{ fontSize: `${scripturePaneZoom}rem` }}
+        className="tw:flex tw:h-auto tw:min-h-0 tw:flex-1 tw:flex-col tw:overflow-auto"
       >
         <Editorial
           ref={editorRef}

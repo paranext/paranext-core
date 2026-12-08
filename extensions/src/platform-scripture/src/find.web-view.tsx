@@ -42,35 +42,48 @@ import {
   FindJobStatusReport,
   FindOptions,
   FindScope,
+  ReplaceOptions,
   WordRestriction,
 } from 'platform-scripture';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { projectNamesFromMetadata } from './project-names.util';
+import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
+import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-message';
 import { Find, FIND_LOCALIZED_STRING_KEYS, FindProject } from './find/find.component';
 import { FIND_FOCUS_SEARCH_EVENT } from './find.model';
 import { useFocusSearchOnInvoke } from './find/use-focus-search-on-invoke.hook';
 import { buildFindOptions } from './find/find-options.utils';
 import {
-  applyPreserveCase,
   armBoundedWait,
+  buildReplacedAllMessage,
+  buildSkippedMatchMessage,
   callControllerSafely,
   classifyPollAttempt,
   GIVE_UP_AFTER_MS,
   gateStartSearch,
+  getChangedResults,
+  getUsfmToInsert,
   isDifferentProjectSelection,
   isFindQueryValid,
   isSimpleInterfaceMode,
   POLL_INTERVAL_MS,
-  prunePresentBookIds,
+  resolveGoToResultTarget,
   resolveScrollGroupForPickedProject,
   resolveSelectedProjectScrollGroup,
   resolveTargetEditorWebViewId,
-  resolveTargetReferencePanelWebViewId,
+  resolveTargetTabWebViewId,
+  selectWrittenBookSnapshots,
   shouldClearResultsForInvalidQuery,
+  shouldSearchAgainAfterReplaceAll,
 } from './find/find.utils';
 import { deriveFindBookLists, UNKNOWN_FIND_BOOK_LISTS } from './find/find-book-lists.utils';
+import { isExtraMaterialBookId } from './find/extra-material.utils';
 import {
-  STRUCTURE_PROTECTED_ERROR,
+  getMarkerReplaceAction,
+  MARKER_DELETION_ERROR,
+  ONE_ENDED_MARKER_ERROR,
   replacementContainsStructuralMarker,
+  STRUCTURE_PROTECTED_ERROR,
 } from './find/structure-protection.util';
 import { LocalizedBookData, SearchTextType } from './find/find-types';
 import {
@@ -78,15 +91,26 @@ import {
   SEARCH_RESULT_LOCALIZED_STRING_KEYS,
 } from './find/search-result.component';
 import { DEFAULT_REPLACE_PREVIEW_OPTIONS, PreviewOptions } from './find/replace-preview-types';
-import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from './scripture-editor-web-view-type.const';
-import { useOpenProjectTabs } from './hooks/use-open-project-tabs';
 import {
+  REPLACE_MARKERS_PROMPT_STRING_KEYS,
+  ReplaceMarkersPrompt,
+} from './find/replace-markers-prompt.component';
+import { useMarkerReplacePrompt } from './find/use-marker-replace-prompt.hook';
+import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from './scripture-editor-web-view-type.const';
+import { IS_REPLACE_ALL_ENABLED } from './replace-all-enabled.const';
+import { useOpenProjectTabs } from './hooks/use-open-project-tabs';
+import { useProjectRecencyMap } from './hooks/use-project-recency-map';
+import {
+  DECLARING_WEB_VIEW_TYPES,
   FIND_SEARCHABLE_WEB_VIEW_TYPES,
   REFERENCE_PANEL_WEB_VIEW_TYPES,
   REVEALABLE_REFERENCE_PANEL_WEB_VIEW_TYPES,
+  TEXT_COLLECTION_WEB_VIEW_TYPES,
+  SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE,
 } from './resource-panel-web-view-types.const';
 import { useFindSearchTriggers } from './find/use-find-search-triggers.hook';
 import { useAutoSearchDebounce } from './find/use-auto-search-debounce.hook';
+import { useFindBookScope } from './find/use-find-book-scope.hook';
 
 // Strings used by the webview's own replace / version-history-commit / toast logic, in addition to
 // the strings the presentational Find component needs (FIND_LOCALIZED_STRING_KEYS).
@@ -98,12 +122,23 @@ const WEB_VIEW_LOCALIZED_STRINGS: LocalizeKey[] = [
   '%webView_find_project_unavailableError%',
   '%webView_find_replacedOneOccurrence%',
   '%webView_find_replacedNOccurrences%',
+  '%webView_find_replacedOneOccurrenceSkippedOneResult%',
+  '%webView_find_replacedOneOccurrenceSkippedNResults%',
+  '%webView_find_replacedNOccurrencesSkippedOneResult%',
+  '%webView_find_replacedNOccurrencesSkippedNResults%',
+  '%webView_find_replacedNOfMResultsTextChanged%',
+  '%webView_find_replacedNOfMResultsTextChangedOrMarker%',
   '%webView_find_replacementReverted%',
+  '%webView_find_replace_oneEndedMarkerError%',
+  '%webView_find_replace_textChangedAllResults%',
+  '%webView_find_replace_textChangedError%',
+  '%webView_find_replace_textChangedOrMarkerAllResults%',
   '%webView_find_searchInterruptedError%',
 ];
 
 const LOCALIZED_STRINGS: LocalizeKey[] = [
   ...FIND_LOCALIZED_STRING_KEYS,
+  ...REPLACE_MARKERS_PROMPT_STRING_KEYS,
   ...WEB_VIEW_LOCALIZED_STRINGS,
 ];
 
@@ -114,21 +149,18 @@ const HISTORY_DEBOUNCE_DELAY_MS = 5000;
 /** Stable empty-array reference so the History data subscription's default doesn't change identity. */
 const DEFAULT_RECENT_SEARCHES: string[] = [];
 
-/** Short and full names for every scripture project/resource, keyed by canonical project id. */
-type ProjectNamesById = { [id: string]: Pick<FindProject, 'shortName' | 'fullName'> };
-
-/**
- * Gets the short and full names of a project from its ID. Kept in the webview (not the shared,
- * `@papi`-free utils) so the utils stay importable by the presentational component and its story.
- */
-async function getProjectNames(
-  projectId: string,
-): Promise<Pick<FindProject, 'shortName' | 'fullName'>> {
-  const pdp = await papi.projectDataProviders.get('platform.base', projectId);
-  const projectShortName = await pdp.getSetting('platform.name');
-  const projectFullName = await pdp.getSetting('platform.fullName');
-  return { shortName: projectShortName, fullName: projectFullName };
-}
+/** Display names and language for every scripture project/resource, keyed by canonical project id. */
+type ProjectNamesById = {
+  [id: string]: Pick<FindProject, 'shortName' | 'fullName' | 'language'> & {
+    /**
+     * Present when the project cannot be opened (see `ProjectMetadata.unsupportedReason`). Kept
+     * alongside the display names — rather than filtering it out of this dictionary — so its open
+     * tabs can be recognized and left out of `allOpenProjectTabs`, and so the refetch effect below
+     * still sees the project as known and does not treat its open tab as missing metadata.
+     */
+    unsupportedReason?: string;
+  };
+};
 
 /**
  * Returns a promise that resolves after `ms` milliseconds. The cancel function stored in
@@ -178,22 +210,33 @@ global.webViewComponent = function FindWebView({
   useWebViewScrollGroupScrRef,
   updateWebViewDefinition,
 }: WebViewProps) {
-  const [
-    verseRefSetting,
-    setVerseRefSetting,
-    findScrollGroupId,
-    setFindScrollGroupId,
-    scrollGroupSourceProjectId,
-  ] = useWebViewScrollGroupScrRef();
+  const [verseRefSetting, setVerseRefSetting, findScrollGroupId, setFindScrollGroupId] =
+    useWebViewScrollGroupScrRef();
 
   // The project to search. Normally the tab's own — `openFind` sets it from the trigger (the
-  // editor's project, or the resource a reference panel is displaying). The simple-mode layout also
-  // seeds a Find tab that carries no projectId at all, so fall back to whichever project is driving
-  // this web view's scroll group reference (the Scripture editor, since the provider puts Find in
-  // group 0 in simple mode). Without the fallback that seeded tab renders a search box that silently
-  // searches nothing until the user's first Ctrl+F. Mirrors the Text Collection tab, which resolves
-  // its own default-layout tab the same way.
-  const projectId = webViewProjectId ?? scrollGroupSourceProjectId;
+  // editor's project, or the resource a reference panel or Text Collection cell is displaying), and
+  // the project selector's own `handleSelectProjectScrollGroup` keeps it current after that. The
+  // simple-mode layout also seeds a Find tab that carries no projectId at all, so it takes the
+  // first project BCV navigation drives in this window and keeps it until one of those sets an
+  // explicit id. Without the fallback, that seeded tab renders a search box that silently searches
+  // nothing until the user's first Ctrl+F. The fallback only seeds; after that Find is told its
+  // project (by `openFind`, the selector, or a project switch's `updateRelatedFindPanel`) rather
+  // than inferring a new one.
+  // Deliberately NOT scroll group 0's source project (`useWebViewScrollGroupScrRef`'s 5th tuple
+  // member): that field's only job is tagging which versification frame the current reference is
+  // in, and it changes for reasons that have nothing to do with which project is active (Back/
+  // Forward, a resource cell's own click, a click in the Comments or Checks panel).
+  const [activeEditorProjectIdPossiblyError] = useData(
+    papi.window.dataProviderName,
+  ).ActiveEditorProjectId(undefined, undefined);
+  const activeEditorProjectId = isPlatformError(activeEditorProjectIdPossiblyError)
+    ? undefined
+    : activeEditorProjectIdPossiblyError;
+  const [seededProjectId, setSeededProjectId] = useState(activeEditorProjectId);
+  useEffect(() => {
+    setSeededProjectId((previous) => previous ?? activeEditorProjectId);
+  }, [activeEditorProjectId]);
+  const projectId = webViewProjectId ?? seededProjectId;
 
   // Each instance needs its own mutex — a module-level mutex would cause operations from one Find
   // panel to block another if two panels are open for different projects simultaneously.
@@ -249,10 +292,7 @@ global.webViewComponent = function FindWebView({
     ? ''
     : lastSearchTermPossiblyError;
 
-  const [selectedBookIds, setSelectedBookIds] = useWebViewState<string[]>(
-    'findSelectedBookIds',
-    [],
-  );
+  const [savedBookIds, setSavedBookIds] = useWebViewState<string[]>('findSelectedBookIds', []);
   const [monitoredBookIds, setMonitoredBookIds] = useState<string[]>([]);
   const [shouldMatchCase, setShouldMatchCase] = useWebViewState<boolean>(
     'findShouldMatchCase',
@@ -287,6 +327,7 @@ global.webViewComponent = function FindWebView({
     () => isSimpleInterfaceMode(interfaceModePossiblyError),
     [interfaceModePossiblyError],
   );
+  const isReplaceOffered = !isSimpleMode;
   // If the user was left in replace mode (persisted from power mode) and the interface switches to
   // simple, coerce back to find so the internal replace-gating effects below also see find mode.
   useEffect(() => {
@@ -377,29 +418,13 @@ global.webViewComponent = function FindWebView({
         includeProjectInterfaces: ['Scripture', 'Paratext'],
       });
 
-      // `allSettled`, NOT `all`. These are independent per-project reads, and `usePromise` has no
-      // `.catch` around its factory — so with `all`, one project whose PDP or `platform.name` read
-      // rejects would reject the whole batch, the rejection would escape this callback, and neither
-      // `setValue` nor `setIsLoading(false)` would ever run: `projectIdsAndNames` would stay `{}`
-      // and `isLoadingProjects` stuck `true`, permanently. That state is UNRECOVERABLE here,
-      // because the refetch effect and the reassignment effect's canonical-id gate both wait on
-      // `isLoadingProjects` — the one path that could retry is gated off by the failure itself. And
-      // the batch spans every Scripture/Paratext project, not just open ones, so a single bad
-      // project would take out the whole picker. Skip the failures, keep the rest.
-      const projectNameResults = await Promise.allSettled(
-        allMetadata.map(async (metadata) => ({
-          id: metadata.id,
-          names: await getProjectNames(metadata.id),
-        })),
-      );
-      projectNameResults.forEach((result, index) => {
-        if (result.status === 'fulfilled') {
-          projectDict[result.value.id] = result.value.names;
-          return;
-        }
-        logger.warn(
-          `Find: could not read names for project ${allMetadata[index].id}; omitting it from the project picker: ${getErrorMessage(result.reason)}`,
-        );
+      // Every name the picker shows comes off the metadata already fetched above, so there is no
+      // per-project read left that could fail and take the whole picker with it.
+      allMetadata.forEach((metadata) => {
+        projectDict[metadata.id] = {
+          ...projectNamesFromMetadata(metadata),
+          unsupportedReason: metadata.unsupportedReason,
+        };
       });
 
       return projectDict;
@@ -420,25 +445,38 @@ global.webViewComponent = function FindWebView({
   const openProjectTabs = useOpenProjectTabs(searchableWebViewFilter, {
     includeNavigableProjectIds: true,
   });
-  // A reference panel's container project is the editable project whose reference list it shows —
-  // the panel is not displaying that project's text, so Find must not offer it. The hook unions
-  // container and declared projects, per what the shared state key documents; narrowing that to
-  // "what this tab actually displays" is Find's rule, so it is applied here rather than there.
+
+  // Normalized id → reason, for every project the metadata says cannot be opened.
+  const unsupportedReasonByProjectId = useMemo(() => {
+    const reasons = new Map<string, string>();
+    Object.entries(projectIdsAndNames).forEach(([id, { unsupportedReason }]) => {
+      if (unsupportedReason) reasons.set(normalizeProjectId(id), unsupportedReason);
+    });
+    return reasons;
+  }, [projectIdsAndNames]);
+
+  // A reference panel's container project is the editable project whose reference list it shows,
+  // and the Text Collection's is the project whose collection of texts it shows — neither tab is
+  // displaying that project's text, so Find must not offer it. The hook unions container and
+  // declared projects, per what the shared state key documents; narrowing that to "what this tab
+  // actually displays" is Find's rule, so it is applied here rather than there.
+  //
+  // A tab showing a project that cannot be opened has no text to search, so it counts as not open.
+  // It still counts until the metadata arrives, which is safe: the fallback waits for the metadata.
   const allOpenProjectTabs = useMemo(
     () =>
       openProjectTabs.filter(
         (tab) =>
-          !(
-            REFERENCE_PANEL_WEB_VIEW_TYPES.has(tab.webViewType) && tab.projectSource === 'container'
-          ),
+          !(DECLARING_WEB_VIEW_TYPES.has(tab.webViewType) && tab.projectSource === 'container') &&
+          !unsupportedReasonByProjectId.has(normalizeProjectId(tab.projectId)),
       ),
-    [openProjectTabs],
+    [openProjectTabs, unsupportedReasonByProjectId],
   );
   const noOpenProjects = allOpenProjectTabs.length === 0;
 
   // Find's project picker only ever lists projects open in a searchable tab — an editor, or a
-  // reference panel displaying that project's text (a project isn't a candidate to search until it
-  // is actually open): once a project's last tab closes, the
+  // reference panel or Text Collection displaying that project's text (a project isn't a candidate
+  // to search until it is actually open): once a project's last tab closes, the
   // reassignment effect below moves the selection to another open project before this list update
   // even renders. A transient "selected but not listed" gap IS possible while the metadata fetch
   // above is in flight or stale — the refetch effect below and the `isLoadingProjects` gate in the
@@ -449,12 +487,21 @@ global.webViewComponent = function FindWebView({
     return ids;
   }, [allOpenProjectTabs]);
 
+  // Recency input the built-in `lastUsed` grouping reads as its "recently used" presence flag.
+  const recencyMap = useProjectRecencyMap('FindWebView');
+
   const projects = useMemo<FindProject[]>(
     () =>
       Object.entries(projectIdsAndNames)
         .filter(([id]) => openProjectIds.has(normalizeProjectId(id)))
-        .map(([id, names]) => ({ id, ...names })),
-    [projectIdsAndNames, openProjectIds],
+        .map(([id, { shortName, fullName, language }]) => ({
+          id,
+          shortName,
+          fullName,
+          language,
+          lastUsedAt: recencyMap.get(normalizeProjectId(id)),
+        })),
+    [projectIdsAndNames, openProjectIds, recencyMap],
   );
 
   // An open editor tab whose project the metadata fetch never returned means the fetch predates the
@@ -513,8 +560,8 @@ global.webViewComponent = function FindWebView({
 
   // Which open editor tab a Find result click should scroll: the exact tab the project selector
   // has selected, when that tab is a real Scripture editor. Also `undefined` when the selected
-  // scripture is only open in a read-only reference panel — those register no web view controller.
-  // See `resolveTargetEditorWebViewId`.
+  // scripture is only open in a read-only reference panel or the Text Collection — neither
+  // registers an editor's web view controller. See `resolveTargetEditorWebViewId`.
   const targetEditorWebViewId = useMemo(
     () =>
       resolveTargetEditorWebViewId(
@@ -528,10 +575,10 @@ global.webViewComponent = function FindWebView({
 
   // Which reference panel tab a "go to result" activation should bring to the front, when the
   // selected scripture is showing in one rather than in an editor. See
-  // `resolveTargetReferencePanelWebViewId`.
+  // `resolveTargetTabWebViewId`.
   const targetReferencePanelWebViewId = useMemo(
     () =>
-      resolveTargetReferencePanelWebViewId(
+      resolveTargetTabWebViewId(
         projectId,
         allOpenProjectTabs,
         REVEALABLE_REFERENCE_PANEL_WEB_VIEW_TYPES,
@@ -539,11 +586,43 @@ global.webViewComponent = function FindWebView({
     [projectId, allOpenProjectTabs],
   );
 
+  // Whether any reference panel shows the selected scripture, including Model text, which is never
+  // revealed (see `REVEALABLE_REFERENCE_PANEL_WEB_VIEW_TYPES`) but is already on screen.
+  const isShownInReferencePanel = useMemo(
+    () =>
+      resolveTargetTabWebViewId(projectId, allOpenProjectTabs, REFERENCE_PANEL_WEB_VIEW_TYPES) !==
+      undefined,
+    [projectId, allOpenProjectTabs],
+  );
+
+  // Which Text Collection tab a "go to result" activation should bring to the front and reveal the
+  // selected scripture's cell in. `resolveGoToResultTarget` owns the precedence; this gate only
+  // avoids looking up the grid's controller when an editor or reference panel will win anyway.
+  const targetTextCollectionWebViewId = useMemo(
+    () =>
+      targetEditorWebViewId || isShownInReferencePanel
+        ? undefined
+        : resolveTargetTabWebViewId(projectId, allOpenProjectTabs, TEXT_COLLECTION_WEB_VIEW_TYPES),
+    [targetEditorWebViewId, isShownInReferencePanel, projectId, allOpenProjectTabs],
+  );
+
+  // Set when Find is bound to a project that cannot be opened. Such a project is never searched or
+  // replaced in. Its tabs do not count as open, so the reassignment effect moves Find to another
+  // open project, or none is open and Find shows no status at all; either way there is no reason to
+  // show for it.
+  const boundProjectUnsupportedReason = projectId
+    ? unsupportedReasonByProjectId.get(normalizeProjectId(projectId))
+    : undefined;
+
   // #endregion
 
   const editorWebViewController = useWebViewController(
     SCRIPTURE_EDITOR_WEBVIEW_TYPE,
     targetEditorWebViewId,
+  );
+  const textCollectionWebViewController = useWebViewController(
+    SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE,
+    targetTextCollectionWebViewId,
   );
 
   const findPdp = useProjectDataProvider('platformScripture.findInScripture', projectId);
@@ -613,6 +692,11 @@ global.webViewComponent = function FindWebView({
       return Array.from(SEARCH_RESULT_LOCALIZED_STRING_KEYS);
     }, []),
   );
+
+  // Why the backend refused a search of a project that cannot be opened, shown in place of the raw
+  // error.
+  const openBlockedReasonKey = getProjectOpenBlockedReasonKeyFromResult(searchError);
+  const openBlockedMessage = useProjectOpenBlockedMessage(openBlockedReasonKey);
 
   const isMountedRef = useRef(false);
   useEffect(() => {
@@ -721,17 +805,19 @@ global.webViewComponent = function FindWebView({
   // the scope selector builds its book picker from. Filtering one but not the other would let a user
   // pick a book the search never covers.
   //
-  // This does NOT cover the `book`/`chapter` scopes, which build `findScope` from
-  // `verseRefSetting.book` rather than from these lists. The navigation control offers every book the
-  // project has (`getActiveBookIds` in the toolbar is unfiltered), so with the current reference in
-  // a book of extra material those two scopes still search it and still report the useless
-  // reference this exclusion exists to hide. Closing that path means gating the scopes themselves
-  // on the current book being searchable; PT-4415 tracks it.
+  // These lists do NOT reach the `book`/`chapter` scopes, which build `findScope` from
+  // `verseRefSetting.book` rather than from them, so the current reference can sit in a book of
+  // extra material and `isFindQueryValid` gates those two scopes on it separately. The reference
+  // gets there by several routes: `BookChapterControl` offers XXA–XXG directly, and FRT, BAK, OTH,
+  // INT, CNC, GLO, TDX and NDX arrive through a scroll-group navigation command, a persisted
+  // scroll-group reference, or a click on a resource.
   //
   // A book list is "not known" while the setting is still resolving AND when the read fails.
   // `useProjectSetting` reports a delivered `PlatformError` as loaded, so the error branch has to be
-  // recognized explicitly: treating it as an answer would report zero available books, and the prune
-  // below would then wipe the user's persisted selection for good.
+  // recognized explicitly: treating it as an answer would report zero available books, and every
+  // consumer would read this project as having nothing to search. It also re-enters loading on a
+  // project change while still holding the previous project's value, so emptiness alone can never
+  // stand in for "not known" — `useFindBookScope` relies on that distinction.
   const bookLists = useMemo(() => {
     if (isBooksPresentLoading) return UNKNOWN_FIND_BOOK_LISTS;
     if (isPlatformError(booksPresentPossiblyError)) {
@@ -784,27 +870,15 @@ global.webViewComponent = function FindWebView({
   const isEditable: boolean =
     isEditableLoading || isPlatformError(isEditablePossiblyError) ? false : isEditablePossiblyError;
 
-  // `selectedBookIds` is persisted per web view, so a project switch can leave it naming books the
-  // NEW project doesn't have. The finder engine skips absent books gracefully (see
-  // `isScriptureNotFoundError` in the finder PDPE), so this is not a crash — but with
-  // `scope === 'selectedBooks'` the search would silently cover fewer books than the checkbox list
-  // shows. Prune the selection to what the newly selected project actually has.
-  //
-  // "Don't know the books yet" must not read as "the project has no books", so `availableBooksIds`
-  // is `undefined` until the setting resolves rather than inferred from an empty list, and the
-  // selection is then left untouched. `useProjectSetting` re-enters loading whenever the project
-  // changes, and holds the previous project's value in the meantime — so emptiness alone can't tell
-  // an unread list from a project that genuinely has nothing to search, which is a real case here
-  // because extra material is excluded above.
-  //
-  // Depends on `selectedBookIds` because `useWebViewState`'s setter takes a value, not an updater.
-  // That is safe: `prunePresentBookIds` returns the original array reference when nothing needs
-  // removing, so the identity check makes the write conditional and the effect converges after a
-  // single prune instead of re-triggering itself.
-  useEffect(() => {
-    const prunedBookIds = prunePresentBookIds(availableBooksIds, selectedBookIds);
-    if (prunedBookIds !== selectedBookIds) setSelectedBookIds(prunedBookIds);
-  }, [availableBooksIds, selectedBookIds, setSelectedBookIds]);
+  // The saved selection is persisted per web view and shared across every project Find points at,
+  // so it can name books the CURRENT project doesn't have. `searchableBookIds` is that selection
+  // narrowed to this project for display and search, while the saved list keeps the user's books —
+  // see `use-find-book-scope.hook.ts` for why the narrowing is never persisted.
+  const { searchableBookIds, selectBookIds } = useFindBookScope({
+    savedBookIds,
+    setSavedBookIds,
+    availableBookIds: availableBooksIds,
+  });
 
   const availableBooksLocalizationKeys = useMemo(() => {
     const keys: `%${string}%`[] = [];
@@ -967,7 +1041,7 @@ global.webViewComponent = function FindWebView({
       );
       if (!resolved) {
         logger.warn(
-          `Find: ignoring project selection for ${newProjectId} — it has no open editor or reference panel tab.`,
+          `Find: ignoring project selection for ${newProjectId} — it has no open tab showing it.`,
         );
         return;
       }
@@ -1064,8 +1138,14 @@ global.webViewComponent = function FindWebView({
   // moved into `gateStartSearch`'s `hasPdp` argument below, which is the input that actually governs
   // whether a job may start.
   const isSearchQueryValid = useMemo(
-    () => isFindQueryValid({ searchTerm, scope, selectedBookIds }),
-    [scope, searchTerm, selectedBookIds],
+    () =>
+      isFindQueryValid({
+        searchTerm,
+        scope,
+        selectedBookIds: searchableBookIds,
+        currentBookId: verseRefSetting.book,
+      }),
+    [scope, searchTerm, searchableBookIds, verseRefSetting.book],
   );
 
   // Surface an unresolvable provider through the existing error path instead of leaving the panel
@@ -1093,11 +1173,16 @@ global.webViewComponent = function FindWebView({
       case 'book':
         return [{ bookId: verseRefSetting.book }];
       case 'selectedBooks':
-        return selectedBookIds.map((bookId) => ({ bookId }));
+        // Extra material is dropped here too, not only from the book picker. A selection restored
+        // from a persisted tab is pruned against the project's book list, and that list arrives
+        // asynchronously — this is the point the search cannot be built before.
+        return searchableBookIds
+          .filter((bookId) => !isExtraMaterialBookId(bookId))
+          .map((bookId) => ({ bookId }));
       default:
         throw new Error(`Unsupported scope: ${scope}`);
     }
-  }, [scope, selectedBookIds, verseRefSetting]);
+  }, [scope, searchableBookIds, verseRefSetting]);
 
   /**
    * A stable string key capturing only the parts of scope/verseRef that affect the search query.
@@ -1106,10 +1191,10 @@ global.webViewComponent = function FindWebView({
    * setVerseRefSetting but stays within the already-searched book/chapter).
    */
   const relevantScopeKey = useMemo(() => {
-    if (scope === 'selectedBooks') return `selectedBooks:${selectedBookIds.join(',')}`;
+    if (scope === 'selectedBooks') return `selectedBooks:${searchableBookIds.join(',')}`;
     if (scope === 'book') return `book:${verseRefSetting.book}`;
     return `chapter:${verseRefSetting.book}:${verseRefSetting.chapterNum}`;
-  }, [scope, selectedBookIds, verseRefSetting.book, verseRefSetting.chapterNum]);
+  }, [scope, searchableBookIds, verseRefSetting.book, verseRefSetting.chapterNum]);
 
   // When search options change (not the search term itself), add the current term to history — the
   // user is intentionally refining how to search for it.
@@ -1167,7 +1252,9 @@ global.webViewComponent = function FindWebView({
   const handleStartSearch = useCallback(
     async (isExplicitSearch = false) => {
       const gate = gateStartSearch({
-        isSearchQueryValid,
+        // A project that cannot be opened is gated like an invalid query: skipped, and not retried
+        // when the provider becomes ready, since readiness changes nothing about it.
+        isSearchQueryValid: isSearchQueryValid && !boundProjectUnsupportedReason,
         // Availability, not just presence. `findPdp` uses `preserveValue: true`, so right after a
         // project switch it still holds the PREVIOUS project's provider — starting a job then would
         // silently search the wrong project. Treating "resolving" as no-PDP routes it through the
@@ -1244,7 +1331,7 @@ global.webViewComponent = function FindWebView({
 
         setMonitoredScope(scope);
         setMonitoredVerseRef(verseRefSetting);
-        setMonitoredBookIds(selectedBookIds);
+        setMonitoredBookIds(searchableBookIds);
 
         setFocusedResultIndex(undefined);
 
@@ -1268,6 +1355,7 @@ global.webViewComponent = function FindWebView({
       abandonFindJob,
       addToHistory,
       beginFindJob,
+      boundProjectUnsupportedReason,
       clearPendingSearchTimeout,
       findPdp,
       findPdpAvailability,
@@ -1279,7 +1367,7 @@ global.webViewComponent = function FindWebView({
       scope,
       searchTerm,
       searchTextType,
-      selectedBookIds,
+      searchableBookIds,
       shouldMatchCase,
       verseRefSetting,
       wordRestriction,
@@ -1324,6 +1412,17 @@ global.webViewComponent = function FindWebView({
   // identity changed.
   const handleStopSearchRef = useRef(handleStopSearch);
   handleStopSearchRef.current = handleStopSearch;
+
+  // Results already on screen (from before the project was known to be unopenable) must not stay
+  // replaceable, and a running job must not keep reading the project.
+  useEffect(() => {
+    if (!boundProjectUnsupportedReason) return;
+    handleStopSearchRef.current(true).catch((error) => {
+      logger.warn(
+        `Find: failed to clear results for a project that cannot be opened: ${getErrorMessage(error)}`,
+      );
+    });
+  }, [boundProjectUnsupportedReason]);
 
   const loadMoreResults = useCallback(async () => {
     try {
@@ -1564,6 +1663,17 @@ global.webViewComponent = function FindWebView({
   const handleStartSearchRef = useRef(handleStartSearch);
   handleStartSearchRef.current = handleStartSearch;
 
+  /**
+   * Searches again after a Replace or Replace All so the list matches the project as it now stands.
+   * `advanceToIndex` is the result to move focus past once the new results arrive.
+   */
+  const reSearchAfterReplace = useCallback(async (advanceToIndex?: number) => {
+    if (!isMountedRef.current) return;
+    if (advanceToIndex !== undefined) pendingAdvanceIndexRef.current = advanceToIndex;
+    isPostReplaceSearchRef.current = true;
+    await handleStartSearchRef.current();
+  }, []);
+
   // The debounced auto-search, plus the one way to call it off. See the hook's docs for why
   // deduplication has to cancel the queued search rather than flag the next one to stand down.
   const { requestAutoSearch, cancelPendingAutoSearch } = useAutoSearchDebounce(
@@ -1635,11 +1745,16 @@ global.webViewComponent = function FindWebView({
     }
     requestAutoSearchWhenVisible();
   }, [
+    // Every option the search depends on belongs here even though this body reads almost none of
+    // them: these are the triggers that re-run the search, and react-hooks/exhaustive-deps cannot
+    // flag a missing one because nothing in the body references it.
     searchTerm,
     shouldMatchCase,
     wordRestriction,
     isRegexAllowed,
     searchTextType,
+    ignoreWhitespaceDifferences,
+    ignoreDiacritics,
     relevantScopeKey,
     requestAutoSearchWhenVisible,
   ]);
@@ -1691,20 +1806,6 @@ global.webViewComponent = function FindWebView({
     if (searchStatus !== 'running') setIsPostReplaceSearch(false);
   }, [searchStatus]);
 
-  // When scripture changes externally in Replace mode, auto-re-run find so positions stay fresh.
-  useEffect(() => {
-    if (activeMode !== 'replace') return;
-    if (scriptureDataBaselineRef.current === undefined) return; // No baseline yet
-    if (isReplacing || searchStatus === 'running' || searchStatus === undefined) return;
-    if (!monitoredScope) return; // No previous search to re-run
-    if (scriptureDataForChangeDetection === undefined) return;
-    if (scriptureDataForChangeDetection === scriptureDataBaselineRef.current) return;
-
-    // External change detected — update baseline and re-run find to refresh positions
-    scriptureDataBaselineRef.current = scriptureDataForChangeDetection;
-    handleStartSearchRef.current();
-  }, [scriptureDataForChangeDetection, activeMode, isReplacing, searchStatus, monitoredScope]);
-
   // #endregion
 
   // Auto-select first result when switching to Replace mode, or advance to the next result
@@ -1746,96 +1847,183 @@ global.webViewComponent = function FindWebView({
     };
   }, [editorWebViewController]);
 
+  /**
+   * The result the editor was last asked to select, so a failure that arrives late can tell whether
+   * the user has since moved on to another result.
+   */
+  const lastEditorSelectRequestRef = useRef<HidableFindResult | undefined>(undefined);
+
+  /**
+   * Moves the scroll group to a result's verse when the editor could not be asked to select it —
+   * the fallback for both ways {@link callControllerSafely} reports a failure. Only for the result
+   * still selected: a slow rejection for a result the user has already arrowed past would otherwise
+   * drag the editor back to it.
+   */
+  const fallBackToResultVerse = useCallback(
+    (searchResult: HidableFindResult, error: unknown) => {
+      logger.warn(`Find: failed to select result in editor: ${getErrorMessage(error)}`);
+      if (lastEditorSelectRequestRef.current !== searchResult) return;
+      setVerseRefSetting(searchResult.start.verseRef);
+    },
+    [setVerseRefSetting],
+  );
+
   const handleFocusedResultChange = useCallback(
     (searchResult: HidableFindResult, index: number) => {
       setFocusedResultIndex(index);
-      setVerseRefSetting(searchResult.start.verseRef);
-      if (targetEditorWebViewId && editorWebViewController) {
-        // Preview the match in the editor (select + highlight) without stealing focus, so the user
-        // can keep navigating results. Double-click / reference-click shift focus to the editor.
-        //
-        // Hidden case (see .claude/rules/cross-view-sync-hidden-views.md): if the editor tab is
-        // inactive, the preview scroll no-ops (no layout in a display:none iframe) and does NOT catch
-        // up on activation. This is a deliberate no-op, not an oversight: (1) PAPI exposes no way for
-        // this panel to observe the *editor's* visibility (useViewVisibility only sees this panel's
-        // own iframe), so a deferred catch-up isn't implementable here; (2) selection + annotation
-        // are data-driven, so they persist and render when the editor is shown — only the preview
-        // scroll is geometry; and (3) the explicit "go there" path (handleOpenAtResult) calls
-        // setFocus to activate the editor and re-runs selectRange, which scrolls correctly. A silent
-        // preview while the editor is hidden has nothing to preview, so doing nothing is correct.
-        try {
-          editorWebViewController
-            .selectRange({ start: searchResult.start, end: searchResult.end })
-            .catch((e) =>
-              logger.warn(`Find: failed to select result in editor: ${getErrorMessage(e)}`),
-            );
-          editorWebViewController
-            .setAnnotation(
-              { start: searchResult.start, end: searchResult.end },
-              'find-result-highlight',
-              'find-current-result',
-            )
-            .catch((e) =>
-              logger.warn(`Find: failed to highlight result in editor: ${getErrorMessage(e)}`),
-            );
-        } catch {
-          // Ignore any synchronous errors from the controller methods.
-        }
+      if (!targetEditorWebViewId || !editorWebViewController) {
+        // Moved on without the editor: a late failure for an earlier request must not move back.
+        // A Text Collection cell is deliberately not revealed here: that would take focus out of
+        // the result list, which preview must not do.
+        lastEditorSelectRequestRef.current = undefined;
+        setVerseRefSetting(searchResult.start.verseRef);
+        return;
+      }
+      // Preview the match in the editor (select + highlight) without stealing focus, so the user
+      // can keep navigating results. Double-click / reference-click shift focus to the editor.
+      //
+      // The editor moves the scroll group itself (its `selectRange` handler), and only after it has
+      // recorded that a range jump owns the verse. Moving the group from here as well would race
+      // that: the group's update can reach the editor first, and its ordinary verse scroll then
+      // runs unclaimed and parks the verse's start at the top, leaving the match wherever that
+      // puts it. So this sets the reference only when the editor could not be asked.
+      //
+      // Hidden case (see .claude/rules/cross-view-sync-hidden-views.md): nothing to do here. This
+      // panel cannot observe the editor's visibility (useViewVisibility only sees this panel's own
+      // iframe), but the editor can: `selectRange` applies the selection at once and scrolls to the
+      // match when the editor's tab is next shown. Selection and annotation are data-driven, so
+      // they persist while hidden.
+      lastEditorSelectRequestRef.current = searchResult;
+      callControllerSafely(
+        () =>
+          editorWebViewController.selectRange({ start: searchResult.start, end: searchResult.end }),
+        (e) => fallBackToResultVerse(searchResult, e),
+      );
+      try {
+        editorWebViewController
+          .setAnnotation(
+            { start: searchResult.start, end: searchResult.end },
+            'find-result-highlight',
+            'find-current-result',
+          )
+          .catch((e) =>
+            logger.warn(`Find: failed to highlight result in editor: ${getErrorMessage(e)}`),
+          );
+      } catch {
+        // Ignore any synchronous errors from the controller methods.
       }
     },
-    [editorWebViewController, targetEditorWebViewId, setVerseRefSetting],
+    [editorWebViewController, targetEditorWebViewId, setVerseRefSetting, fallBackToResultVerse],
   );
 
   /**
    * Navigate to a result AND shift focus to the tab showing it (double-click / reference-click):
    * the Scripture editor when one is open for the project, otherwise the reference panel displaying
-   * it. Single-click preview (`handleFocusedResultChange`) never changes the active tab.
+   * it, otherwise the Text Collection, which also reveals the cell showing it. Single-click preview
+   * (`handleFocusedResultChange`) never changes the active tab.
    */
   const handleOpenAtResult = useCallback(
     (searchResult: HidableFindResult, index: number) => {
       setFocusedResultIndex(index);
-      setVerseRefSetting(searchResult.start.verseRef);
-      if (targetReferencePanelWebViewId && !targetEditorWebViewId) {
-        // The scripture is showing in a read-only reference panel, which registers no web view
-        // controller — so activating its tab IS the navigation. `setVerseRefSetting` above already
-        // moved the panel's scroll group, so it renders the result's reference once shown.
-        //
-        // What the user sees depends on where that panel lives. Bible texts and Commentaries share
-        // Find's Column 3 stack in Simple mode, so activating one necessarily hides Find; that is
-        // the point of this gesture, and single-click preview is the way to keep Find in front.
-        // The Model text panel sits alone in Column 1 and is already visible, so this reveals
-        // nothing and only moves keyboard focus off the result list. Find cannot tell the two cases
-        // apart from inside its own iframe — PAPI exposes no visibility query for another web view.
-        papi.window.setFocus({ focusType: 'webView', id: targetReferencePanelWebViewId });
+      const target = resolveGoToResultTarget({
+        targetEditorWebViewId,
+        hasEditorController: editorWebViewController !== undefined,
+        targetReferencePanelWebViewId,
+        isShownInReferencePanel,
+        targetTextCollectionWebViewId,
+        projectId,
+      });
+      // With an editor to ask, the editor moves the scroll group itself — see
+      // `handleFocusedResultChange` for why this must not do it too.
+      if (target.kind !== 'editor') {
+        lastEditorSelectRequestRef.current = undefined;
+        setVerseRefSetting(searchResult.start.verseRef);
       }
-      if (targetEditorWebViewId && editorWebViewController) {
-        papi.window.setFocus({ focusType: 'webView', id: targetEditorWebViewId });
-        // Await selectRange before setAnnotation so the websocket is settled (avoids
-        // "Tried to send payload while not connected" races). Wrapped because the tab can close
-        // between this callback being handed to the result list and the user activating it, leaving a
-        // revoked proxy whose property read throws synchronously — see `callControllerSafely`.
-        callControllerSafely(
-          () =>
-            editorWebViewController
-              .selectRange({ start: searchResult.start, end: searchResult.end })
-              .then(() => {
-                if (targetEditorWebViewId && editorWebViewController)
-                  return editorWebViewController.setAnnotation(
-                    { start: searchResult.start, end: searchResult.end },
-                    'find-result-highlight',
-                    'find-current-result',
-                  );
-                return undefined;
-              }),
-          (e) => logger.warn(`Find: failed to update editor: ${getErrorMessage(e)}`),
-        );
+      switch (target.kind) {
+        case 'referencePanel':
+          // The scripture is showing in a read-only reference panel, which registers no web view
+          // controller — so activating its tab IS the navigation. `setVerseRefSetting` above
+          // already moved the panel's scroll group, so it renders the result's reference once
+          // shown. Bible texts and Commentaries share Find's Column 3 stack in Simple mode, so
+          // activating one necessarily hides Find; that is the point of this gesture, and
+          // single-click preview is the way to keep Find in front.
+          papi.window.setFocus({ focusType: 'webView', id: target.webViewId });
+          break;
+        case 'textCollection':
+          // The scripture is showing only in a Text Collection cell (never reached when any
+          // reference panel shows it, Model text included). The scroll group has already moved;
+          // activate the grid's tab and ask it to reveal the cell. In Simple mode this hides Find,
+          // as activating Bible texts does. Hidden case: the grid holds the reveal until its tab is
+          // shown and its resources have loaded. setFocus goes first because it restores the
+          // iframe's last focused element and the reveal's focus must land after it; that holds
+          // only because the reveal runs later, in a React effect — do not make it synchronous.
+          papi.window.setFocus({ focusType: 'webView', id: target.webViewId });
+          if (!textCollectionWebViewController) {
+            // The controller resolves asynchronously after the target changes, so it can still be
+            // missing when the result is activated right away.
+            logger.debug(
+              `Find: activated the Text Collection tab without revealing ${target.projectId} because its controller is not available yet`,
+            );
+            break;
+          }
+          callControllerSafely(
+            () => textCollectionWebViewController.revealResource(target.projectId),
+            (e) =>
+              logger.warn(
+                `Find: failed to reveal ${target.projectId} in the Text Collection: ${getErrorMessage(e)}`,
+              ),
+          );
+          break;
+        case 'editor': {
+          // Always set for this target; checked again so the type narrows.
+          if (!editorWebViewController) break;
+          papi.window.setFocus({ focusType: 'webView', id: target.webViewId });
+          // Await selectRange before setAnnotation so the websocket is settled (avoids
+          // "Tried to send payload while not connected" races). Wrapped because the tab can close
+          // between this callback being handed to the result list and the user activating it,
+          // leaving a revoked proxy whose property read throws synchronously — see
+          // `callControllerSafely`.
+          lastEditorSelectRequestRef.current = searchResult;
+          callControllerSafely(
+            () =>
+              editorWebViewController
+                .selectRange({ start: searchResult.start, end: searchResult.end })
+                .then(
+                  () =>
+                    callControllerSafely(
+                      () =>
+                        editorWebViewController.setAnnotation(
+                          { start: searchResult.start, end: searchResult.end },
+                          'find-result-highlight',
+                          'find-current-result',
+                        ),
+                      (e) =>
+                        logger.warn(
+                          `Find: failed to highlight result in editor: ${getErrorMessage(e)}`,
+                        ),
+                    ),
+                  (e) => fallBackToResultVerse(searchResult, e),
+                ),
+            (e) => fallBackToResultVerse(searchResult, e),
+          );
+          break;
+        }
+        default:
+          // Nothing to activate: no tab shows the scripture, only Model text shows it (already
+          // on screen and following the scroll group), or the editor's controller is not ready.
+          break;
       }
     },
     [
       editorWebViewController,
       targetEditorWebViewId,
       targetReferencePanelWebViewId,
+      isShownInReferencePanel,
+      targetTextCollectionWebViewId,
+      textCollectionWebViewController,
+      projectId,
       setVerseRefSetting,
+      fallBackToResultVerse,
     ],
   );
 
@@ -1849,18 +2037,20 @@ global.webViewComponent = function FindWebView({
     setFocusedResultIndex(undefined);
   }, []);
 
-  const handleReplace = useCallback(
-    async (resultIndex?: number) => {
-      if (isReplacing || !projectId) return;
-      const indexToReplace = resultIndex ?? focusedResultIndex;
-      if (indexToReplace === undefined || !replacePdp) return;
-
-      const result = results[indexToReplace];
-      if (!result || result.isHidden) return;
-
-      const usfmToInsert = preserveCase
-        ? applyPreserveCase(result.text ?? '', replaceTerm)
-        : replaceTerm;
+  /**
+   * Writes a single replacement, with everything around it. Assumes the user may replace it.
+   *
+   * @param usfmToInsert What to write, after any preserve-case change: the same text the marker
+   *   check was asked about, so what is written is what was decided on
+   */
+  const runReplace = useCallback(
+    async (
+      indexToReplace: number,
+      result: HidableFindResult,
+      usfmToInsert: string,
+      options?: ReplaceOptions,
+    ) => {
+      if (!replacePdp) return;
 
       const bookVerseRef = { book: result.start.verseRef.book, chapterNum: 1, verseNum: 0 };
       setIsReplacing(true);
@@ -1905,7 +2095,21 @@ global.webViewComponent = function FindWebView({
           return;
         }
 
-        await replacePdp.replace([{ start: result.start, end: result.end }], usfmToInsert);
+        const replaceOutcome = await replacePdp.replace(
+          [{ start: result.start, end: result.end }],
+          usfmToInsert,
+          [result.matchedUsfm],
+          options,
+        );
+
+        // The text changed after the search, so nothing was written: there is nothing to commit,
+        // mark, or revert. Keep focus near the user's place and re-search so the list matches the
+        // project as it now stands.
+        if (replaceOutcome.changedIndexes.length > 0) {
+          sonner(localizedStrings['%webView_find_replace_textChangedError%']);
+          await reSearchAfterReplace(indexToReplace);
+          return;
+        }
 
         // Commits resulting changes from the replace to the version history
         try {
@@ -1970,40 +2174,120 @@ global.webViewComponent = function FindWebView({
           // rather than jumping back to the first after the re-search completes.
           pendingAdvanceIndexRef.current = indexToReplace;
         }
-        if (!isMountedRef.current) return;
         // Skip re-search when the revert succeeded — the book is restored to its pre-replace
         // state so the existing results are still valid, and re-searching would cause a flicker.
-        if (!(isCancelled && revertSucceeded)) {
-          isPostReplaceSearchRef.current = true;
-          await handleStartSearchRef.current();
-        }
+        if (!(isCancelled && revertSucceeded)) await reSearchAfterReplace();
       } catch (error) {
-        if (getErrorMessage(error).includes(STRUCTURE_PROTECTED_ERROR)) {
+        const message = getErrorMessage(error);
+        if (message.includes(STRUCTURE_PROTECTED_ERROR)) {
           sonner(localizedStrings['%webView_find_replace_structureProtectedError%']);
+        } else if (message.includes(ONE_ENDED_MARKER_ERROR)) {
+          sonner(
+            buildSkippedMatchMessage('oneEndedMarker', result, localizedStrings, localizedBookData),
+          );
+        } else if (message.includes(MARKER_DELETION_ERROR)) {
+          sonner(localizedStrings['%webView_find_replace_markerDeletionError_2%']);
         } else {
-          logger.error(`Error replacing result: ${getErrorMessage(error)}`);
+          logger.error(`Error replacing result: ${message}`);
         }
       } finally {
         setIsReplacing(false);
       }
     },
     [
-      focusedResultIndex,
-      isReplacing,
+      localizedBookData,
       localizedStrings,
-      preserveCase,
+      reSearchAfterReplace,
       replacePdp,
       replaceTerm,
-      results,
       usfmBookPdp,
       searchTerm,
       projectId,
     ],
   );
 
-  const handleReplaceAll = useCallback(async () => {
-    if (isReplacing || !replacePdp || !projectId) return;
+  const markerReplacePrompt = useMarkerReplacePrompt({
+    results,
+    resultsRef,
+    isStructureProtected,
+    canReplace: isEditable && activeMode === 'replace',
+    runReplace,
+    localizedStrings,
+    localizedBookData,
+  });
+  const { replaceOrAsk } = markerReplacePrompt;
 
+  // When scripture changes externally in Replace mode, auto-re-run find so positions stay fresh.
+  //
+  // An open marker prompt holds the re-search off, as a replace in progress does, and the re-search
+  // runs once the prompt closes. Re-searching would empty the list and close the prompt under the
+  // user, and a toolbar Replace pressed next would act on whatever result was selected after it.
+  // The editor saving a typed change as the Replace click takes its focus is enough to cause that.
+  // Holding off is safe: a confirm writes only if the match still reads as the user saw it, since
+  // `replace()` checks it against `expectedUsfm`.
+  //
+  // Hidden case: the re-search does not wait for the tab to be shown, while an open prompt holds it
+  // off whether the tab is shown or not, so a prompt left open on a hidden tab is still there, about
+  // the same match, when the tab is shown again.
+  const { isPromptOpen: isMarkerPromptOpen } = markerReplacePrompt;
+  useEffect(() => {
+    if (activeMode !== 'replace') return;
+    if (scriptureDataBaselineRef.current === undefined) return; // No baseline yet
+    if (isReplacing || isMarkerPromptOpen) return;
+    if (searchStatus === 'running' || searchStatus === undefined) return;
+    if (!monitoredScope) return; // No previous search to re-run
+    if (scriptureDataForChangeDetection === undefined) return;
+    if (scriptureDataForChangeDetection === scriptureDataBaselineRef.current) return;
+
+    // External change detected — update baseline and re-run find to refresh positions
+    scriptureDataBaselineRef.current = scriptureDataForChangeDetection;
+    handleStartSearchRef.current();
+  }, [
+    scriptureDataForChangeDetection,
+    activeMode,
+    isReplacing,
+    isMarkerPromptOpen,
+    searchStatus,
+    monitoredScope,
+  ]);
+
+  const handleReplace = useCallback(
+    async (resultIndex?: number) => {
+      if (isReplacing || !projectId || boundProjectUnsupportedReason) return;
+      const indexToReplace = resultIndex ?? focusedResultIndex;
+      if (indexToReplace === undefined || !replacePdp) return;
+
+      const result = results[indexToReplace];
+      if (!result || result.isHidden) return;
+
+      // Decided on what will be written, and before the version-history commit, so that backing
+      // out of the prompt leaves no trace. Kept with the prompt, so a confirm writes this text even
+      // if the replace term or preserve case changes while the prompt is open.
+      await replaceOrAsk(
+        indexToReplace,
+        result,
+        getUsfmToInsert(result, replaceTerm, preserveCase),
+      );
+    },
+    [
+      boundProjectUnsupportedReason,
+      focusedResultIndex,
+      isReplacing,
+      preserveCase,
+      projectId,
+      replaceOrAsk,
+      replacePdp,
+      replaceTerm,
+      results,
+    ],
+  );
+
+  const handleReplaceAll = useCallback(async () => {
+    if (isReplacing || !replacePdp || !projectId || boundProjectUnsupportedReason) return;
+
+    // Set when a batch wrote and could not be rolled back, so the catch below knows the project is
+    // still holding replacements the user never got told about.
+    let didLeaveBooksModified = false;
     setIsReplacing(true);
     try {
       // Load all remaining results before replacing so we don't miss any.
@@ -2029,8 +2313,35 @@ global.webViewComponent = function FindWebView({
       // Sync any newly loaded results into state
       if (allResults.length > resultsRef.current.length) setResults(allResults);
 
-      const visibleResultsList = allResults.filter((r) => !r.isHidden);
-      if (visibleResultsList.length === 0) return;
+      const candidateResultsList = allResults.filter((r) => !r.isHidden);
+      if (candidateResultsList.length === 0) return;
+
+      // Replace All never asks, so it takes only the results a single Replace would write without
+      // asking: those deleting no marker, leaving no pair with one end, and changing no locked
+      // structure. `replace()` makes the same decision and refuses the whole book's batch over one
+      // range it rejects, so skip the rest here so the others still go through, and say how many
+      // were skipped rather than reporting a count that silently excludes them. Each is judged
+      // against what would be written for it, after any preserve-case change.
+      const visibleResultsList = candidateResultsList.filter(
+        (r) =>
+          getMarkerReplaceAction(
+            r,
+            getUsfmToInsert(r, replaceTerm, preserveCase),
+            isStructureProtected,
+          ) === 'replace',
+      );
+      const skippedCount = candidateResultsList.length - visibleResultsList.length;
+      if (visibleResultsList.length === 0) {
+        sonner(
+          skippedCount === 1
+            ? localizedStrings['%webView_find_replace_skippedAllOneResult_2%']
+            : formatReplacementString(
+                localizedStrings['%webView_find_replace_skippedAllNResults_2%'],
+                { skippedCount: skippedCount.toString() },
+              ),
+        );
+        return;
+      }
 
       let isCommitSuccess = false;
       // Also commits changes to the version history
@@ -2071,7 +2382,7 @@ global.webViewComponent = function FindWebView({
       }
 
       const usfmToInsert = preserveCase
-        ? visibleResultsList.map((r) => applyPreserveCase(r.text ?? '', replaceTerm))
+        ? visibleResultsList.map((r) => getUsfmToInsert(r, replaceTerm, preserveCase))
         : replaceTerm;
 
       // Snapshot all affected books' USFM before replacing so cancel/revert can restore them
@@ -2089,34 +2400,88 @@ global.webViewComponent = function FindWebView({
       // Group results by book and call replace() once per book (API requires all ranges in same book).
       const bookGroupMap = new Map<
         string,
-        {
-          ranges: { start: HidableFindResult['start']; end: HidableFindResult['end'] }[];
-          insertions: string[];
-        }
+        { results: HidableFindResult[]; insertions: string[] }
       >();
       visibleResultsList.forEach((r, i) => {
         const bookId = r.start.verseRef.book;
-        if (!bookGroupMap.has(bookId)) bookGroupMap.set(bookId, { ranges: [], insertions: [] });
+        if (!bookGroupMap.has(bookId)) bookGroupMap.set(bookId, { results: [], insertions: [] });
         // TypeScript doesn't know that bookId is guaranteed to be in bookGroupMap here, but the
         // preceding `if` ensures it was just inserted if missing, so the `!` assertion is safe.
         // eslint-disable-next-line no-type-assertion/no-type-assertion
         const group = bookGroupMap.get(bookId)!;
-        group.ranges.push({ start: r.start, end: r.end });
+        group.results.push(r);
         group.insertions.push(Array.isArray(usfmToInsert) ? usfmToInsert[i] : usfmToInsert);
       });
-      await Promise.all(
-        [...bookGroupMap.values()].map(({ ranges, insertions }) =>
-          replacePdp.replace(ranges, preserveCase ? insertions : insertions[0]),
+      // `replace()` is all-or-nothing per book, but Replace All issues one call per book. If one
+      // book's batch is refused, the books that already wrote are committed — so settle every call
+      // and roll the written books back from the snapshots before surfacing the failure. Using
+      // `Promise.all` here would jump straight to the catch, skipping the revert window below and
+      // leaving a partial cross-book write with no way to undo it.
+      const rangeCountsInReplaceOrder = [...bookGroupMap.values()].map(
+        ({ results: groupResults }) => groupResults.length,
+      );
+      const replaceOutcomes = await Promise.allSettled(
+        [...bookGroupMap.values()].map(({ results: groupResults, insertions }) =>
+          replacePdp.replace(
+            groupResults.map((r) => ({ start: r.start, end: r.end })),
+            preserveCase ? insertions : insertions[0],
+            groupResults.map((r) => r.matchedUsfm),
+          ),
         ),
       );
-      const count = visibleResultsList.length;
-      const replacedAllToastId = sonner(
-        count === 1
-          ? localizedStrings['%webView_find_replacedOneOccurrence%']
-          : formatReplacementString(localizedStrings['%webView_find_replacedNOccurrences%'], {
-              count: count.toString(),
-            }),
+      const firstReplaceRejection = replaceOutcomes.find(
+        (outcome) => outcome.status === 'rejected',
       );
+      if (firstReplaceRejection) {
+        // Only the books whose call fulfilled were written — `replace()` is all-or-nothing per
+        // book, so a refused book still holds exactly what it held before. Writing its snapshot
+        // back would overwrite whatever someone else changed in it since the snapshot was taken,
+        // and the likeliest non-sentinel rejection is the PDP exhausting its cache-invalidation
+        // retries, which is precisely the case where someone else was editing.
+        // A fulfilled book whose every range was skipped as changed wrote nothing either.
+        const { writtenBookSnapshots, writtenBookIdsWithoutSnapshot } = selectWrittenBookSnapshots(
+          bookSnapshots,
+          [...bookGroupMap.keys()],
+          replaceOutcomes,
+          rangeCountsInReplaceOrder,
+        );
+        if (writtenBookIdsWithoutSnapshot.length > 0) {
+          didLeaveBooksModified = true;
+          logger.error(
+            `Replace all partially failed and no snapshot was available to roll back ${writtenBookIdsWithoutSnapshot.join(', ')}`,
+          );
+        }
+        if (
+          writtenBookSnapshots.size > 0 &&
+          !(usfmBookPdp && (await revertBookSnapshots(writtenBookSnapshots, usfmBookPdp)))
+        ) {
+          didLeaveBooksModified = true;
+          logger.error('Replace all partially failed and the rollback did not succeed');
+        }
+        throw firstReplaceRejection.reason;
+      }
+      // Every call fulfilled here, so each outcome says which of its book's results were skipped
+      // because their text changed after the search. Those were never written.
+      const changedResults = getChangedResults(
+        [...bookGroupMap.values()],
+        replaceOutcomes.map((outcome) =>
+          outcome.status === 'fulfilled' ? outcome.value : { changedIndexes: [] },
+        ),
+      );
+      const replacedCount = visibleResultsList.length - changedResults.size;
+      // One template per outcome rather than two sentences joined in code: only the translation
+      // can decide whether its language needs a period, a separator, or a different word order
+      // between the two clauses, and only it can inflect each count for its own plural rules.
+      const replacedAllToastId = sonner(
+        buildReplacedAllMessage(localizedStrings, replacedCount, skippedCount, changedResults.size),
+      );
+
+      // Nothing was written, so there is nothing to commit, mark, or revert: go straight to a
+      // re-search so the list matches the project as it now stands.
+      if (replacedCount === 0) {
+        await reSearchAfterReplace();
+        return;
+      }
 
       // Commits resulting changes from the replace to the version history
       try {
@@ -2147,9 +2512,10 @@ global.webViewComponent = function FindWebView({
       // Functional form, like every other write on the replace path: `allResults` is a snapshot from
       // before the batches were loaded, so writing it directly would resurrect whatever the results
       // have become since — including results that were deliberately emptied.
+      const replacedResultKeys = new Set(visibleResultsList.filter((r) => !changedResults.has(r)));
       setResults((prev) =>
         prev.map((r) => {
-          if (r.isHidden) return r;
+          if (r.isHidden || !replacedResultKeys.has(r)) return r;
           return { ...r, isReplaced: true };
         }),
       );
@@ -2161,8 +2527,16 @@ global.webViewComponent = function FindWebView({
       let revertSucceeded = false;
       if (isCancelled) {
         if (!isMountedRef.current) return; // Unmount — keep the replacement, don't revert
-        if (bookSnapshots.size > 0 && usfmBookPdp) {
-          revertSucceeded = await revertBookSnapshots(bookSnapshots, usfmBookPdp);
+        // Only the books that wrote at least one range: a book whose every range was skipped as
+        // changed still holds what someone else put there, which its snapshot would overwrite.
+        const { writtenBookSnapshots } = selectWrittenBookSnapshots(
+          bookSnapshots,
+          [...bookGroupMap.keys()],
+          replaceOutcomes,
+          rangeCountsInReplaceOrder,
+        );
+        if (writtenBookSnapshots.size > 0 && usfmBookPdp) {
+          revertSucceeded = await revertBookSnapshots(writtenBookSnapshots, usfmBookPdp);
         } else {
           logger.error('Error reverting replace all: book snapshots unavailable');
         }
@@ -2173,26 +2547,52 @@ global.webViewComponent = function FindWebView({
             setResults((prev) => prev.map((r) => ({ ...r, isReplaced: false })));
         }
       }
-      if (!isMountedRef.current) return;
-      // Skip re-search when the revert succeeded — the book is restored to its pre-replace
-      // state so the existing results are still valid, and re-searching would cause a flicker.
-      if (!(isCancelled && revertSucceeded)) {
-        isPostReplaceSearchRef.current = true;
-        await handleStartSearchRef.current();
-      }
+      if (
+        shouldSearchAgainAfterReplaceAll({
+          isCancelled,
+          isRevertSuccessful: revertSucceeded,
+          changedCount: changedResults.size,
+        })
+      )
+        await reSearchAfterReplace();
     } catch (error) {
-      if (getErrorMessage(error).includes(STRUCTURE_PROTECTED_ERROR)) {
+      const message = getErrorMessage(error);
+      if (message.includes(STRUCTURE_PROTECTED_ERROR)) {
         sonner(localizedStrings['%webView_find_replace_structureProtectedError%']);
+      } else if (message.includes(ONE_ENDED_MARKER_ERROR)) {
+        sonner(localizedStrings['%webView_find_replace_oneEndedMarkerError%']);
+      } else if (message.includes(MARKER_DELETION_ERROR)) {
+        sonner(localizedStrings['%webView_find_replace_markerDeletionError_2%']);
       } else {
-        logger.error(`Error replacing all results: ${getErrorMessage(error)}`);
+        // The sentinels are refusals: the project is untouched and the wording says why. Any other
+        // failure is a genuine error, and logging alone leaves the user watching a Replace All that
+        // stopped with no explanation.
+        logger.error(`Error replacing all results: ${message}`);
+        if (!didLeaveBooksModified)
+          papi.notifications.send({
+            message: localizedStrings['%webView_find_replace_failedMessage%'],
+            severity: 'error',
+          });
+      }
+      if (didLeaveBooksModified) {
+        papi.notifications.send({
+          message: localizedStrings['%webView_find_replace_rollbackFailedMessage%'],
+          severity: 'error',
+        });
+        // Those books still hold their replacements, so every offset in the result list points at
+        // text that has moved. Re-search so the list describes the project as it now stands.
+        await reSearchAfterReplace();
       }
     } finally {
       setIsReplacing(false);
     }
   }, [
+    boundProjectUnsupportedReason,
     isReplacing,
+    isStructureProtected,
     localizedStrings,
     preserveCase,
+    reSearchAfterReplace,
     replacePdp,
     replaceTerm,
     retrieveFindJobUpdate,
@@ -2229,81 +2629,88 @@ global.webViewComponent = function FindWebView({
   );
 
   return (
-    <Find
-      searchInputRef={searchInputRef}
-      onFocusSearchInput={focusSearchInput}
-      localizedStrings={localizedStrings}
-      scopeSelectorLocalizedStrings={scopeSelectorLocalizedStrings}
-      searchResultLocalizedStrings={searchResultLocalizedStrings}
-      projects={projects}
-      selectedProjectId={projectId}
-      selectedScrollGroupId={selectedScrollGroupId}
-      openTabs={projectSelectorOpenTabs}
-      isLoadingProjects={isLoadingProjects}
-      noOpenProjects={noOpenProjects}
-      onSelectProjectScrollGroup={handleSelectProjectScrollGroup}
-      onSelectProject={handleSelectProject}
-      onOpenProjectInGroup={handleOpenProjectInGroup}
-      searchTerm={searchTerm}
-      recentSearches={recentSearches}
-      scope={scope}
-      verseRef={verseRefSetting}
-      booksPresent={booksPresent}
-      hasExcludedExtraMaterial={hasExcludedExtraMaterial}
-      allowInvisibleCharacters={allowInvisibleCharacters}
-      selectedBookIds={selectedBookIds}
-      localizedBookData={localizedBookData}
-      shouldMatchCase={shouldMatchCase}
-      ignoreWhitespaceDifferences={ignoreWhitespaceDifferences}
-      ignoreDiacritics={ignoreDiacritics}
-      searchTextType={searchTextType}
-      wordRestriction={wordRestriction}
-      isRegexAllowed={isRegexAllowed}
-      activeMode={isSimpleMode ? 'find' : activeMode}
-      hideModeToggle={isSimpleMode}
-      hideScrollGroups={isSimpleMode}
-      replaceTerm={replaceTerm}
-      preserveCase={preserveCase}
-      previewOptions={previewOptions}
-      onPreviewOptionsChange={setStoredPreviewOptions}
-      isReplacing={isReplacing}
-      isStructureProtected={isStructureProtected}
-      isReplacementStructureChanging={isReplacementStructureChanging}
-      isEditable={isEditable}
-      results={results}
-      resultsByBook={resultsByBook}
-      focusedResultIndex={focusedResultIndex}
-      searchStatus={searchStatus}
-      searchError={searchError}
-      searchProgress={searchProgress}
-      totalNumberOfResults={totalNumberOfResults}
-      numberOfHiddenResults={numberOfHiddenResults}
-      isPostReplaceSearch={isPostReplaceSearch}
-      onSearchTermChange={setSearchTerm}
-      onStartSearch={handleStartSearch}
-      onStopSearch={handleStopSearch}
-      setScope={setScope}
-      onSelectedBookIdsChange={setSelectedBookIds}
-      setSearchTextType={setSearchTextType}
-      setWordRestriction={setWordRestriction}
-      setShouldMatchCase={setShouldMatchCase}
-      setIgnoreWhitespaceDifferences={setIgnoreWhitespaceDifferences}
-      setIgnoreDiacritics={setIgnoreDiacritics}
-      setIsRegexAllowed={setIsRegexAllowed}
-      onToggleMode={setActiveMode}
-      onReplaceTermChange={setReplaceTerm}
-      onPreserveCaseChange={setPreserveCase}
-      onFocusedResultChange={handleFocusedResultChange}
-      onResultFocus={handleFocusedResultChange}
-      onResultDoubleClick={handleOpenAtResult}
-      onResultReferenceClick={handleOpenAtResult}
-      onHideResult={handleHideResult}
-      onReplace={handleReplace}
-      onReplaceAll={handleReplaceAll}
-      onCancelReplace={handleCancelReplace}
-      onResultsScroll={handleResultsScroll}
-      getBookUsj={getBookUsj}
-      logger={logger}
-    />
+    <>
+      <Find
+        searchInputRef={searchInputRef}
+        onFocusSearchInput={focusSearchInput}
+        localizedStrings={localizedStrings}
+        scopeSelectorLocalizedStrings={scopeSelectorLocalizedStrings}
+        searchResultLocalizedStrings={searchResultLocalizedStrings}
+        projects={projects}
+        selectedProjectId={projectId}
+        selectedScrollGroupId={selectedScrollGroupId}
+        openTabs={projectSelectorOpenTabs}
+        isLoadingProjects={isLoadingProjects}
+        noOpenProjects={noOpenProjects}
+        onSelectProjectScrollGroup={handleSelectProjectScrollGroup}
+        onSelectProject={handleSelectProject}
+        onOpenProjectInGroup={handleOpenProjectInGroup}
+        searchTerm={searchTerm}
+        recentSearches={recentSearches}
+        scope={scope}
+        verseRef={verseRefSetting}
+        booksPresent={booksPresent}
+        hasExcludedExtraMaterial={hasExcludedExtraMaterial}
+        allowInvisibleCharacters={allowInvisibleCharacters}
+        selectedBookIds={searchableBookIds}
+        localizedBookData={localizedBookData}
+        shouldMatchCase={shouldMatchCase}
+        ignoreWhitespaceDifferences={ignoreWhitespaceDifferences}
+        ignoreDiacritics={ignoreDiacritics}
+        searchTextType={searchTextType}
+        wordRestriction={wordRestriction}
+        isRegexAllowed={isRegexAllowed}
+        activeMode={isReplaceOffered ? activeMode : 'find'}
+        hideModeToggle={!isReplaceOffered}
+        // Markers are shown so the user can see what Replace would delete, so they go wherever
+        // Replace does. Nothing else in Simple mode exposes USFM markers.
+        shouldShowMarkers={isReplaceOffered}
+        hideScrollGroups={isSimpleMode}
+        replaceTerm={replaceTerm}
+        preserveCase={preserveCase}
+        previewOptions={previewOptions}
+        onPreviewOptionsChange={setStoredPreviewOptions}
+        isReplacing={isReplacing}
+        isStructureProtected={isStructureProtected}
+        isReplacementStructureChanging={isReplacementStructureChanging}
+        isEditable={isEditable}
+        results={results}
+        resultsByBook={resultsByBook}
+        focusedResultIndex={focusedResultIndex}
+        searchStatus={searchStatus}
+        searchError={openBlockedReasonKey ? undefined : searchError}
+        openBlockedMessage={openBlockedMessage}
+        searchProgress={searchProgress}
+        totalNumberOfResults={totalNumberOfResults}
+        numberOfHiddenResults={numberOfHiddenResults}
+        isPostReplaceSearch={isPostReplaceSearch}
+        onSearchTermChange={setSearchTerm}
+        onStartSearch={handleStartSearch}
+        onStopSearch={handleStopSearch}
+        setScope={setScope}
+        onSelectedBookIdsChange={selectBookIds}
+        setSearchTextType={setSearchTextType}
+        setWordRestriction={setWordRestriction}
+        setShouldMatchCase={setShouldMatchCase}
+        setIgnoreWhitespaceDifferences={setIgnoreWhitespaceDifferences}
+        setIgnoreDiacritics={setIgnoreDiacritics}
+        setIsRegexAllowed={setIsRegexAllowed}
+        onToggleMode={setActiveMode}
+        onReplaceTermChange={setReplaceTerm}
+        onPreserveCaseChange={setPreserveCase}
+        onFocusedResultChange={handleFocusedResultChange}
+        onResultFocus={handleFocusedResultChange}
+        onResultDoubleClick={handleOpenAtResult}
+        onResultReferenceClick={handleOpenAtResult}
+        onHideResult={handleHideResult}
+        onReplace={handleReplace}
+        onReplaceAll={IS_REPLACE_ALL_ENABLED ? handleReplaceAll : undefined}
+        onCancelReplace={handleCancelReplace}
+        onResultsScroll={handleResultsScroll}
+        getBookUsj={getBookUsj}
+        logger={logger}
+      />
+      <ReplaceMarkersPrompt {...markerReplacePrompt.promptProps} />
+    </>
   );
 };

@@ -37,13 +37,12 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import JSON5 from 'json5';
 
 import { compareStrings } from './compare';
 import { identify } from './identify';
 import { copyrightNoticeIn } from './credit';
 import { snapCopyrightText, vendoredLicenseText } from './vendored-text';
-import { classify, loadPolicy } from './policy';
+import { classify, loadPolicy, overlayFromEnv } from './policy';
 import {
   ACCEPT_SHRINK_ENV,
   REQUIRED_BUNDLES,
@@ -74,16 +73,48 @@ import {
 import { buildLock, writeLock, readLock, diffLock, diffDocument, diffShippingSet } from './lock';
 import { describeBlock, openPolicyQuestions, stalePolicyEntries } from './report';
 import { render, joinTexts } from './render';
-import { declaredLicenseField, readPackageNotices, readTextFile } from './package-files';
+import {
+  declaredLicenseField,
+  readCreditFiles,
+  readPackageNotices,
+  readTextFile,
+} from './package-files';
 import { messageOf, readJsonFile } from './read-json';
+import { assertProductMatchesPackaging, readPackagingConfig } from './product';
+import type { PackagingConfig } from './product';
+import {
+  assertSeparateProgramLinksRecorded,
+  assertSeparateProgramsRecorded,
+  assertSeparateProgramTextsAvailable,
+} from './separate-programs';
+import {
+  assertExternalExtensionsRecorded,
+  externalExtensionFolders,
+  externalExtensionNames,
+  extensionZipsIn,
+  itemizedCheckouts,
+} from './external-extensions';
+import {
+  checkoutStylesheetSpecifiers,
+  collectCheckoutPackages,
+  externalExtensionListing,
+  mergeCheckoutPackages,
+} from './external-extension-packages';
+import type { CheckoutPackages } from './external-extension-packages';
+import { assertNoDanglingLicensePointers } from './license-pointers';
 import type {
   CopiedPlatformLibrary,
   Detection,
+  ExternalExtension,
+  ExternalExtensionListing,
   Lock,
   MergedNugetPackage,
   NamedText,
+  Override,
   Policy,
+  ProductBlock,
   ReportRow,
+  SeparateProgram,
   ShippedPackage,
   SnapStagePackage,
 } from './types';
@@ -92,7 +123,8 @@ const REPO = path.resolve(__dirname, '..', '..', '..');
 const OUT = path.join(REPO, 'THIRD-PARTY-NOTICES.md');
 const LOCK = path.join(REPO, 'THIRD-PARTY-NOTICES.lock.json');
 const POLICY = path.join(__dirname, 'notices-policy.json');
-const ELECTRON_BUILDER = path.join(REPO, 'electron-builder.json5');
+/** Exported so `derived-invariants.test.ts` checks the SAME file this pipeline reads. */
+export const ELECTRON_BUILDER = path.join(REPO, 'electron-builder.json5');
 const MANIFESTS = path.join(REPO, '.notices', 'modules');
 const DEV_PACKAGES = path.join(REPO, 'dev-packages.json');
 
@@ -177,11 +209,11 @@ const SNAP_MIN_STAGE_PACKAGES = 8;
  * the notices cannot describe a different set than the one that ships. They are neither npm nor
  * NuGet packages, so nothing else in this pipeline can see them, but they ARE redistributed inside
  * the artifact - see the "Linux snap" section `render` writes from this list.
+ *
+ * Takes the already-parsed packaging config rather than reading it again, so
+ * `electron-builder.json5` is parsed exactly once per `buildReport` run - see the caller.
  */
-function snapStagePackages(): string[] {
-  const config: { snap?: { stagePackages?: string[] } } = JSON5.parse(
-    fs.readFileSync(ELECTRON_BUILDER, 'utf8'),
-  );
+function snapStagePackages(config: PackagingConfig): string[] {
   const staged = config.snap?.stagePackages ?? [];
   if (staged.length < SNAP_MIN_STAGE_PACKAGES)
     throw new Error(
@@ -308,6 +340,7 @@ function npmVerdict(pkg: ShippedPackage, detection: Detection, policy: Policy): 
         ),
       );
   const files = detection.files || [];
+  const exception = (policy.exceptions || []).find((entry) => entry.package === `npm:${pkg.name}`);
   const verdict = classify({
     name: pkg.name,
     version: pkg.version,
@@ -315,6 +348,9 @@ function npmVerdict(pkg: ShippedPackage, detection: Detection, policy: Policy): 
     declaredField,
     detection,
     policy,
+    // A reviewed exception's `creditFiles` name files no filename rule finds, so they are read here
+    // by path - and never for a `fromLock` package, whose folder is not evidence of what ships.
+    creditFileTexts: pkg.fromLock ? {} : readCreditFiles(pkg.dir, exception?.creditFiles),
   });
   // Only the file the verdict actually rests on, and 0 where it rests on none. A `|| files[0]`
   // fallback reports an ARBITRARY file's confidence wherever `matchedFile` is undefined - which is
@@ -348,6 +384,37 @@ function npmVerdict(pkg: ShippedPackage, detection: Detection, policy: Policy): 
 }
 
 /**
+ * The Notes cell for a NuGet row.
+ *
+ * A curated note replaces the nuspec copyright because it is the more specific statement about that
+ * package; the copyright itself is kept in its own field, which is what pairs with a canonical
+ * license text.
+ *
+ * The separate-program sentence is DERIVED from the link rather than left to the overlay's
+ * hand-typed `note`. The row is the only place a reader meets that package, and on its own it reads
+ * as an ordinary dependency listed under copyleft terms - the fact that answers that is the entry
+ * in the separate-programs section, which the row has to point at.
+ *
+ * The name is trimmed the way `applyOverride` trims it before looking the program up, so a value
+ * carrying stray whitespace resolves and renders as the same string.
+ *
+ * The link is not validated here, and does not need to be. `applyOverride` checks it for a row the
+ * override actually settles, and `assertSeparateProgramLinksRecorded` checks every recorded link
+ * against the table among the whole-set assertions in `buildReport` - which is what covers a row
+ * cleared by its own declared license, the case classification never routes through
+ * `applyOverride`. By the time this renders, the name resolves.
+ */
+export function nugetNote(pkg: MergedNugetPackage, override: Override): string {
+  const ships = pkg.assemblies?.length ? `Ships ${pkg.assemblies.join(', ')}.` : '';
+  const programName = String(override.separateProgram ?? '').trim();
+  const separate = programName
+    ? `Redistributed as the separate program "${programName}" - see "Third-party ` +
+      'programs redistributed as separate executables".'
+    : '';
+  return [ships, separate, override.note || pkg.copyright].filter(Boolean).join(' ');
+}
+
+/**
  * Composes one NuGet package's verdict.
  *
  * `nuget-license` reports nuspec metadata, not license files, so `detection` is always empty here
@@ -368,7 +435,6 @@ function npmVerdict(pkg: ShippedPackage, detection: Detection, policy: Policy): 
  */
 function nugetVerdict(pkg: MergedNugetPackage, policy: Policy): ReportRow {
   const override = (policy.overrides || {})[`nuget:${pkg.name}`] || {};
-  const ships = pkg.assemblies?.length ? `Ships ${pkg.assemblies.join(', ')}.` : '';
   return {
     ...pkg,
     // A nuspec DOES have a copyright field, so unlike the npm side this is a real second source
@@ -401,10 +467,7 @@ function nugetVerdict(pkg: MergedNugetPackage, policy: Policy): ReportRow {
     // Read by `nuget-set.ts` from the restored package folder, the same place its license files
     // come from. Without this `render.ts`'s NOTICE section could never fire for a NuGet package.
     notices: pkg.notices,
-    // A curated note replaces the nuspec copyright in the Notes column because it is the more
-    // specific statement about that package; the copyright itself is kept in its own field, which
-    // is what pairs with a canonical license text.
-    note: [ships, override.note || pkg.copyright].filter(Boolean).join(' '),
+    note: nugetNote(pkg, override),
   };
 }
 
@@ -518,12 +581,70 @@ export function withPlatformOnlyPackages(
 }
 
 /**
+ * The folder a checkout's `path` resolves against: the folder of the overlay when one is selected,
+ * since a downstream build records its itemized extensions there, and this file's otherwise.
+ */
+function policyFolder(): string {
+  return path.dirname(overlayFromEnv() ?? POLICY);
+}
+
+/**
+ * The packages each itemized checkout's bundles ship, collected against paranext-core's set.
+ *
+ * Every itemized checkout is collected, whichever platform packs its zips: the checkouts come from
+ * the policy table, not from the zips this run can see.
+ */
+function collectCheckouts(
+  policy: Policy,
+  corePackages: ShippedPackage[],
+  warmCache: 'throw' | 'report',
+): CheckoutPackages[] {
+  return itemizedCheckouts(
+    policy.externalExtensions || {},
+    policy.externalExtensionCheckouts || {},
+    policyFolder(),
+  ).map((checkout) =>
+    collectCheckoutPackages({ checkout, coreRepo: REPO, corePackages, warmCache }),
+  );
+}
+
+/**
+ * Paranext-core's set with the checkouts' own packages added, or paranext-core's set untouched when
+ * nothing is itemized - so a duplicate `name@version` in paranext-core's own set still reaches
+ * `buildLock`'s refusal.
+ */
+function withCheckoutPackages(
+  corePackages: ShippedPackage[],
+  checkouts: CheckoutPackages[],
+): ShippedPackage[] {
+  return checkouts.length ? mergeCheckoutPackages(corePackages, checkouts) : corePackages;
+}
+
+/**
+ * The extension zips in the folders the packaging config maps to `./extensions`, for the license
+ * pointer check. `platform` narrows to that platform's folders, as `externalExtensionFolders`
+ * does.
+ *
+ * A mapped folder that does not exist is skipped here; `externalExtensionNames` is what refuses it.
+ */
+function externalExtensionZips(platform?: typeof process.platform): string[] {
+  return externalExtensionFolders(readPackagingConfig(ELECTRON_BUILDER), platform)
+    .map((folder) => path.resolve(REPO, folder))
+    .filter((dir) => fs.existsSync(dir))
+    .flatMap((dir) => extensionZipsIn(dir).map((zip) => path.join(dir, zip)));
+}
+
+/**
  * The npm packages this build ships, checked against both floors and against the runtime
  * dependencies this repository declares.
+ *
+ * The set is paranext-core's own packages plus each itemized checkout's, merged before any floor or
+ * cross-check so that every one of them measures what the document will list.
  */
 function buildNpmShippingSet(policy: Policy): {
   npmPackages: ShippedPackage[];
   unresolvedStylesheetSpecifiers: string[];
+  checkouts: CheckoutPackages[];
 } {
   // Returns `{ packages, unresolvedStylesheetSpecifiers }`, not a bare array. The second field is
   // load-bearing: a stylesheet specifier that resolves to no installed package is SKIPPED rather
@@ -563,8 +684,11 @@ function buildNpmShippingSet(policy: Policy): {
       `  note: ${ACCEPT_SHRINK_ENV} is set, so a large drop against the committed lock is being ` +
         'accepted rather than refused. Check the removals in the diff before committing.',
     );
+  const corePackages = withPlatformOnlyPackages(packages, policy);
+  // `throw`, like paranext-core's own collection above: this run writes the artifact.
+  const checkouts = collectCheckouts(policy, corePackages, 'throw');
   const npmPackages = assertNpmNotShrunk(
-    assertNpmFloor(withPlatformOnlyPackages(packages, policy)),
+    assertNpmFloor(withCheckoutPackages(corePackages, checkouts)),
     committedNpmCount(),
     { accepted: acceptShrink },
   );
@@ -572,8 +696,12 @@ function buildNpmShippingSet(policy: Policy): {
   // second source rather than measuring the derived set against itself. Both assertions above are
   // measures of size, and size cannot see a package whose modules were never recorded: the set is
   // simply short by one, the document never gains the row, and no removal appears in any diff.
+  //
+  // This and the source-import check below read paranext-core's OWN set, not the merged one. Both
+  // match by name alone, so a checkout's copy of a package would hide paranext-core's manifests
+  // missing theirs.
   const missingDependencies = missingDirectDependencies(
-    npmPackages,
+    corePackages,
     readDirectDependencies(REPO),
     Object.keys(policy.unbundledDependencies || {}),
   );
@@ -604,7 +732,11 @@ function buildNpmShippingSet(policy: Policy): {
   // this repository bundles from `devDependencies` by convention - so the packages most likely to
   // ship are exactly the ones it cannot see.
   const exemptNames = Object.keys(policy.unbundledDependencies || {});
-  const missingImported = missingImportedPackages(npmPackages, importedPackages(REPO), exemptNames);
+  const missingImported = missingImportedPackages(
+    corePackages,
+    importedPackages(REPO),
+    exemptNames,
+  );
   if (missingImported.length)
     throw new Error(
       `${missingImported.length} package(s) imported by first-party source reach no bundle and ` +
@@ -619,7 +751,14 @@ function buildNpmShippingSet(policy: Policy): {
         '"unbundledDependencies" with a reason.',
     );
 
-  return { npmPackages, unresolvedStylesheetSpecifiers };
+  return {
+    npmPackages,
+    unresolvedStylesheetSpecifiers: [
+      ...unresolvedStylesheetSpecifiers,
+      ...checkoutStylesheetSpecifiers(checkouts),
+    ],
+    checkouts,
+  };
 }
 
 /** One verdict per shipped npm package, from what licensee read out of each directory. */
@@ -719,8 +858,12 @@ type BuiltReport = {
   snapCopyrightTexts: NamedText[];
   staticAssetNotices: NamedText[];
   copiedPlatformLibraries: Record<string, CopiedPlatformLibrary>;
+  separatePrograms: Record<string, SeparateProgram>;
+  externalExtensions: Record<string, ExternalExtension>;
+  externalExtensionListings: ExternalExtensionListing[];
   packedExtensions: string[];
   shipsElectron: boolean;
+  product: ProductBlock | undefined;
 };
 
 /**
@@ -775,6 +918,35 @@ export function assertCopiedPlatformLibraryIdsAllowed(policy: Policy): void {
 }
 
 /**
+ * The policy gates whose inputs are committed files and nothing else.
+ *
+ * The packaging config, the policy tables, and the evidence paths those tables name - no module
+ * manifest, no build output, no directory whose contents differ per platform. So every path that
+ * reads the policy at all can afford to run them, and they are spelled ONCE so that the two that do
+ * cannot diverge. `buildReport` is the natural place to add a gate and the one a developer runs
+ * locally; `verifyNpmShippingSet` is the only notices check the release workflows run. A gate that
+ * reaches the first and not the second does not run on the path that cuts a release.
+ *
+ * Deliberately NOT here: `assertExternalExtensionsRecorded`, whose input is a directory listing;
+ * `assertStaticAssetNoticesRecorded` and the copied-platform-library pair, which read build output.
+ * Each of those is called where it can actually answer, with the scope that path can establish.
+ */
+function assertCommittedPolicyGates(policy: Policy, packagingConfig: PackagingConfig): void {
+  assertProductMatchesPackaging(
+    policy.product,
+    packagingConfig,
+    path.relative(REPO, ELECTRON_BUILDER),
+  );
+  assertSeparateProgramsRecorded(
+    REPO,
+    policy.separatePrograms || {},
+    new Set([...policy.allowed, ...policy.copyleft]),
+  );
+  assertSeparateProgramTextsAvailable(policy.separatePrograms || {});
+  assertSeparateProgramLinksRecorded(policy.overrides || {}, policy.separatePrograms || {});
+}
+
+/**
  * Everything the document and its lock are written from, derived from this tree in one pass.
  *
  * Derives; never writes. `main` decides what becomes of the result - write the pair, diff it
@@ -800,7 +972,24 @@ export function buildReport(): BuiltReport {
 
   const policy = loadPolicy(POLICY);
 
-  const { npmPackages, unresolvedStylesheetSpecifiers } = buildNpmShippingSet(policy);
+  // Parsed once for the whole run - `assertProductMatchesPackaging` below, `externalExtensionNames`
+  // and `snapStagePackages` further down all read the same packaging config.
+  const packagingConfig = readPackagingConfig(ELECTRON_BUILDER);
+
+  // Refused before anything is derived: the product name goes into the first sentence of the
+  // document, and the rest read committed files this run has already paid to open.
+  assertCommittedPolicyGates(policy, packagingConfig);
+  // Every platform's mapped folders, because this is the run that WRITES the document and the
+  // document covers every platform. `verifyNpmShippingSet` narrows to the platform in hand. Run
+  // before the npm set is collected, because collecting it reads each itemized checkout this
+  // validates.
+  assertExternalExtensionsRecorded(
+    externalExtensionNames(REPO, packagingConfig),
+    policy.externalExtensions || {},
+    { checkouts: policy.externalExtensionCheckouts || {}, policyDir: policyFolder() },
+  );
+
+  const { npmPackages, unresolvedStylesheetSpecifiers, checkouts } = buildNpmShippingSet(policy);
   const npmVerdicts = classifyNpmPackages(npmPackages, policy);
 
   const { collected, directReferences, alwaysListed } = collectNugetClosure(policy);
@@ -815,7 +1004,7 @@ export function buildReport(): BuiltReport {
   const verdicts = [...npmVerdicts, ...nugetVerdicts];
   // Refused here rather than at render time: the document is written from this table, so a staged
   // library it does not classify has to stop the run before anything is produced from it.
-  const staged = snapStagePackages();
+  const staged = snapStagePackages(packagingConfig);
   assertSnapStagePackagesClassified(staged, policy.snapStagePackages || {});
 
   return {
@@ -849,12 +1038,21 @@ export function buildReport(): BuiltReport {
     // The fifth: native libraries copied out of the build machine itself, which no manifest
     // declares and no restore resolves - see `CopiedPlatformLibrary`.
     copiedPlatformLibraries: policy.copiedPlatformLibraries || {},
+    // The sixth: third-party programs redistributed as separate executables and invoked as
+    // subprocesses - see `SeparateProgram`.
+    separatePrograms: policy.separatePrograms || {},
+    // The seventh: extensions packed from other repositories, whose bundled dependencies no
+    // manifest here describes - see `ExternalExtension`.
+    externalExtensions: policy.externalExtensions || {},
+    // What the itemized ones bundle, one listing per checkout.
+    externalExtensionListings: checkouts.map(externalExtensionListing),
     // What the two prose sections are gated on, so neither can survive the thing it describes. The
     // extension set is the directory listing of `extensions/dist`, which is the tree an installer
     // packs; `electron` ships as a prebuilt runtime compiled into no bundle, so the policy's
     // `unbundledDependencies` entry is the record that it ships at all.
     packedExtensions: packedExtensionNames(REPO),
     shipsElectron: Boolean((policy.unbundledDependencies || {}).electron),
+    product: policy.product,
   };
 }
 
@@ -865,7 +1063,10 @@ export function buildReport(): BuiltReport {
  * `CI=false` and `CI=0` - the two spellings somebody uses to say the opposite - both select the CI
  * branch, after which the check hard-fails on a condition it has explicitly decided not to fail on
  * locally. `acceptShrinkFromEnv` (`shipping-set.ts`) reads its variable the same way for the same
- * reason; these two are the pipeline's only environment reads.
+ * reason; `overlayFromEnv` (`policy.ts`) is the third: these three are the only environment reads
+ * that change what the pipeline produces. `effectivePlatform` reads a fourth,
+ * `NOTICES_FORCE_PLATFORM`, which exists only so the degradation suite can turn the write refusal
+ * on and is deliberately one-way - it is not a knob this pipeline offers a caller.
  */
 export function inCi(env: typeof process.env = process.env): boolean {
   const raw = (env.CI || '').trim().toLowerCase();
@@ -914,7 +1115,8 @@ function verifyCommittedDocument(): Lock | undefined {
  * Deliberately narrower than `buildReport` + `diffLock` - see the module docstring for why license
  * identification and the NuGet closure do not need re-checking per platform. This calls only
  * `collectShippedPackages` (webpack's module manifests, the stylesheet leaf scan, and
- * `release/app`'s closure - `shipping-set.ts`) and `diffShippingSet` against the committed lock's
+ * `release/app`'s closure - `shipping-set.ts`), the same collection over each itemized extension
+ * checkout (`external-extension-packages.ts`), and `diffShippingSet` against the committed lock's
  * npm entries: no `identify` (Ruby), no `nuget-set` (dotnet), no network.
  *
  * It ALSO checks the document itself against the hash the lock records. This is the only notices
@@ -935,7 +1137,34 @@ function verifyNpmShippingSet() {
   const committed = verifyCommittedDocument();
   if (!committed) return;
 
+  // The committed-file gates live in `buildReport`, which this path deliberately does not reach -
+  // but they cost a policy read this function already pays for below, and running them here is what
+  // covers a release cut from a ref whose Linux `--verify` leg never ran.
+  let policy;
   try {
+    // Inside the try, like every other failure this path can produce: `--verify-shipping-set` is
+    // the only notices gate the release workflows run, and a missing overlay file or a moved
+    // evidence path escaping as a raw Node stack trace is exactly the shape this script's
+    // message-only convention exists to avoid.
+    policy = loadPolicy(POLICY);
+    const packagingConfig = readPackagingConfig(ELECTRON_BUILDER);
+    assertCommittedPolicyGates(policy, packagingConfig);
+    // Not a committed-file gate - it lists a directory - but this is the one path that runs beside
+    // a build that packages an installer, which is the only place it can answer at all. Without it
+    // the sequence is: a downstream drops a new extension zip into its mapped folder, does not
+    // regenerate notices (nothing about adding an extension looks like a notices change), and cuts
+    // a release. `--verify-document` is a hash compare of two unchanged committed files, so every
+    // release gate passes and the installer ships an extension whose bundled dependencies are
+    // itemized nowhere and whose omission the document does not record - the state this module
+    // exists to prevent. Scoped to `process.platform`, because the folders another platform's block
+    // maps are not copied in on this one.
+    assertExternalExtensionsRecorded(
+      externalExtensionNames(REPO, packagingConfig, process.platform),
+      policy.externalExtensions || {},
+      { checkouts: policy.externalExtensionCheckouts || {}, policyDir: policyFolder() },
+    );
+    const warmCache = inCi() ? 'throw' : 'report';
+
     ({
       packages: npmPackages,
       unresolvedStylesheetSpecifiers,
@@ -951,12 +1180,29 @@ function verifyNpmShippingSet() {
       // fails. Run by hand it meets the normal state of any tree that has been built twice, where
       // failing would report a difference it cannot trust, so it says so and stops instead.
       // Writing the artifact still refuses outright either way; only this check stops short.
-      warmCache: inCi() ? 'throw' : 'report',
+      warmCache,
     }));
     // The same union `buildReport` applies - see `withPlatformOnlyPackages`. Without it this check
     // compares a set missing the other platforms' packages against a lock that records them, and
     // reports every one as `removed:` on the platform that does not install them.
-    npmPackages = withPlatformOnlyPackages(npmPackages, loadPolicy(POLICY));
+    npmPackages = withPlatformOnlyPackages(npmPackages, policy);
+
+    // The itemized checkouts are measured against paranext-core's set, so they are collected only
+    // when that set can be trusted. A warm checkout bundle joins the skip below, named with its
+    // checkout so the reader knows which tree to rebuild.
+    const checkouts = warmBundles.length ? [] : collectCheckouts(policy, npmPackages, warmCache);
+    const warmCheckouts = checkouts.filter((collected) => collected.warmBundles.length);
+    warmBundles = [
+      ...warmBundles,
+      ...warmCheckouts.flatMap((collected) =>
+        collected.warmBundles.map((bundle) => `${collected.checkout.name}:${bundle}`),
+      ),
+    ];
+    unresolvedStylesheetSpecifiers = [
+      ...unresolvedStylesheetSpecifiers,
+      ...checkoutStylesheetSpecifiers(checkouts),
+    ];
+    npmPackages = withCheckoutPackages(npmPackages, checkouts);
 
     // BEFORE the floors, which is the whole point of the `report` mode above. Both floors measure
     // the derived set, and a warm cache is the one condition under which that set is known to be
@@ -967,6 +1213,12 @@ function verifyNpmShippingSet() {
     // warm cache produced. Only the SHIPPING SET half stops here: the document check above has
     // already run, because it rests on two committed files rather than on the manifests.
     if (warmBundles.length) {
+      const checkoutRebuilds = warmCheckouts
+        .map(
+          (collected) =>
+            `  and in ${collected.checkout.root}, from a cold webpack cache: npm run package\n`,
+        )
+        .join('');
       console.log(
         `Verified ${path.relative(REPO, OUT)} against the hash its lock records.\n` +
           `Skipped the npm shipping set: ${warmBundles.join(', ')} ` +
@@ -974,7 +1226,7 @@ function verifyNpmShippingSet() {
           "cache, whose module list can be short, so this platform's npm shipping set cannot be " +
           'compared against the committed lock.\n' +
           '  To run that half too: rm -rf node_modules/.cache/webpack-* && npm run build\n' +
-          '  CI builds are always cold, so this check runs there in full.',
+          `${checkoutRebuilds}  CI builds are always cold, so this check runs there in full.`,
       );
       return;
     }
@@ -1246,7 +1498,30 @@ function writeArtifactPair(report: BuiltReport, lock: Lock, rendered: string): v
   console.log(`Wrote ${path.relative(REPO, OUT)}: ${npm} npm packages, ${nuget} NuGet packages.`);
 }
 
-export function main(): void {
+/**
+ * Refuses a license pointer whose file does not ship, in this build's output or in the external
+ * extension zips `platform`'s folders hold (every platform's when it is omitted). Not run for
+ * `--verify-document`, which reads two committed files and nothing else.
+ *
+ * @returns Whether every pointer resolved; `exitCode` is set when one did not.
+ */
+async function checkLicensePointers(
+  platform: typeof process.platform | undefined,
+): Promise<boolean> {
+  try {
+    await assertNoDanglingLicensePointers({
+      repo: REPO,
+      externalZips: externalExtensionZips(platform),
+    });
+    return true;
+  } catch (err) {
+    console.error(`\nERROR: ${messageOf(err)}\n`);
+    process.exitCode = 1;
+    return false;
+  }
+}
+
+export async function main(): Promise<void> {
   const verifyOnly = process.argv.includes('--verify');
   const verifyShippingSetOnly = process.argv.includes('--verify-shipping-set');
   const verifyDocumentOnly = process.argv.includes('--verify-document');
@@ -1259,10 +1534,18 @@ export function main(): void {
     return;
   }
 
+  // The shipping-set check runs the pointer check AFTER its own, and whatever its own concluded, so
+  // a pointer failure never hides the document-hash verdict; both failures are reported. It checks
+  // the zips this platform packs.
   if (verifyShippingSetOnly) {
     verifyNpmShippingSet();
+    await checkLicensePointers(process.platform);
     return;
   }
+
+  // The full run checks every platform's zips, because the document covers every platform, and
+  // checks them first: a pointer failure is a reason not to write the document at all.
+  if (!(await checkLicensePointers(undefined))) return;
 
   let report;
   try {
@@ -1305,4 +1588,8 @@ export function main(): void {
 // Guarded rather than called unconditionally, so `buildReport` can be imported and driven without
 // the side effects of a full run - writing the artifact, writing the lock, setting an exit code.
 // That is what `degradation.test.ts` and `verify-shipping-set.test.ts` rest on.
-if (require.main === module) main();
+if (require.main === module)
+  main().catch((err) => {
+    console.error(`\nERROR: ${messageOf(err)}\n`);
+    process.exitCode = 1;
+  });

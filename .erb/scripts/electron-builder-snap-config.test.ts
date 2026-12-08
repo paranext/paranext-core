@@ -9,20 +9,7 @@ import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
 import JSON5 from 'json5';
 import { parse as parseYaml } from 'yaml';
-
-/**
- * The GNOME platform content snap that pairs with each snap base.
- *
- * These must stay in step: a base and a platform snap from different Ubuntu releases put the app's
- * staged libraries and the mounted platform libraries out of sync, and the app fails to launch. The
- * full rationale lives beside `base` in `electron-builder.json5`.
- */
-const GNOME_PLATFORM_BY_BASE: Readonly<Record<string, string>> = {
-  core18: 'gnome-3-28-1804',
-  core20: 'gnome-3-38-2004',
-  core22: 'gnome-42-2204',
-  core24: 'gnome-46-2404',
-};
+import { GNOME_PLATFORM_BY_BASE, GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
 
 /**
  * The Ubuntu runner each snap base is built on.
@@ -40,7 +27,7 @@ const UBUNTU_RUNNER_BY_BASE: Readonly<Record<string, string>> = {
   core24: 'ubuntu-24.04',
 };
 
-/** Workflows that pin the Linux runner the snap is built on, via an `OS_LINUX` env value. */
+/** Workflows that pin the Linux runner the snap is built on, in their job's `strategy.matrix`. */
 const LINUX_RUNNER_WORKFLOWS = ['test.yml', 'package-main.yml', 'publish.yml'];
 
 /**
@@ -51,9 +38,6 @@ const LINUX_RUNNER_WORKFLOWS = ['test.yml', 'package-main.yml', 'publish.yml'];
  * silent divergence is not, which is what the test below is for.
  */
 const SNAP_TOOLS_STEP_NAME = 'Install snap tools on Linux';
-
-/** Mount point the snap's launch scripts read the GNOME platform from. */
-const GNOME_PLATFORM_TARGET = '$SNAP/gnome-platform';
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
@@ -68,6 +52,7 @@ type PlugAttributes = {
   interface?: string;
   target?: string;
   'default-provider'?: string;
+  content?: string;
 };
 
 /** A found plug, keyed by the name it is declared under. */
@@ -182,11 +167,34 @@ function readAppBuilderLibPatches(): string[] {
     .map((name) => readFileSync(path.join(patchesDir, name), 'utf8'));
 }
 
-/** The `OS_LINUX` runner each snap-building workflow pins, named so a failure says which one. */
-function readWorkflowLinuxRunners(): { workflow: string; runner: string | undefined }[] {
+/** The jobs of a workflow under `.github/workflows/`, parsed, keeping only well-formed entries. */
+function readWorkflowJobs(workflow: string): Record<string, unknown>[] {
+  const parsed: unknown = parseYaml(
+    readFileSync(path.join(REPO_ROOT, '.github', 'workflows', workflow), 'utf8'),
+  );
+  return (isRecord(parsed) && isRecord(parsed.jobs) ? Object.values(parsed.jobs) : []).filter(
+    isRecord,
+  );
+}
+
+/**
+ * The `ubuntu-*` labels in each snap-building workflow's matrix (an `os` list or `include[].os`),
+ * named so a failure says which workflow. The prefix picks the Linux leg out of the other OSes, so
+ * a Linux leg on a label without it is not counted.
+ */
+function readWorkflowLinuxRunners(): { workflow: string; runners: string[] }[] {
   return LINUX_RUNNER_WORKFLOWS.map((workflow) => {
-    const contents = readFileSync(path.join(REPO_ROOT, '.github', 'workflows', workflow), 'utf8');
-    return { workflow, runner: /^\s*OS_LINUX:\s*(\S+)/m.exec(contents)?.[1] };
+    const runners = readWorkflowJobs(workflow)
+      .map((job) => (isRecord(job.strategy) ? job.strategy.matrix : undefined))
+      .filter(isRecord)
+      .flatMap((matrix): unknown[] => [
+        ...(Array.isArray(matrix.os) ? matrix.os : []),
+        ...(Array.isArray(matrix.include)
+          ? matrix.include.filter(isRecord).map((entry) => entry.os)
+          : []),
+      ])
+      .filter((label): label is string => typeof label === 'string' && label.startsWith('ubuntu-'));
+    return { workflow, runners };
   });
 }
 
@@ -200,17 +208,61 @@ function readWorkflowLinuxRunners(): { workflow: string; runner: string | undefi
  */
 function readSnapToolsSteps(): { workflow: string; step: WorkflowStep | undefined }[] {
   return LINUX_RUNNER_WORKFLOWS.map((workflow) => {
-    const parsed: unknown = parseYaml(
-      readFileSync(path.join(REPO_ROOT, '.github', 'workflows', workflow), 'utf8'),
-    );
-    const jobs: unknown[] =
-      isRecord(parsed) && isRecord(parsed.jobs) ? Object.values(parsed.jobs) : [];
-    const step = jobs
-      .filter(isRecord)
+    const step = readWorkflowJobs(workflow)
       .flatMap((job) => (Array.isArray(job.steps) ? job.steps : []))
       .filter(isRecord)
       .find((candidate) => candidate.name === SNAP_TOOLS_STEP_NAME);
     return { workflow, step };
+  });
+}
+
+/** The cap every remote-service step carries, as the header comment of each workflow states. */
+const REMOTE_STEP_TIMEOUT_MINUTES = 90;
+
+/** The job-level backstop for whatever the step caps miss. */
+const JOB_TIMEOUT_MINUTES = 180;
+
+/**
+ * Every `timeout-minutes` value in each snap-building workflow, split into job and step values and
+ * de-duplicated, named so a failure says which workflow drifted.
+ */
+function readWorkflowTimeouts(): { workflow: string; job: unknown[]; steps: unknown[] }[] {
+  return LINUX_RUNNER_WORKFLOWS.map((workflow) => {
+    // A job that calls a reusable workflow (`uses:`) cannot carry `timeout-minutes`; its timeouts
+    // are those of the called workflow's own jobs.
+    const jobs = readWorkflowJobs(workflow).filter((job) => !('uses' in job));
+    const steps = jobs
+      .flatMap((job) => (Array.isArray(job.steps) ? job.steps : []))
+      .filter(isRecord)
+      .filter((step) => 'timeout-minutes' in step)
+      .map((step) => step['timeout-minutes']);
+    return {
+      workflow,
+      job: [...new Set(jobs.map((job) => job['timeout-minutes']))],
+      steps: [...new Set(steps)],
+    };
+  });
+}
+
+/** The npm script that checks the built snap's own metadata, as a workflow would invoke it. */
+const SNAP_METADATA_CHECK = 'npm run assert:snap-metadata';
+
+/**
+ * Whether one workflow's text invokes the snap metadata check.
+ *
+ * Split out from the reader below so it can be exercised against a workflow that does NOT invoke
+ * it. Every real workflow does, so a predicate asserted only against those would pass just as
+ * happily if it always returned true.
+ */
+function workflowInvokesSnapMetadataCheck(contents: string): boolean {
+  return contents.includes(SNAP_METADATA_CHECK);
+}
+
+/** Whether each snap-building workflow invokes the check, named so a failure says which one. */
+function readWorkflowSnapMetadataChecks(): { workflow: string; checks: boolean }[] {
+  return LINUX_RUNNER_WORKFLOWS.map((workflow) => {
+    const contents = readFileSync(path.join(REPO_ROOT, '.github', 'workflows', workflow), 'utf8');
+    return { workflow, checks: workflowInvokesSnapMetadataCheck(contents) };
   });
 }
 
@@ -241,7 +293,7 @@ describe('electron-builder snap configuration', () => {
     // snap -- the same class of mismatch this whole guard exists to prevent.
     const expected = UBUNTU_RUNNER_BY_BASE[readSnapBase()];
     expect(readWorkflowLinuxRunners()).toEqual(
-      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, runner: expected })),
+      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, runners: [expected] })),
     );
   });
 
@@ -263,6 +315,42 @@ describe('electron-builder snap configuration', () => {
     expect(others).toEqual(others.map(({ workflow }) => ({ workflow, step: reference.step })));
   });
 
+  it('bounds steps and jobs with the same timeouts in every snap-building workflow', () => {
+    // The three workflows run the same remote calls against the same services, so a cap raised or
+    // lowered in one file and not the others leaves one leg failing a slow run the rest survive.
+    // An empty `steps` list fails here too, so dropping every cap cannot pass as agreement.
+    expect(REMOTE_STEP_TIMEOUT_MINUTES).toBeLessThan(JOB_TIMEOUT_MINUTES);
+    expect(readWorkflowTimeouts()).toEqual(
+      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({
+        workflow,
+        job: [JOB_TIMEOUT_MINUTES],
+        steps: [REMOTE_STEP_TIMEOUT_MINUTES],
+      })),
+    );
+  });
+
+  it('checks the built snap in every workflow that builds one', () => {
+    // This file reads the inputs; `assert-generated-snap-metadata` reads the snap those inputs
+    // produced. A workflow that builds a snap without invoking it produces an artifact nothing has
+    // checked, and the gap is invisible from the workflow that does invoke it -- so the coverage
+    // itself is asserted rather than left to whoever adds the next snap-building workflow.
+    expect(readWorkflowSnapMetadataChecks()).toEqual(
+      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, checks: true })),
+    );
+  });
+
+  it('can tell a workflow that skips the check from one that runs it', () => {
+    // The reject side of the assertion above, which every real workflow satisfies. Without this, a
+    // detector that always answered "yes" would keep that assertion green while seeing nothing.
+    const buildsOnly = ['        run: |', '          npx electron-builder build --linux'].join(
+      '\n',
+    );
+    const buildsAndChecks = [buildsOnly, `          ${SNAP_METADATA_CHECK}`].join('\n');
+
+    expect(workflowInvokesSnapMetadataCheck(buildsOnly)).toBe(false);
+    expect(workflowInvokesSnapMetadataCheck(buildsAndChecks)).toBe(true);
+  });
+
   it('mounts exactly one GNOME platform plug, named for snap.base', () => {
     const expected = GNOME_PLATFORM_BY_BASE[readSnapBase()];
     const plugs = findGnomePlatformPlugs();
@@ -278,6 +366,11 @@ describe('electron-builder snap configuration', () => {
     expect(plugs[0].descriptor.interface).toBe('content');
     // A name/provider mismatch means snapd installs the wrong platform snap to satisfy the plug.
     expect(plugs[0].descriptor['default-provider']).toBe(expected);
+    // `content` names the slot the plug connects to and defaults to the plug's own name, so a plug
+    // can install the right snap and still connect to nothing, mounting an empty directory. The
+    // template sets no `content`, so this passes by default today -- asserted so that a `snap.plugs`
+    // entry adding one has to agree with `base`.
+    expect(plugs[0].descriptor.content ?? expected).toBe(expected);
   });
 
   it('keeps the rename in a committed patch, not just in an installed node_modules', () => {

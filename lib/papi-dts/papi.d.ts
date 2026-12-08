@@ -442,6 +442,16 @@ declare module 'shared/models/web-view.model' {
      */
     iconUrl?: string;
     /**
+     * Name of a lucide icon (kebab-case, e.g. `refresh-cw`) to show on the title bar of the tab. The
+     * icon follows the tab's text colour, so it suits every theme and tab state. Takes precedence
+     * over {@link WebViewDefinitionBase.iconUrl}. The icons the platform can show are listed in
+     * `LUCIDE_ICON_NAMES` (exported from `platform-bible-react/experimental`). If the name is not one
+     * of them, `iconUrl` is used instead (and then the software's standard logo).
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    iconName?: string;
+    /**
      * Name of the tab (or a localizeKey for the name that will automatically be localized) for the
      * WebView
      */
@@ -562,9 +572,9 @@ declare module 'shared/models/web-view.model' {
      */
     shouldShowToolbar?: boolean;
     /**
-     * Whether this WebView's tab can be closed by the user (shows the tab's close button). Set to
-     * `false` for tabs that must always remain open, such as views that are part of the default
-     * layout.
+     * Whether this WebView's tab can be closed by the user (shows the tab's close button and allows
+     * closing the tab with a middle click anywhere on its header). Set to `false` for tabs that must
+     * always remain open, such as views that are part of the default layout.
      *
      * Note: this default is applied by consumers (treat `undefined` as `true`, e.g. `isClosable ??
      * true`), not enforced by the type.
@@ -629,6 +639,126 @@ declare module 'shared/models/web-view.model' {
   ) &
     Pick<WebViewDefinitionBase, 'id' | 'webViewType'>;
   /**
+   * Id of one zoom area — a named part of a web view's content that zooms as one and keeps its own
+   * content zoom level. Ids are lower-case letters, digits and hyphens, starting with a letter
+   * (`[a-z][a-z0-9-]*`), and are stable strings a web view chooses once (for example `main` for a
+   * view's primary content; a view that has several independently zoomable parts gives each its own
+   * id).
+   *
+   * `default` is reserved: its CSS custom property is the pane-wide default every other area falls
+   * back to, so an area of that name would set the default for the whole pane. The platform ignores
+   * an area marked with it — pick any other id.
+   *
+   * @experimental This type is unstable and may change or disappear without notice
+   */
+  export type ContentZoomAreaId = string;
+  /**
+   * Id of the zoom area a web view marks without naming one. Every web view that opts into content
+   * zoom has at least this area.
+   *
+   * Three attribute values name it: an empty value (`data-platform-content-zoom-root=""`), the id
+   * itself (`="main"`), and `="true"` — the value React serializes a bare JSX prop (`<div
+   * data-platform-content-zoom-root />`) to. Because `"true"` names this area, an area genuinely
+   * called `true` is not available.
+   *
+   * Extension code cannot import this value at runtime — `@papi/core` is types-only — so a web view
+   * writes the literal `'main'` itself and keeps it equal to this constant.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const MAIN_CONTENT_ZOOM_AREA = 'main';
+  /**
+   * Web-view definition `state` key holding the pane's own content zoom levels: a map from zoom area
+   * id to factor. An area with no entry follows the default from Settings. Written only by the
+   * platform; web views may read it.
+   *
+   * A web view whose `getWebViewDefinition` rebuilds its own definition on re-point (a
+   * `reloadWebView` pointed at another project through the same web view id) must carry its saved
+   * `state` through wholesale, by spreading it rather than copying only the keys the view itself
+   * uses: the platform stores a companion identity stamp next to this key, and a view that drops the
+   * stamp while keeping the levels has the platform silently re-attribute the previous project's
+   * level to the new one, rather than losing it.
+   *
+   * Extension code cannot import this value at runtime — `@papi/core` is types-only — so a web view
+   * that reads this state key writes the literal `'platform.contentZoomLevels'` itself and keeps it
+   * equal to this constant.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const CONTENT_ZOOM_LEVELS_STATE_KEY = 'platform.contentZoomLevels';
+  /**
+   * Attribute a web view puts on each element that wraps one zoom area's content (below its own
+   * toolbar, outside dividers and headers). The attribute value is the area id. Three values name the
+   * {@link MAIN_CONTENT_ZOOM_AREA} area instead: an empty value
+   * (`data-platform-content-zoom-root=""`), `="main"`, and the `="true"` React serializes a bare JSX
+   * prop (`<div data-platform-content-zoom-root />`) to. Write the empty value in static markup and
+   * the bare prop in JSX; either way the area is `main`. The platform's injected stylesheet applies
+   * `zoom: var(--platform-content-zoom-<area>)` to it. A marker inside another marker is ignored —
+   * matched by neither the platform's stylesheet nor its report of the view's areas — so nesting
+   * never compounds one area's zoom into another's. A web view that renders no element with this
+   * attribute is not zoomed at all, unless core declares its web view type zoomable: it renders at
+   * 100 % content zoom, its tab menu has no zoom items, and the zoom chords and Ctrl/⌘+wheel do
+   * nothing there. Interface scaling still applies to it.
+   *
+   * Extension code cannot import this value at runtime — `@papi/core` is types-only — so a web view
+   * writes the literal `'data-platform-content-zoom-root'` itself and keeps it equal to this
+   * constant.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const CONTENT_ZOOM_ROOT_ATTRIBUTE = 'data-platform-content-zoom-root';
+  /**
+   * Attribute a web view puts on an element that is not itself scaled — a row, a column, a card — to
+   * say that a click, a focus or a Ctrl/⌘+wheel anywhere inside it means one zoom area. The value is
+   * that area's id, spelled as for {@link CONTENT_ZOOM_ROOT_ATTRIBUTE}. The platform consults it only
+   * where no zoom area's marked element encloses the target: a marked element always wins. It changes
+   * which area the chords, the wheel and the tab menu act on; it scales nothing, and a scope naming
+   * an area the view does not render is ignored.
+   *
+   * Extension code cannot import this value at runtime — `@papi/core` is types-only — so a web view
+   * writes the literal `'data-platform-content-zoom-scope'` itself (or imports the mirror from
+   * `platform-bible-react`) and keeps it equal to this constant.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const CONTENT_ZOOM_SCOPE_ATTRIBUTE = 'data-platform-content-zoom-scope';
+  /**
+   * Attribute a web view may add to an element carrying {@link CONTENT_ZOOM_ROOT_ATTRIBUTE} to name
+   * that zoom area for the user. The zoom indicator then reads `<label> · <level>` (for example `HSV
+   * · 120 %`) instead of the level alone. Plain text; the platform reads the first non-empty label
+   * among the area's marked elements. An area without a label shows the level alone.
+   *
+   * Extension code cannot import this value at runtime — `@papi/core` is types-only — so a web view
+   * writes the literal `'data-platform-content-zoom-label'` itself (or uses `ContentZoomRoot`'s
+   * `label` prop) and keeps it equal to this constant.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const CONTENT_ZOOM_LABEL_ATTRIBUTE = 'data-platform-content-zoom-label';
+  /**
+   * Prefix of the CSS custom properties the platform sets on every web view's root element, one per
+   * zoom area, with that area's effective factor (own level, else the Settings default):
+   * `--platform-content-zoom-main`, `--platform-content-zoom-<area>`, …
+   *
+   * Extension code cannot import this value at runtime — `@papi/core` is types-only — so a web view
+   * that reads its own zoom variable writes the literal `'--platform-content-zoom-'` itself and keeps
+   * it equal to this constant.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const CONTENT_ZOOM_CSS_VARIABLE_PREFIX = '--platform-content-zoom-';
+  /**
+   * CSS custom property holding the Settings default, the fallback for any zoom area without its own
+   * variable.
+   *
+   * Extension code cannot import this value at runtime — `@papi/core` is types-only — so a web view
+   * that reads the default zoom variable writes the literal `'--platform-content-zoom-default'`
+   * itself and keeps it equal to this constant.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const CONTENT_ZOOM_DEFAULT_CSS_VARIABLE = '--platform-content-zoom-default';
+  /**
    * The `webViewType` of the Scripture editor web views provided by the `platform-scripture-editor`
    * extension. Must match `SCRIPTURE_EDITOR_WEBVIEW_TYPE` in `platform-scripture-editor.utils.ts` —
    * core code cannot import extension source, so the value is mirrored here as the single core-side
@@ -656,6 +786,7 @@ declare module 'shared/models/web-view.model' {
    */
   export const WEBVIEW_DEFINITION_UPDATABLE_PROPERTY_KEYS: readonly [
     'iconUrl',
+    'iconName',
     'title',
     'tooltip',
     'projectId',
@@ -694,7 +825,11 @@ declare module 'shared/models/web-view.model' {
    * returned to the latest `defaultStateValue`, and changing the `stateKey` will use the latest
    * `defaultStateValue`. However, if `defaultStateValue` is changed while a state is
    * `defaultStateValue` (meaning it is reset and has no value), the returned state value will not be
-   * updated to the new `defaultStateValue`.
+   * updated to the new `defaultStateValue`. A state value showing `defaultStateValue` keeps that same
+   * object across updates to other keys of the web view state, but still pass a stable default
+   * (module-level or memoized) if the value is used in an effect's dependency list. Likewise, a saved
+   * value that is deeply equal to the current state value keeps the current object, so saving an
+   * equal new object does not give the state value a new identity.
    *
    * _＠returns_ `[stateValue, setStateValue, resetWebViewState]`
    *
@@ -808,7 +943,11 @@ declare module 'shared/models/web-view.model' {
      * returned to the latest `defaultStateValue`, and changing the `stateKey` will use the latest
      * `defaultStateValue`. However, if `defaultStateValue` is changed while a state is
      * `defaultStateValue` (meaning it is reset and has no value), the returned state value will not be
-     * updated to the new `defaultStateValue`.
+     * updated to the new `defaultStateValue`. A state value showing `defaultStateValue` keeps that same
+     * object across updates to other keys of the web view state, but still pass a stable default
+     * (module-level or memoized) if the value is used in an effect's dependency list. Likewise, a saved
+     * value that is deeply equal to the current state value keeps the current object, so saving an
+     * equal new object does not give the state value a new identity.
      *
      * _＠returns_ `[stateValue, setStateValue, resetWebViewState]`
      *
@@ -956,6 +1095,7 @@ declare module 'shared/global-this.model' {
   import type { LogLevel } from 'electron-log';
   import { FunctionComponent } from 'react';
   import {
+    ContentZoomAreaId,
     GetSavedWebViewDefinition,
     SavedWebViewDefinition,
     UpdateWebViewDefinition,
@@ -1009,7 +1149,11 @@ declare module 'shared/global-this.model' {
      * returned to the latest `defaultStateValue`, and changing the `stateKey` will use the latest
      * `defaultStateValue`. However, if `defaultStateValue` is changed while a state is
      * `defaultStateValue` (meaning it is reset and has no value), the returned state value will not be
-     * updated to the new `defaultStateValue`.
+     * updated to the new `defaultStateValue`. A state value showing `defaultStateValue` keeps that same
+     * object across updates to other keys of the web view state, but still pass a stable default
+     * (module-level or memoized) if the value is used in an effect's dependency list. Likewise, a saved
+     * value that is deeply equal to the current state value keeps the current object, so saving an
+     * equal new object does not give the state value a new identity.
      *
      * _＠returns_ `[stateValue, setStateValue, resetWebViewState]`
      *
@@ -1102,6 +1246,36 @@ declare module 'shared/global-this.model' {
      * ```
      */
     var updateWebViewDefinition: UpdateWebViewDefinition;
+    /**
+     * Zoom one area of a web view by `deltaSteps` (+1 in, −1 out). Omit `areaId` to zoom the web
+     * view's active area.
+     *
+     * @experimental This function is unstable and may change or disappear without notice
+     */
+    var adjustContentZoomById: (
+      webViewId: string,
+      deltaSteps: number,
+      areaId?: ContentZoomAreaId,
+    ) => void;
+    /**
+     * Return one area of a web view to the Settings default. Omit `areaId` to reset the web view's
+     * active area.
+     *
+     * @experimental This function is unstable and may change or disappear without notice
+     */
+    var resetContentZoomById: (webViewId: string, areaId?: ContentZoomAreaId) => void;
+    /**
+     * Report the zoom areas a web view's bootstrap discovered, in document order.
+     *
+     * @experimental This function is unstable and may change or disappear without notice
+     */
+    var reportContentZoomAreasById: (webViewId: string, areaIds: ContentZoomAreaId[]) => void;
+    /**
+     * Report the zoom area a web view's bootstrap last saw clicked or focused.
+     *
+     * @experimental This function is unstable and may change or disappear without notice
+     */
+    var reportContentZoomActiveAreaById: (webViewId: string, areaId: ContentZoomAreaId) => void;
     /** Indicates whether test code meant just for developers to see should be run */
     var isNoisyDevModeEnabled: boolean;
     /**
@@ -1123,6 +1297,18 @@ declare module 'shared/global-this.model' {
      * @experimental
      */
     var windowId: string | undefined;
+    /**
+     * Whether this window was created without being activated, as of the moment it was created. Set
+     * in the renderer process from the URL search params; no other process assigns it, so it reads
+     * `undefined` there.
+     *
+     * This is the window's state at creation, not now: what content should do about it also depends
+     * on whether the user has since done anything in the window, which the renderer tracks
+     * separately.
+     *
+     * @experimental
+     */
+    var wasWindowCreatedWithoutActivation: boolean | undefined;
     /**
      * Whether this renderer is the main window — the one that draws the top-level menu. On Windows
      * and Linux, secondary windows get identical chrome minus that menu; on macOS the top-level menu
@@ -1218,6 +1404,34 @@ declare module 'shared/data/rpc.model' {
   } from 'json-rpc-2.0';
   /** Port to use for the WebSocket */
   export const WEBSOCKET_PORT = 8876;
+  /**
+   * WebSocket handshake request header in which a child main launched presents its client secret.
+   * Mirrored by `CLIENT_SECRET_HEADER` in `c-sharp/PapiClient.cs`.
+   */
+  export const PAPI_CLIENT_SECRET_HEADER = 'x-papi-client-secret';
+  /**
+   * WebSocket handshake reply header in which main proves itself to a child it launched. Mirrored by
+   * `SERVER_SECRET_HEADER` in `c-sharp/PapiClient.cs`.
+   */
+  export const PAPI_SERVER_SECRET_HEADER = 'x-papi-server-secret';
+  /**
+   * The two secrets main hands a child it launches: the client secret the child presents in
+   * {@link PAPI_CLIENT_SECRET_HEADER}, and the server secret main returns in
+   * {@link PAPI_SERVER_SECRET_HEADER}. The .NET data provider parses the same JSON shape
+   * (`LaunchSecrets.Parse` in `c-sharp/LaunchSecrets.cs`).
+   */
+  export type LaunchSecrets = {
+    clientSecret: string;
+    serverSecret: string;
+  };
+  /**
+   * Largest message the WebSocket transport carries. A message over this is not a failed request: the
+   * receiver closes the connection with 1009, taking down every request in flight on it and, for the
+   * C# data provider, the process itself. Declared here rather than left to the `ws` default so a
+   * producer sizing a response against it - see `Pt9InterlinearReader.MaxPt9InterlinearDataBytes` -
+   * is measuring against a number this repository states.
+   */
+  export const MAX_WEBSOCKET_PAYLOAD_BYTES: number;
   /**
    * How many times to try sending a request before giving up if the request is not yet registered.
    * Exported so callers that layer their own retry policy on top of {@link requestWithRetry}'s cadence
@@ -1392,8 +1606,38 @@ declare module 'shared/data/rpc.model' {
    *   than throwing.
    */
   export function describeWebSocketErrorEvent(ev: unknown): string;
+  /**
+   * The subset of a socket the main-process RPC layer touches. Both `ws`'s server-side sockets and
+   * the DOM `WebSocket` type satisfy it structurally, and so does a MessagePort wrapped to look like
+   * one. `RpcServer` and `RpcWebSocketListener` are written against this rather than against
+   * `WebSocket` so that main can serve a client over something other than a TCP socket.
+   *
+   * @experimental
+   */
+  export interface ServerSocketLike {
+    /**
+     * 0=CONNECTING, 1=OPEN, 2=CLOSING, 3=CLOSED, as on `WebSocket.readyState`
+     *
+     * @experimental
+     */
+    readonly readyState: number;
+    /** @experimental */
+    send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void;
+    /** @experimental */
+    close(code?: number, reason?: string): void;
+    /** @experimental */
+    addEventListener<K extends 'close' | 'error' | 'message'>(
+      type: K,
+      listener: (ev: WebSocketEventMap[K]) => void,
+    ): void;
+    /** @experimental */
+    removeEventListener<K extends 'close' | 'error' | 'message'>(
+      type: K,
+      listener: (ev: WebSocketEventMap[K]) => void,
+    ): void;
+  }
   /** Serialize a payload, if needed, and send it over the provided WebSocket */
-  export function sendPayloadToWebSocket(ws: WebSocket | undefined, payload: unknown): void;
+  export function sendPayloadToWebSocket(ws: ServerSocketLike | undefined, payload: unknown): void;
   /**
    * Deserialize a payload from the network and return it as a JSONRPC message or array of messages.
    * Note that all `null` values from the payload will be converted into `undefined` values except for
@@ -1493,10 +1737,11 @@ declare module 'shared/data/rpc.model' {
    *
    * The code has to be read back out of the message because `doRequest` flattens every RPC-level
    * error — method-not-found and a handler throwing alike — into a thrown value whose `message` is
-   * `JSON-RPC Request error (${code}): ${message}`, with no other machine-readable marker (the richer
-   * `platformErrorCode` field is populated only for C# `PlatformErrorCodes.WithCode` throws, which a
-   * "no handler yet" response never carries — it has no `error.data` at all). Deriving the format
-   * from {@link getJsonRpcRequestErrorMessagePrefix}, the same producer `doRequest` builds the message
+   * `JSON-RPC Request error (${code}): ${message}`, with no other machine-readable marker for this
+   * case: a "no handler yet" response has no `error.data` at all, so the thrown error has no platform
+   * error `code` either. (That `code` is set only when a handler that did run threw one, as the .NET
+   * data provider's `PlatformErrorCodes.WithCode` does.) Deriving the format from
+   * {@link getJsonRpcRequestErrorMessagePrefix}, the same producer `doRequest` builds the message
    * with, keeps this matcher in lockstep with any reformat there.
    *
    * @param error Error thrown by a `networkService` request
@@ -1771,6 +2016,16 @@ declare module 'shared/models/openrpc.model' {
   export function withNotificationPrefix(entry: OpenRpcNotification): OpenRpcNotification;
 }
 declare module 'shared/services/shared-store.service' {
+  import { ContextKeyValue, PlatformEvent } from 'platform-bible-utils';
+  /**
+   * Prefix of the request method every non-main process registers, suffixed with its shared store
+   * process ID. The method exists exactly as long as the process is connected, so main learns which
+   * process died from the disconnect event's removed method names and can release that process's
+   * keys.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const SHARED_STORE_OWNER_METHOD_PREFIX = 'shared-store:owner:';
   type LamportClock = {
     counter: number;
     processId: string;
@@ -1779,10 +2034,28 @@ declare module 'shared/services/shared-store.service' {
     value?: unknown;
     clock: LamportClock;
     deleted?: boolean;
+    released?: boolean;
   };
   export type StoreChangeEvent = StoreEntry & {
     key: string;
   };
+  /**
+   * Event describing a change to a value in the shared store
+   *
+   * @experimental This type is unstable and may change or disappear without notice
+   */
+  export type SharedStoreChangeEvent = {
+    key: string;
+    value: unknown;
+  };
+  /**
+   * Event that fires whenever any value in the shared store changes, whether the change was made in
+   * this process or applied from another process. Platform-internal. Not intended for use by
+   * extensions — extensions should use settings and other data providers for sharing data.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const onDidChangeSharedStore: PlatformEvent<SharedStoreChangeEvent>;
   type NetworkService = typeof import('shared/services/network.service');
   /**
    * Initialize the shared store service, setting up request handlers and event listeners. Idempotent:
@@ -1830,6 +2103,10 @@ declare module 'shared/services/shared-store.service' {
    * key already exists, it can only be set again by the process that created it. This is to prevent
    * race conditions between processes setting values that don't incorporate each others' updates.
    *
+   * A set refused because another process owns the key is held (the latest one per key) and applied
+   * if that owner later removes the key or disconnects. Setting or removing the key from this process
+   * drops the held set.
+   *
    * This runs synchronously and throws if the shared store service has not started initializing (it
    * must be able to broadcast the change). Use {@link setAsync} if you need to wait for initialization
    * before setting.
@@ -1842,6 +2119,12 @@ declare module 'shared/services/shared-store.service' {
   function set<K extends SharedStoreKeys>(key: K, value?: SharedStoreValues[K]): void;
   /**
    * Remove a value from the shared store and notify other processes of the change.
+   *
+   * Removing a key releases it: any process may set it afterwards, and a set another process had
+   * refused while this one owned the key is applied. This holds for every shared-store caller
+   * (context keys, the network request timeouts in `network.service.ts`, `dialog.service-router.ts`).
+   * The .NET `SharedStore.Remove` writes a live default value (for example `null`, or `false` for a
+   * bool), never a released tombstone, so release semantics do not apply to keys written from C#.
    *
    * After removal the key is treated as absent — reads return no value (a removed key is distinct
    * from a key whose value is `undefined`). The entry and its Lamport clock are retained internally
@@ -1919,12 +2202,21 @@ declare module 'shared/services/shared-store.service' {
    */
   export type RequestTimeoutSharedStoreKey = `platform.customNetworkTimeoutMs.${string}`;
   /**
+   * Keys for context key values (see `context-keys.service.ts`). Keys are dynamically constructed by
+   * adding this prefix to the context key name.
+   *
+   * @experimental This type is unstable and may change or disappear without notice
+   */
+  export type ContextKeySharedStoreKey = `contextKeys.${string}`;
+  /**
    * Defines the keys and types of values held in key-value pairs within the shared store service.
    * Since this service is not part of the public API, the keys and types are not included in
    * `papi-shared-types.ts`. If the platform needs more key-value pairs, they should be added here.
    */
   export interface SharedStoreValues {
     [timeoutKey: RequestTimeoutSharedStoreKey]: number | undefined;
+    /** @experimental This field is unstable and may change or disappear without notice */
+    [contextKey: ContextKeySharedStoreKey]: ContextKeyValue | undefined;
   }
   export type SharedStoreKeys = keyof SharedStoreValues;
   /**
@@ -2021,18 +2313,46 @@ declare module 'shared/models/papi-network-event-emitter.model' {
   }
   export default PapiNetworkEventEmitter;
 }
+declare module 'shared/models/network.model' {
+  /**
+   * A process main can identify: `'renderer'` (the app's windows and every WebView in them),
+   * `'extensionHost'` (all backend extensions), `'dotnetDataProvider'`.
+   */
+  export type RequestCallerProcess = 'renderer' | 'extensionHost' | 'dotnetDataProvider';
+  /** Options related to calling a method over the network */
+  export type NetworkMethodHandlerOptions = {
+    /**
+     * Custom timeout to use for callers of a method instead of the platform-wide timeout value. Set
+     * to 0 to disable the timeout.
+     */
+    timeoutMilliseconds?: number;
+    /**
+     * Processes that may call this handler; main always may. When omitted, anything may call it,
+     * including browser pages and local tools. A refused caller gets `MethodNotFound`.
+     *
+     * Names processes, not extensions: `'extensionHost'` admits every extension and `'renderer'`
+     * every WebView. Ignored for request types the platform restricts itself.
+     */
+    allowedCallers?: readonly RequestCallerProcess[];
+  };
+}
 declare module 'shared/models/rpc.interface' {
   import {
     ConnectionStatus,
     EventHandler,
     InternalRequestHandler,
     RequestParams,
+    ServerSocketLike,
   } from 'shared/data/rpc.model';
   import {
     SingleMethodDocumentation,
     SingleNotificationDocumentation,
   } from 'shared/models/openrpc.model';
   import { SerializedRequestType } from 'shared/utils/util';
+  import type {
+    NetworkMethodHandlerOptions,
+    RequestCallerProcess,
+  } from 'shared/models/network.model';
   import { JSONRPCResponse } from 'json-rpc-2.0';
   import { PlatformEvent } from 'platform-bible-utils';
   /**
@@ -2127,11 +2447,15 @@ declare module 'shared/models/rpc.interface' {
    * has been registered with a JSONRPC server.
    */
   export interface IRpcMethodRegistrar extends IRpcHandler {
-    /** Register a method that will be called if an RPC request is made */
+    /**
+     * Register a method that will be called if an RPC request is made. `options.allowedCallers`
+     * limits which processes may call it; see `NetworkMethodHandlerOptions.allowedCallers`.
+     */
     registerMethod: (
       methodName: string,
       method: InternalRequestHandler,
       methodDocs?: SingleMethodDocumentation,
+      options?: RpcMethodRegistrationOptions,
     ) => Promise<boolean>;
     /** Unregister a method so it is no longer available to RPC requests */
     unregisterMethod: (methodName: string) => Promise<boolean>;
@@ -2178,9 +2502,9 @@ declare module 'shared/models/rpc.interface' {
      * close code, and a close the app asked for is not a loss.
      *
      * Nor does a connection that was never established. A socket that dies during the opening
-     * handshake is a failed connection ATTEMPT, which `connect` reports through its own return value;
-     * surfacing a startup that never reached the network is separate work (PT-4494 / PT-4495). This
-     * event is only for losing a connection that was up.
+     * handshake is a failed connection ATTEMPT, which `connect` reports through its own return value.
+     * The renderer surfaces a failed first connect itself (`initializeNetworkReportingFailure`); the
+     * extension host does not yet (PT-4495). This event is only for losing a connection that was up.
      *
      * Carries no payload. The close detail is logged where it is observed, and a subscriber's job is
      * to react to the loss rather than to classify it.
@@ -2192,7 +2516,14 @@ declare module 'shared/models/rpc.interface' {
   export type RegisteredRpcMethodDetails = {
     handler: IRpcHandler;
     methodDocs?: SingleMethodDocumentation;
+    /** The processes the registrant allowed to call the method, if it restricted them */
+    allowedCallers?: readonly RequestCallerProcess[];
   };
+  /**
+   * Options a process sends with a method registration. Travels as the third parameter of
+   * `network:registerMethod`.
+   */
+  export type RpcMethodRegistrationOptions = Pick<NetworkMethodHandlerOptions, 'allowedCallers'>;
   /**
    * Minimal interface for event registries so that {@link RpcServer} can participate in event
    * registration without importing from `rpc-websocket-listener.ts` (which would create a circular
@@ -2210,6 +2541,208 @@ declare module 'shared/models/rpc.interface' {
     /** Remove all event registrations for the given handler (e.g. when a websocket closes) */
     unregisterAll(handler: unknown): void;
   }
+  /**
+   * An RPC handler that can serve a client whose socket was created by the caller rather than
+   * accepted from the websocket server. Only the process that owns the server (main) implements this;
+   * it is how a renderer's MessagePort-backed connection joins the same registry as the websocket
+   * clients.
+   *
+   * @experimental
+   */
+  export interface IRpcLocalClientAcceptor {
+    /**
+     * Start serving `socket` as a client of this process's RPC server.
+     *
+     * @param socket The server end of the client's connection
+     * @param name Label for this client in log lines, in place of the incrementing websocket number
+     * @throws If this handler is not currently accepting clients
+     * @experimental
+     */
+    acceptLocalClient(socket: ServerSocketLike, name: string): void;
+  }
+  /**
+   * An RPC handler that can close the connections of the clients its websocket server accepted. Only
+   * the process that owns the server (main) implements this.
+   *
+   * @experimental
+   */
+  export interface IRpcWebSocketClientCloser {
+    /**
+     * Close every client connection accepted from the websocket server, telling each why. Clients
+     * served through {@link IRpcLocalClientAcceptor.acceptLocalClient} are left open: whoever handed
+     * their sockets over owns closing them.
+     *
+     * @param code WebSocket close code to send to each client
+     * @param reason Human-readable reason to send to each client
+     * @experimental
+     */
+    closeWebSocketClients(code: number, reason: string): void;
+  }
+}
+declare module 'shared/data/papi-port.model' {
+  /**
+   * Wire shapes of the renderer's PAPI MessagePort transport: the IPC channels the preload uses to
+   * obtain the port from main, the message the preload forwards into the page's main world, and the
+   * close frame both adapters send before closing a port. Nothing here is a JSON-RPC message; the RPC
+   * layer never sees these shapes.
+   *
+   * Kept free of imports so the preload bundle can use it without pulling in the logger or
+   * `electron`.
+   */
+  /**
+   * The PAPI part of the bridge the preload exposes on `window.electronAPI.papi`. The preload
+   * declares its object against this type and the page reads the bridge through it, so both sides
+   * fail to compile if either renames or reshapes a member.
+   *
+   * @experimental
+   */
+  export type PapiPortBridge = {
+    /**
+     * Ask main for this window's PAPI MessagePort. The reply arrives as a `window` `message` event (a
+     * {@link PapiPortMainWorldMessage}), not as a return value, because a port can only travel over
+     * `postMessage`.
+     *
+     * @experimental
+     */
+    requestPort(): void;
+  };
+  /**
+   * IPC channel the preload sends on to ask main for this window's PAPI MessagePort
+   *
+   * @experimental
+   */
+  export const PAPI_PORT_REQUEST_CHANNEL = 'electronAPI:papi.requestPort';
+  /**
+   * IPC channel main replies on, carrying a {@link PapiPortGrant} and the port as its one transferred
+   * object. Also the `type` of the message the preload forwards into the main world.
+   *
+   * @experimental
+   */
+  export const PAPI_PORT_CHANNEL = 'electronAPI:papi.port';
+  /**
+   * IPC channel main replies on when it cannot hand out a port, carrying a {@link PapiPortError}. Also
+   * the `type` of the message the preload forwards into the main world.
+   *
+   * @experimental
+   */
+  export const PAPI_PORT_ERROR_CHANNEL = 'electronAPI:papi.portError';
+  /**
+   * What main says alongside the port it grants
+   *
+   * @experimental
+   */
+  export type PapiPortGrant = {
+    /**
+     * Platform id of the window the port was granted to, for the renderer's log lines
+     *
+     * @experimental
+     */
+    windowId: string;
+  };
+  /**
+   * Why main declined to grant a port
+   *
+   * @experimental
+   */
+  export type PapiPortError = {
+    /** @experimental */
+    reason: string;
+  };
+  /**
+   * Message the preload posts into the page's main world: either the port (in the event's `ports`)
+   * with its grant, or the error
+   *
+   * @experimental
+   */
+  export type PapiPortMainWorldMessage =
+    | ({
+        type: typeof PAPI_PORT_CHANNEL;
+      } & PapiPortGrant)
+    | ({
+        type: typeof PAPI_PORT_ERROR_CHANNEL;
+      } & PapiPortError);
+  /**
+   * Whether `data` from a `window` `message` event is a {@link PapiPortMainWorldMessage}. Anything can
+   * land on `window.postMessage`, so a shape check is the only filter.
+   *
+   * @experimental
+   */
+  export function isPapiPortMainWorldMessage(data: unknown): data is PapiPortMainWorldMessage;
+  /**
+   * `type` of the in-band close frame. A MessagePort's own `close` event carries no code, so the side
+   * that closes on purpose posts this first; the other side then reports the close with the code and
+   * reason given here, and treats a port close that arrives with no frame as 1006 (the connection
+   * died).
+   *
+   * @experimental
+   */
+  export const PAPI_PORT_CLOSE_FRAME_TYPE = 'papi:close';
+  /**
+   * Reason a port adapter reports when its port closes with no close frame first, alongside code 1006
+   *
+   * @experimental
+   */
+  export const PORT_CLOSED_WITHOUT_FRAME_REASON = 'port closed without a close frame';
+  /**
+   * The in-band close frame. Distinguishable from every JSON-RPC payload, which is a string.
+   *
+   * @experimental
+   */
+  export type PapiPortCloseFrame = {
+    /** @experimental */
+    type: typeof PAPI_PORT_CLOSE_FRAME_TYPE;
+    /**
+     * A WebSocket close code, so both ends keep using `isCleanCloseCode` unchanged
+     *
+     * @experimental
+     */
+    code: number;
+    /** @experimental */
+    reason: string;
+  };
+  /**
+   * Build the close frame a port adapter posts before closing its port on purpose
+   *
+   * @experimental
+   */
+  export function createPapiPortCloseFrame(code: number, reason: string): PapiPortCloseFrame;
+  /**
+   * Whether a message received over a PAPI port is a {@link PapiPortCloseFrame}
+   *
+   * @experimental
+   */
+  export function isPapiPortCloseFrame(data: unknown): data is PapiPortCloseFrame;
+  /**
+   * The close event a port adapter hands to the RPC layer. Only the fields
+   * `describeWebSocketCloseEvent`, `isCleanCloseEvent` and `RpcWebSocketListener.onClientDisconnect`
+   * read; a real `CloseEvent` cannot be constructed in every environment the adapters run in, and the
+   * RPC layer reads these properties reflectively.
+   *
+   * @experimental
+   */
+  export type SyntheticCloseEvent = {
+    /** @experimental */
+    type: 'close';
+    /** @experimental */
+    target: unknown;
+    /** @experimental */
+    code: number;
+    /** @experimental */
+    reason: string;
+    /** @experimental */
+    wasClean: boolean;
+  };
+  /**
+   * Build the close event a port adapter dispatches to its `close` listeners
+   *
+   * @experimental
+   */
+  export function createSyntheticCloseEvent(
+    target: unknown,
+    code: number,
+    reason: string,
+    wasClean: boolean,
+  ): SyntheticCloseEvent;
 }
 declare module 'client/services/web-socket.interface' {
   /**
@@ -2221,9 +2754,321 @@ declare module 'client/services/web-socket.interface' {
    */
   export type IWebSocket = WebSocket;
 }
+declare module 'shared/data/request-access.data' {
+  import type { RequestCallerProcess } from 'shared/models/network.model';
+  /**
+   * Which process a PAPI connection belongs to, as main determined it when it accepted the
+   * connection. `'main'` is main's own in-process calls; `'unidentified'` is a WebSocket client that
+   * presented no launch secret.
+   */
+  export type ConnectionIdentity = 'main' | RequestCallerProcess | 'unidentified';
+  /** Who may call and who may register a restricted request type */
+  export type RequestAccessRule = Readonly<{
+    /** Processes allowed to call the request type. Main is always allowed as well. */
+    callers: readonly RequestCallerProcess[];
+    /** The only identity allowed to register a handler for the request type */
+    registrant: Exclude<ConnectionIdentity, 'unidentified'>;
+  }>;
+  /**
+   * Gets the rule restricting a request type, if any.
+   *
+   * @param requestType Serialized request type, e.g. `command:platform.getLogFileContent`
+   * @returns The frozen rule, or `undefined` when the request type is not restricted
+   */
+  export function getRequestAccessRule(requestType: string): RequestAccessRule | undefined;
+  /**
+   * Whether a connection may register a handler for a request type. Anyone may register a request
+   * type with no rule; a restricted one only by its registrant.
+   */
+  export function isRegistrationAllowed(
+    requestType: string,
+    registrant: ConnectionIdentity,
+  ): boolean;
+  /**
+   * Whether a connection may call a request type. Main may always call. A request type with a rule
+   * follows the rule, whatever the registrant declared; otherwise the registrant's `allowedCallers`
+   * applies when it declared one.
+   *
+   * @param requestType Serialized request type
+   * @param caller Identity of the calling connection
+   * @param registrantAllowedCallers The `allowedCallers` the registering process declared, if any
+   */
+  export function isCallAllowed(
+    requestType: string,
+    caller: ConnectionIdentity,
+    registrantAllowedCallers?: readonly RequestCallerProcess[],
+  ): boolean;
+  /**
+   * The error message a refused request is answered with. It says the request type is not available
+   * rather than that it is forbidden, and is sent with `MethodNotFound`.
+   */
+  export function getRefusedRequestMessage(requestType: string): string;
+  /**
+   * Validates an `allowedCallers` value that arrived from another process.
+   *
+   * @param value The value to validate
+   * @returns `undefined` when `value` is `undefined`, otherwise a copy of the validated array
+   * @throws When `value` is anything but an array of {@link RequestCallerProcess}
+   */
+  export function parseAllowedCallers(value: unknown): RequestCallerProcess[] | undefined;
+}
+declare module 'client/services/launch-secrets' {
+  import type { ConnectionIdentity } from 'shared/data/request-access.data';
+  import type { LaunchSecrets } from 'shared/data/rpc.model';
+  /** Keeps the secrets main handed this process until the connection to main takes them */
+  export function setLaunchSecrets(secrets: LaunchSecrets): void;
+  /**
+   * Makes the connection to main wait until secrets on their way have arrived, so a PAPI call made
+   * before then cannot connect unidentified
+   */
+  export function setLaunchSecretsArrival(arrival: Promise<void>): void;
+  /** Resolves once secrets on their way have arrived; at once when none are expected */
+  export function waitForLaunchSecretsArrival(): Promise<void>;
+  /**
+   * Returns the secrets once, then forgets them, so nothing that runs after the connection is made
+   * can read them.
+   */
+  export function takeLaunchSecrets(): LaunchSecrets | undefined;
+  /**
+   * Which process main knows this one as. `'unidentified'` until a connection has proven itself: for
+   * the extension host, a handshake whose reply carried the right server secret.
+   */
+  export function getLocalConnectionIdentity(): ConnectionIdentity;
+  /** Records which process main knows this one as, once the connection has proven it */
+  export function markLocalConnectionIdentified(identity: ConnectionIdentity): void;
+}
+declare module 'shared/data/papi-port-close-handshake' {
+  import { PapiPortCloseFrame, SyntheticCloseEvent } from 'shared/data/papi-port.model';
+  /**
+   * What an adapter hands the handshake: its own port primitives, and what to do once closed
+   *
+   * @experimental
+   */
+  export type PortCloseHandshakeHooks = {
+    /**
+     * Post a close frame on the port. May throw; the close still completes.
+     *
+     * @experimental
+     */
+    postFrame(frame: PapiPortCloseFrame): void;
+    /**
+     * Close the port
+     *
+     * @experimental
+     */
+    closePort(): void;
+    /**
+     * Called exactly once, when the connection is closed for whatever reason: detach from the port,
+     * record the closed state, and dispatch `event` to the adapter's close listeners
+     *
+     * @experimental
+     */
+    onClosed(event: SyntheticCloseEvent): void;
+  };
+  /**
+   * One connection's close handshake. Records the close exactly once, whichever side or event caused
+   * it.
+   *
+   * @experimental
+   */
+  export type PortCloseHandshake = {
+    /**
+     * Whether the connection has closed. Once true, nothing more is reported.
+     *
+     * @experimental
+     */
+    readonly isClosed: boolean;
+    /**
+     * Close on purpose: post a close frame, report the close, then close the port. A no-op once
+     * closed.
+     *
+     * @param code WebSocket close code. Defaults to 1000.
+     * @param reason Human-readable reason. Defaults to empty.
+     * @experimental
+     */
+    close(code?: number, reason?: string): void;
+    /**
+     * Offer a message that arrived on the port. A close frame is reported as the peer's close and the
+     * port is closed; anything arriving once closed is dropped.
+     *
+     * @param data The message's `data`
+     * @returns `true` when the message was consumed here, `false` when it is for the adapter to
+     *   deliver
+     * @experimental
+     */
+    handleIncoming(data: unknown): boolean;
+    /**
+     * The port's own `close` event arrived. Reported as 1006 unless the handshake already finished.
+     *
+     * @experimental
+     */
+    handlePortClosed(): void;
+  };
+  /**
+   * Create the close handshake for one connection
+   *
+   * @param target The adapter, reported as the close event's `target`
+   * @param hooks The adapter's port primitives and close handling
+   * @experimental
+   */
+  export function createPortCloseHandshake(
+    target: unknown,
+    hooks: PortCloseHandshakeHooks,
+  ): PortCloseHandshake;
+}
+declare module 'renderer/services/message-port-web-socket' {
+  /**
+   * The surface of a DOM `MessagePort` this adapter uses. Node's `worker_threads` `MessagePort`
+   * satisfies it too, which is what the in-process tests use.
+   *
+   * @experimental
+   */
+  export type MessagePortLike = {
+    /** @experimental */
+    addEventListener(type: 'message', listener: (ev: { data: unknown }) => void): void;
+    /** @experimental */
+    addEventListener(type: 'close', listener: () => void): void;
+    /** @experimental */
+    removeEventListener(type: 'message', listener: (ev: { data: unknown }) => void): void;
+    /** @experimental */
+    removeEventListener(type: 'close', listener: () => void): void;
+    /** @experimental */
+    postMessage(message: unknown): void;
+    /** @experimental */
+    start(): void;
+    /** @experimental */
+    close(): void;
+  };
+  /**
+   * How the adapter obtains its port. Calls exactly one of the handlers, once. The Electron
+   * implementation asks main through the preload; tests hand a port over directly.
+   *
+   * @experimental
+   */
+  export type PapiPortProvider = (handlers: {
+    onPort: (port: MessagePortLike, windowId: string) => void;
+    onError: (reason: string) => void;
+  }) => void;
+  type SocketEventName = keyof WebSocketEventMap;
+  /**
+   * A `WebSocket` whose wire is an Electron `MessagePort` to the main process instead of a TCP
+   * socket. Chromium closes every TCP client socket when the OS suspends; a MessagePort is a Mojo
+   * pipe, which observes no power events, so the connection survives sleep.
+   *
+   * Isomorphic with the DOM `WebSocket` for everything `RpcClient` uses: `readyState`, `url`, `send`,
+   * `close`, and the `open`/`message`/`error`/`close` events. A port has no close code, so intent
+   * travels in a close frame: `close(code, reason)` posts one before closing the port, a frame from
+   * main is reported as main's close, and a port that closes with no frame is 1006 with `wasClean:
+   * false`, the same shape a websocket that died produces. `pagehide` closes with 1001 so a reload or
+   * window close reads as clean on main.
+   *
+   * Keeps the first port it is handed and ignores any other: the bridge that hands ports out is
+   * reachable from same-origin web views, and a page has exactly one connection.
+   *
+   * @experimental
+   */
+  export class MessagePortWebSocket implements WebSocket {
+    /** @experimental */
+    readonly CONNECTING: 0;
+    /** @experimental */
+    readonly OPEN: 1;
+    /** @experimental */
+    readonly CLOSING: 2;
+    /** @experimental */
+    readonly CLOSED: 3;
+    /** @experimental */
+    readyState: number;
+    /** @experimental */
+    url: string;
+    /** @experimental */
+    readonly bufferedAmount = 0;
+    /** @experimental */
+    readonly extensions = '';
+    /** @experimental */
+    readonly protocol = '';
+    /** @experimental */
+    binaryType: BinaryType;
+    /** @experimental */
+    onopen: ((this: WebSocket, ev: Event) => unknown) | null;
+    /** @experimental */
+    onmessage: ((this: WebSocket, ev: MessageEvent) => unknown) | null;
+    /** @experimental */
+    onerror: ((this: WebSocket, ev: Event) => unknown) | null;
+    /** @experimental */
+    onclose: ((this: WebSocket, ev: CloseEvent) => unknown) | null;
+    private port;
+    private readonly handshake;
+    private readonly listeners;
+    /**
+     * @param provider How to obtain the port
+     * @param options `addPageHideListener` defaults to true; tests that share one jsdom window pass
+     *   false so sockets do not pile listeners onto it
+     * @experimental
+     */
+    constructor(
+      provider: PapiPortProvider,
+      options?: {
+        addPageHideListener?: boolean;
+      },
+    );
+    /** @experimental */
+    send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void;
+    /** @experimental */
+    close(code?: number, reason?: string): void;
+    /** @experimental */
+    addEventListener<K extends SocketEventName>(
+      type: K,
+      listener: (this: WebSocket, ev: WebSocketEventMap[K]) => unknown,
+    ): void;
+    /** @experimental */
+    removeEventListener<K extends SocketEventName>(
+      type: K,
+      listener: (this: WebSocket, ev: WebSocketEventMap[K]) => unknown,
+    ): void;
+    /** @experimental */
+    dispatchEvent(event: Event): boolean;
+    private acceptPort;
+    private failToOpen;
+    private onPortMessage;
+    private onPortClose;
+    /** Detach from the port and tell close listeners; the handshake calls this exactly once */
+    private onClosed;
+    private emit;
+  }
+  export default MessagePortWebSocket;
+}
+declare module 'renderer/services/electron-papi-port-provider' {
+  import type { PapiPortProvider } from 'renderer/services/message-port-web-socket';
+  /**
+   * Obtains this page's PAPI MessagePort from main through the preload's bridge.
+   *
+   * Installs its `message` listener BEFORE sending the request, so the reply cannot land before
+   * anyone is listening; that ordering is what lets this skip the `onload` handshake Electron's
+   * documented pattern needs. Accepts only a message posted by this window itself (the preload posts
+   * from the top window; a web view is a different `source`) that carries a port, reports the first
+   * outcome, and then stops listening, so nothing that arrives later can be mistaken for the port.
+   *
+   * @param win The window whose bridge to use. Defaults to the global `window`.
+   * @experimental
+   */
+  export function createElectronPapiPortProvider(win?: Window): PapiPortProvider;
+}
 declare module 'renderer/services/renderer-web-socket.service' {
-  /** Once our network is running, run this to stop extensions from connecting to it directly */
-  export const blockWebSocketsToPapiNetwork: () => void;
+  /**
+   * Runs `initialize`, then blocks web views from the PAPI network whether it resolved or rejected,
+   * so a renderer that failed to connect does not keep running with extension sandboxing off.
+   *
+   * The block cannot run before `initialize` settles: without an Electron bridge, the renderer's own
+   * connection to main is a `PapiRendererWebSocket` to the PAPI port (see `web-socket.factory.ts`).
+   * Until it settles (at most about 10 s, the connect timeout) web views are not blocked; none can
+   * exist yet, because the web view service starts only after this call in `index.tsx`.
+   *
+   * @param initialize Starts the renderer's network service
+   * @throws Whatever `initialize` threw or rejected with, after blocking
+   */
+  export function initializeNetworkThenBlockPapiWebSockets(
+    initialize: () => Promise<void>,
+  ): Promise<void>;
   /** This wraps the browser's WebSocket implementation to provide
    * better control over internet access. It is isomorphic with the standard WebSocket, so it should
    * act as a drop-in replacement.
@@ -2231,6 +3076,10 @@ declare module 'renderer/services/renderer-web-socket.service' {
    * Note that the Node WebSocket implementation is different and not wrapped here.
    */
   export class PapiRendererWebSocket implements WebSocket {
+    static readonly CONNECTING = 0;
+    static readonly OPEN = 1;
+    static readonly CLOSING = 2;
+    static readonly CLOSED = 3;
     readonly CONNECTING: 0;
     readonly OPEN: 1;
     readonly CLOSING: 2;
@@ -2259,16 +3108,75 @@ declare module 'renderer/services/renderer-web-socket.service' {
     send: (data: string | ArrayBufferLike | Blob | ArrayBufferView) => void;
     url: string;
     constructor(url: string | URL, protocols?: string | string[]);
+    /**
+     * Sockets this class returns are native `WebSocket` instances, so `socket instanceof WebSocket`
+     * keeps working for code that sees this class as its `WebSocket`
+     */
+    static [Symbol.hasInstance](instance: unknown): boolean;
   }
+  /**
+   * Puts `PapiRendererWebSocket` in place of the native `WebSocket` on `target` (the top window), and
+   * makes it the `constructor` of every native socket, so a same-origin web view that borrows the
+   * constructor through `window.top` or through a socket it was handed gets the PAPI-port check too.
+   *
+   * This is defence in depth that gives a clear `Invalid URL` error: a fresh iframe in the top
+   * document still gets its own native `WebSocket`, so the main process's `onBeforeRequest` block
+   * (`papi-port-request-block.util.ts`) is what actually closes the port.
+   *
+   * @param target The window whose `WebSocket` to replace
+   */
+  export function replaceTopWindowWebSocket(target: { WebSocket: unknown }): void;
   export default PapiRendererWebSocket;
 }
+declare module 'node/utils/crypto-util' {
+  export function createUuid(): string;
+  /**
+   * Create a cryptographically secure nonce that is at least 128 bits long. See nonce spec at
+   * https://w3c.github.io/webappsec-csp/#security-nonces
+   *
+   * @param encoding: "base64url" (HTML safe, shorter string) or "hex" (longer string) From
+   *   https://base64.guru/standards/base64url, the purpose of this encoding is "the ability to use
+   *   the encoding result as filename or URL address"
+   * @param numberOfBytes: Number of bytes the resulting nonce should contain
+   * @returns Cryptographically secure, pseudo-randomly generated value encoded as a string
+   */
+  export function createNonce(encoding: 'base64url' | 'hex', numberOfBytes?: number): string;
+  /**
+   * Calculates the hash of a given data buffer
+   *
+   * @param hashAlgorithm Name of the hash algorithm to use, such as "sha512"
+   * @param encodingType String encoding to use for returning the binary hash value that is calculated
+   * @param buffer Raw data to be fed into the hash algorithm
+   * @returns String encoded value of the digest (https://csrc.nist.gov/glossary/term/hash_digest)
+   */
+  export function generateHashFromBuffer(
+    hashAlgorithm: string,
+    encodingType: 'base64' | 'base64url' | 'hex' | 'binary',
+    buffer: Buffer,
+  ): string;
+  /**
+   * SHA-256 digest of a string's UTF-8 bytes. Two digests are the same length whatever the inputs, so
+   * they can be compared with `crypto.timingSafeEqual`.
+   */
+  export function sha256Digest(value: string): Buffer;
+}
 declare module 'extension-host/services/extension-host-web-socket.model' {
-  import ws from 'ws';
+  import WebSocket from 'ws';
+  import { LaunchSecrets } from 'shared/data/rpc.model';
+  /**
+   * Opens the extension host's connection to main presenting its launch secret. The connection only
+   * opens if main's handshake reply carries the matching server secret, proving it is the main that
+   * launched this process; otherwise it is closed before it opens.
+   *
+   * @param url Address of main's PAPI WebSocket
+   * @param secrets The secrets main handed this process. Not kept after the handshake.
+   */
+  export function createIdentifiedWebSocket(url: string, secrets: LaunchSecrets): WebSocket;
   /**
    * Extension-host client uses ws as its WebSocket client, but the renderer can't use it. So we need
    * to exclude it from the renderer webpack bundle like this.
    */
-  export default ws;
+  export default WebSocket;
 }
 declare module 'client/services/web-socket.factory' {
   import { IWebSocket } from 'client/services/web-socket.interface';
@@ -2281,7 +3189,11 @@ declare module 'client/services/web-socket.factory' {
 }
 declare module 'client/services/rpc-client' {
   import { JSONRPCResponse } from 'json-rpc-2.0';
-  import { IRpcMethodRegistrar, RpcClientDisconnectEvent } from 'shared/models/rpc.interface';
+  import {
+    IRpcMethodRegistrar,
+    RpcClientDisconnectEvent,
+    RpcMethodRegistrationOptions,
+  } from 'shared/models/rpc.interface';
   import {
     ConnectionStatus,
     EventHandler,
@@ -2332,6 +3244,8 @@ declare module 'client/services/rpc-client' {
     private requestId;
     /** Refers to the current process that created this object (i.e., not main) */
     private readonly jsonRpcServer;
+    /** The `allowedCallers` each method registered in this process was registered with */
+    private readonly allowedCallersByLocalMethodName;
     /** Refers to main */
     private readonly jsonRpcClient;
     private readonly jsonRpcClientServer;
@@ -2375,6 +3289,7 @@ declare module 'client/services/rpc-client' {
       methodName: string,
       method: InternalRequestHandler,
       methodDocs?: SingleMethodDocumentation,
+      options?: RpcMethodRegistrationOptions,
     ): Promise<boolean>;
     unregisterMethod(methodName: string): Promise<boolean>;
     registerEvent(
@@ -2422,12 +3337,13 @@ declare module 'main/services/rpc-server' {
     IRpcHandler,
     RegisteredRpcMethodDetails,
   } from 'shared/models/rpc.interface';
-  import { ConnectionStatus, RequestParams } from 'shared/data/rpc.model';
+  import { ConnectionStatus, RequestParams, ServerSocketLike } from 'shared/data/rpc.model';
   import { SerializedRequestType } from 'shared/utils/util';
   import {
     SingleMethodDocumentation,
     SingleNotificationDocumentation,
   } from 'shared/models/openrpc.model';
+  import { ConnectionIdentity } from 'shared/data/request-access.data';
   /**
    * Tell socket-close severity how to ask whether the app is shutting down.
    *
@@ -2449,6 +3365,8 @@ declare module 'main/services/rpc-server' {
    */
   export class RpcServer implements IRpcHandler {
     connectionStatus: ConnectionStatus;
+    /** Which process is on the other end of this connection, as main determined when accepting it */
+    readonly identity: ConnectionIdentity;
     /**
      * Whether {@link onWebSocketClose} has already run for the current socket.
      *
@@ -2480,13 +3398,19 @@ declare module 'main/services/rpc-server' {
     private readonly propagateEventMethod;
     /** Called by an RpcServer once its client's methods have been removed from the registry */
     private readonly announceClientDisconnectMethod;
+    /**
+     * @param identity Which process is on the other end, as main determined when accepting the
+     *   connection. Defaults to `'unidentified'`, so a connection nobody vouched for gets no more
+     *   than an unknown client.
+     */
     constructor(
       name: string,
-      webSocket: WebSocket,
+      webSocket: ServerSocketLike,
       propagateEventMethod: PropagateEventMethod,
       rpcMethodDetailsByMethodName: Map<string, RegisteredRpcMethodDetails>,
       rpcEventDetailsByEventName: IRpcEventRegistry,
       announceClientDisconnectMethod: AnnounceClientDisconnectMethod,
+      identity?: ConnectionIdentity,
     );
     connect(): Promise<boolean>;
     disconnect(): Promise<void>;
@@ -2496,7 +3420,11 @@ declare module 'main/services/rpc-server' {
       skipRetry?: boolean,
     ): Promise<JSONRPCResponse>;
     emitEventOnNetwork<T>(eventType: string, event: T): void;
-    registerRemoteMethod(methodName: string, methodDocs?: SingleMethodDocumentation): boolean;
+    registerRemoteMethod(
+      methodName: string,
+      methodDocs?: SingleMethodDocumentation,
+      options?: unknown,
+    ): boolean;
     unregisterRemoteMethod(methodName: string): boolean;
     registerRemoteEvent(
       eventName: string,
@@ -2533,6 +3461,39 @@ declare module 'main/services/rpc-server' {
     private processMessage;
   }
   export default RpcServer;
+}
+declare module 'main/services/launch-secrets.service' {
+  import type { LaunchSecrets } from 'shared/data/rpc.model';
+  import type { RequestCallerProcess } from 'shared/models/network.model';
+  /**
+   * The child processes main launches and identifies by a launch secret. Each presents its client
+   * secret in its PAPI WebSocket handshake and checks main's reply for its server secret.
+   */
+  export type LaunchedIdentity = Exclude<RequestCallerProcess, 'renderer'>;
+  /** What a presented client secret tells main about the connection that presented it */
+  export type IdentifiedLaunch = {
+    identity: LaunchedIdentity;
+    serverSecret: string;
+    launchId: number;
+  };
+  /**
+   * Creates new secrets for a child about to be launched. Replaces any secrets issued earlier for the
+   * identity, so a connection can no longer be made with those.
+   *
+   * Never log the returned secrets or put them on a command line or in main's own environment.
+   */
+  export function issueLaunchSecrets(identity: LaunchedIdentity): LaunchSecrets;
+  /**
+   * Finds which launched child a presented client secret belongs to. Compares digests in constant
+   * time, so a malformed value of any length is simply not found.
+   *
+   * @param presented The client secret a connection presented
+   * @returns The identity, the server secret to return to it, and a number that changes each time
+   *   secrets are issued for the identity; `undefined` when the secret matches no current launch
+   */
+  export function identifyClientSecret(presented: string): IdentifiedLaunch | undefined;
+  /** Forgets the secrets issued for an identity, e.g. when its process has exited */
+  export function revokeLaunchSecrets(identity: LaunchedIdentity): void;
 }
 declare module 'shared/data/network-event-names' {
   /**
@@ -2604,8 +3565,15 @@ declare module 'main/services/rpc-websocket-listener' {
     EventHandler,
     InternalRequestHandler,
     RequestParams,
+    ServerSocketLike,
   } from 'shared/data/rpc.model';
-  import { IRpcMethodRegistrar, RpcClientDisconnectEvent } from 'shared/models/rpc.interface';
+  import {
+    IRpcLocalClientAcceptor,
+    IRpcMethodRegistrar,
+    IRpcWebSocketClientCloser,
+    RpcClientDisconnectEvent,
+    RpcMethodRegistrationOptions,
+  } from 'shared/models/rpc.interface';
   import {
     OpenRpc,
     SingleMethodDocumentation,
@@ -2627,7 +3595,9 @@ declare module 'main/services/rpc-websocket-listener' {
    *
    * Created by the main process on start up when the network service initializes
    */
-  export class RpcWebSocketListener implements IRpcMethodRegistrar {
+  export class RpcWebSocketListener
+    implements IRpcMethodRegistrar, IRpcLocalClientAcceptor, IRpcWebSocketClientCloser
+  {
     private readonly port;
     connectionStatus: ConnectionStatus;
     /**
@@ -2667,6 +3637,10 @@ declare module 'main/services/rpc-websocket-listener' {
     private readonly warnedForeignAnnouncements;
     private readonly clientDisconnectEmitter;
     private readonly connectionLostEmitter;
+    /** Handshakes that presented a valid client secret, kept until their connection is set up */
+    private readonly verifiedLaunchByRequest;
+    /** The one open connection each launched child may have */
+    private readonly openConnectionByLaunchedIdentity;
     /**
      * @param port Port to listen on. Defaults to `WEBSOCKET_PORT`, which the whole app uses;
      *   overridden only by tests that need to bind a real socket without colliding with a running
@@ -2685,6 +3659,7 @@ declare module 'main/services/rpc-websocket-listener' {
       methodName: string,
       method: InternalRequestHandler,
       methodDocs?: SingleMethodDocumentation,
+      options?: RpcMethodRegistrationOptions,
     ): Promise<boolean>;
     unregisterMethod(methodName: string): Promise<boolean>;
     registerEvent(
@@ -2692,6 +3667,20 @@ declare module 'main/services/rpc-websocket-listener' {
       documentation?: SingleNotificationDocumentation,
     ): Promise<boolean>;
     unregisterEvent(eventName: string): Promise<boolean>;
+    /**
+     * Start serving a caller-created socket as a client of main's RPC server. See
+     * {@link IRpcLocalClientAcceptor.acceptLocalClient}.
+     *
+     * @experimental
+     */
+    acceptLocalClient(socket: ServerSocketLike, name: string): void;
+    /**
+     * Close every client the websocket server accepted. See
+     * {@link IRpcWebSocketClientCloser.closeWebSocketClients}.
+     *
+     * @experimental
+     */
+    closeWebSocketClients(code: number, reason: string): void;
     generateOpenRpcSchema(): OpenRpc;
     emitEventOnNetwork<T>(eventType: string, event: T): void;
     private propagateEvent;
@@ -2712,7 +3701,31 @@ declare module 'main/services/rpc-websocket-listener' {
      * @param eventType The event name being announced.
      */
     private warnIfInvalidEventAnnouncement;
+    /**
+     * Decides whether to complete a WebSocket handshake. A client that presents no secret is served
+     * as `unidentified`. One that presents a secret must present a current launch's client secret,
+     * and that launch must not already have an open connection.
+     *
+     * Never logs the presented header: it may be a real secret sent to the wrong place.
+     */
+    private verifyClient;
+    /** Proves main to a child it identified by returning that launch's server secret */
+    private addServerSecretToHandshakeReply;
+    /**
+     * @param upgradeRequest The handshake request, which `ws` always passes. Without one the client
+     *   is served as `unidentified`.
+     */
     private onClientConnect;
+    /**
+     * Records the open connection of a launched child. A connection from an earlier launch of the
+     * same child is closed: main has replaced that process, and its socket may not have closed yet.
+     *
+     * @returns `false` when the same launch already has an open connection, which happens only when
+     *   two handshakes with the same secret pass the handshake check together
+     */
+    private trackLaunchedConnection;
+    /** Attach an `RpcServer` to a socket and track it until the socket closes */
+    private serveClient;
     private announceClientDisconnect;
     private onClientDisconnect;
   }
@@ -2723,23 +3736,13 @@ declare module 'shared/services/rpc-handler.factory' {
   /** Creates a server or client RPC handler depending on if we're in main or some other process */
   export const createRpcHandler: () => Promise<IRpcMethodRegistrar>;
 }
-declare module 'shared/models/network.model' {
-  /** Options related to calling a method over the network */
-  export type NetworkMethodHandlerOptions = {
-    /**
-     * Custom timeout to use for callers of a method instead of the platform-wide timeout value. Set
-     * to 0 to disable the timeout.
-     */
-    timeoutMilliseconds?: number;
-  };
-}
 declare module 'shared/services/network.service' {
   /**
    * Handles requests, responses, subscriptions, etc. to the backend. Likely shouldn't need/want to
    * expose this whole service on papi, but there are a few things that are exposed via
    * papiNetworkService
    */
-  import { InternalRequestHandler } from 'shared/data/rpc.model';
+  import { InternalRequestHandler, ServerSocketLike } from 'shared/data/rpc.model';
   import { PlatformEvent, PlatformEventEmitter, UnsubscriberAsync } from 'platform-bible-utils';
   import { StoreChangeEvent } from 'shared/services/shared-store.service';
   import { SerializedRequestType } from 'shared/utils/util';
@@ -2797,6 +3800,33 @@ declare module 'shared/services/network.service' {
   export function initialize(): Promise<void>;
   /** Closes the network services gracefully */
   export const shutdown: () => Promise<void>;
+  /**
+   * Serve `socket` as a client of this process's RPC server, under `name`. Main-process only: it is
+   * how a renderer's MessagePort-backed connection joins the same method and event registries as the
+   * websocket clients on port 8876. Throws rather than returning `false` so the caller can put the
+   * reason in front of the client immediately instead of letting its connect attempt time out.
+   *
+   * @param socket The server end of the client's connection
+   * @param name Label for this client in log lines
+   * @throws If this is not the main process, the network service is not initialized, or its handler
+   *   cannot accept local clients
+   * @experimental
+   */
+  export function acceptLocalClient(socket: ServerSocketLike, name: string): void;
+  /**
+   * Close every client connected to this process's PAPI websocket server on port 8876, telling each
+   * why. Main-process only. A client such as the .NET data provider runs until its connection drops,
+   * so this is how main asks it to finish up and exit. Renderers' local connections are left open;
+   * see {@link IRpcWebSocketClientCloser.closeWebSocketClients}.
+   *
+   * Does nothing when the network service is not initialized, since then no client is connected.
+   *
+   * @param code WebSocket close code to send to each client
+   * @param reason Human-readable reason to send to each client
+   * @throws If this is not the main process, or its handler cannot close websocket clients
+   * @experimental
+   */
+  export function closeWebSocketClients(code: number, reason: string): void;
   /** Set the number of seconds that network requests in this process should wait before timing out */
   export function setRequestTimeout(timeoutSeconds: number): void;
   /**
@@ -3576,6 +4606,18 @@ declare module 'shared/models/project-data-provider.model' {
    * Provider must implement
    */
   export const PROJECT_INTERFACE_PLATFORM_BASE = 'platform.base';
+  /**
+   * The name of the `projectInterface` a Project Data Provider serves when it can list the
+   * `dataQualifier`s an extension has data for in a project (`listExtensionDataQualifiers`).
+   *
+   * This is its own `projectInterface`, not a member of `platform.base`: not every PDP can enumerate
+   * its extension data (one over a remote store may not be able to), and a PDP method is never
+   * optional. A PDP that can enumerate advertises this interface and one that cannot leaves it off,
+   * so a consumer learns which it is from the project's metadata `projectInterfaces` instead of by
+   * calling and failing.
+   */
+  export const PROJECT_INTERFACE_PLATFORM_EXTENSION_DATA_ENUMERATION =
+    'platform.extensionDataEnumeration';
   /** Indicates to a PDP what extension data is being referenced */
   export type ExtensionDataScope = {
     /** Name of an extension as provided in its manifest */
@@ -3593,6 +4635,11 @@ declare module 'shared/models/project-data-provider.model' {
      */
     dataQualifier: string;
   };
+  /**
+   * Indicates to a PDP whose `dataQualifier`s to list: the extension named, and nothing narrower. The
+   * whole list comes back; filter it at the call site.
+   */
+  export type ExtensionDataListScope = Pick<ExtensionDataScope, 'extensionName'>;
   /**
    * `DataProviderDataTypes` that each project data provider **must** implement. They are assumed to
    * exist and are used by other data providers.
@@ -3673,6 +4720,11 @@ declare module 'shared/models/project-data-provider.model' {
     /**
      * Gets an extension's project data identified by `dataScope` in this project
      *
+     * Rejects, preferably with a `PlatformError` whose `code` is `DATA_LOSS`, when the stored
+     * document cannot be decoded as text without losing data, rather than resolving with characters
+     * replaced. Treat a rejection as unknown contents, never as an empty document: writing a fresh
+     * value overwrites whatever the document still holds.
+     *
      * @param dataScope Information about what data is being referenced by the calling extension given
      *   to this Project Data Provider
      * @returns Extension project data in this project for an extension to use in serving its
@@ -3681,6 +4733,9 @@ declare module 'shared/models/project-data-provider.model' {
     getExtensionData(dataScope: ExtensionDataScope): Promise<string | undefined>;
     /**
      * Sets an extension's project data identified by `dataScope` in this project
+     *
+     * Rejects `data` that cannot be stored without loss, or that is `undefined` or `null`, and leaves
+     * the stored document unchanged. Pass `""` to clear a document.
      *
      * @param dataScope Information about what data is being referenced by the calling extension given
      *   to this Project Data Provider
@@ -3693,6 +4748,37 @@ declare module 'shared/models/project-data-provider.model' {
       dataScope: ExtensionDataScope,
       data: string,
     ): Promise<DataProviderUpdateInstructions<TProjectDataTypes>>;
+  };
+  /**
+   * `DataProviderDataTypes` for the `platform.extensionDataEnumeration` `projectInterface`. There are
+   * none: the interface is one method with no paired setter and nothing to subscribe to, so it
+   * contributes no `get*`/`set*`/`subscribe*` trio.
+   */
+  export type ExtensionDataEnumerationProjectDataTypes = {};
+  /**
+   * The method a Project Data Provider Engine provides to serve the
+   * `platform.extensionDataEnumeration` `projectInterface`
+   * ({@link PROJECT_INTERFACE_PLATFORM_EXTENSION_DATA_ENUMERATION}). It is the interface's whole
+   * surface; an engine that claims the interface must implement it.
+   */
+  export type WithProjectDataProviderEngineExtensionDataEnumerationMethods = {
+    /**
+     * Lists the `dataQualifier`s an extension has data for in this project.
+     *
+     * Every returned string is a valid `dataQualifier` for `getExtensionData` under the same
+     * `extensionName`, exactly as it would be passed: forward slashes, relative to the extension's
+     * own data, nested paths included. The list is sorted and includes empty documents.
+     *
+     * Listing never creates anything, so an extension that has never written any data gets `[]`.
+     *
+     * Only a PDP that advertises `platform.extensionDataEnumeration` has this method. A consumer
+     * learns that from the project's metadata `projectInterfaces` before asking for the PDP; see
+     * `IExtensionDataEnumerationProjectDataProvider` in `papi-shared-types`.
+     *
+     * @param scope Which extension's `dataQualifier`s to list
+     * @returns Sorted `dataQualifier`s that exist for that extension in this project
+     */
+    listExtensionDataQualifiers(scope: ExtensionDataListScope): Promise<string[]>;
   };
 }
 declare module 'shared/models/data-provider.interface' {
@@ -3925,7 +5011,13 @@ declare module 'shared/models/extract-data-provider-data-types.model' {
    *
    * Works with generic types `IDataProvider`, `DataProviderInternal`, `IDisposableDataProvider`, and
    * `IDataProviderEngine` along with the `papi-shared-types` extensible interfaces `DataProviders`
-   * and `DisposableDataProviders`
+   * and `DisposableDataProviders`.
+   *
+   * A data provider with no data types at all - a `projectInterface` made only of non-data methods,
+   * such as `platform.extensionDataEnumeration` - resolves to `{}`. The `infer` branches cannot
+   * recover `{}` on their own: the `get*`/`set*`/`subscribe*` mapped types over no keys simplify
+   * away, leaving nothing to infer from, so without the explicit branch the result would be `never`,
+   * which in a mapped type over its keys means _every_ key rather than none.
    */
   export type ExtractDataProviderDataTypes<TDataProvider> =
     TDataProvider extends IDataProvider<infer TDataProviderDataTypes>
@@ -3936,8 +5028,89 @@ declare module 'shared/models/extract-data-provider-data-types.model' {
           ? TDataProviderDataTypes
           : TDataProvider extends IDataProviderEngine<infer TDataProviderDataTypes>
             ? TDataProviderDataTypes
-            : never;
+            : TDataProvider extends IDataProvider<{}>
+              ? {}
+              : never;
   export default ExtractDataProviderDataTypes;
+}
+declare module 'shared/models/extension-host-lifecycle.model' {
+  import type { Schema } from 'shared/models/openrpc.model';
+  /**
+   * Why the extension host stopped without main asking it to.
+   *
+   * - `'lost-connection'`: the extension host lost its connection to main and ended itself, since it
+   *   cannot do anything without that connection.
+   * - `'crashed'`: any other exit main did not request — an OS signal, an out-of-memory kill, a native
+   *   crash, or a non-zero exit during startup — and a restart that could not start a new process.
+   *
+   * @experimental
+   */
+  export type ExtensionHostStopReason = 'lost-connection' | 'crashed';
+  /**
+   * Payload of the {@link EVENT_NAME_ON_DID_STOP_EXTENSION_HOST} network event and the answer of
+   * `platform.getExtensionHostStoppedState`. Carries the reason only; the exit code, signal and pid
+   * stay in main's log.
+   *
+   * @experimental
+   */
+  export type ExtensionHostStoppedEvent = {
+    reason: ExtensionHostStopReason;
+  };
+  /**
+   * OpenRPC schema of an {@link ExtensionHostStoppedEvent}, shared by every registration that sends
+   * one over the network. Frozen throughout, so a registration cannot change it for the others.
+   *
+   * @experimental
+   */
+  export const EXTENSION_HOST_STOPPED_EVENT_SCHEMA: Schema;
+  /**
+   * Name of the network event main emits when the extension host stops without being asked to. Not
+   * emitted for a restart main itself requested (`platform.restartExtensionHost`, the dev-mode file
+   * watcher) or while the app is shutting down. Every window shows its "extensions have stopped"
+   * notice on it.
+   *
+   * @experimental
+   */
+  export const EVENT_NAME_ON_DID_STOP_EXTENSION_HOST = 'platform.onDidStopExtensionHost';
+  /**
+   * Name of the network event the extension host emits once its extensions have initialized. No
+   * payload. Emitted by every extension host process, including the first; its use is the readiness
+   * signal a window waits for after `platform.restartExtensionHost`, since that command settles at
+   * fork time, long before the new process can serve anything.
+   *
+   * @experimental
+   */
+  export const EVENT_NAME_ON_DID_START_EXTENSION_HOST = 'platform.onDidStartExtensionHost';
+  /**
+   * How long after a restart begins a new extension host may take to announce its start
+   * ({@link EVENT_NAME_ON_DID_START_EXTENSION_HOST}) before it is no longer waited for. A dev build
+   * needs about a minute to transpile and activate extensions; a packaged build is faster.
+   *
+   * Main and the windows share it so they give up at about the same time: main, timing from when the
+   * restart began, stops treating the restart as in flight (a further `platform.restartExtensionHost`
+   * call then starts a new restart instead of joining it), and a window's stopped notice stops
+   * waiting and shows the restart as unconfirmed.
+   *
+   * @experimental
+   */
+  export const EXTENSION_HOST_RESTART_READY_TIMEOUT_MS = 90000;
+  /**
+   * Name of the network event main emits when the app quits. No payload. On an explicit quit (Cmd+Q,
+   * the Quit menu item, `platform.quit` or `platform.restart`) it is emitted before any window is
+   * destroyed, and a window uses it to read the death of its own connection a moment later as the app
+   * going away rather than as a failure.
+   *
+   * When closing windows shuts the app down instead (a close-all from the primary window's close
+   * button, or closing the last window on Windows and Linux), it is emitted only after every window
+   * is gone, so no window sees it. Those windows need no hint: each one's connection was closed
+   * cleanly, as a normal close rather than a failure, before the window was destroyed. Other peers,
+   * such as the extension host, still receive it. Best effort even on an explicit quit: delivery is
+   * asynchronous and a window may be gone before it arrives, so a subscriber must still cope without
+   * it.
+   *
+   * @experimental
+   */
+  export const EVENT_NAME_ON_WILL_SHUT_DOWN = 'platform.onWillShutDown';
 }
 declare module 'shared/models/docking-framework.model' {
   import { MutableRefObject, ReactNode } from 'react';
@@ -4002,6 +5175,15 @@ declare module 'shared/models/docking-framework.model' {
      */
     tabIconUrl?: string;
     /**
+     * Name of a lucide icon (kebab-case, e.g. `refresh-cw`) to show on the title bar of the tab
+     * instead of {@link tabIconUrl}. The icons the platform can show are listed in `LUCIDE_ICON_NAMES`
+     * (exported from `platform-bible-react/experimental`). An unknown name is ignored, so
+     * {@link tabIconUrl} (and then the standard logo) is shown instead.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    tabIconName?: string;
+    /**
      * Text to show (or a localizeKey that will automatically be localized) on the title bar of the
      * tab
      */
@@ -4019,8 +5201,9 @@ declare module 'shared/models/docking-framework.model' {
     /** Last known focused element. Used for restoring focus in the tab */
     lastFocusedElement?: HTMLElement;
     /**
-     * Whether this tab can be closed by the user (shows the tab's close button). Set to `false` for
-     * tabs that must always remain open, such as views that are part of the default layout.
+     * Whether this tab can be closed by the user (shows the tab's close button and allows closing it
+     * with a middle click anywhere on its header). Set to `false` for tabs that must always remain
+     * open, such as views that are part of the default layout.
      *
      * Note: this default is applied by consumers (treat `undefined` as `true`, e.g. `isClosable ??
      * true`), not enforced by the type.
@@ -4192,11 +5375,47 @@ declare module 'shared/models/docking-framework.model' {
     | 'move'
     | 'active'
     | 'update';
-  /** Information about a panel */
+  /**
+   * Information about a panel: a tab opened beside the tab group holding `targetTabId`, or beside
+   * that tab itself. When no `targetTabId` is given (or it is not in this window), the target is the
+   * tab most recently opened as a `'tab'` or re-opened in this window, else the first tab in it.
+   *
+   * `before-tab` and `after-tab` add the tab, as the active tab, to the target's own tab group, just
+   * before or after the target. This holds whether that group is docked, floating, or maximized. A
+   * group that cannot take the tab gets it beside the group instead, as `left` would for
+   * `before-tab`, or `right` for `after-tab`. Such a group is one of Simple mode's fixed columns, or
+   * a group that holds another kind of tab. Either way, `before-tab` lands on the target's
+   * reading-start side and `after-tab` on its reading-end side.
+   *
+   * For `left`, `right`, `top`, or `bottom`, when the target's tab group is docked, the tab is added,
+   * as its active tab, to the tab group directly on the `direction` side instead of a new group being
+   * created, if that group can take it: it sits beside the target's group (a group touching it only
+   * at a corner does not count), has at least one tab, holds the same kind of tab, is not one of
+   * Simple mode's fixed columns, and is at least as wide (as tall for `top` and `bottom`) as a new
+   * group beside the target would be. Otherwise the tab opens as a new group beside the target's
+   * group.
+   *
+   * For `left`, `right`, `top`, or `bottom`, when the target's tab group is floating or maximized,
+   * the tab opens as a new group at the reading-end edge of the dock area (the right, or the left in
+   * a right-to-left UI), whichever side was asked for, and a floating target that would cover that
+   * group is moved aside. `left` and `right` are mirrored in a right-to-left UI.
+   *
+   * A target in another application window is placed by these same rules in the window that holds it.
+   */
   interface PanelLayout {
     type: 'panel';
+    /**
+     * Where to open, in reading order. A side opens beside the target's tab group: `right` is the
+     * reading-end side, which is the left in a right-to-left UI. `before-tab` and `after-tab` open in
+     * the target's own tab group, just before or after the target in its tab order, which is reading
+     * order as for {@link DirectionFromTab}: `after-tab` puts the tab where `nextTab` from the target
+     * goes.
+     */
     direction?: PanelDirection;
-    /** If undefined, it will add in the `direction` relative to the previously added tab. */
+    /**
+     * If undefined (or not in this window), the panel is placed relative to the tab most recently
+     * opened as a `'tab'` or re-opened in this window, else the first tab in it.
+     */
     targetTabId?: string;
   }
   interface ReplaceTabLayout {
@@ -4292,13 +5511,23 @@ declare module 'shared/models/docking-framework.model' {
      * @param layout Information about where to put a new webview
      * @param shouldBringToFront If true, the tab will be brought to the front and unobscured by other
      *   tabs. Defaults to `true`
+     * @param activateWithoutDocumentFocus If true, the tab is made active in its tab group without
+     *   taking document focus. Focusing a tab focuses its web view's iframe, and a `focus()` inside a
+     *   window that does not hold OS focus sets that document's active element without activating the
+     *   window — latently, until the window is next activated — so a window opened deliberately in
+     *   the background docks its content without taking that latent focus, leaving who owns the caret
+     *   to be decided when the window is actually raised. Left unspecified, this defaults to whether
+     *   this window is still awaiting its first activation.
      * @returns If WebView added, final layout used to display the new webView. If existing webView
      *   updated, `undefined`
+     * @experimental The optional `activateWithoutDocumentFocus` parameter is new; the rest of this
+     *   member is long-established.
      */
     addWebViewToDock: (
       webView: WebViewTabProps,
       layout: Layout,
       shouldBringToFront?: boolean,
+      activateWithoutDocumentFocus?: boolean,
     ) => Layout | undefined;
     /**
      * Remove a tab in the layout
@@ -4370,12 +5599,22 @@ declare module 'shared/models/docking-framework.model' {
      *   doesn't always work well) or merged (so we can remove properties from `state`).
      * @param shouldBringToFront If true, the tab will be brought to the front and unobscured by other
      *   tabs. Defaults to `false`
+     * @param activateWithoutDocumentFocus If true, a tab brought to the front is made active without
+     *   being given document focus. For content arriving in a window the user has not activated:
+     *   focusing the tab focuses its iframe, and a `focus()` call inside a window that does not hold
+     *   OS focus sets that document's active element without raising the window — so without this,
+     *   whichever tab's content focuses last would claim the caret the moment the window is finally
+     *   raised, rather than the tab the raise is actually showing. Left unspecified, this defaults to
+     *   whether this window is still awaiting its first activation.
      * @returns True if successfully found the WebView to update; false otherwise
+     * @experimental The optional `activateWithoutDocumentFocus` parameter is new; the rest of this
+     *   member is long-established.
      */
     updateWebViewDefinition: (
       webViewId: string,
       updateInfo: WebViewDefinitionUpdateInfo,
       shouldBringToFront?: boolean,
+      activateWithoutDocumentFocus?: boolean,
     ) => boolean;
     /**
      * Gets info for a tab in a direction from the source tab.
@@ -4423,9 +5662,18 @@ declare module 'shared/models/docking-framework.model' {
      * tabs, and sets the document focus in that tab
      *
      * @param tabId ID of the tab to set active and focused
+     * @param activateWithoutDocumentFocus If true, the tab is made active in its tab group without
+     *   taking document focus. Every mounted panel and every loaded web view asks to be focused, and
+     *   a `focus()` call inside a window that does not hold OS focus only sets that document's active
+     *   element — it does not raise the window — so without this, whichever tab's content focuses
+     *   last would claim the caret the moment a window still awaiting its first activation is finally
+     *   raised. Left unspecified, this defaults to whether this window is still awaiting its first
+     *   activation.
      * @returns `true` if successfully found tab to update, `false` otherwise
+     * @experimental The optional `activateWithoutDocumentFocus` parameter is new; the rest of this
+     *   member is long-established.
      */
-    focusTab: (tabId: string) => boolean;
+    focusTab: (tabId: string, activateWithoutDocumentFocus?: boolean) => boolean;
     /**
      * The layout to use as the default layout if the dockLayout doesn't have a layout loaded.
      *
@@ -4538,7 +5786,9 @@ declare module 'shared/services/window.service-model' {
    *
    * Shared so every consumer that projects a focus subject to a web view id (e.g. the window
    * service's last-selected tracking and `platform.openBookChapterControl`) stays in lockstep when
-   * focus subject shapes change.
+   * focus subject shapes change. Extensions cannot import this at runtime, so the Scripture editor
+   * keeps its own copy (`getEditorFocusLocation` in `platform-scripture-editor.web-view.utils.ts`):
+   * update it too.
    */
   export function getWebViewIdFromFocusSubject(focusSubject: FocusSubject): string | undefined;
   /**
@@ -4584,12 +5834,62 @@ declare module 'shared/services/window.service-model' {
    * surveil user input. Do not broaden what is announced here without a security review.
    */
   export const EVENT_NAME_ON_DID_APP_WINDOW_INPUT = 'platform.onDidAppWindowInput';
-  /** Specific item that is intended to be focused at the top level of a window */
+  /**
+   * Payload of the {@link EVENT_NAME_ON_DID_CHANGE_FOCUSED_WINDOW_ID} network event.
+   *
+   * @experimental
+   */
+  export type FocusedWindowIdEvent = {
+    /**
+     * The window the main process considers focused, or `undefined` if no window of this application
+     * currently does. Survives the whole application losing OS focus (e.g. the user alt-tabbing to
+     * another application) — it names the window the user was last working in, not whether any window
+     * currently holds OS focus. See `getFocusedWindowId`.
+     */
+    focusedWindowId: string | undefined;
+  };
+  /**
+   * Name of the network event the main process emits when the window it considers focused changes.
+   *
+   * Fires when a window takes focus (including the first window at startup) and when the focused
+   * window closes, leaving none. Deliberately does NOT fire when the application loses OS focus
+   * without a new window taking it (e.g. alt-tabbing away) — the payload keeps naming the window the
+   * user was last in, matching `getFocusedWindowId`'s survive-blur semantic, so a renderer that shows
+   * per-window UI (e.g. an active-tab focus ring) based on this event keeps showing it on the window
+   * the user will land back in rather than clearing it everywhere the moment the app is
+   * backgrounded.
+   *
+   * @experimental
+   */
+  export const EVENT_NAME_ON_DID_CHANGE_FOCUSED_WINDOW_ID = 'platform.onDidChangeFocusedWindowId';
+  /** Specific item that is intended to be focused in the top-level app window */
   export type SetFocusSubject = FocusSubjectWebView | Omit<FocusSubjectTab, 'tabType'>;
   /** Instructions that indicate how to change the focus within a window */
   export type SetFocusSpecifier = SetFocusSubject | DirectionFromTab | 'detect' | undefined;
   export type WindowDataTypes = {
     Focus: DataProviderDataType<undefined, FocusSubject | undefined, SetFocusSpecifier>;
+    /**
+     *
+     * Get the `projectId` of the web view that BCV navigation (the top toolbar's book/chapter/verse
+     * controls and the `platform.goTo*` commands) currently drives in this window, or `undefined`
+     * when there is nothing to navigate.
+     *
+     * Which web view that is depends on the interface mode:
+     *
+     * - Simple mode: always the main Scripture editor, so this is the project the user is working in.
+     * - Power mode: the Scripture-navigable web view the user most recently focused — which may be a
+     *   resource or other reference panel rather than an editor, and whose `projectId` may be
+     *   `undefined` — falling back to the first open Scripture editor that has a project. So it
+     *   changes as focus moves between tabs, and is not necessarily an editor's project.
+     *
+     * Use this to learn which project is active, not to interpret a Scripture reference's
+     * versification frame (that is what a scroll group's own source project is for).
+     *
+     * @param selector `undefined`. Does not have to be provided
+     * @returns The project id, or `undefined`
+     * @experimental
+     */
+    ActiveEditorProjectId: DataProviderDataType<undefined, string | undefined, never>;
   };
   module 'papi-shared-types' {
     interface DataProviders {
@@ -4676,6 +5976,75 @@ declare module 'shared/services/window.service-model' {
       callback: (focusSubject: FocusSubject | PlatformError) => void,
       options?: DataProviderSubscriberOptions,
     ): Promise<UnsubscriberAsync>;
+    /**
+     *
+     * Get the `projectId` of the web view that BCV navigation (the top toolbar's book/chapter/verse
+     * controls and the `platform.goTo*` commands) currently drives in this window, or `undefined`
+     * when there is nothing to navigate.
+     *
+     * Which web view that is depends on the interface mode:
+     *
+     * - Simple mode: always the main Scripture editor, so this is the project the user is working in.
+     * - Power mode: the Scripture-navigable web view the user most recently focused — which may be a
+     *   resource or other reference panel rather than an editor, and whose `projectId` may be
+     *   `undefined` — falling back to the first open Scripture editor that has a project. So it
+     *   changes as focus moves between tabs, and is not necessarily an editor's project.
+     *
+     * Use this to learn which project is active, not to interpret a Scripture reference's
+     * versification frame (that is what a scroll group's own source project is for).
+     *
+     * @param selector `undefined`. Does not have to be provided
+     * @returns The project id, or `undefined`
+     * @experimental
+     */
+    getActiveEditorProjectId(selector: undefined): Promise<string | undefined>;
+    /**
+     *
+     * Get the `projectId` of the web view that BCV navigation (the top toolbar's book/chapter/verse
+     * controls and the `platform.goTo*` commands) currently drives in this window, or `undefined`
+     * when there is nothing to navigate.
+     *
+     * Which web view that is depends on the interface mode:
+     *
+     * - Simple mode: always the main Scripture editor, so this is the project the user is working in.
+     * - Power mode: the Scripture-navigable web view the user most recently focused — which may be a
+     *   resource or other reference panel rather than an editor, and whose `projectId` may be
+     *   `undefined` — falling back to the first open Scripture editor that has a project. So it
+     *   changes as focus moves between tabs, and is not necessarily an editor's project.
+     *
+     * Use this to learn which project is active, not to interpret a Scripture reference's
+     * versification frame (that is what a scroll group's own source project is for).
+     *
+     * @param selector `undefined`. Does not have to be provided
+     * @returns The project id, or `undefined`
+     * @experimental
+     */
+    getActiveEditorProjectId(): Promise<string | undefined>;
+    /**
+     * This data cannot be changed. Trying to use this setter will always throw. The project follows
+     * whichever web view BCV navigation drives; see `getActiveEditorProjectId`.
+     *
+     * @throws Always
+     * @experimental
+     */
+    setActiveEditorProjectId(): Promise<DataProviderUpdateInstructions<WindowDataTypes>>;
+    /**
+     * Subscribe to run a callback function when the project `getActiveEditorProjectId` reports
+     * changes.
+     *
+     * @param selector `undefined`. Does not have to be provided
+     * @param callback Function to run with the new active project id. If there is an error while
+     *   retrieving the updated data, the function will run with a {@link PlatformError} instead of the
+     *   data. You can call {@link isPlatformError} on this value to check if it is an error.
+     * @param options Various options to adjust how the subscriber emits updates
+     * @returns Unsubscriber function (run to unsubscribe from listening for updates)
+     * @experimental
+     */
+    subscribeActiveEditorProjectId(
+      selector: undefined,
+      callback: (projectId: string | undefined | PlatformError) => void,
+      options?: DataProviderSubscriberOptions,
+    ): Promise<UnsubscriberAsync>;
   } & OnDidDispose &
     typeof windowServiceObjectToProxy &
     IDataProvider<WindowDataTypes>;
@@ -4703,6 +6072,11 @@ declare module 'shared/services/window.service-model' {
      * This is the live answer, not the persisted flag of the same name. Usually they agree, but when
      * no open window holds the marked entry the role falls to one of the windows that are open while
      * the flag stays where it is, and this reports the window that actually answers.
+     *
+     * At most one window carries it, and possibly none — the window holding the role may be absent
+     * from the list it appears in, because a window whose close has begun and one whose renderer has
+     * been given up on are both left out. So a caller must not read "no window is flagged" as "then
+     * it must be me".
      */
     isMain: boolean;
   };
@@ -4731,8 +6105,10 @@ declare module 'shared/models/network-object-status.service-model' {
      * @param timeoutInMS Max duration to wait for the network object. If not provided, it will wait
      *   indefinitely
      * @returns Promise that either resolves to the {@link NetworkObjectDetails} for a network object
-     *   once the network object is registered, or rejects if a timeout is provided and the timeout is
-     *   reached before the network object is registered
+     *   once the network object is registered, or rejects with a {@link PlatformError} (not an
+     *   `Error`) if a timeout is provided and the timeout is reached before the network object is
+     *   registered (`code` is {@link DEADLINE_EXCEEDED}), or if the current set of network objects
+     *   could not be read (`code` is {@link UNKNOWN})
      */
     waitForNetworkObject: (
       objectDetailsToMatch: Partial<NetworkObjectDetails>,
@@ -4740,26 +6116,6 @@ declare module 'shared/models/network-object-status.service-model' {
     ) => Promise<NetworkObjectDetails>;
   }
   export const networkObjectStatusServiceNetworkObjectName = 'NetworkObjectStatusService';
-}
-declare module 'shared/utils/cached-initializer' {
-  /**
-   * Creates a function that runs an asynchronous initializer at most once, caching the promise so
-   * concurrent and subsequent calls share the same initialization attempt. If the initializer fails,
-   * the cached promise is cleared so the next call starts a fresh attempt instead of failing forever
-   * with the same error. This is useful for initializing access to a resource that may not be
-   * available yet, like a network object owned by a process that is still starting up.
-   *
-   * Note that calls that awaited the failed attempt all reject with its error; only calls arriving
-   * after the rejection settles retry. The initializer must therefore be safe to run again after a
-   * failure, e.g. it should not leave partial registrations behind.
-   *
-   * @param initializer Asynchronous function that performs the initialization
-   * @returns Function that returns the cached initialization promise, starting a new initialization
-   *   attempt if there is no cached promise
-   */
-  export function createCachedInitializer<T = void>(
-    initializer: () => Promise<T>,
-  ): () => Promise<T>;
 }
 declare module 'shared/services/network-object-status.service' {
   import { NetworkObjectStatusServiceType } from 'shared/models/network-object-status.service-model';
@@ -4852,6 +6208,26 @@ declare module 'shared/services/web-view.service-model' {
       webViewId: WebViewId,
       options?: ReloadWebViewOptions,
     ): Promise<WebViewId | undefined>;
+    /**
+     * Closes an open WebView, in whichever window holds it, the same way the user closing its tab
+     * does: {@link WebViewServiceType.onDidCloseWebView} fires, and a window whose dock this leaves
+     * with no tab docked gets Home docked in it or closes, as after the user's own close.
+     *
+     * A WebView can close itself by passing its own id (`WebViewProps.id`). Make this the last thing
+     * it does: the close can tear down the WebView's iframe before the returned promise settles, so
+     * code after it may never run.
+     *
+     * @param webViewId The ID of the WebView to close
+     * @returns Promise that resolves to `true` if the WebView was closed, or `false` if no window had
+     *   it open
+     * @throws If the WebView's tab is one the user cannot close (`isClosable: false`), such as the
+     *   tabs that make up Simple mode's layout
+     * @throws If no window claimed the WebView and some window could not be asked. The WebView may be
+     *   in the window that did not answer, so `false` there would be indistinguishable from the
+     *   WebView genuinely not being open.
+     * @experimental This method is new and may change
+     */
+    closeWebView(webViewId: WebViewId): Promise<boolean>;
     /** @deprecated 6 November 2024. Renamed to {@link getOpenWebViewDefinition} */
     getSavedWebViewDefinition(webViewId: string): Promise<SavedWebViewDefinition | undefined>;
     /**
@@ -4884,10 +6260,15 @@ declare module 'shared/services/web-view.service-model' {
      * view definitions themselves. Changing properties on returned definitions does not affect the
      * actual WebView definitions.
      *
-     * @returns Saved properties of every open WebView. Empty array if no WebViews are open. A WebView
-     *   being moved between windows is included even though it is docked in neither of them for the
-     *   length of the move, so that a caller selecting from this list cannot silently miss it; treat
-     *   the result as what is open in the app, not as what is docked in some window right now.
+     * @returns Saved properties of every open WebView, each listed once under the id it was minted
+     *   with — a web view keeps that id for its whole life, across any number of moves. Empty array
+     *   if no WebViews are open. A WebView being moved between windows is included even though it is
+     *   docked in neither of them for the length of the move, so it is not left out of the result
+     *   while a move is open; treat the result as what is open in the app, not as what is docked in
+     *   some window right now.
+     *
+     *   Do not deduplicate this list by web view type plus project: two open WebViews can genuinely
+     *   share both, and collapsing them would lose one.
      * @throws If any window could not be asked what it has open. Callers read this as the complete
      *   picture, and a window that could not answer is indistinguishable in the result from one with
      *   nothing open, so a short list is refused rather than passed off as the whole landscape.
@@ -5085,9 +6466,17 @@ declare module 'shared/services/web-view-provider.service' {
    * Get a web view provider that has previously been set up
    *
    * @param webViewType Type of webview provider to get
+   * @param shouldWaitPatiently Whether to keep re-arming the wait, allowing much longer overall for
+   *   the provider's extension to finish activating, instead of failing after the default timeout.
+   *   Set this for `retrieveWebViewContent`'s callers — a tab-restore request and the
+   *   extension-reload re-fetch; leave it `false` (the default) for a fresh `openWebView()` request.
+   *   Defaults to `false`
    * @returns Web view provider with the given name if one exists, undefined otherwise
    */
-  function getWebViewProvider(webViewType: string): Promise<IRegisteredWebViewProvider | undefined>;
+  function getWebViewProvider(
+    webViewType: string,
+    shouldWaitPatiently?: boolean,
+  ): Promise<IRegisteredWebViewProvider | undefined>;
   /**
    * Register a web view controller to represent a web view. It is expected that a web view provider
    * calls this to register a web view controller for a web view that is being created. If a web view
@@ -5304,9 +6693,12 @@ declare module 'papi-shared-types' {
     DataProviderUpdateInstructions,
   } from 'shared/models/data-provider.model';
   import type {
+    ExtensionDataEnumerationProjectDataTypes,
     ExtensionDataScope,
     MandatoryProjectDataTypes,
     PROJECT_INTERFACE_PLATFORM_BASE,
+    PROJECT_INTERFACE_PLATFORM_EXTENSION_DATA_ENUMERATION,
+    WithProjectDataProviderEngineExtensionDataEnumerationMethods,
     WithProjectDataProviderEngineExtensionDataMethods,
   } from 'shared/models/project-data-provider.model';
   import type {
@@ -5319,13 +6711,41 @@ declare module 'papi-shared-types' {
     ReferenceHistoryUpdateInfo,
     ScrollGroupUpdateInfo,
   } from 'shared/services/scroll-group.service-model';
-  import type { AppWindowInputEvent, WindowSummary } from 'shared/services/window.service-model';
+  import type { ExtensionHostStoppedEvent } from 'shared/models/extension-host-lifecycle.model';
+  import type {
+    AppWindowInputEvent,
+    FocusedWindowIdEvent,
+    WindowSummary,
+  } from 'shared/services/window.service-model';
   import type {
     CloseWebViewEvent,
     OpenWebViewEvent,
     UpdateWebViewEvent,
   } from 'shared/services/web-view.service-model';
-  import { WebViewId } from 'shared/models/web-view.model';
+  import { ContentZoomAreaId, WebViewId } from 'shared/models/web-view.model';
+  /**
+   * What `platform.resetFirstRun` does with the Paratext registration in Platform.Bible's own
+   * ParatextData folder. Paratext 9's registration is never changed.
+   *
+   * - `keep`: leave the registration as it is
+   * - `copyFromParatext9`: on the restart, replace Platform.Bible's registration and internet
+   *   settings with fresh copies of Paratext 9's, the way a Paratext 9 user's first launch does.
+   *   With no registered Paratext 8 or 9 on the machine, this leaves Platform.Bible unregistered
+   *   and on default internet settings.
+   * - `clear`: remove the registration, like a Paratext 9 user who never registered
+   *
+   * @experimental This type is unstable and may change or disappear without notice
+   */
+  type ResetFirstRunRegistration = 'keep' | 'copyFromParatext9' | 'clear';
+  /**
+   * Options for `platform.resetFirstRun`
+   *
+   * @experimental This type is unstable and may change or disappear without notice
+   */
+  type ResetFirstRunOptions = {
+    /** What to do with the registration. Defaults to `keep`. */
+    registration?: ResetFirstRunRegistration;
+  };
   /**
    * Function types for each command available on the papi. Each extension can extend this interface
    * to add commands that it registers on the papi with `papi.commands.registerCommand`.
@@ -5351,19 +6771,71 @@ declare module 'papi-shared-types' {
     'test.echo': (message: string) => string;
     'test.echoExtensionHost': (message: string) => Promise<string>;
     'test.throwError': (message: string) => void;
+    /**
+     * Restart the extension host, which reloads and reinitializes TS/JS extensions. Resolves once
+     * the new process is forked, before it has started; `platform.onDidStartExtensionHost` says
+     * when it has.
+     *
+     * A call while a restart is already in flight (from its start until the new extension host
+     * announces its start) joins that restart and resolves with it, at once if the new process is
+     * already forked, rather than stopping the host that is still starting.
+     *
+     * Only the app's windows, including any WebView in them, and the extension host may call it;
+     * other connections are refused with `MethodNotFound`.
+     */
     'platform.restartExtensionHost': () => Promise<void>;
+    /**
+     * Whether the extension host is currently stopped without main having asked it to, and why. A
+     * window asks this once at startup, in case the stop happened before it was listening for
+     * `platform.onDidStopExtensionHost`.
+     *
+     * @returns The stop, or nothing while the extension host is running (or has been restarted
+     *   since). Over JSON-RPC that "nothing" arrives as `null`, not `undefined`, so test the result
+     *   for truthiness rather than comparing it with `undefined`.
+     * @experimental
+     */
+    'platform.getExtensionHostStoppedState': () => Promise<ExtensionHostStoppedEvent | undefined>;
     /** Shut down the application */
     'platform.quit': () => Promise<void>;
     /** Restart the application */
     'platform.restart': () => Promise<void>;
     /** Get the operating system platform */
     'platform.getOSPlatform': () => Promise<string | undefined>;
-    /** Get the current log file content for debugging purposes */
+    /**
+     * Get the current log file content for debugging purposes. Only the app's windows, including
+     * any WebView in them, may call it; the extension host and other connections are refused with
+     * `MethodNotFound`.
+     */
     'platform.getLogFileContent': () => Promise<string>;
     /** If the browser window is in full screen */
     'platform.isFullScreen': () => Promise<boolean>;
     /**
-     * Create a new application window
+     * Whether the first-run sync consent gate allows an automatic Simple-mode Send/Receive to start
+     * now: `granted`; `unconfirmed` when the first-run wizard has not been answered; `unreadable`
+     * when its completion flag or the first-sync state could not be read; `deferred` when the user
+     * chose "Don't sync yet" earlier in this app session; or `notYetSynced` when the first
+     * Send/Receive (`platform.firstSyncState` is `pending`) has not succeeded yet. Only meaningful
+     * in Simple mode: the completion flag is never written in Power mode, so a Power-mode sync must
+     * not consult this.
+     *
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'platform.getAutomaticSyncConsent': () => Promise<
+      'granted' | 'unconfirmed' | 'unreadable' | 'deferred' | 'notYetSynced'
+    >;
+    /**
+     * Withhold automatic Simple-mode Send/Receive for the rest of this app session. Called when the
+     * user chooses "Don't sync yet" in the first-run wizard; the next launch syncs as usual.
+     * One-way on purpose: nothing lifts the deferral before a restart.
+     *
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'platform.deferAutomaticSyncForSession': () => Promise<void>;
+    /**
+     * Create a new application window.
+     *
+     * Rejects in simple interface mode, which is single-window and has no chrome that could reach a
+     * second window. The first window of a launch is never refused.
      *
      * @experimental This command is unstable and may change or disappear without notice
      */
@@ -5379,13 +6851,58 @@ declare module 'papi-shared-types' {
      * of window. Titles follow each window's own content, so two windows showing the same thing
      * carry the same label and nothing distinguishes them.
      *
+     * Only windows that can still take the work are listed: a window whose close has begun, and one
+     * whose renderer has been given up on, are both left out. Either can be the window holding the
+     * primary role, so the list can carry no `isMain` at all — absence is not evidence that some
+     * other window holds it.
+     *
      * @experimental This command is unstable and may change or disappear without notice
      */
     'platform.getWindows': () => Promise<WindowSummary[]>;
-    /** Increase the zoom level of the entire UI */
+    /**
+     * Increase the app-wide interface scaling — menus, toolbars and content — to the next 10 % mark
+     * in that direction. Has no default keyboard shortcut; per-pane content zoom uses
+     * `platform.webViewContentZoomIn`.
+     */
     'platform.zoomIn': () => Promise<void>;
-    /** Decrease the zoom level of the entire UI */
+    /**
+     * Decrease the app-wide interface scaling — menus, toolbars and content — to the next 10 % mark
+     * in that direction. Has no default keyboard shortcut; per-pane content zoom uses
+     * `platform.webViewContentZoomOut`.
+     */
     'platform.zoomOut': () => Promise<void>;
+    /**
+     * Zoom one area of a web view's content in by one step (10 %). Without an id, the focused
+     * window's last focused tab is the target; without an area, the pane's active area (the one
+     * last clicked or focused). Only web views that mark at least one zoom area respond.
+     *
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'platform.webViewContentZoomIn': (
+      webViewId?: WebViewId,
+      areaId?: ContentZoomAreaId,
+    ) => Promise<void>;
+    /**
+     * Zoom one area of a web view's content out by one step (10 %). Without an id, the focused
+     * window's last focused tab is the target; without an area, the pane's active area.
+     *
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'platform.webViewContentZoomOut': (
+      webViewId?: WebViewId,
+      areaId?: ContentZoomAreaId,
+    ) => Promise<void>;
+    /**
+     * Return one area of a web view's content to the default zoom set in Settings. Without an id,
+     * the focused window's last focused tab is the target; without an area, the pane's active
+     * area.
+     *
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'platform.webViewContentZoomReset': (
+      webViewId?: WebViewId,
+      areaId?: ContentZoomAreaId,
+    ) => Promise<void>;
     /** Open a browser to the platform's OpenRPC documentation */
     'platform.openDeveloperDocumentationUrl': () => Promise<void>;
     /**
@@ -5408,13 +6925,14 @@ declare module 'papi-shared-types' {
      * distributed application is licensed to the user under, rather than this repository's AGPL
      * source (see LICENSING.md).
      *
-     * The document is handed to whatever the operating system opens Markdown with; if nothing does,
-     * it is revealed in the file manager instead.
+     * The document is a self-contained HTML file, shown in a window the application owns rather
+     * than handed to the operating system. One window at a time: a second request focuses the one
+     * already open. Every link in the document leaves through the browser, so the window only ever
+     * shows the document.
      *
-     * @throws If the document could not be opened - which includes the case where it was revealed
-     *   in the file manager instead, because that fallback cannot report whether it succeeded
-     *   either. A caller that offers this as a link needs to be able to tell the user the document
-     *   did not open, so the failure is reported rather than only logged.
+     * @throws If the document could not be loaded. A caller that offers this as a link needs to be
+     *   able to tell the user the document did not open, so the failure is reported rather than
+     *   only logged.
      */
     'platform.openTermsOfService': () => Promise<void>;
     /** @deprecated 3 December 2024. Renamed to `platform.openSettings` */
@@ -5423,34 +6941,56 @@ declare module 'papi-shared-types' {
     'platform.openUserSettings': () => Promise<void>;
     'platform.openSettings': (webViewId?: WebViewId) => Promise<void>;
     /**
+     * Open a Settings tab limited to the project shown in the given web view — the same as
+     * `platform.openSettings`, under a name of its own so a web view's Project settings menu item
+     * can show its keyboard shortcut without the main menu's Settings item, which runs
+     * `platform.openSettings`, showing it too.
+     *
+     * @param webViewId Web view whose project the Settings tab should be limited to, if any
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'platform.openProjectSettingsForWebView': (webViewId?: WebViewId) => Promise<void>;
+    /**
      * Move a web view to a window created for it.
      *
      * A move closes the web view in the window that holds it and reopens it — same
      * `useWebViewState` state — in the target window. Consumers see a close event in the source and
      * an open event in the target, and the web view controller is disposed and re-created: a held
      * controller reference must be re-acquired after a move. The returned id is the authoritative
-     * id of the web view after the move, and it can differ from the id passed in: a web view
-     * restored from a persisted layout carries a window-scoped id, and a move does not carry that
-     * scope along — so use the returned id for anything after the move. In Simple mode —
-     * single-window by design — there is no other window to move to, and this does nothing.
+     * id of the web view after the move — the same id as `webViewId`, since a web view keeps the id
+     * it was minted with for its whole life, across any number of moves — so use the returned id
+     * for anything after the move. In Simple mode — single-window by design — there is no other
+     * window to move to, and this does nothing.
      *
-     * A move that fails once it has taken the web view out of its window says where it left it, as
-     * a machine-readable marker at the front of the error message: `[webViewMoveFailure:<where>]`,
-     * where `<where>` is `reopened-in-source-window` (nothing about where it lives changed),
+     * A failed move says where it left the web view, as a machine-readable marker at the front of
+     * the error message: `[webViewMoveFailure:<where>]`, where `<where>` is
+     * `reopened-in-source-window` (nothing about where it lives changed),
      * `reopened-in-focused-window` (it did move, just not to the window that was asked for),
-     * `not-reopened` (it is open in no window, and only the log holds what it was), or
-     * `possibly-closed` (taking it out of its window is what failed, so where it is cannot be
-     * told). The marker rides in the message because a rejection that crosses processes reaches its
-     * caller as a code and a message and nothing else. A failure decided before the move touches
-     * the web view carries no marker. Strip the marker before showing the message to a user — it is
-     * there to be classified on, not read.
+     * `not-reopened` (it is open in no window, and only the log holds what it was),
+     * `reached-new-window-unconfirmed` (the window created for the move is holding it, but the move
+     * could not get that confirmed), `possibly-closed` (taking it out of its window is what failed,
+     * so where it is cannot be told), or `already-moving` (this call was refused before it started,
+     * because another move of the same web view was already running — the web view is wherever that
+     * other move leaves it). The marker rides in the message because a rejection that crosses
+     * processes reaches its caller as a code and a message and nothing else. A failure decided
+     * before the move touches the web view for any other reason — an unknown target window, a
+     * target on its way out, an interface mode that could not be read — carries no marker. Strip
+     * the marker before showing the message to a user — it is there to be classified on, not read.
      *
      * @param webViewId Web view to move
-     * @returns Authoritative id of the web view in its new window — can differ from `webViewId`;
-     *   see above
-     * @experimental
+     * @param isUserRequested Whether a person in this app asked for this move — a tab's own context
+     *   menu did. Defaults to `false`, which is the right answer for an extension moving a view on
+     *   its own: the window that appears does not take the foreground, so it cannot interrupt
+     *   whatever the user is doing. Pass `true` only from a control the user operated
+     * @returns Authoritative id of the web view in its new window — the same id as `webViewId`; see
+     *   above
+     * @experimental The `isUserRequested` parameter is new; the rest of this command is
+     *   long-established.
      */
-    'platform.moveWebViewToNewWindow': (webViewId: WebViewId) => Promise<WebViewId>;
+    'platform.moveWebViewToNewWindow': (
+      webViewId: WebViewId,
+      isUserRequested?: boolean,
+    ) => Promise<WebViewId>;
     /**
      * Move a web view to an existing window, named by its window id (see
      * `papi.window.getWindowId()` for the id of the window the caller is in, or
@@ -5464,13 +7004,20 @@ declare module 'papi-shared-types' {
      *
      * @param webViewId Web view to move
      * @param targetWindowId Window to move it to
-     * @returns Authoritative id of the web view in its new window — can differ from `webViewId`;
-     *   see `platform.moveWebViewToNewWindow`
-     * @experimental
+     * @param isUserRequested Whether a person in this app asked for this move — a tab's own context
+     *   menu did. Defaults to `false`, which is the right answer for an extension moving a view on
+     *   its own. A target window the platform opened without activation and the user has not yet
+     *   been in stays backgrounded unless this is `true`: naming it is the user asking to go there,
+     *   which is what raises it. Pass `true` only from a control the user operated
+     * @returns Authoritative id of the web view in its new window — the same id as `webViewId`; see
+     *   `platform.moveWebViewToNewWindow`
+     * @experimental The `isUserRequested` parameter is new; the rest of this command is
+     *   long-established.
      */
     'platform.moveWebViewToWindow': (
       webViewId: WebViewId,
       targetWindowId: string,
+      isUserRequested?: boolean,
     ) => Promise<WebViewId>;
     /** Open a dialog that displays essential information about the application */
     'platform.about': () => Promise<void>;
@@ -5490,6 +7037,27 @@ declare module 'papi-shared-types' {
      * @experimental This command is unstable and may change or disappear without notice
      */
     'platform.showOnboardingTour': () => Promise<void>;
+    /**
+     * Developer and tester tool, not for extensions to call: it can delete the user's registration.
+     *
+     * Forget first-run progress and restart into the first-run wizard, in Simple mode, as a new
+     * user — or a Paratext 9 user launching Platform.Bible for the first time — would see it. Also
+     * clears the orientation tour's completion and whether the user was asked for an internet-use
+     * choice (`platform.internetUseChoiceAsked`), sets `platform.firstSyncState` to `pending` so
+     * the wizard's Sync step returns and automatic syncs wait until a sync succeeds again (a later
+     * successful Send/Receive sets it back to `synced`), and turns `platform.syncOnStartup` and
+     * `platform.showRegistrationReminderOnStartup` back on. It writes `pending` even in a build
+     * without Send/Receive, where no sync can clear it, so afterwards
+     * `platform.getAutomaticSyncConsent` answers `notYetSynced` there from then on; such a build
+     * runs no automatic syncs, so nothing is held back. Works in installed builds: press F12 and
+     * run `await papi.commands.sendCommand('platform.resetFirstRun')` in the console. Only the
+     * app's windows, including any WebView in them, may call it; the extension host and other
+     * connections are refused with `MethodNotFound`.
+     *
+     * @param options What to do with the Paratext registration; see {@link ResetFirstRunOptions}
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'platform.resetFirstRun': (options?: ResetFirstRunOptions) => Promise<void>;
     /**
      * Navigate the active scroll group to the next chapter (rolls into the next book)
      *
@@ -5578,6 +7146,8 @@ declare module 'papi-shared-types' {
    * @example 'platform.quit';
    */
   type CommandNames = keyof CommandHandlers;
+  /** Whether the user's first Send/Receive has succeeded. See `platform.firstSyncState`. */
+  type FirstSyncState = 'unknown' | 'pending' | 'synced';
   /**
    * Types corresponding to each user setting available in Platform.Bible. Keys are setting names,
    * and values are setting data types. Extensions can add more user setting types with
@@ -5630,8 +7200,39 @@ declare module 'papi-shared-types' {
      */
     'platform.requestTimeout': number;
     /**
-     * The zoom factor that applies to the entire application. 1.0 is the default. Allowed range is
-     * 0.5 to 3.0.
+     * Default content zoom applied to every zoom area of a web view pane that has no level of its
+     * own (shown in Settings as "Tab content default zoom"). A factor: 1.0 = 100 %. Allowed range
+     * is 0.5 to 3.0. Ctrl+`+` / Ctrl+`-` give one area its own level; Ctrl+`0` returns that area to
+     * this default. This factor multiplies with any font size a view sets for itself (for example a
+     * project's font size) and never replaces it; resetting a pane returns it to this default, not
+     * to that font size.
+     *
+     * @experimental This setting is unstable and may change or disappear without notice
+     */
+    'platform.webViewContentZoom': number;
+    /**
+     * Per-project memory of content zoom levels, keyed `<kind>:<identity>:<area>` (kind is
+     * `editor`, `resource` or `notes`; identity is the project id, or the resource id for views
+     * without a project; area is the zoom area id, `main` for a view with one area). Written by the
+     * platform when an area's own level changes; read when a pane for that project opens. Local to
+     * this machine.
+     *
+     * A hidden setting rather than a main-process store, for the same reason as
+     * `platform.ptxUtilsMementoData`: settings already give cross-window persistence and change
+     * notification for free. Writes are best-effort last-write-wins across windows, and a direct
+     * `papi.settings.set` on this key is tolerated rather than guarded against.
+     *
+     * @experimental This setting is unstable and may change or disappear without notice
+     */
+    'platform.webViewContentZoomMemory': {
+      [key: string]: number;
+    };
+    /**
+     * The zoom factor that applies to the entire application, including menus and toolbars (shown
+     * in Settings as "Interface scaling"). 1.0 is the default. Allowed range is 0.5 to 3.0. Written
+     * from Settings and by the `platform.zoomIn` and `platform.zoomOut` commands; no keyboard
+     * shortcut changes it — the zoom chords drive per-pane content zoom, which is
+     * `platform.webViewContentZoom`.
      */
     'platform.zoomFactor': number;
     /**
@@ -5652,10 +7253,26 @@ declare module 'papi-shared-types' {
      */
     'platform.firstRunComplete': boolean;
     /**
-     * Whether to perform automatic startup sync. Hidden; written once by the first-run store when
-     * the user chooses "Skip automatic sync" on the sync-consent step (sets it to `false`). Read by
-     * startup-tasks on each launch; absent or `true` means sync, `false` means skip. Only the
-     * automatic startup sync is affected; manual Send/Receive is unaffected. Never reset by core.
+     * Whether the user's first Send/Receive has succeeded, so the first-run wizard knows whether to
+     * keep reopening its Sync step. Hidden; managed by the first-run flow and the Send/Receive
+     * backend, not user-configurable.
+     *
+     * - `'unknown'` (default): never written. This setup predates the state or no wizard has run.
+     * - `'pending'`: a first run started and no sync has succeeded yet.
+     * - `'synced'`: a sync has succeeded at least once.
+     *
+     * Treat anything other than `'pending'` as "has synced".
+     */
+    'platform.firstSyncState': FirstSyncState;
+    /**
+     * Whether to perform automatic startup sync. Hidden; not exposed in the settings UI. Read on
+     * each launch by the Simple-mode startup sync only — Power mode never reads it. Absent or
+     * `true` means sync, `false` means skip. Only the automatic startup sync is affected; manual
+     * Send/Receive is unaffected. The first-run wizard does not write it: declining there ("Don't
+     * sync yet") withholds automatic sync for that session only. A `false` can be left over from an
+     * earlier first-run wizard, which wrote it on decline, and nothing in core resets it.
+     *
+     * TODO(PT-4607): give profiles left with that `false` a way back to automatic startup sync.
      */
     'platform.syncOnStartup': boolean;
     /**
@@ -5665,6 +7282,14 @@ declare module 'papi-shared-types' {
      * checkbox). Only consulted for completed users; the fresh-user onboarding flow ignores it.
      */
     'platform.showRegistrationReminderOnStartup': boolean;
+    /**
+     * Whether the user has been asked to choose how Paratext accesses the internet, or did not need
+     * to be. Hidden; set by the first-run wizard when it saves the user's internet-use choice, and
+     * by Power-mode startup once it has checked the saved value (opening the Internet &
+     * connectivity settings if that value turns off sync and the Digital Bible Library). `false`
+     * (default) means the next Power-mode startup checks.
+     */
+    'platform.internetUseChoiceAsked': boolean;
   }
   /**
    * Names for each user setting available on the papi.
@@ -5797,6 +7422,27 @@ declare module 'papi-shared-types' {
      * Defaults to `false`.
      */
     'platform.isPublished': boolean;
+    /**
+     * Whether this project is registered with the Paratext Registry. A registered project's
+     * {@link ProjectSettingTypes['platform.name'] | `platform.name`} and
+     * {@link ProjectSettingTypes['platform.fullName'] | `platform.fullName`} can be changed only
+     * through the registry. A project can be shared through Send/Receive without being registered.
+     *
+     * Computed by the project data provider; it cannot be set.
+     *
+     * Defaults to `false`.
+     */
+    'platform.isRegistered': boolean;
+    /**
+     * Whether the current user has the administrator role on this project. Unlike most project
+     * settings, the answer depends on who is asking. A project with no notion of roles counts its
+     * user as its administrator.
+     *
+     * Computed by the project data provider; it cannot be set.
+     *
+     * Defaults to `true`.
+     */
+    'platform.isCurrentUserAdministrator': boolean;
     /**
      * Which way the project's text flows. 'ltr' = left-to-right; 'rtl' = right-to-left. '' or
      * undefined = left-to-right (may be changed in the future to detect). Defaults to ''. This is
@@ -5941,7 +7587,8 @@ declare module 'papi-shared-types' {
          * @param callback Function to run with the updated data corresponding to the `dataScope`.
          *   If there is an error while retrieving the updated data, the function will run with a
          *   {@link PlatformError} instead of the data. You can call {@link isPlatformError} on this
-         *   value to check if it is an error.
+         *   value to check if it is an error. A document that cannot be decoded as text arrives
+         *   this way too (see `getExtensionData`), so do not treat an error as an empty document.
          * @param options Various options to adjust how the subscriber emits updates
          * @returns Unsubscriber to stop listening for updates
          */
@@ -5951,6 +7598,26 @@ declare module 'papi-shared-types' {
           options?: DataProviderSubscriberOptions,
         ): Promise<UnsubscriberAsync>;
       };
+  /**
+   * A Project Data Provider that can list the `dataQualifier`s an extension has data for in its
+   * project. Returned from `papi.projectDataProviders.get('platform.extensionDataEnumeration',
+   * projectId)`.
+   *
+   * This is its own `projectInterface` rather than a member of `platform.base`, because not every
+   * PDP can enumerate its extension data (one over a remote store may not be able to) and a PDP
+   * method is never optional. A project whose PDP can enumerate lists
+   * `'platform.extensionDataEnumeration'` in its metadata `projectInterfaces`
+   * (`papi.projectLookup.getMetadataForProject`), so check there first:
+   * `papi.projectDataProviders.get` throws for a project that does not advertise the interface, and
+   * on a platform that predates the interface no project advertises it. Treat "not advertised" as
+   * "cannot enumerate", never as "no data".
+   *
+   * The qualifiers it lists are exactly the ones `getExtensionData` on the same project's
+   * `platform.base` PDP reads.
+   */
+  type IExtensionDataEnumerationProjectDataProvider =
+    IProjectDataProvider<ExtensionDataEnumerationProjectDataTypes> &
+      WithProjectDataProviderEngineExtensionDataEnumerationMethods;
   /** This is just a simple example so we have more than one. It's not intended to be real. */
   type NotesOnlyProjectDataTypes = MandatoryProjectDataTypes & {
     Notes: DataProviderDataType<string, string | undefined, string>;
@@ -6024,6 +7691,13 @@ declare module 'papi-shared-types' {
      * There should be a PDP that provides `platform.base` for all available project ids.
      */
     [PROJECT_INTERFACE_PLATFORM_BASE]: IBaseProjectDataProvider<MandatoryProjectDataTypes>;
+    /**
+     * `projectInterface` a PDP serves when it can list the `dataQualifier`s an extension has data
+     * for. Its one method is `listExtensionDataQualifiers`. Separate from `platform.base` because
+     * not every PDP can enumerate its extension data and a PDP method is never optional; see
+     * {@link IExtensionDataEnumerationProjectDataProvider} for how a consumer discovers it.
+     */
+    [PROJECT_INTERFACE_PLATFORM_EXTENSION_DATA_ENUMERATION]: IExtensionDataEnumerationProjectDataProvider;
     'platform.notesOnly': IProjectDataProvider<NotesOnlyProjectDataTypes>;
     'platform.placeholder': IProjectDataProvider<PlaceholderDataTypes>;
   }
@@ -6301,6 +7975,40 @@ declare module 'papi-shared-types' {
      * @experimental
      */
     'platform.onDidAppWindowInput': AppWindowInputEvent;
+    /**
+     * Emitted by the main process when the window it considers focused changes. Survives the whole
+     * application losing OS focus (alt-tabbing to another application) — the payload keeps naming
+     * the window the user was last working in.
+     *
+     * @experimental
+     */
+    'platform.onDidChangeFocusedWindowId': FocusedWindowIdEvent;
+    /**
+     * Emitted by the main process when the extension host stops without being asked to: it lost its
+     * connection to main (`'lost-connection'`) or exited for any other reason (`'crashed'`). Not
+     * emitted for a requested restart or during app shutdown.
+     *
+     * @experimental
+     */
+    'platform.onDidStopExtensionHost': ExtensionHostStoppedEvent;
+    /**
+     * Emitted by the extension host once its extensions have initialized, including on the first
+     * start. No payload. The readiness signal after `platform.restartExtensionHost`.
+     *
+     * @experimental
+     */
+    'platform.onDidStartExtensionHost': undefined;
+    /**
+     * Emitted by the main process when the app quits. On an explicit quit (Cmd+Q, the Quit menu
+     * item, `platform.quit` or `platform.restart`) it comes before any window is destroyed. When
+     * closing windows shuts the app down (close-all from the primary window, or the last window on
+     * Windows and Linux) it comes only after every window is gone, so no window sees it; those
+     * windows' connections were closed cleanly, as a normal close rather than a failure, before
+     * they were destroyed. No payload. Best effort: a window may be gone before it arrives.
+     *
+     * @experimental
+     */
+    'platform.onWillShutDown': undefined;
   }
   /** Union of all known network event names (keys of {@link NetworkEvents}). */
   type NetworkEventTypes = keyof NetworkEvents;
@@ -6356,6 +8064,25 @@ declare module 'shared/services/command.service' {
    * other services and extensions that have registered commands.
    */
   export type ModuleSummaryComments = {};
+}
+declare module 'extension-host/services/extension-logger.util' {
+  import type { MainLogger } from 'electron-log';
+  /** The logger extensions get as `papi.logger`: only electron-log's logging methods */
+  export type ExtensionLogger = Readonly<
+    Pick<MainLogger, 'error' | 'warn' | 'info' | 'verbose' | 'debug' | 'silly' | 'log'>
+  >;
+  /**
+   * Wraps `logger` so extensions can log through it but cannot reach its settings. electron-log's
+   * `transports.file` can point the log file, and `readAllLogs`, at any path, and freezing the logger
+   * does not freeze its nested settings.
+   *
+   * The methods are bound rather than wrapped in functions, because a bound function adds no stack
+   * frame: the logger finds the caller it shows on each line by counting frames from its own.
+   *
+   * @param logger The logger to forward to
+   * @returns A frozen object with only the logging methods
+   */
+  export function createExtensionLogger(logger: MainLogger): ExtensionLogger;
 }
 declare module 'shared/services/internet.service' {
   /** Our shim over fetch. Allows us to control internet access. */
@@ -6451,18 +8178,18 @@ declare module 'shared/models/notification.service-model' {
     secondaryClickCommand?: keyof CommandHandlers;
     /**
      * Optional command to run if the user dismisses the notification themselves - by swiping/dragging
-     * it away, or by clicking the close button (if the host ever enables one). Sent no arguments
-     * other than the notification id, like {@link clickCommand}:
+     * it away, or by clicking the close button that a notification with no time limit shows. Sent no
+     * arguments other than the notification id, like {@link clickCommand}:
      *
      * - NotificationId: The ID of the notification that was dismissed
      *
      * The command handler should have the type signature {@link NotificationClickCommandHandler}.
      *
      * IMPORTANT: this fires when the user dismisses the notification themselves (swiping/dragging it
-     * away, or clicking a close button if the host ever enables one) AND when the notification
-     * auto-closes because its `duration` elapsed - a timeout is treated as an implicit dismissal, so
-     * a must-answer toast that times out still runs this command instead of vanishing silently. It
-     * does NOT fire when the notification is dismissed programmatically via
+     * away, or clicking the close button of a notification with no time limit) AND when the
+     * notification auto-closes because its `duration` elapsed - a timeout is treated as an implicit
+     * dismissal, so a must-answer toast that times out still runs this command instead of vanishing
+     * silently. It does NOT fire when the notification is dismissed programmatically via
      * {@link INotificationService.dismiss}, nor when the user clicks {@link clickCommand} /
      * {@link secondaryClickCommand}. Use this to treat a swipe-away (or timeout) as an explicit
      * decision - e.g. pairing it with a "postpone" command lets a two-button, must-answer-style toast
@@ -6521,7 +8248,9 @@ declare module 'shared/models/notification.service-model' {
     notificationId?: string | number;
     /**
      * Optional duration in milliseconds for how long the notification is displayed. To make the
-     * notification show indefinitely, specify a `duration` of `0` or less.
+     * notification show indefinitely, specify a `duration` of `0` or less. Such a notification gets a
+     * close button, so it can be closed without a mouse, unless it is not user-dismissible (see
+     * {@link dismissible}, which also says when `false` is ignored).
      *
      * When omitted, duration is computed from message length (minimum 10 seconds, maximum 35
      * seconds).
@@ -6587,6 +8316,35 @@ declare module 'shared/models/notification.service-model' {
    * @experimental
    */
   export const NOTIFICATION_SERVICE_NETWORK_OBJECT_DOCS: NetworkObjectDocumentation;
+}
+declare module 'shared/utils/paratext-error-notification.util' {
+  import { PlatformNotification } from 'shared/models/notification.service-model';
+  /**
+   * One id for every internet-block notification: a single block fails every subscription that
+   * reaches the network, and without a shared id each one would raise its own identical
+   * notification.
+   *
+   * `internet-block-notification.utils.ts` in the platform-get-resources extension sends the same
+   * message under this same literal, so a block noticed there and here shows once. The two cannot
+   * import each other across the extension boundary, so they are kept in step by hand; the tests
+   * beside each pin the value.
+   *
+   * @experimental This export is unstable and may change shape or disappear without notice
+   */
+  export const INTERNET_BLOCKED_NOTIFICATION_ID = 'platform.internetBlocked';
+  /**
+   * Builds the notification for a ParatextData failure the user can do something about — internet
+   * blocked, or a registration that is no longer valid — with an action that opens the setting
+   * responsible. Anything else gets no notification: its message describes ParatextData internals,
+   * and there is nothing for the user to act on.
+   *
+   * @param exception The error, or its message, to classify
+   * @returns The notification to send, or `undefined` if the error is not one the user can act on
+   * @experimental This export is unstable and may change shape or disappear without notice
+   */
+  export function constructParatextErrorNotification(
+    exception: unknown,
+  ): PlatformNotification | undefined;
 }
 declare module 'shared/services/notification.service' {
   import { type INotificationService } from 'shared/models/notification.service-model';
@@ -7042,6 +8800,23 @@ declare module 'shared/models/project-metadata.model' {
      * @experimental Recently added; may change as we learn how it is used.
      */
     isPublished?: boolean;
+    /**
+     * Localize key explaining why Platform.Bible cannot open the project (e.g. a Study Bible
+     * Additions project). **Absent or empty means the project can be opened**, and so does a failed
+     * metadata lookup, so an error never locks a user out of a real project.
+     *
+     * - Tool pickers leave such a project out. Surfaces where users open projects (Home, New Tab, the
+     *   Simple-mode project picker) show it disabled with the localized reason.
+     * - Platform.Bible refuses the project's Scripture text with an error containing
+     *   `(PROJECT_OPEN_BLOCKED)`. A web view of your own that opens projects must check this field.
+     * - The project's data stays available for Send/Receive, settings and metadata.
+     * - For producers: the value must be a registered localize key; omit the field rather than setting
+     *   `''`. When several factories serve a project, the first non-empty reason wins, and no factory
+     *   can clear it.
+     *
+     * @experimental Recently added; may change as we learn how it is used.
+     */
+    unsupportedReason?: string;
   };
   export type ProjectDataProviderFactoryMetadataInfo = {
     /**
@@ -8007,33 +9782,6 @@ declare module 'node/services/node-file-system.service' {
    */
   export function deleteDir(uri: Uri): Promise<void>;
 }
-declare module 'node/utils/crypto-util' {
-  export function createUuid(): string;
-  /**
-   * Create a cryptographically secure nonce that is at least 128 bits long. See nonce spec at
-   * https://w3c.github.io/webappsec-csp/#security-nonces
-   *
-   * @param encoding: "base64url" (HTML safe, shorter string) or "hex" (longer string) From
-   *   https://base64.guru/standards/base64url, the purpose of this encoding is "the ability to use
-   *   the encoding result as filename or URL address"
-   * @param numberOfBytes: Number of bytes the resulting nonce should contain
-   * @returns Cryptographically secure, pseudo-randomly generated value encoded as a string
-   */
-  export function createNonce(encoding: 'base64url' | 'hex', numberOfBytes?: number): string;
-  /**
-   * Calculates the hash of a given data buffer
-   *
-   * @param hashAlgorithm Name of the hash algorithm to use, such as "sha512"
-   * @param encodingType String encoding to use for returning the binary hash value that is calculated
-   * @param buffer Raw data to be fed into the hash algorithm
-   * @returns String encoded value of the digest (https://csrc.nist.gov/glossary/term/hash_digest)
-   */
-  export function generateHashFromBuffer(
-    hashAlgorithm: string,
-    encodingType: 'base64' | 'base64url' | 'hex' | 'binary',
-    buffer: Buffer,
-  ): string;
-}
 declare module 'shared/models/extension-basic-data.model' {
   /** Represents an object that contains the most basic information about an extension */
   export type ExtensionBasicData = {
@@ -8178,6 +9926,15 @@ declare module 'shared/models/dialog-options.model' {
     /** Url of dialog icon to display in the header. Default is Platform.Bible logo */
     iconUrl?: string;
     /**
+     * Name of a lucide icon (kebab-case, e.g. `refresh-cw`) to display in the header. Takes
+     * precedence over {@link DialogOptions.iconUrl}. The icons the platform can show are listed in
+     * `LUCIDE_ICON_NAMES` (exported from `platform-bible-react/experimental`). An unknown name is
+     * ignored and {@link DialogOptions.iconUrl} is used instead.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    iconName?: string;
+    /**
      * The message to show the user in the dialog. If you provide a {@link LocalizeKey}, it will be
      * localized before displaying.
      *
@@ -8236,6 +9993,34 @@ declare module 'renderer/components/dialogs/dialog-base.data' {
      * Defaults to `'dialog'`
      */
     dialogRole?: 'dialog' | 'alertdialog';
+    /**
+     * Whether this dialog's own `Component` renders a `DialogTitle`.
+     *
+     * When it does, the modal shell must not also render its fallback title: Radix derives the id
+     * from the `Dialog.Root` context, so a second title reuses the same id. The duplicate id is a
+     * `duplicate-id-aria` accessibility violation, and `aria-labelledby` resolves to whichever
+     * element comes first in document order — the shell's generic text, not the component's specific,
+     * localized text.
+     *
+     * Independent of {@link providesOwnDescription} on purpose: a dialog that renders a title but no
+     * description (or the reverse) still needs the shell's fallback for the half it omits, and a
+     * single combined flag would make it choose between a duplicate id and no accessible description
+     * at all.
+     *
+     * Defaults to `false`, which keeps the fallback title for dialogs that render none.
+     */
+    providesOwnTitle?: boolean;
+    /**
+     * Whether this dialog's own `Component` renders a `DialogDescription`.
+     *
+     * The description half of {@link providesOwnTitle}, with the same duplicate-id consequence. Set it
+     * only when the component renders a description for EVERY state it can be opened in — a
+     * description that renders conditionally (from an optional `prompt`, say) leaves the dialog with
+     * no description at all whenever the value is absent, because the shell's fallback is gone.
+     *
+     * Defaults to `false`, which keeps the fallback description for dialogs that render none.
+     */
+    providesOwnDescription?: boolean;
     /**
      * The function used to load the dialog into the dock layout. Default uses the `Component` field
      * and passes in the `DialogProps`
@@ -8329,20 +10114,37 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
    */
   export const RESOURCE_PICKER_DIALOG_TYPE = 'platform.resourcePicker';
   /**
-   * The tabType for the project picker dialog in `project-picker.dialog.tsx`
+   * The tabType for the project picker dialog in `project-picker.dialog.tsx`. Lists the user's
+   * projects only — editable and read-only — never published resources.
    *
    * @experimental This dialog was recently added, and its shape may change as we learn how it is used.
    *   It is not yet a stable contract.
    */
   export const PROJECT_PICKER_DIALOG_TYPE = 'platform.projectPicker';
-  /** The tabType for the share layout dialog in `share-layout.dialog.tsx` */
+  /**
+   * The tabType for the Team layout dialog in `team-layout.dialog.tsx`.
+   *
+   * The `shareLayout` spelling here, in `SHARE_LAYOUT_DIALOG_TYPE` and in the `%shareLayoutDialog_*%`
+   * localization keys is deliberately frozen: these are published contracts, and renaming them would
+   * break saved layouts and translator catalogs for a cosmetic gain.
+   */
   export const SHARE_LAYOUT_DIALOG_TYPE = 'platform.shareLayoutDialog';
   type ProjectDialogOptionsBase = DialogOptions & ProjectMetadataFilterOptions;
-  /** Options to provide when showing the Select Project dialog */
+  /**
+   * Options to provide when showing the Select Project dialog. Projects that cannot be opened (see
+   * `ProjectMetadata.unsupportedReason`) are never listed, even when named in `includeProjectIds`.
+   */
   export type SelectProjectDialogOptions = ProjectDialogOptionsBase;
-  /** Options to provide when showing the Select Multiple Project dialog */
+  /**
+   * Options to provide when showing the Select Multiple Project dialog. Projects that cannot be
+   * opened (see `ProjectMetadata.unsupportedReason`) are never listed, even when named in
+   * `includeProjectIds`.
+   */
   export type SelectMultipleProjectsDialogOptions = ProjectDialogOptionsBase & {
-    /** Project IDs that should start selected in the dialog */
+    /**
+     * Project IDs that should start selected in the dialog. The id of a project that cannot be opened
+     * has no row to unselect, so it is returned unchanged on submit.
+     */
     selectedProjectIds?: string[];
   };
   /**
@@ -8375,6 +10177,19 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
     /** IDs of resources already selected in the calling panel */
     selectedResourceIds?: string[];
     /**
+     * IDs among `selectedResourceIds` that belong to the team: the resources a project administrator
+     * shared, which the user cannot remove. When provided, the selected resources are listed as "Team
+     * resources", locked, and "User resources"; when omitted, they are all listed as "Included". An
+     * ID that is not also in `selectedResourceIds` is ignored.
+     */
+    teamResourceIds?: string[];
+    /**
+     * When true, and `teamResourceIds` is provided, each row under "User resources" gets a remove
+     * button, and pressing it returns that resource with the action `'remove'`. Defaults to false:
+     * selected resources cannot be picked or removed.
+     */
+    allowRemove?: boolean;
+    /**
      * Already-localized sentence shown above the resource list explaining something the caller knows
      * that limits what picking a resource will do. Shown ahead of any explanation the dialog itself
      * has for an incomplete list.
@@ -8388,13 +10203,25 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
     allowSelectingInstalled?: boolean;
   };
   /**
-   * Options to provide when showing the Project Picker dialog (no extra options needed)
+   * What the Resource Picker dialog returns: the resource the user chose, and whether they chose to
+   * add it or to remove it from their list (see `allowRemove`)
+   *
+   * @experimental This dialog was recently added, and its shape may change as we learn how it is used.
+   *   It is not yet a stable contract.
+   */
+  export type ResourcePickerDialogResult = {
+    resource: DblResourceData;
+    action: 'add' | 'remove';
+  };
+  /**
+   * Options to provide when showing the Project Picker dialog (no extra options needed). The dialog
+   * lists the user's projects only — editable and read-only — never published resources.
    *
    * @experimental This dialog was recently added, and its shape may change as we learn how it is used.
    *   It is not yet a stable contract.
    */
   export type ProjectPickerOptions = DialogOptions;
-  /** Options to provide when showing the Share Layout dialog */
+  /** Options to provide when showing the Team layout dialog */
   export type ShareLayoutDialogOptions = DialogOptions & {
     /** The project whose layout is being shared */
     projectId: string;
@@ -8434,7 +10261,10 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
      * @experimental This dialog was recently added, and its shape may change as we learn how it is
      *   used. It is not yet a stable contract.
      */
-    [RESOURCE_PICKER_DIALOG_TYPE]: DialogDataTypes<ResourcePickerDialogOptions, DblResourceData>;
+    [RESOURCE_PICKER_DIALOG_TYPE]: DialogDataTypes<
+      ResourcePickerDialogOptions,
+      ResourcePickerDialogResult
+    >;
     /**
      * @experimental This dialog was recently added, and its shape may change as we learn how it is
      *   used. It is not yet a stable contract.
@@ -8702,6 +10532,7 @@ declare module 'shared/models/elevated-privilege-names.model' {
     CreateProcess = 'createProcess',
     ManageExtensions = 'manageExtensions',
     HandleUri = 'handleUri',
+    RequestRegistryTokens = 'requestRegistryTokens',
   }
 }
 declare module 'extension-host/extension-types/extension-manifest.model' {
@@ -8725,6 +10556,12 @@ declare module 'extension-host/extension-types/extension-manifest.model' {
     main: string;
     /** List of special permissions required by the extension to work as intended */
     elevatedPrivileges: `${ElevatedPrivilegeNames}`[];
+    /**
+     * Services this extension may request Paratext Registry access tokens for, as exact resource
+     * identifiers (for example `https://assistant.example.org`). Required, and must be non-empty,
+     * when `elevatedPrivileges` includes `requestRegistryTokens`; otherwise ignored.
+     */
+    paratextRegistryTokenResources?: string[];
     /**
      * Path to the TypeScript type declaration file that describes this extension and its interactions
      * on the PAPI. Relative to the extension's root folder.
@@ -8970,10 +10807,110 @@ declare module 'shared/models/handle-uri-privilege.model' {
     redirectUri: string;
   };
 }
+declare module 'shared/models/request-registry-tokens-privilege.model' {
+  /**
+   * Every {@link RegistryReadScope}, as a list. Keep in sync with `AllowedScopes` in
+   * `c-sharp/Users/RegistryAccessTokenService.cs`; a test on each side pins the same scopes.
+   */
+  export const REGISTRY_READ_SCOPES: readonly [
+    'projects.members:read',
+    'projects:read',
+    'projects.progress:read',
+    'orgs:read',
+    'users.org:read',
+  ];
+  /**
+   * The read-only Paratext Registry scopes Platform.Bible requests on an extension's behalf. The
+   * Registry would issue write scopes to a registration-code caller too; Platform.Bible never asks
+   * for them.
+   */
+  export type RegistryReadScope = (typeof REGISTRY_READ_SCOPES)[number];
+  /** What an extension asks for when it requests a Paratext Registry access token */
+  export type RegistryAccessTokenRequest = {
+    /**
+     * Identifier of the service the token is for (an RFC 8707 resource, for example
+     * `https://assistant.example.org`). Must exactly match an entry in the extension manifest's
+     * `paratextRegistryTokenResources`, and must be registered with the Paratext Registry that this
+     * Platform.Bible is pointed at.
+     */
+    resource: string;
+    /**
+     * Scopes the token should carry. Pass them explicitly: if omitted, the token carries none. As of
+     * 2026-10 the Paratext Registry both documents and implements that for a caller using a
+     * registration code; its default scopes apply only to trusted clients.
+     */
+    scope?: RegistryReadScope[];
+  };
+  /** A Paratext Registry access token for one service */
+  export type RegistryAccessToken = {
+    /** Bearer token, valid only at the requested `resource`. Never log it. */
+    accessToken: string;
+    /**
+     * When the token expires, in milliseconds since the Unix epoch. A token handed out by
+     * {@link RequestRegistryTokens.getAccessToken} has at least two minutes left unless the Registry
+     * issues shorter-lived tokens.
+     */
+    expiresAt: number;
+  };
+  /**
+   * Gets Paratext Registry access tokens that identify the current user to a service the extension
+   * names, using the user's existing Paratext registration. The registration code never leaves
+   * Platform.Bible.
+   *
+   * To receive this, an extension lists `requestRegistryTokens` in its manifest's
+   * `elevatedPrivileges` and lists the services it may request tokens for in
+   * `paratextRegistryTokenResources`:
+   *
+   * ```json
+   * {
+   *   "elevatedPrivileges": ["requestRegistryTokens"],
+   *   "paratextRegistryTokenResources": ["https://assistant.example.org"]
+   * }
+   * ```
+   */
+  export type RequestRegistryTokens = {
+    /**
+     * Gets an access token for `request.resource`. Tokens are cached, so call this before each
+     * request to the service instead of storing the token.
+     *
+     * Call this, and the service, from extension-host code. Never return the token from, or store it
+     * in, a command, network object, data provider, web view state or web view message: commands are
+     * callable by every extension and web views are same-origin, so any other extension could read it
+     * there.
+     *
+     * Send the token only to `request.resource`: whoever receives it can call that service as the
+     * user until it expires, so build request URLs from the resource instead of accepting them from
+     * callers.
+     *
+     * Rejects with a `PlatformError`. Its `code` says why; its `message` is an English diagnostic for
+     * logs, so show users your own localized text based on the `code`:
+     *
+     * - `PERMISSION_DENIED`: `resource` is not in the manifest's `paratextRegistryTokenResources`, or
+     *   the Registry accepted the registration but refused to issue the token (HTTP 403), which
+     *   registering again won't fix
+     * - `INVALID_ARGUMENT`: a scope is not allowed, or the Registry rejected the request (for example,
+     *   the resource is not registered with this Registry)
+     * - `UNAUTHENTICATED`: the user has no valid registration, or the Registry did not accept it
+     * - `FAILED_PRECONDITION`: the user's Internet & connectivity settings block it: "Disable access to
+     *   some Bible translation services" or "Block internet when in sensitive locations" is selected
+     * - `UNAVAILABLE`: there is no internet connection, reading the registration or the Internet &
+     *   connectivity settings failed or took too long, or the Registry could not be reached or did
+     *   not return a usable token; retrying later may help
+     *
+     * Other failures, such as a request that times out, reject without a `code`. Treat them like
+     * `UNAVAILABLE`.
+     *
+     * @param request The service to get a token for and the scopes the token should carry
+     * @returns The token and when it expires
+     */
+    getAccessToken(request: RegistryAccessTokenRequest): Promise<RegistryAccessToken>;
+  };
+}
 declare module 'shared/models/elevated-privileges.model' {
   import type { CreateProcess } from 'shared/models/create-process-privilege.model';
   import type { ManageExtensions } from 'shared/models/manage-extensions-privilege.model';
   import type { HandleUri } from 'shared/models/handle-uri-privilege.model';
+  import type { RequestRegistryTokens } from 'shared/models/request-registry-tokens-privilege.model';
   /** Object that contains properties with special capabilities for extensions that required them */
   export type ElevatedPrivileges = {
     /** Functions that can be run to start new processes */
@@ -8985,6 +10922,11 @@ declare module 'shared/models/elevated-privileges.model' {
      * this extension
      */
     handleUri: HandleUri | undefined;
+    /**
+     * Functions for getting Paratext Registry access tokens for the services listed in the manifest's
+     * `paratextRegistryTokenResources`
+     */
+    requestRegistryTokens: RequestRegistryTokens | undefined;
   };
 }
 declare module 'extension-host/extension-types/extension-activation-context.model' {
@@ -9011,6 +10953,143 @@ declare module 'extension-host/extension-types/extension-activation-context.mode
     /** Tracks all registrations made by an extension so they can be cleaned up when it is unloaded */
     registrations: UnsubscriberAsyncList;
   };
+}
+declare module 'renderer/hooks/hook-generators/create-use-network-object-hook.util' {
+  import { NetworkObject, NetworkObjectDetails } from 'shared/models/network-object.model';
+  /**
+   * What a network-object hook knows about the object it was asked for.
+   *
+   * A bare `NetworkObject | undefined` cannot separate "not yet", "there is nothing to ask for", and
+   * "asking failed" — so a consumer handed `undefined` cannot tell a window it should wait out from a
+   * dead end it should report. It also cannot say that the object on hand answers a source the caller
+   * has stopped asking about, which is what lets one project's data be read, and written, under
+   * another's id.
+   *
+   * Deliberately a discriminated union rather than an object of flags, because the object exists in
+   * exactly one of these states — see `adr-async-hook-state-shape`. Pass the whole state around; do
+   * not split it into a status plus a nullable object, which reintroduces the pairing it forbids.
+   */
+  export type NetworkObjectState<T> =
+    /** No source was given, so there is nothing to look up. Not a failure — nothing was asked. */
+    | {
+        status: 'noSource';
+      }
+    /** A lookup for the CURRENT source is in flight. Whatever was shown before is now stale. */
+    | {
+        status: 'loading';
+      }
+    /** The object answers the source being asked for right now. The only state that may be acted on. */
+    | {
+        status: 'ready';
+        networkObject: T;
+      }
+    /**
+     * The lookup for the current source finished without a usable object. For a project data provider
+     * this most often means the project does not implement the requested `projectInterface`, which no
+     * amount of waiting or retrying changes — so report it rather than spinning.
+     *
+     * What re-runs the lookup depends on how this status was reached. If the hook instance has never
+     * held an object that was then disposed, only a change of source (or of the hook's other
+     * arguments) re-runs it, so a transient failure — for instance the bounded wait inside
+     * `getMetadataForProject` timing out on a slow start — persists for as long as the caller keeps
+     * asking for the same thing. Once an object this hook held has been disposed, it also looks again
+     * whenever a matching network object is published (as the hook's
+     * `doesCreatedNetworkObjectMatchSource` decides), so `unavailable` reached after a disposal can
+     * recover on its own. If a consumer needs recovery beyond that, the fix is an opt-in retry on the
+     * hook — see PT-4515 — rather than a retry affordance in each consumer.
+     */
+    | {
+        status: 'unavailable';
+        error?: unknown;
+      };
+  /**
+   * This function takes in a getNetworkObject function and creates a hook with that function in it
+   * which will return a network object
+   *
+   * @param getNetworkObject A function that takes in an id string and returns a network object
+   * @param mapParametersToNetworkObjectSource Function that takes the parameters passed into the hook
+   *   and returns the `networkObjectSource` associated with those parameters. Defaults to taking the
+   *   first parameter passed into the hook and using that as the `networkObjectSource`.
+   *
+   *   - Note: `networkObjectSource` is string name of the network object to get OR `networkObject`
+   *       (result of this hook, if you want this hook to just return the network object again)
+   *
+   * @param doesCreatedNetworkObjectMatchSource Function that decides whether a network object that
+   *   was just created on the network means the hook should look its source up again. Defaults to
+   *   comparing the new object's id to the `networkObjectSource`.
+   *
+   *   - MUST be supplied by any caller whose `networkObjectSource` is not literally the id the object is
+   *       registered under — a data provider name becomes `{name}-data`, a web view id becomes
+   *       `webViewController{id}`, and so on. Left at the default, such a hook's re-lookup listener
+   *       compares two strings that can never be equal, so it never fires and the hook is left with
+   *       the single re-lookup a disposal drives.
+   *
+   * @returns A function that takes in a networkObjectSource and returns a NetworkObject
+   */
+  function createUseNetworkObjectCoreHook<THookParams extends unknown[]>(
+    getNetworkObject: (...args: THookParams) => Promise<NetworkObject<object> | undefined>,
+    mapParametersToNetworkObjectSource?: (
+      ...args: THookParams
+    ) => string | NetworkObject<object> | undefined,
+    doesCreatedNetworkObjectMatchSource?: (
+      networkObjectDetails: NetworkObjectDetails,
+      networkObjectSource: string,
+    ) => boolean,
+  ): (...args: THookParams) => {
+    networkObject: NetworkObject<object> | undefined;
+    state: NetworkObjectState<NetworkObject<object>>;
+  };
+  /**
+   * Creates a hook that returns the network object for a source, or `undefined`.
+   *
+   * `undefined` conflates "not yet", "nothing to ask for", and "asking failed", and across a source
+   * change this keeps serving the PREVIOUS source's object until the new lookup settles — so a
+   * consumer whose source can change in place should use {@link createUseNetworkObjectStateHook}
+   * instead, whose union can tell those apart. See {@link NetworkObjectState}.
+   *
+   * If the new lookup rejects, this serves `undefined` rather than keeping the previous object, which
+   * answers for a source the caller is no longer asking about.
+   *
+   * @param getNetworkObject See {@link createUseNetworkObjectStateHook}
+   * @param mapParametersToNetworkObjectSource See {@link createUseNetworkObjectStateHook}
+   * @param doesCreatedNetworkObjectMatchSource See {@link createUseNetworkObjectStateHook}
+   * @returns A function that takes in a networkObjectSource and returns the network object, or
+   *   `undefined`
+   */
+  export function createUseNetworkObjectHook<THookParams extends unknown[]>(
+    ...createArgs: Parameters<typeof createUseNetworkObjectCoreHook<THookParams>>
+  ): (...args: THookParams) => NetworkObject<object> | undefined;
+  /**
+   * Creates a hook that returns a {@link NetworkObjectState} for a source — which of "nothing asked",
+   * "in flight", "here it is", and "not available" the lookup is in, so a consumer can wait out a
+   * transient window, report a dead end, and act only on an object that answers the source it is
+   * asking about right now.
+   *
+   * Shares its implementation with {@link createUseNetworkObjectHook}, so re-lookup on disposal and on
+   * factory publication behave identically.
+   *
+   * @param getNetworkObject Function that takes the hook's parameters and returns the network object
+   *   they name
+   * @param mapParametersToNetworkObjectSource Function that takes the parameters passed into the hook
+   *   and returns the `networkObjectSource` associated with them. Defaults to using the first
+   *   parameter.
+   *
+   *   Note: `networkObjectSource` is the string name of the network object to get OR the network object
+   *   itself (the result of this hook, if you want it handed straight back).
+   * @param doesCreatedNetworkObjectMatchSource Decides whether a network object that was just created
+   *   means the hook should look its source up again. Defaults to comparing the new object's id to
+   *   the `networkObjectSource`.
+   *
+   *   MUST be supplied by any caller whose `networkObjectSource` is not literally the id the object is
+   *   registered under — a data provider name becomes `{name}-data`, a web view id becomes
+   *   `webViewController{id}`, and so on. Left at the default, such a hook's re-lookup listener
+   *   compares two strings that can never be equal.
+   * @returns A function that takes in a networkObjectSource and returns its state
+   */
+  export function createUseNetworkObjectStateHook<THookParams extends unknown[]>(
+    ...createArgs: Parameters<typeof createUseNetworkObjectCoreHook<THookParams>>
+  ): (...args: THookParams) => NetworkObjectState<NetworkObject<object>>;
+  export default createUseNetworkObjectHook;
 }
 declare module 'renderer/hooks/papi-hooks/use-dialog-callback.hook' {
   import { DialogTabTypes, DialogTypes } from 'renderer/components/dialogs/dialog-definition.model';
@@ -9184,44 +11263,6 @@ declare module 'renderer/hooks/papi-hooks/use-dialog-callback.hook' {
     ) => void,
   ): (optionOverrides?: Partial<DialogOptions & UseDialogCallbackOptions>) => Promise<void>;
   export default useDialogCallback;
-}
-declare module 'renderer/hooks/hook-generators/create-use-network-object-hook.util' {
-  import { NetworkObject, NetworkObjectDetails } from 'shared/models/network-object.model';
-  /**
-   * This function takes in a getNetworkObject function and creates a hook with that function in it
-   * which will return a network object
-   *
-   * @param getNetworkObject A function that takes in an id string and returns a network object
-   * @param mapParametersToNetworkObjectSource Function that takes the parameters passed into the hook
-   *   and returns the `networkObjectSource` associated with those parameters. Defaults to taking the
-   *   first parameter passed into the hook and using that as the `networkObjectSource`.
-   *
-   *   - Note: `networkObjectSource` is string name of the network object to get OR `networkObject`
-   *       (result of this hook, if you want this hook to just return the network object again)
-   *
-   * @param doesCreatedNetworkObjectMatchSource Function that decides whether a network object that
-   *   was just created on the network means the hook should look its source up again. Defaults to
-   *   comparing the new object's id to the `networkObjectSource`.
-   *
-   *   - MUST be supplied by any caller whose `networkObjectSource` is not literally the id the object is
-   *       registered under — a data provider name becomes `{name}-data`, a web view id becomes
-   *       `webViewController{id}`, and so on. Left at the default, such a hook's re-lookup listener
-   *       compares two strings that can never be equal, so it never fires and the hook is left with
-   *       the single re-lookup a disposal drives.
-   *
-   * @returns A function that takes in a networkObjectSource and returns a NetworkObject
-   */
-  export function createUseNetworkObjectHook<THookParams extends unknown[]>(
-    getNetworkObject: (...args: THookParams) => Promise<NetworkObject<object> | undefined>,
-    mapParametersToNetworkObjectSource?: (
-      ...args: THookParams
-    ) => string | NetworkObject<object> | undefined,
-    doesCreatedNetworkObjectMatchSource?: (
-      networkObjectDetails: NetworkObjectDetails,
-      networkObjectSource: string,
-    ) => boolean,
-  ): (...args: THookParams) => NetworkObject<object> | undefined;
-  export default createUseNetworkObjectHook;
 }
 declare module 'renderer/hooks/papi-hooks/use-data-provider.hook' {
   import { DataProviderNames, DataProviders } from 'papi-shared-types';
@@ -9485,6 +11526,7 @@ declare module 'shared/services/reference-history.util' {
   ): ReferenceHistoryEntry | undefined;
 }
 declare module 'shared/data/platform.data' {
+  import { MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR, ZOOM_STEP } from 'platform-bible-utils';
   /**
    * Namespace to use for features like commands, settings, etc. on the PAPI that are provided by
    * Platform.Bible core
@@ -9519,6 +11561,23 @@ declare module 'shared/data/platform.data' {
    * @experimental
    */
   export const IS_MAIN_WINDOW_QUERY_PARAMETER = 'isMainWindow';
+  /**
+   * Query parameter passed to the renderer. Present when the window was created without being
+   * activated. Written once, at creation, and never removed — whether the user has been in the window
+   * since is the renderer's own to track.
+   *
+   * A window told to stay in the background still has its own content calling `focus()` as it lands:
+   * every mounted panel and every loaded web view asks this window's service to focus it, and
+   * focusing a tab focuses its web view's iframe. A `focus()` inside a window that does not hold OS
+   * focus sets that document's active element without activating the window, latently, until the
+   * window is next activated — so left unchecked, whichever call lands last would decide who owns the
+   * caret once the window is finally raised. Those calls resolve this window's own service shard by
+   * name and never reach the main process, so this is how the fact gets to them. The renderer stops
+   * honouring it the first time the window is activated.
+   *
+   * @experimental
+   */
+  export const WINDOW_AWAITING_FIRST_ACTIVATION_QUERY_PARAMETER = 'awaitingFirstActivation';
   /**
    * Query parameter key used to pass the serialized scroll group state main holds at the moment a
    * window is created, so that window's synchronous readers are right on its first render instead of
@@ -9593,10 +11652,43 @@ declare module 'shared/data/platform.data' {
   export const DEFAULT_THEME_FAMILY = '';
   /** Type of the default theme for use in the application */
   export const DEFAULT_THEME_TYPE = 'light';
-  /** Constants related to zoom factor of entire application */
+  /**
+   * Usersnap client key of the space that holds the in-app feedback forms (Usersnap projects). Like
+   * the project keys below, it is write-only: it can only SUBMIT reports to a Usersnap project, not
+   * RETRIEVE any information from it.
+   *
+   * The Usersnap keys are intentionally empty in Platform.Bible. A product built on top of core
+   * (Paratext 10) sets them at build time through its repository patch, together with the Help menu
+   * items that open the forms. While this key is empty, Usersnap is never initialized and makes no
+   * network request.
+   *
+   * Typed as `string` rather than the literal `''` so a build that sets it still type-checks.
+   *
+   * @experimental
+   */
+  export const USERSNAP_SPACE_API_KEY: string;
+  /**
+   * Usersnap client key of the "report a bug / send feedback" form. Write-only, and empty in
+   * Platform.Bible; see {@link USERSNAP_SPACE_API_KEY}.
+   *
+   * @experimental
+   */
+  export const USERSNAP_PROJECT_REPORT_ISSUE_API_KEY: string;
+  /**
+   * Usersnap client key of the "submit an idea" form. Write-only, and empty in Platform.Bible; see
+   * {@link USERSNAP_SPACE_API_KEY}.
+   *
+   * @experimental
+   */
+  export const USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY: string;
+  /** Zoom factor where 1 = the application's default, unscaled size. */
   export const DEFAULT_ZOOM_FACTOR = 1;
-  export const MIN_ZOOM_FACTOR = 0.5;
-  export const MAX_ZOOM_FACTOR = 3;
+  /**
+   * Range and step for the application's zoom factor, defined once in `platform-bible-utils`;
+   * re-exported here alongside {@link DEFAULT_ZOOM_FACTOR} so app code has one place to reach all four
+   * zoom constants.
+   */
+  export { MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR, ZOOM_STEP };
   /**
    * Upper bound (10 minutes) on how long a single app-driven ("automatic") Send/Receive is allowed to
    * run — one the app starts itself rather than the user driving it from the Send/Receive dialog
@@ -9607,7 +11699,7 @@ declare module 'shared/data/platform.data' {
    * waits on its final sync. It also conceptually matches the C# write gate's stall watchdog, which
    * bounds the same "one automatic Send/Receive" window. The renderer does not time blocking locally
    * — it reads the backend write gate's snapshot (`auto-sync-blocking-store.ts`), so blocking clears
-   * when the backend says so rather than on a renderer-side timer.
+   * only once the backend says so rather than on a renderer-side timeout.
    *
    * @experimental
    */
@@ -9927,9 +12019,11 @@ declare module 'shared/services/localization.service-model' {
      */
     getLocalizedStrings: (selectors: LocalizationSelectors) => Promise<LocalizationData>;
     /**
-     * Get a collection of known user-interface languages
+     * Get the interface languages to list in language pickers: a curated subset of the languages that
+     * have a locale file. Any loaded language can still be set in `platform.interfaceLanguage` and
+     * renders; it just isn't listed here.
      *
-     * @returns All user-interface languages
+     * @returns The offered user-interface languages, keyed by raw locale tag
      */
     getAvailableInterfaceLanguages: () => Promise<Record<string, LanguageInfo>>;
     /**
@@ -9939,8 +12033,8 @@ declare module 'shared/services/localization.service-model' {
      */
     retrieveCurrentLocalizedStringData: () => Promise<LocalizedStringDataContribution>;
     /**
-     * Get the interface languages that have setup-dialog localizations (used by the first-run
-     * language picker). A language qualifies when it has ≥90% of the English setup-dialog
+     * Get the interface languages offered in the first-run language picker. A language qualifies when
+     * it is offered (see `getAvailableInterfaceLanguages`) and has ≥90% of the English setup-dialog
      * (`%firstRun_*%`) keys.
      *
      * @returns Qualifying user-interface languages, keyed by raw locale tag
@@ -9978,7 +12072,59 @@ declare module 'shared/services/localization.service-model' {
        * the book so that the book name can be displayed in the UI language within the UI
        */
       getLocalizedIdFromBookNumber(bookNum: number, localizationLanguage: string): Promise<string>;
+      /**
+       * Builds a localized title for something scoped to one project, such as a WebView's tab: looks
+       * up the localized format for `localizeKey` and the project's short name (its `platform.name`
+       * setting), then replaces `{projectName}` in the format with that name. Use it in a WebView
+       * provider's `getWebView` so the tab opens with its final title; in the WebView itself, use the
+       * `useLocalizedProjectTitle` hook to keep the title up to date.
+       *
+       * Never rejects, so a failed lookup cannot keep a WebView from opening:
+       *
+       * - If the short name cannot be read, or is blank, the project id is shown in its place.
+       * - If the format lookup fails, the title is just the project's name (or id).
+       *
+       * Both failures are logged as warnings. A key with no localization is not a failure: as with
+       * `getLocalizedString`, the title is the key itself, so the missing string is noticed.
+       *
+       * @example
+       *
+       * ```typescript
+       * // With `"%myExtension_tabTitle%": "My Tool: {projectName}"` contributed
+       * const title = await papi.localization.getLocalizedProjectTitle({
+       *   localizeKey: '%myExtension_tabTitle%',
+       *   projectId,
+       * });
+       * // 'My Tool: WEB'
+       * ```
+       *
+       * @param options What to title; see {@link LocalizedProjectTitleOptions}.
+       * @returns The formatted title
+       */
+      getLocalizedProjectTitle(options: LocalizedProjectTitleOptions): Promise<string>;
     } & IDataProvider<LocalizationDataDataTypes>;
+  /** Options for `papi.localization.getLocalizedProjectTitle`. */
+  export type LocalizedProjectTitleOptions = {
+    /**
+     * Key of the localized title format. The format should contain a `{projectName}` placeholder,
+     * which is replaced with the project's short name (or its id when the name is unavailable).
+     */
+    localizeKey: LocalizeKey;
+    /** Id of the project the title is for */
+    projectId: string;
+    /**
+     * Values for any other `{key}` placeholders in the format. A `projectName` entry is ignored in
+     * favor of the project's name.
+     */
+    replacements?: {
+      [key: string]: unknown;
+    };
+    /**
+     * BCP 47 language codes to look the format up in, as for `getLocalizedString`. Defaults to the
+     * interface languages.
+     */
+    locales?: string[];
+  };
 }
 declare module 'shared/services/localization.service' {
   import { ILocalizationService } from 'shared/services/localization.service-model';
@@ -10268,6 +12414,7 @@ declare module 'renderer/hooks/papi-hooks/use-setting.hook' {
   export default useSetting;
 }
 declare module 'renderer/hooks/papi-hooks/use-project-data-provider.hook' {
+  import { type NetworkObjectState } from 'renderer/hooks/hook-generators/create-use-network-object-hook.util';
   import { ProjectDataProviderInterfaces, ProjectInterfaces } from 'papi-shared-types';
   /**
    * Gets a project data provider with specified provider name
@@ -10291,6 +12438,37 @@ declare module 'renderer/hooks/papi-hooks/use-project-data-provider.hook' {
     projectDataProviderSource: string | ProjectDataProviderInterfaces[ProjectInterface] | undefined,
     pdpFactoryId?: string,
   ) => ProjectDataProviderInterfaces[ProjectInterface] | undefined;
+  /**
+   * Gets the state of the project data provider for a project: which of "no project given", "the
+   * lookup is in flight", "here it is", and "not available" it is in.
+   *
+   * Prefer this over {@link useProjectDataProvider} whenever the project can change WITHOUT the
+   * consumer remounting — a web view that re-points itself with `updateWebViewDefinition({ projectId
+   * })`, or one that follows the active editor. `useProjectDataProvider` answers such a change with
+   * the PREVIOUS project's provider and no way to tell, so a consumer reads one project's data under
+   * another's id and writes data derived from one into the other's storage. This union makes that
+   * window visible, and separates it from a lookup that failed and will not recover on its own.
+   *
+   * Act only on `ready`. While `loading`, a consumer may keep displaying what it last rendered, but
+   * must not write through it — that distinction between what may be shown and what may be written is
+   * the point.
+   *
+   * The returned state keeps its identity across renders that do not change it, so it is safe to key
+   * memos and effects on.
+   *
+   * @param projectInterface `projectInterface` that the project must support. The `networkObject` in
+   *   the `ready` state has the project data provider interface type associated with this
+   *   `projectInterface`.
+   * @param projectDataProviderSource String id of the project to get, or a project data provider to
+   *   pass straight through, or `undefined` for `noSource`
+   * @param pdpFactoryId Optional ID of the PDP factory to get the project data provider from
+   * @returns The {@link NetworkObjectState} of the project data provider
+   */
+  export const useProjectDataProviderState: <ProjectInterface extends ProjectInterfaces>(
+    projectInterface: ProjectInterface,
+    projectDataProviderSource: string | ProjectDataProviderInterfaces[ProjectInterface] | undefined,
+    pdpFactoryId?: string,
+  ) => NetworkObjectState<ProjectDataProviderInterfaces[ProjectInterface]>;
   export default useProjectDataProvider;
 }
 declare module 'renderer/hooks/papi-hooks/use-project-data.hook' {
@@ -10573,6 +12751,48 @@ declare module 'renderer/hooks/papi-hooks/use-localized-strings-hook' {
   ) => [localizedStrings: LocalizationData, isLoading: boolean];
   export default useLocalizedStrings;
 }
+declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
+  import type { LocalizedProjectTitleOptions } from 'shared/services/localization.service-model';
+  /**
+   * Builds a localized title for something scoped to one project, such as a WebView's tab, and keeps
+   * it up to date as the project's short name (its `platform.name` setting) or the interface language
+   * changes. `{projectName}` in the localized format is replaced with the project's short name, or
+   * with the project id when the name cannot be read or is blank.
+   *
+   * This is the WebView counterpart of `papi.localization.getLocalizedProjectTitle`, which a WebView
+   * provider uses to give the tab its title on open. It takes the same options, except `locales` (the
+   * title follows the interface languages) and a `projectId` that may be `undefined`. When their
+   * lookups succeed, both produce the same title, so the tab does not change when the WebView takes
+   * over.
+   *
+   * @example
+   *
+   * ```tsx
+   * // With `"%myExtension_tabTitle%": "My Tool: {projectName}"` contributed
+   * const tabTitle = useLocalizedProjectTitle({
+   *   localizeKey: '%myExtension_tabTitle%',
+   *   projectId,
+   * });
+   * useEffect(() => {
+   *   if (tabTitle === undefined) return;
+   *   updateWebViewDefinition({ title: hasUnsavedChanges ? `${tabTitle} ●` : tabTitle });
+   * }, [tabTitle, hasUnsavedChanges, updateWebViewDefinition]);
+   * ```
+   *
+   * @param options What to title; see `LocalizedProjectTitleOptions`. With no `projectId` there is no
+   *   title. The options need not be stable: changing `replacements` triggers no lookups.
+   * @returns The formatted title, or `undefined` while loading or with no `projectId`; keep the
+   *   current title until it is defined.
+   */
+  export function useLocalizedProjectTitle({
+    localizeKey,
+    projectId,
+    replacements,
+  }: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales'> & {
+    projectId: string | undefined;
+  }): string | undefined;
+  export default useLocalizedProjectTitle;
+}
 declare module 'renderer/hooks/papi-hooks/use-web-view-controller.hook' {
   import { NetworkObject } from 'shared/models/network-object.model';
   import { WebViewId } from 'shared/models/web-view.model';
@@ -10611,6 +12831,214 @@ declare module 'renderer/hooks/papi-hooks/use-recent-scripture-refs.hook' {
     addRecentScriptureRef: (newRef: SerializedVerseRef) => void;
   };
 }
+declare module 'shared/services/context-keys.service-model' {
+  import { ContextKeyValue } from 'platform-bible-utils';
+  /**
+   * Event emitted when a context key's value changes; platform-internal, not part of PAPI
+   *
+   * @experimental This type is unstable and may change or disappear without notice
+   */
+  export type ContextKeyChangeEvent = {
+    /**
+     * The context key that changed (without any internal storage prefix)
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    key: string;
+    /**
+     * The new value, or `undefined` if the key was removed
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    value: ContextKeyValue | undefined;
+  };
+  /**
+   *
+   * Service for reading and writing context keys: named properties that drive dynamic UI state such
+   * as menu item visibility (`when`), enablement (`enabledWhen`), and checked state (`checkedWhen`)
+   * declared in menus.json contributions.
+   *
+   * Context keys live in a single flat, in-memory, cross-process store (the platform shared store),
+   * so reads are synchronous — no network calls. Values are ephemeral: they are never persisted and
+   * producers must re-publish after a restart.
+   *
+   * Conventions:
+   *
+   * - Key format: at least two dot-separated segments of word characters or hyphens
+   * - Prefix keys with your extension's name; `platform.` is reserved for the platform
+   * - Scoping is by key construction, e.g. `myExt.project.<projectId>.isEditable` — menu expressions
+   *   reference these with template variables like `{projectId}`
+   * - Each key should have exactly one producer. A key first set in one process can only be updated
+   *   from that same process until that process removes the key or disconnects
+   * - A producer hands a key over by removing it: any process may set a removed key, and a set that was
+   *   refused while another process owned the key is applied once the owner removes it
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export interface IContextKeysService {
+    /**
+     * Sets or updates a context key.
+     *
+     * Throws if the key is not structurally valid (at least two dot-separated segments of word
+     * characters or hyphens) or the value is not a string, number, or boolean.
+     *
+     * Conventions: prefix keys with your extension's name (`platform.` is reserved); give each key
+     * exactly one producer. A key first set in one process can only be updated from that same process
+     * until that process removes the key or disconnects, which releases the key for any process to
+     * claim (ownership violations are logged, not thrown). A set refused for ownership is held and
+     * applied when the owner releases the key, so a producer hands a key over by removing it: a moved
+     * tab's new process wins once the old one removes.
+     *
+     * @param key The context key to set, e.g. `myExtension.project.<projectId>.isEditable`
+     * @param value The value to set (string, number, or boolean)
+     * @experimental This function is unstable and may change or disappear without notice
+     */
+    set(key: string, value: ContextKeyValue): void;
+    /**
+     * Gets the current value of a context key synchronously from the in-process store copy — no
+     * network call.
+     *
+     * @param key The context key to read
+     * @returns The current value, or `undefined` if the key has never been set, was removed, or is
+     *   not a valid context key (unlike {@link IContextKeysService.set}, this does not throw)
+     * @experimental This function is unstable and may change or disappear without notice
+     */
+    get(key: string): ContextKeyValue | undefined;
+    /**
+     * Sets a context key's value to `undefined`. A subsequent {@link IContextKeysService.get} for the
+     * key returns `undefined`.
+     *
+     * Throws if the key is not structurally valid. Like {@link IContextKeysService.set}, a key first
+     * set in one process can only be removed from that same process (ownership violations are logged,
+     * not thrown). Removing a key releases it: any process may set it afterwards, and a set another
+     * process had refused while this one owned the key is applied.
+     *
+     * @param key The context key to remove
+     * @experimental This function is unstable and may change or disappear without notice
+     */
+    remove(key: string): void;
+  }
+}
+declare module 'shared/services/context-keys.service' {
+  import { ContextKeyValue } from 'platform-bible-utils';
+  import {
+    ContextKeyChangeEvent,
+    IContextKeysService,
+  } from 'shared/services/context-keys.service-model';
+  function set(key: string, value: ContextKeyValue): void;
+  function get(key: string): ContextKeyValue | undefined;
+  function remove(key: string): void;
+  function getChangeSequence(): number;
+  /**
+   *
+   * Service for reading and writing context keys: named properties that drive dynamic UI state such
+   * as menu item visibility (`when`), enablement (`enabledWhen`), and checked state (`checkedWhen`)
+   * declared in menus.json contributions.
+   *
+   * Context keys live in a single flat, in-memory, cross-process store (the platform shared store),
+   * so reads are synchronous — no network calls. Values are ephemeral: they are never persisted and
+   * producers must re-publish after a restart.
+   *
+   * Conventions:
+   *
+   * - Key format: at least two dot-separated segments of word characters or hyphens
+   * - Prefix keys with your extension's name; `platform.` is reserved for the platform
+   * - Scoping is by key construction, e.g. `myExt.project.<projectId>.isEditable` — menu expressions
+   *   reference these with template variables like `{projectId}`
+   * - Each key should have exactly one producer. A key first set in one process can only be updated
+   *   from that same process until that process removes the key or disconnects
+   * - A producer hands a key over by removing it: any process may set a removed key, and a set that was
+   *   refused while another process owned the key is applied once the owner removes it
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const contextKeysService: {
+    set: typeof set;
+    get: typeof get;
+    remove: typeof remove;
+    /**
+     * Event that fires when any context key changes (whether changed locally or in another process).
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    onDidChange: import('platform-bible-utils').PlatformEvent<ContextKeyChangeEvent>;
+    /**
+     * Number of context key changes forwarded so far in this process; a changed value between two
+     * reads means at least one key changed in between. Intended for platform-internal use (the
+     * renderer's useEvaluatedMenu); not part of papi.contextKeys.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    getChangeSequence: typeof getChangeSequence;
+  };
+  /**
+   * Context keys service exposed on PAPI (both `@papi/backend` and `@papi/frontend`)
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const papiContextKeysService: IContextKeysService;
+}
+declare module 'shared/utils/evaluate-menu-recording-reads.util' {
+  import { EvaluatableMenu, WhenExpressionErrorHandler } from 'platform-bible-utils';
+  /**
+   * A menu evaluated against the current context keys, with the keys the evaluation actually read
+   *
+   * @experimental This type is unstable and may change or disappear without notice
+   */
+  export type MenuEvaluationWithReads<T extends EvaluatableMenu> = {
+    /**
+     * The evaluated menu, as {@link evaluateMenu} returns it
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    evaluatedMenu: T;
+    /**
+     * Every context key the evaluation looked up. A key outside this set cannot change the result
+     * until a key inside it changes: unresolved template variables return before any lookup, and
+     * `&&`/`||` short-circuit.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    readKeys: ReadonlySet<string>;
+  };
+  /**
+   * Evaluates a menu like {@link evaluateMenu} against the current context keys and reports which keys
+   * the evaluation read, so a surface can skip re-evaluating when an unrelated key changes.
+   *
+   * @param menu The menu document to evaluate
+   * @param templateVars Values for `{placeholder}` segments in expression property references
+   * @param onError Called for each expression that fails to evaluate
+   * @returns The evaluated menu and the set of keys it read
+   * @experimental This function is unstable and may change or disappear without notice
+   */
+  export function evaluateMenuRecordingReads<T extends EvaluatableMenu>(
+    menu: T,
+    templateVars: Record<string, string | undefined>,
+    onError: WhenExpressionErrorHandler,
+  ): MenuEvaluationWithReads<T>;
+}
+declare module 'renderer/hooks/papi-hooks/use-evaluated-menu.hook' {
+  import { EvaluatableMenu } from 'platform-bible-utils';
+  /**
+   * Evaluates the when-expressions (`when`, `enabledWhen`, `checkedWhen`) in a menu document against
+   * the current context keys and re-evaluates when a context key it read changes, local or remote.
+   * Use it in a web view that renders its own menu and must react to keys it does not own.
+   *
+   * @param menuData The menu document to evaluate (pass a referentially stable object, e.g. state or
+   *   memoized data)
+   * @param templateVars Values for `{placeholder}` segments in expression property references.
+   *   `templateVars` MUST be referentially stable (memoize in the caller) or the menu re-evaluates on
+   *   every render
+   * @returns The evaluated menu document (hidden items removed, `disabled`/`checked` decorated), or
+   *   `undefined` if `menuData` is `undefined`
+   * @experimental This function is unstable and may change or disappear without notice
+   */
+  export function useEvaluatedMenu<T extends EvaluatableMenu>(
+    menuData: T | undefined,
+    templateVars: Record<string, string | undefined>,
+  ): T | undefined;
+  export default useEvaluatedMenu;
+}
 declare module 'renderer/hooks/papi-hooks/index' {
   export { default as useDataProvider } from 'renderer/hooks/papi-hooks/use-data-provider.hook';
   export { default as useData } from 'renderer/hooks/papi-hooks/use-data.hook';
@@ -10618,12 +13046,31 @@ declare module 'renderer/hooks/papi-hooks/index' {
   export { default as useSetting } from 'renderer/hooks/papi-hooks/use-setting.hook';
   export { default as useProjectData } from 'renderer/hooks/papi-hooks/use-project-data.hook';
   export { default as useProjectDataProvider } from 'renderer/hooks/papi-hooks/use-project-data-provider.hook';
+  export { useProjectDataProviderState } from 'renderer/hooks/papi-hooks/use-project-data-provider.hook';
   export { default as useProjectSetting } from 'renderer/hooks/papi-hooks/use-project-setting.hook';
   export { default as useDialogCallback } from 'renderer/hooks/papi-hooks/use-dialog-callback.hook';
   export { default as useDataProviderMulti } from 'renderer/hooks/papi-hooks/use-data-provider-multi.hook';
+  export { default as useLocalizedProjectTitle } from 'renderer/hooks/papi-hooks/use-localized-project-title.hook';
   export { default as useLocalizedStrings } from 'renderer/hooks/papi-hooks/use-localized-strings-hook';
   export { default as useWebViewController } from 'renderer/hooks/papi-hooks/use-web-view-controller.hook';
   export { default as useRecentScriptureRefs } from 'renderer/hooks/papi-hooks/use-recent-scripture-refs.hook';
+  export { default as useEvaluatedMenu } from 'renderer/hooks/papi-hooks/use-evaluated-menu.hook';
+}
+declare module 'renderer/services/overlays/window-blur-press.util' {
+  /**
+   * Property key under which the library's `useDismissOnWindowBlur` marks the `pointerdown` it
+   * dispatches for a window blur. It must equal the library's key; `window-blur-press.util.test.tsx`
+   * fails if the two differ.
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const WINDOW_BLUR_PRESS_MARKER: unique symbol;
+  /**
+   * Whether this event is the press `useDismissOnWindowBlur` dispatches for a window blur.
+   *
+   * @experimental This function is unstable and may change or disappear without notice
+   */
+  export function isWindowBlurPress(event: Event): boolean;
 }
 declare module 'renderer/services/overlays/overlay-store' {
   /**
@@ -10631,6 +13078,7 @@ declare module 'renderer/services/overlays/overlay-store' {
    * menus, modal dialogs, popovers) and notifies subscribers on changes.
    */
   import type { PlatformError } from 'platform-bible-utils';
+  import type { OverlayContextMenuItem } from 'renderer/components/overlays/overlay-context-menu.component';
   import {
     OverlayEntry,
     OverlayResolveType,
@@ -10681,6 +13129,13 @@ declare module 'renderer/services/overlays/overlay-store' {
   /** Get a specific overlay by id, or undefined if not found */
   export function getOverlayById(id: string): OverlayEntry | undefined;
   /**
+   * Determine whether at least one active overlay has the given type
+   *
+   * @param type The overlay type to check for (e.g. 'modalDialog')
+   * @returns True if an overlay of that type is currently active; false otherwise
+   */
+  export function hasOverlayOfType(type: OverlayEntry['type']): boolean;
+  /**
    * Get the most recently created overlay matching `predicate` — the topmost of the overlays it
    * accepts, since a newer overlay always renders over an older one.
    *
@@ -10706,6 +13161,15 @@ declare module 'renderer/services/overlays/overlay-store' {
    */
   export function updateOverlayContent(id: string, content: PopoverContent): boolean;
   /**
+   * Replaces the items of an open context menu and notifies subscribers.
+   *
+   * @param id The overlay id to update
+   * @param items The new menu items
+   * @returns True if the overlay was found and is a context menu, false otherwise
+   * @experimental This function is unstable and may change or disappear without notice
+   */
+  export function updateContextMenuItems(id: string, items: OverlayContextMenuItem[]): boolean;
+  /**
    * Updates the mutable `filterText`/`selectedIndex` state of a command palette overlay and notifies
    * subscribers. `selectedIndex` is always clamped to `[0, itemCount - 1]` (or `0` when `itemCount`
    * is `0`) — both when moved by `selectedIndexDelta` and when left alone, since a `filterText`
@@ -10729,6 +13193,31 @@ declare module 'renderer/services/overlays/overlay-store' {
       itemCount: number;
     },
   ): boolean;
+}
+declare module 'renderer/services/overlays/overlay-focus-return.util' {
+  /**
+   * Marks an overlay's coming close as one that returns focus to the opener, provided focus is inside
+   * the overlay's own content when the overlay settles. Call it right before resolving the overlay.
+   *
+   * @param overlayId Id of the overlay about to close
+   * @experimental This function is unstable and may change or disappear without notice
+   */
+  export function markOverlayFocusReturnIfFocusInside(overlayId: string): void;
+  /**
+   * Clears every mark. For tests, so one test's mark cannot reach the next.
+   *
+   * @experimental This function is unstable and may change or disappear without notice
+   * @internal
+   */
+  export function resetOverlayFocusReturnMarks(): void;
+  /**
+   * Reads and clears an overlay's mark set by {@link markOverlayFocusReturnIfFocusInside}.
+   *
+   * @param overlayId Id of the overlay that is settling
+   * @returns Whether the overlay was marked
+   * @experimental This function is unstable and may change or disappear without notice
+   */
+  export function takeOverlayFocusReturnMark(overlayId: string): boolean;
 }
 declare module 'renderer/components/overlays/overlay-context-menu-localization.util' {
   import { LanguageStrings, LocalizeKey } from 'platform-bible-utils';
@@ -10817,6 +13306,20 @@ declare module 'renderer/components/overlays/overlay-context-menu.component' {
     onSelect: (result: OverlayContextMenuResult) => void;
     /** Called when the menu is dismissed without a selection */
     onDismiss: () => void;
+    /**
+     * Called when the user presses Escape in the menu or one of its submenus, just before
+     * {@link onDismiss}. Lets the owner tell an Escape close apart from a click away.
+     *
+     * @experimental This property is unstable and may change or disappear without notice
+     */
+    onEscape?: () => void;
+    /**
+     * Id of the overlay this renders, written to the content as `data-overlay-id` so the overlay
+     * service can tell whether focus is inside this overlay's own content rather than another's.
+     *
+     * @experimental This property is unstable and may change or disappear without notice
+     */
+    overlayId?: string;
   };
   /**
    * Pure presentational context menu component. Renders a context menu at a fixed position using
@@ -10831,6 +13334,8 @@ declare module 'renderer/components/overlays/overlay-context-menu.component' {
     position,
     onSelect,
     onDismiss,
+    onEscape,
+    overlayId,
   }: OverlayContextMenuPresentationalProps): import('react/jsx-runtime').JSX.Element;
   type OverlayContextMenuProps = {
     overlay: Extract<
@@ -10861,9 +13366,20 @@ declare module 'renderer/services/overlays/overlay.service-model' {
    * so this service provides a way for them to request overlays that the renderer hosts on their
    * behalf.
    */
-  import { LocalizeKey, PaletteItem, PlatformError } from 'platform-bible-utils';
+  import {
+    Localized,
+    LocalizeKey,
+    MenuItemContainingCommand,
+    MultiColumnMenu,
+    PaletteItem,
+    PlatformError,
+  } from 'platform-bible-utils';
   import type { PaletteKeyForwarding } from 'platform-bible-utils/experimental';
-  import type { PaletteFilterMode } from 'platform-bible-react/experimental';
+  import type {
+    PaletteFilterMode,
+    TabMenuOverlayOptions,
+    TabMenuTriggerRect,
+  } from 'platform-bible-react/experimental';
   import type { ReactElement } from 'react';
   import type { OverlayContextMenuItem } from 'renderer/components/overlays/overlay-context-menu.component';
   /**
@@ -10989,11 +13505,16 @@ declare module 'renderer/services/overlays/overlay.service-model' {
      *
      * Set this when an exact, predictable match list matters more than forgiving lookup — marker
      * palettes do, because the rendered list participates in commit semantics (typing a marker and
-     * pressing Space must agree byte-for-byte with what is displayed). Palettes with
-     * {@link CommandPaletteRequest.keyForwarding} and passive palettes always match by containment
-     * regardless of this option: their filtered list is resolved by the HOST (commits and forwarded
-     * keys are answered from it), and the host's filter must agree exactly with what is on screen —
-     * cmdk's scorer is not reimplemented host-side.
+     * pressing Space must agree byte-for-byte with what is displayed).
+     *
+     * Some palettes match host-side regardless of this option, because their filtered list is
+     * resolved by the HOST — commits and forwarded keys are answered from it, so the host's filter
+     * must agree exactly with what is on screen, and cmdk's scorer is not reimplemented host-side.
+     * Which rule they get depends on the palette:
+     *
+     * - `passive`, or {@link CommandPaletteRequest.focusTarget} `'list'` — label PREFIX match, mirroring
+     *   PT9's marker dropdown.
+     * - {@link CommandPaletteRequest.keyForwarding} WITHOUT `'list'` focus — containment.
      */
     disableFuzzyMatching?: boolean;
     /**
@@ -11032,6 +13553,36 @@ declare module 'renderer/services/overlays/overlay.service-model' {
      * shown, so matching always runs against the same label text the palette displays.
      */
     passive?: boolean;
+    /**
+     * Which element inside the palette takes keyboard focus when it opens. Defaults to `'input'` —
+     * the palette's search box, which owns the query and the arrow-key highlight itself.
+     *
+     * `'list'` focuses the palette's result list instead and renders the search box read-only,
+     * showing the host-driven {@link IOverlayService.updateCommandPalette} filter text exactly as
+     * {@link CommandPaletteRequest.passive} does. The requester keeps ownership of every key semantic:
+     * EVERY keydown the palette receives is handed to {@link PaletteKeyForwarding.onKey}, not only the
+     * keys named in {@link PaletteKeyForwarding.keys}, so one table decides what each key means.
+     *
+     * It also changes how the list MATCHES, for the same reason `passive` does: the host resolves the
+     * filtered list, so matching moves host-side and becomes a label PREFIX match rather than cmdk's
+     * fuzzy scoring or containment. A consumer adopting `'list'` for the focus behavior alone gets
+     * that change too.
+     *
+     * @remarks
+     * Focusing something that cannot be edited is what keeps composed input out: an IME or a dead key
+     * starts composing in any focused text box, no matter what the palette cancels, which would put
+     * candidate text in the palette and — once a composition is under way — out of reach of per-key
+     * rules. With focus on the list, no composition starts and a dead key arrives as an ordinary
+     * keydown.
+     *
+     * Ignored when `passive` is true, which takes no focus at all.
+     *
+     * `'list'` REQUIRES {@link CommandPaletteRequest.keyForwarding} (unless `passive`), and a request
+     * without it is rejected. A list-focused palette drives nothing itself: its filter renders
+     * read-only and it handles no key but Escape, so with no requester answering for the keys there
+     * is no way to type, navigate or commit.
+     */
+    focusTarget?: 'input' | 'list';
     /**
      * Keys the REQUESTING session claims while this palette is open, and where to send them.
      *
@@ -11078,9 +13629,14 @@ declare module 'renderer/services/overlays/overlay.service-model' {
    */
   export type { PaletteFilterMode };
   /**
+   * Re-exported from `platform-bible-react`, whose tab menu trigger builds these options, so what the
+   * trigger sends and what {@link IOverlayService.showTabMenu} accepts cannot drift apart.
+   */
+  export type { TabMenuOverlayOptions, TabMenuTriggerRect };
+  /**
    *
-   * Service for showing overlays (context menus, popovers, command palettes) that render outside
-   * iframe boundaries in the renderer's top-level document. Renderer-only service.
+   * Service for showing overlays (context menus, tab menus, popovers, command palettes) that render
+   * outside iframe boundaries in the renderer's top-level document. Renderer-only service.
    *
    * Extensions in sandboxed WebView iframes cannot render UI above other content or outside their
    * iframe bounds. This service accepts overlay requests from WebViews, translates their
@@ -11088,15 +13644,18 @@ declare module 'renderer/services/overlays/overlay.service-model' {
    * renderer's React tree. Each method returns a promise that resolves when the user interacts with
    * the overlay or it is dismissed.
    *
-   * Only one overlay of each type (context menu, popover, command palette) can be active per WebView
-   * at a time. Requesting a new overlay of the same type from the same WebView replaces the previous
-   * one and rejects its promise with a PlatformError with code ABORTED.
+   * Only one overlay of each type (context menu, tab menu, popover, command palette) can be active
+   * per WebView at a time. Requesting a new overlay of the same type from the same WebView replaces
+   * the previous one and rejects its promise with a PlatformError with code ABORTED.
    */
   export interface IOverlayService {
     /**
      * Shows a context menu from menu.json contributions registered for the given webViewType. Fetches
      * menu data, renders the menu, and auto-executes the selected command. Returns the command string
      * that was executed, or undefined if dismissed.
+     *
+     * The menu is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+     * at.
      *
      * @param webViewType The webViewType to look up in the menu data service
      * @param webViewId The ID of the WebView requesting the context menu. Pass `globalThis.webViewId`
@@ -11117,10 +13676,50 @@ declare module 'renderer/services/overlays/overlay.service-model' {
       },
     ): Promise<string | undefined>;
     /**
+     * Shows one of a WebView's tab toolbar menus over the whole window, so a narrow tab cannot cut it
+     * or its submenus off. Laid out as the tab menu is in the WebView.
+     *
+     * Unlike {@link showContextMenu}, this runs no command: it settles with the item the user picked
+     * and the WebView runs it, so a handler that acts inside the WebView (one that needs the click's
+     * user activation, for the clipboard) still can. Focus is back in the WebView by the time it
+     * settles with a pick.
+     *
+     * In a WebView, pass `TabToolbar` or `TabFloatingMenu` an `openMenuInOverlay` of `(menu, options)
+     * => papi.overlays.showTabMenu(menu, webViewId, options)` rather than calling it yourself.
+     *
+     * The menu shows the data it was opened with: changes to the menu while it is open (an item's
+     * enabled or checked state, for example) appear the next time it opens.
+     *
+     * The menu is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+     * at.
+     *
+     * @param menu The localized menu to show, as the WebView would show it
+     * @param webViewId The ID of the WebView requesting the menu. Pass `globalThis.webViewId` from
+     *   within a WebView iframe.
+     * @param options Where the menu's trigger is (`anchor`, in pixels relative to the WebView's
+     *   iframe; the menu opens below it, aligned with its start edge), and whether it was opened from
+     *   the keyboard (`focusFirstItem`, so the menu opens with its first item focused).
+     * @returns The item the user picked, or `undefined` if the menu closed without a pick
+     * @throws PlatformError with code FAILED_PRECONDITION if the requesting WebView is not visible
+     * @throws PlatformError with code RESOURCE_EXHAUSTED if a duplicate request arrives within the
+     *   debounce cooldown
+     * @throws PlatformError with code INVALID_ARGUMENT if the menu is empty or too large
+     * @throws PlatformError with code ABORTED if replaced by another tab menu from the same WebView
+     * @experimental This method is unstable and may change or disappear without notice
+     */
+    showTabMenu(
+      menu: Localized<MultiColumnMenu>,
+      webViewId: string,
+      options: TabMenuOverlayOptions,
+    ): Promise<Localized<MenuItemContainingCommand> | undefined>;
+    /**
      * Shows a popover anchored to the specified position. Unlike context menus and modals, popovers
      * return immediately with an overlay ID rather than waiting for dismissal. Use
      * {@link onPopoverDismissed} to await the result, {@link updatePopover} to change content, and
      * {@link dismissPopover} to close it programmatically.
+     *
+     * The popover is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+     * at.
      *
      * @param request The popover anchor, content, and behavioral options
      * @param webViewId The ID of the WebView requesting the popover. Pass `globalThis.webViewId` from
@@ -11167,6 +13766,9 @@ declare module 'renderer/services/overlays/overlay.service-model' {
      * `LocalizeKey` item text (`label`/`description`/`badge`) is resolved to localized strings when
      * the palette is shown, so all filtering — the palette's own search box and text forwarded via
      * {@link updateCommandPalette} — matches against the text the user actually sees.
+     *
+     * The palette is drawn at interface scale, whatever content zoom the requesting WebView's pane is
+     * at.
      *
      * @param request The items, optional anchor position, and display options
      * @param webViewId The ID of the WebView requesting the command palette
@@ -11233,6 +13835,7 @@ declare module 'renderer/services/overlays/overlay.service-model' {
    * Discriminated union on `type`:
    *
    * - `'contextMenu'` — An active context menu with translated position and menu items.
+   * - `'tabMenu'` — An active tab menu with its menu data and the translated trigger rectangle.
    * - `'modalDialog'` — An active modal dialog with its type-specific options.
    * - `'popover'` — An active popover with mutable `content` (updatable via `updatePopover`).
    * - `'commandPalette'` — An active command palette with searchable/filterable items.
@@ -11249,6 +13852,13 @@ declare module 'renderer/services/overlays/overlay.service-model' {
         webViewId: string;
         /** Menu items to render */
         items: OverlayContextMenuItem[];
+        /**
+         * Keys for every item the menu can show, collected from the unevaluated menu so that an item
+         * that appears while the menu is open already has its label localized.
+         *
+         * @experimental This field is unstable and may change or disappear without notice
+         */
+        localizeKeys?: LocalizeKey[];
         /** Document-relative position (already translated from iframe coordinates and clamped) */
         position: {
           x: number;
@@ -11256,6 +13866,23 @@ declare module 'renderer/services/overlays/overlay.service-model' {
         };
         /** Settles the caller's promise with the selected command string, or `undefined` if dismissed */
         resolve: (result: string | undefined) => void;
+        /** Rejects the caller's promise (e.g., with a PlatformError with code ABORTED) */
+        reject: (error: PlatformError) => void;
+      }
+    | {
+        type: 'tabMenu';
+        /** Unique overlay identifier generated by the service */
+        id: string;
+        /** The WebView that requested this overlay. Used to enforce one-per-type-per-WebView. */
+        webViewId: string;
+        /** The localized menu to render */
+        menu: Localized<MultiColumnMenu>;
+        /** The trigger's rectangle in the document (translated from iframe coordinates) */
+        anchor: TabMenuTriggerRect;
+        /** Whether the menu opens with its first item focused, because the keyboard opened it */
+        focusFirstItem: boolean;
+        /** Settles the caller's promise with the picked item, or `undefined` if dismissed */
+        resolve: (item: Localized<MenuItemContainingCommand> | undefined) => void;
         /** Rejects the caller's promise (e.g., with a PlatformError with code ABORTED) */
         reject: (error: PlatformError) => void;
       }
@@ -11344,6 +13971,7 @@ declare module 'renderer/services/overlays/overlay.service-model' {
    */
   export type OverlayResolveType = {
     contextMenu: string | undefined;
+    tabMenu: Localized<MenuItemContainingCommand> | undefined;
     modalDialog: unknown;
     popover: string | undefined;
     commandPalette: string | undefined;
@@ -12004,6 +14632,7 @@ declare module '@papi/core' {
   export type { ExecutionActivationContext } from 'extension-host/extension-types/extension-activation-context.model';
   export type { ExecutionToken } from 'node/models/execution-token.model';
   export type { DialogTypes } from 'renderer/components/dialogs/dialog-definition.model';
+  export type { NetworkObjectState } from 'renderer/hooks/hook-generators/create-use-network-object-hook.util';
   export type { UseDialogCallbackOptions } from 'renderer/hooks/papi-hooks/use-dialog-callback.hook';
   export type {
     CommandPaletteItem,
@@ -12012,6 +14641,8 @@ declare module '@papi/core' {
     PopoverAction,
     PopoverContent,
     PopoverRequest,
+    TabMenuOverlayOptions,
+    TabMenuTriggerRect,
   } from 'renderer/services/overlays/overlay.service-model';
   export type { IBaseProjectDataProviderEngine } from 'shared/models/base-project-data-provider-engine.model';
   export type {
@@ -12035,6 +14666,10 @@ declare module '@papi/core' {
   } from 'shared/models/docking-framework.model';
   export type { ElevatedPrivileges } from 'shared/models/elevated-privileges.model';
   export type {
+    ExtensionHostStoppedEvent,
+    ExtensionHostStopReason,
+  } from 'shared/models/extension-host-lifecycle.model';
+  export type {
     HandleUri,
     RegisterUriHandler,
     UriHandler,
@@ -12045,6 +14680,10 @@ declare module '@papi/core' {
     InstalledExtensions,
     ManageExtensions,
   } from 'shared/models/manage-extensions-privilege.model';
+  export type {
+    NetworkMethodHandlerOptions,
+    RequestCallerProcess,
+  } from 'shared/models/network.model';
   export type {
     NetworkableObject,
     NetworkObject,
@@ -12062,8 +14701,17 @@ declare module '@papi/core' {
     SingleNotificationDocumentation,
   } from 'shared/models/openrpc.model';
   export type {
+    RequestRegistryTokens,
+    RegistryAccessToken,
+    RegistryAccessTokenRequest,
+    RegistryReadScope,
+  } from 'shared/models/request-registry-tokens-privilege.model';
+  export type {
+    ExtensionDataEnumerationProjectDataTypes,
+    ExtensionDataListScope,
     ExtensionDataScope,
     MandatoryProjectDataTypes,
+    WithProjectDataProviderEngineExtensionDataEnumerationMethods,
   } from 'shared/models/project-data-provider.model';
   export type { IProjectDataProviderEngine } from 'shared/models/project-data-provider-engine.model';
   export type {
@@ -12080,6 +14728,7 @@ declare module '@papi/core' {
     ProjectMetadataWithoutFactoryInfo,
   } from 'shared/models/project-metadata.model';
   export type {
+    ContentZoomAreaId,
     GetWebViewOptions,
     OpenWebViewOptions,
     SavedWebViewDefinition,
@@ -12099,6 +14748,7 @@ declare module '@papi/core' {
     UpdateWebViewEvent,
   } from 'shared/services/web-view.service-model';
   export type { AppInfo } from 'shared/services/app.service-model';
+  export type { IContextKeysService } from 'shared/services/context-keys.service-model';
   export type {
     NamedSqlParameters,
     SqlOutputRow,
@@ -12108,6 +14758,7 @@ declare module '@papi/core' {
     LocalizationData,
     LocalizationSelector,
     LocalizationSelectors,
+    LocalizedProjectTitleOptions,
   } from 'shared/services/localization.service-model';
   export type {
     SimultaneousProjectSettingsChanges,
@@ -12128,6 +14779,7 @@ declare module '@papi/core' {
   export type {
     AppWindowInputEvent,
     AppWindowInputKind,
+    FocusedWindowIdEvent,
     FocusSubject,
     SetFocusSubject,
     SetFocusSpecifier,
@@ -12183,7 +14835,8 @@ declare module 'shared/services/menu-data.service-model' {
     rebuildMenus(): Promise<void>;
     /**
      *
-     * Get localized menu content for the main menu
+     * Get localized menu content for the main menu. Items hidden in the current interface mode are
+     * left out, and command items whose command has a catalogued keyboard shortcut carry `shortcut`.
      *
      * @param mainMenuType Does not have to be defined
      * @returns MultiColumnMenu object of localized main menu content
@@ -12191,7 +14844,8 @@ declare module 'shared/services/menu-data.service-model' {
     getMainMenu(mainMenuType: undefined): Promise<Localized<MultiColumnMenu>>;
     /**
      *
-     * Get localized menu content for the main menu
+     * Get localized menu content for the main menu. Items hidden in the current interface mode are
+     * left out, and command items whose command has a catalogued keyboard shortcut carry `shortcut`.
      *
      * @param mainMenuType Does not have to be defined
      * @returns MultiColumnMenu object of localized main menu content
@@ -12223,7 +14877,8 @@ declare module 'shared/services/menu-data.service-model' {
     ): Promise<UnsubscriberAsync>;
     /**
      *
-     * Get unlocalized menu content for the main menu
+     * Get unlocalized menu content for the main menu. Items hidden in the current interface mode are
+     * left out. Items never carry `shortcut`.
      *
      * @param mainMenuType Does not have to be defined
      * @returns MultiColumnMenu object of unlocalized main menu content
@@ -12231,7 +14886,8 @@ declare module 'shared/services/menu-data.service-model' {
     getUnlocalizedMainMenu(mainMenuType: undefined): Promise<MultiColumnMenu>;
     /**
      *
-     * Get unlocalized menu content for the main menu
+     * Get unlocalized menu content for the main menu. Items hidden in the current interface mode are
+     * left out. Items never carry `shortcut`.
      *
      * @param mainMenuType Does not have to be defined
      * @returns MultiColumnMenu object of unlocalized main menu content
@@ -12262,7 +14918,8 @@ declare module 'shared/services/menu-data.service-model' {
       options?: DataProviderSubscriberOptions,
     ): Promise<UnsubscriberAsync>;
     /**
-     * Get localized menu content for a web view
+     * Get localized menu content for a web view. Items hidden in the current interface mode are left
+     * out, and command items whose command has a catalogued keyboard shortcut carry `shortcut`.
      *
      * @param webViewType The type of webview for which a menu should be retrieved
      * @returns WebViewMenu object of web view menu content
@@ -12838,6 +15495,7 @@ declare module '@papi/backend' {
   import { DialogService } from 'shared/services/dialog.service-model';
   import { IMenuDataService } from 'shared/services/menu-data.service-model';
   import { IDatabaseService } from 'shared/services/database.service-model';
+  import { IContextKeysService } from 'shared/services/context-keys.service-model';
   import { IScrollGroupService } from 'shared/services/scroll-group.service-model';
   import { ILocalizationService } from 'shared/services/localization.service-model';
   import { BackendNetworkObjectService } from 'shared/services/network-object.service';
@@ -12940,6 +15598,30 @@ declare module '@papi/backend' {
     commands: typeof commandService;
     /**
      *
+     * Service for reading and writing context keys: named properties that drive dynamic UI state such
+     * as menu item visibility (`when`), enablement (`enabledWhen`), and checked state (`checkedWhen`)
+     * declared in menus.json contributions.
+     *
+     * Context keys live in a single flat, in-memory, cross-process store (the platform shared store),
+     * so reads are synchronous — no network calls. Values are ephemeral: they are never persisted and
+     * producers must re-publish after a restart.
+     *
+     * Conventions:
+     *
+     * - Key format: at least two dot-separated segments of word characters or hyphens
+     * - Prefix keys with your extension's name; `platform.` is reserved for the platform
+     * - Scoping is by key construction, e.g. `myExt.project.<projectId>.isEditable` — menu expressions
+     *   reference these with template variables like `{projectId}`
+     * - Each key should have exactly one producer. A key first set in one process can only be updated
+     *   from that same process until that process removes the key or disconnects
+     * - A producer hands a key over by removing it: any process may set a removed key, and a set that was
+     *   refused while another process owned the key is applied once the owner removes it
+     *
+     * @experimental This constant is unstable and may change or disappear without notice
+     */
+    contextKeys: IContextKeysService;
+    /**
+     *
      * Provides functions related to encrypting and decrypting strings like user data, secrets, etc.
      *
      * Uses Electron's [`safeStorage`](https://www.electronjs.org/docs/latest/api/safe-storage) API.
@@ -13015,9 +15697,12 @@ declare module '@papi/backend' {
      *
      * All extensions and services should use this logger to provide a unified output of logs
      */
-    logger: import('electron-log').MainLogger & {
-      default: import('electron-log').MainLogger;
-    };
+    logger: Readonly<
+      Pick<
+        import('electron-log').MainLogger,
+        'error' | 'log' | 'warn' | 'info' | 'verbose' | 'debug' | 'silly'
+      >
+    >;
     /**
      *
      * Service that provides a way to call `fetch` since the original function is not available
@@ -13209,6 +15894,30 @@ declare module '@papi/backend' {
   export const commands: typeof commandService;
   /**
    *
+   * Service for reading and writing context keys: named properties that drive dynamic UI state such
+   * as menu item visibility (`when`), enablement (`enabledWhen`), and checked state (`checkedWhen`)
+   * declared in menus.json contributions.
+   *
+   * Context keys live in a single flat, in-memory, cross-process store (the platform shared store),
+   * so reads are synchronous — no network calls. Values are ephemeral: they are never persisted and
+   * producers must re-publish after a restart.
+   *
+   * Conventions:
+   *
+   * - Key format: at least two dot-separated segments of word characters or hyphens
+   * - Prefix keys with your extension's name; `platform.` is reserved for the platform
+   * - Scoping is by key construction, e.g. `myExt.project.<projectId>.isEditable` — menu expressions
+   *   reference these with template variables like `{projectId}`
+   * - Each key should have exactly one producer. A key first set in one process can only be updated
+   *   from that same process until that process removes the key or disconnects
+   * - A producer hands a key over by removing it: any process may set a removed key, and a set that was
+   *   refused while another process owned the key is applied once the owner removes it
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const contextKeys: IContextKeysService;
+  /**
+   *
    * Provides functions related to encrypting and decrypting strings like user data, secrets, etc.
    *
    * Uses Electron's [`safeStorage`](https://www.electronjs.org/docs/latest/api/safe-storage) API.
@@ -13284,9 +15993,12 @@ declare module '@papi/backend' {
    *
    * All extensions and services should use this logger to provide a unified output of logs
    */
-  export const logger: import('electron-log').MainLogger & {
-    default: import('electron-log').MainLogger;
-  };
+  export const logger: Readonly<
+    Pick<
+      import('electron-log').MainLogger,
+      'error' | 'log' | 'warn' | 'info' | 'verbose' | 'debug' | 'silly'
+    >
+  >;
   /**
    *
    * Service that provides a way to call `fetch` since the original function is not available
@@ -13420,6 +16132,7 @@ declare module 'renderer/services/overlays/overlay-palette-filter.util' {
   import { type PaletteFilterMode } from 'platform-bible-react/experimental';
   import type {
     CommandPaletteItem,
+    CommandPaletteRequest,
     PaletteSearchField,
   } from 'renderer/services/overlays/overlay.service-model';
   /**
@@ -13429,6 +16142,24 @@ declare module 'renderer/services/overlays/overlay-palette-filter.util' {
    * identity (marker palettes) opt into `['label']` per request instead.
    */
   export const DEFAULT_PALETTE_SEARCH_FIELDS: readonly PaletteSearchField[];
+  /**
+   * Whether the REQUESTER resolves this palette's filtered list rather than the palette resolving it
+   * itself — true for a passive palette and for one that focuses its list.
+   *
+   * Both render a read-only search box over a host-supplied filter and answer commits from the
+   * requester's own list, so both must match HOST-SIDE rather than through cmdk: reimplementing
+   * cmdk's fuzzy scorer is the only way the two lists could otherwise agree, and a disagreement
+   * commits an item the user cannot see. That host-side rule is {@link PaletteFilterMode} `'passive'`
+   * — a label PREFIX match, mirroring PT9's marker dropdown. Derived in one place so the palette's
+   * display and the host's commit resolution can never drift apart.
+   */
+  export function isHostDrivenPalette(
+    request: Pick<CommandPaletteRequest, 'passive' | 'focusTarget'>,
+  ): boolean;
+  /** The {@link PaletteFilterMode} a request's palette filters by. */
+  export function getPaletteFilterMode(
+    request: Pick<CommandPaletteRequest, 'passive' | 'focusTarget'>,
+  ): PaletteFilterMode;
   /**
    * Filters command palette items by matching `filterText` against each item's text, with
    * per-{@link PaletteFilterMode} semantics and the request's `searchFields` deciding which fields
@@ -13503,6 +16234,11 @@ declare module 'renderer/services/overlays/overlay-menu-converter' {
   ): OverlayContextMenuItem[];
 }
 declare module 'renderer/services/overlays/overlay-validation' {
+  /**
+   * Validation functions for overlay service requests. Validates context menu items count, nesting
+   * depth, and label lengths.
+   */
+  import { type Localized, type MultiColumnMenu } from 'platform-bible-utils';
   import type { OverlayContextMenuItem } from 'renderer/components/overlays/overlay-context-menu.component';
   import {
     CommandPaletteRequest,
@@ -13515,6 +16251,17 @@ declare module 'renderer/services/overlays/overlay-validation' {
    * @throws PlatformError with code INVALID_ARGUMENT if validation fails
    */
   export function validateContextMenuItems(items: OverlayContextMenuItem[]): void;
+  /**
+   * Validates a tab menu and the anchor it opens at: the menu's shape (columns, groups and items as
+   * the tab menu reads them), its item count and label lengths, that no submenu contains itself, and
+   * that the anchor is a rectangle of finite numbers. The menu comes from a WebView but renders in
+   * the window, so anything here that would throw while rendering must be refused up front.
+   *
+   * @param menu The tab menu to validate
+   * @param anchor The rectangle of the menu's trigger
+   * @throws PlatformError with code INVALID_ARGUMENT if validation fails
+   */
+  export function validateTabMenu(menu: Localized<MultiColumnMenu>, anchor: unknown): void;
   /**
    * Recursively validates menu items at a given depth.
    *
@@ -13553,7 +16300,8 @@ declare module 'renderer/services/overlays/overlay-coordinates' {
   export function getWebViewIframe(webViewId: string): HTMLIFrameElement | null;
   /**
    * Translates iframe-relative coordinates to document-relative coordinates using
-   * getBoundingClientRect of the WebView iframe.
+   * getBoundingClientRect of the WebView iframe. The platform never scales the iframe element itself
+   * (content zoom scales marked areas inside it), so an inner pixel is an outer pixel.
    *
    * @param webViewId The webViewId of the iframe
    * @param position The iframe-relative position
@@ -13655,8 +16403,11 @@ declare module 'renderer/services/overlays/overlay.service-host' {
   /** The overlay service instance exposed on papi */
   export const overlayService: IOverlayService;
   /**
-   * Resets the parent-document pointerdown record. Exported for use in tests only, so one test's
-   * recorded click cannot correlate with the next test's input signal. @internal
+   * Resets the parent-document pointerdown record and the focus-return state (open overlays' focus
+   * records and the last focused tab). Exported for use in tests only, so one test's recorded click
+   * cannot correlate with the next test's input signal and no test inherits another's focus state.
+   *
+   * @internal
    */
   export function resetAppWindowInputState(): void;
   /** Initialize the overlay service. Called during renderer startup. */
@@ -13820,6 +16571,7 @@ declare module '@papi/frontend' {
   import { INotificationService } from 'shared/models/notification.service-model';
   import { ProjectLookupServiceType } from 'shared/models/project-lookup.service-model';
   import * as commandService from 'shared/services/command.service';
+  import { IContextKeysService } from 'shared/services/context-keys.service-model';
   import { DataProviderService } from 'shared/services/data-provider.service';
   import { DialogService } from 'shared/services/dialog.service-model';
   import { InternetService } from 'shared/services/internet.service';
@@ -13865,6 +16617,30 @@ declare module '@papi/frontend' {
      * other services and extensions that have registered commands.
      */
     commands: typeof commandService;
+    /**
+     *
+     * Service for reading and writing context keys: named properties that drive dynamic UI state such
+     * as menu item visibility (`when`), enablement (`enabledWhen`), and checked state (`checkedWhen`)
+     * declared in menus.json contributions.
+     *
+     * Context keys live in a single flat, in-memory, cross-process store (the platform shared store),
+     * so reads are synchronous — no network calls. Values are ephemeral: they are never persisted and
+     * producers must re-publish after a restart.
+     *
+     * Conventions:
+     *
+     * - Key format: at least two dot-separated segments of word characters or hyphens
+     * - Prefix keys with your extension's name; `platform.` is reserved for the platform
+     * - Scoping is by key construction, e.g. `myExt.project.<projectId>.isEditable` — menu expressions
+     *   reference these with template variables like `{projectId}`
+     * - Each key should have exactly one producer. A key first set in one process can only be updated
+     *   from that same process until that process removes the key or disconnects
+     * - A producer hands a key over by removing it: any process may set a removed key, and a set that was
+     *   refused while another process owned the key is applied once the owner removes it
+     *
+     * @experimental This constant is unstable and may change or disappear without notice
+     */
+    contextKeys: IContextKeysService;
     /**
      *
      * Service exposing various functions related to using webViews
@@ -14001,8 +16777,8 @@ declare module '@papi/frontend' {
     window: IWindowService;
     /**
      *
-     * Service for showing overlays (context menus, popovers, command palettes) that render outside
-     * iframe boundaries in the renderer's top-level document. Renderer-only service.
+     * Service for showing overlays (context menus, tab menus, popovers, command palettes) that render
+     * outside iframe boundaries in the renderer's top-level document. Renderer-only service.
      *
      * Extensions in sandboxed WebView iframes cannot render UI above other content or outside their
      * iframe bounds. This service accepts overlay requests from WebViews, translates their
@@ -14010,9 +16786,9 @@ declare module '@papi/frontend' {
      * renderer's React tree. Each method returns a promise that resolves when the user interacts with
      * the overlay or it is dismissed.
      *
-     * Only one overlay of each type (context menu, popover, command palette) can be active per WebView
-     * at a time. Requesting a new overlay of the same type from the same WebView replaces the previous
-     * one and rejects its promise with a PlatformError with code ABORTED.
+     * Only one overlay of each type (context menu, tab menu, popover, command palette) can be active
+     * per WebView at a time. Requesting a new overlay of the same type from the same WebView replaces
+     * the previous one and rejects its promise with a PlatformError with code ABORTED.
      */
     overlays: IOverlayService;
   };
@@ -14045,6 +16821,30 @@ declare module '@papi/frontend' {
    * other services and extensions that have registered commands.
    */
   export const commands: typeof commandService;
+  /**
+   *
+   * Service for reading and writing context keys: named properties that drive dynamic UI state such
+   * as menu item visibility (`when`), enablement (`enabledWhen`), and checked state (`checkedWhen`)
+   * declared in menus.json contributions.
+   *
+   * Context keys live in a single flat, in-memory, cross-process store (the platform shared store),
+   * so reads are synchronous — no network calls. Values are ephemeral: they are never persisted and
+   * producers must re-publish after a restart.
+   *
+   * Conventions:
+   *
+   * - Key format: at least two dot-separated segments of word characters or hyphens
+   * - Prefix keys with your extension's name; `platform.` is reserved for the platform
+   * - Scoping is by key construction, e.g. `myExt.project.<projectId>.isEditable` — menu expressions
+   *   reference these with template variables like `{projectId}`
+   * - Each key should have exactly one producer. A key first set in one process can only be updated
+   *   from that same process until that process removes the key or disconnects
+   * - A producer hands a key over by removing it: any process may set a removed key, and a set that was
+   *   refused while another process owned the key is applied once the owner removes it
+   *
+   * @experimental This constant is unstable and may change or disappear without notice
+   */
+  export const contextKeys: IContextKeysService;
   /**
    *
    * Service exposing various functions related to using webViews
@@ -14181,8 +16981,8 @@ declare module '@papi/frontend' {
   export const window: IWindowService;
   /**
    *
-   * Service for showing overlays (context menus, popovers, command palettes) that render outside
-   * iframe boundaries in the renderer's top-level document. Renderer-only service.
+   * Service for showing overlays (context menus, tab menus, popovers, command palettes) that render
+   * outside iframe boundaries in the renderer's top-level document. Renderer-only service.
    *
    * Extensions in sandboxed WebView iframes cannot render UI above other content or outside their
    * iframe bounds. This service accepts overlay requests from WebViews, translates their
@@ -14190,9 +16990,9 @@ declare module '@papi/frontend' {
    * renderer's React tree. Each method returns a promise that resolves when the user interacts with
    * the overlay or it is dismissed.
    *
-   * Only one overlay of each type (context menu, popover, command palette) can be active per WebView
-   * at a time. Requesting a new overlay of the same type from the same WebView replaces the previous
-   * one and rejects its promise with a PlatformError with code ABORTED.
+   * Only one overlay of each type (context menu, tab menu, popover, command palette) can be active
+   * per WebView at a time. Requesting a new overlay of the same type from the same WebView replaces
+   * the previous one and rejects its promise with a PlatformError with code ABORTED.
    */
   export const overlays: IOverlayService;
   export type Papi = typeof papi;
