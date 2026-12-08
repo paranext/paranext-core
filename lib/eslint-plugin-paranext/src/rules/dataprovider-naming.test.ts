@@ -41,7 +41,20 @@ ruleTester.run('dataprovider-naming', rule, {
         }
       `,
     },
+    // A name on the allow list is accepted although it breaks the pattern
+    {
+      code: `
+        declare module 'papi-shared-types' {
+          interface ProjectDataProviderInterfaces {
+            'platformScripture.USFM_Book': SomeType;
+          }
+        }
+      `,
+      options: [{ allow: ['platformScripture.USFM_Book'] }],
+    },
   ],
+  // Renaming a data provider would break everything that asks for it by name, so the rename is
+  // offered as a suggestion and `--fix` leaves the code alone (`output: null`).
   invalid: [
     {
       code: `
@@ -51,14 +64,25 @@ ruleTester.run('dataprovider-naming', rule, {
           }
         }
       `,
-      output: `
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidDataProviderName',
+          suggestions: [
+            {
+              messageId: 'renameDataProvider',
+              data: { suggested: 'platformScripture.scriptureData' },
+              output: `
         declare module 'papi-shared-types' {
           interface DataProviders {
             'platformScripture.scriptureData': SomeType;
           }
         }
       `,
-      errors: [{ messageId: 'invalidDataProviderName' }],
+            },
+          ],
+        },
+      ],
     },
     {
       code: `
@@ -68,14 +92,25 @@ ruleTester.run('dataprovider-naming', rule, {
           }
         }
       `,
-      output: `
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidDataProviderName',
+          suggestions: [
+            {
+              messageId: 'renameDataProvider',
+              data: { suggested: 'platformScripture.data' },
+              output: `
         declare module 'papi-shared-types' {
           interface DataProviders {
             'platformScripture.data': SomeType;
           }
         }
       `,
-      errors: [{ messageId: 'invalidDataProviderName' }],
+            },
+          ],
+        },
+      ],
     },
     // Invalid name in ProjectDataProviderInterfaces
     {
@@ -86,14 +121,67 @@ ruleTester.run('dataprovider-naming', rule, {
           }
         }
       `,
-      output: `
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidDataProviderName',
+          suggestions: [
+            {
+              messageId: 'renameDataProvider',
+              data: { suggested: 'platformScripture.scriptureProject' },
+              output: `
         declare module 'papi-shared-types' {
           interface ProjectDataProviderInterfaces {
             'platformScripture.scriptureProject': SomeType;
           }
         }
       `,
-      errors: [{ messageId: 'invalidDataProviderName' }],
+            },
+          ],
+        },
+      ],
+    },
+    // No valid name can be made from it, so there is nothing to suggest
+    {
+      code: `
+        declare module 'papi-shared-types' {
+          interface DataProviders {
+            'current-time': SomeType;
+          }
+        }
+      `,
+      output: null,
+      errors: [{ messageId: 'invalidDataProviderName', suggestions: [] }],
+    },
+    // The allow list only exempts the names on it
+    {
+      code: `
+        declare module 'papi-shared-types' {
+          interface ProjectDataProviderInterfaces {
+            'platformScripture.USFM_Chapter': SomeType;
+          }
+        }
+      `,
+      options: [{ allow: ['platformScripture.USFM_Book'] }],
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidDataProviderName',
+          suggestions: [
+            {
+              messageId: 'renameDataProvider',
+              data: { suggested: 'platformScripture.usfmChapter' },
+              output: `
+        declare module 'papi-shared-types' {
+          interface ProjectDataProviderInterfaces {
+            'platformScripture.usfmChapter': SomeType;
+          }
+        }
+      `,
+            },
+          ],
+        },
+      ],
     },
   ],
 });

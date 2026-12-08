@@ -1,24 +1,33 @@
 /**
  * Strict ESLint configuration
  *
- * Paranext plugin rules for new code, on top of the usual lint rules: naming conventions, styling
- * rules, localization requirements, and code quality checks. Existing code still has violations, so
- * CI runs this config only on the files a pull request changes (the "check strict lint rules on
- * changed files" step in .github/workflows/test.yml).
+ * Paranext plugin rules, on top of the usual lint rules: naming conventions, styling rules,
+ * localization requirements, and code quality checks. CI runs it on every file in its scope, on
+ * pull requests and pushes (the "check strict lint rules" step in .github/workflows/test.yml).
+ * Errors fail the step; warnings do not.
  *
  * It does not extend .eslintrc.js. ESLint still applies .eslintrc.js and each directory's own
  * config, and a --config file outranks them, so extending .eslintrc.js here would switch back on
  * the rules a directory turns off (e2e-tests/.eslintrc.json turns off no-undef, for example).
  *
- * The root .eslintignore skips extensions/ and the lib/ workspaces it lists, and the CI step leaves
- * out every file under lib/ and extensions/, so the overrides below for extensions/src/** have no
- * effect yet.
- *
- * TODO(PT-5126): Clear the existing violations, then run this config on every file (extensions
- * included) and drop the changed-files limit.
+ * Scope: everything outside lib/, including extensions/. The root .eslintignore skips extensions/,
+ * so `npm run lint:strict` lints it in a second pass with extensions/.eslintignore in its place.
+ * That pass runs from the repository root, because ESLint resolves the `files` globs of a --config
+ * file against the working directory: from inside extensions/, the extensions/src/** overrides
+ * below would match nothing. lib/ stays out: see adr-pre-commit-runs-only-fast-staged-checks in
+ * .context/standards/Architecture-Decisions.md.
  *
  * Run: npm run lint:strict Or: npx eslint --config .eslintrc.strict.js <files>
  */
+
+/** Localization rules, for code that never reaches users */
+const LOCALIZATION_RULES_OFF = {
+  'paranext/no-hardcoded-jsx-strings': 'off',
+  'paranext/require-localized-aria': 'off',
+  'paranext/require-localized-strings-array': 'off',
+  'paranext/no-hardcoded-string-comparison': 'off',
+};
+
 module.exports = {
   plugins: ['paranext'],
   ignorePatterns: ['.erb/**'],
@@ -31,10 +40,36 @@ module.exports = {
     // Setting naming: extensionName.settingName (camelCase)
     'paranext/setting-naming': 'error',
 
-    // DataProvider naming: extensionName.dataName (camelCase)
-    'paranext/dataprovider-naming': 'error',
+    // DataProvider naming: extensionName.dataName (camelCase). The allowed names were published
+    // before the convention; extensions, Paratext 10 Studio and the C# data provider
+    // (c-sharp/Projects/ProjectInterfaces.cs) use them, so they cannot be renamed. 'current-time'
+    // is the C# test data provider's (TimeDataProvider), which c-sharp-provider-test declares.
+    'paranext/dataprovider-naming': [
+      'error',
+      {
+        allow: [
+          'current-time',
+          'platformScripture.USFM_Book',
+          'platformScripture.USFM_Chapter',
+          'platformScripture.USFM_Verse',
+          'platformScripture.USX_Book',
+          'platformScripture.USX_Chapter',
+          'platformScripture.USX_Verse',
+          'platformScripture.USJ_Book',
+          'platformScripture.USJ_Chapter',
+          'platformScripture.USJ_Verse',
+          'platformScripture.PlainText_Verse',
+          'platformScripture.MarkerNames',
+          'platformScripture.StyleInfo',
+          'platformScripture.Versification',
+          'platformScripture.Pt9Interlinear',
+          'platformScripture.CopyLimit',
+        ],
+      },
+    ],
 
-    // WebView files must end with .web-view.tsx or .web-view.html
+    // A file assigning globalThis.webViewComponent must be named *.web-view.tsx; the extension build
+    // bundles only those
     'paranext/webview-file-naming': 'error',
 
     // Service files must be in *.service.ts in services/ directory
@@ -46,11 +81,12 @@ module.exports = {
     // === Styling (Tailwind) ===
 
     // No hardcoded colors - use theme tokens (tw:bg-background, tw:text-foreground)
-    // See: Code-Style-Guide.md "Theming Requirements"
+    // See: Component-Builder-Patterns.md "Styling Rules (Enforced by ESLint)"
     'paranext/no-hardcoded-tailwind-colors': 'error',
 
-    // No shadow classes - shadows not used in Platform.Bible
-    // See: Code-Style-Guide.md "Theming Requirements"
+    // No shadow classes - app and extension code do not use shadows; only platform-bible-react's
+    // overlay components do
+    // See: Component-Builder-Patterns.md "Styling Rules (Enforced by ESLint)"
     'paranext/no-tailwind-shadows': 'error',
 
     // === Localization ===
@@ -74,13 +110,6 @@ module.exports = {
     'paranext/registration-cleanup': 'warn',
   },
   overrides: [
-    {
-      // Service files are not WebView source files even if they live in a web-views subfolder
-      files: ['src/renderer/services/**'],
-      rules: {
-        'paranext/webview-file-naming': 'off',
-      },
-    },
     {
       // Extension entry points - strict registration and cleanup
       files: ['extensions/src/**/main.ts', 'src/extension-host/**/*.ts'],
@@ -107,24 +136,45 @@ module.exports = {
       },
     },
     {
-      // Test files and stories - disable localization rules (hardcoded strings are fine). All of
-      // e2e-tests/ is test code, including fixtures and helpers that are not named *.spec.ts.
+      // Tests, test support code and stories never ship, so they may hardcode strings, colors and
+      // shadows: tests assert on classes, and story frames imitate platform-bible-react's overlays,
+      // which do use shadows
       files: [
         '**/*.test.ts',
         '**/*.test.tsx',
         '**/*.spec.ts',
         '**/*.spec.tsx',
+        '**/*.test-util.ts',
+        '**/*.test-utils.ts',
+        '**/*.test-utils.tsx',
+        '**/*.fixture.ts',
+        '**/*.fixtures.ts',
         '**/*.stories.ts',
         '**/*.stories.tsx',
+        'src/stories/**',
         '**/testing/**',
         'e2e-tests/**',
+        '.storybook/**',
+        'vitest.setup*.ts',
       ],
       rules: {
-        'paranext/no-hardcoded-jsx-strings': 'off',
-        'paranext/require-localized-aria': 'off',
-        'paranext/require-localized-strings-array': 'off',
-        'paranext/no-hardcoded-string-comparison': 'off',
+        ...LOCALIZATION_RULES_OFF,
+        'paranext/no-tailwind-shadows': 'off',
+        'paranext/no-hardcoded-tailwind-colors': 'off',
       },
+    },
+    {
+      // Test extensions load only in noisy dev mode (TEST_EXTENSION_NAMES in
+      // src/extension-host/data/test-extension-names.data.ts, whose test keeps this folder list in
+      // step), so like tests they never reach users.
+      files: [
+        'extensions/src/c-sharp-provider-test/**',
+        'extensions/src/evil/**',
+        'extensions/src/hello-rock3/**',
+        'extensions/src/hello-someone/**',
+        'extensions/src/quick-verse/**',
+      ],
+      rules: LOCALIZATION_RULES_OFF,
     },
   ],
 };

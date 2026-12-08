@@ -36,7 +36,7 @@ public class LocalParatextProjectsTests
 
         _localProjects.Initialize();
         var details = _localProjects.GetAllProjectDetails().Single();
-        Assert.That(details, Is.EqualTo(_localProjects.GetProjectDetails(id)));
+        Assert.That(details, Is.EqualTo(LocalParatextProjects.GetProjectDetails(id)));
         Assert.That(details.HomeDirectory, Does.EndWith(folder));
         // ScrText always prioritizes the folder name over the Name setting as the "name" even when
         // accessing scrText.Settings.Name. So basically name here doesn't get set to anything.
@@ -101,7 +101,7 @@ public class LocalParatextProjectsTests
         CreateTempProject(folder, CreateParatextProjectDetails(folder, name, id));
         _localProjects.Initialize();
 
-        var details = _localProjects.GetProjectDetails(id);
+        var details = LocalParatextProjects.GetProjectDetails(id);
 
         // Unpublished projects must advertise the full interface list including legacyCommentManager.comments
         Assert.That(

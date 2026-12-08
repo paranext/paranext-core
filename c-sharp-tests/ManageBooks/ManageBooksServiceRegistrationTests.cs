@@ -131,13 +131,10 @@ namespace TestParanextDataProvider.ManageBooks
             // Arrange: first registration must succeed
             await _service.RegisterNetworkObjectAsync();
 
-            // Theme 7 (2026-04-30): the prior assertion only checked
-            // `Throws<Exception>` — too permissive (any failure mode would
-            // satisfy it). Tighten to assert the message contains the
-            // already-registered phrase NetworkObject.cs:30 uses, so a
-            // future change to a different failure mode (NRE, etc.) breaks
-            // this test instead of silently passing.
-            var caught = Assert.ThrowsAsync<Exception>(
+            // Assert NetworkObject's own double-registration exception (type and
+            // message), so a different failure, such as a null reference, fails
+            // this test instead of passing it.
+            var caught = Assert.ThrowsAsync<InvalidOperationException>(
                 async () => await _service.RegisterNetworkObjectAsync()
             );
             Assert.That(

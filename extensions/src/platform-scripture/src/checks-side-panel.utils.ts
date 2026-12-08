@@ -39,7 +39,6 @@ export const LOCALIZED_STRINGS: LocalizeKey[] = [
   '%webView_checksSidePanel_projectFilter_noProjectSelected%',
   '%webView_checksSidePanel_projectFilter_noProjectsFound%',
   '%webView_checksSidePanel_projectFilter_projectsAndResources%',
-  '%webView_checksSidePanel_projectFilter_projectName_format%',
   // Scope filter strings
   '%webView_checksSidePanel_scopeFilter_label%',
   ...Object.values(CHECK_SCOPE_FILTER_STRINGS),

@@ -554,12 +554,15 @@ export default function SearchResult({
       )}
       {searchResult.isReplaced && (
         <>
-          <span className="tw:text-red-500 tw:font-semibold tw:shrink-0">
+          {/* diff-deleted is the theme's text-grade red; destructive is too dark to read as text in
+              Platform dark. The Cancel button's hover text class keeps the outline variant from
+              turning its text to the foreground color. */}
+          <span className="tw:text-diff-deleted tw:font-semibold tw:shrink-0">
             {localizedStrings['%webView_find_replaced%']}
           </span>
-          <div className="tw:flex-1 tw:h-1.5 tw:bg-red-200 tw:rounded-full tw:overflow-hidden">
+          <div className="tw:flex-1 tw:h-1.5 tw:bg-diff-deleted/20 tw:rounded-full tw:overflow-hidden">
             <div
-              className="tw:h-full tw:bg-red-500 tw:rounded-full tw:transition-all tw:ease-linear tw:duration-1000"
+              className="tw:h-full tw:bg-diff-deleted tw:rounded-full tw:transition-all tw:ease-linear tw:duration-1000"
               style={{ width: isProgressAnimating ? '100%' : '0%' }}
             />
           </div>
@@ -567,7 +570,7 @@ export default function SearchResult({
             <Button
               variant="outline"
               size="sm"
-              className="tw:h-6 tw:shrink-0 tw:mr-10 tw:border-red-300 tw:text-red-500 tw:hover:border-red-500 tw:hover:text-red-700"
+              className="tw:h-6 tw:shrink-0 tw:mr-10 tw:border-diff-deleted/40 tw:text-diff-deleted tw:hover:border-diff-deleted tw:hover:text-diff-deleted"
               onClick={(e) => {
                 e.stopPropagation();
                 onCancelReplace();
@@ -642,7 +645,9 @@ export default function SearchResult({
         }${searchResult.text}${globalResultsIndex}`}
         isHidden={searchResult.isHidden}
         isSelected={isSelected}
-        className={searchResult.isReplaced ? 'tw:!bg-red-100 tw:dark:!bg-red-950' : undefined}
+        // Tinted in the dark themes only: any diff-deleted tint in the light themes drops the
+        // diff-deleted "Replaced" label under 4.5:1 contrast (a 5% tint gives about 4.4:1).
+        className={searchResult.isReplaced ? 'tw:dark:!bg-diff-deleted/10' : undefined}
         onSelect={() => onResultClick(searchResult, globalResultsIndex)}
         selectedButtons={isReplaceMode && !searchResult.isReplaced ? replaceButton : undefined}
         hoverButtons={isReplaceMode && !searchResult.isReplaced ? replaceButton : undefined}

@@ -208,7 +208,7 @@ internal static class MarbleTokenParser
     /// Splits a semicolon-delimited attribute value into a list.
     /// Empty or null attributes yield an empty list.
     /// </summary>
-    private static IList<string>? SplitLinks(string? value)
+    private static List<string>? SplitLinks(string? value)
     {
         if (string.IsNullOrEmpty(value))
         {

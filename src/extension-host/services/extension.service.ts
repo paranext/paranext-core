@@ -97,15 +97,7 @@ import {
 } from '@extension-host/utils/extension-data.util';
 import { FullExtensionData } from '@shared/models/full-extension-data.model';
 import { ExtensionInfo } from '@extension-host/extension-types/extension-info.model';
-
-/** These are names of extensions that should only be loaded if "noisy dev mode" is enabled */
-const TEST_EXTENSION_NAMES = [
-  'c-sharp-provider-test',
-  'evil',
-  'helloSomeone',
-  'helloRock3',
-  'quickVerse',
-];
+import { TEST_EXTENSION_NAMES } from '@extension-host/data/test-extension-names.data';
 
 /** Information about an active extension */
 type ActiveExtension = {

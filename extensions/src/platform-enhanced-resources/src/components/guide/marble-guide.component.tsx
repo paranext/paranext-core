@@ -234,11 +234,11 @@ export function MarbleGuide({
   //   rendering-status overlays land, the scripture-pane will consume these same tokens.
   // Chip backgrounds are fixed light pastels in both light and dark mode (the `--er-marble-*`
   // tokens have no `.dark` overrides — the swatches must visually match the scripture-pane
-  // overlay colors which are also fixed). In dark mode `--foreground` is near-white, which
-  // gives illegible contrast on the pastel; force near-black text under `.dark` instead.
+  // overlay colors which are also fixed), so their text uses the fixed `--er-on-pastel-foreground`
+  // from the same file rather than the theme foreground, which is near-white in dark themes.
   const blueChip = (
     <span
-      className="tw:rounded tw:bg-[var(--er-marble-hover-match-bg)] tw:px-1.5 tw:py-0.5 tw:font-medium tw:text-foreground tw:dark:text-black"
+      className="tw:rounded tw:bg-[var(--er-marble-hover-match-bg)] tw:px-1.5 tw:py-0.5 tw:font-medium tw:text-[var(--er-on-pastel-foreground)]"
       data-testid="marble-guide-color-chip-blue"
     >
       {blueWord}
@@ -246,7 +246,7 @@ export function MarbleGuide({
   );
   const grayChip = (
     <span
-      className="tw:rounded tw:bg-[var(--er-marble-rendering-found-bg)] tw:px-1.5 tw:py-0.5 tw:font-medium tw:text-foreground tw:dark:text-black"
+      className="tw:rounded tw:bg-[var(--er-marble-rendering-found-bg)] tw:px-1.5 tw:py-0.5 tw:font-medium tw:text-[var(--er-on-pastel-foreground)]"
       data-testid="marble-guide-color-chip-gray"
     >
       {grayWord}
@@ -254,7 +254,7 @@ export function MarbleGuide({
   );
   const orangeChip = (
     <span
-      className="tw:rounded tw:bg-[var(--er-marble-rendering-missing-bg)] tw:px-1.5 tw:py-0.5 tw:font-medium tw:text-foreground tw:dark:text-black"
+      className="tw:rounded tw:bg-[var(--er-marble-rendering-missing-bg)] tw:px-1.5 tw:py-0.5 tw:font-medium tw:text-[var(--er-on-pastel-foreground)]"
       data-testid="marble-guide-color-chip-orange"
     >
       {orangeWord}

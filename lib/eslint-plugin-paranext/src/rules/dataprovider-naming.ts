@@ -1,15 +1,20 @@
 import { ESLintUtils, TSESTree } from '@typescript-eslint/utils';
-import { isValidExtensionIdentifier, suggestFix } from '../utils/naming-patterns';
+import { isValidExtensionIdentifier, renameSuggestions } from '../utils/naming-patterns';
 
 const createRule = ESLintUtils.RuleCreator(() => '');
+
+type Options = [{ allow?: string[] }];
 
 /**
  * ESLint rule: paranext/dataprovider-naming
  *
  * Enforces that DataProvider names follow the pattern: 'extensionName.dataName' where both parts
  * are camelCase.
+ *
+ * Option `allow`: published names that predate the convention and cannot be renamed without
+ * breaking their users.
  */
-export default createRule({
+export default createRule<Options, 'invalidDataProviderName' | 'renameDataProvider'>({
   name: 'dataprovider-naming',
   meta: {
     type: 'problem',
@@ -17,16 +22,28 @@ export default createRule({
       description: "Enforce DataProvider naming convention: 'extensionName.dataName' (camelCase)",
       recommended: 'error',
     },
-    fixable: 'code',
-    schema: [],
+    hasSuggestions: true,
+    schema: [
+      {
+        type: 'object',
+        properties: {
+          allow: { type: 'array', items: { type: 'string' }, uniqueItems: true },
+        },
+        additionalProperties: false,
+      },
+    ],
     messages: {
       invalidDataProviderName:
-        "DataProvider name '{{actual}}' does not follow the pattern 'extensionName.dataName' (camelCase). Suggested: '{{suggested}}'",
+        "DataProvider name '{{actual}}' does not follow the pattern 'extensionName.dataName' (camelCase)",
+      renameDataProvider:
+        "Rename to '{{suggested}}' - also update everything that uses the old name",
     },
   },
-  defaultOptions: [],
+  defaultOptions: [{ allow: [] }],
 
-  create(context) {
+  create(context, [{ allow = [] }]) {
+    const allowed = new Set(allow);
+
     return {
       TSPropertySignature(node: TSESTree.TSPropertySignature) {
         // Only check in papi-shared-types module augmentation for DataProviders
@@ -38,22 +55,14 @@ export default createRule({
 
         const providerName = key.value;
         if (typeof providerName !== 'string') return;
+        if (isValidExtensionIdentifier(providerName) || allowed.has(providerName)) return;
 
-        // Validate the provider name
-        if (!isValidExtensionIdentifier(providerName)) {
-          context.report({
-            node: key,
-            messageId: 'invalidDataProviderName',
-            data: {
-              actual: providerName,
-              suggested: suggestFix(providerName),
-            },
-            fix(fixer) {
-              const suggested = suggestFix(providerName);
-              return fixer.replaceText(key, `'${suggested}'`);
-            },
-          });
-        }
+        context.report({
+          node: key,
+          messageId: 'invalidDataProviderName',
+          data: { actual: providerName },
+          suggest: renameSuggestions(key, providerName, 'renameDataProvider'),
+        });
       },
     };
   },

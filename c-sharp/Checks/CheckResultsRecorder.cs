@@ -42,7 +42,7 @@ internal sealed partial class CheckResultsRecorder(string checkId, string projec
 
         string normalized = message.Trim();
 
-        if (normalized.StartsWith("#"))
+        if (normalized.StartsWith('#'))
             normalized = normalized.Substring(1).Trim();
 
         string[] parts = normalized.Split(':', 2);
