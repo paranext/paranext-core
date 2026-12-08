@@ -147,12 +147,28 @@ export function getMenuSectionsWithItems(menuData: Localized<MultiColumnMenu>): 
 /**
  * Whether a menu list reserves a leading icon slot, so every label in the list lines up. The slot
  * is 16px, the size of a named icon; an image icon is capped to it.
+ *
+ * @experimental This type is unstable and may change or disappear without notice
  */
 export type LeadingIconSlot = 'none' | 'icon';
 
-/** The fields of a menu item that decide whether it shows a leading icon */
-type ItemWithLeadingIcon = {
+/**
+ * The fields of a menu item that decide whether it shows a leading icon
+ *
+ * @experimental This type is unstable and may change or disappear without notice
+ */
+export type ItemWithLeadingIcon = {
+  /**
+   * Name of the item's leading icon
+   *
+   * @experimental This field is unstable and may change or disappear without notice
+   */
   iconNameBefore?: string;
+  /**
+   * Image path of the item's leading icon
+   *
+   * @experimental This field is unstable and may change or disappear without notice
+   */
   iconPathBefore?: string;
 };
 
@@ -166,6 +182,7 @@ type ItemWithLeadingIcon = {
  * @param items The items rendered in the list, including submenu trigger items
  * @returns `'icon'` if any item has a leading icon — a known named icon or an image path — and
  *   `'none'` otherwise. An unknown icon name counts only through the image path beside it, if any
+ * @experimental This function is unstable and may change or disappear without notice
  */
 export function getLeadingIconSlot(items: ItemWithLeadingIcon[]): LeadingIconSlot {
   return items.some((item) => isLucideIconName(item.iconNameBefore) || item.iconPathBefore)

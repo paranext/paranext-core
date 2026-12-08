@@ -13,7 +13,10 @@
 import { act, render } from '@testing-library/react';
 import type { DeltaOpInsertNoteEmbed, EditorOptions } from '@eten-tech-foundation/platform-editor';
 import { $getSelection, $isRangeSelection, LexicalEditor, LexicalNode } from 'lexical';
-import FootnoteEditor, { FootnoteEditorMarkerPalette } from './footnote-editor.component';
+import FootnoteEditor, {
+  FootnoteEditorMarkerPalette,
+  FootnoteEditorProps,
+} from './footnote-editor.component';
 import { buildLocalizedStrings, scrRef, sentinelNoteOp } from './footnote-editor.fixtures';
 
 // Re-export the shared fixtures so existing importers of the harness keep working.
@@ -102,6 +105,9 @@ export async function settle(ms = 50) {
  *
  * `onUnstorableTextRemoved` (optional) is the editor option of that name, for suites asserting on
  * when a hidden-marker view tells the user it refused `\` or `//`.
+ *
+ * `extraProps` (optional) are passed through to the editor last, for suites exercising a prop the
+ * harness has no named option for (the host context-menu props, for example).
  */
 export async function renderPopoverAndWaitForInit(
   view: EditorOptions['view'],
@@ -110,11 +116,13 @@ export async function renderPopoverAndWaitForInit(
     markerPalette = undefined,
     onChange = undefined,
     onUnstorableTextRemoved = undefined,
+    extraProps = undefined,
   }: {
     waitMs?: number;
     markerPalette?: FootnoteEditorMarkerPalette;
     onChange?: (noteOps: DeltaOpInsertNoteEmbed[]) => void;
     onUnstorableTextRemoved?: EditorOptions['onUnstorableTextRemoved'];
+    extraProps?: Partial<FootnoteEditorProps>;
   } = {},
 ) {
   const utils = render(
@@ -128,6 +136,7 @@ export async function renderPopoverAndWaitForInit(
       localizedStrings={buildLocalizedStrings()}
       markerPalette={markerPalette}
       onChange={onChange}
+      {...extraProps}
     />,
   );
   const editorInput = utils.container.querySelector('.editor-input');
