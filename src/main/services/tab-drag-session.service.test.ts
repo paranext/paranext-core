@@ -445,6 +445,13 @@ describe('tab drag session service', () => {
     expect(page).not.toContain('#2b2b2b');
   });
 
+  it("shows a tab title's markup as text in the label's page, never as markup", async () => {
+    const { page } = await getLabelPage('<b>&"x"</b>');
+
+    expect(page).toContain('&lt;b&gt;&amp;&quot;x&quot;&lt;/b&gt;');
+    expect(page).not.toContain('<b>');
+  });
+
   it.each([
     ['a color that cannot be read', { ...THEME_CSS_VARIABLES, popover: 'url(x)"><script>' }],
     ['a missing color', { ...THEME_CSS_VARIABLES, 'popover-foreground': undefined }],
