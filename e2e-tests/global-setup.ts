@@ -198,6 +198,10 @@ const DEV_BUNDLES = [
  * the editor in the middle of the first test of the run. Building here first leaves the watcher
  * nothing to write: webpack does not rewrite an output whose content is unchanged.
  *
+ * It runs every time rather than only when `extensions/dist` looks stale: webpack leaves an
+ * unchanged output's timestamp alone, so a timestamp check would see a stale build after every edit
+ * that changes nothing, and its persistent cache makes an up-to-date build quick.
+ *
  * Throws if the build fails, so the run stops instead of testing extensions from an earlier build.
  *
  * @param rootDir The repo root
