@@ -2365,14 +2365,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   still tracked. A release over another window counts its OS pointer event, so a synthetic
   pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
   stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
-  poll, and a cross-window drop is verified live. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an
-  ancestor box): a `TabDropPlacement` names one tab group. The floating label costs a window of its
-  own: a new focus-less window for each drag, destroyed when the drag ends rather than kept hidden
-  for the next one, because a hidden window still counts as open and would keep the app running
-  after the user closed every other window. It is created with DevTools disabled: a dev build opens
-  DevTools for every new window, and that DevTools window would take focus and end the drag as a
-  blur of its source window. Revisit if Electron gains a way to read z-order or the window at a
-  point.
+  poll, and a cross-window drop is verified live. Across windows there is no rc-dock "depth" split
+  (a drop near an edge splitting an ancestor box): a `TabDropPlacement` names one tab group. The
+  floating label costs a window of its own: a new focus-less window for each drag, destroyed when
+  the drag ends rather than kept hidden for the next one, because a hidden window still counts as
+  open and would keep the app running after the user closed every other window. It is created with
+  DevTools disabled: a dev build opens DevTools for every new window, and that DevTools window would
+  take focus and end the drag as a blur of its source window. Revisit if Electron gains a way to
+  read z-order or the window at a point.
 - **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
   its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
 
