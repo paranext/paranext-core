@@ -28,7 +28,8 @@ import { getErrorMessage } from 'platform-bible-utils';
 
 /**
  * How often the pointer is read while a drag is tracked. Asked for at 8 ms because Windows rounds a
- * timer to its own tick: 16 ms delivered only about 30 reads a second in the spike, 8 ms about 64.
+ * timer to its own tick: measured on Windows 11, 16 ms delivered only about 30 reads a second, 8 ms
+ * about 64.
  */
 export const TAB_DRAG_POINTER_POLL_MS = 8;
 
