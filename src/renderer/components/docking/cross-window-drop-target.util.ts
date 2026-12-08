@@ -289,8 +289,11 @@ export function resolveCrossWindowDrop(
     drop.placement.side,
   );
   let { indicatorElement } = found;
-  for (let level = 0; level < depth && indicatorElement.parentElement; level += 1)
+  let level = 0;
+  while (level < depth && indicatorElement.parentElement) {
     indicatorElement = indicatorElement.parentElement;
+    level += 1;
+  }
   return {
     placement: depth > 0 ? { ...drop.placement, depth } : drop.placement,
     indicatorDirection: drop.indicatorDirection,

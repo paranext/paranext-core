@@ -91,13 +91,13 @@ export function placeTabInDock(
     );
     return false;
   }
+  const depth = placement.depth ?? 0;
   let target: PanelData | BoxData = tabGroup;
-  for (
-    let level = 0;
-    level < (placement.depth ?? 0) && target.parent && !isUndockedBox(target.parent);
-    level += 1
-  )
+  let level = 0;
+  while (level < depth && target.parent && !isUndockedBox(target.parent)) {
     target = target.parent;
+    level += 1;
+  }
   dockLayout.dockMove(tab, target, placement.side);
   return true;
 }
