@@ -98,15 +98,17 @@ describe('clearing an inherited dev-server pid file', () => {
 });
 
 describe('buildExtensionsBeforeLaunch', () => {
-  it('runs the one-shot extension build once, in the repo root', () => {
-    const calls: { command: string; cwd: unknown }[] = [];
-    const run = (command: string, options: { cwd?: unknown }) => {
-      calls.push({ command, cwd: options.cwd });
+  it('runs the one-shot extension build once, in the repo root, with its output in the run log', () => {
+    const calls: { command: string; cwd: unknown; stdio: unknown }[] = [];
+    const run = (command: string, options: { cwd?: unknown; stdio?: unknown }) => {
+      calls.push({ command, cwd: options.cwd, stdio: options.stdio });
     };
 
     buildExtensionsBeforeLaunch('/repo', run);
 
-    expect(calls).toEqual([{ command: 'npm run build:extensions', cwd: '/repo' }]);
+    expect(calls).toEqual([
+      { command: 'npm run build:extensions', cwd: '/repo', stdio: 'inherit' },
+    ]);
   });
 
   it('stops the run when the extension build fails, rather than launching against old extensions', () => {
