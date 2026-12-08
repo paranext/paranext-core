@@ -18,8 +18,6 @@ const STRINGS: BaseOrModelTextExplanationLocalizedStrings = {
   '%webView_modelTextPanel_emptyState_baseOrModel_modelTerm%': 'Model:',
   '%webView_modelTextPanel_emptyState_baseOrModel_modelDefinition%': 'Idiomatic.',
   '%webView_modelTextPanel_emptyState_baseOrModel_admin%': 'Admin.',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%': 'Note:',
-  '%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%': 'Copyright.',
 };
 
 function paragraphTexts(container: HTMLElement) {
@@ -36,16 +34,13 @@ describe('BaseOrModelTextExplanation', () => {
       'Base: Literal.',
       'Model: Idiomatic.',
       'Admin.',
-      'Note: Copyright.',
     ]);
   });
 
   it('sets each term in bold', () => {
     render(<BaseOrModelTextExplanation localizedStrings={STRINGS} />);
 
-    ['Base:', 'Model:', 'Note:'].forEach((term) =>
-      expect(screen.getByText(term).tagName).toBe('STRONG'),
-    );
+    ['Base:', 'Model:'].forEach((term) => expect(screen.getByText(term).tagName).toBe('STRONG'));
   });
 
   // `useLocalizedStrings` seeds its map with each key as its own value until strings load, so an

@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import type { Localized, MultiColumnMenu } from 'platform-bible-utils';
+import {
+  FAILED_PRECONDITION,
+  newPlatformError,
+  type Localized,
+  type MenuItemContainingCommand,
+  type MultiColumnMenu,
+} from 'platform-bible-utils';
 import { QUIET_FOCUS_ATTRIBUTE } from '@/utils/focus.util';
 import { installNoopResizeObserver } from '@/test-utils/resize-observer.util';
 import { persistDirection } from '@/utils/dir-helper.util';
-import TabDropdownMenu from './tab-dropdown-menu.component';
+import TabDropdownMenu, {
+  AnchoredTabMenu,
+  OpenTabMenuInOverlay,
+} from './tab-dropdown-menu.component';
 
 // The hasPointerCapture / scrollIntoView shims this menu needs in jsdom are installed repo-wide by
 // vitest.setup.ts. ResizeObserver is opt-in there, because tests that never open an overlay depend
@@ -704,6 +713,268 @@ describe('TabDropdownMenu focus after the menu closes', () => {
   });
 });
 
+describe('TabDropdownMenu opened in an overlay', () => {
+  const UNDO_ITEM: Localized<MenuItemContainingCommand> = {
+    label: 'Undo',
+    localizeNotes: '',
+    group: 'test.editActions',
+    order: 1,
+    command: 'test.undo',
+  };
+
+  function renderOverlayMenu(openMenuInOverlay: OpenTabMenuInOverlay) {
+    const onSelectMenuItem = vi.fn();
+    render(
+      <TabDropdownMenu
+        menuData={SUBMENU_MENU}
+        onSelectMenuItem={onSelectMenuItem}
+        tabLabel="Project"
+        openMenuInOverlay={openMenuInOverlay}
+      />,
+    );
+    return { onSelectMenuItem, trigger: screen.getByRole('button', { name: 'Project' }) };
+  }
+
+  it('hands the menu and the trigger position to the overlay instead of opening a menu here', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const openMenuInOverlay = vi.fn<OpenTabMenuInOverlay>(async () => undefined);
+    const { trigger } = renderOverlayMenu(openMenuInOverlay);
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 12, y: 3, width: 32, height: 28 }),
+    );
+
+    await user.click(trigger);
+
+    expect(openMenuInOverlay).toHaveBeenCalledWith(SUBMENU_MENU, {
+      anchor: { x: 12, y: 3, width: 32, height: 28 },
+      focusFirstItem: false,
+    });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('runs the item picked in the overlay', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { trigger, onSelectMenuItem } = renderOverlayMenu(async () => UNDO_ITEM);
+
+    await user.click(trigger);
+
+    await waitFor(() => expect(onSelectMenuItem).toHaveBeenCalledWith(UNDO_ITEM));
+  });
+
+  it('runs nothing, and reports nothing, when the overlay closes without a pick or refuses to open', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const refusal = newPlatformError('Requesting WebView is not visible');
+    refusal.code = FAILED_PRECONDITION;
+    const openMenuInOverlay = vi
+      .fn<OpenTabMenuInOverlay>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(refusal);
+    const { trigger, onSelectMenuItem } = renderOverlayMenu(openMenuInOverlay);
+
+    await user.click(trigger);
+    await user.click(trigger);
+
+    await waitFor(() => expect(openMenuInOverlay).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    expect(onSelectMenuItem).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('reports an unexpected failure to open the overlay', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new Error('Menu has no items');
+    const { trigger, onSelectMenuItem } = renderOverlayMenu(async () => {
+      throw failure;
+    });
+
+    await user.click(trigger);
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith(expect.any(String), failure));
+    expect(onSelectMenuItem).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('closes the menu, rather than reopening it, when its trigger is clicked while it is open', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    let closeOverlay: (item: undefined) => void = () => {};
+    const openMenuInOverlay = vi.fn<OpenTabMenuInOverlay>(
+      () =>
+        new Promise((resolve) => {
+          closeOverlay = resolve;
+        }),
+    );
+    const { trigger } = renderOverlayMenu(openMenuInOverlay);
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    // In the app, pressing inside the frame blurs the window, which dismisses the overlay before
+    // the click arrives
+    trigger.addEventListener('pointerdown', () => closeOverlay(undefined));
+
+    // A real click takes long enough for the closed menu to render before the button comes up
+    await user.pointer({ keys: '[MouseLeft>]', target: trigger });
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    await user.pointer({ keys: '[/MouseLeft]', target: trigger });
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(openMenuInOverlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the focus ring after a pointer pick, but not after the menu closes without a pick', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const openMenuInOverlay = vi
+      .fn<OpenTabMenuInOverlay>()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(UNDO_ITEM);
+    const { trigger } = renderOverlayMenu(openMenuInOverlay);
+
+    // Opened with the pointer and closed without a pick, as by an Escape this frame never sees
+    await user.click(trigger);
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    expect(trigger.hasAttribute(QUIET_FOCUS_ATTRIBUTE)).toBe(false);
+
+    await user.click(trigger);
+    await waitFor(() => expect(trigger.hasAttribute(QUIET_FOCUS_ATTRIBUTE)).toBe(true));
+  });
+
+  it('reports the menu as open while the overlay shows it, and a click then does not ask for another', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    let closeOverlay: (item: undefined) => void = () => {};
+    const openMenuInOverlay = vi.fn<OpenTabMenuInOverlay>(
+      () =>
+        new Promise((resolve) => {
+          closeOverlay = resolve;
+        }),
+    );
+    const { trigger } = renderOverlayMenu(openMenuInOverlay);
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(trigger);
+    await user.click(trigger);
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(openMenuInOverlay).toHaveBeenCalledTimes(1);
+
+    act(() => closeOverlay(undefined));
+
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+  });
+
+  it('opens the overlay from the keyboard, like a dropdown trigger, asking for the first item to be focused', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const openMenuInOverlay = vi.fn<OpenTabMenuInOverlay>(async () => undefined);
+    const { trigger } = renderOverlayMenu(openMenuInOverlay);
+
+    trigger.focus();
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => expect(openMenuInOverlay).toHaveBeenCalledTimes(1));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(openMenuInOverlay).toHaveBeenCalledTimes(2));
+    await user.keyboard(' ');
+
+    await waitFor(() => expect(openMenuInOverlay).toHaveBeenCalledTimes(3));
+    openMenuInOverlay.mock.calls.forEach(([, options]) =>
+      expect(options.focusFirstItem).toBe(true),
+    );
+  });
+});
+
+describe('AnchoredTabMenu', () => {
+  const ANCHOR = { x: 40, y: 10, width: 32, height: 28 };
+
+  it('opens below the anchor, with the sections in column order headed by their labels', () => {
+    render(
+      <AnchoredTabMenu
+        menuData={EDITOR_MENU}
+        anchor={ANCHOR}
+        onSelectMenuItem={() => {}}
+        onClose={() => {}}
+        showSectionHeadings
+      />,
+    );
+
+    // Sections follow column `order`, not the order the columns appear in the menu data
+    const sections = screen.getAllByRole('group');
+    expect(sections).toHaveLength(3);
+    expect(sections[0]).toHaveAccessibleName('Project');
+    expect(sections[1]).toHaveAccessibleName('Edit');
+    expect(sections[2]).toHaveAccessibleName('Insert');
+    expect(screen.getByRole('menu')).toHaveAttribute('data-side', 'bottom');
+    expect(screen.getByRole('menu')).toHaveAttribute('data-align', 'start');
+  });
+
+  it('focuses its first item when asked to, as after opening from the keyboard', async () => {
+    render(
+      <AnchoredTabMenu
+        menuData={EDITOR_MENU}
+        anchor={ANCHOR}
+        onSelectMenuItem={() => {}}
+        onClose={() => {}}
+        focusFirstItem
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: /^Open Project Settings/ })).toHaveFocus(),
+    );
+  });
+
+  it('focuses the menu itself otherwise, as after a click', async () => {
+    render(
+      <AnchoredTabMenu
+        menuData={EDITOR_MENU}
+        anchor={ANCHOR}
+        onSelectMenuItem={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+  });
+
+  it('hands a picked item to onSelectMenuItem', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onSelectMenuItem = vi.fn();
+    render(
+      <AnchoredTabMenu
+        menuData={EDITOR_MENU}
+        anchor={ANCHOR}
+        onSelectMenuItem={onSelectMenuItem}
+        onClose={() => {}}
+      />,
+    );
+
+    await user.click(screen.getByRole('menuitem', { name: /^Insert footnote/ }));
+
+    expect(onSelectMenuItem).toHaveBeenCalledWith(EDITOR_MENU.items[2]);
+  });
+
+  it('closes on Escape from a submenu, and passes its props to the submenu content', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onClose = vi.fn();
+    render(
+      <AnchoredTabMenu
+        menuData={SUBMENU_MENU}
+        anchor={ANCHOR}
+        onSelectMenuItem={() => {}}
+        onClose={onClose}
+        submenuContentProps={{ 'data-overlay-id': 'menu-1' }}
+      />,
+    );
+
+    screen.getByRole('menuitem', { name: /^Edit/ }).focus();
+    await user.keyboard('{ArrowRight}');
+    const undo = await screen.findByRole('menuitem', { name: 'Undo' });
+    expect(undo.closest('[data-overlay-id="menu-1"]')).not.toBeNull();
+    await user.keyboard('{Escape}');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('TabDropdownMenu label alignment and shortcut spacing', () => {
   const MIXED: Localized<MultiColumnMenu> = {
     columns: { 'test.project': { label: 'Project', order: 1 } },
@@ -851,13 +1122,82 @@ describe('TabDropdownMenu dynamic item states', () => {
     expect(disabledChecked.className).toContain('data-disabled:opacity-50');
   });
 
-  it('reserves no leading icon slot for checkbox items, because the check indicator is trailing', async () => {
+  const checkSlotOf = (el: HTMLElement) => el.querySelector('[data-slot="menu-check-slot"]');
+
+  it('puts the check after the icon slot, where the label would otherwise begin', async () => {
     await openMenu(DYNAMIC_MENU);
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Checked' })).toBeInTheDocument();
+    expect(checkSlotOf(screen.getByRole('menuitem', { name: 'Plain' }))).toBeNull();
+    const checked = screen.getByRole('menuitemcheckbox', { name: 'Checked' });
+    expect(checked).toHaveClass('tw:ps-1.5');
+    expect(checkSlotOf(checked)?.querySelector('svg')).not.toBeNull();
+    // An unchecked item keeps the slot empty, so its label starts where a checked one's does
+    const unchecked = screen.getByRole('menuitemcheckbox', { name: 'Unchecked' });
+    expect(checkSlotOf(unchecked)).not.toBeNull();
+    expect(checkSlotOf(unchecked)?.querySelector('svg')).toBeNull();
+    // No item has an icon, so being checkable does not reserve the icon slot
     expect(document.querySelectorAll('[data-slot="menu-icon-spacer"]')).toHaveLength(0);
   });
 
-  it('reserves no leading icon slot for checkbox items inside a submenu', async () => {
+  it("keeps a checkbox item's leading icon, with the check after it and the shortcut at the end", async () => {
+    await openMenu({
+      ...DYNAMIC_MENU,
+      items: [
+        {
+          label: 'Plain with icon',
+          localizeNotes: '',
+          group: 'test.top',
+          order: 1,
+          command: 'test.plainIcon',
+          iconNameBefore: 'search',
+        },
+        {
+          label: 'Checked with icon',
+          localizeNotes: '',
+          group: 'test.top',
+          order: 2,
+          command: 'test.checkedIcon',
+          iconNameBefore: 'search',
+          shortcut: 'Ctrl+Shift+F',
+          checked: true,
+        },
+        {
+          label: 'Checked without icon',
+          localizeNotes: '',
+          group: 'test.top',
+          order: 3,
+          command: 'test.checkedNoIcon',
+          checked: true,
+        },
+      ],
+    });
+    const checked = screen.getByRole('menuitemcheckbox', { name: /^Checked with icon/ });
+    const slot = checkSlotOf(checked);
+    const icon = checked.querySelector('.lucide-search');
+    const children = [...checked.children];
+    expect(children.indexOf(icon ?? checked)).toBeGreaterThanOrEqual(0);
+    // The icon comes first, then the check, then the label
+    expect(children.indexOf(slot ?? checked)).toBeGreaterThan(children.indexOf(icon ?? checked));
+    expect(checked.querySelector('[data-slot="dropdown-menu-shortcut"]')).not.toBeNull();
+    // An item without an icon keeps the icon spacer, so its check lines up with the others
+    const noIcon = screen.getByRole('menuitemcheckbox', { name: 'Checked without icon' });
+    expect(noIcon.querySelector('[data-slot="menu-icon-spacer"]')).not.toBeNull();
+    expect(checkSlotOf(noIcon)?.querySelector('svg')).not.toBeNull();
+  });
+
+  it("hides the primitive's own indicator, so only MenuCheckSlot draws a check", async () => {
+    await openMenu(DYNAMIC_MENU);
+    const checked = screen.getByRole('menuitemcheckbox', { name: 'Checked' });
+    // jsdom does not load Tailwind, so pin both halves of the hiding selector: the slot name the
+    // dropdown primitive gives its indicator, and the class that hides that slot
+    expect(
+      [...(checked?.children ?? [])].some(
+        (child) => child.getAttribute('data-slot') === 'dropdown-menu-checkbox-item-indicator',
+      ),
+    ).toBe(true);
+    expect(checked).toHaveClass('tw:[&>[data-slot=dropdown-menu-checkbox-item-indicator]]:hidden');
+  });
+
+  it('puts the check after the icon slot inside a submenu too', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const submenuData: Localized<MultiColumnMenu> = {
       columns: { 'test.project': { label: 'Project', order: 1 } },
@@ -892,7 +1232,10 @@ describe('TabDropdownMenu dynamic item states', () => {
     const trigger = await screen.findByRole('menuitem', { name: /^Sub/ });
     trigger.focus();
     await user.keyboard('{ArrowRight}');
-    await screen.findByRole('menuitemcheckbox', { name: 'Inner checked' });
+    const innerChecked = await screen.findByRole('menuitemcheckbox', { name: 'Inner checked' });
+    expect(checkSlotOf(innerChecked)?.querySelector('svg')).not.toBeNull();
+    const innerUnchecked = screen.getByRole('menuitemcheckbox', { name: 'Inner unchecked' });
+    expect(checkSlotOf(innerUnchecked)?.querySelector('svg')).toBeNull();
     expect(document.querySelectorAll('[data-slot="menu-icon-spacer"]')).toHaveLength(0);
   });
 });

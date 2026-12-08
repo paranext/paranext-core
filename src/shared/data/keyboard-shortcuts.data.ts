@@ -353,6 +353,79 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     keys: { macOS: 'F12', windows: 'F12', linux: 'F12' },
     locations: ['src/main/main.ts'],
   },
+  // Copy, Cut, Paste and Paste as Plain Text are handled inside the editor library that ships as
+  // the `@eten-tech-foundation/platform-editor` package (its `ClipboardPlugin`, which every
+  // editor mounts, claims the chords and dispatches the copy, cut or paste), so there is no handler
+  // file in this repo to link. `locations` names the components that mount that editor, because a
+  // path in another repo would not resolve. Cut and the pastes act only in an editable text: the
+  // web view, which renders the footnote editor for a note, and the footnote editor component that
+  // embeds the editor for a note's text. Copy also works in the read-only texts that mount the
+  // editor. `platform-scripture-editor-footnotes.component.tsx` is not listed: it only forwards
+  // `renderEditingFootnote` to `FootnoteList`. No `command`: the chords are the editor's own, not
+  // PAPI commands a menu item runs. The editor matches the chords by the physical V/C/X key on a
+  // keyboard layout whose letters are not Latin. While a chapter loads, see
+  // `scripture-cut-paste-held-off-chapter-loading`.
+  //
+  // What a copy or paste keeps: see the Clipboard rows in `Scripture-Data-Fidelity-Catalog.md`.
+  {
+    id: 'scripture-editor-copy',
+    purpose:
+      'Copy the selection. Where markers show as text (the Standard view, the footnote editors) the copy is USFM; elsewhere it is the text as shown, with a footnote’s words inline. In a text that limits copying, the copy is shortened to the limit',
+    category: 'Editing',
+    context:
+      'Scripture editor web view (main text and the footnote editors) and the read-only scripture texts (handled by the @eten-tech-foundation/platform-editor package)',
+    keys: { macOS: '⌘C', windows: 'Ctrl+C', linux: 'Ctrl+C' },
+    locations: [
+      'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
+      'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
+      'extensions/src/platform-scripture-editor/src/resource-text-panel.component.tsx',
+      'extensions/src/platform-scripture-editor/src/model-text-panel.component.tsx',
+      'extensions/src/platform-scripture-editor/src/scripture-text-grid/resource-cell.component.tsx',
+      'extensions/src/platform-enhanced-resources/src/components/scripture-pane/scripture-pane.component.tsx',
+    ],
+  },
+  {
+    id: 'scripture-editor-cut',
+    purpose:
+      'Cut the selection: copy it as Copy does, then remove it. Does nothing in a read-only text',
+    category: 'Editing',
+    context:
+      'Scripture editor web view, main text and the footnote editors (handled by the @eten-tech-foundation/platform-editor package)',
+    keys: { macOS: '⌘X', windows: 'Ctrl+X', linux: 'Ctrl+X' },
+    locations: [
+      'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
+      'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
+    ],
+  },
+  {
+    id: 'scripture-editor-paste',
+    purpose:
+      'Paste the clipboard into the editor. Where markers show as text (the Standard view, the footnote editors), USFM pastes as markers. In Simple mode’s text, a copy made where markers are hidden pastes with its formatting, and a copy from the Standard view pastes without its markers. A backslash (\\) or // that Simple mode’s text can’t contain is left out, and a notice says so',
+    category: 'Editing',
+    context:
+      'Scripture editor web view, main text and the footnote editors (handled by the @eten-tech-foundation/platform-editor package)',
+    keys: { macOS: '⌘V', windows: 'Ctrl+V', linux: 'Ctrl+V' },
+    locations: [
+      'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
+      'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
+    ],
+  },
+  {
+    id: 'scripture-editor-paste-plain-text',
+    purpose:
+      'Paste the clipboard as plain text. Where markers show as text (the Standard view, the footnote editors), USFM pastes as prose: a footnote’s words inline, with no markers and no verse or chapter numbers. In Simple mode’s text the text pastes as it is, except that a backslash (\\) or // that Simple mode’s text can’t contain is left out, and a notice says so',
+    category: 'Editing',
+    context:
+      'Scripture editor web view, main text and the footnote editors (handled by the @eten-tech-foundation/platform-editor package)',
+    // The editor's right-click menu has the same "Paste as Plain Text" item. macOS's own ⌥⇧⌘V
+    // (the Edit menu's "Paste and Match Style") is not handled by the editor: it is a paste the
+    // browser delivers itself, so it keeps the unconverted paste.
+    keys: { macOS: '⇧⌘V', windows: 'Ctrl+Shift+V', linux: 'Ctrl+Shift+V' },
+    locations: [
+      'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
+      'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
+    ],
+  },
   // The handler is the scripture-editors repo's CopyLimitPlugin; the listed files supply the copy
   // limit that turns it on. It blocks the shortcut anywhere on the page, not only in the editor.
   // The macOS Edit menu's Select All is a native menu command it cannot block; a copy after it is
@@ -372,6 +445,24 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
       'extensions/src/platform-scripture-editor/src/resource-text-panel.web-view.tsx',
       'extensions/src/platform-scripture-editor/src/scripture-text-grid/resource-cell.component.tsx',
       'extensions/src/platform-scripture-editor/src/model-text-panel.web-view.tsx',
+    ],
+  },
+  // The paste and cut themselves are the scripture-editors repo's ClipboardPlugin; the hold-off
+  // while a chapter loads, and its gaps, are documented on `usePauseEditing`.
+  {
+    id: 'scripture-cut-paste-held-off-chapter-loading',
+    purpose:
+      'While the next chapter is loading, the Cut, Paste and Paste as Plain Text keys do nothing',
+    category: 'Editing',
+    context: 'Scripture editor, while it moves to another chapter',
+    keys: {
+      macOS: '⌘X / ⌘V / ⇧⌘V',
+      windows: 'Ctrl+X / Ctrl+V / Ctrl+Shift+V',
+      linux: 'Ctrl+X / Ctrl+V / Ctrl+Shift+V',
+    },
+    locations: [
+      'extensions/src/platform-scripture-editor/src/use-pause-editing.hook.ts',
+      'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
     ],
   },
   {
@@ -395,13 +486,17 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-markers-menu',
     purpose:
-      'Open the inline markers menu. Does nothing while the editor’s right-click menu is open, in every view',
+      'Open the inline markers menu. Does nothing while the editor’s right-click menu is open, in every view. In a view that hides markers, with no menu to open, the editor refuses the key and shows a notice',
     category: 'Editing',
     context: 'Scripture editor web view',
+    // In views that hide markers, the web view and the footnote popover claim `\` in the capture
+    // phase; the editor's "can't be typed" refusal runs only when no menu opens.
     keys: { macOS: '\\', windows: '\\', linux: '\\' },
     locations: [
+      'extensions/src/platform-scripture-editor/src/palette-key-routing.util.ts',
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.utils.ts',
+      'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
       'lib/platform-bible-react/src/components/advanced/marker-palette-keydown.util.ts',
     ],
   },
@@ -656,7 +751,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-editor-context-menu',
     purpose:
-      'Open the editor’s own right-click menu (Cut/Copy/Paste and the Insert footnote/cross-reference/comment/endnote items). While open, the menu holds the keyboard: it is the only keyboard mode on screen, and every other key does nothing until the menu is dismissed or its highlighted item runs',
+      'Open the editor’s own right-click menu (Cut/Copy/Paste/Paste as Plain Text and the Insert footnote/cross-reference/comment/endnote items). While open, the menu holds the keyboard: it is the only keyboard mode on screen, and every other key does nothing until the menu is dismissed or its highlighted item runs. In the main text it does not open while the next chapter is loading',
     category: 'Menus',
     // Not a shortcut this repo registers: the browser raises `contextmenu` inside the editor,
     // which the editor package's `ContextMenuPlugin` (`@eten-tech-foundation/platform-editor`)
@@ -677,6 +772,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     },
     locations: [
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.utils.ts',
+      'extensions/src/platform-scripture-editor/src/use-pause-editing.hook.ts',
       'lib/platform-bible-react/src/components/advanced/editor-context-menu.util.ts',
       'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
     ],
@@ -684,15 +780,18 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-paragraph-markers-menu',
     purpose:
-      'In Standard view, open the paragraph markers menu to split the paragraph. In other views, creates a new paragraph marker whose style matches the current paragraph marker style. While the editor’s right-click menu is open, that menu owns Enter instead: it invokes the highlighted item, or does nothing.',
+      'In Standard view, open the paragraph markers menu to split the paragraph. In other views, creates a new paragraph marker whose style matches the current paragraph marker style. Shift+Enter does the same as Enter: the editor has no line break inside a paragraph. While the editor’s right-click menu is open, that menu owns Enter instead: it invokes the highlighted item, or does nothing.',
     category: 'Editing',
     context: 'Scripture editor web view',
     // Enter is claimed in EVERY modifier state, matching PT9's KeyPressEditHandler (no modifier
-    // check): any modifier chord with Enter — including Shift+Enter, which would otherwise insert
-    // a soft line break with no USFM representation — opens the same menu.
+    // check): any modifier chord with Enter — Shift+Enter included — opens the same menu.
     // Not claimed while the editor's right-click context menu is open: that menu owns Enter for as
     // long as it is up (see `isEditorContextMenuOpen`).
-    keys: { macOS: '⏎', windows: 'Enter', linux: 'Enter' },
+    // Where the web view does not claim it (the views that hide markers), Shift+Enter is handled
+    // inside the editor library that ships as the `@eten-tech-foundation/platform-editor` package:
+    // its `LineBreakPlugin` runs every line break as Enter, since a line break has no USFM
+    // representation.
+    keys: { macOS: '⏎ / ⇧⏎', windows: 'Enter / Shift+Enter', linux: 'Enter / Shift+Enter' },
     locations: [
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.utils.ts',
@@ -721,6 +820,9 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   // around an \fp span's rendered line break — all in the scripture-editors repo's
   // ArrowNavigationPlugin) is deliberately NOT cataloged: arrow keys moving the caret in a
   // natural way is expected editor behavior, not a keyboard shortcut.
+  // Likewise the tab menu trigger's ArrowDown (`TabDropdownMenu` in platform-bible-react, both its
+  // in-document and its `openMenuInOverlay` form): it is the standard menu-button key, matching
+  // every other Radix dropdown trigger, not a shortcut.
   {
     id: 'scripture-text-grid-open-chapter-context',
     purpose: "Open or close the chapter-context view from the focused row's name control",
@@ -780,6 +882,16 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
       'extensions/src/platform-enhanced-resources/src/web-views/enhanced-resource.web-view.tsx',
     ],
   },
+  {
+    id: 'dictionary-open-definition-link',
+    purpose: 'Open the entry or go to the Bible reference that a link in a definition points to',
+    category: 'Navigation',
+    context: 'Dictionary web view (a link inside a sense definition focused)',
+    keys: { macOS: '⏎ / ␣', windows: 'Enter / Space', linux: 'Enter / Space' },
+    locations: [
+      'extensions/src/platform-lexical-tools/src/components/dictionary/definition-text.component.tsx',
+    ],
+  },
   // Shortcuts defined inside the shared platform-bible-react component library.
   {
     id: 'editor-undo',
@@ -821,9 +933,12 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'footnote-markers-menu',
     purpose:
-      'Open the inline markers menu in the footnote editor. Does nothing while the popover’s own right-click menu is open',
+      'Open the inline markers menu in the footnote editor. Does nothing while the popover’s own right-click menu is open. In a view that hides markers, with no menu to open, the editor refuses the key and shows a notice',
     category: 'Editing',
     context: 'Footnote editor',
+    // In a view that hides markers the popover claims this key in the capture phase, so the editor
+    // (the scripture-editors repo's UnstorableTextPlugin), which refuses a typed `\`, sees it only
+    // when no menu opens.
     keys: { macOS: '\\', windows: '\\', linux: '\\' },
     locations: [
       'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
@@ -845,10 +960,10 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'footnote-new-paragraph',
     purpose:
-      'Insert a new paragraph (\\fp) within the footnote being edited. In views other than Standard, Enter and Shift+Enter do nothing there',
+      'Insert a new paragraph (\\fp) within the footnote being edited; Shift+Enter does the same. In views other than Standard, Enter and Shift+Enter do nothing there',
     category: 'Editing',
     context: 'Footnote editor',
-    keys: { macOS: '⏎', windows: 'Enter', linux: 'Enter' },
+    keys: { macOS: '⏎ / ⇧⏎', windows: 'Enter / Shift+Enter', linux: 'Enter / Shift+Enter' },
     locations: [
       'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
     ],
@@ -965,6 +1080,19 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     context: 'Toolbar sync status button',
     keys: { macOS: '⎋', windows: 'Esc', linux: 'Esc' },
     locations: ['src/renderer/components/sync-status-button.component.tsx'],
+  },
+  {
+    id: 'shortcut-keys-dismiss-tooltip',
+    purpose:
+      'Close the tooltip that reads out a menu item’s shortcut, then let the menu handle the same key',
+    category: 'Menus',
+    // Listens on `window` in the capture phase, but only while that tooltip is open, and closes it
+    // on any key, not only Escape: the open tooltip is the topmost Radix layer, so without this a
+    // menu would ignore its first Escape, and an arrow key would leave the tooltip describing the
+    // item the menu moved away from. The key itself is not consumed.
+    context: 'Shortcut keycaps in any menu, while their tooltip is open',
+    keys: { macOS: '⎋', windows: 'Esc', linux: 'Esc' },
+    locations: ['lib/platform-bible-react/src/components/basics/shortcut-keys.component.tsx'],
   },
   {
     id: 'menubar-close',
