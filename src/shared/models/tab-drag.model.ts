@@ -36,6 +36,10 @@ export type TabGroupSplitSide = 'left' | 'right' | 'top' | 'bottom';
  *   on a tab header); without, it is appended as the last tab and activated (a drop on the center
  *   of the tab group's content, or on the empty remainder of its tab bar).
  * - `split` opens the tab in a new tab group on `side` of `tabGroupId`.
+ *
+ * Its own type rather than the public `PanelLayout`, whose sides follow reading order and which
+ * lands a tab elsewhere than the same drop inside the window would: see
+ * `adr-cross-window-tab-drag-coordinated-by-main` in `Architecture-Decisions.md`.
  */
 export type TabDropPlacement =
   | {
