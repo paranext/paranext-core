@@ -6270,14 +6270,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
   fail, and any later error (check runs that cannot be listed, a cancel that does not finish, a
   refused re-run) marks it failed with "push a commit to run the check again", so an error never
-  leaves a success checked against the old base tip. A PR with no check run at its head commit (one
-  pushed before the check existed) is not a re-check error and does not fail the re-check job, but it
-  is still marked failed ("Not checked yet; merge the base branch or push a commit"), since its next
-  push runs the check. If the re-check job itself dies (timeout,
-  cancellation, lost runner), a follow-up job fails every PR still showing its pending status. A commit status belongs to a commit, not a PR,
-  so one head commit open as PRs into two bases shares one status, and the last check to finish sets
-  it for both; the re-check re-runs each PR's own run. Builds must be byte-identical on
-  every OS, or the check fails for developers on another OS; the determinism workflow watches this.
+  leaves a success checked against the old base tip. A PR with no usable check run at its head
+  commit (one pushed before the check existed) is not a re-check error and does not fail the
+  re-check job, but it is still marked failed ("Not checked yet; merge the base branch or push a
+  commit to run the check"), since its next push runs the check. If the re-check job itself dies
+  (timeout, cancellation, lost runner), a follow-up job fails every PR still showing its pending
+  status. A commit status belongs to a commit, not a PR, so one head commit open as PRs into two
+  bases shares one status, and the last check to finish sets it for both; the re-check re-runs each
+  PR's own run. Builds must be byte-identical on every OS, or the check fails for developers on
+  another OS; the determinism workflow watches this.
   Transition: landing the new output rewrote every file in both `dist/` folders, so a branch open at
   that moment with `dist/` changes conflicts once; its author deletes `dist/`, runs
   `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
