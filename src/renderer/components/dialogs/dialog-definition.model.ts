@@ -1,4 +1,8 @@
 import { DialogOptions } from '@shared/models/dialog-options.model';
+import type {
+  ReportDetailsChoice,
+  ReportDetailsConsentDialogOptions,
+} from '@shared/models/feedback-report.model';
 import { DialogDefinitionBase, DialogProps } from '@renderer/components/dialogs/dialog-base.data';
 import { ReactElement } from 'react';
 import { ProjectMetadataFilterOptions } from '@shared/models/project-data-provider-factory.interface';
@@ -45,6 +49,16 @@ export const PROJECT_PICKER_DIALOG_TYPE = 'platform.projectPicker';
  * break saved layouts and translator catalogs for a cosmetic gain.
  */
 export const SHARE_LAYOUT_DIALOG_TYPE = 'platform.shareLayoutDialog';
+
+/**
+ * The dialogType for the report-details consent dialog in `report-details-consent.dialog.tsx`.
+ * Shown before the problem-report form opens so the user can decide whether their personal details
+ * go with the report.
+ *
+ * @experimental This dialog was recently added, and its shape may change as we learn how it is used.
+ *   It is not yet a stable contract.
+ */
+export const REPORT_DETAILS_CONSENT_DIALOG_TYPE = 'platform.reportDetailsConsent';
 
 type ProjectDialogOptionsBase = DialogOptions & ProjectMetadataFilterOptions;
 
@@ -198,6 +212,14 @@ export interface DialogTypes {
    */
   [PROJECT_PICKER_DIALOG_TYPE]: DialogDataTypes<ProjectPickerOptions, string>;
   [SHARE_LAYOUT_DIALOG_TYPE]: DialogDataTypes<ShareLayoutDialogOptions, boolean>;
+  /**
+   * @experimental This dialog was recently added, and its shape may change as we learn how it is
+   *   used. It is not yet a stable contract.
+   */
+  [REPORT_DETAILS_CONSENT_DIALOG_TYPE]: DialogDataTypes<
+    ReportDetailsConsentDialogOptions,
+    ReportDetailsChoice
+  >;
 }
 
 /** All dialog types that have DialogDefinition entries */
