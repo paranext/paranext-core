@@ -69,6 +69,12 @@ const REQUEST_TYPE_RULES: ReadonlyMap<string, RequestAccessRule> = new Map([
   ['object:DataProtectionService.encryptString', rule(['extensionHost'], 'main')],
   ['object:DataProtectionService.decryptString', rule(['extensionHost'], 'main')],
   ['command:platform.getLogFileContent', rule(['renderer'], 'main')],
+  // Log text and the computer name are personal: only the app's windows may ask, after the user
+  // consents to sending them with a feedback report
+  ['command:platform.getFeedbackComputerName', rule(['renderer'], 'main')],
+  ['command:platform.getFeedbackLogs', rule(['renderer'], 'main')],
+  // Not personal, but describes the user's computer: kept to the same callers as the rows above
+  ['command:platform.getFeedbackSystemDetails', rule(['renderer'], 'main')],
   // A restart drops every request type the extension host registered, leaving each one open to
   // whoever registers it first until the new host does
   ['command:platform.restartExtensionHost', rule(['renderer', 'extensionHost'], 'main')],

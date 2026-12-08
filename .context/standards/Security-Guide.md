@@ -253,6 +253,7 @@ WebSocket, and developers test PAPI calls from browsers and tools. The table in
 | `command:platform.resetFirstRun` | `renderer` | `main` |
 | `object:DataProtectionService.encryptString` / `.decryptString` | `extensionHost` | `main` |
 | `command:platform.getLogFileContent` | `renderer` | `main` |
+| `command:platform.getFeedbackLogs` / `.getFeedbackComputerName` / `.getFeedbackSystemDetails` | `renderer` | `main` |
 | `command:platform.restartExtensionHost` | `renderer`, `extensionHost` | `main` |
 
 Main is always allowed to call. A request type with no row can be registered by anyone, and the

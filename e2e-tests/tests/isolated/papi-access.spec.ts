@@ -18,6 +18,9 @@ const REFUSED_MESSAGE = 'is not available on this connection';
 const RESTRICTED_REQUESTS: { method: string; params: unknown[] }[] = [
   { method: 'requestRegistryTokens:getAccessToken', params: ['e2e', 'https://example.org', []] },
   { method: 'command:platform.getLogFileContent', params: [] },
+  { method: 'command:platform.getFeedbackLogs', params: [] },
+  { method: 'command:platform.getFeedbackComputerName', params: [] },
+  { method: 'command:platform.getFeedbackSystemDetails', params: [] },
   { method: 'command:paratextRegistration.resetForFirstRun', params: ['keep'] },
   {
     method: 'object:paratextRegistration.internetSettingsDataProvider-data.setInternetSettings',

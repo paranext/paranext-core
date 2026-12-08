@@ -118,6 +118,34 @@ describe('platform.firstSyncState setting', () => {
   });
 });
 
+describe('platform.feedbackArea setting', () => {
+  it('is declared as a hidden setting defaulting to empty', () => {
+    const setting = groups[0].properties['platform.feedbackArea'];
+    expect(setting).toMatchObject({
+      label: '%settings_platform_feedbackArea_label%',
+      default: '',
+      isHidden: true,
+    });
+  });
+
+  it('accepts an empty string or a known area', async () => {
+    const validator = coreSettingsValidators['platform.feedbackArea'];
+    expect(validator).toBeDefined();
+    await expect(validator?.('UBS Africa', '', {})).resolves.toBe(true);
+    await expect(validator?.('Other', '', {})).resolves.toBe(true);
+    await expect(validator?.('', 'UBS Africa', {})).resolves.toBe(true);
+  });
+
+  it('rejects an unknown area or a non-string', async () => {
+    const validator = coreSettingsValidators['platform.feedbackArea'];
+    await expect(validator?.('Bogus', '', {})).resolves.toBe(false);
+    // Feeds a non-string past the validator's compile-time `string` param to prove the runtime guard
+    // rejects it; no non-assertion route keeps that coverage.
+    // eslint-disable-next-line no-type-assertion/no-type-assertion -- deliberately violating the compile-time type to exercise the runtime type guard
+    await expect(validator?.(123 as never, '', {})).resolves.toBe(false);
+  });
+});
+
 describe('content zoom settings', () => {
   it('declares webViewContentZoom visible with the memory setting hidden', () => {
     const group = groups[0];
@@ -258,6 +286,7 @@ describe('settings layout', () => {
       'platform.syncOnStartup',
       'platform.internetUseChoiceAsked',
       'platform.firstSyncState',
+      'platform.feedbackArea',
       'platform.requestTimeout',
       'platform.showRegistrationReminderOnStartup',
     ];

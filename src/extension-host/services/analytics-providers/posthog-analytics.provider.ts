@@ -7,7 +7,7 @@ import {
   AnalyticsProvider,
 } from '@shared/models/analytics.model';
 import { getDistinctId } from '@extension-host/services/analytics-identity';
-import { raceWithTimeout } from '@extension-host/services/analytics-timeout';
+import { raceWithTimeout } from '@shared/utils/race-with-timeout.util';
 
 /**
  * Sends analytics events to a PostHog project. One instance per analytics environment, bound to
