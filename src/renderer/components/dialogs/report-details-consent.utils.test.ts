@@ -29,4 +29,12 @@ describe('isPlausibleEmailAddress', () => {
   ])('rejects %s', (_case, address) => {
     expect(isPlausibleEmailAddress(address)).toBe(false);
   });
+
+  it('answers quickly for a domain that is a long run of dots', () => {
+    // A backtracking check takes seconds on this; a linear one takes well under a millisecond
+    const address = `!@!.${'.'.repeat(50000)}`;
+    const start = performance.now();
+    expect(isPlausibleEmailAddress(address)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });

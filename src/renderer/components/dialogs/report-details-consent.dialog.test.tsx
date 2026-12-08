@@ -4,7 +4,7 @@ import '@testing-library/jest-dom';
 import { Dialog } from 'platform-bible-react';
 import { REPORT_DETAILS_CONSENT_DIALOG } from '@renderer/components/dialogs/report-details-consent.dialog';
 import { ReportDetailsConsentDialogContent } from '@renderer/components/dialogs/report-details-consent.component';
-import type { ReportDetailsForConsent } from '@shared/models/feedback-report.model';
+import type { ReportDetailsForConsent } from '@renderer/components/dialogs/dialog-definition.model';
 import englishStrings from '../../../../assets/localization/en.json';
 
 // Real English strings, so assertions read what the user reads and a missing key fails.
@@ -203,6 +203,32 @@ describe('ReportDetailsConsentDialog', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'No me respondan' }));
     fireEvent.click(screen.getByRole('button', { name: 'Incluir datos' }));
     expect(onSubmit).toHaveBeenCalledWith({ includePersonalDetails: true, area: 'Other' });
+  });
+
+  it('shows every area in the user language but submits its fixed English value', () => {
+    const onSubmit = vi.fn();
+    render(
+      <Dialog open modal={false}>
+        <ReportDetailsConsentDialogContent
+          details={FULL_DETAILS}
+          initialArea="UBS Europe Middle-East"
+          strings={{
+            '%reportDetailsDialog_area_ubsEuropeMiddleEast%': 'UBS Europa y Oriente Medio',
+            '%reportDetailsDialog_reply_none%': 'No me respondan',
+            '%reportDetailsDialog_include%': 'Incluir datos',
+          }}
+          onSubmit={onSubmit}
+          onCancel={vi.fn()}
+        />
+      </Dialog>,
+    );
+    expect(screen.getByRole('combobox')).toHaveTextContent('UBS Europa y Oriente Medio');
+    fireEvent.click(screen.getByRole('radio', { name: 'No me respondan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Incluir datos' }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      includePersonalDetails: true,
+      area: 'UBS Europe Middle-East',
+    });
   });
 
   it('ignores an initialArea that is not a known area', () => {

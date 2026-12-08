@@ -259,7 +259,7 @@ import {
   getFeedbackComputerName,
   getFeedbackLogs,
   getFeedbackSystemDetails,
-} from '@main/services/feedback-system-details.util';
+} from '@main/services/feedback-report-sources.util';
 import {
   networkObjectService,
   onDidCreateNetworkObject,
@@ -2730,7 +2730,8 @@ async function main() {
       method: {
         'x-experimental': true,
         summary:
-          'Get the current and previous log file content for a feedback report. Callers need the ' +
+          'Get the newest part (at most 1 MB each) of the current and previous log files for a ' +
+          'feedback report. Callers need the ' +
           "user's consent before sending the result anywhere, and should not call this before " +
           'the user consents. A file that is missing, unreadable, or too slow is left ' +
           'out',

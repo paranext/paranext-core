@@ -2,7 +2,7 @@ import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import type {
   ReportDetailsChoice,
   ReportDetailsConsentDialogOptions,
-} from '@shared/models/feedback-report.model';
+} from '@renderer/components/dialogs/dialog-definition.model';
 import { DIALOG_BASE, DialogProps } from '@renderer/components/dialogs/dialog-base.data';
 import {
   DialogDefinition,

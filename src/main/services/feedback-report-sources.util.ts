@@ -11,6 +11,19 @@ const BYTES_PER_MEGABYTE = 1048576;
 const KILOBYTES_PER_MEGABYTE = 1024;
 
 /**
+ * Most of each log file sent with a feedback report, in bytes. The archiver lets a log grow to 3
+ * MB; sending only the newest megabyte of each keeps both logs together under the size of the
+ * single whole log reports carried before.
+ */
+export const FEEDBACK_LOG_MAX_BYTES = BYTES_PER_MEGABYTE;
+
+/** Put first in a log whose start was cut off, so Support can tell it is not the whole file */
+export const FEEDBACK_LOG_CUT_MARKER =
+  '[Earlier log lines were left out to keep the report small]\n';
+
+const NEWLINE_BYTE = 0x0a;
+
+/**
  * Runs `read` and returns its result, or `undefined` if it throws, rejects, or takes longer than
  * the time limit. Failures are logged at `debug`.
  */
@@ -89,15 +102,44 @@ export function getFeedbackComputerName(): string {
 }
 
 /**
- * Reads the current log file and the most recent archive beside it (`main.log` -> `main.old-1.log`,
- * as the log archiver names it). A file that is missing, unreadable, or slower than
- * {@link FEEDBACK_SOURCE_TIME_LIMIT_MS} is left out.
+ * Decodes the last `maxBytes` of a log file as UTF-8. A longer log is cut at the start of the first
+ * whole line inside that limit and gets {@link FEEDBACK_LOG_CUT_MARKER} in front, so no line or
+ * character is split. A cut log with no line break in the limit keeps the whole limit, starting at
+ * the first whole character.
+ */
+export function getLogTail(content: Buffer, maxBytes: number = FEEDBACK_LOG_MAX_BYTES): string {
+  if (content.length <= maxBytes) return content.toString('utf8');
+  const start = getFirstWholeLineIndex(content, content.length - maxBytes);
+  return FEEDBACK_LOG_CUT_MARKER + content.subarray(start).toString('utf8');
+}
+
+/**
+ * Index of the first whole line in `content` that starts at or after `from`. With no line break
+ * after `from`, the index of the first whole UTF-8 character at or after it instead.
+ */
+function getFirstWholeLineIndex(content: Buffer, from: number): number {
+  if (content[from - 1] === NEWLINE_BYTE) return from;
+  const newlineIndex = content.indexOf(NEWLINE_BYTE, from);
+  if (newlineIndex >= 0) return newlineIndex + 1;
+  // UTF-8 continuation bytes are 0x80-0xBF; a line break byte never occurs inside a character
+  let index = from;
+  while (index < content.length && content[index] >= 0x80 && content[index] < 0xc0) index += 1;
+  return index;
+}
+
+/**
+ * Reads the newest part of the current log file and of the most recent archive beside it
+ * (`main.log` -> `main.old-1.log`, as the log archiver names it), each cut by {@link getLogTail}. A
+ * file that is missing, unreadable, or slower than {@link FEEDBACK_SOURCE_TIME_LIMIT_MS} is left
+ * out.
  */
 export async function getFeedbackLogs(logFilePath: string): Promise<FeedbackLogs> {
   const previousLogFilePath = getArchivedLogFilePath(logFilePath, 1);
   const [log, previousLog] = await Promise.all([
-    readWithTimeLimit('log file', () => readFile(logFilePath, 'utf8')),
-    readWithTimeLimit('previous log file', () => readFile(previousLogFilePath, 'utf8')),
+    readWithTimeLimit('log file', async () => getLogTail(await readFile(logFilePath))),
+    readWithTimeLimit('previous log file', async () =>
+      getLogTail(await readFile(previousLogFilePath)),
+    ),
   ]);
   return { log, previousLog };
 }

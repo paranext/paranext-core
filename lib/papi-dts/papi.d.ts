@@ -5033,77 +5033,7 @@ declare module 'shared/models/extract-data-provider-data-types.model' {
               : never;
   export default ExtractDataProviderDataTypes;
 }
-declare module 'shared/data/feedback-areas.data' {
-  /** The {@link FEEDBACK_AREAS} entry that is sent as no area at all */
-  export const FEEDBACK_AREA_OTHER = 'Other';
-  /**
-   * Organizational areas a user can pick when reporting a problem, in Paratext 9's order. Values are
-   * sent to Usersnap verbatim and are intentionally not localized, so they match Support's records.
-   */
-  export const FEEDBACK_AREAS: readonly [
-    'UBS Africa',
-    'UBS Americas',
-    'UBS Asia-Pacific',
-    'UBS Europe Middle-East',
-    'SIL Africa',
-    'SIL Americas',
-    'SIL Asia',
-    'SIL Pacific',
-    'SIL Eurasia',
-    'Other',
-  ];
-  /** One of the fixed {@link FEEDBACK_AREAS} */
-  export type FeedbackArea = (typeof FEEDBACK_AREAS)[number];
-  /** Whether `value` is one of the fixed {@link FEEDBACK_AREAS} */
-  export function isFeedbackArea(value: unknown): value is FeedbackArea;
-}
-declare module 'shared/models/dialog-options.model' {
-  import { LocalizeKey } from 'platform-bible-utils';
-  /** General options to adjust dialogs (created from `papi.dialogs`) */
-  export type DialogOptions = {
-    /**
-     * Dialog title to display in the header. If you provide a {@link LocalizeKey}, it will be
-     * localized before displaying.
-     *
-     * Default depends on the dialog
-     */
-    title?: string | LocalizeKey;
-    /** Url of dialog icon to display in the header. Default is Platform.Bible logo */
-    iconUrl?: string;
-    /**
-     * Name of a lucide icon (kebab-case, e.g. `refresh-cw`) to display in the header. Takes
-     * precedence over {@link DialogOptions.iconUrl}. The icons the platform can show are listed in
-     * `LUCIDE_ICON_NAMES` (exported from `platform-bible-react/experimental`). An unknown name is
-     * ignored and {@link DialogOptions.iconUrl} is used instead.
-     *
-     * @experimental This field is unstable and may change or disappear without notice
-     */
-    iconName?: string;
-    /**
-     * The message to show the user in the dialog. If you provide a {@link LocalizeKey}, it will be
-     * localized before displaying.
-     *
-     * Default depends on the dialog
-     */
-    prompt?: string | LocalizeKey;
-    /** Whether to render as a modal overlay instead of an rc-dock floating tab. Defaults to false. */
-    isModal?: boolean;
-  };
-  /** Keys of properties on {@link DialogOptions} that should be localized if they are LocalizeKeys */
-  export const DIALOG_OPTIONS_LOCALIZABLE_PROPERTY_KEYS: readonly [
-    'title',
-    'prompt',
-    'okLabel',
-    'cancelLabel',
-  ];
-  /** Data in each tab that is a dialog. Added to DialogOptions in `dialog.service-shard.ts` */
-  export type DialogData = DialogOptions & {
-    isDialog: true;
-  };
-}
 declare module 'shared/models/feedback-report.model' {
-  import type { FeedbackArea } from 'shared/data/feedback-areas.data';
-  import type { DialogOptions } from 'shared/models/dialog-options.model';
   /**
    * Computer details sent with every feedback report. None of them identifies the user or the
    * computer; the computer name comes from `platform.getFeedbackComputerName` instead.
@@ -5135,9 +5065,15 @@ declare module 'shared/models/feedback-report.model' {
    * @experimental
    */
   export type FeedbackLogs = {
-    /** Content of the current log file. Absent when it could not be read in time. */
+    /**
+     * The newest part of the current log file, at most 1 MB. A cut log starts with a note saying so.
+     * Absent when it could not be read in time.
+     */
     log?: string;
-    /** Content of the previous log file. Absent when there is none or it could not be read in time. */
+    /**
+     * The newest part of the previous log file, at most 1 MB. A cut log starts with a note saying so.
+     * Absent when there is none or it could not be read in time.
+     */
     previousLog?: string;
   };
   /**
@@ -5146,59 +5082,6 @@ declare module 'shared/models/feedback-report.model' {
    * @experimental
    */
   export type FeedbackType = 'BugReport' | 'Idea';
-  /**
-   * The personal details the report-details consent dialog lists. Never holds log content. Absent
-   * fields are not shown.
-   *
-   * @experimental
-   */
-  export type ReportDetailsForConsent = {
-    /** Name the user is registered under */
-    registeredUser?: string;
-    /**
-     * Email address the user registered with. The dialog offers it as the reply address rather than
-     * listing it, and it is never sent as a detail.
-     */
-    email?: string;
-    /** Name of the supporter (organization) the user is registered with */
-    supporter?: string;
-    /** Name of this computer */
-    computerName?: string;
-    /** Part of the app the user was working in when reporting */
-    component?: string;
-  };
-  /**
-   * The user's choices from the report-details consent dialog.
-   *
-   * @experimental
-   */
-  export type ReportDetailsChoice = {
-    /** Whether the user agreed to send the personal details and logs with this report */
-    includePersonalDetails: boolean;
-    /** Area the user picked. `Other` is sent as no area. */
-    area?: FeedbackArea;
-    /**
-     * The trimmed address the user chose to be replied to at, which goes in the report form's email
-     * field whether or not they included their details. Absent when they chose not to be replied to.
-     */
-    replyEmail?: string;
-  };
-  /**
-   * Options to provide when showing the report-details consent dialog.
-   *
-   * @experimental
-   */
-  export type ReportDetailsConsentDialogOptions = DialogOptions & {
-    /** The personal details the dialog lists. Absent fields are not shown. */
-    details: ReportDetailsForConsent;
-    /** Area to pre-select, typically the one the user picked last time */
-    initialArea?: string;
-    /**
-     * Pre-fills the reply address for a user with no registration email, typically the address they
-     * last typed on a feedback form themselves. Ignored when `details` has an email.
-     */
-    lastTypedEmail?: string;
-  };
 }
 declare module 'shared/models/extension-host-lifecycle.model' {
   import type { Schema } from 'shared/models/openrpc.model';
@@ -6973,6 +6856,10 @@ declare module 'papi-shared-types' {
      * Get the current log file content for debugging purposes. Only the app's windows, including
      * any WebView in them, may call it; the extension host and other connections are refused with
      * `MethodNotFound`.
+     *
+     * @deprecated 2026-12-08. Nothing in the app calls it, and it will be removed in a later
+     *   version. Use `platform.getFeedbackLogs`, which returns the newest part of the current and
+     *   previous log files.
      */
     'platform.getLogFileContent': () => Promise<string>;
     /**
@@ -6987,17 +6874,19 @@ declare module 'papi-shared-types' {
     /**
      * Get the computer's name for a feedback report. It is personal: callers need the user's
      * consent before sending it anywhere. Only the app's windows, including any WebView in them,
-     * may call it; the extension host and other connections are refused with `MethodNotFound`.
+     * may call it; the extension host and other connections are refused with `MethodNotFound`. The
+     * access rule does not enforce consent: only the app's report flow asks for it.
      *
      * @experimental
      */
     'platform.getFeedbackComputerName': () => Promise<string>;
     /**
-     * Get the current and previous log file content for a feedback report. Callers need the user's
-     * consent before sending the result anywhere, and should not call this before the user
-     * consents. A file that is missing, unreadable, or too slow is left out. Only the app's
-     * windows, including any WebView in them, may call it; the extension host and other connections
-     * are refused with `MethodNotFound`.
+     * Get the newest part (at most 1 MB each) of the current and previous log files for a feedback
+     * report. Callers need the user's consent before sending the result anywhere, and should not
+     * call this before the user consents. A file that is missing, unreadable, or too slow is left
+     * out. Only the app's windows, including any WebView in them, may call it; the extension host
+     * and other connections are refused with `MethodNotFound`. The access rule does not enforce
+     * consent: only the app's report flow asks for it.
      *
      * @experimental
      */
@@ -10123,6 +10012,75 @@ declare module 'extension-host/services/extension-storage.service' {
   export const extensionStorageService: ExtensionStorageService;
   export default extensionStorageService;
 }
+declare module 'shared/models/dialog-options.model' {
+  import { LocalizeKey } from 'platform-bible-utils';
+  /** General options to adjust dialogs (created from `papi.dialogs`) */
+  export type DialogOptions = {
+    /**
+     * Dialog title to display in the header. If you provide a {@link LocalizeKey}, it will be
+     * localized before displaying.
+     *
+     * Default depends on the dialog
+     */
+    title?: string | LocalizeKey;
+    /** Url of dialog icon to display in the header. Default is Platform.Bible logo */
+    iconUrl?: string;
+    /**
+     * Name of a lucide icon (kebab-case, e.g. `refresh-cw`) to display in the header. Takes
+     * precedence over {@link DialogOptions.iconUrl}. The icons the platform can show are listed in
+     * `LUCIDE_ICON_NAMES` (exported from `platform-bible-react/experimental`). An unknown name is
+     * ignored and {@link DialogOptions.iconUrl} is used instead.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    iconName?: string;
+    /**
+     * The message to show the user in the dialog. If you provide a {@link LocalizeKey}, it will be
+     * localized before displaying.
+     *
+     * Default depends on the dialog
+     */
+    prompt?: string | LocalizeKey;
+    /** Whether to render as a modal overlay instead of an rc-dock floating tab. Defaults to false. */
+    isModal?: boolean;
+  };
+  /** Keys of properties on {@link DialogOptions} that should be localized if they are LocalizeKeys */
+  export const DIALOG_OPTIONS_LOCALIZABLE_PROPERTY_KEYS: readonly [
+    'title',
+    'prompt',
+    'okLabel',
+    'cancelLabel',
+  ];
+  /** Data in each tab that is a dialog. Added to DialogOptions in `dialog.service-shard.ts` */
+  export type DialogData = DialogOptions & {
+    isDialog: true;
+  };
+}
+declare module 'shared/data/feedback-areas.data' {
+  /** The {@link FEEDBACK_AREAS} entry that is sent as no area at all */
+  export const FEEDBACK_AREA_OTHER = 'Other';
+  /**
+   * Organizational areas a user can pick when reporting a problem, in Paratext 9's order. Values are
+   * sent to Usersnap verbatim, so they match Support's records; the dialog shows each one under a
+   * localized label instead.
+   */
+  export const FEEDBACK_AREAS: readonly [
+    'UBS Africa',
+    'UBS Americas',
+    'UBS Asia-Pacific',
+    'UBS Europe Middle-East',
+    'SIL Africa',
+    'SIL Americas',
+    'SIL Asia',
+    'SIL Pacific',
+    'SIL Eurasia',
+    'Other',
+  ];
+  /** One of the fixed {@link FEEDBACK_AREAS} */
+  export type FeedbackArea = (typeof FEEDBACK_AREAS)[number];
+  /** Whether `value` is one of the fixed {@link FEEDBACK_AREAS} */
+  export function isFeedbackArea(value: unknown): value is FeedbackArea;
+}
 declare module 'renderer/components/dialogs/dialog-base.data' {
   import { FloatSize, TabLoader, TabSaver } from 'shared/models/docking-framework.model';
   import { DialogData } from 'shared/models/dialog-options.model';
@@ -10251,10 +10209,7 @@ declare module 'renderer/components/dialogs/dialog-base.data' {
 }
 declare module 'renderer/components/dialogs/dialog-definition.model' {
   import { DialogOptions } from 'shared/models/dialog-options.model';
-  import type {
-    ReportDetailsChoice,
-    ReportDetailsConsentDialogOptions,
-  } from 'shared/models/feedback-report.model';
+  import type { FeedbackArea } from 'shared/data/feedback-areas.data';
   import { DialogDefinitionBase, DialogProps } from 'renderer/components/dialogs/dialog-base.data';
   import { ReactElement } from 'react';
   import { ProjectMetadataFilterOptions } from 'shared/models/project-data-provider-factory.interface';
@@ -10405,6 +10360,59 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
   export type ShareLayoutDialogOptions = DialogOptions & {
     /** The project whose layout is being shared */
     projectId: string;
+  };
+  /**
+   * The personal details the report-details consent dialog lists. Never holds log content. Absent
+   * fields are not shown.
+   *
+   * @experimental
+   */
+  export type ReportDetailsForConsent = {
+    /** Name the user is registered under */
+    registeredUser?: string;
+    /**
+     * Email address the user registered with. The dialog offers it as the reply address rather than
+     * listing it, and it is never sent as a detail.
+     */
+    email?: string;
+    /** Name of the supporter (organization) the user is registered with */
+    supporter?: string;
+    /** Name of this computer */
+    computerName?: string;
+    /** Part of the app the user was working in when reporting */
+    component?: string;
+  };
+  /**
+   * The user's choices from the report-details consent dialog.
+   *
+   * @experimental
+   */
+  export type ReportDetailsChoice = {
+    /** Whether the user agreed to send the personal details and logs with this report */
+    includePersonalDetails: boolean;
+    /** Area the user picked. `Other` is sent as no area. */
+    area?: FeedbackArea;
+    /**
+     * The trimmed address the user chose to be replied to at, which goes in the report form's email
+     * field whether or not they included their details. Absent when they chose not to be replied to.
+     */
+    replyEmail?: string;
+  };
+  /**
+   * Options to provide when showing the report-details consent dialog.
+   *
+   * @experimental
+   */
+  export type ReportDetailsConsentDialogOptions = DialogOptions & {
+    /** The personal details the dialog lists. Absent fields are not shown. */
+    details: ReportDetailsForConsent;
+    /** Area to pre-select, typically the one the user picked last time */
+    initialArea?: string;
+    /**
+     * Pre-fills the reply address for a user with no registration email, typically the address they
+     * last typed on a feedback form themselves. Ignored when `details` has an email.
+     */
+    lastTypedEmail?: string;
   };
   /** Options to provide when showing a confirm dialog */
   export type ConfirmDialogOptions = DialogOptions & {

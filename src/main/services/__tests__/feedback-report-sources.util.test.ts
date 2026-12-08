@@ -4,10 +4,12 @@ import os from 'os';
 import path from 'path';
 import { app, screen } from 'electron';
 import {
+  FEEDBACK_LOG_CUT_MARKER,
   getFeedbackComputerName,
   getFeedbackLogs,
   getFeedbackSystemDetails,
-} from '@main/services/feedback-system-details.util';
+  getLogTail,
+} from '@main/services/feedback-report-sources.util';
 
 vi.mock('@shared/services/logger.service', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -36,6 +38,39 @@ const getAppMetrics = vi.mocked(app.getAppMetrics);
 const getPrimaryDisplay = vi.mocked(screen.getPrimaryDisplay);
 const readFileMock = vi.mocked(readFile);
 
+describe('getLogTail', () => {
+  test('a log within the limit is returned whole, with no marker', () => {
+    expect(getLogTail(Buffer.from('line 1\nline 2\n'), 14)).toBe('line 1\nline 2\n');
+  });
+
+  test('a longer log keeps the lines after the first line break in the limit', () => {
+    // The last 10 bytes are "e 2\nline 3"; the partial "e 2" line is dropped
+    expect(getLogTail(Buffer.from('line 1\nline 2\nline 3'), 10)).toBe(
+      `${FEEDBACK_LOG_CUT_MARKER}line 3`,
+    );
+  });
+
+  test('a cut that falls exactly at a line start keeps that whole line', () => {
+    // The last 13 bytes are "line 2\nline 3", and the byte before them is a line break
+    expect(getLogTail(Buffer.from('line 1\nline 2\nline 3'), 13)).toBe(
+      `${FEEDBACK_LOG_CUT_MARKER}line 2\nline 3`,
+    );
+  });
+
+  test('a cut log with no line break in the limit starts on a whole character', () => {
+    // "é" is 2 bytes (c3 a9); the last 3 bytes of "aéé" start on the second byte of the first "é"
+    expect(getLogTail(Buffer.from('aéé'), 3)).toBe(`${FEEDBACK_LOG_CUT_MARKER}é`);
+  });
+
+  test('the default limit is 1 MB', () => {
+    const line = `${'x'.repeat(1023)}\n`;
+    // 2 MB of 1 KB lines, of which exactly the last 1024 fit in 1 MB
+    expect(getLogTail(Buffer.from(line.repeat(2048)))).toBe(
+      `${FEEDBACK_LOG_CUT_MARKER}${line.repeat(1024)}`,
+    );
+  });
+});
+
 describe('getFeedbackLogs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -44,10 +79,12 @@ describe('getFeedbackLogs', () => {
   test('logs: reads main.log and the newest archive main.old-1.log', async () => {
     // The archive path is built with `path.join`, which uses the platform's separator
     const archivePath = path.join('C:/logs', 'main.old-1.log');
-    readFileMock.mockImplementation(async (file: unknown) => `content of ${String(file)}`);
+    readFileMock.mockImplementation(async (file: unknown) =>
+      Buffer.from(`content of ${String(file)}`),
+    );
     const logs = await getFeedbackLogs('C:/logs/main.log');
-    expect(readFileMock).toHaveBeenCalledWith('C:/logs/main.log', 'utf8');
-    expect(readFileMock).toHaveBeenCalledWith(archivePath, 'utf8');
+    expect(readFileMock).toHaveBeenCalledWith('C:/logs/main.log');
+    expect(readFileMock).toHaveBeenCalledWith(archivePath);
     expect(readFileMock).toHaveBeenCalledTimes(2);
     expect(logs).toEqual({
       log: 'content of C:/logs/main.log',
@@ -59,7 +96,7 @@ describe('getFeedbackLogs', () => {
     readFileMock.mockImplementation(async (file: unknown) => {
       if (String(file).endsWith('.old-1.log'))
         throw Object.assign(new Error('missing'), { code: 'ENOENT' });
-      return 'current';
+      return Buffer.from('current');
     });
     const logs = await getFeedbackLogs('C:/logs/main.log');
     expect(logs.log).toBe('current');
@@ -70,11 +107,21 @@ describe('getFeedbackLogs', () => {
     readFileMock.mockImplementation(async (file: unknown) => {
       if (String(file).endsWith('main.log'))
         throw Object.assign(new Error('locked'), { code: 'EBUSY' });
-      return 'archived';
+      return Buffer.from('archived');
     });
     const logs = await getFeedbackLogs('C:/logs/main.log');
     expect(logs.log).toBeUndefined();
     expect(logs.previousLog).toBe('archived');
+  });
+
+  test('logs: each file over 1 MB is cut to its newest megabyte', async () => {
+    // 3 MB of 1 KB lines, as large as the archiver lets a log grow
+    const line = `${'y'.repeat(1023)}\n`;
+    readFileMock.mockImplementation(async () => Buffer.from(line.repeat(3072)));
+    const logs = await getFeedbackLogs('C:/logs/main.log');
+    const expected = `${FEEDBACK_LOG_CUT_MARKER}${line.repeat(1024)}`;
+    expect(logs.log).toBe(expected);
+    expect(logs.previousLog).toBe(expected);
   });
 });
 
@@ -102,7 +149,8 @@ describe('getFeedbackSystemDetails', () => {
     expect(details.osVersion).toBe('11.0.26000');
     expect(details.osArch).toBe('x64');
     expect(details.osPlatform).toBe('win32');
-    expect(details.totalMemoryMb).toBe(Math.round(os.totalmem() / 1048576));
+    // The mock's 8 GiB + 300000 bytes is 8192.29 MB
+    expect(details.totalMemoryMb).toBe(8192);
     expect(details.displayScale).toBe(1.25);
   });
 
@@ -161,7 +209,8 @@ describe('getFeedbackSystemDetails', () => {
       { memory: { workingSetSize: 1024 } },
     ] as ReturnType<typeof app.getAppMetrics>;
     getAppMetrics.mockReturnValue(metrics);
-    expect((await getFeedbackSystemDetails()).appMemoryMb).toBe(Math.round(2560 / 1024));
+    // 2560 KB is 2.5 MB, which rounds up
+    expect((await getFeedbackSystemDetails()).appMemoryMb).toBe(3);
   });
 
   test('system: never reads a log file', async () => {
