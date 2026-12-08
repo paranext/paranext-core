@@ -3,9 +3,15 @@ import type DockLayout from 'rc-dock';
 import { TAB_TYPE_WEBVIEW } from '@shared/models/docking-framework.model';
 import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
 
+/**
+ * Rc-dock's drag data, set the way its drag sources set it: a tab header (`DockTabs`) sets `{ tab,
+ * panelSize, tabGroup }`, a tab bar dragging its whole tab group (`DockPanel`) sets `{ panel,
+ * panelSize, tabGroup }`, and a floating group's tab bar sets `{ panel, tabGroup }`.
+ */
 const rcDock = vi.hoisted(() => ({
   listeners: new Set<(scope: unknown) => void>(),
-  dragData: undefined as unknown,
+  dragData: undefined as Record<string, unknown> | undefined,
+  dragScope: 'dock',
 }));
 
 vi.mock('rc-dock', () => ({
@@ -13,9 +19,18 @@ vi.mock('rc-dock', () => ({
   removeDragStateListener: (listener: (scope: unknown) => void) =>
     rcDock.listeners.delete(listener),
   DragState: {
-    getData: (field: string) => (field === 'tab' ? rcDock.dragData : undefined),
+    // As rc-dock's `DragState.getData` reads it: one field of the data, for the dock that set it,
+    // and `null` for another dock's drag or none
+    getData: (field: string, scope: string) =>
+      // eslint-disable-next-line no-null/no-null
+      scope === rcDock.dragScope && rcDock.dragData ? rcDock.dragData[field] : null,
   },
 }));
+
+/** The data rc-dock's tab header sets for a drag of one tab */
+function tabDragData(tab: Record<string, unknown>) {
+  return { tab, panelSize: [600, 400], tabGroup: undefined };
+}
 
 function startDrag() {
   rcDock.listeners.forEach((listener) => listener({}));
@@ -75,13 +90,13 @@ describe('installTabDragTracker', () => {
     sendBegin.mockClear();
     sendEnd.mockClear();
     onError.mockClear();
-    rcDock.dragData = {
+    rcDock.dragData = tabDragData({
       id: 'tab-1',
       title: 'Genesis',
       tabTitle: 'Genesis',
       tabType: TAB_TYPE_WEBVIEW,
       parent: { id: 'group-1' },
-    };
+    });
     document.body.innerHTML =
       '<div class="dock-panel" data-dockid="group-1"></div>' +
       '<div class="dragging-layer"><span class="platform-tab-title-text"> Genesis 1 </span></div>';
@@ -129,6 +144,33 @@ describe('installTabDragTracker', () => {
     endDrag();
     await vi.runAllTimersAsync();
 
+    expect(sendEnd).toHaveBeenCalledWith('session-1', 'released');
+  });
+
+  it('tracks and releases a drag made with Ctrl held exactly like one without (the tab is moved, never copied)', async () => {
+    install();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+    document.dispatchEvent(
+      new MouseEvent('pointerdown', { button: 0, clientX: 130, clientY: 95, ctrlKey: true }),
+    );
+
+    startDrag();
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX: 400, ctrlKey: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+    endDrag();
+    document.dispatchEvent(new MouseEvent('pointerup', { button: 0, ctrlKey: true }));
+    await vi.runAllTimersAsync();
+
+    expect(sendBegin).toHaveBeenCalledWith({
+      sourceWindowId: 'window-1',
+      webViewId: 'tab-1',
+      tabTitle: 'Genesis 1',
+      isOnlyTabInWindow: false,
+      tabGroupSize: { width: 600, height: 400 },
+      grabOffset: { x: 30, y: 15 },
+      dockOffset: { x: 8, y: 47 },
+      dockChrome: { width: 16, height: 60 },
+    });
     expect(sendEnd).toHaveBeenCalledWith('session-1', 'released');
   });
 
@@ -189,8 +231,12 @@ describe('installTabDragTracker', () => {
     expect(sendBegin).toHaveBeenCalledWith(expect.objectContaining({ tabTitle: 'Genesis' }));
   });
 
-  it('does not track a whole tab group or a floating group (no single tab in the drag)', async () => {
-    rcDock.dragData = undefined;
+  it.each([
+    ['a whole tab group', { panelSize: [600, 400] }],
+    ['a floating tab group', {}],
+  ])('does not track %s (rc-dock drags it with no tab in its data)', async (_name, extra) => {
+    const panel = { id: 'group-1', tabs: [{ id: 'tab-1', tabType: TAB_TYPE_WEBVIEW }] };
+    rcDock.dragData = { panel, tabGroup: undefined, ...extra };
     install();
 
     startDrag();
@@ -202,12 +248,12 @@ describe('installTabDragTracker', () => {
   });
 
   it('does not track a tab that is not a web view', () => {
-    rcDock.dragData = {
+    rcDock.dragData = tabDragData({
       id: 'settings',
       title: 'Settings',
       tabType: 'settings-tab',
       parent: { id: 'group-1' },
-    };
+    });
     install();
 
     startDrag();
