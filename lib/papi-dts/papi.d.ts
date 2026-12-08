@@ -4720,6 +4720,11 @@ declare module 'shared/models/project-data-provider.model' {
     /**
      * Gets an extension's project data identified by `dataScope` in this project
      *
+     * Rejects, preferably with a `PlatformError` whose `code` is `DATA_LOSS`, when the stored
+     * document cannot be decoded as text without losing data, rather than resolving with characters
+     * replaced. Treat a rejection as unknown contents, never as an empty document: writing a fresh
+     * value overwrites whatever the document still holds.
+     *
      * @param dataScope Information about what data is being referenced by the calling extension given
      *   to this Project Data Provider
      * @returns Extension project data in this project for an extension to use in serving its
@@ -4728,6 +4733,9 @@ declare module 'shared/models/project-data-provider.model' {
     getExtensionData(dataScope: ExtensionDataScope): Promise<string | undefined>;
     /**
      * Sets an extension's project data identified by `dataScope` in this project
+     *
+     * Rejects `data` that cannot be stored without loss, or that is `undefined` or `null`, and leaves
+     * the stored document unchanged. Pass `""` to clear a document.
      *
      * @param dataScope Information about what data is being referenced by the calling extension given
      *   to this Project Data Provider
@@ -7579,7 +7587,8 @@ declare module 'papi-shared-types' {
          * @param callback Function to run with the updated data corresponding to the `dataScope`.
          *   If there is an error while retrieving the updated data, the function will run with a
          *   {@link PlatformError} instead of the data. You can call {@link isPlatformError} on this
-         *   value to check if it is an error.
+         *   value to check if it is an error. A document that cannot be decoded as text arrives
+         *   this way too (see `getExtensionData`), so do not treat an error as an empty document.
          * @param options Various options to adjust how the subscriber emits updates
          * @returns Unsubscriber to stop listening for updates
          */

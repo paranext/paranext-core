@@ -703,7 +703,7 @@ describe('recommendE2eTests', () => {
     'extensions/src/legacy-comment-manager/src/comment-draft.fixtures.ts',
     'c-sharp/ParanextDataProvider.sln',
     'c-sharp/ParanextDataProvider.sln.DotSettings',
-    'c-sharp/ai-analyzers.globalconfig',
+    'c-sharp/analyzers.globalconfig',
     // The data provider executable's Windows icon (`ApplicationIcon`), which no spec can see.
     'c-sharp/icon.ico',
     'c-sharp/Paranext.Analyzers/DiagnosticIds.cs',
