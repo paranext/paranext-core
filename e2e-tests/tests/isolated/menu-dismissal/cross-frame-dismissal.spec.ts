@@ -260,6 +260,8 @@ test.describe('menus dismiss when the click lands in another frame', () => {
     // Beside the open menu, which is drawn over the editor; the guard proves the point is clear of it
     const editorPoint = await getEditorClickPoint(mainPage, editorFrame, tabMenu.first());
     await mainPage.waitForTimeout(OVERLAY_CREATION_GRACE_SETTLE_MS);
+    // Still open after the wait, so the click below is what closes it
+    await expect(tabMenu).toHaveCount(1);
 
     await mainPage.mouse.click(editorPoint.x, editorPoint.y);
     await expect(tabMenu).toHaveCount(0);
