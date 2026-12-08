@@ -8,22 +8,27 @@ import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tra
  * panelSize, tabGroup }`, a tab bar dragging its whole tab group (`DockPanel`) sets `{ panel,
  * panelSize, tabGroup }`, and a floating group's tab bar sets `{ panel, tabGroup }`.
  */
-const rcDock = vi.hoisted(() => ({
-  listeners: new Set<(scope: unknown) => void>(),
-  dragData: undefined as Record<string, unknown> | undefined,
-  dragScope: 'dock',
-}));
+const rcDock = vi.hoisted(() => {
+  const state: {
+    listeners: Set<(scope: unknown) => void>;
+    dragData: Record<string, unknown> | undefined;
+  } = { listeners: new Set(), dragData: undefined };
+  return state;
+});
+
+/** The dock id `makeDock` gives its dock, which rc-dock scopes a drag's data to */
+const DOCK_ID = 'dock';
 
 vi.mock('rc-dock', () => ({
   addDragStateListener: (listener: (scope: unknown) => void) => rcDock.listeners.add(listener),
   removeDragStateListener: (listener: (scope: unknown) => void) =>
     rcDock.listeners.delete(listener),
   DragState: {
-    // As rc-dock's `DragState.getData` reads it: one field of the data, for the dock that set it,
-    // and `null` for another dock's drag or none
     getData: (field: string, scope: string) =>
+      // `null` because that is what rc-dock's `DragState.getData` answers for another dock's drag
+      // or none; otherwise one field of the data, as it reads it
       // eslint-disable-next-line no-null/no-null
-      scope === rcDock.dragScope && rcDock.dragData ? rcDock.dragData[field] : null,
+      scope === DOCK_ID && rcDock.dragData ? rcDock.dragData[field] : null,
   },
 }));
 
@@ -60,7 +65,7 @@ function makeDock(otherTabIds: string[]) {
   // tree and its overloaded `find` cannot be satisfied by a plain function
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   return {
-    getDockId: () => 'dock',
+    getDockId: () => DOCK_ID,
     getRootElement: () => ({ getBoundingClientRect: () => rect(8, 47, 984, 700) }),
     find: (filter: (item: unknown) => boolean) => tabs.find(filter),
   } as unknown as DockLayout;
@@ -235,7 +240,10 @@ describe('installTabDragTracker', () => {
     ['a whole tab group', { panelSize: [600, 400] }],
     ['a floating tab group', {}],
   ])('does not track %s (rc-dock drags it with no tab in its data)', async (_name, extra) => {
-    const panel = { id: 'group-1', tabs: [{ id: 'tab-1', tabType: TAB_TYPE_WEBVIEW }] };
+    // A tab group holding a web-view tab the tracker would track if it were dragged alone
+    const tabs: unknown[] = [];
+    const panel = { id: 'group-1', tabs };
+    tabs.push({ id: 'tab-1', title: 'Genesis', tabType: TAB_TYPE_WEBVIEW, parent: panel });
     rcDock.dragData = { panel, tabGroup: undefined, ...extra };
     install();
 
