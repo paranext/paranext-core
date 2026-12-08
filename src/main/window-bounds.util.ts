@@ -7,6 +7,7 @@ import type {
   WindowBoundsState,
   WindowRectangle,
 } from '@shared/data/window-layout-persistence.model';
+import type { NewWindowPlacement } from '@shared/models/tab-drag.model';
 
 /** Width a window falls back to when its saved placement is unusable */
 export const DEFAULT_WINDOW_WIDTH = 1024;
@@ -106,15 +107,6 @@ export function ensureBoundsVisibleOnSomeDisplay(
  */
 export const TEAR_OFF_MIN_HEIGHT = 400;
 
-/** The fields of a `NewWindowPlacement` this module reads, so tests can pass plain objects */
-export type TearOffPlacement = {
-  dropPoint: { x: number; y: number };
-  tabGroupSize: { width: number; height: number };
-  grabOffset: { x: number; y: number };
-  dockOffset: { x: number; y: number };
-  dockChrome: { width: number; height: number };
-};
-
 /**
  * Bounds for the window a tear-off opens: its tab group lands where the pointer released the tab —
  * the point the pointer held the tab at stays under the pointer — and it is as large as the tab
@@ -129,7 +121,7 @@ export type TearOffPlacement = {
  * @param minSize The smallest window allowed
  */
 export function getTearOffWindowBounds(
-  placement: TearOffPlacement,
+  placement: NewWindowPlacement,
   workArea: WindowRectangle,
   minSize: { width: number; height: number },
 ): WindowRectangle {

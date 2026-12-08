@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { getTearOffWindowBounds, TearOffPlacement } from '@main/window-bounds.util';
+import { getTearOffWindowBounds } from '@main/window-bounds.util';
+import { NewWindowPlacement } from '@shared/models/tab-drag.model';
 
 const WORK_AREA = { x: 0, y: 0, width: 1920, height: 1040 };
 const MIN = { width: 900, height: 400 };
 
-const PLACEMENT: TearOffPlacement = {
+const PLACEMENT: NewWindowPlacement = {
   dropPoint: { x: 700, y: 300 },
   tabGroupSize: { width: 1000, height: 600 },
   grabOffset: { x: 40, y: 12 },
