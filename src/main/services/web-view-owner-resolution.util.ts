@@ -431,9 +431,7 @@ export async function createFreshWindow(
     throw new Error(
       `Cannot open ${webViewDescription} in a new window: window creation is not wired up`,
     );
-  const windowId = await (placement
-    ? creator.createPendingContentWindow(isUserRequested, placement)
-    : creator.createPendingContentWindow(isUserRequested));
+  const windowId = await creator.createPendingContentWindow(isUserRequested, placement);
 
   // Closes the window this call created, and never lets a failure to close replace the reason the
   // window is being closed in the first place — a window that fails to close is a leak to warn

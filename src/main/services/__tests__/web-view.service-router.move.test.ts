@@ -422,7 +422,7 @@ describe('moveWebView', () => {
 
     await moveWebView('view-1', { kind: 'new' }, true);
 
-    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true);
+    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true, undefined);
   });
 
   test("a torn-off tab's window is created where the drag dropped it", async () => {
@@ -454,7 +454,7 @@ describe('moveWebView', () => {
 
     await moveWebView('view-1', { kind: 'new' });
 
-    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(false);
+    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(false, undefined);
   });
 
   test('a window created without activation adopts the view without taking document focus', async () => {
