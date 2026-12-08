@@ -1,6 +1,6 @@
 /**
  * Decides which GitHub issues a health report calls for: one per incident, one per flaky test. The
- * plan is plain data; `cli.ts` prints it (the default) or carries it out.
+ * plan is plain data; `cli.ts` prints it and the workflow carries it out.
  *
  * An issue is found again through a hidden marker in its body, never through its title, so a title
  * can be edited by hand and a second run never files a duplicate.
@@ -10,11 +10,13 @@ import { type HealthReport, type IncidentReport } from './report';
 import { KEY_SEPARATOR, specFileOfKey, titleOfKey } from './run-record';
 import { type Suspect, type SuspectReason } from './suspects';
 
-/** An open issue, as far as planning needs it. */
+/** An issue that carries one of this tooling's labels, as far as planning needs it. */
 export interface ExistingIssue {
   number: number;
-  title: string;
   body: string;
+  state: 'open' | 'closed';
+  /** GitHub's reason for a closed issue: `completed`, `not_planned`, ... */
+  stateReason?: string;
 }
 
 export type IssueAction =
@@ -26,8 +28,9 @@ export const INCIDENT_LABEL = 'e2e-failing';
 export const FLAKY_LABEL = 'e2e-flaky';
 
 const MARKER = /<!-- e2e-health (incident|flaky) ([^\n]+?) -->/;
+const MARKER_END = ' -->';
 const marker = (kind: 'incident' | 'flaky', suite: string, id: string) =>
-  `<!-- e2e-health ${kind} ${suite} ${id} -->`;
+  `<!-- e2e-health ${kind} ${suite} ${id}${MARKER_END}`;
 
 const MAX_MENTIONS = 3;
 const MAX_TITLE_SPECS = 2;
@@ -37,6 +40,14 @@ const CLOSE_SUSPECT_SCORE = 4;
 const shortSha = (sha: string) => sha.slice(0, 7);
 const day = (iso: string) => iso.slice(0, 10);
 const specName = (file: string) => file.split('/').pop() ?? file;
+
+/**
+ * Text that came from a commit, a test title or an error, as a code span. GitHub reads `@name` as a
+ * mention and `#12` as a reference anywhere else in an issue, and such text is full of both ("Bump
+ *
+ * @types/node", fixes #123 ); inside a code span it stays text.
+ */
+const code = (text: string) => `\`${text.replace(/`/g, "'").replace(/\|/g, '\\|')}\``;
 
 const REASON_TEXT: Record<SuspectReason, string> = {
   onlyChange: 'the only change in the range',
@@ -73,37 +84,34 @@ function changeLink(suspect: Suspect, repository: string): string {
 
 function suspectRow(suspect: Suspect, repository: string): string {
   const { change } = suspect;
-  let author = 'unknown';
-  if (change.authorLogin) author = `\`${change.authorLogin}\``;
-  else if (change.authorName) author = change.authorName;
+  const author = change.authorLogin ?? change.authorName;
   const reasons = suspect.reasons.map((reason) => REASON_TEXT[reason]).join('; ');
   const evidence =
-    suspect.evidenceFiles.length > 0
-      ? ` (${suspect.evidenceFiles.map((file) => `\`${file}\``).join(', ')})`
-      : '';
-  const title = change.title.replace(/\|/g, '\\|');
-  return `| ${changeLink(suspect, repository)} | ${title} | ${author} | ${reasons}${evidence} |`;
+    suspect.evidenceFiles.length > 0 ? ` (${suspect.evidenceFiles.map(code).join(', ')})` : '';
+  return `| ${changeLink(suspect, repository)} | ${code(change.title)} | ${author ? code(author) : 'unknown'} | ${reasons}${evidence} |`;
 }
 
 function suspectsSection(incident: IncidentReport, repository: string): string[] {
+  const heading = ['### Where to look', ''];
   if (!incident.lastPassed) {
     return [
-      '### Where to look',
-      '',
-      'These tests have failed in every run on record, so there is no range of changes to name. ' +
-        'Whoever knows the area best is the right person to pick this up.',
+      ...heading,
+      'These tests have failed in every run on record, so there is no range of changes to name. Whoever knows the area best is the right person to pick this up.',
     ];
   }
   const range = incident.compareUrl
     ? `[${shortSha(incident.lastPassed.sha)}...${shortSha(incident.failingSince.sha)}](${incident.compareUrl})`
-    : `\`${shortSha(incident.failingSince.sha)}\``;
+    : code(shortSha(incident.failingSince.sha));
+  if (incident.rangeError) {
+    return [
+      ...heading,
+      `The changes merged between the last passing run and the first failing one (${range}) could not be read, so no suspect is named: ${code(incident.rangeError)}`,
+    ];
+  }
   if (incident.suspects.length === 0) {
     return [
-      '### Where to look',
-      '',
-      `The last passing run and the first failing run tested the same commit (${range}), and no ` +
-        'dependency built from a moving branch changed between them. Nothing was merged in between, ' +
-        'so treat these tests as flaky until shown otherwise.',
+      ...heading,
+      `The last passing run and the first failing run tested the same commit (${range}), and no dependency built from a moving branch changed between them. Nothing was merged in between, so treat these tests as flaky until shown otherwise.`,
     ];
   }
   const lead: Record<IncidentReport['confidence'], string> = {
@@ -114,8 +122,7 @@ function suspectsSection(incident: IncidentReport, repository: string): string[]
   };
   const mentions = mentionable(incident).map((suspect) => `@${suspect.change.authorLogin}`);
   return [
-    '### Where to look',
-    '',
+    ...heading,
     incident.addedFailing
       ? `These tests were added already failing: they first appear in the first failing run. ${lead[incident.confidence]}`
       : lead[incident.confidence],
@@ -128,8 +135,7 @@ function suspectsSection(incident: IncidentReport, repository: string): string[]
     ...(mentions.length > 0
       ? [
           '',
-          `${mentions.join(' ')}: could you take a look? If it is yours, fix it or revert the change; ` +
-            'if it is not, say so here so that someone else picks it up.',
+          `${mentions.join(' ')}: could you take a look? If it is yours, fix it or revert the change; if it is not, say so here so that someone else picks it up.`,
         ]
       : []),
   ];
@@ -137,8 +143,8 @@ function suspectsSection(incident: IncidentReport, repository: string): string[]
 
 function testLines(tests: TestHealth[]): string[] {
   return tests.map((test) => {
-    const error = test.error ? `\n  \`${test.error.replace(/`/g, "'")}\`` : '';
-    return `- \`${specFileOfKey(test.key)}\`: ${titleOfKey(test.key)}${error}`;
+    const error = test.error ? `\n  ${code(test.error)}` : '';
+    return `- ${code(specFileOfKey(test.key))}: ${code(titleOfKey(test.key))}${error}`;
   });
 }
 
@@ -150,9 +156,16 @@ function incidentTitle(incident: IncidentReport): string {
   return `E2E: ${count} failing since ${day(incident.failingSince.startedAt)} (${named}${more})`;
 }
 
+/** Where a group's newest traces are: the newest run in which any of its tests failed. */
+function newestFailureOf(tests: TestHealth[]) {
+  return tests
+    .flatMap((test) => (test.newestFailure ? [test.newestFailure] : []))
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+}
+
 export function incidentBody(incident: IncidentReport, report: HealthReport): string {
   const { suite, repository } = report.health;
-  const newest = report.health.runs[report.health.runs.length - 1];
+  const newestFailure = newestFailureOf(incident.tests);
   return [
     marker('incident', suite, incident.id),
     `The \`${suite}\` run has failed on ${incident.tests.length === 1 ? 'this test' : 'these tests'} since [the run of ${day(incident.failingSince.startedAt)}](${incident.failingSince.runUrl})${
@@ -172,14 +185,18 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
     '```bash',
     ...incident.reproduceCommands,
     '```',
-    '',
-    `Screenshots and traces of the newest failure are in the artifacts of [the newest run](${newest.runUrl}), kept for 7 days.`,
+    ...(newestFailure
+      ? [
+          '',
+          `Screenshots and traces of the newest failure are in the artifacts of [the run of ${day(newestFailure.startedAt)}](${newestFailure.runUrl}), kept for 7 days.`,
+        ]
+      : []),
     '',
     '### What happens next',
     '',
     '- The fix, or a revert, goes in as a normal pull request. Reverting is a fine first move: it gets the suite back while the fix is worked out.',
     '- If the failure is a product bug that cannot be fixed now, park the test with `test.fixme` naming its ticket. Never re-run to get green.',
-    '- This issue is updated after every run and closes by itself once every test listed here passes again.',
+    '- This issue is updated after every run and closes by itself once no test listed here is failing. Closing it by hand is respected: it is not opened again.',
   ].join('\n');
 }
 
@@ -203,45 +220,75 @@ export function flakyBody(test: TestHealth, report: HealthReport): string {
   ].filter((line): line is string => !!line);
   return [
     marker('flaky', suite, test.key),
-    `\`${specFileOfKey(test.key)}\`: ${titleOfKey(test.key)}`,
+    `${code(specFileOfKey(test.key))}: ${code(titleOfKey(test.key))}`,
     '',
     `This test gives different results for the same code in the \`${suite}\` run:`,
     '',
     ...evidence,
-    ...(test.error ? ['', `Newest error: \`${test.error.replace(/`/g, "'")}\``] : []),
+    ...(test.error ? ['', `Newest error: ${code(test.error)}`] : []),
+    ...(test.newestFailure
+      ? [
+          '',
+          `Its newest failure is in [the run of ${day(test.newestFailure.startedAt)}](${test.newestFailure.runUrl}); the artifacts are kept for 7 days.`,
+        ]
+      : []),
     '',
     '### What happens next',
     '',
-    'A flaky test is a defect, in the test or in the product. Find which: run it repeatedly ' +
-      `(\`${`npx playwright test --config e2e-tests/playwright.config.ts --project=isolated e2e-tests/tests/${specFileOfKey(test.key)} --repeat-each=20`}\`). ` +
-      'If the product is at fault and cannot be fixed now, park the test with `test.fixme` naming its ticket.',
+    `A flaky test is a defect, in the test or in the product. Find which: run it repeatedly (\`npx playwright test --config e2e-tests/playwright.config.ts --project=isolated e2e-tests/tests/${specFileOfKey(test.key)} --repeat-each=20\`). If the product is at fault and cannot be fixed now, park the test with \`test.fixme\` naming its ticket.`,
     '',
-    'This issue is updated after every run and closes by itself once the test has passed every run in the window without a retry.',
+    'This issue is updated after every run and closes by itself once the test has passed every run in the window without a retry. Closed by hand as "not planned", it is not opened again.',
   ].join('\n');
 }
 
-function readMarker(body: string): string | undefined {
-  return MARKER.exec(body)?.[0];
+const readMarker = (body: string) => MARKER.exec(body)?.[0];
+
+/** Why an issue whose subject is no longer in the report is being closed. */
+function closingComment(issueMarker: string, report: HealthReport): string {
+  const { suite, runs } = report.health;
+  const flakyPrefix = marker('flaky', suite, '').slice(0, -MARKER_END.length);
+  if (!issueMarker.startsWith(flakyPrefix)) {
+    return `No test listed here is failing in \`${suite}\` any more: each one passes, is parked with a reason, or is tracked as flaky in an issue of its own. Closing.`;
+  }
+  const key = issueMarker.slice(flakyPrefix.length, -MARKER_END.length);
+  const test = report.health.tests.find((candidate) => candidate.key === key);
+  if (test?.state === 'failing') {
+    return `This test now fails in every run, so it is no longer tracked as flaky: it is listed in the issue for the tests failing since ${test.failingSince ? day(test.failingSince.startedAt) : 'then'}. Closing.`;
+  }
+  if (test?.state === 'parked') return 'This test is parked now. Closing.';
+  if (!test) return `This test is no longer part of \`${suite}\`. Closing.`;
+  return `No sign of flakiness left in the last ${runs.length} runs of \`${suite}\`. Closing.`;
 }
 
 /**
- * The issue changes a report calls for, given the open issues that carry one of this tooling's
- * markers for the same suite.
+ * The issue changes a report calls for.
+ *
+ * @param existing Every issue, open or closed, that carries one of this tooling's labels. A closed
+ *   incident issue is never opened again (its id names one unbroken series of failures, so only a
+ *   person can have closed it while the series runs on); a flaky test's issue is, unless a person
+ *   closed it as "not planned".
  */
 export function planIssues(report: HealthReport, existing: ExistingIssue[]): IssueAction[] {
   const { suite } = report.health;
-  const byMarker = new Map<string, ExistingIssue>();
+  const openByMarker = new Map<string, ExistingIssue>();
+  const settledMarkers = new Set<string>();
   existing.forEach((issue) => {
     const found = readMarker(issue.body);
-    if (found) byMarker.set(found, issue);
+    if (!found) return;
+    if (issue.state === 'open') openByMarker.set(found, issue);
+    else if (found.includes(' incident ') || issue.stateReason === 'not_planned')
+      settledMarkers.add(found);
   });
   const wanted = new Set<string>();
   const actions: IssueAction[] = [];
   const want = (wantedMarker: string, title: string, body: string, label: string) => {
     wanted.add(wantedMarker);
-    const issue = byMarker.get(wantedMarker);
-    if (!issue) actions.push({ kind: 'create', title, body, labels: [label] });
-    else if (issue.body !== body) actions.push({ kind: 'update', number: issue.number, body });
+    const issue = openByMarker.get(wantedMarker);
+    if (issue) {
+      if (issue.body !== body) actions.push({ kind: 'update', number: issue.number, body });
+    } else if (!settledMarkers.has(wantedMarker)) {
+      actions.push({ kind: 'create', title, body, labels: [label] });
+    }
   };
   report.incidents.forEach((incident) =>
     want(
@@ -254,16 +301,13 @@ export function planIssues(report: HealthReport, existing: ExistingIssue[]): Iss
   report.flaky.forEach((test) =>
     want(marker('flaky', suite, test.key), flakyTitle(test), flakyBody(test, report), FLAKY_LABEL),
   );
-  const newest = report.health.runs[report.health.runs.length - 1];
-  byMarker.forEach((issue, issueMarker) => {
+  openByMarker.forEach((issue, issueMarker) => {
     // Another suite's issue is not this report's to close
     if (wanted.has(issueMarker) || !issueMarker.includes(` ${suite} `)) return;
     actions.push({
       kind: 'close',
       number: issue.number,
-      comment: issueMarker.includes(' flaky ')
-        ? `No sign of flakiness left in the last ${report.health.runs.length} runs of \`${suite}\`. Closing.`
-        : `Every test listed here passes again as of [the newest run](${newest?.runUrl}), or is parked with a ticket. Closing.`,
+      comment: closingComment(issueMarker, report),
     });
   });
   return actions;

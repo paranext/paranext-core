@@ -20,6 +20,11 @@ export interface IncidentReport extends Incident {
   confidence: Confidence;
   /** Web address of the comparison between the last passing and the first failing commit. */
   compareUrl?: string;
+  /**
+   * Set when the changes between the two runs could not be read (a commit that is no longer in the
+   * history, a failed request); `suspects` is then empty for that reason alone.
+   */
+  rangeError?: string;
   /** Commands that run the failing specs locally. */
   reproduceCommands: string[];
 }
@@ -55,9 +60,16 @@ export async function buildReport(
 ): Promise<HealthReport> {
   const incidents = await Promise.all(
     groupIncidents(health).map(async (incident): Promise<IncidentReport> => {
-      const changes = incident.lastPassed
-        ? await readChangesBetween(incident.lastPassed, incident.failingSince)
-        : [];
+      let changes: Change[] = [];
+      let rangeError: string | undefined;
+      if (incident.lastPassed) {
+        try {
+          changes = await readChangesBetween(incident.lastPassed, incident.failingSince);
+        } catch (error) {
+          // One unreadable range must not cost the other groups their report
+          rangeError = error instanceof Error ? error.message.split('\n')[0] : String(error);
+        }
+      }
       const suspects = rankSuspects(
         incident.tests.map((test) => test.key),
         changes,
@@ -73,6 +85,7 @@ export async function buildReport(
               compareUrl: `https://github.com/${health.repository}/compare/${incident.lastPassed.sha}...${incident.failingSince.sha}`,
             }
           : {}),
+        ...(rangeError ? { rangeError } : {}),
         reproduceCommands: reproduceCommandsFor(incident.tests),
       };
     }),

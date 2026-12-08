@@ -138,6 +138,38 @@ describe('toRunRecord', () => {
     expect(record.tests[`${FILE} › Find › passesAgain`].outcome).toBe('failed');
   });
 
+  it('reads a parking call made inside the test body, which Playwright reports on the attempt', () => {
+    const inBody = [{ type: 'fail', description: 'PT-5009: menu never renders' }];
+    const record = toRunRecord(
+      [
+        report({
+          failsAsMarked: {
+            status: 'expected',
+            results: [{ ...attempt('failed'), annotations: inBody }],
+          },
+          skippedInBody: {
+            status: 'skipped',
+            results: [
+              {
+                ...attempt('skipped', 0),
+                annotations: [{ type: 'skip', description: 'No registration' }],
+              },
+            ],
+          },
+        }),
+      ],
+      IDENTITY,
+    );
+    expect(record.tests[`${FILE} › Find › failsAsMarked`]).toMatchObject({
+      outcome: 'parked',
+      parking: { kind: 'fail', ticket: 'PT-5009' },
+    });
+    expect(record.tests[`${FILE} › Find › skippedInBody`]).toMatchObject({
+      outcome: 'parked',
+      parking: { kind: 'skip', reason: 'No registration' },
+    });
+  });
+
   it('does not treat a slow annotation as parking', () => {
     const record = toRunRecord(
       [

@@ -11,17 +11,23 @@ breaks afterwards hides behind it. So this tooling follows each test on its own.
 
 ## How it works
 
-`.github/workflows/e2e-health.yml` runs when "E2E nightly" completes:
+`.github/workflows/e2e-health.yml` runs when "E2E nightly" completes, in two jobs. **Analyse** runs
+the tooling with a token that can only read:
 
 | Step   | Command         | What it does                                                                                                                    |
 | ------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Record | `cli.ts record` | Reduces the run's Playwright JSON reports to one small **run record** and adds it to the history                                |
+| Record | `cli.ts record` | Reduces the run's Playwright JSON reports to one small **run record**                                                           |
 | Report | `cli.ts report` | Works out each test's state from the history, groups failing tests that broke together, and ranks the changes merged in between |
 | Board  | `cli.ts board`  | Writes the board as `index.html` and `README.md`                                                                                |
 | Digest | `cli.ts digest` | Writes the short chat summary                                                                                                   |
-| Issues | `cli.ts issues` | Prints the issues the report calls for; opens, updates and closes them with `--apply`                                           |
+| Issues | `cli.ts issues` | Plans the issues the report calls for                                                                                           |
 
-The history and the board live on the `e2e-health-data` branch.
+**Publish** holds the write access and runs only git, gh and jq: it adds the run record and the
+board's `README.md` to the `e2e-health-data` branch and, when switched on, carries out the issue
+plan. The HTML board is in the workflow run's `e2e-health` artifact.
+
+Only a nightly run that tested a commit of the default branch is recorded. Several attempts of one
+run count as one run; a test that failed in one attempt and passed in another counts as flaky.
 
 ## What the states mean
 
@@ -32,7 +38,9 @@ The history and the board live on the `e2e-health-data` branch.
 | flaky   | In the window it passed only on a retry, or passed and failed on the same commit, or changed between passing and failing three times or more                                                                                                       |
 | parked  | Marked `test.fixme`, `test.skip` or `test.fail`, so it does not count. `test.fixme` and `test.fail` say the test or the product is broken, and their reason must name a ticket; `test.skip` says the test cannot run here, and needs only a reason |
 
-The window is the newest 14 runs.
+The window is the newest 14 runs: flakiness is judged on it, and the board draws it. A failure is
+traced back through the whole history, so a test broken for longer than the window still names the
+run it broke in.
 
 ## How suspects are ranked
 
@@ -58,10 +66,17 @@ between: the report says so and treats the tests as flaky.
 
 ## Switching the issues on
 
-The workflow prints the issue plan to its job summary. To have it open, update and close issues,
-set the repository variable `E2E_HEALTH_APPLY` to `true`. An issue is found again by a hidden
-marker in its body, so its title can be edited and a second run never files a duplicate. Issues
-carry the label `e2e-failing` or `e2e-flaky`; create both labels first.
+The workflow shows the issue plan in the Analyse job's summary. To have it carried out, create the
+labels `e2e-failing` and `e2e-flaky`, then set the repository variable `E2E_HEALTH_APPLY` to
+`true`.
+
+- An issue is found again by a hidden marker in its body, so its title can be edited and a second
+  run never files a duplicate.
+- An open issue is updated after every run, and closed with a comment once it no longer applies.
+- Closing an issue by hand is respected: an issue for a group of failures is never opened again,
+  and one for a flaky test is not opened again after being closed as "not planned".
+- Text taken from commits, test titles and errors is put in code spans, so that an `@name` or `#12`
+  in it notifies and links nothing.
 
 To post the digest to a Discord channel, add the channel's webhook address as the secret
 `E2E_HEALTH_DISCORD_WEBHOOK`.
@@ -81,7 +96,8 @@ npx tsx e2e-tests/health/cli.ts issues --report report.json
 npx tsx e2e-tests/health/cli.ts board --report report.json --out board
 ```
 
-`issues` without `--apply` sends nothing.
+No command changes anything on GitHub. Without `GITHUB_TOKEN`, `issues` plans as if no issue
+existed yet.
 
 ## What it cannot see
 

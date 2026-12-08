@@ -58,12 +58,10 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
     if (older.length > MAX_LISTED) lines.push(`- and ${older.length - MAX_LISTED} more groups`);
   }
   if (report.flaky.length > 0) {
+    const specs = [...new Set(report.flaky.map((test) => specName(test.key)))];
     lines.push(
       '',
-      `**Flaky**: ${report.flaky
-        .slice(0, MAX_LISTED)
-        .map((test) => specName(test.key))
-        .join(', ')}${report.flaky.length > MAX_LISTED ? ', …' : ''}`,
+      `**Flaky**: ${report.flaky.length} test(s) in ${specs.slice(0, MAX_LISTED).join(', ')}${specs.length > MAX_LISTED ? ', …' : ''}`,
     );
   }
   const noTicket = report.parked.filter(needsTicket);

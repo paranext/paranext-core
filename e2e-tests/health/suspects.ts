@@ -6,7 +6,7 @@
  * "Suspect" is meant literally. The ranking narrows where to look first; it proves nothing, and a
  * change that only shares the range is still in the list.
  */
-import { type SubsetSources, isPrefixKey, isSpecKey } from '../e2e-recommendations';
+import { type SubsetSources, isPrefixKey, isSpecKey, matchesPrefix } from '../e2e-recommendations';
 import { specFileOfKey } from './run-record';
 
 /** One change on the main line of the branch, as far as ranking needs it. */
@@ -67,9 +67,6 @@ const isTestSupport = (file: string) =>
   !file.startsWith('e2e-tests/health/') &&
   !file.endsWith('.test.ts') &&
   !file.endsWith('.md');
-
-const matchesPrefix = (file: string, prefix: string) =>
-  file === prefix || (prefix.endsWith('/') && file.startsWith(prefix));
 
 /**
  * The source prefixes the map lists for one spec: those of its own key, of a prefix key that covers

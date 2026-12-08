@@ -78,11 +78,6 @@ describe('analyseSuite', () => {
     expect(test.runBeforeFirstSeen?.runId).toBe(2);
   });
 
-  it('marks a test first seen in the newest run as new', () => {
-    expect(stateOf('...P').isNew).toBe(true);
-    expect(stateOf('..PP').isNew).toBe(false);
-  });
-
   it('reports a parked test as parked, since the first run of its parked streak', () => {
     const history = historyOf(KEY, 'PPSS');
     history[3].tests[KEY].parking = { kind: 'fixme', reason: 'PT-1: broken', ticket: 'PT-1' };
@@ -119,6 +114,36 @@ describe('analyseSuite', () => {
     const test = analyseSuite(historyOf(KEY, 'KPPP'), { window: 3 }).tests[0];
     expect(test.state).toBe('passing');
     expect(test.outcomes).toHaveLength(3);
+  });
+
+  it('traces a failure back past the window, to the run it broke in', () => {
+    const test = analyseSuite(historyOf(KEY, `PP${'F'.repeat(20)}`)).tests[0];
+    expect(test.state).toBe('failing');
+    expect(test.lastPassed?.runId).toBe(2);
+    expect(test.failingSince?.runId).toBe(3);
+    expect(test.consecutiveFailures).toBe(20);
+    expect(test.outcomes).toHaveLength(14);
+  });
+
+  it('counts two attempts of one run as one run, and a disagreement between them as flakiness', () => {
+    const history = [
+      run(1, 'a', { [KEY]: 'passed', steady: 'failed' }),
+      run(2, 'b', { [KEY]: 'failed', steady: 'failed' }),
+      // A re-run of the failed part only: the steady test's part did not run again
+      run(2, 'b', { [KEY]: 'passed' }, { runAttempt: 2 }),
+    ];
+    const health = analyseSuite(history);
+    expect(health.runs).toHaveLength(2);
+    const [flaky, steady] = health.tests;
+    expect(flaky).toMatchObject({ key: KEY, state: 'flaky', outcomes: ['passed', 'passed'] });
+    expect(flaky.flake.sameCommitDisagreements).toBe(1);
+    expect(steady).toMatchObject({ key: 'steady', state: 'failing', consecutiveFailures: 2 });
+  });
+
+  it('names the newest failing run of a failing and of a flaky test', () => {
+    expect(stateOf('PPFF').newestFailure?.runId).toBe(4);
+    expect(stateOf('PFPFP').newestFailure?.runId).toBe(4);
+    expect(stateOf('PPPP').newestFailure).toBeUndefined();
   });
 
   it('orders runs by start time, whatever order they are given in', () => {
@@ -161,6 +186,14 @@ describe('groupIncidents', () => {
     expect(incident.id).toBe('start-1');
     expect(incident.lastPassed).toBeUndefined();
     expect(incident.addedFailing).toBe(false);
+  });
+
+  it('keeps the id of a group while its range slides out of the window', () => {
+    const idAfter = (failures: number) =>
+      groupIncidents(analyseSuite(historyOf(KEY, `PP${'F'.repeat(failures)}`)))[0].id;
+    expect(idAfter(1)).toBe('2-3');
+    expect(idAfter(13)).toBe('2-3');
+    expect(idAfter(30)).toBe('2-3');
   });
 
   it('does not open a group for flaky, parked or passing tests', () => {

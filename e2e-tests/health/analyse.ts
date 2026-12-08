@@ -4,6 +4,10 @@
  *
  * A run as a whole is a poor signal: one failing test keeps a suite red for weeks and hides every
  * test that broke after it. So everything here follows one test at a time.
+ *
+ * Two spans of history are in play. The WINDOW (the newest runs) is what flakiness is judged on and
+ * what the board draws. The WHOLE history is what a failure is traced back through, so that a test
+ * broken for longer than the window still names the run it broke in.
  */
 import { type Outcome, type Parking, type RunRecord, isComplete } from './run-record';
 
@@ -16,11 +20,11 @@ export interface RunReference {
 }
 
 /**
- * Evidence that a test gives different results for the same code:
+ * Evidence, within the window, that a test gives different results for the same code:
  *
  * - `passedOnRetry`: runs in which it failed and then passed on its retry.
- * - `sameCommitDisagreements`: pairs of consecutive runs of one commit in which it passed once and
- *   failed once.
+ * - `sameCommitDisagreements`: times it passed once and failed once on one commit, in consecutive
+ *   runs or in two attempts of one run.
  * - `flips`: times it changed between passing and failing from one run to the next. One flip is a
  *   break or a fix; several are a sign of flakiness.
  */
@@ -41,13 +45,11 @@ export interface TestHealth {
   /** Its outcome in each run of the window, oldest first; `undefined` where the run has no result. */
   outcomes: (Outcome | undefined)[];
   flake: FlakeEvidence;
-  /** The test first appears in the newest run of the window. */
-  isNew: boolean;
   /** For a failing test: the first run of the unbroken series of failures that reaches today. */
   failingSince?: RunReference;
   /**
    * For a failing test: the last run before `failingSince` in which it passed. Undefined when it
-   * has failed for as long as the history goes back; then `firstSeenFailing` tells the two cases
+   * has failed for as long as the history goes back; then `runBeforeFirstSeen` tells the two cases
    * apart.
    */
   lastPassed?: RunReference;
@@ -56,16 +58,18 @@ export interface TestHealth {
    * history has one. The test was then added already failing, by a change after that run.
    */
   runBeforeFirstSeen?: RunReference;
+  /** The newest run in which it failed, for a failing or flaky test: where its traces are. */
+  newestFailure?: RunReference;
   /** How many runs in a row it has failed, up to the newest. */
   consecutiveFailures: number;
   /** First line of the newest failure's error. */
   error?: string;
-  /** For a parked test: how it is parked, and since which run of the window. */
+  /** For a parked test: how it is parked, and since which run. */
   parking?: Parking & { since: RunReference };
 }
 
 export interface AnalyseOptions {
-  /** How many of the newest runs count. */
+  /** How many of the newest runs flakiness is judged on and the board draws. */
   window?: number;
   /** Flips at or above this count as evidence of flakiness on their own. */
   flipThreshold?: number;
@@ -82,7 +86,7 @@ export interface SuiteHealth {
   repository: string;
   /** The runs of the window, oldest first. */
   runs: (RunReference & { complete: boolean; shardsMissing: number })[];
-  /** Every test the newest complete-enough view of the suite contains, by key. */
+  /** Every test the suite contains as of the newest run, by key. */
   tests: TestHealth[];
 }
 
@@ -95,8 +99,48 @@ const toReference = ({ runId, runUrl, sha, startedAt }: RunRecord): RunReference
   startedAt,
 });
 
+/** The outcome of `key` in `run`, with "the run never reached it" read as no result at all. */
+function outcomeIn(run: RunRecord, key: string): Outcome | undefined {
+  const outcome = run.tests[key]?.outcome;
+  return outcome === 'notRun' ? undefined : outcome;
+}
+
 /** An outcome in which the test showed that it can pass. */
 const passedAtAll = (outcome: Outcome | undefined) => outcome === 'passed' || outcome === 'flaky';
+
+/** An outcome that says whether the test passes: not parked, not missing. */
+const isVerdict = (outcome: Outcome | undefined) => passedAtAll(outcome) || outcome === 'failed';
+
+/**
+ * One run per run id: its newest attempt, plus the keys of the tests whose earlier attempt
+ * disagreed with it. Re-running a run repeats the same commit, so a test that failed in one attempt
+ * and passed in another is flaky; and counting both attempts as runs would count every other test
+ * twice.
+ */
+function mergeAttempts(history: RunRecord[]): { run: RunRecord; disagreed: Set<string> }[] {
+  const byRunId = new Map<number, RunRecord[]>();
+  history.forEach((record) => {
+    byRunId.set(record.runId, [...(byRunId.get(record.runId) ?? []), record]);
+  });
+  return [...byRunId.values()]
+    .map((attempts) => {
+      const ordered = [...attempts].sort((a, b) => a.runAttempt - b.runAttempt);
+      const newest = ordered[ordered.length - 1];
+      // "Re-run failed jobs" re-runs some parts only; the others keep the earlier attempt's result
+      const tests = Object.assign({}, ...ordered.map((attempt) => attempt.tests));
+      const shardsReported = [...new Set(ordered.flatMap((attempt) => attempt.shardsReported))];
+      const disagreed = new Set<string>();
+      Object.keys(tests).forEach((key) => {
+        const verdicts = ordered.map((attempt) => outcomeIn(attempt, key)).filter(isVerdict);
+        if (verdicts.includes('failed') && verdicts.some(passedAtAll)) disagreed.add(key);
+      });
+      return {
+        run: { ...newest, tests, shardsReported: shardsReported.sort((a, b) => a - b) },
+        disagreed,
+      };
+    })
+    .sort((a, b) => a.run.startedAt.localeCompare(b.run.startedAt) || a.run.runId - b.run.runId);
+}
 
 /** Whether a test exists in the suite as of the newest run. */
 function stillExists(key: string, runs: RunRecord[]): boolean {
@@ -109,7 +153,10 @@ function stillExists(key: string, runs: RunRecord[]): boolean {
   return false;
 }
 
-function countFlakeEvidence(key: string, runs: RunRecord[]): FlakeEvidence {
+function countFlakeEvidence(
+  key: string,
+  window: { run: RunRecord; disagreed: Set<string> }[],
+): FlakeEvidence {
   const evidence: FlakeEvidence = {
     passedOnRetry: 0,
     sameCommitDisagreements: 0,
@@ -117,9 +164,10 @@ function countFlakeEvidence(key: string, runs: RunRecord[]): FlakeEvidence {
     runs: 0,
   };
   let previous: { run: RunRecord; failed: boolean } | undefined;
-  runs.forEach((run) => {
-    const outcome = run.tests[key]?.outcome;
-    if (outcome !== 'passed' && outcome !== 'flaky' && outcome !== 'failed') return;
+  window.forEach(({ run, disagreed }) => {
+    if (disagreed.has(key)) evidence.sameCommitDisagreements += 1;
+    const outcome = outcomeIn(run, key);
+    if (!isVerdict(outcome)) return;
     evidence.runs += 1;
     if (outcome === 'flaky') evidence.passedOnRetry += 1;
     const failed = outcome === 'failed';
@@ -134,38 +182,37 @@ function countFlakeEvidence(key: string, runs: RunRecord[]): FlakeEvidence {
 
 function analyseTest(
   key: string,
-  runs: RunRecord[],
+  all: { run: RunRecord; disagreed: Set<string> }[],
   options: Required<AnalyseOptions>,
 ): TestHealth {
-  const outcomes = runs.map((run) => {
-    const outcome = run.tests[key]?.outcome;
-    return outcome === 'notRun' ? undefined : outcome;
-  });
-  const flake = countFlakeEvidence(key, runs);
-  // Indexes of the runs that have a result for this test
-  const seen = outcomes.flatMap((outcome, index) => (outcome ? [index] : []));
+  const window = all.slice(-options.window);
+  const flake = countFlakeEvidence(key, window);
+  const runs = all.map(({ run }) => run);
+  const everyOutcome = runs.map((run) => outcomeIn(run, key));
+  // Indexes, into the whole history, of the runs that have a result for this test
+  const seen = everyOutcome.flatMap((outcome, index) => (outcome ? [index] : []));
   const newest = seen[seen.length - 1];
   const health: TestHealth = {
     key,
     state: 'passing',
-    outcomes,
+    outcomes: everyOutcome.slice(-options.window),
     flake,
-    isNew: seen.length === 1 && newest === runs.length - 1 && runs.length > 1,
     consecutiveFailures: 0,
   };
   if (newest === undefined) return health;
 
-  if (outcomes[newest] === 'parked') {
+  if (everyOutcome[newest] === 'parked') {
     let since = newest;
-    for (let at = seen.length - 1; at >= 0 && outcomes[seen[at]] === 'parked'; at -= 1)
+    for (let at = seen.length - 1; at >= 0 && everyOutcome[seen[at]] === 'parked'; at -= 1) {
       since = seen[at];
+    }
     const parking = runs[newest].tests[key].parking ?? { kind: 'skip' };
     return { ...health, state: 'parked', parking: { ...parking, since: toReference(runs[since]) } };
   }
 
   // The unbroken series of failures that reaches the newest result
   let streakStart: number | undefined;
-  for (let at = seen.length - 1; at >= 0 && outcomes[seen[at]] === 'failed'; at -= 1) {
+  for (let at = seen.length - 1; at >= 0 && everyOutcome[seen[at]] === 'failed'; at -= 1) {
     streakStart = seen[at];
     health.consecutiveFailures += 1;
   }
@@ -174,12 +221,21 @@ function analyseTest(
     flake.passedOnRetry > 0 ||
     flake.sameCommitDisagreements > 0 ||
     flake.flips >= options.flipThreshold;
+  const newestFailureIndex = [...seen].reverse().find((index) => everyOutcome[index] === 'failed');
+  const isInWindow = (index: number) => index >= runs.length - window.length;
 
   if (streakStart === undefined) {
-    health.state = hasFlakeEvidence ? 'flaky' : 'passing';
+    if (hasFlakeEvidence) {
+      health.state = 'flaky';
+      if (newestFailureIndex !== undefined && isInWindow(newestFailureIndex)) {
+        health.newestFailure = toReference(runs[newestFailureIndex]);
+        health.error = runs[newestFailureIndex].tests[key].error;
+      }
+    }
     return health;
   }
 
+  health.newestFailure = toReference(runs[newest]);
   health.error = runs[newest].tests[key].error;
   if (hasFlakeEvidence && health.consecutiveFailures < options.failingStreak) {
     health.state = 'flaky';
@@ -188,7 +244,7 @@ function analyseTest(
 
   health.state = 'failing';
   health.failingSince = toReference(runs[streakStart]);
-  const lastPassedIndex = [...seen].reverse().find((index) => passedAtAll(outcomes[index]));
+  const lastPassedIndex = [...seen].reverse().find((index) => passedAtAll(everyOutcome[index]));
   if (lastPassedIndex !== undefined) {
     health.lastPassed = toReference(runs[lastPassedIndex]);
   } else if (seen[0] > 0) {
@@ -200,27 +256,24 @@ function analyseTest(
 /**
  * The state of every test of a suite.
  *
- * @param history Runs of ONE suite on ONE branch, in any order. Re-runs of a run are separate
- *   records; all are used, since a re-run of the same commit is exactly what shows flakiness.
+ * @param history Runs of ONE suite on ONE branch, in any order, as far back as they are kept.
+ *   Several attempts of one run count as one run.
  */
 export function analyseSuite(history: RunRecord[], options: AnalyseOptions = {}): SuiteHealth {
   const settings = { ...DEFAULTS, ...options };
-  const runs = [...history]
-    .sort(
-      (a, b) =>
-        a.startedAt.localeCompare(b.startedAt) || a.runId - b.runId || a.runAttempt - b.runAttempt,
-    )
-    .slice(-settings.window);
+  const all = mergeAttempts(history);
+  const runs = all.map(({ run }) => run);
+  const window = runs.slice(-settings.window);
   const keys = new Set(runs.flatMap((run) => Object.keys(run.tests)));
   const tests = [...keys]
     .filter((key) => stillExists(key, runs))
     .sort()
-    .map((key) => analyseTest(key, runs, settings));
+    .map((key) => analyseTest(key, all, settings));
   const newest = runs[runs.length - 1];
   return {
     suite: newest?.suite ?? '',
     repository: newest?.repository ?? '',
-    runs: runs.map((run) => ({
+    runs: window.map((run) => ({
       ...toReference(run),
       complete: isComplete(run),
       shardsMissing: Math.max(0, run.shardCount - run.shardsReported.length),
@@ -234,7 +287,10 @@ export function analyseSuite(history: RunRecord[], options: AnalyseOptions = {})
  * usually breaks several tests at once, and one report per group is what its author needs.
  */
 export interface Incident {
-  /** Stable for as long as the group keeps its range: used to find the incident's issue again. */
+  /**
+   * Names the group for as long as it fails: the run ids of its range. Both come from the whole
+   * history, so the id does not change as the window moves on.
+   */
   id: string;
   failingSince: RunReference;
   /** Undefined when the tests have failed for as long as the history goes back. */

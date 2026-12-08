@@ -62,15 +62,20 @@ export type GitHubGet = (apiPath: string) => Promise<unknown>;
 export const gitHubGetWith =
   (token: string | undefined): GitHubGet =>
   async (apiPath) => {
-    const response = await fetch(`https://api.github.com/${apiPath}`, {
-      headers: {
-        accept: 'application/vnd.github+json',
-        'x-github-api-version': '2022-11-28',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!response.ok) return undefined;
-    return response.json();
+    try {
+      const response = await fetch(`https://api.github.com/${apiPath}`, {
+        headers: {
+          accept: 'application/vnd.github+json',
+          'x-github-api-version': '2022-11-28',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!response.ok) return undefined;
+      return await response.json();
+    } catch {
+      // No network, or a body that is not JSON: the same to a caller as a refused request
+      return undefined;
+    }
   };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

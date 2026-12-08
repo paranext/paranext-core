@@ -7,32 +7,9 @@ import { type HealthReport, type IncidentReport } from './report';
 import { type Outcome, specFileOfKey, titleOfKey } from './run-record';
 import { type SuspectReason } from './suspects';
 
-/** The newest result of one workflow on a repository's default branch. */
-export interface WorkflowStatus {
-  name: string;
-  /** GitHub's conclusion: `success`, `failure`, `cancelled`, ...; undefined while running. */
-  conclusion?: string;
-  url: string;
-  /** ISO time of the run. */
-  ranAt: string;
-}
-
-/** One repository's row on the board. */
-export interface RepositoryStatus {
-  /** `owner/name`. */
-  repository: string;
-  isPrivate: boolean;
-  workflows: WorkflowStatus[];
-  /** What automated tests its CI runs, in a few words; filled in by hand in `repositories.json`. */
-  tests?: string;
-  /** Line coverage of its unit tests in percent, when its CI publishes one. */
-  coveragePercent?: number;
-}
-
 export interface BoardData {
   generatedAt: string;
   suites: HealthReport[];
-  repositories: RepositoryStatus[];
 }
 
 const escapeHtml = (text: string) =>
@@ -119,6 +96,8 @@ function incidentCard(incident: IncidentReport, report: HealthReport): string {
   if (!incident.lastPassed) {
     suspectBlock =
       '<p class="note">Failing in every run on record: no range of changes to name.</p>';
+  } else if (incident.rangeError) {
+    suspectBlock = `<p class="note">The changes in the range could not be read: ${escapeHtml(incident.rangeError)}</p>`;
   } else if (incident.suspects.length === 0) {
     suspectBlock =
       '<p class="note">Same commit passed in the run before: nothing was merged in between. Likely flaky.</p>';
@@ -181,9 +160,7 @@ function parkedRows(report: HealthReport): string {
       if (parking?.ticket)
         ticket = `<a href="https://paratextstudio.atlassian.net/browse/${escapeHtml(parking.ticket)}">${escapeHtml(parking.ticket)}</a>`;
       else if (needsTicket(test)) ticket = '<span class="pill failed">no ticket</span>';
-      // The window bounds what "since" can say: a test parked before it shows the window's start
-      const sinceWindowStart = parking?.since.runId === report.health.runs[0]?.runId;
-      return `<tr><td class="name">${testName(test)}</td><td>${ticket}</td><td>${escapeHtml(parking?.kind ?? '')}</td><td class="${age >= PARKED_TOO_LONG_DAYS ? 'late' : ''}">${sinceWindowStart ? '≥ ' : ''}${age} d</td><td>${escapeHtml(parking?.reason ?? '')}</td></tr>`;
+      return `<tr><td class="name">${testName(test)}</td><td>${ticket}</td><td>${escapeHtml(parking?.kind ?? '')}</td><td class="${age >= PARKED_TOO_LONG_DAYS ? 'late' : ''}">${age} d</td><td>${escapeHtml(parking?.reason ?? '')}</td></tr>`;
     })
     .join('');
 }
@@ -230,28 +207,6 @@ function suiteSection(report: HealthReport): string {
   <h3>Every test</h3>
   ${gridSection(report)}
 </section>`;
-}
-
-function repositoriesSection(repositories: RepositoryStatus[]): string {
-  if (repositories.length === 0) return '';
-  const rows = repositories
-    .map((repository) => {
-      const workflows = repository.workflows.length
-        ? repository.workflows
-            .map(
-              (workflow) =>
-                `<a class="pill ${workflow.conclusion === 'success' ? 'passed' : ''}${workflow.conclusion === 'failure' ? 'failed' : ''}" href="${escapeHtml(workflow.url)}" title="${escapeHtml(`${workflow.conclusion ?? 'running'}, ${day(workflow.ranAt)}`)}">${escapeHtml(workflow.name)}</a>`,
-            )
-            .join(' ')
-        : '<span class="note">no workflows</span>';
-      const coverage =
-        repository.coveragePercent === undefined
-          ? '<span class="note">not measured</span>'
-          : `${repository.coveragePercent.toFixed(0)}%`;
-      return `<tr><td><a href="https://github.com/${escapeHtml(repository.repository)}">${escapeHtml(repository.repository.split('/')[1])}</a>${repository.isPrivate ? ' <span class="pill">private</span>' : ''}</td><td>${workflows}</td><td>${escapeHtml(repository.tests ?? '')}</td><td>${coverage}</td></tr>`;
-    })
-    .join('');
-  return `<section><h2>Repositories <small>newest run of each workflow on the default branch</small></h2><div class="scroll"><table><thead><tr><th>Repository</th><th>Workflows</th><th>Automated tests</th><th>Unit coverage</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
 const STYLE = `
@@ -323,7 +278,6 @@ export function renderBoardHtml(data: BoardData): string {
   <div class="legend">${legend}<span><i class="cell"></i>no result</span></div>
 </header>
 ${data.suites.map(suiteSection).join('\n')}
-${repositoriesSection(data.repositories)}
 </main>
 </body>
 </html>
@@ -395,27 +349,5 @@ export function renderBoardMarkdown(data: BoardData): string {
       );
     }
   });
-  if (data.repositories.length > 0) {
-    lines.push(
-      '',
-      '## Repositories',
-      '',
-      '| Repository | Workflows | Automated tests |',
-      '| --- | --- | --- |',
-    );
-    data.repositories.forEach((repository) => {
-      const workflows = repository.workflows
-        .map((workflow) => {
-          let mark = '▫️';
-          if (workflow.conclusion === 'success') mark = '🟩';
-          else if (workflow.conclusion === 'failure') mark = '🟥';
-          return `${mark} [${cellText(workflow.name)}](${workflow.url})`;
-        })
-        .join(' ');
-      lines.push(
-        `| ${repository.repository.split('/')[1]} | ${workflows || 'none'} | ${cellText(repository.tests ?? '')} |`,
-      );
-    });
-  }
   return `${lines.join('\n')}\n`;
 }

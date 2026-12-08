@@ -20,6 +20,8 @@ interface ReportAttempt {
   status?: string;
   duration?: number;
   error?: { message?: string };
+  /** Annotations added while the attempt ran, such as a `test.fail()` call in the test body. */
+  annotations?: ReportAnnotation[];
 }
 
 interface ReportTest {
@@ -105,7 +107,12 @@ function toOutcome(test: ReportTest, parking: Parking | undefined): Outcome {
 
 function toTestResult(test: ReportTest): TestResult {
   const attempts = test.results ?? [];
-  const parking = readParking(test.annotations ?? []);
+  // A call in the test body is reported on the attempt it ran in, a call around the test on the
+  // test itself; either parks it
+  const parking = readParking([
+    ...(test.annotations ?? []),
+    ...attempts.flatMap((attempt) => attempt.annotations ?? []),
+  ]);
   const outcome = toOutcome(test, parking);
   const error = outcome === 'failed' || outcome === 'flaky' ? firstErrorLine(attempts) : undefined;
   return {

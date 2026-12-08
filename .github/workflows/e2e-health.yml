@@ -4,10 +4,14 @@ name: E2E health
 # flaky or parked and which changes could have broken them, and publishes that as a board. See
 # e2e-tests/health/README.md.
 #
-# The history and the board live on the `e2e-health-data` branch, which holds nothing else: one
-# small file per run under history/, and the board as README.md and index.html.
+# Two jobs, split by what they may do. "Analyse" runs the tooling (and so downloads tsx from npm)
+# with a token that can only read. "Publish" holds the write access and runs nothing but git, gh
+# and jq on what the first job produced.
 #
-# Issues are only printed to the job summary until the repository variable E2E_HEALTH_APPLY is
+# The history and the board live on the `e2e-health-data` branch, which holds nothing else: one
+# small file per run under history/, and the board as README.md.
+#
+# Issues are only planned (see the job summary) until the repository variable E2E_HEALTH_APPLY is
 # `true`; then they are opened, updated and closed for real. The chat summary is posted only when
 # the secret E2E_HEALTH_DISCORD_WEBHOOK is set.
 
@@ -18,7 +22,9 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: 'Id of an "E2E nightly" run to record. Empty rebuilds the report from the history as it is.'
+        description:
+          'Id of an "E2E nightly" run to record. Empty rebuilds the report from the history as it
+          is.'
         type: string
         required: false
         default: ''
@@ -31,24 +37,24 @@ concurrency:
   group: e2e-health
   cancel-in-progress: false
 
+env:
+  DATA_BRANCH: e2e-health-data
+
 jobs:
-  health:
-    name: Record and report
+  analyse:
+    name: Analyse
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     permissions:
-      # Pushes the history and the board to the data branch
-      contents: write
+      contents: read
       # Downloads the nightly run's results
       actions: read
-      # Opens, updates and closes the issues
-      issues: write
+      # Reads the issues already filed, to plan against them
+      issues: read
 
     env:
-      GH_TOKEN: ${{ github.token }}
-      GITHUB_TOKEN: ${{ github.token }}
-      DATA_BRANCH: e2e-health-data
       NIGHTLY_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
     steps:
       # The whole history of the default branch: the suspects are read from `git log` between two
@@ -58,6 +64,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Read the Node.js version from package.json
         id: package_json
@@ -72,120 +79,202 @@ jobs:
       # package-lock.json resolves, so this runs what a developer runs.
       - name: Read the tsx version from package-lock.json
         id: tsx
-        run: echo "version=$(jq -r '.packages["node_modules/tsx"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(jq -r '.packages["node_modules/tsx"].version' package-lock.json)" >>
+          "$GITHUB_OUTPUT"
 
-      - name: Check out the data branch
+      - name: Read the history so far
         run: |
+          mkdir -p history out/history
           if git fetch origin "$DATA_BRANCH"; then
-            git worktree add ../health-data "origin/$DATA_BRANCH"
+            # Only the records: nothing else on the data branch is read
+            git archive FETCH_HEAD history 2>/dev/null | tar -x || echo "The data branch has no history yet"
           else
-            echo "No $DATA_BRANCH branch yet: starting one"
-            git worktree add --orphan -b "$DATA_BRANCH" ../health-data
+            echo "No $DATA_BRANCH branch yet: this run starts the history"
           fi
-          mkdir -p ../health-data/history
 
+      # Only a run that tested a commit of the default branch, in this repository, speaks for the
+      # repository. A nightly started by hand on a feature branch is that branch owner's business
+      # (see e2e-tests/CLAUDE.md) and is not recorded.
       - name: Read the nightly run
         id: nightly
         if: ${{ env.NIGHTLY_RUN_ID != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$NIGHTLY_RUN_ID" > nightly-run.json
           if [ "$(jq -r '.path' nightly-run.json)" != ".github/workflows/e2e-nightly.yml" ]; then
             echo "::error title=Not a nightly run::Run $NIGHTLY_RUN_ID is not a run of e2e-nightly.yml"
             exit 1
           fi
+          head_sha=$(jq -r '.head_sha' nightly-run.json)
+          if [ "$(jq -r '.head_repository.full_name' nightly-run.json)" != "$GITHUB_REPOSITORY" ] \
+            || ! git merge-base --is-ancestor "$head_sha" "origin/$DEFAULT_BRANCH"; then
+            echo "::notice title=Run not recorded::Run $NIGHTLY_RUN_ID did not test a commit of $DEFAULT_BRANCH, so it is not part of the history."
+            echo "record=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           {
-            echo "HEALTH_RUN_ID=$NIGHTLY_RUN_ID"
-            echo "HEALTH_RUN_ATTEMPT=$(jq -r '.run_attempt' nightly-run.json)"
-            echo "HEALTH_EVENT=$(jq -r '.event' nightly-run.json)"
-            echo "HEALTH_SHA=$(jq -r '.head_sha' nightly-run.json)"
-            echo "HEALTH_STARTED_AT=$(jq -r '.run_started_at' nightly-run.json)"
-          } >> "$GITHUB_ENV"
-          # A branch name is free text: pass it through a file, never through the shell
-          {
-            echo "HEALTH_BRANCH<<end-of-branch-$NIGHTLY_RUN_ID"
-            jq -r '.head_branch' nightly-run.json
-            echo "end-of-branch-$NIGHTLY_RUN_ID"
-          } >> "$GITHUB_ENV"
+            echo "record=true"
+            echo "attempt=$(jq -r '.run_attempt' nightly-run.json)"
+            echo "event=$(jq -r '.event' nightly-run.json)"
+            echo "sha=$head_sha"
+            echo "started_at=$(jq -r '.run_started_at' nightly-run.json)"
+          } >> "$GITHUB_OUTPUT"
 
       # A part that failed before the specs ran uploaded nothing; the record then says that part
-      # did not report, and the download finding no artifact at all is not an error.
+      # did not report. A run with no results at all is not recorded.
       - name: Download the per-test results
-        if: ${{ env.NIGHTLY_RUN_ID != '' }}
+        if: ${{ steps.nightly.outputs.record == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p reports
           gh run download "$NIGHTLY_RUN_ID" --dir reports --pattern 'playwright-results-e2e-nightly-*-results' \
             || echo "::warning title=No per-test results::Run $NIGHTLY_RUN_ID has no per-test results to download"
 
+      # `--shards` is the number of parts e2e-nightly.yml splits the suite into: keep the two equal.
       - name: Record the run
-        if: ${{ env.NIGHTLY_RUN_ID != '' }}
+        if: ${{ steps.nightly.outputs.record == 'true' }}
         env:
           TSX_VERSION: ${{ steps.tsx.outputs.version }}
+          HEALTH_RUN_ID: ${{ env.NIGHTLY_RUN_ID }}
+          HEALTH_RUN_ATTEMPT: ${{ steps.nightly.outputs.attempt }}
+          HEALTH_EVENT: ${{ steps.nightly.outputs.event }}
+          HEALTH_SHA: ${{ steps.nightly.outputs.sha }}
+          HEALTH_STARTED_AT: ${{ steps.nightly.outputs.started_at }}
+          HEALTH_BRANCH: ${{ env.DEFAULT_BRANCH }}
         run: |
           npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts record \
-            --reports reports --shards 8 --out ../health-data/history
+            --reports reports --shards 8 --out out/history
+          cp out/history/*.json history/ 2>/dev/null || true
 
-      - name: Build the report
+      - name: Build the report, the board and the issue plan
         env:
           TSX_VERSION: ${{ steps.tsx.outputs.version }}
+          # Read-only: looks up pull requests and the issues already filed
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts report \
-            --history ../health-data/history --out health-report.json
-          npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts board \
-            --report health-report.json --out ../health-data
-          npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts digest \
-            --report health-report.json \
-            --board-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$DATA_BRANCH#readme" > digest.md
-          cat digest.md >> "$GITHUB_STEP_SUMMARY"
-          mkdir -p health-board
-          cp ../health-data/index.html ../health-data/README.md health-report.json health-board/
-
-      - name: Publish the history and the board
-        working-directory: ../health-data
-        run: |
-          git add history README.md index.html
-          if git diff --cached --quiet; then
-            echo "Nothing changed"
+          if ! ls history/*.json > /dev/null 2>&1; then
+            echo "::notice title=No history yet::Nothing has been recorded, so there is nothing to report."
             exit 0
           fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit --quiet --message "E2E health after run ${NIGHTLY_RUN_ID:-none}"
-          git push origin "HEAD:refs/heads/$DATA_BRANCH"
-
-      - name: Upload the report and the board
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-health
-          retention-days: 30
-          path: health-board/
-
-      # Prints the plan to the job summary; sends it only when E2E_HEALTH_APPLY is `true`. The
-      # report reads the default branch's runs alone, so a nightly started by hand on a feature
-      # branch is recorded but never opens an issue.
-      - name: Open, update and close issues
-        env:
-          TSX_VERSION: ${{ steps.tsx.outputs.version }}
-          APPLY: ${{ vars.E2E_HEALTH_APPLY }}
-        run: |
-          issue_args=(--report health-report.json)
-          if [ "$APPLY" = "true" ]; then
-            issue_args+=(--apply)
-          fi
+          health() { npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts "$@"; }
+          health report --history history --branch "$DEFAULT_BRANCH" --out out/health-report.json
+          health board --report out/health-report.json --out out
+          health digest --report out/health-report.json \
+            --board-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$DATA_BRANCH#readme" > out/digest.md
+          health issues --report out/health-report.json --out out/issue-plan.json > issue-plan.txt
           {
+            cat out/digest.md
             echo
             echo '<details><summary>Issue plan</summary>'
             echo
             echo '````text'
-            npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts issues "${issue_args[@]}"
+            cat issue-plan.txt
             echo '````'
             echo
             echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Also after a failed report: the run's record must not be lost with it
+      - name: Upload the results of the analysis
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-health
+          retention-days: 30
+          path: out/
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish
+    needs: analyse
+    # Also when the analysis failed part-way: whatever it recorded is still published
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      # Pushes the history and the board to the data branch
+      contents: write
+      # Opens, updates and closes the issues
+      issues: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APPLY: ${{ vars.E2E_HEALTH_APPLY }}
+      DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
+      NIGHTLY_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+
+      - name: Download the results of the analysis
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-health
+          path: out
+
+      - name: Publish the history and the board
+        if: ${{ steps.download.outcome == 'success' }}
+        run: |
+          if git fetch origin "$DATA_BRANCH"; then
+            git worktree add ../health-data FETCH_HEAD
+          else
+            git worktree add --orphan -b "$DATA_BRANCH" ../health-data
+          fi
+          mkdir -p ../health-data/history
+          cp out/history/*.json ../health-data/history/ 2>/dev/null || true
+          if [ -f out/README.md ]; then
+            cp out/README.md ../health-data/README.md
+          fi
+          cd ../health-data
+          git add --all history
+          if [ -f README.md ]; then
+            git add README.md
+          fi
+          if git diff --cached --quiet; then
+            echo "Nothing changed"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "E2E health after run ${NIGHTLY_RUN_ID:-none}"
+          git push origin "HEAD:refs/heads/$DATA_BRANCH"
+
+      # Every value goes from the plan into a file or a quoted variable, never into the script text.
+      - name: Open, update and close issues
+        if: ${{ env.APPLY == 'true' && hashFiles('out/issue-plan.json') != '' }}
+        run: |
+          count=$(jq 'length' out/issue-plan.json)
+          for index in $(seq 0 $((count - 1))); do
+            action() { jq -r ".[$index]$1" out/issue-plan.json; }
+            kind=$(action '.kind')
+            case "$kind" in
+              create)
+                action '.body' > issue-body.md
+                gh issue create --title "$(action '.title')" --body-file issue-body.md \
+                  --label "$(action '.labels | join(",")')"
+                ;;
+              update)
+                action '.body' > issue-body.md
+                gh issue edit "$(action '.number')" --body-file issue-body.md
+                ;;
+              close)
+                gh issue close "$(action '.number')" --reason completed --comment "$(action '.comment')"
+                ;;
+              *)
+                echo "::error title=Unknown issue action::$kind"
+                exit 1
+                ;;
+            esac
+          done
+
       - name: Post the summary to Discord
-        env:
-          DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
-        if: ${{ env.DISCORD_WEBHOOK != '' && env.NIGHTLY_RUN_ID != '' }}
+        if: ${{ env.DISCORD_WEBHOOK != '' && env.NIGHTLY_RUN_ID != '' && hashFiles('out/digest.md') != '' }}
         run: |
           # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
-          jq -n --rawfile content digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \
+          jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \
             | curl --fail --silent --show-error -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK"
