@@ -28,7 +28,8 @@ vi.mock('os', () => {
     totalmem: vi.fn(() => 8 * 1073741824 + 300000),
     release: vi.fn(() => '10.0.release'),
     arch: vi.fn(() => 'x64'),
-    platform: vi.fn(() => 'win32'),
+    // Not any CI runner's platform, so the test fails if the code reads the real one
+    platform: vi.fn(() => 'freebsd'),
   };
   return { default: mock, ...mock };
 });
@@ -148,7 +149,7 @@ describe('getFeedbackSystemDetails', () => {
     const details = await getFeedbackSystemDetails();
     expect(details.osVersion).toBe('11.0.26000');
     expect(details.osArch).toBe('x64');
-    expect(details.osPlatform).toBe('win32');
+    expect(details.osPlatform).toBe('freebsd');
     // The mock's 8 GiB + 300000 bytes is 8192.29 MB
     expect(details.totalMemoryMb).toBe(8192);
     expect(details.displayScale).toBe(1.25);

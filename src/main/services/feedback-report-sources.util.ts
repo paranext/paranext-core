@@ -83,7 +83,7 @@ export async function getFeedbackSystemDetails(): Promise<FeedbackSystemDetails>
   ]);
 
   return {
-    osPlatform: process.platform,
+    osPlatform: os.platform(),
     osVersion: process.getSystemVersion() || os.release(),
     osArch: os.arch(),
     ...getGraphics(gpuInfo),
