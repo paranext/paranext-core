@@ -447,7 +447,8 @@ export function handleTabDragWindowClosed(windowId: string): void {
 
 /**
  * Register the two requests a source window sends. Call during main-process startup, before any
- * window is created.
+ * window is created. Only a window's renderer may call them: `request-access.data.ts` restricts
+ * them, whatever a registration declares.
  */
 export async function startTabDragSessionService(): Promise<void> {
   app.on('will-quit', () => ghost.dispose());
@@ -487,7 +488,6 @@ export async function startTabDragSessionService(): Promise<void> {
           },
         },
       },
-      { allowedCallers: ['renderer'] },
     ),
     networkService.registerRequestHandler(
       TAB_DRAG_END_REQUEST_TYPE,
@@ -513,7 +513,6 @@ export async function startTabDragSessionService(): Promise<void> {
           result: { name: 'return value', schema: { type: 'null' } },
         },
       },
-      { allowedCallers: ['renderer'] },
     ),
   ]);
 }
