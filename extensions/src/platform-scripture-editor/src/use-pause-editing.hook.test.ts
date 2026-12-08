@@ -100,9 +100,10 @@ describe('usePauseEditing', () => {
     },
   );
 
-  // The editor's right-click menu opens from a `contextmenu` listener on its root and runs its Cut
-  // and Paste as editor commands, which raise no `cut` or `paste` event; so the menu is kept shut.
-  it("opens neither the editor's right-click menu nor the browser's while paused", () => {
+  // A `contextmenu` listener on the editor root (the editor package's own menu, where a host shows
+  // it) never sees the event, and the browser's menu is kept shut. The platform's right-click menu
+  // listens on the document, ahead of this hook; the web view turns it off while a chapter loads.
+  it("opens neither a right-click menu on the editor root nor the browser's while paused", () => {
     const word = document.createElement('span');
     editor.root.appendChild(word);
     const editorCapturing = vi.fn();

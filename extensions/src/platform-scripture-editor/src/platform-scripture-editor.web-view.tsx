@@ -5515,6 +5515,9 @@ function PlatformScriptureEditor({
   // wrapper, not `editorContainerRef`: that also holds the footnotes pane, its row editor and the
   // header alerts, none of which this menu serves. It is enabled in every state that shows the
   // text, read-only, Preview and resources included: the menu's own conditions decide its items.
+  // It is off while the next chapter loads, when the text on screen is the chapter being left and
+  // edits are held off (`usePauseEditing`): its listener runs on the document ahead of that hook's,
+  // so the hook cannot hold the right-click off for it.
   const trackEditorContextMenuRequest = useContextMenuRequestLog({
     webViewId,
     editorName: 'editor',
@@ -5523,7 +5526,7 @@ function PlatformScriptureEditor({
   });
   const { dismiss: dismissEditorContextMenu } = useEditorContextMenu({
     containerRef: mainEditorWrapperRef,
-    isEnabled: isEditorTextShown,
+    isEnabled: isEditorTextShown && !isUsjFromPdpLoading,
     hasNonTextSelection: () => !!editorRef.current?.getSelectedParaMarker(),
     requestMenu: (request) =>
       trackEditorContextMenuRequest(

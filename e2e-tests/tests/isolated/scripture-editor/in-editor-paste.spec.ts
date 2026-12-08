@@ -62,12 +62,14 @@ import {
   waitForSaveToSettle,
 } from '../../../fixtures/no-unasked-edits.body';
 import {
+  contextMenuItem,
   EDITOR_HAMBURGER_SELECTOR,
   findScriptureEditorFrame,
   getSampleProjectChapterUsfm,
   makeSampleProjectEditable,
   navigateToolbarBcv,
   openEditableScriptureEditorForProject,
+  platformContextMenu,
   rewriteSampleProjectChapterUsfm,
   SAMPLE_WEB_PROJECT_ID,
   sendCommandWithId,
@@ -303,7 +305,8 @@ test.describe('the editor’s own paste in Simple mode’s paragraph-structure v
     });
 
     await test.step('the right-click menu’s Paste lands in the editor, which keeps the focus', async () => {
-      const contextMenu = editorFrame.locator('.typeahead-popover.auto-embed-menu');
+      // The platform's own menu, in the app window's top document rather than the editor frame.
+      const contextMenu = platformContextMenu(mainPage);
       await expectPastedAt(CONTEXT_MENU_POINT, COPIED_USFM, async () => {
         // Right-clicked at the caret, on the left edge of the character after it, so the click
         // leaves the caret where the paste belongs.
@@ -322,8 +325,8 @@ test.describe('the editor’s own paste in Simple mode’s paragraph-structure v
           .boundingBox();
         if (!frameBox) throw new Error('The editor frame has no bounding box');
         await mainPage.mouse.click(frameBox.x + at.x, frameBox.y + at.y, { button: 'right' });
-        await expect(contextMenu).toBeAttached({ timeout: 15_000 });
-        await contextMenu.getByRole('option', { name: 'Paste', exact: true }).click();
+        await expect(contextMenu).toBeVisible({ timeout: 15_000 });
+        await (await contextMenuItem(contextMenu, 'Paste')).click();
       });
       await expect(contextMenu).not.toBeAttached({ timeout: 15_000 });
       await expect

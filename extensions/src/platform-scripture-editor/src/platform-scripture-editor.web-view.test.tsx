@@ -97,8 +97,9 @@ const {
     /** Stands in for `logger.debug`. */
     mockLoggerDebug: vi.fn(),
     /**
-     * What the footnotes pane's row editor's inner editor exposes through its ref; the main editor's
-     * handle when unset. The row editor is the stubbed editor instance given no selection handler.
+     * What the footnotes pane's row editor's inner editor exposes through its ref; the main
+     * editor's handle when unset. The row editor is the stubbed editor instance given no selection
+     * handler.
      */
     rowEditorHandle: { current: undefined as unknown },
     /** The `onSelectProjectMenuItem` the toolbar was last rendered with. */
@@ -2152,6 +2153,26 @@ describe('Scripture editor right-click menu', () => {
       expect(screen.queryByTestId('editorial')).not.toBeInTheDocument();
 
       await expectNoRequestOn(document.querySelector('svg.tw\\:animate-spin'));
+    });
+
+    it('opens no menu while the next chapter loads behind the chapter being left', async () => {
+      // The chapter being left stays on screen while the next one loads, as the real hook keeps
+      // its last value; the right-click menu must not offer its items for that text.
+      const chapterOne = chapterWithText;
+      chapterUsjFor.current = (chapterNum) =>
+        chapterNum === 1 ? [chapterOne, false] : [chapterOne, true];
+      stubEditor();
+      const tab = await renderEditor();
+      // Positive control: the same text is served before the switch.
+      await rightClick(screen.getByTestId('editorial'));
+      expect(mockShowContextMenu).toHaveBeenCalledTimes(1);
+      mockShowContextMenu.mockClear();
+
+      await tab.rerender({ chapterNum: 2 });
+      expect(screen.getByTestId('editorial')).toBeInTheDocument();
+
+      await rightClick(screen.getByTestId('editorial'));
+      expect(mockShowContextMenu).not.toHaveBeenCalled();
     });
 
     it('opens no menu on the banner shown while a setting cannot be read', async () => {
