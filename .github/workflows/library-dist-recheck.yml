@@ -22,6 +22,7 @@ env:
   STATUS_CONTEXT: Library dist current
   PENDING_DESCRIPTION: Re-checking after a library change on the base branch
   FAILED_DESCRIPTION: Could not re-check; push a commit to run the check again
+  NOT_CHECKED_DESCRIPTION: Not checked yet; merge the base branch or push a commit to run the check
 
 jobs:
   recheck-open-pull-requests:
@@ -205,8 +206,13 @@ jobs:
               continue
             fi
             RUN="$PICKED"
+            # A head with no check run, such as one pushed before the check existed, has nothing to
+            # re-run. Its next push runs the check. It is not a re-check error, so it does not fail
+            # this job, but it must not be left pending or keep a success checked against an older
+            # base.
             if [ -z "$RUN" ]; then
-              mark_failed "$PR" "No check run found at $SHA" "$SHA"
+              echo "::notice::No check run at $SHA; pull request #$PR is checked on its next push"
+              set_status "$SHA" failure "$NOT_CHECKED_DESCRIPTION" || FAILED=1
               continue
             fi
             read -r ID STATUS <<< "$RUN"
