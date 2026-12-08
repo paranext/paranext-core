@@ -9460,9 +9460,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   and neither do the lines a merge brings in from the other branch. The one exception: the boundary
   check reads every line of a file moved into another process directory, since its imports are new
   to that process. The localization check skips code that never ships (tests, test support,
-  Storybook) and comments, where placeholder keys are often made up, and looks keys up in the
-  staged string files, so a key must be committed with the code that uses it. Whole files would
-  block edits: as of 2026-11-24, 82 tracked files held `%…%` tokens with no defined key (mostly
+  Storybook) and comments, where placeholder keys are often made up. It counts a key as defined
+  where `shipped-locale-assets.test.ts` does (an English value, or a `fallbackKey` redirect onto
+  one), reading the staged string files, so a key must be committed with the code that uses it.
+  Whole files would block edits: as of 2026-11-24, 82 tracked files held `%…%` tokens with no defined key (mostly
   placeholders in comments and tests) and 7 held imports the boundary check rejects. CI runs the
   `.eslintrc.strict.js` rules on the TypeScript files a pull request changes outside `lib/` and
   `extensions/` (the scope the hook used), and the analyzer tests, as steps in the Linux build job.
@@ -9479,9 +9480,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Consequences:** Commits are no slower than before on most branches, and nothing depends on the
   branch name. A pull request that touches a file with existing `.eslintrc.strict.js` errors must fix
   them. The 94 existing C# analyzer warnings show in every build until they are fixed; nothing fails
-  a build on them yet. Revisit when the existing violations are fixed (open work: PT-5126): then the
-  strict ESLint rules can cover the whole repository, and CI can treat the analyzer warnings as
-  errors.
+  a build on them yet. Since only added lines are read, a key renamed or removed in a string file is
+  not caught where an unchanged line still uses it; existing keys are deprecated rather than
+  removed (see "Existing Strings Are Immutable" in the Localization Guide), and
+  `shipped-locale-assets.test.ts` catches it for the keys `platform-bible-react` exports. Revisit
+  when the existing violations are fixed (open work: PT-5126): then the strict ESLint rules can
+  cover the whole repository, and CI can treat the analyzer warnings as errors.
 - **Source:** PT-5035.
 
 ## adr-primary-window-owns-app-lifetime: The primary window's close decides whether the app quits; the role stays a role

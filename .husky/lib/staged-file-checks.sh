@@ -15,6 +15,10 @@
 readonly EXIT_LOCALIZATION=9
 readonly EXIT_ARCHITECTURE=10
 
+# This file's directory, which holds the helper scripts it runs
+STAGED_FILE_CHECKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly STAGED_FILE_CHECKS_DIR
+
 # Prints a `<path><TAB><line>` record for each line the index adds relative to the given commit.
 # Usage: added_lines_against [--with-moves] [<commit>]
 # With no commit given it diffs against HEAD, or against nothing before the first commit, when every
@@ -122,7 +126,9 @@ run_localization_check() {
   #   pages, which define their own strings).
   # - A line that starts with a comment marker (//, /* or *), and a `//` comment after code. A line
   #   inside a block comment that starts with anything else is still read, so a placeholder there
-  #   has to be reworded. A `//` counts only after whitespace, so the one in a URL does not.
+  #   has to be reworded. A `//` counts only after whitespace, so the one in a URL does not, but a
+  #   ` //` inside a string does, and any key after it on that line goes unchecked: telling a
+  #   string from a comment needs a tokenizer.
   local keys_used
   keys_used=$(get_added_lines |
     awk -F'\t' '
@@ -138,19 +144,19 @@ run_localization_check() {
     return 0
   fi
 
-  # The staged copies of en.json and the extensions' localizedStrings.json files, so a key passes
-  # only if the commit includes it
-  local staged_strings strings_file
-  staged_strings=$(
-    git show :assets/localization/en.json 2>/dev/null
-    git -c core.quotePath=false ls-files -- 'extensions/src/*/contributions/localizedStrings.json' |
-      while IFS= read -r strings_file; do git show ":$strings_file" 2>/dev/null; done
-  )
+  # Every key with an English value, read from the staged copies so a key passes only if the commit
+  # includes it; english-localization-keys.js says which sources count
+  local defined_keys
+  if ! defined_keys=$(node "$STAGED_FILE_CHECKS_DIR/english-localization-keys.js"); then
+    error_msg "Could not read the staged localization files" \
+      "Fix the error above in the staged en.json, metadata.json or localizedStrings.json"
+    return $EXIT_LOCALIZATION
+  fi
 
   # Check each key is defined; -F, because a key's dots are not wildcards
   local missing_keys=()
   while IFS= read -r key; do
-    if printf '%s\n' "$staged_strings" | grep -qF "\"$key\""; then
+    if printf '%s\n' "$defined_keys" | grep -qxF -- "$key"; then
       continue
     fi
     missing_keys+=("$key")
