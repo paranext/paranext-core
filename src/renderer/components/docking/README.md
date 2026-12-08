@@ -262,6 +262,12 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   lose its splits silently); a `.dock-panel` element is replaced only by remounting its `DockPanel`
   (`DockBox` keys it by panel id, and `DragDropDiv` keeps its element), which remounts the join
   zone too, so `TabGroupJoinDropZone` looks the element up once per drag.
+- **Values copied from rc-dock:** `getRequestedSplitDepth` in `cross-window-drop-target.util.ts`
+  repeats `DockDropEdge.getDirection`'s thresholds as `SPLIT_EDGE_MAX_MEASURED_LENGTH` (500 px),
+  `NEAR_EDGE_FRACTION` / `NEAR_EDGE_SPLIT_DEPTH` (within 0.075 asks for depth 3) and
+  `CLOSE_TO_EDGE_FRACTION` / `CLOSE_TO_EDGE_SPLIT_DEPTH` (within 0.15 asks for depth 1), and
+  `getActualSplitDepth` repeats `DockDropEdge.getActualDepth`. Keep them equal to rc-dock's, or a
+  tab dropped from another window splits a different box than a drag inside the window would.
 - **A release outside the window:** rc-dock keeps receiving the pointer while its button is held
   outside the window, and ends its drag normally (drag-state listeners get `null`) on a release
   there. The drag tracker relies on that to report the end of a drag that left the window.

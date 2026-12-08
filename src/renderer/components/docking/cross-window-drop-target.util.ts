@@ -194,10 +194,42 @@ export function hitTestCrossWindowDock(
 }
 
 /**
+ * The most a content's width or height counts for, in px, when {@link getRequestedSplitDepth}
+ * measures how close a point is to its edge. Copied from rc-dock's `DockDropEdge.getDirection`
+ * (`node_modules/rc-dock/src/DockDropEdge.tsx`), which caps the drop layer's width and height at
+ * this value; keep the two equal so a drop from another window splits where a drop inside the
+ * window would.
+ */
+const SPLIT_EDGE_MAX_MEASURED_LENGTH = 500;
+/**
+ * A point within this fraction of the measured length from an edge asks for
+ * {@link NEAR_EDGE_SPLIT_DEPTH}. Copied from rc-dock's `DockDropEdge.getDirection`.
+ */
+const NEAR_EDGE_FRACTION = 0.075;
+/**
+ * The depth a point within {@link NEAR_EDGE_FRACTION} of an edge asks for. Copied from rc-dock's
+ * `DockDropEdge.getDirection`.
+ */
+const NEAR_EDGE_SPLIT_DEPTH = 3;
+/**
+ * A point within this fraction of the measured length from an edge, but not within
+ * {@link NEAR_EDGE_FRACTION}, asks for {@link CLOSE_TO_EDGE_SPLIT_DEPTH}. Copied from rc-dock's
+ * `DockDropEdge.getDirection`.
+ */
+const CLOSE_TO_EDGE_FRACTION = 0.15;
+/**
+ * The depth a point within {@link CLOSE_TO_EDGE_FRACTION} of an edge asks for. Copied from rc-dock's
+ * `DockDropEdge.getDirection`.
+ */
+const CLOSE_TO_EDGE_SPLIT_DEPTH = 1;
+
+/**
  * How far out a split at `point` reaches, by how close the point is to the content's edge, with
- * rc-dock's own thresholds (`DockDropEdge.getDirection`): within 7.5% of the length (normalized by
- * at most 500 px, as rc-dock does) asks for depth 3, within 15% for depth 1, otherwise 0. These are
- * requests: {@link getActualSplitDepth} turns them into how many boxes the layout really allows.
+ * rc-dock's own thresholds (`DockDropEdge.getDirection`): within {@link NEAR_EDGE_FRACTION} of the
+ * length (counted as at most {@link SPLIT_EDGE_MAX_MEASURED_LENGTH} px, as rc-dock does) asks for
+ * {@link NEAR_EDGE_SPLIT_DEPTH}, within {@link CLOSE_TO_EDGE_FRACTION} for
+ * {@link CLOSE_TO_EDGE_SPLIT_DEPTH}, otherwise 0. These are requests: {@link getActualSplitDepth}
+ * turns them into how many boxes the layout really allows.
  *
  * @returns The requested depth; 0 for a point outside `contentRect` or a rect with no area
  */
@@ -208,8 +240,8 @@ export function getRequestedSplitDepth(
   const width = contentRect.right - contentRect.left;
   const height = contentRect.bottom - contentRect.top;
   if (!(width > 0) || !(height > 0)) return 0;
-  const widthRate = Math.min(width, 500);
-  const heightRate = Math.min(height, 500);
+  const widthRate = Math.min(width, SPLIT_EDGE_MAX_MEASURED_LENGTH);
+  const heightRate = Math.min(height, SPLIT_EDGE_MAX_MEASURED_LENGTH);
   const nearest = Math.min(
     (point.x - contentRect.left) / widthRate,
     (contentRect.right - point.x) / widthRate,
@@ -217,8 +249,8 @@ export function getRequestedSplitDepth(
     (contentRect.bottom - point.y) / heightRate,
   );
   if (!(nearest >= 0)) return 0;
-  if (nearest < 0.075) return 3;
-  if (nearest < 0.15) return 1;
+  if (nearest < NEAR_EDGE_FRACTION) return NEAR_EDGE_SPLIT_DEPTH;
+  if (nearest < CLOSE_TO_EDGE_FRACTION) return CLOSE_TO_EDGE_SPLIT_DEPTH;
   return 0;
 }
 
