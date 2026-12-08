@@ -118,11 +118,9 @@ it from there (`src/main/services/tab-drag-session.util.ts`). This folder holds 
   main process when a tab starts and stops being dragged, with its tab group's geometry. A whole tab
   group, a floating group rc-dock drags as a group, and a tab that is not a web view are not
   tracked.
-- `cross-window-dock.util.ts` holds this window's rc-dock instance. It docks a tab dropped from
-  another window (`placeTabInDock`, with the same `dockMove` an in-window drop makes). The drop
-  target in `src/renderer/services/tab-drop-target.service.ts` is to read it to show where a tab
-  would land; that is open work (PT-5132). `PapiDockLayout` deliberately offers neither: it is
-  public API.
+- A tab dropped from another window lands where "Move tab to window" puts it. Docking it where it
+  was dropped, and showing where it would land while it is dragged over this window
+  (`src/renderer/services/tab-drop-target.service.ts`), is open work (PT-5132).
 
 See `adr-cross-window-tab-drag-coordinated-by-main` in `.context/standards/Architecture-Decisions.md`.
 
@@ -192,13 +190,8 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   cleared before the `null` call, which `isTabOrTabGroupDragRunning` relies on);
   `DockContext.setDropRect(element, 'middle', source)` (sizes the
   indicator from `element.getBoundingClientRect()`; `'remove'` clears only a matching `source`);
-  `DockContext.dockMove(source, panel, 'middle')` (appends and selects the moved tab), and
-  `dockMove(tab, panel, side)` / `dockMove(tab, tab, 'before-tab' | 'after-tab')` for a tab dropped
-  from another window;
-  `DockContext.getRootElement()` (searched for `.dock-panel[data-dockid]`, and by the drag tracker);
-  `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
-  `DockDropEdge.getDirection`'s split rule (a normalized distance under 0.3 of `min(side, 500)`,
-  mirrored by `getTabGroupDropRegion` and pinned by its test against rc-dock's own code);
+  `DockContext.dockMove(source, panel, 'middle')` (appends);
+  `DockLayout.getRootElement()` and `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
   `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock` (read only by `DockDropLayer`
   and `DockDropEdge`, keyed on the dragged item's group, and never by `dockMove`).
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged

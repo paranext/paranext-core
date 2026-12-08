@@ -280,8 +280,7 @@ const controller = new TabDragSessionController({
     },
   },
   // Both moves are the user's own act, so the window the tab lands in comes to the front
-  moveToWindow: (webViewId, windowId, placement) =>
-    moveWebView(webViewId, { kind: 'window', windowId, placement }, true),
+  moveToWindow: (webViewId, windowId) => moveWebView(webViewId, { kind: 'window', windowId }, true),
   moveToNewWindow: (webViewId, placement) =>
     moveWebView(webViewId, { kind: 'new', placement }, true),
   ghost,
