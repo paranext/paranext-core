@@ -552,6 +552,20 @@ describe('tab drag session service', () => {
     expect(page).not.toContain('#2b2b2b');
   });
 
+  it('gives the label window an opaque background even when the theme’s overlay color has alpha', async () => {
+    // A window's `backgroundColor` reads 8-digit hex as #AARRGGBB, CSS as #RRGGBBAA
+    mocks.themeCssVariables.value = {
+      ...THEME_CSS_VARIABLES,
+      popover: 'oklch(0.228 0.013 107.4 / 80%)',
+    };
+
+    const { label, page } = await getLabelPage('Ruth');
+
+    const opaque = chroma(THEME_CSS_VARIABLES.popover).hex();
+    expect(label.options.backgroundColor).toBe(opaque);
+    expect(page).toContain(`background:${opaque}`);
+  });
+
   it("shows a tab title's markup as text in the label's page, never as markup", async () => {
     const { page } = await getLabelPage('<b>&"x"</b>');
 

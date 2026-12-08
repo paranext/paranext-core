@@ -135,17 +135,20 @@ function getOsLabelColors(): LabelColors {
  * theme's CSS variables, and because a theme can come from an extension: a value that is not a
  * color never reaches the page. If any of the three is missing or not a color, all three fall back
  * to the OS's light or dark colors, so the label never mixes the two.
+ *
+ * The background is made opaque: it is also the label window's `backgroundColor`, which reads an
+ * 8-digit hex as `#AARRGGBB` where CSS reads `#RRGGBBAA`.
  */
 function getLabelColors(): LabelColors {
   try {
     const { cssVariables } = getCurrentThemeSync();
-    const toHex = (name: string) => {
+    const toHex = (name: string, opaque = false) => {
       const value = cssVariables[name];
       if (!value) throw new Error(`the theme has no '${name}' color`);
-      return chroma(value).hex();
+      return opaque ? chroma(value).alpha(1).hex() : chroma(value).hex();
     };
     return {
-      background: toHex('popover'),
+      background: toHex('popover', true),
       text: toHex('popover-foreground'),
       border: toHex('border'),
     };
