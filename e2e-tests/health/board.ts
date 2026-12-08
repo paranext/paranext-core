@@ -293,7 +293,8 @@ const OUTCOME_MARK: Record<Outcome | 'none', string> = {
   none: '▫️',
 };
 
-const cellText = (text: string) => text.replace(/\|/g, '\\|');
+/** Text for a Markdown table cell: a `|` would end the cell, so it is shown as `¦`. */
+const cellText = (text: string) => text.replace(/\|/g, '¦');
 
 /** The board as Markdown, for the README of a repository that serves as the board. */
 export function renderBoardMarkdown(data: BoardData): string {

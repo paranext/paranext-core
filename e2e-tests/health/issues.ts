@@ -51,7 +51,13 @@ const specName = (file: string) => file.split('/').pop() ?? file;
  *
  * @types/node", fixes #123 ); inside a code span it stays text.
  */
-const code = (text: string) => `\`${text.replace(/`/g, "'").replace(/\|/g, '\\|')}\``;
+const code = (text: string) => `\`${text.replace(/`/g, "'")}\``;
+
+/**
+ * {@link code} for a table cell. A `|` would end the cell, and a table has no way to keep one inside
+ * a code span that does not also change what a backslash means, so it is shown as `¦`.
+ */
+const cellCode = (text: string) => code(text.replace(/\|/g, '¦'));
 
 const REASON_TEXT: Record<SuspectReason, string> = {
   onlyChange: 'the only change in the range',
@@ -91,8 +97,8 @@ function suspectRow(suspect: Suspect, repository: string): string {
   const author = change.authorLogin ?? change.authorName;
   const reasons = suspect.reasons.map((reason) => REASON_TEXT[reason]).join('; ');
   const evidence =
-    suspect.evidenceFiles.length > 0 ? ` (${suspect.evidenceFiles.map(code).join(', ')})` : '';
-  return `| ${changeLink(suspect, repository)} | ${code(change.title)} | ${author ? code(author) : 'unknown'} | ${reasons}${evidence} |`;
+    suspect.evidenceFiles.length > 0 ? ` (${suspect.evidenceFiles.map(cellCode).join(', ')})` : '';
+  return `| ${changeLink(suspect, repository)} | ${cellCode(change.title)} | ${author ? cellCode(author) : 'unknown'} | ${reasons}${evidence} |`;
 }
 
 function suspectsSection(incident: IncidentReport, repository: string): string[] {

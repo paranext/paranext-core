@@ -79,8 +79,9 @@ describe('planIssues', () => {
     expect(action.body.indexOf('| #12 |')).toBeLessThan(action.body.indexOf('| #13 |'));
     expect(action.body).toContain('@find-author: could you take a look?');
     expect(action.body).not.toContain('@docs-author');
-    // A pipe in a title would break the table
-    expect(action.body).toContain('`Update the docs \\| and tables (#13)`');
+    // A pipe in a title would end its table cell
+    expect(action.body).toContain('`Update the docs ¦ and tables (#13)`');
+    expect(action.body).not.toContain('docs |');
   });
 
   it('mentions nobody when no change stands out', async () => {
@@ -359,7 +360,7 @@ describe('the digest and the board', () => {
     );
     expect(digest).toContain('**Flaky**: 1 test(s) in dock.spec.ts');
     expect(digest).toContain('1 without a ticket');
-    expect(digest.endsWith('https://board.example')).toBe(true);
+    expect(digest.split('\n').pop()).toBe('https://board.example');
     expect(digest).not.toContain('Still failing');
   });
 
