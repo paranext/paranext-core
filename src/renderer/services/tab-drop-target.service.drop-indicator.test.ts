@@ -102,6 +102,29 @@ describe('the drop indicator and placement of a tab dragged in from another wind
     expect(setDropRect).toHaveBeenLastCalledWith(panelElement, 'right', expect.anything());
   });
 
+  // A hover reaches a window that is usually in the background: taking focus there would pull it
+  // away from the window the drag started in (`adr-focus-in-a-background-window-is-latent`)
+  it('never takes focus while hovering or leaving', async () => {
+    const elementFocus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const windowFocus = vi.spyOn(window, 'focus');
+
+    await tabDragOver('s1', { x: 300, y: 230 });
+    await tabDragOver('s1', { x: 590, y: 230 });
+    await tabDragOver('s1', { x: 300, y: 500 });
+    await tabDragOver('s1', { x: 300, y: 230 });
+    await tabDragLeave('s1');
+
+    expect(setDropRect.mock.calls.map(([, direction]) => direction)).toEqual([
+      'middle',
+      'right',
+      'remove',
+      'middle',
+      'remove',
+    ]);
+    expect(elementFocus).not.toHaveBeenCalled();
+    expect(windowFocus).not.toHaveBeenCalled();
+  });
+
   it('removes the indicator when the pointer moves to a spot that takes no tab', async () => {
     await tabDragOver('s1', { x: 300, y: 230 });
     const source = setDropRect.mock.lastCall?.[2];
