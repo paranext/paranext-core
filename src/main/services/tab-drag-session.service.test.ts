@@ -35,6 +35,17 @@ const mocks = vi.hoisted(() => {
     off: (event: string) => windowListeners.delete(event),
     webContents: { getZoomFactor: () => 1.5, on: () => {}, off: () => {} },
   };
+  const targetState = { isTracked: false, isVisible: true, isMinimized: false };
+  const targetWindow = {
+    isDestroyed: () => false,
+    isVisible: () => targetState.isVisible,
+    isMinimized: () => targetState.isMinimized,
+    // Its content starts at (2000, 100) on the screen, and its interface scaling is 150 %
+    getContentBounds: () => ({ x: 2000, y: 100, width: 800, height: 600 }),
+    on: () => {},
+    off: () => {},
+    webContents: { getZoomFactor: () => 1.5, on: () => {}, off: () => {} },
+  };
   return {
     handlers,
     windowListeners,
@@ -53,6 +64,15 @@ const mocks = vi.hoisted(() => {
     isSourceTracked: { value: false },
     /** The app theme's CSS variables, as the theme service in main holds them */
     themeCssVariables: { value: {} as Record<string, string | undefined> },
+    /** A second window of the app, `window-2`, that a drag can go over and drop into */
+    targetState,
+    targetWindow,
+    /** `window-2`'s shard: the target half of the drag */
+    targetShard: {
+      tabDragOver: vi.fn(async () => {}),
+      tabDragLeave: vi.fn(async () => {}),
+      resolveTabDrop: vi.fn(async () => ({ pointerArrived: true })),
+    },
   };
 });
 
@@ -118,9 +138,14 @@ vi.mock('@shared/services/network.service', () => ({
 }));
 vi.mock('@main/services/window-state.service', () => ({
   getFocusedWindowId: () => mocks.focusedWindowId.value,
-  getTrackedWindows: () =>
-    mocks.isSourceTracked.value ? [{ windowId: 'window-1', window: mocks.sourceWindow }] : [],
-  getWindowById: (id: string) => (id === 'window-1' ? mocks.sourceWindow : undefined),
+  getTrackedWindows: () => [
+    ...(mocks.isSourceTracked.value ? [{ windowId: 'window-1', window: mocks.sourceWindow }] : []),
+    ...(mocks.targetState.isTracked ? [{ windowId: 'window-2', window: mocks.targetWindow }] : []),
+  ],
+  getWindowById: (id: string) => {
+    if (id === 'window-1') return mocks.sourceWindow;
+    return id === 'window-2' && mocks.targetState.isTracked ? mocks.targetWindow : undefined;
+  },
   getWindowIdsByFocusRecency: () => [],
   isWindowClosing: (id: string) => mocks.closingWindowIds.has(id),
   isWindowReady: () => true,
@@ -128,7 +153,11 @@ vi.mock('@main/services/window-state.service', () => ({
 vi.mock('@main/services/interface-mode-windows.service', () => ({
   getCachedInterfaceMode: () => mocks.interfaceMode.value,
 }));
-vi.mock('@main/services/web-view-shard-index', () => ({ getWebViewShard: vi.fn() }));
+vi.mock('@main/services/web-view-shard-index', () => ({
+  getWebViewShard: vi.fn(async (windowId: string) =>
+    windowId === 'window-2' ? mocks.targetShard : undefined,
+  ),
+}));
 vi.mock('@main/services/web-view-move.util', () => ({ moveWebView: mocks.moveWebView }));
 vi.mock('@main/services/theme.service-host', () => ({
   getCurrentThemeSync: () => ({ cssVariables: mocks.themeCssVariables.value }),
@@ -170,6 +199,10 @@ describe('tab drag session service', () => {
     mocks.pointer.x = 5000;
     mocks.pointer.y = 5000;
     mocks.themeCssVariables.value = THEME_CSS_VARIABLES;
+    Object.assign(mocks.targetState, { isTracked: false, isVisible: true, isMinimized: false });
+    mocks.targetShard.tabDragOver.mockClear();
+    mocks.targetShard.tabDragLeave.mockClear();
+    mocks.targetShard.resolveTabDrop.mockClear();
     const { startTabDragSessionService } = await import('@main/services/tab-drag-session.service');
     await startTabDragSessionService();
   });
@@ -240,6 +273,79 @@ describe('tab drag session service', () => {
         },
       },
       true,
+    );
+  });
+
+  describe('over another window of the app', () => {
+    /** A screen point over `window-2`'s content: (300, 300) from its content's top-left corner */
+    const OVER_TARGET = { x: 2300, y: 400 };
+    /** That point in `window-2`'s document, whose interface scaling (150 %) zooms it */
+    const OVER_TARGET_IN_DOCUMENT = { x: 300 / 1.5, y: 300 / 1.5 };
+
+    /** Begin a drag and move the pointer over `window-2`; gives back the session id */
+    async function dragOverTarget() {
+      mocks.targetState.isTracked = true;
+      const session = await begin(INFO);
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      mocks.pointer.x = OVER_TARGET.x;
+      mocks.pointer.y = OVER_TARGET.y;
+      await vi.advanceTimersByTimeAsync(20);
+      return String(session.sessionId);
+    }
+
+    it("tells the window under the pointer where it is in that window's document, and drops the tab there", async () => {
+      const sessionId = await dragOverTarget();
+
+      expect(mocks.targetShard.tabDragOver).toHaveBeenCalledWith(
+        sessionId,
+        OVER_TARGET_IN_DOCUMENT,
+      );
+
+      await end(sessionId, 'released');
+
+      expect(mocks.targetShard.resolveTabDrop).toHaveBeenCalledWith(
+        sessionId,
+        OVER_TARGET_IN_DOCUMENT,
+        expect.any(Number),
+        expect.any(Number),
+      );
+      expect(mocks.moveWebView).toHaveBeenCalledWith(
+        'web-view-1',
+        { kind: 'window', windowId: 'window-2' },
+        true,
+      );
+    });
+
+    it.each([
+      [
+        'minimized',
+        () => {
+          mocks.targetState.isMinimized = true;
+        },
+      ],
+      [
+        'hidden',
+        () => {
+          mocks.targetState.isVisible = false;
+        },
+      ],
+    ])(
+      'treats a %s window as not there: no hover, and the release tears off',
+      async (_case, hide) => {
+        hide();
+        const sessionId = await dragOverTarget();
+
+        await end(sessionId, 'released');
+
+        expect(mocks.targetShard.tabDragOver).not.toHaveBeenCalled();
+        expect(mocks.targetShard.resolveTabDrop).not.toHaveBeenCalled();
+        expect(mocks.moveWebView).toHaveBeenCalledWith(
+          'web-view-1',
+          expect.objectContaining({ kind: 'new' }),
+          true,
+        );
+      },
     );
   });
 
