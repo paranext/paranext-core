@@ -5,10 +5,10 @@
  * The drag is rc-dock's real drag in the real source window, driven by Playwright's mouse, and the
  * main process's real drag session decides what the release does. Playwright's mouse belongs to one
  * page and cannot leave it, so the one stand-in is where the main process thinks the pointer is:
- * the spec moves it outside the window through a test-only hook (`PT_E2E_TAB_DRAG_SEAM`, read in
- * `src/main/services/tab-drag-session.service.ts`; it exists only in a dev build launched with that
- * flag). Everything the app does with that point — tracking, the release, the move, the new
- * window's placement — is the app's own code.
+ * the spec replaces Electron's `screen.getCursorScreenPoint` in the main process, which the drag
+ * session reads on every poll, and puts the original back afterwards. Everything the app does with
+ * that point — tracking, the release, the move, the new window's placement — is the app's own
+ * code.
  *
  * One test, one launch, steps in order:
  *
@@ -50,11 +50,6 @@ import {
   withPlatformWindow,
 } from './multi-window.util';
 
-/**
- * Where `tab-drag-session.service.ts` puts its test hook on `globalThis`
- * (`TAB_DRAG_TEST_POINTER_GLOBAL`)
- */
-const TEST_POINTER_GLOBAL = '__ptTabDragTestPointer';
 const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 /** `WINDOW_MIN_WIDTH_PX` in `src/shared/models/window-constraints.model.ts` */
 const WINDOW_MIN_WIDTH_PX = 900;
@@ -63,19 +58,40 @@ const POINTER_SETTLE_MS = 200;
 
 type ScreenPoint = { x: number; y: number };
 
-/** Tell the main process where the pointer is (in place of the OS pointer), or `undefined` to stop */
+/**
+ * Make the main process read `point` as the pointer (in place of the OS pointer), or `undefined` to
+ * give it the OS pointer back.
+ *
+ * `screen` in the main process is a proxy whose writes land on Electron's real `Screen` object, so
+ * assigning `getCursorScreenPoint` replaces what the drag session reads. The original is saved
+ * once, the first time, and every later call assigns either a stub or that saved original: saving
+ * it again would save a stub, and deleting the property would not restore it. A stubbed point is
+ * read back before returning, so a stub that did not take fails here rather than as a drag that
+ * never left the window.
+ */
 async function setTestPointer(
   electronApp: ElectronApplication,
   point: ScreenPoint | undefined,
 ): Promise<void> {
-  await electronApp.evaluate(
-    (_electron, { globalName, value }) => {
-      const hook = Reflect.get(globalThis, globalName);
-      if (!hook) throw new Error(`${globalName} is not installed; is PT_E2E_TAB_DRAG_SEAM set?`);
-      hook.point = value;
-    },
-    { globalName: TEST_POINTER_GLOBAL, value: point },
-  );
+  await electronApp.evaluate(({ screen }, stubbedPoint) => {
+    // Spelled out here: the function runs in the main process, so it cannot close over a constant
+    const savedOriginalKey = '__e2eCursorOriginal';
+    let original: typeof screen.getCursorScreenPoint | undefined = Reflect.get(
+      globalThis,
+      savedOriginalKey,
+    );
+    if (!original) {
+      original = screen.getCursorScreenPoint;
+      Reflect.set(globalThis, savedOriginalKey, original);
+    }
+    screen.getCursorScreenPoint = stubbedPoint ? () => ({ ...stubbedPoint }) : original;
+    if (!stubbedPoint) return;
+    const read = screen.getCursorScreenPoint();
+    if (read.x !== stubbedPoint.x || read.y !== stubbedPoint.y)
+      throw new Error(
+        `screen.getCursorScreenPoint reads ${JSON.stringify(read)}, not the stubbed ${JSON.stringify(stubbedPoint)}`,
+      );
+  }, point);
 }
 
 /**
@@ -150,10 +166,7 @@ async function openNewTab(page: Page): Promise<string> {
 test.use({
   interfaceMode: 'power',
   seedSettings: { 'platform.firstRunComplete': true },
-  electronLaunchOptions: {
-    isolatedProjectRoot: true,
-    envOverrides: { PT_E2E_TAB_DRAG_SEAM: 'true' },
-  },
+  electronLaunchOptions: { isolatedProjectRoot: true },
 });
 
 test.describe('tearing a tab off', () => {

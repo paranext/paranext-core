@@ -2363,9 +2363,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   cannot tell which window sent a request), so main accepts it only from the focused window; a
   renderer naming the focused window as its source is trusted, and a new begin replaces a drag
   still tracked. A release over another window counts its OS pointer event, so a synthetic
-  pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off through
-  a test-only pointer hook (`PT_E2E_TAB_DRAG_SEAM`, dev builds only), and a cross-window drop is
-  verified live. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an
+  pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
+  stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
+  poll, and a cross-window drop is verified live. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an
   ancestor box): a `TabDropPlacement` names one tab group. The floating label costs a window of its
   own: a new focus-less window for each drag, destroyed when the drag ends rather than kept hidden
   for the next one, because a hidden window still counts as open and would keep the app running
