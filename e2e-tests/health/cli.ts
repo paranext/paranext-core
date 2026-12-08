@@ -133,7 +133,9 @@ async function report(options: Record<string, string>): Promise<void> {
           return readJson(path.join(historyDirectory, name));
         } catch {
           // One damaged record must not stop the report on all the others
-          process.stderr.write(`Skipped ${name}: not valid JSON\n`);
+          process.stdout.write(
+            `::warning title=E2E health record skipped::${name} in the history is not valid JSON and was left out\n`,
+          );
           return undefined;
         }
       }),

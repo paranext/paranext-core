@@ -144,7 +144,7 @@ function mergeAttempts(history: RunRecord[]): { run: RunRecord; disagreed: Set<s
         run: {
           ...newest,
           // When the run first started: a re-run days later must not move it past newer runs
-          startedAt: ordered[0].startedAt,
+          startedAt: ordered.map((attempt) => attempt.startedAt).sort()[0],
           tests,
           shardsReported: shardsReported.sort((a, b) => a - b),
         },

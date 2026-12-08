@@ -149,6 +149,13 @@ describe('analyseSuite', () => {
     ];
     const health = analyseSuite(history);
     expect(health.runs.map((entry) => entry.runId)).toEqual([1, 2]);
+    // Also when the earlier attempt is the one recorded with the later time
+    const swapped = [
+      run(1, 'a', { [KEY]: 'failed' }, { startedAt: '2026-01-09T10:00:00Z' }),
+      run(1, 'a', { [KEY]: 'failed' }, { runAttempt: 2 }),
+      run(2, 'b', { [KEY]: 'passed' }),
+    ];
+    expect(analyseSuite(swapped).runs.map((entry) => entry.runId)).toEqual([1, 2]);
     expect(health.tests[0]).toMatchObject({ state: 'passing', outcomes: ['failed', 'passed'] });
   });
 
