@@ -107,7 +107,8 @@ module.exports = {
       },
     },
     {
-      // Test files and stories - disable localization rules (hardcoded strings are fine)
+      // Test files and stories - disable localization rules (hardcoded strings are fine). All of
+      // e2e-tests/ is test code, including fixtures and helpers that are not named *.spec.ts.
       files: [
         '**/*.test.ts',
         '**/*.test.tsx',
@@ -116,6 +117,7 @@ module.exports = {
         '**/*.stories.ts',
         '**/*.stories.tsx',
         '**/testing/**',
+        'e2e-tests/**',
       ],
       rules: {
         'paranext/no-hardcoded-jsx-strings': 'off',
