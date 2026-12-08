@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import chroma from 'chroma-js';
 import {
   TAB_DRAG_BEGIN_REQUEST_TYPE,
   TAB_DRAG_END_REQUEST_TYPE,
@@ -50,8 +51,17 @@ const mocks = vi.hoisted(() => {
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     /** Whether the source window counts as an app window the pointer can be over */
     isSourceTracked: { value: false },
+    /** The app theme's CSS variables, as the theme service in main holds them */
+    themeCssVariables: { value: {} as Record<string, string | undefined> },
   };
 });
+
+/** A dark app theme whose overlay colors are not what the OS's dark setting would pick */
+const THEME_CSS_VARIABLES = {
+  popover: 'oklch(0.228 0.013 107.4)',
+  'popover-foreground': 'oklch(0.988 0.003 106.5)',
+  border: 'oklch(1 0 0 / 10%)',
+};
 
 vi.mock('electron', () => ({
   app: { isPackaged: true, on: vi.fn() },
@@ -120,6 +130,9 @@ vi.mock('@main/services/interface-mode-windows.service', () => ({
 }));
 vi.mock('@main/services/web-view-shard-index', () => ({ getWebViewShard: vi.fn() }));
 vi.mock('@main/services/web-view-move.util', () => ({ moveWebView: mocks.moveWebView }));
+vi.mock('@main/services/theme.service-host', () => ({
+  getCurrentThemeSync: () => ({ cssVariables: mocks.themeCssVariables.value }),
+}));
 
 const INFO: TabDragBeginInfo = {
   sourceWindowId: 'window-1',
@@ -156,6 +169,7 @@ describe('tab drag session service', () => {
     mocks.logger.debug.mockClear();
     mocks.pointer.x = 5000;
     mocks.pointer.y = 5000;
+    mocks.themeCssVariables.value = THEME_CSS_VARIABLES;
     const { startTabDragSessionService } = await import('@main/services/tab-drag-session.service');
     await startTabDragSessionService();
   });
@@ -289,7 +303,7 @@ describe('tab drag session service', () => {
 
     expect(label.loads).toHaveLength(1);
     expect(label.shown).toBe(false);
-    expect(label.options.backgroundColor).toBe('#2b2b2b');
+    expect(label.options.backgroundColor).toBe(chroma(THEME_CSS_VARIABLES.popover).hex());
 
     label.finishLoad();
     await vi.advanceTimersByTimeAsync(0);
@@ -406,6 +420,43 @@ describe('tab drag session service', () => {
     expect(decodeURIComponent(replacement.loads[0])).toContain('Ezra');
     expect(replacement.shown).toBe(true);
     await end(String(session.sessionId), 'cancelled');
+  });
+
+  /** Drag a tab with this title outside the window and give back the label's page, then end it */
+  async function getLabelPage(tabTitle: string) {
+    const session = await begin({ ...INFO, tabTitle });
+    if (!session || typeof session !== 'object' || !('sessionId' in session))
+      throw new Error('drag not tracked');
+    await vi.advanceTimersByTimeAsync(20);
+    const label = mocks.labelWindows[mocks.labelWindows.length - 1];
+    await end(String(session.sessionId), 'cancelled');
+    return { label, page: decodeURIComponent(label.loads[0]) };
+  }
+
+  it("paints the label in the app theme's overlay colors, not the OS's light or dark", async () => {
+    const { label, page } = await getLabelPage('Esther');
+
+    const background = chroma(THEME_CSS_VARIABLES.popover).hex();
+    expect(label.options.backgroundColor).toBe(background);
+    expect(page).toContain(`background:${background}`);
+    expect(page).toContain(`color:${chroma(THEME_CSS_VARIABLES['popover-foreground']).hex()}`);
+    expect(page).toContain(`border:1px solid ${chroma(THEME_CSS_VARIABLES.border).hex()}`);
+    // The OS is dark in this test; its colors are not used
+    expect(page).not.toContain('#2b2b2b');
+  });
+
+  it.each([
+    ['a color that cannot be read', { ...THEME_CSS_VARIABLES, popover: 'url(x)"><script>' }],
+    ['a missing color', { ...THEME_CSS_VARIABLES, 'popover-foreground': undefined }],
+  ])("falls back to the OS's light or dark colors for a theme with %s", async (_case, theme) => {
+    mocks.themeCssVariables.value = theme;
+
+    const { label, page } = await getLabelPage('Job');
+
+    expect(label.options.backgroundColor).toBe('#2b2b2b');
+    expect(page).toContain('background:#2b2b2b');
+    expect(page).toContain('color:#f0f0f0');
+    expect(page).not.toContain('script');
   });
 
   it('moves the floating label without letting its size change', async () => {

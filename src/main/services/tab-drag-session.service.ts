@@ -15,6 +15,7 @@ import {
   type Rectangle,
   type WebContentsDidStartNavigationEventParams,
 } from 'electron';
+import chroma from 'chroma-js';
 import { getErrorMessage, newGuid } from 'platform-bible-utils';
 import * as networkService from '@shared/services/network.service';
 import { logger } from '@shared/services/logger.service';
@@ -44,6 +45,7 @@ import {
 import { getCachedInterfaceMode } from '@main/services/interface-mode-windows.service';
 import { getWebViewShard } from '@main/services/web-view-shard-index';
 import { moveWebView } from '@main/services/web-view-move.util';
+import { getCurrentThemeSync } from '@main/services/theme.service-host';
 
 /** Size of the floating label, in DIP */
 const GHOST_SIZE = { width: 220, height: 32 };
@@ -113,18 +115,44 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-/**
- * The label's plain light or dark colors, from the OS setting rather than the app's theme: its
- * window loads no app code (no scripts at all), so the theme's CSS variables are not available to
- * it
- */
-function getLabelColors() {
+type LabelColors = { background: string; text: string; border: string };
+
+/** The label's colors when the theme's cannot be used: plain light or dark, from the OS setting */
+function getOsLabelColors(): LabelColors {
   const isDark = nativeTheme.shouldUseDarkColors;
   return {
     background: isDark ? '#2b2b2b' : '#ffffff',
     text: isDark ? '#f0f0f0' : '#1a1a1a',
     border: isDark ? '#555' : '#c8c8c8',
   };
+}
+
+/**
+ * The label's colors: the app theme's colors for a floating overlay (`popover`,
+ * `popover-foreground`) and its `border`, read from the theme the main process holds.
+ *
+ * Converted to hex, both because the label's page receives them as inline style rather than as the
+ * theme's CSS variables, and because a theme can come from an extension: a value that is not a
+ * color never reaches the page. If any of the three is missing or not a color, all three fall back
+ * to the OS's light or dark colors, so the label never mixes the two.
+ */
+function getLabelColors(): LabelColors {
+  try {
+    const { cssVariables } = getCurrentThemeSync();
+    const toHex = (name: string) => {
+      const value = cssVariables[name];
+      if (!value) throw new Error(`the theme has no '${name}' color`);
+      return chroma(value).hex();
+    };
+    return {
+      background: toHex('popover'),
+      text: toHex('popover-foreground'),
+      border: toHex('border'),
+    };
+  } catch (e) {
+    logger.debug(`Tab drag label uses the OS's colors: ${getErrorMessage(e)}`);
+    return getOsLabelColors();
+  }
 }
 
 /**
