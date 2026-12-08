@@ -3,7 +3,8 @@ export const FEEDBACK_AREA_OTHER = 'Other';
 
 /**
  * Organizational areas a user can pick when reporting a problem, in Paratext 9's order. Values are
- * sent to Usersnap verbatim and are intentionally not localized, so they match Support's records.
+ * sent to Usersnap verbatim, so they match Support's records; the dialog shows each one under a
+ * localized label instead.
  */
 export const FEEDBACK_AREAS = Object.freeze([
   'UBS Africa',

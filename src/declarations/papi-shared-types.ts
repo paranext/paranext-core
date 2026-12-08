@@ -137,6 +137,10 @@ declare module 'papi-shared-types' {
      * Get the current log file content for debugging purposes. Only the app's windows, including
      * any WebView in them, may call it; the extension host and other connections are refused with
      * `MethodNotFound`.
+     *
+     * @deprecated 2026-12-08. Nothing in the app calls it, and it will be removed in a later
+     *   version. Use `platform.getFeedbackLogs`, which returns the newest part of the current and
+     *   previous log files.
      */
     'platform.getLogFileContent': () => Promise<string>;
     /**
@@ -151,17 +155,19 @@ declare module 'papi-shared-types' {
     /**
      * Get the computer's name for a feedback report. It is personal: callers need the user's
      * consent before sending it anywhere. Only the app's windows, including any WebView in them,
-     * may call it; the extension host and other connections are refused with `MethodNotFound`.
+     * may call it; the extension host and other connections are refused with `MethodNotFound`. The
+     * access rule does not enforce consent: only the app's report flow asks for it.
      *
      * @experimental
      */
     'platform.getFeedbackComputerName': () => Promise<string>;
     /**
-     * Get the current and previous log file content for a feedback report. Callers need the user's
-     * consent before sending the result anywhere, and should not call this before the user
-     * consents. A file that is missing, unreadable, or too slow is left out. Only the app's
-     * windows, including any WebView in them, may call it; the extension host and other connections
-     * are refused with `MethodNotFound`.
+     * Get the newest part (at most 1 MB each) of the current and previous log files for a feedback
+     * report. Callers need the user's consent before sending the result anywhere, and should not
+     * call this before the user consents. A file that is missing, unreadable, or too slow is left
+     * out. Only the app's windows, including any WebView in them, may call it; the extension host
+     * and other connections are refused with `MethodNotFound`. The access rule does not enforce
+     * consent: only the app's report flow asks for it.
      *
      * @experimental
      */

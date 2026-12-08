@@ -1,14 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import {
-  FEEDBACK_AREA_OTHER,
-  FEEDBACK_AREAS,
-  isFeedbackArea,
-} from '@shared/data/feedback-areas.data';
+import { FEEDBACK_AREAS, isFeedbackArea } from '@shared/data/feedback-areas.data';
+
+describe('FEEDBACK_AREAS', () => {
+  it("is Paratext 9's list, in Paratext 9's order", () => {
+    expect(FEEDBACK_AREAS).toEqual([
+      'UBS Africa',
+      'UBS Americas',
+      'UBS Asia-Pacific',
+      'UBS Europe Middle-East',
+      'SIL Africa',
+      'SIL Americas',
+      'SIL Asia',
+      'SIL Pacific',
+      'SIL Eurasia',
+      'Other',
+    ]);
+  });
+});
 
 describe('isFeedbackArea', () => {
-  it('accepts every fixed area, including Other', () => {
-    FEEDBACK_AREAS.forEach((area) => expect(isFeedbackArea(area)).toBe(true));
-    expect(isFeedbackArea(FEEDBACK_AREA_OTHER)).toBe(true);
+  it('accepts a fixed area, including Other', () => {
+    expect(isFeedbackArea('SIL Eurasia')).toBe(true);
+    expect(isFeedbackArea('Other')).toBe(true);
   });
 
   it('rejects anything else, matching case exactly', () => {

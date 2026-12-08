@@ -1,6 +1,3 @@
-import type { FeedbackArea } from '@shared/data/feedback-areas.data';
-import type { DialogOptions } from '@shared/models/dialog-options.model';
-
 /**
  * Computer details sent with every feedback report. None of them identifies the user or the
  * computer; the computer name comes from `platform.getFeedbackComputerName` instead.
@@ -33,9 +30,15 @@ export type FeedbackSystemDetails = {
  * @experimental
  */
 export type FeedbackLogs = {
-  /** Content of the current log file. Absent when it could not be read in time. */
+  /**
+   * The newest part of the current log file, at most 1 MB. A cut log starts with a note saying so.
+   * Absent when it could not be read in time.
+   */
   log?: string;
-  /** Content of the previous log file. Absent when there is none or it could not be read in time. */
+  /**
+   * The newest part of the previous log file, at most 1 MB. A cut log starts with a note saying so.
+   * Absent when there is none or it could not be read in time.
+   */
   previousLog?: string;
 };
 
@@ -45,59 +48,3 @@ export type FeedbackLogs = {
  * @experimental
  */
 export type FeedbackType = 'BugReport' | 'Idea';
-
-/**
- * The personal details the report-details consent dialog lists. Never holds log content. Absent
- * fields are not shown.
- *
- * @experimental
- */
-export type ReportDetailsForConsent = {
-  /** Name the user is registered under */
-  registeredUser?: string;
-  /**
-   * Email address the user registered with. The dialog offers it as the reply address rather than
-   * listing it, and it is never sent as a detail.
-   */
-  email?: string;
-  /** Name of the supporter (organization) the user is registered with */
-  supporter?: string;
-  /** Name of this computer */
-  computerName?: string;
-  /** Part of the app the user was working in when reporting */
-  component?: string;
-};
-
-/**
- * The user's choices from the report-details consent dialog.
- *
- * @experimental
- */
-export type ReportDetailsChoice = {
-  /** Whether the user agreed to send the personal details and logs with this report */
-  includePersonalDetails: boolean;
-  /** Area the user picked. `Other` is sent as no area. */
-  area?: FeedbackArea;
-  /**
-   * The trimmed address the user chose to be replied to at, which goes in the report form's email
-   * field whether or not they included their details. Absent when they chose not to be replied to.
-   */
-  replyEmail?: string;
-};
-
-/**
- * Options to provide when showing the report-details consent dialog.
- *
- * @experimental
- */
-export type ReportDetailsConsentDialogOptions = DialogOptions & {
-  /** The personal details the dialog lists. Absent fields are not shown. */
-  details: ReportDetailsForConsent;
-  /** Area to pre-select, typically the one the user picked last time */
-  initialArea?: string;
-  /**
-   * Pre-fills the reply address for a user with no registration email, typically the address they
-   * last typed on a feedback form themselves. Ignored when `details` has an email.
-   */
-  lastTypedEmail?: string;
-};

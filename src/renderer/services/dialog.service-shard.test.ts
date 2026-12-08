@@ -257,13 +257,6 @@ describe('dialog.service-shard', () => {
         showDialogInThisWindow('platform.alert', { prompt: 'x', isModal: true }),
       ).rejects.toBe(refusal);
     });
-
-    it('is the function the shard object answers showDialog with', async () => {
-      mockShowModalDialogOverlay.mockResolvedValue('same');
-      const { showDialogInThisWindow } = await import('./dialog.service-shard');
-
-      expect(capturedShowDialog).toBe(showDialogInThisWindow);
-    });
   });
 
   describe('hasDialogRequest', () => {

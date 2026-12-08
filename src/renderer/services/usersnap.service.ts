@@ -14,7 +14,7 @@ import {
   USERSNAP_SPACE_API_KEY,
 } from '@shared/data/platform.data';
 import { FEEDBACK_COMMAND_TIME_LIMIT_MS } from '@shared/data/feedback-report.data';
-import type { ReportDetailsChoice } from '@shared/models/feedback-report.model';
+import type { ReportDetailsChoice } from '@renderer/components/dialogs/dialog-definition.model';
 import { sendCommand } from '@shared/services/command.service';
 import { logger } from '@shared/services/logger.service';
 import { notificationService } from '@shared/services/notification.service';

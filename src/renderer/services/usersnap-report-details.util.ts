@@ -4,12 +4,11 @@ import {
   FEEDBACK_COMMAND_TIME_LIMIT_MS,
   FEEDBACK_SOURCE_TIME_LIMIT_MS,
 } from '@shared/data/feedback-report.data';
-import {
-  FeedbackLogs,
-  FeedbackType,
+import type {
   ReportDetailsChoice,
   ReportDetailsForConsent,
-} from '@shared/models/feedback-report.model';
+} from '@renderer/components/dialogs/dialog-definition.model';
+import type { FeedbackLogs, FeedbackType } from '@shared/models/feedback-report.model';
 import { appService } from '@shared/services/app.service';
 import { sendCommand } from '@shared/services/command.service';
 import { dataProviderService } from '@shared/services/data-provider.service';
@@ -28,18 +27,31 @@ export type ReportDetails = {
 };
 
 /**
- * Personal fields sent with consent, with their labels in the hidden data. The registration email
- * is deliberately absent: it reaches a report only through the form's email field, and only when
- * the user chose it as the reply address.
+ * Each personal field's label in the hidden data, sent only with consent. Typed over every field so
+ * a new one must be given a label or deliberately left out. The registration email is left out: it
+ * reaches a report only through the form's email field, and only when the user chose it as the
+ * reply address.
  */
-const PERSONAL_LABELS: ReadonlyArray<[keyof ReportDetails['personal'], string]> = [
-  ['registeredUser', 'Registered user'],
-  ['supporter', 'Supporter'],
-  ['computerName', 'Computer name'],
-  ['component', 'Component'],
-  ['log', 'Log'],
-  ['previousLog', 'Previous log'],
-];
+const PERSONAL_LABELS: Readonly<Record<keyof ReportDetails['personal'], string | undefined>> = {
+  registeredUser: 'Registered user',
+  email: undefined,
+  supporter: 'Supporter',
+  computerName: 'Computer name',
+  component: 'Component',
+  log: 'Log',
+  previousLog: 'Previous log',
+};
+
+/** `value` when it holds more than whitespace, otherwise `undefined` */
+function nonBlank(value: string | undefined): string | undefined {
+  return value?.trim() ? value : undefined;
+}
+
+/** Sets `value` under `label` when it holds more than whitespace; otherwise leaves `label` out */
+function addIfPresent(target: Record<string, string>, label: string, value: string | undefined) {
+  const present = nonBlank(value);
+  if (present !== undefined) target[label] = present;
+}
 
 /**
  * Builds the hidden `custom` data for a Usersnap form. Personal fields are included only when the
@@ -54,15 +66,18 @@ export function buildCustomData(
   if (!choice) return custom;
 
   if (choice.includePersonalDetails) {
-    PERSONAL_LABELS.forEach(([key, label]) => {
-      const value = details.personal[key];
-      if (value && value.trim()) custom[label] = value;
+    Object.entries(PERSONAL_LABELS).forEach(([key, label]) => {
+      if (label && isPersonalField(key)) addIfPresent(custom, label, details.personal[key]);
     });
   }
 
   if (isFeedbackArea(choice.area) && choice.area !== FEEDBACK_AREA_OTHER) custom.Area = choice.area;
 
   return custom;
+}
+
+function isPersonalField(key: string): key is keyof ReportDetails['personal'] {
+  return Object.hasOwn(PERSONAL_LABELS, key);
 }
 
 function normalizeEmail(email: string | undefined): string {
@@ -121,11 +136,6 @@ export async function runSource<T>(
   timeLimitMs: number = FEEDBACK_SOURCE_TIME_LIMIT_MS,
 ): Promise<T | undefined> {
   return getValueWithinTimeLimit(`Report details: could not get ${name}`, getValue, timeLimitMs);
-}
-
-/** Sets `value` under `label` when it is a non-empty string; `undefined` or blank is left out */
-function addIfPresent(target: Record<string, string>, label: string, value: string | undefined) {
-  if (value !== undefined && value.trim()) target[label] = value;
 }
 
 /**
@@ -214,11 +224,13 @@ export async function gatherDetailsForConsent(): Promise<ReportDetailsForConsent
     runSource('component', getComponent),
   ]);
 
-  const details: ReportDetailsForConsent = {};
-  if (registration?.name?.trim()) details.registeredUser = registration.name;
-  if (registration?.email?.trim()) details.email = registration.email;
-  if (registration?.supporterName?.trim()) details.supporter = registration.supporterName;
-  if (computerName?.trim()) details.computerName = computerName;
-  if (component) details.component = component;
-  return details;
+  const details: ReportDetailsForConsent = {
+    registeredUser: nonBlank(registration?.name),
+    email: nonBlank(registration?.email),
+    supporter: nonBlank(registration?.supporterName),
+    computerName: nonBlank(computerName),
+    component: nonBlank(component),
+  };
+  // Absent fields are left out rather than set to `undefined`
+  return Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined));
 }

@@ -17,16 +17,11 @@ import {
   SelectValue,
 } from 'platform-bible-react';
 import { isPlausibleEmailAddress } from '@renderer/components/dialogs/report-details-consent.utils';
-import {
-  FEEDBACK_AREA_OTHER,
-  FEEDBACK_AREAS,
-  FeedbackArea,
-  isFeedbackArea,
-} from '@shared/data/feedback-areas.data';
+import { FEEDBACK_AREAS, FeedbackArea, isFeedbackArea } from '@shared/data/feedback-areas.data';
 import type {
   ReportDetailsChoice,
   ReportDetailsForConsent,
-} from '@shared/models/feedback-report.model';
+} from '@renderer/components/dialogs/dialog-definition.model';
 import './report-details-consent.component.scss';
 
 // Stable reference, as `useLocalizedStrings` requires of its `localizationKeys`.
@@ -43,6 +38,15 @@ export const REPORT_DETAILS_CONSENT_STRING_KEYS = Object.freeze([
   '%reportDetailsDialog_typedEmail%',
   '%reportDetailsDialog_privacy%',
   '%reportDetailsDialog_area_label%',
+  '%reportDetailsDialog_area_ubsAfrica%',
+  '%reportDetailsDialog_area_ubsAmericas%',
+  '%reportDetailsDialog_area_ubsAsiaPacific%',
+  '%reportDetailsDialog_area_ubsEuropeMiddleEast%',
+  '%reportDetailsDialog_area_silAfrica%',
+  '%reportDetailsDialog_area_silAmericas%',
+  '%reportDetailsDialog_area_silAsia%',
+  '%reportDetailsDialog_area_silPacific%',
+  '%reportDetailsDialog_area_silEurasia%',
   '%reportDetailsDialog_area_other%',
   '%reportDetailsDialog_area_placeholder%',
   '%reportDetailsDialog_reply_label%',
@@ -61,18 +65,40 @@ export const REPORT_DETAILS_CONSENT_STRING_KEYS = Object.freeze([
 type ReportDetailsConsentStringKey = (typeof REPORT_DETAILS_CONSENT_STRING_KEYS)[number];
 
 /**
- * Detail fields in display order, each with the label shown beside its value. The registration
- * email is not listed: the dialog offers it as a reply address instead.
+ * Detail fields in display order, each with the label shown beside its value. Typed over every
+ * field so a new one must be given a label or deliberately left out. The registration email is left
+ * out: the dialog offers it as a reply address instead.
  */
-const DETAIL_ROWS: {
-  field: keyof ReportDetailsForConsent;
-  labelKey: ReportDetailsConsentStringKey;
-}[] = [
-  { field: 'registeredUser', labelKey: '%reportDetailsDialog_name%' },
-  { field: 'supporter', labelKey: '%reportDetailsDialog_supporter%' },
-  { field: 'computerName', labelKey: '%reportDetailsDialog_computerName%' },
-  { field: 'component', labelKey: '%reportDetailsDialog_component%' },
-];
+const DETAIL_ROW_LABEL_KEYS: Readonly<
+  Record<keyof ReportDetailsForConsent, ReportDetailsConsentStringKey | undefined>
+> = {
+  registeredUser: '%reportDetailsDialog_name%',
+  email: undefined,
+  supporter: '%reportDetailsDialog_supporter%',
+  computerName: '%reportDetailsDialog_computerName%',
+  component: '%reportDetailsDialog_component%',
+};
+
+function isDetailField(key: string): key is keyof ReportDetailsForConsent {
+  return Object.hasOwn(DETAIL_ROW_LABEL_KEYS, key);
+}
+
+/**
+ * The label shown for each area. Only the label is localized: the area itself is sent as it is, so
+ * it matches Support's records.
+ */
+const AREA_LABEL_KEYS: Readonly<Record<FeedbackArea, ReportDetailsConsentStringKey>> = {
+  'UBS Africa': '%reportDetailsDialog_area_ubsAfrica%',
+  'UBS Americas': '%reportDetailsDialog_area_ubsAmericas%',
+  'UBS Asia-Pacific': '%reportDetailsDialog_area_ubsAsiaPacific%',
+  'UBS Europe Middle-East': '%reportDetailsDialog_area_ubsEuropeMiddleEast%',
+  'SIL Africa': '%reportDetailsDialog_area_silAfrica%',
+  'SIL Americas': '%reportDetailsDialog_area_silAmericas%',
+  'SIL Asia': '%reportDetailsDialog_area_silAsia%',
+  'SIL Pacific': '%reportDetailsDialog_area_silPacific%',
+  'SIL Eurasia': '%reportDetailsDialog_area_silEurasia%',
+  Other: '%reportDetailsDialog_area_other%',
+};
 
 /** How the user chose to be replied to: at the address in the input, or not at all */
 type ReplyChoice = 'email' | 'none';
@@ -133,9 +159,9 @@ export function ReportDetailsConsentDialogContent({
   const isRegistrationEmailInInput =
     !!registrationEmail && replyEmailText.trim() === registrationEmail;
 
-  const rows = DETAIL_ROWS.flatMap(({ field, labelKey }) => {
-    const value = details?.[field];
-    return value ? [{ field, label: strings[labelKey], value }] : [];
+  const rows = Object.entries(DETAIL_ROW_LABEL_KEYS).flatMap(([field, labelKey]) => {
+    const value = isDetailField(field) ? details?.[field] : undefined;
+    return labelKey && value ? [{ field, label: strings[labelKey], value }] : [];
   });
 
   const chooseReply = (choice: ReplyChoice) => {
@@ -265,17 +291,15 @@ export function ReportDetailsConsentDialogContent({
             <SelectContent>
               {FEEDBACK_AREAS.map((feedbackArea) => (
                 <SelectItem key={feedbackArea} value={feedbackArea}>
-                  {/* Area names are sent as they are; only "Other" is shown in the user's language */}
-                  {feedbackArea === FEEDBACK_AREA_OTHER
-                    ? strings['%reportDetailsDialog_area_other%']
-                    : feedbackArea}
+                  {strings[AREA_LABEL_KEYS[feedbackArea]] ?? feedbackArea}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
       </div>
-      <DialogFooter>
+      {/* Wraps rather than clipping the buttons when the dialog is narrower than its window */}
+      <DialogFooter className="tw:flex-wrap">
         <Button variant="outline" onClick={() => onCancel()}>
           {strings['%general_cancel%']}
         </Button>

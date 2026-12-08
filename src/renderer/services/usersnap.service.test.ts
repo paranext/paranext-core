@@ -769,7 +769,9 @@ describe('report and idea flows', () => {
 
       await service.openReportIssueFlow();
 
-      expect(logger.warn).toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Could not show the report details dialog; opening the form with technical details only: The window is closing',
+      );
       expect(spaceApi.show).toHaveBeenCalledWith(REPORT_ISSUE_KEY);
       expect(widgetApi.open).toHaveBeenCalledTimes(1);
       expect(openForm(REPORT_ISSUE_KEY)).toBe(expectedVisitor);
@@ -799,7 +801,9 @@ describe('report and idea flows', () => {
 
     expect(flowMocks.showDialogInThisWindow).toHaveBeenCalledTimes(1);
     expect(flowMocks.gatherDetailsForConsent).toHaveBeenCalledTimes(1);
-    expect(logger.info).toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      'Ignoring "Report a problem": a report is already being prepared',
+    );
 
     answerDialog({ includePersonalDetails: false });
     await firstFlow;
