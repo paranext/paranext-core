@@ -40,17 +40,6 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     locations: ['src/main/main.ts'],
   },
   {
-    id: 'cancel-tab-drag',
-    purpose:
-      'Cancel dragging a tab: nothing moves, in this window or in another, and no new window opens',
-    category: 'Navigation',
-    // rc-dock ends its own drag on Escape (its DragManager); the tracker only watches the key, so
-    // that a drag that left the window is not dropped or torn off when the drag ends
-    context: 'While a tab is being dragged (Power mode)',
-    keys: { macOS: 'Esc', windows: 'Esc', linux: 'Esc' },
-    locations: ['src/renderer/components/docking/tab-drag-tracker.util.ts'],
-  },
-  {
     id: 'next-tab-group',
     purpose: 'Switch to the next tab group in the window that received the keypress',
     category: 'Navigation',
@@ -71,6 +60,17 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     context: 'Main process (per window)',
     keys: { macOS: '⌘⌥↑', windows: 'Ctrl+PageUp', linux: 'Ctrl+PageUp' },
     locations: ['src/main/main.ts'],
+  },
+  {
+    id: 'cancel-tab-drag',
+    purpose:
+      'Cancel dragging a tab: nothing moves, in this window or in another, and no new window opens',
+    category: 'Navigation',
+    // rc-dock ends its own drag on Escape (its DragManager); the tracker only watches the key, so
+    // that a drag that left the window is not dropped or torn off when the drag ends
+    context: 'While a tab is being dragged (Power mode)',
+    keys: { macOS: '⎋', windows: 'Esc', linux: 'Esc' },
+    locations: ['src/renderer/components/docking/tab-drag-tracker.util.ts'],
   },
   {
     id: 'go-to-next-chapter',
