@@ -257,6 +257,12 @@ export function getActualSplitDepth(
   return Math.max(0, depth);
 }
 
+/** A {@link CrossWindowDrop} and the element rc-dock's drop indicator is drawn over for it */
+export type ResolvedCrossWindowDrop = CrossWindowDrop & {
+  /** The element to pass to rc-dock's `setDropRect` with `indicatorDirection` */
+  indicatorElement: HTMLElement;
+};
+
 /**
  * Where a tab dropped at `point` lands in `dockLayout`, with the element and direction its drop
  * indicator is drawn with; `undefined` for a point that accepts no tab.
@@ -270,7 +276,7 @@ export function resolveCrossWindowDrop(
   dockLayout: DockLayout,
   point: ClientPoint,
   doc: Document = document,
-): (CrossWindowDrop & { indicatorElement: HTMLElement }) | undefined {
+): ResolvedCrossWindowDrop | undefined {
   const found = hitTestCrossWindowDock(dockLayout, point, doc);
   if (!found) return undefined;
   const drop = getCrossWindowDrop(found.hit, point);
