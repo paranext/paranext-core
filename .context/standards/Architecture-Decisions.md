@@ -13775,7 +13775,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     by the Usersnap flow only, not by the command surface:** the access rule keeps out the extension
     host, not extension WebViews. A real boundary needs the network layer to tell WebView callers
     apart from the app's own renderer code, for these commands and `platform.getLogFileContent`
-    alike.
+    alike (open work: PT-5147).
 - **Alternatives:** **Consent checkbox and Area dropdown inside the Usersnap form** — rejected:
   the wording is not ours to localize or control, the user cannot see what is sent, and whether
   code can read those field values before submit is undocumented. **The generic confirm dialog

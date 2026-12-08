@@ -71,7 +71,7 @@ const REQUEST_TYPE_RULES: ReadonlyMap<string, RequestAccessRule> = new Map([
   ['command:platform.getLogFileContent', rule(['renderer'], 'main')],
   // Log text and the computer name are personal, so the extension host may not ask. Renderer callers
   // include extension WebViews, so this rule does not enforce the user's consent: only the Usersnap
-  // report flow asks for it before reading them
+  // report flow asks for it before reading them. TODO(PT-5147): refuse extension WebViews here
   ['command:platform.getFeedbackComputerName', rule(['renderer'], 'main')],
   ['command:platform.getFeedbackLogs', rule(['renderer'], 'main')],
   // Not personal, but describes the user's computer: kept to the same callers as the rows above
