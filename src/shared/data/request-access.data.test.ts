@@ -69,6 +69,10 @@ describe('request access table', () => {
   it('covers a new request type in a controlled category', () => {
     expect(isCallAllowed('requestRegistryTokens:somethingNew', 'renderer')).toBe(false);
     expect(isCallAllowed('requestRegistryTokens:somethingNew', 'extensionHost')).toBe(true);
+    expect(isCallAllowed('tabDrag:somethingNew', 'renderer')).toBe(true);
+    expect(isCallAllowed('tabDrag:somethingNew', 'extensionHost')).toBe(false);
+    expect(isRegistrationAllowed('tabDrag:somethingNew', 'main')).toBe(true);
+    expect(isRegistrationAllowed('tabDrag:somethingNew', 'extensionHost')).toBe(false);
   });
 
   it('does not treat a longer category name as the controlled one', () => {
