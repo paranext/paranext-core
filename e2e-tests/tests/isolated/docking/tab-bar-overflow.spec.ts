@@ -1,6 +1,14 @@
 /**
- * A crowded Power-mode tab bar, end to end in a real Electron window: the bar never scrolls, shows
- * only whole tabs, and keeps every other tab in its overflow list.
+ * A crowded Power-mode tab bar, end to end in a real Electron window: headers shortening their
+ * titles before any tab overflows, and a bar that never scrolls, shows only whole tabs, and keeps
+ * every other tab in its overflow list.
+ *
+ * As a Power-mode tab group narrows, its headers first get narrower and shorten their titles with
+ * an ellipsis, down to a floor of the icon and about eight characters (the TAB HEADER region of
+ * `dock-layout-wrapper.component.scss`); a shortened header shows its full title in its tooltip,
+ * and a header whose whole title fits keeps its own width. An inactive header gives up the room
+ * kept for its close button first, so its floor is narrower than the active header's. Only once the
+ * headers cannot get narrower does a tab move into the overflow list.
  *
  * A Power-mode tab group whose tabs do not all fit its bar shows a contiguous run of whole tabs
  * that always includes the active tab (`power-tab-nav-list.component.tsx`, `tab-run.util.ts`);
@@ -18,7 +26,7 @@
  * the same floor, so every tab needs the same room and the number of tabs that fit does not depend
  * on which tab is active.
  *
- * Three tests, each launching its own Electron instance:
+ * Four tests, each launching its own Electron instance:
  *
  * 1. Narrowing the group step by step and widening it again: at every width the bar shows only whole
  *    tabs, a contiguous run that holds the active tab; the bar and the list together hold every tab
@@ -39,6 +47,12 @@
  *    starting a drag; a row dragged by its name onto another group's tab bar moves its tab into
  *    that group. In the tab bar: a press on "x" dragged away starts no drag and closes nothing, and
  *    a click on "x" that moves a little still closes the tab.
+ * 4. Headers shorten before tabs overflow, with two tabs: a wide group shows both full titles, and
+ *    activating the other tab changes no header's width; narrowing step by step, every header is
+ *    shortened while no tab is listed yet; at the last width with nothing listed, each header is
+ *    within one step of its floor and the inactive one is narrower than the active one; hovering
+ *    the inactive header there changes no width; a shortened header's tooltip shows its full title;
+ *    and a short title keeps its own width while the long one beside it stays shortened.
  *
  * Everything is asserted on web view ids read from the tab titles, never on tab counts alone.
  *
@@ -80,6 +94,9 @@ const LONG_TITLES = [
   'Study notes on the Revelation to John',
 ];
 
+/** A title shorter than the floor, which its header shows whole */
+const SHORT_TITLE = 'Find';
+
 /** The renderer globals these specs call; untyped in the Playwright context */
 type PapiWindow = {
   papi: {
@@ -96,6 +113,9 @@ const WIDE_PX = 900;
 /** Slack for sub-pixel layout rounding when comparing positions, in px */
 const ROUNDING_SLACK_PX = 2;
 
+/** How far each step of the header-shortening sweep moves the group's right edge, in px */
+const SHORTENING_STEP_PX = 10;
+
 /** How close to its row's right edge a row's close button must sit: the row's own padding, in px */
 const ROW_END_PADDING_PX = 16;
 
@@ -104,6 +124,19 @@ const MIN_TITLE_TO_CLOSE_GAP_PX = 12;
 
 /** One tab header drawn in the bar */
 type DrawnTab = { id: string; left: number; right: number; isActive: boolean };
+
+/** One tab header drawn in the bar: its width, the widths it can be drawn at, its title's state */
+type HeaderSizes = {
+  id: string;
+  width: number;
+  /** The narrowest the header can be drawn at: its min-content width */
+  floor: number;
+  /** The width of the header with its whole title: its max-content width */
+  natural: number;
+  /** Whether the header shows its title cut short */
+  isShortened: boolean;
+  isActive: boolean;
+};
 
 /** What one tab bar draws */
 type StripState = {
@@ -148,6 +181,43 @@ async function readStrip(page: Page, panelId: string): Promise<StripState> {
       dropZoneDisplay: zone ? getComputedStyle(zone).display : 'absent',
       content: { left: wrapRect.left + startInset, right: wrapRect.right - endInset },
     };
+  }, panelSelector(panelId));
+}
+
+/**
+ * Each header the panel's bar draws, in order: its width, its floor and natural width, and whether
+ * its title is cut short. The floor and the natural width are read by laying the header out at
+ * `min-content` and `max-content` for a moment, within one synchronous call, so nothing is painted
+ * or re-rendered in between; every drawn width is read before any header is laid out that way.
+ */
+async function readHeaders(page: Page, panelId: string): Promise<HeaderSizes[]> {
+  return page.evaluate((selector) => {
+    const panel = document.querySelector(selector);
+    if (!panel) throw new Error(`no panel ${selector}`);
+    const tabs = Array.from(panel.querySelectorAll<HTMLElement>('.dock-nav-list > .dock-tab'));
+    const drawn = tabs.map((tab) => {
+      const text = tab.querySelector<HTMLElement>('.platform-tab-title-text');
+      return {
+        id: tab.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? '',
+        width: tab.getBoundingClientRect().width,
+        isShortened: !!text && text.scrollWidth > text.clientWidth,
+        isActive: tab.classList.contains('dock-tab-active'),
+      };
+    });
+    const widthAt = (tab: HTMLElement, width: string) => {
+      const savedStyle = tab.style.cssText;
+      tab.style.flex = 'none';
+      tab.style.maxWidth = 'none';
+      tab.style.width = width;
+      const measured = tab.getBoundingClientRect().width;
+      tab.style.cssText = savedStyle;
+      return measured;
+    };
+    return drawn.map((header, index) => ({
+      ...header,
+      floor: widthAt(tabs[index], 'min-content'),
+      natural: widthAt(tabs[index], 'max-content'),
+    }));
   }, panelSelector(panelId));
 }
 
@@ -275,6 +345,22 @@ function expectNeverScrollingBar(
   }
 }
 
+/** The widths of the headers the bar draws, in order. */
+function headerWidths(strip: StripState): number[] {
+  return strip.tabs.map((tab) => tab.right - tab.left);
+}
+
+/** Assert that the bar draws as many headers as before, each as wide as before. */
+function expectSameHeaderWidths(label: string, before: number[], after: number[]): void {
+  expect(after.length, `${label}: headers drawn`).toBe(before.length);
+  after.forEach((width, index) =>
+    expect(
+      Math.abs(width - before[index]),
+      `${label}: header ${index} was ${before[index]}px wide, is ${width}px`,
+    ).toBeLessThanOrEqual(ROUNDING_SLACK_PX),
+  );
+}
+
 // #endregion
 
 // #region actions
@@ -344,6 +430,20 @@ async function openLongTitledFloat(
     expect(titles).toEqual(bar.map((id) => LONG_TITLES[tabIds.indexOf(id)]));
   }).toPass({ timeout: 30_000 });
   return { panelId, tabIds };
+}
+
+/** Retitle the tab showing `webViewId` and wait until its header shows the new title. */
+async function setTabTitle(page: Page, webViewId: string, title: string): Promise<void> {
+  await page.evaluate(
+    ({ id, newTitle }) => {
+      // The renderer sets this global; it is untyped in the Playwright context
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      const { updateWebViewDefinitionById } = window as unknown as PapiWindow;
+      updateWebViewDefinitionById(id, { title: newTitle });
+    },
+    { id: webViewId, newTitle: title },
+  );
+  await expect(tabButton(page, webViewId).locator('.platform-tab-title-text')).toHaveText(title);
 }
 
 /** Poll the bar until two readings 300ms apart agree. */
@@ -856,6 +956,160 @@ test.describe('crowded Power-mode tab bar', () => {
       await expect
         .poll(async () => (await readPanelTabs(page, barPanelId)).bar)
         .toEqual(barTabIds.slice(1));
+    });
+  });
+
+  test('headers shorten their titles before any tab moves into the overflow list', async ({
+    mainPage: page,
+  }) => {
+    await setUp(page);
+    const { panelId, tabIds } = await openLongTitledFloat(page, 2, WIDE_PX);
+    const [firstTab, lastTab] = tabIds;
+    await activateTab(page, lastTab);
+
+    await test.step('a wide group shows the full titles', async () => {
+      await resizeFloat(page, panelId, WIDE_PX);
+      expect(
+        (await readStrip(page, panelId)).hasOverflowButton,
+        `overflow button at ${WIDE_PX}px`,
+      ).toBe(false);
+      expect(
+        (await readHeaders(page, panelId)).map((header) => header.isShortened),
+        `titles cut short at ${WIDE_PX}px`,
+      ).toEqual([false, false]);
+    });
+
+    await test.step('with room for every full title, activating another tab changes no header’s width', async () => {
+      const before = headerWidths(await readStrip(page, panelId));
+      await activateTab(page, firstTab);
+      await waitForBarToSettle(page, panelId);
+      expectSameHeaderWidths(
+        'the first tab activated',
+        before,
+        headerWidths(await readStrip(page, panelId)),
+      );
+      await activateTab(page, lastTab);
+      await waitForBarToSettle(page, panelId);
+      expectSameHeaderWidths(
+        'the last tab activated again',
+        before,
+        headerWidths(await readStrip(page, panelId)),
+      );
+    });
+
+    type SweepStep = { width: number; strip: StripState; headers: HeaderSizes[] };
+    const steps: SweepStep[] = [];
+    await test.step('narrow the group step by step until a tab moves into the overflow list', async () => {
+      for (let width = WIDE_PX; width >= 150; width -= SHORTENING_STEP_PX) {
+        // Sequential on purpose: each width is read before the next resize
+        // eslint-disable-next-line no-await-in-loop
+        const settled = await resizeFloat(page, panelId, width);
+        // Sequential on purpose: the settled bar is read before the next resize
+        // eslint-disable-next-line no-await-in-loop
+        const strip = await readStrip(page, panelId);
+        // Sequential on purpose: the headers are read at the same width as the bar
+        // eslint-disable-next-line no-await-in-loop
+        steps.push({ width: settled, strip, headers: await readHeaders(page, panelId) });
+        if (strip.hasOverflowButton) break;
+      }
+    });
+
+    const overflowIndex = steps.findIndex((step) => step.strip.hasOverflowButton);
+    expect(
+      overflowIndex,
+      `no tab moved into the overflow list down to ${steps[steps.length - 1].width}px, ` +
+        `or it already had at ${steps[0].width}px`,
+    ).toBeGreaterThan(0);
+    const lastWithoutList = steps[overflowIndex - 1];
+
+    await test.step('at some narrower width every header is shortened and no tab is listed', async () => {
+      const beforeList = steps.slice(0, overflowIndex);
+      beforeList.forEach(({ width, headers }) =>
+        expect(
+          headers.map((header) => header.id),
+          `the bar's tabs at ${width}px, with no overflow button`,
+        ).toEqual(tabIds),
+      );
+      expect(
+        beforeList
+          .filter(({ headers }) => headers.every((header) => header.isShortened))
+          .map(({ width }) => width),
+        'widths at which every header is shortened and no tab is listed',
+      ).not.toEqual([]);
+      expect(
+        steps[overflowIndex].strip.tabs.length,
+        `tabs the bar draws once one is listed, at ${steps[overflowIndex].width}px`,
+      ).toBeLessThan(tabIds.length);
+    });
+
+    await test.step('just before the list appears, the headers are near their floor, the inactive one narrower', async () => {
+      const { width, headers } = lastWithoutList;
+      headers.forEach((header) => {
+        const label = `header ${header.id} at ${width}px, ${header.width}px wide, floor ${header.floor}px`;
+        expect(header.isShortened, `${label}: title cut short`).toBe(true);
+        expect(header.width, `${label}: not narrower than its floor`).toBeGreaterThanOrEqual(
+          header.floor - ROUNDING_SLACK_PX,
+        );
+        expect(
+          header.width - header.floor,
+          `${label}: within one ${SHORTENING_STEP_PX}px step of its floor`,
+        ).toBeLessThanOrEqual(SHORTENING_STEP_PX + ROUNDING_SLACK_PX);
+      });
+      const active = headers.find((header) => header.isActive);
+      const inactive = headers.find((header) => !header.isActive);
+      if (!active || !inactive) throw new Error(`no active and inactive header at ${width}px`);
+      expect(
+        inactive.floor,
+        "the inactive header's floor vs the active one's, which keeps room for its close button",
+      ).toBeLessThan(active.floor);
+      expect(inactive.width, `the inactive header vs the active one at ${width}px`).toBeLessThan(
+        active.width,
+      );
+    });
+
+    await test.step('hovering an inactive header changes no header’s width', async () => {
+      await resizeFloat(page, panelId, lastWithoutList.width);
+      await page.mouse.move(5, 5);
+      await waitForBarToSettle(page, panelId);
+      const strip = await readStrip(page, panelId);
+      expect(strip.hasOverflowButton, `overflow button at ${lastWithoutList.width}px`).toBe(false);
+      const before = headerWidths(strip);
+      await tabButton(page, firstTab).hover();
+      await expect(tabButton(page, firstTab).locator('.dock-tab-close-btn')).toBeVisible();
+      expectSameHeaderWidths(
+        'the inactive header hovered',
+        before,
+        headerWidths(await readStrip(page, panelId)),
+      );
+    });
+
+    await test.step('a shortened header shows its full title in a tooltip', async () => {
+      expect(
+        (await readHeaders(page, panelId)).find((header) => header.id === firstTab)?.isShortened,
+        'the inactive header’s title is cut short',
+      ).toBe(true);
+      await tabButton(page, firstTab).locator('.platform-tab-title-text').hover();
+      await expect(page.locator('.platform-tab-tooltip').first()).toContainText(LONG_TITLES[0], {
+        timeout: 5_000,
+      });
+    });
+
+    await test.step('a short title keeps its own width while a long one shrinks', async () => {
+      await page.mouse.move(5, 5);
+      await setTabTitle(page, firstTab, SHORT_TITLE);
+      await waitForBarToSettle(page, panelId);
+      expect(
+        (await readStrip(page, panelId)).hasOverflowButton,
+        `overflow button at ${lastWithoutList.width}px with a short title`,
+      ).toBe(false);
+      const [short, long] = await readHeaders(page, panelId);
+      expect(short.isShortened, 'the short title is cut short').toBe(false);
+      expect(
+        Math.abs(short.width - short.natural),
+        `the short header is ${short.width}px wide, its whole title needs ${short.natural}px`,
+      ).toBeLessThanOrEqual(ROUNDING_SLACK_PX);
+      expect(long.isShortened, 'the long title is cut short').toBe(true);
+      expect(short.width, 'the short header vs the long one').toBeLessThan(long.width);
     });
   });
 });
