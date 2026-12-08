@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => {
     off: (event: string) => windowListeners.delete(event),
     webContents: { getZoomFactor: () => 1.5, on: () => {}, off: () => {} },
   };
+  const themeCssVariables: { value: Record<string, string | undefined> } = { value: {} };
   const targetState = { isTracked: false, isVisible: true, isMinimized: false };
   const targetWindow = {
     isDestroyed: () => false,
@@ -63,7 +64,7 @@ const mocks = vi.hoisted(() => {
     /** Whether the source window counts as an app window the pointer can be over */
     isSourceTracked: { value: false },
     /** The app theme's CSS variables, as the theme service in main holds them */
-    themeCssVariables: { value: {} as Record<string, string | undefined> },
+    themeCssVariables,
     /** A second window of the app, `window-2`, that a drag can go over and drop into */
     targetState,
     targetWindow,
