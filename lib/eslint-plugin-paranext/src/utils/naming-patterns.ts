@@ -1,4 +1,6 @@
-/** Utility functions for validating paranext naming conventions. */
+// Utility functions for validating paranext naming conventions
+
+import { TSESLint, TSESTree } from '@typescript-eslint/utils';
 
 /**
  * Validates that a string follows the pattern: extensionName.identifier Where:
@@ -65,6 +67,38 @@ export function suggestFix(value: string): string {
   const fixedId = toCamelCase(id);
 
   return `${fixedExt}.${fixedId}`;
+}
+
+/**
+ * The name a malformed identifier could be renamed to, or `undefined` when the name is already
+ * valid or {@link suggestFix} cannot produce a valid one (no single dot, for example). Rules offer
+ * it as an editor suggestion, never as an automatic fix: renaming a command, setting or data
+ * provider changes a name other code uses.
+ */
+export function suggestRename(value: string): string | undefined {
+  const suggested = suggestFix(value);
+  return suggested !== value && isValidExtensionIdentifier(suggested) ? suggested : undefined;
+}
+
+/**
+ * The editor suggestions for a malformed name written as the string literal `node`: one that
+ * replaces it with {@link suggestRename}'s name, reported with `messageId` and `{{suggested}}` in
+ * its data, or none when there is no valid name to offer.
+ */
+export function renameSuggestions<MessageIds extends string>(
+  node: TSESTree.Node,
+  name: string,
+  messageId: MessageIds,
+): TSESLint.ReportSuggestionArray<MessageIds> {
+  const suggested = suggestRename(name);
+  if (!suggested) return [];
+  return [
+    {
+      messageId,
+      data: { suggested },
+      fix: (fixer) => fixer.replaceText(node, `'${suggested}'`),
+    },
+  ];
 }
 
 /** Converts a string to camelCase. */

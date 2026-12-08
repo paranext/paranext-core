@@ -11,8 +11,8 @@
 // is a lemma sibling" / "this is the focal point of your filter") whose color identity must
 // remain stable across light and dark mode AND match between the on-page overlays and the
 // chip swatches in marble-guide.component.tsx. Token name is the contract; the theme switcher
-// is the wrong axis to vary these colors along. Foreground pinning (`color: black` here and at
-// each consumer site) follows from the same reasoning - the pastel bgs are themselves fixed.
+// is the wrong axis to vary these colors along. Text on the pastels uses the fixed
+// `--er-on-pastel-foreground` for the same reason - the pastel bgs are themselves fixed.
 //
 // Naming convention: `--er-*` prefix (Enhanced Resources) so these never collide with the global
 // Platform.Bible token namespace, and scope is `:root` so any extension stylesheet (including the
@@ -23,15 +23,20 @@
 // files at compile time, but passes `@import 'something.css'` through as a runtime CSS @import
 // the web-view's bundled style string can't resolve. The contents below are plain CSS so the
 // partial reads identically to a CSS file - the .scss extension exists only to let sass inline
-// it into the extension's web-view bundle AND let the three Storybook story files load it
+// it into the extension's web-view bundle AND let the four Storybook story files load it
 // through the standard SCSS rule (style-loader + sass-loader).
 //
 // Single source of truth for tokens. It is:
 //   - bundled into the extension SCSS via `@use './er-tokens';` in `enhanced-resource.web-view.scss`
-//   - side-effect-imported into the three Storybook stories so the `:root { --er-* }` block is
+//   - side-effect-imported into the four Storybook stories so the `:root { --er-* }` block is
 //     registered in the document. Grep `_er-tokens.scss` / `er-tokens` to find every site.
 
 :root {
+  /* Text color on every pastel below. The pastels stay light in dark themes, where the theme
+     foreground is near-white and would be illegible on them. Not scoped to a theme class: the body
+     class is the active theme's id (`dark`, `paratext-dark`, ...), so a `.dark` override misses
+     some dark themes. In light themes the foreground is near-black anyway. */
+  --er-on-pastel-foreground: black;
   /* Marble note caller text color. Footnote-style affordance that intentionally stands out from
      surrounding scripture text. */
   --er-marble-note-color: hsl(210 100% 25%);
@@ -66,14 +71,9 @@
   --er-filter-input-no-match-bg: hsl(34 100% 92%);
 }
 
-/* The `--er-filter-input-*` tokens above are fixed pastels in both light and dark mode (earlier
-   `.dark` overrides on these tokens never reached the input in practice). To keep the typed filter
-   text legible on the pastel bg, the toolbar component adds `er-filter-input-on-pastel` to the
-   active input and we force black text below. We do NOT scope this rule to a theme class (`.dark`,
-   `[class*="-dark"]`, etc.) because the body class is the active theme's id (e.g. `dark`,
-   `paratext-dark`, `platform-dark`) and depends on the user's selected theme family — pinning
-   black unconditionally is bulletproof and matches the chip + marble-overlay strategy: in light
-   mode the inherited foreground was already near-black, so this is a visual no-op there. */
+/* The `--er-filter-input-*` pastels above are fixed in light and dark themes, so the toolbar adds
+   `er-filter-input-on-pastel` to the active input and the rule below gives it
+   `--er-on-pastel-foreground` text, as the chips and marble overlays have. */
 // Rest-state only. The `:not(:hover)` scope is essential: this rule is unlayered, while Tailwind
 // utilities (including the shadcn `ghost` variant's `tw:hover:text-foreground`) live in the
 // `utilities` cascade layer. Unlayered rules always beat layered ones regardless of specificity,
@@ -82,5 +82,5 @@
 // stops matching the moment the cursor is over the element, letting the layered shadcn hover rule
 // take effect — black-on-pastel while idle, regular accent treatment on hover.
 .er-filter-input-on-pastel:not(:hover) {
-  color: black;
+  color: var(--er-on-pastel-foreground);
 }

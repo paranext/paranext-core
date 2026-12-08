@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -720,7 +721,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     }
 
     private IProjectStreamManager CreateExtensionStreamManager() =>
-        CreateStreamManager(_paratextProjects.GetProjectDetails(ProjectDetails.Metadata.Id));
+        CreateStreamManager(LocalParatextProjects.GetProjectDetails(ProjectDetails.Metadata.Id));
 
     protected virtual IProjectStreamManager CreateStreamManager(ProjectDetails projectDetails) =>
         CreateDefaultStreamManager(
@@ -799,7 +800,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
         // Filter by thread ID (exact match)
         if (!string.IsNullOrEmpty(selector.ThreadId))
-            filteredThreads = filteredThreads.Where(t => string.Equals(t.Id, selector.ThreadId));
+            filteredThreads = filteredThreads.Where(t =>
+                string.Equals(t.Id, selector.ThreadId, StringComparison.Ordinal)
+            );
 
         // Status and IsResolved both constrain the thread's status (IsResolved is the negatable
         // "== Resolved" form), so setting both can silently AND to zero results. Reject the
@@ -1878,27 +1881,27 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     {
         if (!string.IsNullOrEmpty(dateFilter.Exact))
         {
-            var targetDate = DateTimeOffset.Parse(dateFilter.Exact);
+            var targetDate = DateTimeOffset.Parse(dateFilter.Exact, CultureInfo.InvariantCulture);
             // For exact date matching, compare only the date portion (ignore time)
             return threads.Where(t => t.ModifiedDate.Date == targetDate.Date);
         }
 
         if (!string.IsNullOrEmpty(dateFilter.Before))
         {
-            var beforeDate = DateTimeOffset.Parse(dateFilter.Before);
+            var beforeDate = DateTimeOffset.Parse(dateFilter.Before, CultureInfo.InvariantCulture);
             return threads.Where(t => t.ModifiedDate <= beforeDate);
         }
 
         if (!string.IsNullOrEmpty(dateFilter.After))
         {
-            var afterDate = DateTimeOffset.Parse(dateFilter.After);
+            var afterDate = DateTimeOffset.Parse(dateFilter.After, CultureInfo.InvariantCulture);
             return threads.Where(t => t.ModifiedDate >= afterDate);
         }
 
         if (!string.IsNullOrEmpty(dateFilter.Start) && !string.IsNullOrEmpty(dateFilter.End))
         {
-            var startDate = DateTimeOffset.Parse(dateFilter.Start);
-            var endDate = DateTimeOffset.Parse(dateFilter.End);
+            var startDate = DateTimeOffset.Parse(dateFilter.Start, CultureInfo.InvariantCulture);
+            var endDate = DateTimeOffset.Parse(dateFilter.End, CultureInfo.InvariantCulture);
             return threads.Where(t => t.ModifiedDate >= startDate && t.ModifiedDate <= endDate);
         }
 
@@ -2145,7 +2148,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         using var _ = EnterSyncWriteScope();
         var scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
         if (scrText.IsResourceProject)
-            throw new Exception("Cannot change settings on resources");
+            throw new InvalidOperationException("Cannot change settings on resources");
 
         // Computed settings reflect the project or the user and are not backed by any writable
         // Paratext setting.
@@ -2205,12 +2208,12 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         // Text direction comes from the project's ldml file, not from Settings.xml
         // We may add an LDML projectInterface one day where you can edit the LDML in the UI
         if (paratextSettingName == ProjectSettingsNames.PT_TEXT_DIRECTION)
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set text direction this way. Must edit the language definition ldml file"
             );
         // The language tag comes from the project's ldml file, not from Settings.xml
         if (paratextSettingName == ProjectSettingsNames.PT_LANGUAGE_TAG)
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set the language tag this way. Must edit the language definition ldml file"
             );
 
@@ -2220,13 +2223,13 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             settingName == ProjectSettingsNames.PB_FOOTNOTE_CALLERS
             || settingName == ProjectSettingsNames.PB_CROSS_REF_CALLERS
         )
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set caller sequences this way. Must edit the language definition ldml file"
             );
 
         // BooksPresentSet is changed by adding and removing books, not setting the setting value
         if (paratextSettingName == ProjectSettingsNames.PT_BOOKS_PRESENT)
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set BooksPresent this way. Must add or delete books in the project"
             );
 
@@ -2237,7 +2240,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || paratextSettingName == ProjectSettingsNames.PT_WORD_MEDIAL_CHARACTER_REGEX
             || paratextSettingName == ProjectSettingsNames.PT_WORD_BREAK_REGEX
         )
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set character categorizer regex settings. They are computed read-only values."
             );
 
@@ -2341,7 +2344,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         }
 
         if (errorMessage != null)
-            throw new Exception(errorMessage);
+            throw new InvalidOperationException(errorMessage);
 
         SendDataUpdateEvent(ProjectDataType.SETTING, "project setting data update event");
         PublishContextKeys();
@@ -3351,7 +3354,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         }
 
         if (failedMessage != null)
-            throw new Exception(failedMessage);
+            throw new InvalidDataException(failedMessage);
 
         if (!didChange)
             return false;

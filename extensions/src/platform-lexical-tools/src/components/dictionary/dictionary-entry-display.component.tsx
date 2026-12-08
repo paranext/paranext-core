@@ -281,7 +281,7 @@ export function DictionaryEntryDisplay({
                 key={`${sense.lexicalReferenceTextId}-sense-${sense.id}`}
                 value={`${sense.lexicalReferenceTextId}-sense-${sense.id}`}
                 data-less-relevant={!isSenseInScope(sense)}
-                className="tw:flex tw:w-full tw:h-fit tw:flex-col tw:items-start tw:whitespace-normal tw:text-start tw:border tw:rounded-lg tw:shadow-sm tw:p-4 tw:cursor-pointer tw:data-[state=on]:border-accent tw:data-[state=on]:shadow-md tw:transition-colors tw:data-[less-relevant=true]:opacity-60"
+                className="tw:flex tw:w-full tw:h-fit tw:flex-col tw:items-start tw:whitespace-normal tw:text-start tw:border tw:rounded-lg tw:p-4 tw:cursor-pointer tw:data-[state=on]:border-primary tw:transition-colors tw:data-[less-relevant=true]:opacity-60"
               >
                 <div className="tw:flex tw:items-baseline tw:gap-2">
                   {areSensesNumbered && (

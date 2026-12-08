@@ -654,7 +654,7 @@ internal class ChecklistNetworkObjectTests : PapiTestBase
     [Description(
         "Calling InitializeAsync twice on the same ChecklistNetworkObject "
             + "instance must throw — matches the base NetworkObject.RegisterNetworkObjectAsync "
-            + "single-registration guard (NetworkObject.cs:29-30)."
+            + "single-registration guard."
     )]
     public async Task InitializeAsync_CalledTwice_Throws()
     {
@@ -662,16 +662,13 @@ internal class ChecklistNetworkObjectTests : PapiTestBase
         var networkObject = new ChecklistNetworkObject(Client);
         await networkObject.InitializeAsync();
 
-        // Act + Assert — pin to the exact exception type thrown by the
-        // base NetworkObject.RegisterNetworkObjectAsync guard
-        // (NetworkObject.cs:29-30), rather than a loose "any throw that is
-        // not NotImplementedException" probe. A stricter assertion makes a
-        // future base-class change (e.g. a custom DoubleRegistrationException)
-        // surface here loudly instead of silently passing.
+        // Act + Assert — pin the exact exception type and message of the base
+        // NetworkObject.RegisterNetworkObjectAsync guard, so a different failure
+        // fails this test instead of passing it.
         Assert.That(
             async () => await networkObject.InitializeAsync(),
             Throws
-                .InstanceOf<Exception>()
+                .TypeOf<InvalidOperationException>()
                 .With.Message.Contains(NetworkObjectName)
                 .And.Message.Contains("already been registered"),
             "second InitializeAsync must throw the base NetworkObject "

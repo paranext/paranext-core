@@ -124,7 +124,7 @@ export function RegistrationFormView({
   };
 
   return (
-    <div className="tw:rounded-md tw:border tw:p-4 tw:shadow-md">
+    <div className="tw:rounded-md tw:border tw:p-4">
       <div className="tw:flex tw:flex-col">
         <Grid>
           {!isEditing && (

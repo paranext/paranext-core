@@ -65,4 +65,9 @@ A list for picking or opening a project must leave out, or show disabled with th
 - Method metadata → ESLint: registration-structure
 - File naming → ESLint: webview-file-naming, service-file-naming
 
+These `paranext/*` rules are in the strict config (`.eslintrc.strict.js`), which CI runs on
+extension code. CI fails only on errors: `registration-cleanup` and `registration-structure` are
+errors in an extension's `main.ts` and warnings elsewhere, and `service-file-naming` is always a
+warning, so check the warnings in review.
+
 See [Extension-Development-Guide.md](../../../.context/standards/Extension-Development-Guide.md) for details.

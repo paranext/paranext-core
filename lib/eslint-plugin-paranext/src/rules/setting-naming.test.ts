@@ -22,6 +22,8 @@ ruleTester.run('setting-naming', rule, {
       `,
     },
   ],
+  // Renaming a setting would orphan every stored value and reader of the old name, so the rename is
+  // offered as a suggestion and `--fix` leaves the code alone (`output: null`).
   invalid: [
     {
       code: `
@@ -31,14 +33,25 @@ ruleTester.run('setting-naming', rule, {
           }
         }
       `,
-      output: `
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidSettingName',
+          suggestions: [
+            {
+              messageId: 'renameSetting',
+              data: { suggested: 'platformScripture.fontSize' },
+              output: `
         declare module 'papi-shared-types' {
           interface SettingTypes {
             'platformScripture.fontSize': number;
           }
         }
       `,
-      errors: [{ messageId: 'invalidSettingName' }],
+            },
+          ],
+        },
+      ],
     },
     {
       code: `
@@ -48,14 +61,37 @@ ruleTester.run('setting-naming', rule, {
           }
         }
       `,
-      output: `
+      output: null,
+      errors: [
+        {
+          messageId: 'invalidSettingName',
+          suggestions: [
+            {
+              messageId: 'renameSetting',
+              data: { suggested: 'platformScripture.fontSize' },
+              output: `
         declare module 'papi-shared-types' {
           interface SettingTypes {
             'platformScripture.fontSize': number;
           }
         }
       `,
-      errors: [{ messageId: 'invalidSettingName' }],
+            },
+          ],
+        },
+      ],
+    },
+    // No valid name can be made from it, so there is nothing to suggest
+    {
+      code: `
+        declare module 'papi-shared-types' {
+          interface SettingTypes {
+            'no-dot-setting': number;
+          }
+        }
+      `,
+      output: null,
+      errors: [{ messageId: 'invalidSettingName', suggestions: [] }],
     },
   ],
 });

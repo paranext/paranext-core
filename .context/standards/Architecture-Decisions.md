@@ -9498,7 +9498,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
 
 - **Date:** 2026-11-24
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-07 — CI now enforces both checks on every file in scope
 - **Context:** The stricter checks were tied to `ai/*` branch names: `.husky/pre-commit` ran an
   extra set of checks only on `ai/*` branches, and `c-sharp/Directory.Build.props` switched the C#
   analyzers on only when `.git/HEAD` named an `ai/` branch (which never matched in a git worktree,
@@ -9545,6 +9545,38 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   when the existing violations are fixed (open work: PT-5126): then the strict ESLint rules can
   cover the whole repository, and CI can treat the analyzer warnings as errors.
 - **Source:** PT-5035.
+- **Amended 2026-12-07 (PT-5126, enforcement):** with the existing violations fixed, CI enforces
+  both checks, still as steps in the Linux build job.
+  - **Strict ESLint:** the step runs `npm run lint:strict` on every TypeScript file outside `lib/`,
+    on pull requests and on pushes to `main`, `release-prep` and `hotfix-*`, instead of only on the
+    files a pull request changes. Errors fail it; warnings do not. `extensions/` is in scope with no
+    rules or extensions deferred. The root `.eslintignore` skips it, so a second pass lints it with
+    `extensions/.eslintignore` instead, run from the repository root: ESLint resolves the `files`
+    globs of a `--config` file against the working directory, so from inside `extensions/` none of
+    the config's `extensions/src/**` overrides would apply. Measured on Windows in December 2026,
+    the two passes took 4 min 41 s and 2 min with no `--cache`, about as long as the whole
+    `npm run lint` step takes on CI's Linux runner (6 min 48 s), so the step is expected to stay
+    under the 10 minutes PT-5126 allowed before a faster setup (`--cache`, or a separate job) had to
+    be discussed. A separate job is still rejected, for the ruleset reason above.
+  - **`lib/` stays out.** The rules are written for app and extension code. `platform-bible-react`'s
+    overlay components use shadows by design, and its components take their user-facing strings
+    from their callers, so the localization rules would flag its defaults. Measured on 2026-12-07,
+    the `paranext/*` rules report 59 errors in `lib/`: 20 shadow errors in `platform-bible-react`
+    (14 in its shadcn-ui overlays), 38 color errors there (21 in Storybook files), and one string
+    comparison in `platform-bible-utils` (a `'[object RegExp]'` type tag). The library packages
+    also lint with their own ESLint setup; a strict run from the root uses the root setup instead,
+    which reports 888 more errors there from `import/*` rules, none of them real. Revisit if the
+    library wants the color rule for its own components, run with each package's own setup.
+  - **C# analyzers:** the "check .NET analyzer warnings" step builds the three projects under
+    `c-sharp/` and fails on any CA, IDE or PNX warning in the output. The projects still report them
+    as warnings, so local and IDE builds succeed, and compiler (CS) and NuGet (NU) warnings do not
+    fail the step. `c-sharp-tests/` stays out of scope, as before. Rejected: `error` severities in
+    `analyzers.globalconfig`, which would fail local builds too, and Paratext 10 Studio's, whose
+    repo patches add C# files to core's data provider; MSBuild's `WarningsAsErrors`,
+    which takes no wildcards, so every CA, IDE and PNX ID would need listing and a new one would
+    slip through; and `CodeAnalysisTreatWarningsAsErrors`, which covers only the CA rules.
+    `IDE0076` is on as a warning, so a `[SuppressMessage]` whose `Target` no longer names a member
+    fails the step too.
 
 ## adr-primary-window-owns-app-lifetime: The primary window's close decides whether the app quits; the role stays a role
 
