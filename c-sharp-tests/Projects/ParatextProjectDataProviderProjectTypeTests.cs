@@ -96,6 +96,25 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
         });
     }
 
+    [Test]
+    [Category("Contract")]
+    public void GetProjectSetting_DerivedProjectWithBaseNamedOnly_HasNoBaseProjectId()
+    {
+        SetProjectType(_scrText, ProjectType.BackTranslation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_PROJECT_TYPE),
+                Is.EqualTo("BackTranslation")
+            );
+            Assert.That(
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_BASE_PROJECT_ID),
+                Is.EqualTo("")
+            );
+        });
+    }
+
     [TestCase(ProjectSettingsNames.PB_PROJECT_TYPE, "Standard")]
     [TestCase(ProjectSettingsNames.PB_BASE_PROJECT_ID, "")]
     [Category("ErrorPath")]

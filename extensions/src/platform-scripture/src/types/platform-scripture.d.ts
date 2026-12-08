@@ -3740,9 +3740,9 @@ declare module 'papi-shared-types' {
 
     /**
      * The project's type, as Paratext stores it in the `TranslationInfo` field of `Settings.xml`:
-     * e.g. `Standard`, `BackTranslation`, `Daughter`, `TransliterationManual`,
-     * `TransliterationWithEncoder`, `StudyBibleAdditions`, or `Auxiliary`. Read-only through the
-     * settings surface.
+     * e.g. `Standard`, `Resource` (every published resource), `BackTranslation`, `Daughter`,
+     * `TransliterationManual`, `TransliterationWithEncoder`, `StudyBibleAdditions`, or `Auxiliary`.
+     * Read-only through the settings surface.
      */
     'platformScripture.projectType': string;
 
@@ -3752,6 +3752,11 @@ declare module 'papi-shared-types' {
      * string when the project has no base project or `TranslationInfo` names the base only by its
      * short name. The base project might not be available on this machine. Read-only through the
      * settings surface.
+     *
+     * This is the GUID alone. ParatextData's own "derived from" test (`IsDerivedFrom`, which
+     * Paratext 9's interlinear setup uses) also requires the short name `TranslationInfo` stores to
+     * match the base project's, so this setting can name a base project that Paratext 9 would not
+     * count.
      */
     'platformScripture.baseProjectId': string;
   }

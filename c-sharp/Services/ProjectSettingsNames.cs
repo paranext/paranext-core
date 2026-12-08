@@ -72,7 +72,9 @@ public sealed class ProjectSettingsNames
     /// The id of the project this one is based on (<c>TranslationInfo.BaseProjectGuid</c>), in the
     /// uppercase form of PAPI project ids. An empty string when the project has no base project or
     /// <c>TranslationInfo</c> names the base only by its short name (no GUID). A computed, read-only
-    /// setting, like <see cref="PB_PROJECT_TYPE"/>.
+    /// setting, like <see cref="PB_PROJECT_TYPE"/>. The GUID alone: unlike
+    /// <c>TranslationInformation.IsDerivedFrom</c>, it does not check the stored short name against
+    /// the base project's.
     /// </summary>
     public const string PB_BASE_PROJECT_ID = "platformScripture.baseProjectId";
 
