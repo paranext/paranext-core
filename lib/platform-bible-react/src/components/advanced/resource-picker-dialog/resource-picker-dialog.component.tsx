@@ -22,6 +22,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObjec
 import { Spinner } from '@/components/basics/spinner.component';
 import {
   buildLanguageFilterOptions,
+  compareResourcesForPicker,
   matchesResourceType,
   partitionFilterSelection,
   useProgressiveList,
@@ -439,7 +440,8 @@ function matchesSearch(resource: DblResourceData, searchText: string): boolean {
 /**
  * Presentational dialog content for picking a DBL resource. Renders three sections — Already
  * Selected, Installed, and Available to Download — derived from `allResources` and
- * `selectedResourceIds`. Supports text search and language filtering.
+ * `selectedResourceIds`, each ordered by language, then short name, then full name. Supports text
+ * search and language filtering.
  *
  * Does not include an outer `Dialog` or `DialogContent` wrapper; the host (paranext-core dialog
  * infrastructure or a Storybook decorator) is responsible for providing that context.
@@ -498,9 +500,16 @@ export default function ResourcePickerDialog({
    * The narrowing is kept apart from the user’s own filters because only the latter are clearable.
    * Counting or offering to clear against `allResources` would describe a set this dialog was never
    * allowed to show.
+   *
+   * Sorted here, once, so every section and the first page of the progressive list read in the same
+   * order, and typing in the search box filters an already sorted list instead of re-sorting.
+   * `filter` returns a copy, so sorting in place leaves the caller's array alone.
    */
   const typeScopedResources = useMemo(
-    () => allResources.filter((r) => matchesResourceType(r, resourceType)),
+    () =>
+      allResources
+        .filter((r) => matchesResourceType(r, resourceType))
+        .sort(compareResourcesForPicker),
     [allResources, resourceType],
   );
 
@@ -569,7 +578,13 @@ export default function ResourcePickerDialog({
     [filteredResources, selectedResourceIds],
   );
 
-  const { visibleItems: visibleToDownload, sentinelRef, hasMore } = useProgressiveList(toDownload);
+  // Every input that changes which resources the user asked to see; see `useProgressiveList`.
+  const pagingResetKey = JSON.stringify([searchText, effectiveLanguages, resourceType]);
+  const {
+    visibleItems: visibleToDownload,
+    sentinelRef,
+    hasMore,
+  } = useProgressiveList(toDownload, pagingResetKey);
 
   const hasNoResults =
     alreadySelected.length === 0 && installed.length === 0 && toDownload.length === 0;

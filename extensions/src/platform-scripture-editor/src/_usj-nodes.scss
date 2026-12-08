@@ -6,6 +6,8 @@
    from the demo copy's d95907eed30 sync — the two vendored copies must not diverge on those rules).
    When re-syncing, see the "Indent compensation" comment in the gutter section below for the
    invariant usj-nodes-scss-coverage.test.ts enforces on this file and the demo copy.
+   The cut-run hover, table-row head piece, collapsed-note mark and verse-badge scoping rules come
+   from scripture-editors#26, unmerged when copied.
    The empty-verse caret rules (`.psc-empty-text-active`, `[data-caret-host]`) come from
    scripture-editors#34, unmerged when copied. Deliberately different from it: the ellipsis box
    (`--psc-empty-verse-ellipsis-width`) is the verse number size (`--psc-verse-number-size`, 13/16
@@ -16,6 +18,9 @@
    The Simple-mode verse and ellipsis sizes are base-relative here
    (`--psc-base-font-size`, in the gutter section) and intentionally not in the demo copy, where
    no project stylesheet is injected.
+   The gutter's verse and chapter number rules skip the Model Text panel (`.model-text-root`), so
+   it keeps the resource panels' number style; keep that condition when re-syncing them, as the
+   demo copy does (a cross-copy pin in usj-nodes-styles.test.ts checks both).
    The gutter `\s`-`\s3` rule matches eten-tech-foundation/scripture-editors#486; that PR's
    empty-verse ellipsis changes (`font-weight: normal`, `cursor: text`) are not copied.
    The source's four `local()`-only Charis SIL @font-face rules are dropped.
@@ -2213,8 +2218,13 @@
 
 /* Hovering an attribute run lifts it out of its dim resting color to the host's ordinary text
    color. The literal is only the fallback for a host that defines no `--foreground`: a fixed
-   near-black would be all but invisible against a dark theme. */
-.attribute:hover {
+   near-black would be all but invisible against a dark theme. An annotation that holds part of a
+   run cuts it into sibling pieces, so the hover lifts every `.attribute` child of the hovered
+   piece's parent, when that parent is an owner holding one attribute run (a char span, an
+   attribute-run wrapper, an opaque block), so those are its pieces. A paragraph holds the runs of
+   every milestone in the Markers view, so a hover there lifts the hovered piece alone. */
+.attribute:hover,
+:is(.char, .attribute-run, .unknown-block):has(> .attribute:hover) > .attribute {
   color: var(--foreground, rgba(25, 25, 25, 1));
 }
 
@@ -2245,6 +2255,15 @@
 
 .note.collapsed .marker[data-lexical-decorator='true'],
 .note.collapsed span[data-lexical-text='true'] {
+  display: none;
+}
+
+/* A collapsed note shows only its caller, so a `<mark>` an annotation puts in its content holds no
+   visible text; any box an annotation style gives it (a border, padding, a margin) would draw a
+   sliver beside the caller. Everything such a mark holds is hidden already, so the mark is
+   hidden whole, which no box style can draw past. The caller is never a mark, so its own painting
+   is untouched. */
+.note.collapsed mark {
   display: none;
 }
 
@@ -2458,8 +2477,11 @@
   border-style: none;
 }
 
-.usfm .table-row > .opening,
-.usfm .table-row > .marker {
+/* The head piece only: a row glyph an annotation cuts into pieces (`data-piece-continuation` on
+   every piece after the first, displayAnnotations.index.ts) keeps the one gap the uncut glyph has,
+   in front of it, rather than one in front of every piece. */
+.usfm .table-row > .opening:not([data-piece-continuation]),
+.usfm .table-row > .marker:not([data-piece-continuation]) {
   padding-inline-start: 0.28em;
 }
 
@@ -2533,9 +2555,16 @@
 /* VerseNode, ImmutableVerseNode */
 
 .formatted-font .verse {
-  background-color: rgba(222, 222, 222, 1);
   vertical-align: super;
   font-size: 0.66em;
+}
+/* The grey badge is for the views whose verse is a read-only number (see the Standard view rule
+   below). Leaving the badge out of Standard view, rather than overriding it with a transparent
+   background there, leaves an annotation's own background free to paint a verse number it holds.
+   `:where` keeps the rule at the specificity of a plain `.formatted-font .verse`, so a view's own
+   verse rule (the gutter view's `background: none`) still outranks the badge. */
+.formatted-font:where(:not(.marker-editable)) .verse {
+  background-color: rgba(222, 222, 222, 1);
 }
 .text-spacing .verse {
   margin: 0px 2px 0px 2px;
@@ -2544,17 +2573,10 @@
   white-space: nowrap;
 }
 
-/* Standard view only. Ported from the library's packages/platform/src/usj-nodes.css, where it had
-   been missed in this vendored copy — the app therefore painted the badge in a view the library
-   does not, which is a real app-vs-demo difference at the one element the caret rests in here.
-   In standard view (`marker-editable`) a verse is a VerseNode, i.e. editable text whose content is
-   literally `\v 4 `, so the caret can and does come to rest INSIDE this span; the grey badge from
-   `.formatted-font .verse` above then sits directly behind that caret. PT9's Standard view has no
-   background badge on verse tokens (the formatted, non-editable views keep theirs). */
+/* Standard view: a verse is editable text (`\v 4 `) the caret can rest inside. */
 .formatted-font.marker-editable .verse {
   white-space: nowrap;
   unicode-bidi: embed;
-  background-color: transparent;
 }
 
 /* `.text-spacing .verse` above gives the verse token 2px of margin and 1px of padding on each side.
@@ -2769,8 +2791,9 @@ span.read img {
 /* ── Gutter markers ───────────────────────────────────────────────────────────
    Applied via .psc-gutter-markers when viewOptions.hasGutterParaMarkers is true.
    Shows paragraph-level USFM markers in a fixed-width gutter, styles verse and
-   chapter numbers, and sets --para-indent / --verse-text-start for each paragraph
-   type (the latter is also consumed by the active focus box for alignment). */
+   chapter numbers (except in the Model Text panel; see below), and sets
+   --para-indent / --verse-text-start for each paragraph type (the latter is also
+   consumed by the active focus box for alignment). */
 
 /* The editor's own font size, as an absolute length computed once on `.psc-gutter-markers`
    (registered, so `1em` resolves there rather than in each descendant's font size). The verse
@@ -2820,8 +2843,16 @@ span.read img {
   --psc-empty-verse-ellipsis-width: var(--psc-verse-number-size);
 }
 
-.psc-gutter-markers .usfm_v,
-.psc-gutter-markers span.verse {
+/* The verse and chapter number styles below are the Scripture editor's own. The Model Text panel
+   (root class `model-text-root`, MODEL_TEXT_ROOT_CLASS_NAME in model-text-panel.const.ts) shows
+   gutter markers too but keeps the numbers the resource panels show, so these three rules skip it.
+   `:where()` keeps each rule's specificity what the editor's source gives it. The condition is not
+   in the editor's source; the platform-bible-react demo copy carries it too. The `.verse.marker`
+   pair further down needs no such condition: it applies only with visible markers, and the panel
+   hides them. The RTL verse isolation further down still applies to the panel on purpose: it
+   decides where a verse number sits in right-to-left text, not how the number looks. */
+.psc-gutter-markers:where(:not(.model-text-root *)) .usfm_v,
+.psc-gutter-markers:where(:not(.model-text-root *)) span.verse {
   font-size: var(--psc-verse-number-size);
   font-weight: 700;
   color: var(--scripture-accent);
@@ -2836,14 +2867,14 @@ span.read img {
    and render a large decorative number via ::after using the data-number attribute.
    font-size: 0 suppresses the raw marker text; screen readers may still announce it,
    which is acceptable since the ::after content duplicates it as a number. */
-.psc-gutter-markers .usfm_c {
+.psc-gutter-markers:where(:not(.model-text-root *)) .usfm_c {
   display: block;
   font-size: 0;
   line-height: 0;
   padding: 0.5rem 0 0.25rem;
 }
 
-.psc-gutter-markers .usfm_c::after {
+.psc-gutter-markers:where(:not(.model-text-root *)) .usfm_c::after {
   content: attr(data-number);
   display: block;
   font-size: 5rem;

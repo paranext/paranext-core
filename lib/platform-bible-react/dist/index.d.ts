@@ -2294,7 +2294,8 @@ export declare function SelectBooks({ availableBookInfo, selectedBookIds, onChan
 type SelectBooksPickerProps = {
 	/**
 	 * Information about available books, formatted as a 123 character long string as defined in a
-	 * projects BooksPresent setting
+	 * project's BooksPresent setting. For a list of books that isn't a project's, build it with
+	 * `getBooksPresentFromBookIds`.
 	 */
 	availableBookInfo: string;
 	/** Array of currently selected book IDs */
@@ -2320,6 +2321,28 @@ type SelectBooksPickerProps = {
 	 * otherwise a search for one of its books lands on the bare "no book found".
 	 */
 	disabledSectionExplanations?: Partial<Record<Section, string>>;
+	/** Trigger text while no book is selected. Defaults to the localized "Select books". */
+	placeholder?: string;
+	/**
+	 * Trigger text while books are selected, such as a `summarizeSelectedBooks` summary. Defaults to
+	 * the localized "Books selected" followed by the count.
+	 */
+	customSelectedText?: string;
+	/**
+	 * Classes merged over the trigger's `tw:max-w-64 tw:justify-between`; yours win on conflict. Add
+	 * `tw:max-w-none` with `tw:w-full`.
+	 */
+	buttonClassName?: string;
+	/**
+	 * Classes merged over the dropdown's built-ins (500px wide, clamped to the viewport,
+	 * height-capped so the search input stays visible); yours win on conflict. Narrow it only to fit
+	 * somewhere tight, such as inside another popover, and keep the height cap.
+	 */
+	popoverContentClassName?: string;
+	/** Variant of the trigger button. Defaults to `outline`. */
+	buttonVariant?: ButtonProps["variant"];
+	/** Id of the trigger button. */
+	id?: string;
 };
 /**
  * A searchable dropdown (combobox) for picking multiple books from the Bible canon. It provides:
@@ -2332,7 +2355,7 @@ type SelectBooksPickerProps = {
  * This is the standalone picker used by {@link SelectBooks}, which additionally renders section
  * quick-select buttons and badges for the current selection.
  */
-export declare function SelectBooksPicker({ availableBookInfo, selectedBookIds, onChangeSelectedBookIds, localizedStrings, localizedBookNames, disabledSectionExplanations, }: SelectBooksPickerProps): import("react/jsx-runtime").JSX.Element;
+export declare function SelectBooksPicker({ availableBookInfo, selectedBookIds, onChangeSelectedBookIds, localizedStrings, localizedBookNames, disabledSectionExplanations, placeholder, customSelectedText, buttonClassName, popoverContentClassName, buttonVariant, id: triggerId, }: SelectBooksPickerProps): import("react/jsx-runtime").JSX.Element;
 export type ScrollGroupSelectorProps = {
 	/**
 	 * List of scroll group ids to show to the user. Either a `ScrollGroupId` or `undefined` for no

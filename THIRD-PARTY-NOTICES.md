@@ -59,8 +59,8 @@ differ — `SOURCE.md` as published upstream describes UBS's permission for the 
 more broadly than the paragraph below does — and the narrower reading below is the one this
 project relies on.
 
-UBS Dictionary of Biblical Hebrew © United Bible Societies, 2023. Adapted from Semantic Dictionary
-of Biblical Hebrew © 2000-2023 United Bible Societies. Licensed under
+UBS Dictionary of Biblical Hebrew © United Bible Societies, 2026. Adapted from Semantic Dictionary
+of Biblical Hebrew © 2000-2026 United Bible Societies. Licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 UBS Dictionary of the Greek New Testament © United Bible Societies, 2023. Adapted from Semantic
@@ -2747,7 +2747,7 @@ instead: `@eten-tech-foundation/platform-editor@0.8.16`, `@eten-tech-foundation/
 | `debug` | 4.4.3 | MIT |
 | `detect-node-es` | 1.1.0 | MIT |
 | `dom-align` | 1.12.4 | MIT |
-| `dompurify` | 3.4.18 | Apache-2.0 (elected from (MPL-2.0 OR Apache-2.0)) |
+| `dompurify` | 3.5.1 | Apache-2.0 (elected from (MPL-2.0 OR Apache-2.0)) |
 | `electron-debug` | 3.2.0 | MIT |
 | `electron-devtools-installer` | 4.0.0 | MIT |
 | `electron-is-accelerator` | 0.1.2 | MIT |
@@ -4274,7 +4274,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 32. dompurify@3.4.18
+### 32. dompurify@3.5.1
 
 ```text
 ===== LICENSE =====
