@@ -2721,8 +2721,8 @@ globalThis.reportContentZoomActiveAreaById = (webViewId, areaId) => {
 };
 // The bootstrap reports each React root it creates so the web view component can unmount it
 globalThis.registerWebViewRootById = registerWebViewRoot;
-// The bootstrap asks this before rendering an update, so a document a reload replaced stays quiet
-// until its iframe navigates away
+// The bootstrap asks this before rendering a definition update, so a document a reload replaced
+// ignores it
 globalThis.isWebViewDocumentSupersededById = isWebViewDocumentSuperseded;
 
 // #endregion Set up global variables to use in `openWebView`'s `imports` below
@@ -3079,15 +3079,16 @@ export async function openOrReloadWebView(
   `;
 
   /**
-   * Nonce used to allow scripts and styles to run. It also identifies this document to
-   * `web-view-document.registry.ts`, which relies on each docked document getting a fresh one: a
-   * reload that reused the previous nonce would leave the outgoing document unmarked, so it would
-   * render the reloaded definition before its iframe navigates.
+   * Nonce used to allow scripts and styles to run. Also identifies this document to
+   * `web-view-document.registry.ts`, so a reload whose content changes must get a new nonce.
    */
   // TODO: Generating nonces every time causes webviews to rerender every time `getWebView` is used
   // on an existing webview such as when the extension host is restarted. Should we save webview
   // nonces so the `content` can be the same and not have to rerender?
   // Or this could solve the problem as well https://github.com/paranext/paranext-core/issues/282
+  // Reusing a nonce is only safe when the content is unchanged: the document registry and the
+  // reload-remount consumers (see adr-one-shot-launch-parameters) depend on a new one whenever
+  // content changes.
   const srcNonce = newNonce();
 
   // Deprecated 28 April 2026 - token names for backwards-compatible hsl(var(--TOKEN)) transform.
@@ -3243,8 +3244,8 @@ export async function openOrReloadWebView(
                   );
                 }
 
-                // A reload emits its update while the iframe still shows this document, before it
-                // navigates to the replacement; once replaced, this document renders nothing more
+                // A reload emits its update before the iframe navigates away from this document;
+                // once replaced, this document ignores definition updates
                 const unsubscribeUpdateWebView = window.papi.webViews.onDidUpdateWebView(
                   ({ webView }) => {
                     if (
