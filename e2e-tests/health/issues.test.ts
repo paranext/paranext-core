@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest';
+import { type SubsetSources } from '../e2e-recommendations';
+import { analyseSuite } from './analyse';
+import { renderBoardHtml, renderBoardMarkdown } from './board';
+import { renderDigest } from './digest';
+import { type ExistingIssue, FLAKY_LABEL, INCIDENT_LABEL, planIssues } from './issues';
+import { type HealthReport, buildReport } from './report';
+import { type RunRecord } from './run-record';
+import { type Change } from './suspects';
+import { run } from './test-helpers';
+
+const SOURCES: SubsetSources = {
+  find: { main: ['extensions/src/platform-scripture/src/find/'], incidental: [] },
+  docking: { main: ['src/renderer/components/docking/'], incidental: [] },
+};
+const FIND = 'isolated/find/find.spec.ts › Find › finds';
+const REPLACE = 'isolated/find/replace.spec.ts › Replace › replaces';
+const DOCK = 'isolated/docking/dock.spec.ts › Docking › docks';
+const NOW = '2026-01-05T08:00:00Z';
+
+const FIND_CHANGE: Change = {
+  sha: 'b'.repeat(40),
+  title: 'Rework Find (#12)',
+  files: ['extensions/src/platform-scripture/src/find/find.web-view.tsx'],
+  pullRequest: 12,
+  authorLogin: 'find-author',
+};
+const DOCS_CHANGE: Change = {
+  sha: 'c'.repeat(40),
+  title: 'Update the docs | and tables (#13)',
+  files: ['README.md'],
+  pullRequest: 13,
+  authorLogin: 'docs-author',
+};
+
+const report = (history: RunRecord[], changes: Change[] = []): Promise<HealthReport> =>
+  buildReport(analyseSuite(history), SOURCES, async () => changes, NOW);
+
+/** Find and Replace pass, then both fail from run 2 on; Docking passes throughout. */
+const BROKEN = [
+  run(1, 'a'.repeat(40), { [FIND]: 'passed', [REPLACE]: 'passed', [DOCK]: 'passed' }),
+  run(2, 'b'.repeat(40), {
+    [FIND]: { outcome: 'failed', durationMs: 1, error: 'Error: no `results` list' },
+    [REPLACE]: 'failed',
+    [DOCK]: 'passed',
+  }),
+];
+const FIXED = [
+  ...BROKEN,
+  run(3, 'd'.repeat(40), { [FIND]: 'passed', [REPLACE]: 'passed', [DOCK]: 'passed' }),
+];
+
+const asExisting = (actions: ReturnType<typeof planIssues>): ExistingIssue[] =>
+  actions.flatMap((action, index) =>
+    action.kind === 'create'
+      ? [{ number: 100 + index, title: action.title, body: action.body }]
+      : [],
+  );
+
+describe('planIssues', () => {
+  it('opens one issue for tests that broke together, naming the ranked suspects', async () => {
+    const actions = planIssues(await report(BROKEN, [DOCS_CHANGE, FIND_CHANGE]), []);
+    expect(actions).toHaveLength(1);
+    const [action] = actions;
+    if (action.kind !== 'create') throw new Error('expected a create');
+    expect(action.labels).toEqual([INCIDENT_LABEL]);
+    expect(action.title).toBe(
+      'E2E: 2 tests failing since 2026-01-02 (find.spec.ts, replace.spec.ts)',
+    );
+    expect(action.body).toContain('<!-- e2e-health incident e2e-nightly 1-2 -->');
+    expect(action.body).toContain('`isolated/find/find.spec.ts`: Find › finds');
+    // Backticks in an error would end the code span
+    expect(action.body).toContain("`Error: no 'results' list`");
+    expect(action.body).toContain(
+      'npm run test:e2e:isolated e2e-tests/tests/isolated/find/find.spec.ts',
+    );
+    // The change to the tested code is listed first and is the only one asked to look
+    expect(action.body.indexOf('| #12 |')).toBeGreaterThan(-1);
+    expect(action.body.indexOf('| #12 |')).toBeLessThan(action.body.indexOf('| #13 |'));
+    expect(action.body).toContain('@find-author: could you take a look?');
+    expect(action.body).not.toContain('@docs-author');
+    // A pipe in a title would break the table
+    expect(action.body).toContain('Update the docs \\| and tables (#13)');
+  });
+
+  it('mentions nobody when no change stands out', async () => {
+    const other = { ...FIND_CHANGE, files: ['package.json'] };
+    const [action] = planIssues(await report(BROKEN, [DOCS_CHANGE, other]), []);
+    if (action.kind !== 'create') throw new Error('expected a create');
+    expect(action.body).toContain('None stands out');
+    expect(action.body).not.toMatch(/@[a-z]/);
+  });
+
+  it('mentions the author of the only change in the range', async () => {
+    const [action] = planIssues(await report(BROKEN, [DOCS_CHANGE]), []);
+    if (action.kind !== 'create') throw new Error('expected a create');
+    expect(action.body).toContain('One change was merged');
+    expect(action.body).toContain('@docs-author: could you take a look?');
+  });
+
+  it('calls a break on an unchanged commit flaky instead of naming suspects', async () => {
+    const sameCommit = [
+      run(1, 'a'.repeat(40), { [FIND]: 'passed' }),
+      // Three failures in a row, so the evidence of flakiness does not keep it out of "failing"
+      run(2, 'a'.repeat(40), { [FIND]: 'failed' }),
+      run(3, 'a'.repeat(40), { [FIND]: 'failed' }),
+      run(4, 'a'.repeat(40), { [FIND]: 'failed' }),
+    ];
+    const [action] = planIssues(await report(sameCommit), []);
+    if (action.kind !== 'create') throw new Error('expected a create');
+    expect(action.body).toContain('tested the same commit');
+    expect(action.body).not.toContain('| Change |');
+  });
+
+  it('says there is no range for tests that failed in every run on record', async () => {
+    const [action] = planIssues(await report([run(1, 'a'.repeat(40), { [FIND]: 'failed' })]), []);
+    if (action.kind !== 'create') throw new Error('expected a create');
+    expect(action.body).toContain('failed in every run on record');
+  });
+
+  it('does nothing when the issue already says what the report says', async () => {
+    const built = await report(BROKEN, [FIND_CHANGE]);
+    expect(planIssues(built, asExisting(planIssues(built, [])))).toEqual([]);
+  });
+
+  it('updates the issue, found by its marker and not its title, when the report changes', async () => {
+    const existing = asExisting(planIssues(await report(BROKEN, [FIND_CHANGE]), []));
+    existing[0].title = 'Renamed by hand';
+    const next = [
+      ...BROKEN,
+      run(3, 'd'.repeat(40), { [FIND]: 'failed', [REPLACE]: 'passed', [DOCK]: 'passed' }),
+    ];
+    const actions = planIssues(await report(next, [FIND_CHANGE]), existing);
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ kind: 'update', number: existing[0].number });
+    if (actions[0].kind !== 'update') throw new Error('expected an update');
+    expect(actions[0].body).not.toContain('replace.spec.ts`: Replace');
+  });
+
+  it('closes the issue once its tests pass again', async () => {
+    const existing = asExisting(planIssues(await report(BROKEN, [FIND_CHANGE]), []));
+    const actions = planIssues(await report(FIXED), existing);
+    expect(actions).toEqual([
+      {
+        kind: 'close',
+        number: existing[0].number,
+        comment: expect.stringContaining('passes again'),
+      },
+    ]);
+  });
+
+  it("leaves another suite's issue and an unmarked issue alone", async () => {
+    const existing: ExistingIssue[] = [
+      { number: 1, title: 'Other suite', body: '<!-- e2e-health incident e2e-core 1-2 -->' },
+      { number: 2, title: 'Filed by hand', body: 'The nightly is red' },
+    ];
+    expect(planIssues(await report(FIXED), existing)).toEqual([]);
+  });
+
+  it('opens one issue per flaky test, with the evidence, and closes it when the evidence is gone', async () => {
+    const flaky = [
+      run(1, 'a'.repeat(40), { [FIND]: 'passed', [DOCK]: 'passed' }),
+      run(2, 'b'.repeat(40), { [FIND]: 'flaky', [DOCK]: 'passed' }),
+    ];
+    const actions = planIssues(await report(flaky), []);
+    expect(actions).toHaveLength(1);
+    const [action] = actions;
+    if (action.kind !== 'create') throw new Error('expected a create');
+    expect(action.labels).toEqual([FLAKY_LABEL]);
+    expect(action.title).toBe('E2E flaky: find.spec.ts: finds');
+    expect(action.body).toContain('failed and then passed on its retry in 1 of 2 runs');
+    expect(action.body).toContain('--repeat-each=20');
+
+    const calm = [run(3, 'c'.repeat(40), { [FIND]: 'passed', [DOCK]: 'passed' })];
+    expect(planIssues(await report(calm), asExisting(actions))).toEqual([
+      { kind: 'close', number: 100, comment: expect.stringContaining('No sign of flakiness') },
+    ]);
+  });
+});
+
+describe('the digest and the board', () => {
+  const parked = {
+    outcome: 'parked' as const,
+    durationMs: 0,
+    parking: { kind: 'fixme' as const, reason: 'PT-9: <broken> & waiting', ticket: 'PT-9' },
+  };
+  /** Marked broken without naming a ticket: the one parked test that breaks the rule. */
+  const bare = {
+    outcome: 'parked' as const,
+    durationMs: 0,
+    parking: { kind: 'fixme' as const, reason: 'broken somehow' },
+  };
+  /** Skipped because it cannot run on the runner: needs a reason, not a ticket. */
+  const cannotRunHere = {
+    outcome: 'parked' as const,
+    durationMs: 0,
+    parking: { kind: 'skip' as const, reason: 'No registration on this machine' },
+  };
+  const history = [
+    run(1, 'a'.repeat(40), {
+      [FIND]: 'passed',
+      [DOCK]: 'passed',
+      parkedTest: parked,
+      bare,
+      cannotRunHere,
+    }),
+    run(2, 'b'.repeat(40), {
+      [FIND]: 'failed',
+      [DOCK]: 'flaky',
+      parkedTest: parked,
+      bare,
+      cannotRunHere,
+    }),
+  ];
+
+  it('leads the digest with what broke in the newest run and where to look', async () => {
+    const digest = renderDigest(await report(history, [FIND_CHANGE]), 'https://board.example');
+    expect(digest).toContain(
+      '**e2e-nightly** 2026-01-02: 0 of 5 passing, 1 failing, 1 flaky, 3 parked',
+    );
+    expect(digest).toContain(
+      '**New since the last run**\n- 1 test(s) in find.spec.ts; look first at #12',
+    );
+    expect(digest).toContain('**Flaky**: dock.spec.ts');
+    expect(digest).toContain('1 without a ticket');
+    expect(digest.endsWith('https://board.example')).toBe(true);
+    expect(digest).not.toContain('Still failing');
+  });
+
+  it('renders every state on the board and escapes what it shows', async () => {
+    const built = await report(history, [FIND_CHANGE]);
+    const html = renderBoardHtml({
+      generatedAt: NOW,
+      suites: [built],
+      repositories: [
+        {
+          repository: 'paranext/secret-<repo>',
+          isPrivate: true,
+          workflows: [
+            { name: 'Test', conclusion: 'failure', url: 'https://x.example', ranAt: NOW },
+          ],
+        },
+      ],
+    });
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).toContain('find-author');
+    expect(html).toContain('PT-9: &lt;broken&gt; &amp; waiting');
+    // Exactly one: the skipped test has no ticket either, and needs none
+    expect(html.split('<span class="pill failed">no ticket</span>')).toHaveLength(2);
+    expect(html).toContain('<span class="note">not needed</span>');
+    expect(html).toContain('secret-&lt;repo&gt;');
+    expect(html).not.toContain('<broken>');
+
+    const markdown = renderBoardMarkdown({ generatedAt: NOW, suites: [built], repositories: [] });
+    expect(markdown).toContain('### 1 failing since 2026-01-02');
+    expect(markdown).toContain('🟩🟥 `isolated/find/find.spec.ts` Find › finds');
+    expect(markdown).toContain('| **no ticket** |');
+  });
+});

@@ -1,0 +1,95 @@
+/**
+ * The health report of a suite: its incidents with their suspects, its flaky tests and its parked
+ * tests. Everything the issues, the digest and the board show is read from this one object.
+ */
+import { type SubsetSources } from '../e2e-recommendations';
+import { isolatedCommand } from '../core-specs';
+import {
+  type Incident,
+  type RunReference,
+  type SuiteHealth,
+  type TestHealth,
+  groupIncidents,
+} from './analyse';
+import { specFileOfKey } from './run-record';
+import { type Change, type Confidence, type Suspect, confidenceOf, rankSuspects } from './suspects';
+
+/** An incident with the changes that could have caused it. */
+export interface IncidentReport extends Incident {
+  suspects: Suspect[];
+  confidence: Confidence;
+  /** Web address of the comparison between the last passing and the first failing commit. */
+  compareUrl?: string;
+  /** Commands that run the failing specs locally. */
+  reproduceCommands: string[];
+}
+
+export interface HealthReport {
+  generatedAt: string;
+  health: SuiteHealth;
+  incidents: IncidentReport[];
+  flaky: TestHealth[];
+  parked: TestHealth[];
+  /** Counts of tests by state after the newest run. */
+  totals: { passing: number; failing: number; flaky: number; parked: number };
+}
+
+/** Reads the changes of this repository and of its moving dependencies between two runs. */
+export type ReadChangesBetween = (before: RunReference, after: RunReference) => Promise<Change[]>;
+
+const MAX_REPRODUCE_COMMANDS = 6;
+
+/** One command per failing spec file; a spec is addressed by its repository path. */
+function reproduceCommandsFor(tests: TestHealth[]): string[] {
+  const specFiles = [...new Set(tests.map((test) => specFileOfKey(test.key)))];
+  return specFiles
+    .slice(0, MAX_REPRODUCE_COMMANDS)
+    .map((file) => isolatedCommand(`e2e-tests/tests/${file}`));
+}
+
+export async function buildReport(
+  health: SuiteHealth,
+  sources: SubsetSources,
+  readChangesBetween: ReadChangesBetween,
+  generatedAt: string,
+): Promise<HealthReport> {
+  const incidents = await Promise.all(
+    groupIncidents(health).map(async (incident): Promise<IncidentReport> => {
+      const changes = incident.lastPassed
+        ? await readChangesBetween(incident.lastPassed, incident.failingSince)
+        : [];
+      const suspects = rankSuspects(
+        incident.tests.map((test) => test.key),
+        changes,
+        sources,
+      );
+      return {
+        ...incident,
+        suspects,
+        // With no earlier passing run there is no range, which is not the same as an empty range
+        confidence: incident.lastPassed ? confidenceOf(suspects) : 'unranked',
+        ...(incident.lastPassed && incident.lastPassed.sha !== incident.failingSince.sha
+          ? {
+              compareUrl: `https://github.com/${health.repository}/compare/${incident.lastPassed.sha}...${incident.failingSince.sha}`,
+            }
+          : {}),
+        reproduceCommands: reproduceCommandsFor(incident.tests),
+      };
+    }),
+  );
+  const count = (state: TestHealth['state']) =>
+    health.tests.filter((test) => test.state === state).length;
+  return {
+    generatedAt,
+    health,
+    incidents,
+    flaky: health.tests.filter((test) => test.state === 'flaky'),
+    parked: health.tests.filter((test) => test.state === 'parked'),
+    totals: {
+      passing: count('passing'),
+      failing: count('failing'),
+      flaky: count('flaky'),
+      parked: count('parked'),
+    },
+  };
+}
