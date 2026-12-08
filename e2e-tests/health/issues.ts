@@ -29,8 +29,12 @@ export const FLAKY_LABEL = 'e2e-flaky';
 
 const MARKER = /<!-- e2e-health (incident|flaky) ([^\n]+?) -->/;
 const MARKER_END = ' -->';
+/**
+ * The hidden line an issue is found again by. The id is percent-encoded: a flaky test's id is its
+ * key, and a title holding `-->` would otherwise end the comment early and lose the issue.
+ */
 const marker = (kind: 'incident' | 'flaky', suite: string, id: string) =>
-  `<!-- e2e-health ${kind} ${suite} ${id}${MARKER_END}`;
+  `<!-- e2e-health ${kind} ${suite} ${encodeURIComponent(id)}${MARKER_END}`;
 
 const MAX_MENTIONS = 3;
 const MAX_TITLE_SPECS = 2;
@@ -250,7 +254,7 @@ function closingComment(issueMarker: string, report: HealthReport): string {
   if (!issueMarker.startsWith(flakyPrefix)) {
     return `No test listed here is failing in \`${suite}\` any more: each one passes, is parked with a reason, or is tracked as flaky in an issue of its own. Closing.`;
   }
-  const key = issueMarker.slice(flakyPrefix.length, -MARKER_END.length);
+  const key = decodeURIComponent(issueMarker.slice(flakyPrefix.length, -MARKER_END.length));
   const test = report.health.tests.find((candidate) => candidate.key === key);
   if (test?.state === 'failing') {
     return `This test now fails in every run, so it is no longer tracked as flaky: it is listed in the issue for the tests failing since ${test.failingSince ? day(test.failingSince.startedAt) : 'then'}. Closing.`;

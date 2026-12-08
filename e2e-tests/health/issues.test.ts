@@ -259,6 +259,23 @@ describe('planIssues over time', () => {
     expect(action.body).toContain(`\`Bump ${noisy}\``);
   });
 
+  it('finds the issue of a flaky test again whatever its title holds', async () => {
+    const key = 'isolated/find/find.spec.ts › closes --> and reopens <!-- comments';
+    const flaky = [
+      run(1, 'a'.repeat(40), { [key]: 'passed' }),
+      run(2, 'b'.repeat(40), { [key]: 'flaky' }),
+    ];
+    const built = await report(flaky);
+    const first = planIssues(built, []);
+    expect(first).toMatchObject([{ kind: 'create', labels: [FLAKY_LABEL] }]);
+    expect(planIssues(built, asExisting(first))).toEqual([]);
+    // And it is still recognised as that test's issue when the flakiness is gone
+    const calm = [run(3, 'c'.repeat(40), { [key]: 'passed' })];
+    expect(planIssues(await report(calm), asExisting(first))).toEqual([
+      { kind: 'close', number: 100, comment: expect.stringContaining('No sign of flakiness') },
+    ]);
+  });
+
   it('names no suspect, and says why, when a range cannot be read', async () => {
     const built = await buildReport(
       analyseSuite(BROKEN),
