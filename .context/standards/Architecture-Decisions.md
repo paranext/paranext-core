@@ -6268,9 +6268,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   marking open PRs pending; a PR can merge in that window, the final check on `main` goes red, and
   it is fixed by hand with a rebuild PR. A PR whose check run is still running when a library change
   lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
-  fail, and any later error (no check run for its head commit, a cancel that does not finish, a
-  refused re-run) marks it failed with "push a commit to run the check again", so an error never
-  leaves a success checked against the old base tip. If the re-check job itself dies (timeout,
+  fail, and any later error (a cancel that does not finish, a refused re-run) marks it failed with
+  "push a commit to run the check again", so an error never leaves a success checked against the
+  old base tip. A PR with no check run to re-run (opened before the check existed, or whose only
+  runs were skipped edits) is left pending with "Not checked yet: push a commit, or close and reopen
+  the PR, to run the check": not a success, because its `dist/` was never checked against the
+  current base, and not a failure, because nothing went wrong. GitHub refuses to re-run a run more
+  than 30 days old, so a PR idle that long gets the "push a commit" failure. If the re-check job itself dies (timeout,
   cancellation, lost runner), a follow-up job fails every PR still showing its pending status. A commit status belongs to a commit, not a PR,
   so one head commit open as PRs into two bases shares one status, and the last check to finish sets
   it for both; the re-check re-runs each PR's own run. Builds must be byte-identical on

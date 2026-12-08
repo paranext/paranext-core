@@ -22,6 +22,11 @@ env:
   STATUS_CONTEXT: Library dist current
   PENDING_DESCRIPTION: Re-checking after a library change on the base branch
   FAILED_DESCRIPTION: Could not re-check; push a commit to run the check again
+  # For a pull request with no check run to re-run: one opened before the check existed, or whose
+  # only runs were skipped edits. Pending rather than success, because its dist/ has never been
+  # checked against the current base; pending rather than failure, because nothing went wrong. A
+  # push, or closing and reopening the pull request, starts a fresh check that replaces it.
+  NOT_CHECKED_DESCRIPTION: 'Not checked yet: push a commit, or close and reopen the PR, to run the check'
 
 jobs:
   recheck-open-pull-requests:
@@ -206,7 +211,9 @@ jobs:
             fi
             RUN="$PICKED"
             if [ -z "$RUN" ]; then
-              mark_failed "$PR" "No check run found at $SHA" "$SHA"
+              echo "::notice::No check run to re-run for pull request #$PR at $SHA; marking it not checked yet"
+              set_status "$SHA" pending "$NOT_CHECKED_DESCRIPTION" \
+                || mark_failed "$PR" "Could not mark pull request #$PR not checked yet" "$SHA"
               continue
             fi
             read -r ID STATUS <<< "$RUN"
@@ -265,7 +272,8 @@ jobs:
               mark_failed "$PR" "Could not re-run check run ${RUN_ID[$PR]}" "$SHA"
             fi
           done
-          # Every pull request was re-run, skipped or marked failed, so the cleanup job has nothing to do.
+          # Every pull request was re-run, skipped, marked not checked yet or marked failed, so the
+          # cleanup job has nothing to do.
           echo "finished=true" >> "$GITHUB_OUTPUT"
           [ "$TRUNCATED" != true ] || FAILED=1
           exit "$FAILED"
