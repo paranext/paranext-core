@@ -1349,10 +1349,27 @@ describe('Scripture editor when its latest edits cannot be saved', () => {
     }
   });
 
-  // The window still has focus when focus leaves the editor (for a control in this web view, or
-  // just before the window's own `blur`), and the mistyped number is the latest edit. The save
-  // that focus loss sends must not take the user for still typing in the editor: it is the save
-  // that runs once the keys stop coming, so nothing after it puts the correction on screen.
+  // The debug line is how a support log shows that leaving the editor sent its edits, so it is
+  // written exactly when a save went out.
+  it('logs the waiting save sent when the window loses focus, and nothing when none was waiting', async () => {
+    const editor = await setUp();
+    const flushedLine = expect.stringContaining("Flushed the editor's waiting save");
+
+    // Control: nothing was typed, so nothing is sent or logged.
+    editor.blurWindow();
+    expect(editor.saves).toHaveLength(0);
+    expect(vi.mocked(logger.debug)).not.toHaveBeenCalledWith(flushedLine);
+
+    editor.type('In the beginning God');
+    editor.blurWindow();
+
+    expect(editor.saves).toHaveLength(1);
+    expect(vi.mocked(logger.debug)).toHaveBeenCalledWith(
+      "Flushed the editor's waiting save: the window lost focus",
+    );
+  });
+
+  // Why this save must not count as typing: `isUserEditing` in `saveUsjToPdpIfUpdated`.
   it('corrects a mistyped chapter number and says so when focus leaves the editor right after it', async () => {
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const editor = await setUp();
@@ -1381,7 +1398,8 @@ describe('Scripture editor when its latest edits cannot be saved', () => {
 
   // A click into a footnotes-pane row: the editor's `focusout` comes before the pane's `focusin`, so
   // the save it sends runs while neither has focus. The number mistyped in the editor is corrected
-  // then, before the user types in the row.
+  // then, before the user types in the row. It pins the correction only: the editor can still take
+  // focus back from the row (TODO(PT-5122)), so a fix for that extends this test.
   it('corrects a mistyped chapter number when focus moves from the editor into the footnotes pane', async () => {
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const editor = await setUp({ footnotesPaneVisible: true });

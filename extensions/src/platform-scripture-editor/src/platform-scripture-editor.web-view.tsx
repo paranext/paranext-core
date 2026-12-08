@@ -4081,35 +4081,18 @@ function PlatformScriptureEditor({
 
       // An open command surface's in-progress input is excluded by the editor itself
       // (`setTransientInput`), so what arrives here is already the document we mean to save.
-      const preparation = prepareUsjForChapterSave(
-        usjFromEditor,
-        usjFromPdp,
-        savedChapterSelector.chapterNum,
-        // Only acted on when the repair is pushed back, which happens only while this editor still
-        // shows the chapter being saved, so the caret addresses the same document.
-        editorRef.current?.getSelection(),
-      );
-      // Read live rather than captured, so a save that fires after a chapter switch compares the
-      // chapter it was scheduled for against the chapter actually on screen now.
-      const currentChapterKey = chapterKeyRef.current;
-      // The debounced save fires only once typing has paused this long, so a save seeing a newer
-      // edit is one that ran mid-typing — but only while the keys still come here, which takes both
-      // the window's focus and focus on the editor or on the footnotes pane (whose row edits stamp
-      // the same edit time). The saves sent when focus leaves the editor run inside that window by
-      // definition, and they are the last saves before the user moves on: a document left
-      // uncorrected there stays wrong on screen, and no later save puts it right until the editor is
-      // edited again. `document.hasFocus()` as well as the editor's own `isFocused()`: this web view
-      // is an iframe, and the editor element stays its document's `activeElement` after the window
-      // it lives in has lost focus. The window's focus alone is not enough either: when focus leaves
-      // the editor, for a control in this web view or for anywhere outside it, `focusout` fires
-      // while `document.hasFocus()` is still true.
-      // An open palette or footnote popover never stamps that edit time (a pane row's edits do,
-      // but not while the row sits idle), so an open session is asked about directly, with the
-      // same staleness bound the PDP sync uses — and unconditionally, since a focused palette is
-      // an overlay outside this iframe, so the window is blurred exactly when the session most
-      // needs protecting. Resolved here rather than through
-      // `isEditingSessionActive`, which also closes a stale note session: a save is no place to
-      // close the user's editor.
+      // Whether replacing the document now would land under the user's keys. A save that sees an
+      // edit newer than the debounce ran mid-typing, but only while keys can reach this document:
+      // that needs the window's focus (in this iframe the editor stays `activeElement` after the
+      // window loses it) AND focus on the editor or the footnotes pane, whose row edits stamp the
+      // same edit time (`focusout` fires while `document.hasFocus()` is still true, but
+      // `isFocused()` is already false by then). The save sent when focus leaves the editor is the
+      // last before the user moves on; counting it as typing leaves the wrong marker on screen
+      // until the next edit.
+      // Palette and note sessions don't stamp the edit time, so they are asked about directly,
+      // whatever the window's focus (a focused palette is an overlay outside this iframe). Not
+      // through `isEditingSessionActive`, which also closes a stale note session; a save must not
+      // do that.
       const isUserEditing =
         (document.hasFocus() &&
           (!!editorRef.current?.isFocused() || paneHasFocusRef.current) &&
@@ -4121,20 +4104,30 @@ function PlatformScriptureEditor({
           noteSessionRefreshedAtMs: editingNoteSessionRefreshedAt.current,
           nowMs: Date.now(),
         }).isActive;
-      const { usjToSave, shouldAnnounceRepairOnWrite } = applyChapterSavePreparation({
-        preparation,
-        savedChapterKey,
-        currentChapterKey,
-        isUserEditing,
-        applyRepairToEditor: putRepairedUsjInEditor,
-        notifyRepair: () =>
-          notifyChapterMarkerCorrected(savedBookName, savedChapterSelector.chapterNum),
-      });
-      if (preparation.repairedUsj && (currentChapterKey !== savedChapterKey || isUserEditing))
+      const { usjToSave, shouldAnnounceRepairOnWrite, pushBackSkippedBecause } =
+        applyChapterSavePreparation({
+          preparation: prepareUsjForChapterSave(
+            usjFromEditor,
+            usjFromPdp,
+            savedChapterSelector.chapterNum,
+            // Only acted on when the repair is pushed back, which happens only while this editor
+            // still shows the chapter being saved, so the caret addresses the same document.
+            editorRef.current?.getSelection(),
+          ),
+          savedChapterKey,
+          // Read live rather than captured, so a save that fires after a chapter switch compares
+          // the chapter it was scheduled for against the chapter actually on screen now.
+          currentChapterKey: chapterKeyRef.current,
+          isUserEditing,
+          applyRepairToEditor: putRepairedUsjInEditor,
+          notifyRepair: () =>
+            notifyChapterMarkerCorrected(savedBookName, savedChapterSelector.chapterNum),
+        });
+      if (pushBackSkippedBecause)
         logger.debug(
           `Corrected the chapter marker of ${savedChapterKey} without putting the correction on screen: ` +
-            `${currentChapterKey !== savedChapterKey ? `the editor now shows ${currentChapterKey}` : 'the user is still editing'}; ` +
-            `${usjToSave ? 'the user is told once it is written' : 'nothing to write, so the user is not told'}`,
+            `${pushBackSkippedBecause === 'anotherChapterShown' ? `the editor now shows ${chapterKeyRef.current}` : 'the user is still editing'}; ` +
+            `${usjToSave ? 'the user is told if the write succeeds' : 'nothing to write, so the user is not told'}`,
         );
 
       if (usjToSave)
@@ -4938,12 +4931,11 @@ function PlatformScriptureEditor({
   // quits, and runs after `beforeunload` and before the unmount's chapter-switch cleanup.
   // `beforeunload` does not report: it can be cancelled, leaving the editor open.
   useEffect(() => {
-    const flush = () => {
+    const flush = () =>
       flushRowEditsThenSave(
         paneEditingIndexRef.current !== undefined ? paneNoteEditorRef.current : undefined,
         saveUsjToPdpDebounced,
       );
-    };
     const flushOnPageHide = () => {
       lostEdits.markClosing();
       flush();
@@ -4957,9 +4949,9 @@ function PlatformScriptureEditor({
       // the debounce simply keeps running, and the chapter-switch and teardown flushes still
       // cover the windows this one exists for.
       if (paletteSession.current !== undefined) return;
-      if (saveUsjToPdpDebounced.isPending())
-        logger.debug(`Sending the editor's waiting save now: ${reason}`);
-      flush();
+      // Asked of the flush rather than beforehand: landing a footnotes-pane row's edits can itself
+      // schedule the save.
+      if (flush()) logger.debug(`Flushed the editor's waiting save: ${reason}`);
     };
     const flushOnWindowBlur = () => flushOnBlur('the window lost focus');
     // Focus moving to a toolbar or another control in this web view leaves the window focused, so
