@@ -70,6 +70,12 @@ const COLD_START_TIMEOUT_MS = 3 * DEFAULT_TEST_TIMEOUT_MS;
 /** The budget of a step added after the cold start: the app is up, so the config's default. */
 const WARM_STEP_TIMEOUT_MS = DEFAULT_TEST_TIMEOUT_MS;
 
+/**
+ * How long the editor waits after the last edit before it saves on its own: `PDP_SAVE_DEBOUNCE_MS`
+ * in the Scripture editor extension, which this spec cannot import.
+ */
+const PDP_SAVE_DEBOUNCE_MS = 700;
+
 /** The correction notice for Jonah 1, the chapter every editor repair in the first test is made to. */
 const JONAH_1_CORRECTION_MESSAGE = chapterMarkerCorrectionMessage(1, 'Jonah');
 
@@ -260,9 +266,8 @@ test.describe('scripture editor chapter-marker repair', () => {
     });
 
     await test.step("the save's read of whether the user is still typing follows the window", async () => {
-      // What the next step rests on, checked on its own so a failure there says which half broke:
-      // when the user moves to a control outside this web view, the window's focus is what tells
-      // the save that the keys have stopped coming here.
+      // What the next step rests on, checked on its own so a failure there says which half broke
+      // (why the window's focus matters: `isUserEditing` in `saveUsjToPdpIfUpdated`).
       await editorInput.click();
       expect(await editorEvalFrame.evaluate(() => document.hasFocus())).toBe(true);
 
@@ -280,10 +285,7 @@ test.describe('scripture editor chapter-marker repair', () => {
       // corrected by the next edit instead, which takes the caret to the chapter line, away from
       // wherever the user had started typing — and it has to reach it WITHOUT the caret restore,
       // which focuses the editor and would pull the user out of the control they moved to. The
-      // editor stays its own document's `activeElement` after the window around it loses focus, so
-      // the editor's own `isFocused()` cannot tell those apart; the window's can. (The step after
-      // this one covers the other way out, where the window keeps focus and the editor's own
-      // focus is what changes.)
+      // step after this one covers the other way out, where the window keeps focus.
       await clearRecordedToasts(mainPage);
       await retypeChapterNumber('7');
       // Nothing between the last keystroke and the click: a probe here costs enough round trips to
@@ -305,15 +307,24 @@ test.describe('scripture editor chapter-marker repair', () => {
     });
 
     await test.step("a marker corrected when focus moves to a control in the editor's own web view is put right there and then", async () => {
-      // The other way out of the editor: focus stays in this web view's window, so it never loses
-      // focus, but the keys stop coming to the editor all the same. The save sent then is the last
-      // one before the user moves on, so it has to put the correction on screen and say so.
+      // The other way out of the editor: the window keeps focus, the editor loses it (see
+      // `isUserEditing` in `saveUsjToPdpIfUpdated`).
       await clearRecordedToasts(mainPage);
+      // Stamps each key as the page sees it, so the move below can show it beat the trailing save.
+      await editorEvalFrame.evaluate(() => {
+        window.addEventListener(
+          'keydown',
+          () => {
+            document.documentElement.dataset.e2eLastKeydownAt = String(performance.now());
+          },
+          true,
+        );
+      });
       await retypeChapterNumber('7');
-      // Moved in the page rather than with a Playwright click, which takes long enough for the
-      // ordinary trailing save to fire first and carry this step through the path it is meant to
-      // leave out (as the step above explains).
-      const movedToControl = await editorEvalFrame.evaluate(() => {
+      // Found and focused in one in-page call: picking the button first would put a probe between
+      // the keystroke and the move, which gives the trailing save time to fire (see the step
+      // above).
+      const { movedToControl, msSinceLastKey } = await editorEvalFrame.evaluate(() => {
         // A button the user could move to: enabled, on screen, and in neither the editor nor the
         // footnotes pane (focus in the pane counts as still typing in this document).
         const control = [...document.querySelectorAll('button')].find(
@@ -326,19 +337,31 @@ test.describe('scripture editor chapter-marker repair', () => {
         // Marks the control for the focus check the TODO below describes.
         control?.setAttribute('data-e2e-focus-target', '');
         control?.focus();
-        return document.activeElement === control;
+        return {
+          movedToControl: document.activeElement === control,
+          msSinceLastKey:
+            performance.now() - Number(document.documentElement.dataset.e2eLastKeydownAt),
+        };
       });
       expect(movedToControl, 'focus moved to a control outside the editor').toBe(true);
+      // Otherwise the trailing save ran first and made the correction, and this step proves nothing
+      // about the save sent when focus leaves the editor.
+      expect(msSinceLastKey, 'focus moved before the trailing save could fire').toBeLessThan(
+        PDP_SAVE_DEBOUNCE_MS,
+      );
 
       await expect
         .poll(() => recordedToasts(mainPage), { timeout: 20_000 })
         .toEqual(expect.arrayContaining([expect.stringContaining(JONAH_1_CORRECTION_MESSAGE)]));
       await expect.poll(() => chapterGlyph.textContent(), { timeout: 20_000 }).toBe('\\c\u00A01 ');
       // TODO(PT-5122): also assert that the control keeps focus (`document.activeElement` still
-      // carries `data-e2e-focus-target`). The editor places its caret after the push-back, which
-      // writes the DOM selection and takes focus back into the text, so that check cannot pass
-      // until the editor (the scripture-editors repository) skips the selection while it is
-      // unfocused.
+      // carries `data-e2e-focus-target`). Loading the pushed-back document is not what takes focus
+      // (`LoadStatePlugin` skips the DOM selection while the editor is unfocused). The renumbered
+      // chapter changes the document's identity, so the editor's `ScriptureReferencePlugin` (in the
+      // scripture-editors repository) then places the caret at the verse start with an untagged
+      // update (`schedulePlacingCaretAtVerseStart`). That writes the DOM selection and focuses the
+      // text, so this check cannot pass until that placement skips the DOM selection while the
+      // editor is unfocused.
     });
 
     await test.step('accepts a chapter whose markers disagree with it, and stores it corrected', async () => {
