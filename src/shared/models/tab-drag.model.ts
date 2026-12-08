@@ -113,8 +113,9 @@ const CATEGORY_TAB_DRAG = 'tabDrag';
 /**
  * Sent by a window's renderer when one of its tabs starts being dragged. Takes a
  * {@link TabDragBeginInfo}; returns `{ sessionId }`, or `undefined` when the main process does not
- * track this drag (Simple mode, another drag already tracked, a source window that is not the
- * focused one).
+ * track this drag (Simple mode, a source window that is not the focused one, or another drag's
+ * release still being handled). A drag still tracked when a new one begins has lost its end, so it
+ * is cancelled and the new one tracked in its place.
  */
 export const TAB_DRAG_BEGIN_REQUEST_TYPE = serializeRequestType(CATEGORY_TAB_DRAG, 'begin');
 

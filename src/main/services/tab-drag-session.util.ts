@@ -153,8 +153,9 @@ type ActiveSession = {
 /**
  * The one tracked drag of this app, and what to do as its pointer moves and when it ends.
  *
- * One drag at a time: a second begin while one is tracked is refused, since the pointer can only be
- * doing one thing.
+ * One drag at a time, since the pointer can only be doing one thing: a begin while a drag is
+ * tracked replaces it (see {@link TabDragSessionController.begin}), except while that drag's release
+ * is being handled, when the new one is not tracked.
  */
 export class TabDragSessionController {
   private active: ActiveSession | undefined;
