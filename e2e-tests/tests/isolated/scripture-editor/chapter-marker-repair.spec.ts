@@ -351,12 +351,12 @@ test.describe('scripture editor chapter-marker repair', () => {
       await expect.poll(() => chapterGlyph.textContent(), { timeout: 20_000 }).toBe('\\c\u00A01 ');
       // TODO(PT-5122): also assert that the control keeps focus (`document.activeElement` still
       // carries `data-e2e-focus-target`). Loading the pushed-back document is not what takes focus
-      // (`LoadStatePlugin` skips the DOM selection while the editor is unfocused). The renumbered
-      // chapter changes the document's identity, so the editor's `ScriptureReferencePlugin` (in the
-      // scripture-editors repository) then places the caret at the verse start with an untagged
-      // update (`schedulePlacingCaretAtVerseStart`). That writes the DOM selection and focuses the
-      // text, so this check cannot pass until that placement skips the DOM selection while the
-      // editor is unfocused.
+      // (`LoadStatePlugin` skips the DOM selection while the editor is unfocused). Most likely, read
+      // from the source: the renumbered chapter changes the document's identity, so the editor's
+      // `ScriptureReferencePlugin` (in the scripture-editors repository) then places the caret at
+      // the verse start with an untagged update (`schedulePlacingCaretAtVerseStart`), which writes
+      // the DOM selection and so focuses the text. This check cannot pass until the placement that
+      // takes focus skips the DOM selection while the editor is unfocused.
     });
 
     await test.step('accepts a chapter whose markers disagree with it, and stores it corrected', async () => {
