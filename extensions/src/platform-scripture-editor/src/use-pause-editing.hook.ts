@@ -3,8 +3,8 @@ import { useEffect } from 'react';
 
 /**
  * The editing events held off while editing is paused, besides the keys themselves. `contextmenu`
- * opens the editor's right-click menu, whose Cut and Paste run as editor commands with no `cut` or
- * `paste` event to hold off.
+ * keeps the browser's own menu shut. The platform's right-click menu listens on the document, ahead
+ * of this hook, so the web view turns that menu off itself while a chapter loads.
  */
 const PAUSED_EDIT_EVENTS = ['beforeinput', 'paste', 'cut', 'drop', 'contextmenu'] as const;
 
@@ -70,11 +70,12 @@ function isHeldOffKey(event: KeyboardEvent): boolean {
  * not make them either. Copying and the application's shortcuts go on working.
  *
  * A paste the browser runs itself is held off as the `paste` event it raises, and the Edit flyout's
- * Paste is refused by the web view's read-only check while a chapter loads. A right-click opens
- * neither the editor's own menu nor the browser's, so its Cut and Paste (and Copy) are not offered
- * until the chapter loads. Nothing here closes a right-click menu already open when the load
- * begins, and its items still run: what its Cut or Paste does then is not saved, and cut text
- * returns when the new chapter loads.
+ * Paste is refused by the web view's read-only check while a chapter loads. A right-click opens no
+ * menu: the web view turns its right-click menu off while a chapter loads, and the browser's own is
+ * held off here as the `contextmenu` event, so Cut, Copy and Paste are not offered until the
+ * chapter loads. The web view closes a right-click menu still open when the chapter changes; a pick
+ * that lands during the load anyway has its Cut and Paste refused by the read-only check, and its
+ * Insert items do nothing.
  *
  * The hold-off starts after the chapter's last save. The chapter-switch flush runs in the commit
  * that changes the chapter selector, the loading flag is set in an effect after it, and this hook
