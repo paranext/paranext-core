@@ -382,7 +382,7 @@ These patterns are enforced by linting rules:
 | Prohibited | Allowed | Rule |
 |------------|---------|------|
 | Hardcoded colors (`tw:bg-black`, `tw:text-white`, `#fff`) | Theme tokens (`tw:bg-background`, `tw:text-foreground`) | `paranext/no-hardcoded-tailwind-colors` |
-| Shadow classes (`tw:shadow*`) | (Disallowed in AI-authored extension/web-view code via the AI-strict lint config; the platform-bible-react shadcn-ui components themselves do use shadows like `tw:shadow-md`) | `paranext/no-tailwind-shadows` |
+| Shadow classes (`tw:shadow*`) | (Avoid in extension and web-view code. The strict lint config (`.eslintrc.strict.js`) flags them only in changed files outside `extensions/` and `lib/`, so in extension code this is caught in review until PT-5126 extends it there. The platform-bible-react shadcn-ui components themselves do use shadows like `tw:shadow-md`) | `paranext/no-tailwind-shadows` |
 
 **Theme tokens to use**:
 - Backgrounds: `tw:bg-background`, `tw:bg-muted`, `tw:bg-primary`, `tw:bg-secondary`

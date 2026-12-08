@@ -22,9 +22,9 @@ import {
 // resolves (localization.service-host.ts). That is exactly how
 // `%markerMenu_searchPlaceholder_character%` reached main.
 //
-// `.husky/lib/ai-hooks.sh` `run_localization_check` enforces the same rule on staged diffs. Keep the
-// two definitions of "shipping source" in step: a new locale directory or a moved contributions
-// path needs editing in both places.
+// `.husky/lib/staged-file-checks.sh` `run_localization_check` enforces the same rule on staged
+// diffs. Keep the two definitions of "shipping source" in step: a new locale directory or a moved
+// contributions path needs editing in both places.
 
 // The two locales the marker-menu parity block below checks. Six locales ship (see
 // getShippedLocaleTags) — these two are the ones any marker-menu key is expected to carry, since
