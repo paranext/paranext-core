@@ -25,7 +25,7 @@ import {
 import { logger } from '@shared/services/logger.service';
 import { getErrorMessage, wait } from 'platform-bible-utils';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
-import { NewWindowPlacement } from '@shared/models/tab-drag.model';
+import { NewWindowPlacement, TabDropPlacement } from '@shared/models/tab-drag.model';
 import { isRequestTimedOutError } from '@shared/data/rpc.model';
 import { settingsService } from '@shared/services/settings.service';
 import { SettingTypes } from 'papi-shared-types';
@@ -51,11 +51,11 @@ import {
  * A tagged union rather than `string | 'new'`, which TypeScript collapses to `string` and would
  * silently destroy the discrimination between an id and the `'new'` sentinel.
  *
- * A tab torn off by dragging it out of every window carries a placement: where its new window goes.
- * Without one, a move does what the tab menu's move does.
+ * A tab dragged between windows carries a placement: where in the window it was dropped, or where a
+ * torn-off tab's new window goes. Without one, a move does what the tab menu's move does.
  */
 export type MoveWebViewTarget =
-  | { kind: 'window'; windowId: string }
+  | { kind: 'window'; windowId: string; placement?: TabDropPlacement }
   | { kind: 'new'; placement?: NewWindowPlacement };
 
 /**
@@ -338,7 +338,11 @@ async function moveCapturedWebView(
     // refused by the OS, the window stays backgrounded and the adopt's focus stays latent — it
     // claims the caret only once something later raises that window, at a moment the user never
     // associated with this move.
-    adoptIntoDestination = (definition) => shard.adoptWebView(definition);
+    const { placement } = target;
+    adoptIntoDestination = (definition) =>
+      placement
+        ? shard.adoptWebView(definition, undefined, placement)
+        : shard.adoptWebView(definition);
   }
 
   let captured: SavedWebViewDefinition | undefined;

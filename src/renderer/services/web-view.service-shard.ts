@@ -130,6 +130,12 @@ import mintFreshWebViewIds, {
   type MintedWebViewIdMap,
 } from '@renderer/components/docking/mint-web-view-ids.util';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
+import { isTabDropPlacement, TabDropPlacement } from '@shared/models/tab-drag.model';
+import {
+  getCrossWindowDock,
+  placeTabInDock,
+} from '@renderer/components/docking/cross-window-dock.util';
+import { isTab } from '@renderer/components/docking/docking-framework-internal.model';
 import {
   resolveTabDrop,
   startRecordingPointerArrival,
@@ -4166,10 +4172,45 @@ async function deleteSeededStateUnlessDocked(webViewId: WebViewId): Promise<void
   deleteFullWebViewStateById(webViewId);
 }
 
+/** How many times {@link placeAdoptedTab} waits for rc-dock to show the adopted tab */
+const PLACE_ADOPTED_TAB_ATTEMPTS = 10;
+/** How long each of those waits is, in ms: about one frame */
+const PLACE_ADOPTED_TAB_RETRY_MS = 16;
+
+/**
+ * Move a tab an adopt just docked to the spot a cross-window drop chose for it: beside a neighbor
+ * tab, or into a new tab group on one side. A move that cannot be made leaves the tab in the tab
+ * group it opened into, which is still in the window the user dropped it on; a placement is never
+ * worth failing an adopt that already succeeded.
+ */
+async function placeAdoptedTab(webViewId: WebViewId, placement: TabDropPlacement): Promise<void> {
+  const dock = getCrossWindowDock();
+  if (!dock) {
+    logger.warn(`Could not place dropped web view ${webViewId}: this window's dock is not ready`);
+    return;
+  }
+  // rc-dock applies a layout change through React state, so the tab the open just docked may not be
+  // findable for a frame or two
+  for (
+    let attempt = 0;
+    attempt < PLACE_ADOPTED_TAB_ATTEMPTS && !isTab(dock.find(webViewId));
+    attempt += 1
+  )
+    // Sequential waits: each gives rc-dock one more render
+    // eslint-disable-next-line no-await-in-loop
+    await wait(PLACE_ADOPTED_TAB_RETRY_MS);
+  try {
+    placeTabInDock(dock, webViewId, placement);
+  } catch (e) {
+    logger.warn(`Could not place dropped web view ${webViewId}: ${getErrorMessage(e)}`);
+  }
+}
+
 /** See {@link WebViewServiceShard.adoptWebView} */
 async function adoptWebView(
   savedWebViewDefinition: SavedWebViewDefinition,
   activateWithoutDocumentFocus: boolean | undefined = undefined,
+  placement: TabDropPlacement | undefined = undefined,
 ): Promise<WebViewId | undefined> {
   // Ahead of the seeding below, and of anything that reads the bundle: this method is reachable
   // from any process, so an unvalidated bundle would let an arbitrary caller write a state blob
@@ -4197,6 +4238,16 @@ async function adoptWebView(
   // Ahead of everything, including the state seeding below: a move that lands in a window on its
   // way out loses the web view outright, since its source tab closed before this window was asked
   throwIfWindowIsClosing(`adopt web view ${savedWebViewDefinition.id}`);
+  // A malformed placement is not worth failing the move over: the web view opens where a move from
+  // the tab menu puts it
+  if (placement !== undefined && !isTabDropPlacement(placement)) {
+    logger.warn(
+      `Ignoring a malformed placement for adopted web view ${savedWebViewDefinition.id}: ${JSON.stringify(placement)}`,
+    );
+    // Parameter reassigned on purpose: everything below reads the checked value
+    // eslint-disable-next-line no-param-reassign
+    placement = undefined;
+  }
   await waitForInitialize();
   await waitForLayoutLoadToSettle();
   // Again, because the wait above parks for as long as a load takes and this window's close can be
@@ -4227,13 +4278,18 @@ async function adoptWebView(
   const wasStateSeeded = !!stateToSeed;
   if (stateToSeed) setFullWebViewStateById(savedWebViewDefinition.id, stateToSeed);
   try {
+    // A dropped tab opens straight into the tab group it was dropped on, which is already right for
+    // an append and is where it stays if moving it further fails. `parentTabGroupId` falls back to
+    // the default placement, with a warning, when that tab group has gone.
     const adoptedId = await openOrReloadWebView(
       savedWebViewDefinition,
-      { type: 'tab' },
+      placement ? { type: 'tab', parentTabGroupId: placement.tabGroupId } : { type: 'tab' },
       getWebViewOptionsDefaults({}),
       false,
       activateWithoutDocumentFocus,
     );
+    if (adoptedId && placement && (placement.kind === 'split' || placement.nextTo))
+      await placeAdoptedTab(adoptedId, placement);
     // A provider that declines returns no id, which is a failed adopt like any other: the seed is
     // a write this window would not otherwise have made, and it persists as soon as it is made
     if (!adoptedId && wasStateSeeded)

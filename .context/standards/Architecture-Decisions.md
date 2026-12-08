@@ -2327,12 +2327,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   main reads the pointer (tearing off there should it be back over the source window), asks the
   window under the pointer where the tab lands and whether an OS pointer event reached it since
   the drag began; if one did, the tab moves there, otherwise (another application covers the
-  point, or no window of the app is there) it is torn off. The target window answers where the
-  tab would land, computed from its own dock (`resolveTabDrop` on
-  the internal `WebViewServiceShard`) and expressed as a `TabDropPlacement`. Docking the tab at
-  that placement comes with PT-5132; until then a tab dropped into another window lands where
-  "Move tab to window" puts it. Both outcomes end in the existing `moveWebView` (a tear-off carries
-  where its new window goes); there is no second move path. The drag ends without moving anything
+  point, or no window of the app is there) it is torn off. Each window computes its own placement
+  from its own dock (`resolveTabDrop` on the internal `WebViewServiceShard`), expressed as a
+  `TabDropPlacement` that the target docks with the same rc-dock `dockMove` an in-window drop
+  makes. Both outcomes end in the existing `moveWebView`, extended with a placement; there is no
+  second move path. The drag ends without moving anything
   on Escape, when the source window loses focus, closes, reloads or crashes, when the target window
   closes, and after two minutes at most. All of it stays off `papi.d.ts`; the wire-visible request
   types and shard methods carry `'x-experimental': true`.

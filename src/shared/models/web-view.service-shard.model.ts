@@ -20,7 +20,7 @@ import {
 } from '@shared/models/web-view.model';
 import { WebViewServiceType } from '@shared/services/web-view.service-model';
 import { SerializedVerseRef } from '@sillsdev/scripture';
-import { ClientPoint, TabDropResolution } from '@shared/models/tab-drag.model';
+import { ClientPoint, TabDropPlacement, TabDropResolution } from '@shared/models/tab-drag.model';
 
 /**
  * The WebView service as one window serves it: everything public, plus what only that window can do
@@ -163,6 +163,9 @@ export interface WebViewServiceShard extends WebViewServiceType {
    *   window — latently, until the window is next activated — so it would still claim the caret for
    *   a window the move deliberately created in the background. Passed by the main process when it
    *   created this window without activating it and the user has not activated it since
+   * @param placement Where a tab dropped into this window from another one lands. Without it the
+   *   web view opens where a move from the tab menu puts it. A placement whose tab group is no
+   *   longer in this window is logged and the web view opens there instead
    * @returns Id of the web view this window now holds, or `undefined` if the provider declined
    * @throws If the definition does not carry a non-empty `id` and `webViewType`, or if `state` is
    *   present and is not a plain serializable object. Reachable from any process, so it checks
@@ -174,6 +177,7 @@ export interface WebViewServiceShard extends WebViewServiceType {
   adoptWebView(
     savedWebViewDefinition: SavedWebViewDefinition,
     activateWithoutDocumentFocus?: boolean,
+    placement?: TabDropPlacement,
   ): Promise<WebViewId | undefined>;
 
   /**

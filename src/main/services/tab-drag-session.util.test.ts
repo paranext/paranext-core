@@ -20,6 +20,7 @@ function makeHarness() {
   let pointer: ScreenPoint = { x: 50, y: 50 };
   const coveredWindows = new Set<string>();
   const closedWindows = new Set<string>();
+  let resolveDropPlacement: TabDropResolution['placement'];
   let dragOverGate: Promise<void> | undefined;
 
   const deps = {
@@ -41,6 +42,7 @@ function makeHarness() {
       resolveDrop: vi.fn(
         async (windowId: string): Promise<TabDropResolution> => ({
           pointerArrived: !coveredWindows.has(windowId),
+          placement: resolveDropPlacement,
         }),
       ),
     },
@@ -65,6 +67,9 @@ function makeHarness() {
     },
     close(windowId: string) {
       closedWindows.add(windowId);
+    },
+    setPlacement(placement: TabDropResolution['placement']) {
+      resolveDropPlacement = placement;
     },
     holdDragOver() {
       let release: () => void = () => {};
@@ -329,6 +334,26 @@ describe('TabDragSessionController', () => {
       expect(controller.current).toBeUndefined();
     });
 
+    it('docks the tab in the window it was released over, where that window says', async () => {
+      const { controller, deps, moveTo, setPlacement } = makeHarness();
+      const placement = { kind: 'join' as const, tabGroupId: 'group-1' };
+      setPlacement(placement);
+      controller.begin(START);
+      await moveTo(150, 60);
+
+      const result = await controller.end('session-1', 'released');
+
+      expect(deps.targets.resolveDrop).toHaveBeenCalledWith(
+        'target',
+        'session-1',
+        { x: 50, y: 60 },
+        1_000_000,
+        TAB_DROP_POINTER_WAIT_MS,
+      );
+      expect(deps.moveToWindow).toHaveBeenCalledWith('web-view-1', 'target', placement);
+      expect(result).toEqual({ kind: 'dropped-in-window', windowId: 'target', placement });
+    });
+
     it('asks the window at the release point even if the poll had not reached it yet', async () => {
       const { controller, deps, moveTo } = makeHarness();
       controller.begin(START);
@@ -345,7 +370,7 @@ describe('TabDragSessionController', () => {
         1_000_000,
         TAB_DROP_POINTER_WAIT_MS,
       );
-      expect(deps.moveToWindow).toHaveBeenCalledWith('web-view-1', 'other');
+      expect(deps.moveToWindow).toHaveBeenCalledWith('web-view-1', 'other', undefined);
     });
 
     it('tears off when another application covers the window at the release point', async () => {

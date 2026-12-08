@@ -444,6 +444,21 @@ describe('moveWebView', () => {
     expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true, placement);
   });
 
+  test('a tab dropped into another window lands where it was dropped', async () => {
+    const owner = windowShard(['view-1']);
+    const target = windowShard([]);
+    withWindows({ 2: owner, 3: target });
+    const placement = { kind: 'split' as const, tabGroupId: 'group-1', side: 'left' as const };
+
+    await moveWebView('view-1', { kind: 'window', windowId: '3', placement }, true);
+
+    expect(target.adoptWebView).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'view-1' }),
+      undefined,
+      placement,
+    );
+  });
+
   test('a move nobody asked for creates a window that does not', async () => {
     // The positive control for the case above: omitting the flag must not silently activate.
     const owner = windowShard(['view-1']);

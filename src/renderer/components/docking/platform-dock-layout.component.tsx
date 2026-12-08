@@ -58,6 +58,7 @@ import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
 import { getDockLayoutOuterInset } from '@renderer/components/docking/platform-dock-layout-positioning.util';
 import { updateWindowTitle } from '@renderer/components/docking/window-label.util';
 import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/platform-dock-layout-middle-click-handlers.util';
+import { registerCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
 import { sendTabDragBegin, sendTabDragEnd } from '@renderer/services/tab-drag-request.service';
 
@@ -245,6 +246,13 @@ export function PlatformDockLayout() {
     rootElement?.setAttribute(LAYOUT_LOADED_ATTRIBUTE, 'true');
     return () => rootElement?.removeAttribute(LAYOUT_LOADED_ATTRIBUTE);
   }, [hasInitialLayoutLoadFinished]);
+
+  useEffect(() => {
+    const unregister = registerCrossWindowDock(dockLayoutRef.current);
+    return () => {
+      unregister();
+    };
+  }, []);
 
   // A tab dragged out of this window is followed by the main process; see `installTabDragTracker`
   useEffect(
