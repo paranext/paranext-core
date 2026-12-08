@@ -174,7 +174,7 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
     marker('incident', suite, incident.id),
     `The \`${suite}\` run has failed on ${incident.tests.length === 1 ? 'this test' : 'these tests'} since [the run of ${day(incident.failingSince.startedAt)}](${incident.failingSince.runUrl})${
       incident.lastPassed && !incident.addedFailing
-        ? `; last passed in [the run of ${day(incident.lastPassed.startedAt)}](${incident.lastPassed.runUrl}).`
+        ? `; they were not failing in [the run of ${day(incident.lastPassed.startedAt)}](${incident.lastPassed.runUrl}).`
         : '.'
     }`,
     '',
@@ -254,7 +254,13 @@ function closingComment(issueMarker: string, report: HealthReport): string {
   if (!issueMarker.startsWith(flakyPrefix)) {
     return `No test listed here is failing in \`${suite}\` any more: each one passes, is parked with a reason, or is tracked as flaky in an issue of its own. Closing.`;
   }
-  const key = decodeURIComponent(issueMarker.slice(flakyPrefix.length, -MARKER_END.length));
+  const encodedKey = issueMarker.slice(flakyPrefix.length, -MARKER_END.length);
+  let key = encodedKey;
+  try {
+    key = decodeURIComponent(encodedKey);
+  } catch {
+    // A marker someone edited by hand: it names no test, and must not stop the other issues
+  }
   const test = report.health.tests.find((candidate) => candidate.key === key);
   if (test?.state === 'failing') {
     return `This test now fails in every run, so it is no longer tracked as flaky: it is listed in the issue for the tests failing since ${test.failingSince ? day(test.failingSince.startedAt) : 'then'}. Closing.`;

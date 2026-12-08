@@ -3074,6 +3074,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   what the failing tests are about. The suspect ranking is only as good as
   `subset-sources.json`. The data branch grows by one small file a night. The tooling cannot read
   Jira, so it cannot tell whether a parked test's ticket is being worked on.
+- **Source:** Pull request #3100.
 
 ## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
 

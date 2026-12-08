@@ -128,7 +128,15 @@ async function report(options: Record<string, string>): Promise<void> {
     fs
       .readdirSync(historyDirectory)
       .filter((name) => name.endsWith('.json'))
-      .map((name) => readJson(path.join(historyDirectory, name))),
+      .map((name) => {
+        try {
+          return readJson(path.join(historyDirectory, name));
+        } catch {
+          // One damaged record must not stop the report on all the others
+          process.stderr.write(`Skipped ${name}: not valid JSON\n`);
+          return undefined;
+        }
+      }),
     suite,
     options.branch ?? 'main',
   );

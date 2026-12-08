@@ -43,6 +43,8 @@ env:
 jobs:
   analyse:
     name: Analyse
+    outputs:
+      record: ${{ steps.nightly.outputs.record }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     permissions:
@@ -118,7 +120,8 @@ jobs:
             echo "attempt=$(jq -r '.run_attempt' nightly-run.json)"
             echo "event=$(jq -r '.event' nightly-run.json)"
             echo "sha=$head_sha"
-            echo "started_at=$(jq -r '.run_started_at' nightly-run.json)"
+            # When the run was created: `run_started_at` moves to the newest attempt on a re-run
+            echo "started_at=$(jq -r '.created_at' nightly-run.json)"
           } >> "$GITHUB_OUTPUT"
 
       # A part that failed before the specs ran uploaded nothing; the record then says that part
@@ -148,7 +151,10 @@ jobs:
             --reports reports --shards 8 --out out/history
           cp out/history/*.json history/ 2>/dev/null || true
 
+      # Not for a run that was left unrecorded: nothing changed, and reporting again would
+      # announce the same failures a second time
       - name: Build the report, the board and the issue plan
+        if: ${{ steps.nightly.outputs.record != 'false' }}
         env:
           TSX_VERSION: ${{ steps.tsx.outputs.version }}
           # Read-only: looks up pull requests and the issues already filed
@@ -273,7 +279,7 @@ jobs:
           done
 
       - name: Post the summary to Discord
-        if: ${{ env.DISCORD_WEBHOOK != '' && env.NIGHTLY_RUN_ID != '' && hashFiles('out/digest.md') != '' }}
+        if: ${{ env.DISCORD_WEBHOOK != '' && needs.analyse.outputs.record == 'true' && hashFiles('out/digest.md') != '' }}
         run: |
           # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
           jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \

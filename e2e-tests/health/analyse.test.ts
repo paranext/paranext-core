@@ -140,6 +140,38 @@ describe('analyseSuite', () => {
     expect(steady).toMatchObject({ key: 'steady', state: 'failing', consecutiveFailures: 2 });
   });
 
+  it('keeps a run in its place when it is run again days later', () => {
+    const history = [
+      run(1, 'a', { [KEY]: 'failed' }),
+      run(2, 'b', { [KEY]: 'passed' }),
+      // Run 1 again, after run 2: it still tested the older commit
+      run(1, 'a', { [KEY]: 'failed' }, { runAttempt: 2, startedAt: '2026-01-09T10:00:00Z' }),
+    ];
+    const health = analyseSuite(history);
+    expect(health.runs.map((entry) => entry.runId)).toEqual([1, 2]);
+    expect(health.tests[0]).toMatchObject({ state: 'passing', outcomes: ['failed', 'passed'] });
+  });
+
+  it("keeps an earlier attempt's result when a later attempt never reached the test", () => {
+    const history = [
+      run(1, 'a', { [KEY]: 'failed' }),
+      run(1, 'a', { [KEY]: 'notRun' }, { runAttempt: 2 }),
+    ];
+    expect(analyseSuite(history).tests[0]).toMatchObject({
+      state: 'failing',
+      outcomes: ['failed'],
+    });
+  });
+
+  it('starts the range of a test that fails after being parked at the last parked run', () => {
+    const neverPassed = stateOf('SSSFF');
+    expect(neverPassed.state).toBe('failing');
+    expect(neverPassed.lastPassed?.runId).toBe(3);
+    expect(neverPassed.runBeforeFirstSeen).toBeUndefined();
+    // With a pass before the parking, the range still starts where the parking ended
+    expect(stateOf('PSSFF').lastPassed?.runId).toBe(3);
+  });
+
   it('names the newest failing run of a failing and of a flaky test', () => {
     expect(stateOf('PPFF').newestFailure?.runId).toBe(4);
     expect(stateOf('PFPFP').newestFailure?.runId).toBe(4);

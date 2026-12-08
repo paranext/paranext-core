@@ -48,9 +48,9 @@ export interface TestHealth {
   /** For a failing test: the first run of the unbroken series of failures that reaches today. */
   failingSince?: RunReference;
   /**
-   * For a failing test: the last run before `failingSince` in which it passed. Undefined when it
-   * has failed for as long as the history goes back; then `runBeforeFirstSeen` tells the two cases
-   * apart.
+   * For a failing test: the last run before `failingSince` that has a result for it, in which it
+   * was therefore not failing: it passed, or was parked. Undefined when it has failed in every run
+   * that has a result for it; then `runBeforeFirstSeen` tells the two cases apart.
    */
   lastPassed?: RunReference;
   /**
@@ -127,7 +127,13 @@ function mergeAttempts(history: RunRecord[]): { run: RunRecord; disagreed: Set<s
       const ordered = [...attempts].sort((a, b) => a.runAttempt - b.runAttempt);
       const newest = ordered[ordered.length - 1];
       // "Re-run failed jobs" re-runs some parts only; the others keep the earlier attempt's result
-      const tests = Object.assign({}, ...ordered.map((attempt) => attempt.tests));
+      const tests: RunRecord['tests'] = {};
+      ordered.forEach((attempt) =>
+        Object.entries(attempt.tests).forEach(([key, result]) => {
+          // A later attempt that never reached a test does not erase what an earlier one found
+          if (result.outcome !== 'notRun' || !(key in tests)) tests[key] = result;
+        }),
+      );
       const shardsReported = [...new Set(ordered.flatMap((attempt) => attempt.shardsReported))];
       const disagreed = new Set<string>();
       Object.keys(tests).forEach((key) => {
@@ -135,7 +141,13 @@ function mergeAttempts(history: RunRecord[]): { run: RunRecord; disagreed: Set<s
         if (verdicts.includes('failed') && verdicts.some(passedAtAll)) disagreed.add(key);
       });
       return {
-        run: { ...newest, tests, shardsReported: shardsReported.sort((a, b) => a - b) },
+        run: {
+          ...newest,
+          // When the run first started: a re-run days later must not move it past newer runs
+          startedAt: ordered[0].startedAt,
+          tests,
+          shardsReported: shardsReported.sort((a, b) => a - b),
+        },
         disagreed,
       };
     })
@@ -244,11 +256,13 @@ function analyseTest(
 
   health.state = 'failing';
   health.failingSince = toReference(runs[streakStart]);
-  const lastPassedIndex = [...seen].reverse().find((index) => passedAtAll(everyOutcome[index]));
-  if (lastPassedIndex !== undefined) {
-    health.lastPassed = toReference(runs[lastPassedIndex]);
-  } else if (seen[0] > 0) {
-    health.runBeforeFirstSeen = toReference(runs[seen[0] - 1]);
+  // The result just before the streak is a pass or a parked run: the streak stops at anything
+  // that is not a failure. Either way the test was not failing then, so the range starts there.
+  const beforeStreak = seen[seen.indexOf(streakStart) - 1];
+  if (beforeStreak !== undefined) {
+    health.lastPassed = toReference(runs[beforeStreak]);
+  } else if (streakStart > 0) {
+    health.runBeforeFirstSeen = toReference(runs[streakStart - 1]);
   }
   return health;
 }

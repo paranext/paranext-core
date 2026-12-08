@@ -276,6 +276,17 @@ describe('planIssues over time', () => {
     ]);
   });
 
+  it('still plans the other issues when one marker was damaged by hand', async () => {
+    const existing: ExistingIssue[] = [
+      { number: 5, state: 'open', body: '<!-- e2e-health flaky e2e-nightly %zz -->' },
+    ];
+    const actions = planIssues(await report(BROKEN, [FIND_CHANGE]), existing);
+    expect(actions).toEqual([
+      expect.objectContaining({ kind: 'create', labels: [INCIDENT_LABEL] }),
+      { kind: 'close', number: 5, comment: expect.stringContaining('no longer part of') },
+    ]);
+  });
+
   it('names no suspect, and says why, when a range cannot be read', async () => {
     const built = await buildReport(
       analyseSuite(BROKEN),

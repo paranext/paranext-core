@@ -62,7 +62,7 @@ An issue mentions an author only when the ranking can stand behind it: the only 
 range, or a change ranked high or highest. A ranking is where to look first, never a verdict.
 
 When the last passing run and the first failing run tested the same commit, nothing was merged in
-between: the report says so and treats the tests as flaky.
+between: the issue says so and suggests treating the tests as flaky.
 
 ## Switching the issues on
 
