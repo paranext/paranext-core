@@ -12,7 +12,8 @@ import { ExampleBlock, ExampleBlockGroup } from '@/storybook/example-block.compo
 
 Tooltips are required for every icon button and any control without a visible label — including
 toolbar items. Tooltips are supplementary: if the tooltip would only repeat the visible label,
-omit it. Keep tooltip text short enough to scan at a glance.
+omit it. Keep tooltip text short enough to scan at a glance. A disabled button also needs a
+tooltip, one that says why it is unavailable — see [Disabled buttons](#disabled-buttons).
 
 ## Required contexts
 
@@ -52,6 +53,35 @@ toolbar items.
     The tooltip only repeats the visible label — omit it.
   </ExampleBlock>
 </ExampleBlockGroup>
+
+## Disabled buttons
+
+A disabled or otherwise unavailable button still needs a tooltip, and that tooltip must say **why**
+the button is unavailable — and, where possible, what the user can do about it. The button's name
+alone is not enough: a Close button that does nothing, with a tooltip that says only "Close", tells
+the user neither that it is unavailable nor why.
+
+This applies to buttons with a visible label too: the reason does not repeat the label, so it is
+not a [redundant tooltip](#required-contexts). It may run to a full sentence when the reason needs
+one.
+
+A natively disabled button is out of the tab order and does not reliably fire the pointer and focus
+events `Tooltip` listens for, so a tooltip attached directly to it never opens. Wrap the button in
+`DisabledActionTooltip` instead. While the button is disabled, its wrapper is focusable and carries
+the reason as its accessible name, so keyboard and screen-reader users get the same explanation as
+pointer users; while the button is enabled, the wrapper is inert and shows no tooltip.
+
+```tsx
+<DisabledActionTooltip disabled={!canReplace} tooltipText={replaceBlockedReason}>
+  <Button disabled={!canReplace}>Replace</Button>
+</DisabledActionTooltip>
+```
+
+Use `DisabledTooltipWrapper` directly, as the `asChild` child of a `TooltipTrigger`, when the
+accessible name and the tooltip content need to differ or the `Tooltip` needs non-default props.
+
+Do not put either wrapper inside a radio group, menu or listbox: it adds a tab stop the group does
+not expect. Show the reason there as inline text under the option's label instead.
 
 ## Keep text short
 
