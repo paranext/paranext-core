@@ -8,10 +8,14 @@ import { SerializedVerseRef } from '@sillsdev/scripture';
 import type { ProjectDataProviderInterfaces } from 'papi-shared-types';
 import {
   AsyncVariable,
+  DATA_LOSS,
   getErrorMessage,
+  isPlatformError,
   Mutex,
   MutexMap,
   newGuid,
+  newPlatformError,
+  PlatformError,
   UnsubscriberAsync,
   UnsubscriberAsyncList,
 } from 'platform-bible-utils';
@@ -39,6 +43,7 @@ import {
   CHECK_STOP_DEFAULT_TIMEOUT_MS,
   LOOK_UP_CHECK_SETUP_STATUS_METHOD_DOCUMENTATION,
 } from './check.model';
+import { DENIED_RESULTS_UNREADABLE_SENTINEL } from './denied-results-unreadable';
 import { PersistedCheckRunResults } from './persisted-check-run-result.model';
 
 /** Details about a check that include a way to create the check */
@@ -59,6 +64,13 @@ const deniedDataScope: ExtensionDataScope = {
   extensionName: 'platform-scripture',
   dataQualifier: 'deniedResultsList',
 };
+
+function newDeniedResultsUnreadableError(projectId: string, cause: unknown): PlatformError {
+  return newPlatformError(
+    `Denied check results for project ${projectId} cannot be read: ${getErrorMessage(cause)} ${DENIED_RESULTS_UNREADABLE_SENTINEL}`,
+    DATA_LOSS,
+  );
+}
 
 /** This represents the internal state of a check job that is running within this ICheckRunner. */
 type CheckJob = Omit<CheckJobStatusReport, 'nextResults' | 'totalExecutionTimeMs'> & {
@@ -152,9 +164,7 @@ class CheckRunnerEngine
   async loadDeniedResults(projectId: string): Promise<PersistedCheckRunResults> {
     let deniedResults = this.#deniedCheckResultsByProjectId.get(projectId);
     if (!deniedResults) {
-      deniedResults = new PersistedCheckRunResults(
-        await this.#subscribedProjects.get(projectId)?.basePdp.getExtensionData(deniedDataScope),
-      );
+      deniedResults = await this.#readDeniedResults(projectId);
       this.#deniedCheckResultsByProjectId.set(projectId, deniedResults);
     }
     return deniedResults;
@@ -278,6 +288,56 @@ class CheckRunnerEngine
     };
   }
 
+  /**
+   * Reads a project's denied results from its PDP. A list that cannot be decoded (`DATA_LOSS`) or
+   * parsed rejects with `DATA_LOSS` and {@link DENIED_RESULTS_UNREADABLE_SENTINEL}, so it is never
+   * mistaken for an empty list and overwritten.
+   *
+   * @param projectId Project whose denied results to read
+   */
+  async #readDeniedResults(projectId: string): Promise<PersistedCheckRunResults> {
+    let serializedResults: string | undefined;
+    try {
+      serializedResults = await this.#subscribedProjects
+        .get(projectId)
+        ?.basePdp.getExtensionData(deniedDataScope);
+    } catch (error) {
+      if (!isPlatformError(error) || error.code !== DATA_LOSS) throw error;
+      throw newDeniedResultsUnreadableError(projectId, error);
+    }
+    try {
+      return new PersistedCheckRunResults(serializedResults);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw newDeniedResultsUnreadableError(projectId, error);
+    }
+  }
+
+  /**
+   * Loads a project's denied results for a check job, or returns `undefined` when the stored list
+   * is corrupt, so the job's results go out unmarked instead of failing every check on every run.
+   * Any other failure may clear up on a rerun, so it fails the check as usual. See
+   * adr-extension-data-is-strict-utf-8.
+   *
+   * @param projectId Project whose denied results to load
+   * @param unreadableProjectIds Projects whose list this job already found corrupt. The runner
+   *   neither reads nor logs them again. `projectId` is added when its list is corrupt.
+   */
+  async #loadDeniedResultsForJob(
+    projectId: string,
+    unreadableProjectIds: Set<string>,
+  ): Promise<PersistedCheckRunResults | undefined> {
+    if (unreadableProjectIds.has(projectId)) return undefined;
+    try {
+      return await this.loadDeniedResults(projectId);
+    } catch (error) {
+      if (!isPlatformError(error) || error.code !== DATA_LOSS) throw error;
+      unreadableProjectIds.add(projectId);
+      logger.warn(`${getErrorMessage(error)}. None are marked denied for this check job.`);
+      return undefined;
+    }
+  }
+
   async #processCheckJob(job: CheckJob): Promise<void> {
     job.status = 'running';
     let stepsCompleted = 0;
@@ -287,6 +347,7 @@ class CheckRunnerEngine
     const incrementStepsCompleted = () => {
       stepsCompleted += 1;
     };
+    const projectsWithUnreadableDeniedResults = new Set<string>();
 
     try {
       totalSteps = job.jobScope.checkIds.length * job.jobScope.inputRanges.length;
@@ -349,10 +410,13 @@ class CheckRunnerEngine
               if (initializationErrors.length > 0) throw new Error(initializationErrors.join('; '));
 
               const results = await check.getCheckResults(range);
-              const deniedResults = await this.loadDeniedResults(range.projectId);
+              const deniedResults = await this.#loadDeniedResultsForJob(
+                range.projectId,
+                projectsWithUnreadableDeniedResults,
+              );
               results.forEach((result) => {
                 result.checkId = checkId;
-                if (deniedResults.containsResult(result)) result.isDenied = true;
+                if (deniedResults?.containsResult(result)) result.isDenied = true;
               });
               job.results.push(...results);
               job.totalResultsCount += results.length;

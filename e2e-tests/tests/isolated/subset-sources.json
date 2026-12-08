@@ -172,6 +172,23 @@
       "src/renderer/components/overlays/overlay-workspace-updating.component.tsx"
     ]
   },
+  "home-closes-after-open-simple.spec.ts": {
+    "main": [
+      "extensions/src/platform-get-resources/src/home.web-view.tsx",
+      "extensions/src/platform-get-resources/src/open-home-item.ts",
+      "extensions/src/platform-scripture-editor/src/close-view-opened-from.util.ts",
+      "extensions/src/platform-scripture-editor/src/main.ts",
+      "src/main/services/web-view.service-router.ts",
+      "src/renderer/services/web-view.service-shard.ts",
+      "src/shared/services/web-view.service-model.ts"
+    ],
+    "incidental": [
+      "extensions/src/platform-scripture-editor/src/platform-scripture-editor.utils.ts",
+      "src/renderer/components/overlays/overlay-workspace-updating.component.tsx",
+      "src/renderer/components/docking/simple-layout.builder.ts",
+      "src/renderer/components/docking/simple-layout.data.ts"
+    ]
+  },
   "internet-settings.spec.ts": {
     "main": [
       "extensions/src/paratext-registration/",
@@ -310,6 +327,26 @@
       "src/renderer/services/first-run.service-shard.ts",
       "src/renderer/services/first-run-store.ts",
       "src/renderer/components/platform-bible-toolbar.tsx"
+    ]
+  },
+  "papi-access.spec.ts": {
+    "main": [
+      "src/shared/data/request-access.data.ts",
+      "src/main/services/rpc-server.ts",
+      "src/main/services/rpc-websocket-listener.ts",
+      "src/main/services/launch-secrets.service.ts",
+      "src/client/services/launch-secrets.ts",
+      "src/client/services/rpc-client.ts",
+      "src/client/services/web-socket.factory.ts",
+      "src/extension-host/receive-launch-secrets.ts",
+      "src/extension-host/services/extension-host-web-socket.model.ts",
+      "c-sharp/LaunchSecrets.cs",
+      "c-sharp/PapiClient.cs"
+    ],
+    "incidental": [
+      "src/main/services/dotnet-data-provider.service.ts",
+      "src/main/services/extension-host.service.ts",
+      "c-sharp/Users/"
     ]
   },
   "overlay": {

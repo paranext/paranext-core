@@ -20,10 +20,14 @@ import {
   findEditorUsjNotes,
   finalizeProjectSwitch,
   formatEditorTitle,
+  getEditorTitleEditability,
+  getEditorTabIconName,
+  isProjectPublished,
   getTabTitleProjectName,
   generateParagraphMenuListItems,
   getNextViewTypeInCycle,
   getSimpleModeRootClassNames,
+  CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
   createUnsupportedProjectIdsCache,
   getProjectUnsupportedReason,
   buildScriptureEditorWebViewState,
@@ -47,6 +51,7 @@ import {
   buildScriptureTextGridWebView,
   resolveGridProviderProjectId,
   updateRelatedChecksSidePanel,
+  updateRelatedFindAndChecksPanels,
   updateRelatedTextCollectionPanel,
   SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE,
   type OpenEditorDispatch,
@@ -5525,7 +5530,11 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple', 'character-marker-indicators']);
+    ).toEqual([
+      'editor-container-simple',
+      CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
+      'character-marker-indicators',
+    ]);
   });
 
   it('leaves the indicator off when the text cannot be typed into', () => {
@@ -5536,7 +5545,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: true,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until the interface mode is known', () => {
@@ -5548,7 +5557,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: true,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until edit permissions are known', () => {
@@ -5560,8 +5569,30 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: undefined,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
+
+  // The bar's own gate ignores read-only state and the interface-mode load, so the class that
+  // reserves its space must too: a bar without its reservation paints over project text.
+  it.each(
+    [false, true].flatMap((isInterfaceModeLoading) =>
+      [false, true, undefined].map((isDurablyReadOnly) => ({
+        isInterfaceModeLoading,
+        isDurablyReadOnly,
+      })),
+    ),
+  )(
+    'marks the root as hosting the character-marker bar wherever Simple shows it (interface mode loading $isInterfaceModeLoading, read-only $isDurablyReadOnly)',
+    ({ isInterfaceModeLoading, isDurablyReadOnly }) => {
+      expect(
+        getSimpleModeRootClassNames({
+          isPowerMode: false,
+          isInterfaceModeLoading,
+          isDurablyReadOnly,
+        }),
+      ).toContain(CHARACTER_MARKER_BAR_HOST_CLASS_NAME);
+    },
+  );
 
   it('adds no Simple-mode classes in Power mode', () => {
     expect(
@@ -6105,7 +6136,7 @@ describe('formatEditorTitle', () => {
     const title = await formatEditorTitle(
       TITLE_FORMAT_KEY,
       'project-1',
-      false,
+      'editable',
       mockGetProjectName,
       mockGetLocalizedStrings,
     );
@@ -6116,7 +6147,7 @@ describe('formatEditorTitle', () => {
     const title = await formatEditorTitle(
       TITLE_FORMAT_KEY,
       'project-1',
-      true,
+      'readOnly',
       mockGetProjectName,
       mockGetLocalizedStrings,
     );
@@ -6132,7 +6163,7 @@ describe('formatEditorTitle', () => {
     const title = await formatEditorTitle(
       undefined,
       'project-1',
-      false,
+      'editable',
       mockGetProjectName,
       getLocalizedStrings,
     );
@@ -6147,7 +6178,7 @@ describe('formatEditorTitle', () => {
     const title = await formatEditorTitle(
       TITLE_FORMAT_KEY,
       'project-1',
-      false,
+      'editable',
       vi.fn().mockResolvedValue(projectName),
       mockGetLocalizedStrings,
     );
@@ -6167,11 +6198,97 @@ describe('formatEditorTitle', () => {
     const title = await formatEditorTitle(
       undefined,
       'p1',
-      showsReadOnlyPreview(viewType, isPowerMode),
+      showsReadOnlyPreview(viewType, isPowerMode) ? 'readOnly' : 'editable',
       async () => 'Project',
       stub,
     );
     expect(title).toBe(expected);
+  });
+
+  it('shows a resource title as the short name alone', async () => {
+    const title = await formatEditorTitle(
+      undefined,
+      'project-1',
+      'resource',
+      async () => 'engWEBUS',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        '%webView_platformScriptureEditor_title_format_2%': '{projectName} {editable}',
+      }),
+    );
+    expect(title).toBe('engWEBUS');
+  });
+
+  it('leaves no leading space when a translation puts {editable} first', async () => {
+    const title = await formatEditorTitle(
+      TITLE_FORMAT_KEY,
+      'project-1',
+      'resource',
+      async () => 'engWEBUS',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        [TITLE_FORMAT_KEY]: '{editable} {projectName}',
+      }),
+    );
+    expect(title).toBe('engWEBUS');
+  });
+
+  it('keeps the spacing inside a project name in a resource title', async () => {
+    const title = await formatEditorTitle(
+      undefined,
+      'project-1',
+      'resource',
+      async () => 'eng  WEB',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        '%webView_platformScriptureEditor_title_format_2%': '{projectName} {editable}',
+      }),
+    );
+    expect(title).toBe('eng  WEB');
+  });
+
+  it('removes only the space beside {editable} when a translation puts it in the middle', async () => {
+    const title = await formatEditorTitle(
+      TITLE_FORMAT_KEY,
+      'project-1',
+      'resource',
+      async () => 'engWEBUS',
+      vi.fn().mockResolvedValue({
+        '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+        '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+        [TITLE_FORMAT_KEY]: '{projectName} {editable} extra',
+      }),
+    );
+    expect(title).toBe('engWEBUS extra');
+  });
+
+  it.each([
+    ['an editable resource', true, false, 'resource'],
+    ['a read-only project', false, true, 'readOnly'],
+    ['an editable project', false, false, 'editable'],
+    ['a read-only resource', true, true, 'resource'],
+  ])('maps %s to its title editability', (_label, isResource, isReadOnly, expected) => {
+    expect(getEditorTitleEditability(isResource, isReadOnly)).toBe(expected);
+  });
+});
+
+describe('getEditorTabIconName', () => {
+  it.each([undefined, 'book-open', 'file-text'])(
+    'shows the resource icon on a resource tab whatever was saved (%s)',
+    (savedIconName) => {
+      expect(getEditorTabIconName(true, savedIconName)).toBe('book-open');
+    },
+  );
+
+  it('keeps the saved icon name on a tab that is not a resource', () => {
+    expect(getEditorTabIconName(false, 'file-text')).toBe('file-text');
+  });
+
+  it('keeps an unset icon name unset on a tab that is not a resource', () => {
+    expect(getEditorTabIconName(false, undefined)).toBeUndefined();
   });
 });
 
@@ -6615,6 +6732,41 @@ describe('getTabTitleProjectName', () => {
   });
 });
 
+describe('isProjectPublished', () => {
+  function papiWithPublished(read: () => unknown) {
+    const mockWarn = vi.fn();
+    // Mocking just the part of the PAPI that we need for these tests
+    // eslint-disable-next-line no-type-assertion/no-type-assertion
+    const papi = {
+      projectDataProviders: {
+        get: vi.fn().mockResolvedValue({
+          getSetting: vi.fn(async (key: string) => (key === 'platform.isPublished' ? read() : 'x')),
+        }),
+      },
+      logger: { warn: mockWarn },
+    } as unknown as typeof PapiBackend;
+    return { papi, mockWarn };
+  }
+
+  it('is true when the project is published', async () => {
+    const { papi } = papiWithPublished(() => true);
+    expect(await isProjectPublished(papi, 'p1')).toBe(true);
+  });
+
+  it('is false and warns when reading the setting throws', async () => {
+    const { papi, mockWarn } = papiWithPublished(() => {
+      throw new Error('setting unavailable');
+    });
+    expect(await isProjectPublished(papi, 'p1')).toBe(false);
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('setting unavailable'));
+  });
+
+  it('is false for a non-boolean value', async () => {
+    const { papi } = papiWithPublished(() => 'true');
+    expect(await isProjectPublished(papi, 'p1')).toBe(false);
+  });
+});
+
 // #region updateRelatedFindPanel
 
 describe('updateRelatedFindPanel', () => {
@@ -6665,6 +6817,60 @@ describe('updateRelatedFindPanel', () => {
 });
 
 // #endregion updateRelatedFindPanel
+
+describe('updateRelatedFindAndChecksPanels', () => {
+  it('re-points Checks only once Find has finished', async () => {
+    const { papi, mockSendCommand } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    let finishFind: () => void = () => {};
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject')
+        await new Promise<void>((resolve) => {
+          finishFind = resolve;
+        });
+    });
+
+    const update = updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2');
+    await vi.waitFor(() =>
+      expect(mockSendCommand).toHaveBeenCalledWith(
+        'platformScripture.updateFindProject',
+        'proj-b',
+        'editor-2',
+      ),
+    );
+    expect(mockSendCommand).not.toHaveBeenCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      expect.anything(),
+      expect.anything(),
+    );
+
+    finishFind();
+    await update;
+
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+
+  it('re-points Checks even when Find fails, and resolves', async () => {
+    const { papi, mockSendCommand, mockWarn } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject') throw new Error('find is down');
+    });
+
+    await expect(
+      updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2'),
+    ).resolves.toBeUndefined();
+
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('find is down'));
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+});
 
 // #region resolveGridProviderProjectId
 

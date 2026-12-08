@@ -224,11 +224,6 @@ export type TeamLayoutDialogContentProps = {
    */
   hiddenInTextCollectionCount: number;
   resourcePickerLocalizedStrings: ResourcePickerDialogLocalizedStrings;
-  /**
-   * Why a resource cannot be picked as the model text, or `undefined` when it can. Applies to the
-   * model text picker only; any text can be a tab's resource.
-   */
-  getModelTextDisabledReason?: (resource: DblResourceData) => string | undefined;
   localizedStrings: TeamLayoutDialogLocalizedStrings;
   /**
    * Reports whether the admin has changed anything since mount. The host uses it to decide whether
@@ -377,8 +372,8 @@ function PickerCloseButton({ label, onClose }: { label: string; onClose: () => v
 }
 
 /**
- * The left column's "More info" disclosure: what Base and Model texts are, who chooses one, and the
- * copyright caveat. Collapsed by default so the column does not tower over the other two.
+ * The left column's "More info" disclosure: what Base and Model texts are and who chooses one.
+ * Collapsed by default so the column does not tower over the other two.
  *
  * The body is platform-bible-react's `BaseOrModelTextExplanation`, the same component and strings
  * the Model Text panel shows in its empty state; only the toggle is this dialog's own.
@@ -615,7 +610,6 @@ export function TeamLayoutDialogContent({
   hiddenResourceCount,
   hiddenInTextCollectionCount,
   resourcePickerLocalizedStrings,
-  getModelTextDisabledReason,
   localizedStrings: strings,
   onDirtyChange,
   onConfirm,
@@ -1006,7 +1000,6 @@ export function TeamLayoutDialogContent({
                     selectedResourceIds={modelText && hasStringId(modelText) ? [modelText.id] : []}
                     allowDeselect
                     localizedStrings={resourcePickerLocalizedStrings}
-                    getDisabledReason={getModelTextDisabledReason}
                     onSelect={handleSelectModelText}
                   />
                   {/* Picking a model text closes this dialog, so unlike the multi-select Manage

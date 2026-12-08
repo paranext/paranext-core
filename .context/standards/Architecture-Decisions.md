@@ -675,7 +675,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-biblica-license-notice-computed-setting: Biblica licensing restrictions are detected in C# and surfaced as a read-only computed project setting plus a restriction list for pickers
 
 - **Date:** 2026-09-22
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-01 — the model and base text pickers (Column 1, Team
+  layout) no longer disable restricted texts and the picker restriction list is removed; Manage
+  Books "Create based on" still disables them.
 - **Context:** Biblica asked that its traditionally licensed (non-Open) texts show a notice that
   they are for reference only and may not be used as the basis of a new translation, with a "More
   info" window of Biblica's terms for use outside Paratext, and (nice-to-have) that they cannot be
@@ -728,6 +730,31 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   language platform-scripture ships, so a change of meaning needs new keys and new translations. A
   later general licensing framework could replace `BiblicaLicensing` behind the same setting.
 - **Source:** PT-4731.
+- **Amended 2026-12-01 (PT-5108):** the model and base text pickers no longer enforce the
+  restriction, and the picker restriction list is removed. Column 1 and the Team layout dialog
+  offer a restricted text like any other, and the pane that shows it carries its banner. The banner
+  keeps its wording, which Biblica's license terms require, even though it can read as advice not
+  to pick the text; whether that holds teams back is to be watched. Manage Books "Create based on"
+  still disables restricted texts through `ProjectSummary.IsRestrictedAsBase`, which calls
+  `IsRestricted` directly and never read the list.
+  - With no picker reading it, the list's plumbing is removed rather than kept unused:
+    `listModelTextRestrictions` and `ModelTextRestrictions` in C#, platform-get-resources'
+    restriction cache and the refetch it ran after flag syncs and project changes,
+    `DblResourceData.isRestrictedAsModelText`, the resource picker's `disableRestrictedModelTexts`
+    option, the `shouldWaitForModelTextRestrictions` parameter of `getCachedResources` and
+    `getLocalNonDblResources`, `useModelTextRestrictionsCatchUp`, and the Team layout body's
+    `getModelTextDisabledReason` prop. `getLocalNonDblResources`' experimental `catalogWaitMs`
+    becomes its first parameter. `%restrictedModelOrBaseText_pendingReason%` is deprecated;
+    `%restrictedModelOrBaseText_disabledReason%` stays, because Manage Books shows it.
+  - The picker option, the `DblResourceData` field, the command parameter,
+    `IDblResourcesProvider.listModelTextRestrictions` and the `ModelTextRestrictions` type all
+    shipped as stable API in v0.6.0, and they are removed without a deprecation period: a deliberate
+    breaking change. No consumer is known in core or the sibling repositories, and a deprecated
+    option kept as a no-op would quietly hand a caller that asked for restricted texts to be
+    disabled a picker that offers them.
+  - Keeping the plumbing until Biblica's feedback on the change arrived was rejected: that feedback
+    concerns the banner, not the pickers, so blocking a picker again would be a new product
+    decision. `BiblicaLicensing.IsRestricted` remains the check to build it on.
 
 ## adr-blank-chapter-simple-mode-only: The blank-chapter view stays Simple-mode-only, because it removes the editing surface
 
@@ -3082,6 +3109,90 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   is noisy, or if specs gain declared sources that make a derived map possible.
 - **Source:** PT-5060.
 
+## adr-editor-annotation-edge-classes: An annotation's first and last painted element carry edge classes, and registered box styles are split across them
+
+- **Date:** 2026-10-20
+- **Status:** Accepted
+- **Context:** `adr-editor-annotations-paint-by-element` paints an annotation as classes on every
+  element it covers, and an annotation can cover several: a verse number and the text after it, text
+  on both sides of a char span's edge, a run across paragraphs. A box style on the annotation's
+  class — a border, a radius, horizontal padding or margin — is drawn once per element, so an
+  annotation over `15 In the beginning` reads as three boxes with seams between them. Content-only
+  annotations crossing a char span had the same seams before display bytes were painted at all.
+  Extensions style annotations only through `platformScriptureEditor.annotationStyle`'s
+  `registerAnnotationStyle`, a constrained style object the data provider turns into rules on
+  `.editor-typed-mark-external-<type>`, so they cannot write a selector of their own.
+- **Decision:** The editor puts `<theme.typedMarkStart>-<type>` (`editor-typed-markStart-…`) on the
+  first element each annotation paints and `<theme.typedMarkEnd>-<type>` on its last, by document
+  order, across marks, display-byte pieces and decorator sub-spans, per annotation, so two
+  overlapping annotations of one type each get their own. The annotation style data provider splits
+  the box properties of a registered style by subtraction, so a registered style draws one box with
+  no change to the API: every property goes on the base class exactly as the host wrote it, and
+  `padding`, `margin`, `border` and `borderRadius` also get override rules,
+  `.editor-typed-mark-external-<type>:where(:not(.editor-typed-markStart-external-<type>, …))` and
+  the same with `markEnd`, that zero the inline-start (or inline-end) padding and margin, set that
+  side's border to `none`, and zero that side's two corner radii. The `:not()` lists that edge class
+  of the type itself and of every registered type whose base rule wins that property over it (an
+  `!important` value against a normal one, otherwise the type registered later, also between two
+  `!important` values), so each property's sides follow the type that wins that property on the
+  element, in either registration order. The overrides have the base rule's specificity, (0,1,0),
+  and come after every base rule. A host value carrying `!important` gets an override carrying it
+  too. No value is parsed, so every form splits: a `var()`, three or four values, an elliptical
+  radius, a priority. Logical properties put the start on the right in right-to-left text. Core's
+  hard-coded Find current-result style and Enhanced Resources' marble-word rules
+  (`scripture-pane.component.tsx`) round only their outer corners the same way, by hand; Find's
+  corner rules name the base class with the edge class, so a registered normal-priority override
+  does not square the corners of a match inside a registered annotation.
+- **Alternatives:** **Sibling selectors** (`.x + .x`, `.x:has(+ .x)`) — rejected: they work only
+  between adjacent siblings, not into or out of a char span or a note, and an extension cannot write
+  a selector through the style API. **`data-` attributes** — rejected: these are per-type style
+  hooks like the existing overlap class, and a class keeps hosts on one naming scheme;
+  `data-piece-continuation` is an attribute because it states structure, not a style. **Edges per
+  type** (one box around the union of a type's annotations) — rejected: overlapping annotations are
+  separate findings and read as separate boxes. **An edge-aware style object in the API** —
+  rejected: splitting inside the data provider keeps every extension's existing registration
+  correct. **Parsing each value into block, start and end parts** — rejected: it cannot split what
+  it cannot parse (a `var()` that may hold several values, three or four values, an elliptical
+  radius, a priority), which then drew one box per element. **Overrides that outrank the base rule**
+  (a bare `:not()`, specificity (0,2,0)) — rejected: on an element two annotation types paint, one
+  type's override removed the sides the other type's base rule drew at its own edge, and beat rules
+  the base rule loses to, such as the formatted views' verse-number spacing. **Overrides at the base
+  rule's specificity that exempt only their own type's edge** — rejected: an element where an inner
+  box annotation starts or ends lost that side to the outer type's override, so the inner box was cut
+  wherever the outer type was registered first. **Exempting every registered type's edge** —
+  rejected: where the outer type was registered later, its base rule won the inner annotation's
+  element with all four sides, splitting the outer box there and hiding the inner one; registration
+  order is extension activation order, so neither order can be relied on.
+- **Consequences:** An annotation painting one element gets both classes, so nothing is removed and
+  it draws exactly as the style reads; a middle element loses both inline sides; an element no edge
+  class is put on keeps only the block sides. Every box value form splits. Because the overrides
+  have the base rule's specificity, they remove only sides a base rule could draw: a stylesheet rule
+  that outranks the base rule (`.text-spacing .verse`) keeps its own spacing, and an important host
+  value is matched only by an important override (and an important value also outranks
+  `.text-spacing .verse`). An element two box annotations paint shows one value per property, the
+  winning type's (`!important`, else registered later, also between two `!important` values), and
+  that property's sides follow the same winner: the element keeps the side where it is the winning
+  annotation's edge and loses it in the winner's middle, in either registration order. The winner is
+  picked property by property, so two types that set different box properties each draw their own
+  there (an inner border still shows where an outer type that sets only padding wins the padding). A
+  host stylesheet that draws an annotation's edges itself, like Find's corners, needs more than
+  (0,1,0) on its edge rules to keep them under a registered override. At (0,2,0) Find's corners also
+  beat a registered type's normal base `borderRadius` on the element where the current match starts
+  or ends; a registered `!important` radius beats them instead: a corner on a side where the element
+  is not that annotation's edge is squared, and one on a side where it is takes the annotation's
+  own radius. Both are brief and
+  cosmetic.
+  A line wrap inside an annotation leaves the line ends open, as one long inline element does. An
+  element a collapsed note hides (anything in its content but its caller, decided from the tree so
+  it holds in a hidden tab) never counts as first or last: a box running into a collapsed footnote
+  ends on the last element still shown, its caller included, and moves into the note's content as it
+  expands; and the vendored stylesheet draws no box on a `<mark>` inside collapsed note content,
+  whose text is hidden. A host writing its own stylesheet (core's `_editor-overrides.scss`) uses the
+  same three classes. Hover stays per element: `:hover` on an annotation's class lights only the
+  element under the pointer, as before; lighting the whole annotation needs a host-set state class
+  and is not done here.
+- **Source:** PT-4370.
+
 ## adr-editor-annotation-exact-locations: An annotation holds exactly the bytes its range names, and removal reporting follows whatever holds it now
 
 - **Date:** 2026-09-29
@@ -3140,7 +3251,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 
 - **Date:** 2026-09-28
 - **Status:** Accepted; its painting (whole-carrier classes, class lookups) superseded by
-  `adr-editor-annotations-paint-exactly`
+  `adr-editor-annotations-paint-exactly`, and its unsplit carrier by
+  `adr-editor-annotations-paint-by-element`
 - **Context:** A checks result, a comment, or any other `setAnnotation` caller must be able to
   annotate essentially any location the position model resolves — a marker glyph, a verse or
   chapter number, a note caller, an attribute value — not only ordinary content text. The editor's
@@ -3154,15 +3266,19 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `686d5754`).
 - **Decision:** An annotation that covers display bytes is never expressed as a mark wrapping them.
   Instead the CARRIER node itself (the marker glyph, the verse/chapter node, the note-caller text,
-  the attribute-run text) holds a new node state, `displayAnnotationsState`
-  (`{ basis, annotations: [{ type, id, start, end }] }`), remapped through a character alignment of
-  the carrier's old and new text whenever that text changes, so the tree shape every scanner,
-  settle rewrite, and exporter depends on is completely unchanged. Painting and events come from a
-  per-editor index that adds the same class names `TypedMarkNode` would (`<typedMark>-<type>`,
-  `<typedMarkOverlap>-<type>`, `annotationId-<id>`) plus `display-annotation` to the carrier's DOM
-  element, so host CSS and `scrollToAnnotation` (`.annotationId-<id>`) work unchanged. _(Superseded
-  by `adr-editor-annotations-paint-exactly`: only a carrier painted in full gets the classes, and
-  hosts find annotations with `EditorRef.getAnnotationRanges`.)_ `getUsj()`
+  the attribute-run text) holds a new node state, `displayAnnotationsState` (`{ basis, annotations:
+  [{ type, id, start, end }] }`), remapped through a character alignment of the carrier's old and
+  new text whenever that text changes, so the tree shape every scanner, settle rewrite, and exporter
+  depends on is completely unchanged. _(Superseded by `adr-editor-annotations-paint-by-element`: a
+  carrier held in part is cut into sibling pieces of its own class, and those readers see one
+  carrier through the chain helpers.)_ Painting and events come from a per-editor index that adds
+  the same class names `TypedMarkNode` would (`<typedMark>-<type>`, `<typedMarkOverlap>-<type>`,
+  `annotationId-<id>`) plus `display-annotation` to the carrier's DOM element, so host CSS and
+  `scrollToAnnotation` (`.annotationId-<id>`) work unchanged. _(Superseded by
+  `adr-editor-annotations-paint-exactly`: only a carrier painted in full gets the classes, and hosts
+  find annotations with `EditorRef.getAnnotationRanges`. That in turn is superseded by
+  `adr-editor-annotations-paint-by-element`: every painted element, a carrier's held piece included,
+  gets the classes, and hosts still measure with `EditorRef.getAnnotationRanges`.)_ `getUsj()`
   carries none of this — attribute values are plain strings with no sub-string annotation shape in
   USJ — so the host re-applies its own anchors after a reload, as it already does today.
 - **Alternatives:** **Option A — let marks sit inside display runs and make every reader
@@ -3180,7 +3296,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   it — a check naming one attribute's value highlights the whole attribute-run text, and a check on
   a verse number highlights the glyph's whole `\v 12 ` — because splitting the carrier node is the
   corruption this decision exists to avoid. _(Superseded by `adr-editor-annotations-paint-exactly`,
-  which paints the held part with the Highlight API rejected for now below.)_ The exact range is stored regardless, so painting only
+  which paints the held part with the Highlight API rejected for now below, and in turn by
+  `adr-editor-annotations-paint-by-element`, which cuts the carrier into pieces of its own class
+  and paints the held pieces as elements.)_ The exact range is stored regardless, so painting only
   the named bytes (the Highlight API, or overlay rectangles) can be added later without redoing this
   work. No `zmsc` (or other USJ shape) exists for an annotation held only on display bytes;
   `getUsj()` never carries it, and a host that needs it back after a `setUsj` reload re-applies from
@@ -3189,10 +3307,73 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   distinct removal accounting that does not touch marks' existing behavior.
 - **Source:** PT-4370; paranext-core PR #2823, scripture-editors PR paranext/scripture-editors#11.
 
+## adr-editor-annotations-paint-by-element: Every annotation paints as classes on real elements; a carrier held in part is cut into pieces of its own class
+
+- **Date:** 2026-10-14
+- **Status:** Accepted
+- **Context:** `adr-editor-annotations-paint-exactly` painted a display byte held only in part with
+  a CSS Custom Highlight, styled by translating the host's own class rules. `::highlight()` carries
+  only `background-color`, `color`, `text-decoration` and `text-shadow`, so a partly held byte lost
+  borders, padding, font changes and `:hover`; the painter, its host-style translator and the
+  stale-range repair it needed were a second paint path beside the classes on `<mark>`s and whole
+  carriers; and a host that looked an annotation up by its class missed the highlighted bytes. The
+  requirement: every annotation held and painted the same way, with full CSS fidelity, exact
+  everywhere.
+- **Decision:** Every annotation paints as CSS classes on a real element, with the class names a
+  `<mark>` carries (`<typedMark>-<type>`, `<typedMarkOverlap>-<type>`, `annotationId-<id>`), plus
+  `display-annotation` on everything painted that is not a `<mark>`. Content text keeps its
+  `<mark>`. An editable display-byte carrier (a marker glyph, a verse, an attribute run's text, an
+  editable caller, a chapter glyph, an unmatched closer) is never held in part at the end of an
+  update: it is cut at every hold boundary into adjacent sibling pieces of its own class and
+  `data-*` attributes, each held whole or not at all — the first piece is the carrier's own node —
+  and neighbouring pieces the same annotations hold are joined again. Every structural reader that
+  finds a run's pieces by position, reads a carrier's text whole or acts once per carrier goes
+  through the editor's chain helpers (`$pieces`, `$pieceHead`, `$logicalText`,
+  `$logicalNextSibling`, `$setLogicalText`, …) and sees one carrier. A read-only decorator is never
+  cut: held whole, its root takes the classes; held in part, it draws sub-spans carrying the classes
+  and `data-annotation-keys` over exactly the characters held. Whitespace between two held bytes in
+  one block is painted whole on its own element. The CSS Custom Highlight painter and its
+  host-style translator are deleted. A generated transparency oracle runs every keystroke case of
+  the pending/settled oracle twice — on the document as loaded, and with a fixed annotation set held
+  on every display-byte carrier of the edited paragraph (whole, a prefix, a suffix, an interior
+  byte, crossings into the content beside it) — and requires every observable to be identical:
+  `getUsj()` pending and settled, the document and screen text, every caret position's report and
+  round trip, the collab delta, the `onUsjChange` ops and a copy's `text/plain`. Annotations change
+  nothing but painting.
+- **Alternatives:** **Keep the highlights** — rejected: partly held bytes keep only part of the
+  host's CSS, and painting keeps two paths; the requirement is every annotation held and painted
+  the same way, with full CSS fidelity, exact everywhere. **Wrap the held display bytes in a mark**
+  — rejected for the reason `adr-editor-annotations-on-display-bytes` gives: readers find a run's
+  pieces by position and class, and a foreign element inside a run corrupts it, whereas pieces of
+  the carrier's own class are still the carrier to every reader that goes through the chain
+  helpers. **Overlay rectangles** — rejected: they must be repositioned on every reflow and scroll,
+  and take no part in the host's class rules.
+- **Consequences:** Every host class rule, any property and `:hover` included, applies to
+  everything an annotation paints, and `CSS.highlights` is never used. The one limit is a verse
+  number outside Standard view, whose own view rules outrank an annotation's style: Formatted's
+  verse badge, the Simple gutter view's `background: none` on `span.verse` and the
+  `.text-spacing … .verse` spacing rules all beat the annotation class on a wholly held
+  `span.verse`, so an annotation's background does not show on a verse number there and its padding
+  and margin never reach one. A selector for a carrier
+  (`span.verse[data-number="4"]`, `span.opening[data-marker="wj"]`) can match several sibling
+  pieces; the first comes first, so `querySelector` and Playwright's `.first()` find it, and every
+  later piece's element carries `data-piece-continuation`. Hosts keep measuring, scrolling to and
+  hit-testing an annotation with `EditorRef.getAnnotationRanges(type, id)` — one range over each
+  painted element's contents, in document order — and a sub-span a React-rendered decorator draws
+  appears only once React has rendered it. A box rule on a carrier class repeats on every piece
+  unless it is scoped to the head piece with `:not([data-piece-continuation])`, as the table row
+  glyph's `padding-inline-start` is. A rule that reacts to one element lands on one piece only: the
+  verse-arrival pulse sits on the first piece's `::before`, which is cosmetic and open, and the
+  attribute run's hover lift reaches every piece through `:has(> .attribute:hover) > .attribute`. An
+  annotation's own box style over the several elements it can paint is drawn as one box through edge
+  classes (`adr-editor-annotation-edge-classes`).
+- **Source:** PT-4370.
+
 ## adr-editor-annotations-paint-exactly: An annotation paints exactly the bytes it holds, and hosts find it by its ranges
 
 - **Date:** 2026-10-01
-- **Status:** Accepted
+- **Status:** Accepted; its highlight painting superseded by
+  `adr-editor-annotations-paint-by-element`
 - **Context:** `adr-editor-annotations-on-display-bytes` held an annotation exactly but painted its
   carrier whole: a check on `G5485` lit all of `|lemma="grace" strong="G5485"`, one on the `2` of
   `\v 12 ` lit the glyph and its trailing space, and a click anywhere on a run fired every
@@ -3200,36 +3381,107 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   cannot paint most of what host class rules set.
 - **Decision:** Paint from what each annotation holds. A leaf every annotation on it covers in full
   keeps element classes (`<typedMark>-<type>`, `<typedMarkOverlap>-<type>`, `annotationId-<id>`,
-  `display-annotation`), so host styling, `:hover` and element events are unchanged there. A
-  display byte held only in part is painted with a CSS Custom Highlight per class set, which the
-  editor styles by translating the host's own class rules: it measures a hidden probe carrying the
-  classes against one carrying none and copies what differs among `background-color`, `color`,
+  `display-annotation`), so host styling, `:hover` and element events are unchanged there. A display
+  byte held only in part is painted with a CSS Custom Highlight per class set, which the editor
+  styles by translating the host's own class rules: it measures a hidden probe carrying the classes
+  against one carrying none and copies what differs among `background-color`, `color`,
   `text-decoration` and `text-shadow`; a bottom border becomes an underline. Every other property,
-  and `:hover`, applies only to bytes painted as elements. Whitespace between two held bytes of one
-  annotation in one block (a separator, a char opener's no-break space) is painted, so `12 In` has
-  no hole; whitespace at an annotation's edges never is. Bytes a view does not display (a `\va`
-  where markers are hidden) are held and reported on removal but paint nothing. A read-only
-  decorator's holds are stored in the bytes it stands for and mapped onto what it draws only when
-  read, so a collapse, an expand, or a write while it is drawn differently never widens one. Click
-  and hover fire only for the annotation painted under the pointer. Hosts measure, scroll to and
-  hit-test an annotation with `EditorRef.getAnnotationRanges(type, id)` — live DOM ranges over
-  everything it paints, in document order — never by its class, which no element carries where a
-  highlight paints; `platform-scripture-editor`'s `editor-dom.util.ts` does.
+  and `:hover`, applies only to bytes painted as elements. _(Superseded by
+  `adr-editor-annotations-paint-by-element`: a display byte held in part is cut into a piece of its
+  own and painted as an element, with every class rule; no highlight is used.)_ Whitespace between
+  two held bytes of one annotation in one block (a separator, a char opener's no-break space) is
+  painted, so `12 In` has no hole; whitespace at an annotation's edges never is. Bytes a view does
+  not display (a `\va` where markers are hidden) are held and reported on removal but paint nothing.
+  A read-only decorator's holds are stored in the bytes it stands for and mapped onto what it draws
+  only when read, so a collapse, an expand, or a write while it is drawn differently never widens
+  one. Click and hover fire only for the annotation painted under the pointer. Hosts measure, scroll
+  to and hit-test an annotation with `EditorRef.getAnnotationRanges(type, id)` — live DOM ranges
+  over everything it paints, in document order — never by its class, which no element carries where
+  a highlight paints; `platform-scripture-editor`'s `editor-dom.util.ts` does. _(Superseded by
+  `adr-editor-annotations-paint-by-element`: every painted element carries the class; hosts still
+  measure with the ranges.)_
 - **Alternatives:** **Keep whole-carrier painting** — rejected: it shows more than the check or
-  comment names, and its click target is wider than what is painted. **Split the carrier to wrap
-  the held part in an element** — rejected for the reason `adr-editor-annotations-on-display-bytes`
-  gives: it is the run-corrupting shape that entry exists to avoid. **Overlay rectangles** —
-  rejected: they must be repositioned on every reflow and scroll, and take no part in the host's
-  class rules. **Ask hosts for highlight-specific styles** — rejected: hosts keep one class
-  contract, and the editor translates it.
+  comment names, and its click target is wider than what is painted. **Split the carrier to wrap the
+  held part in an element** — rejected for the reason `adr-editor-annotations-on-display-bytes`
+  gives: it is the run-corrupting shape that entry exists to avoid. _(Superseded by
+  `adr-editor-annotations-paint-by-element`: the carrier is cut into pieces of its own class, not
+  wrapped in a foreign element, and readers reach the pieces through chain helpers.)_ **Overlay
+  rectangles** — rejected: they must be repositioned on every reflow and scroll, and take no part in
+  the host's class rules. **Ask hosts for highlight-specific styles** — rejected: hosts keep one
+  class contract, and the editor translates it.
 - **Consequences:** A partly held byte cannot show borders, padding, font changes or `:hover`
   styling; a host that needs them there needs the byte held whole. Without the highlight API a held
   display byte is painted whole. A host that still looks annotations up by `.annotationId-<id>`
   misses partly held display bytes; CSS rules keyed on the class keep working, since the editor
-  translates them. The annotation-location oracle checks painted bytes against held bytes plus
-  interior whitespace in every view.
+  translates them. _(Superseded by `adr-editor-annotations-paint-by-element`: a partly held byte is
+  painted as an element, so every class rule applies and a class lookup finds it.)_ The
+  annotation-location oracle checks painted bytes against held bytes plus interior whitespace in
+  every view.
 - **Source:** PT-4370 round 9; paranext-core PR #2823, scripture-editors PR
   paranext/scripture-editors#11.
+
+## adr-editor-clipboard-format-in-html-attribute: A hidden-marker view's clipboard format travels in an attribute of the copy's html
+
+- **Date:** 2026-10-30
+- **Status:** Accepted (short term). Long-term direction: USFM on the clipboard, read back with
+  Standard view's tokenizer, so one format serves every view and other programs (PT-4984).
+- **Context:** A view that hides its markers cannot paste what it copied from the copy's text or
+  its html: Lexical's html export carries no char or note attributes, milestones or figures, so a
+  pasted footnote gained closers (catalog row CB-3). The editor's own node copy does hold all of it,
+  but the editor's Ctrl+V and menu Paste start from `navigator.clipboard.read()`, which returns only
+  sanctioned types and drops `application/x-lexical-editor`. The `data-*` attributes of the html do
+  come through that read.
+- **Decision:** The editor writes the node copy into an attribute of the copy's html
+  (`data-platform-editor-node-copy`, on one inline `<span>` around the export) as well as into
+  `application/x-lexical-editor`, and reads it back through today's async read. The mechanics are in
+  `scripture-editors`' `docs/clipboard-semantics.md`, S5. A copy from a view that shows markers
+  carries a second attribute, `data-platform-editor-marker-text`, and a paste into a hidden-marker
+  view strips marker tokens from html carrying it, without a notice. The host has no part in it:
+  paranext-core has no clipboard command.
+- **Alternatives considered:**
+  - _A host command running a native paste (`webContents.paste()`), whose `paste` event carries the
+    flavor._ PAPI commands are reachable over the unauthenticated WebSocket on 8876, so a web page
+    in the user's browser could paste the clipboard (a password just copied) into a focused editor,
+    where it is saved and can be read back. Refusing connections with an `Origin` is a header
+    stopgap, and does not stop such a page sending a notification whose click command the renderer
+    then runs for it. The paste also lands wherever focus is, which needs a focus workaround in the
+    menu component.
+  - _A web custom format (`web application/x-lexical-editor`, through
+    `navigator.clipboard.write`)._ It survives the read, but cannot be written in the copy event, so
+    it needs an async second write: rejected when the document is not focused, broken by concurrent
+    writes on Linux, and unseen by a native paste such as the macOS app menu's.
+  - _Carrying everything in the html's own elements._ Rewrites Lexical's export and import for every
+    node type, and other programs' html still would not have it.
+- **Consequences:**
+  - No main-process surface, and no focus requirement beyond the document having focus, which the
+    read needs anyway.
+  - The attribute holds what the view hides (a figure's caption, a collapsed note's text) and about
+    doubles the html, so any program reading attributes can see those; TJ accepted this
+    (2026-10-30). Any program can also write the attribute, which goes through the same guarded parse
+    as the flavor; TJ does not mind forged data (2026-10-30).
+  - Any program can likewise write `data-platform-editor-marker-text`, and html carrying it has its
+    marker tokens stripped on paste with no notice (catalog CB-14).
+  - A pasted node copy is accepted only when every node in it is of a type a hidden-marker view's
+    document holds; otherwise the paste falls back to the html.
+  - A copy that goes through another editor loses the attribute and pastes as html (catalog row
+    CB-14; open work on PT-4984).
+  - The read raises no `paste` event, so during a chapter load `usePauseEditing` holds off the paste
+    chords by key (and the cut chord, which raises no `cut` event), and the Edit flyout's Paste is
+    refused by the web view's read-only check. The right-click menu runs its Paste and Cut as editor
+    commands, with no event to hold off, so `usePauseEditing` holds off `contextmenu` instead and the
+    menu does not open during the load. A menu already open when the load begins still runs its
+    items; what they do is not saved, and cut text returns when the new chapter loads.
+  - The hold-off starts after the chapter's last save. The chapter-switch flush runs in the commit
+    that changes the chapter selector, the loading flag is set in an effect after it, and
+    `usePauseEditing` attaches its listeners a commit later. A paste or keystroke in that gap, or a
+    clipboard read landing after the flush, is not held off and is not saved
+    (`isEditorContentForChapter` refuses it): it shows in the chapter being left until the new one
+    replaces it. A read started in that gap can also outlast a short load, and then lands in the new
+    chapter and is saved there (seen in `in-editor-paste.spec.ts`). TJ chose to leave this window
+    as it is (2026-10-30): it only affects an edit made after asking to leave the chapter.
+  - Checked on Electron 39 on Linux and on Windows (probes), and end to end on Linux by
+    `in-editor-paste.spec.ts`. macOS was researched, not run.
+- **Source:** PT-4921; paranext-core#2976, paranext/scripture-editors#43.
 
 ## adr-editor-collapsed-note-hides-its-annotations: An annotation inside a collapsed note is not shown, as in Paratext 9
 
@@ -3264,6 +3516,38 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   by `.claude/agents/pt10-reuse-scout.md`. Deleting it rather than marking it superseded is the
   carve-out described under "Don't rewrite history" above. Git history keeps the text.
 - **What covers this ground instead:** `adr-pop-ups-stay-at-interface-scale`.
+
+## adr-editor-control-characters-entered-as-spaces: Every view takes an entered C0 control character in as a space, and the editors keep U+001A and U+000B for themselves
+
+- **Date:** 2026-11-11
+- **Status:** Accepted (TJ, 2026-11-11: "use U+000B and we don't lose U+2028").
+- **Context:** Standard view's marker settle rebuilds a paragraph from its text. It wrote the
+  display-only line break (shown before a verse in a view without spacing) as U+2028, then stripped
+  every U+2028 before tokenizing, so a real U+2028 was lost (catalog T-19). The
+  break needs a character that JavaScript's `\s` reads as whitespace, so the positions either side
+  of it stay apart, and that no text can hold. Only Standard view turned entered control characters
+  into spaces (for its U+001A stand-in, `adr-editor-nbsp-spelling-follows-project-setting`), and
+  not U+0000.
+- **Decision:** The settle spells the display-only break as U+000B (vertical tab). Every view takes
+  each C0 control character but tab, LF and CR that the user types, pastes or drops in as a space —
+  plain text, html and a node copy alike — through the rule that drops an entered U+FEFF
+  (`InvisibleCharactersPlugin`, `normalizeEnteredText`; catalog EV-6). ParatextData reads every such
+  character as a space (`ScrText.ProcessBookOrChapterText`, pinned by
+  `ControlCharacterReadCaptureTests.cs`), so no loaded text holds one, and so the editors can keep
+  U+001A (Standard view's no-break-space stand-in) and U+000B for their own use. If a ParatextData
+  upgrade turns that test red, a stored U+000B would reach the editor and its settle would drop it. Text a document already holds is never changed on input; a load keeps its own rules.
+- **Alternatives:** **Keep U+2028 and escape a real one in the settle's text** — rejected: every
+  reader of that text that counts positions would have to know the escape. **A noncharacter or
+  private-use code point** — not whitespace to `\s`, so the caret positions either side of the
+  break would collapse; private use also occurs in some projects' text. **Drop an entered control
+  character instead of making it a space** — rejected: it would join the text either side, and the
+  user wrote something there.
+- **Consequences:** A new internal use of a control character can rely on no entered or loaded
+  text holding one, but must say so beside it and name the rule. A library host that loads USJ
+  holding a control character into a view other than Standard (Paratext's reader never gives it
+  one) keeps it until a settle in the Unformatted view (library only), which removes a U+000B. Applied delta ops
+  are not filtered outside Standard view: they carry what another editor already took in through
+  the same rule.
 
 ## adr-editor-edit-side-effects-shared-module: Editor edit side effects (version-history snapshot, sync-blocked notice) live in one shared module
 
@@ -3322,9 +3606,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `NBSP_STAND_IN`, U+001A (SUBSTITUTE) — in its tree, in the settle's USFM fragments, in paste and
   for a typed U+00A0 — and `~` is an ordinary character. One helper in the editor
   (`getNbspSpelling`) supplies the spelling to every layer.
-  - **Why U+001A:** ParatextData's `ScrText.GetText` turns U+0001–U+0008 and U+000E–U+001F into
-    spaces on every read (measured), so no project text can hold it and the stand-in collides with
-    nothing. Bidi class BN, line-break class CM (no break before it), one grapheme. Not U+0000 (the
+  - **Why U+001A:** ParatextData's `ScrText.GetText` turns every C0 control character but tab, LF
+    and CR into a space on every read, U+000B and U+000C included (`ScrText.ProcessBookOrChapterText`,
+    pinned by `ControlCharacterReadCaptureTests.cs`), so no project text can hold it and the
+    stand-in collides with nothing. Bidi class BN, line-break class CM (no break before it), one grapheme. Not U+0000 (the
     editor's settle-scope signature separator), U+000B/U+000C (whitespace to JavaScript) or
     U+001C–U+001F (bidi separators).
   - **It looks like a no-break space:** a one-glyph font family, `PlatformEditorNbspStandIn` (an
@@ -3512,6 +3797,55 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   documents is `insertCommentAtCurrentSelection` in
   `extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx`.
 
+## adr-editor-unsaved-edits-lose-to-unclaimed-updates: Without a claim on the chapter, an incoming chapter wins over the editor's unsaved edits, and the user is told
+
+- **Date:** 2026-11-06
+- **Status:** Accepted
+- **Context:** The Scripture editor claims its chapter while the user is actively editing it (see
+  `adr-editor-yields-to-window-focus-subject`); a differing incoming chapter is then held back and
+  the editor's copy is pushed over it. Without the claim, the incoming chapter replaces the editor.
+  But edits the editor had not saved yet were treated two ways: a save still waiting out the 700 ms
+  debounce was flushed first, so it overwrote the outside change on disk ("recent typing wins"),
+  while a save held back behind a write still in flight was thrown away with only a log line that
+  alarmed testers even in the harmless case. PT-4970 ("Step 2") proposed letting the outside change
+  win, and UX accepted losing up to about half a second of typing to it.
+- **Decision:**
+  - The claim decides who wins. With it, the editor's edits win (unchanged). Without it, the
+    incoming chapter wins: unsaved edits, whether still waiting on the debounce or held back
+    behind a write in flight, are thrown away, and the user is warned in the log and notified
+    (`discardUnsavedEdits` in the web view, called by `useEditorPdpSync`'s replace path). A
+    Send/Receive merge is treated the same way.
+  - To keep that loss rare, the editor sends its waiting edits as soon as it loses the claim
+    instead of waiting out the debounce: on window blur, on focus leaving the editor or the
+    footnotes pane for something else in its web view, on a chapter switch, and on page teardown. A save already in flight
+    still holds the new one back; the held edits reach the backend when that save's update comes
+    back to an editor still showing the chapter.
+  - Edits lost because the editor left the chapter or closed while a save was in flight are
+    warned about and notified the same way, until PT-5043 sends them instead. Leaving is reported
+    when the next chapter replaces the editor, not at the chapter switch: until then the editor
+    still shows the chapter, and a user who comes back to it in time still has the edits sent.
+- **Alternatives:** Keep "recent typing wins" (flush before replacing): rejected, because it
+  silently overwrites a change made outside the editor (Find & Replace, a merge) with a copy that
+  predates it. Merge the unsaved edits onto the incoming chapter: not done; several days of work
+  and a team/UX decision on overlapping changes (PT-4992 records it as an option). Send waiting
+  edits on claim loss even while a save is in flight: rejected, because the two saves would race to
+  disk in either order.
+- **Consequences:** The window in which typing can be lost shrinks to "a save is in flight when the
+  claim ends", which is usually a fraction of a second. A save the backend reformats (Unicode
+  normalization and some invisible characters: rows S-5 and S-6 of
+  `Scripture-Data-Fidelity-Catalog.md`) comes back looking like an outside change, so held edits
+  behind it are thrown away and reported even though nothing else changed the chapter; held edits
+  therefore get the plain "not saved" notice, never the "changed outside this editor" one. That
+  loss is catalog row O-15, which PT-5043 is to fix. A loss on leaving a chapter is reported once,
+  when the next chapter replaces the editor, however many edits reach it while that chapter loads.
+  While the next chapter
+  loads after navigation, the editor holds off typing, pasting and the like (`usePauseEditing`), but
+  an edit that does not come through its own keyboard (for example from the footnotes pane) can
+  still reach the chapter being left. Its save is refused (`isTypingLostToNavigation`) or thrown
+  away, and it is reported as lost when the next chapter replaces the editor; PT-5043 is to send it
+  to the chapter it was made in.
+- **Source:** PT-5048; paranext-core PR #2998.
+
 ## adr-editor-yields-to-window-focus-subject: The Scripture editor's typing hold yields to the window focus subject
 
 - **Date:** 2026-10-29
@@ -3569,6 +3903,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   differing update from another view is held back for up to `EDITOR_OWNERSHIP_WINDOW_MS`, and this
   view's copy is pushed over it.
 - **Source:** PT-4968
+- **Amended 2026-11-06:** an incoming chapter the editor has no claim on no longer flushes pending
+  saves before it replaces the editor; the edits are thrown away and the user is told. Losing the
+  claim sends waiting edits at once instead. See `adr-editor-unsaved-edits-lose-to-unclaimed-updates`.
 
 ## adr-empty-is-zero-state-primitive: shadcn `Empty` is the zero-state-with-action primitive; `EmptyState` stays message-only
 
@@ -3627,6 +3964,63 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   button sits beside `EmptyState` rather than inside `Empty`, because most of its callers show the
   sentence alone and it must look the same either way. The reasoning is in the 2026-10-22 amendment
   to `adr-resource-missing-book-message`.
+
+## adr-extension-data-is-strict-utf-8: Extension data that is not valid UTF-8 fails the read with `DATA_LOSS`; nothing is replaced with U+FFFD in either direction
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** `ParatextProjectDataProvider.GetExtensionData` decoded with `Encoding.UTF8`, which
+  turns invalid bytes into U+FFFD without a word. A caller could not tell a corrupt document from a
+  good one. The usual read-modify-write then saved the damaged text, and Send/Receive committed it
+  to every clone. The write side used the same encoding, which turns an unpaired surrogate into
+  U+FFFD the same way.
+- **Decision:** One strict encoding serves both directions:
+  `UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true)`.
+  - A read of bytes that are not valid UTF-8 throws an `InvalidDataException` carrying
+    `PlatformErrorCodes.DataLoss`, so a TypeScript caller gets a `PlatformError` with
+    `code: 'DATA_LOSS'` (`adr-platform-error-code-crosses-json-rpc`). The message names the
+    extension and data qualifier, never a file path.
+  - A write of text holding an unpaired surrogate throws an `ArgumentException` carrying
+    `InvalidArgument`. The text is encoded before the document is opened, so a refused write never
+    truncates what is stored.
+  - A write of `null` throws an `ArgumentNullException` carrying `InvalidArgument` instead of
+    clearing the document, because a JavaScript caller's `undefined` arrives as `null`. Passing ""
+    clears a document.
+  - An absent document still reads as "", and writes still start with a byte order mark.
+  - The extension host check runner treats a denied-results list that is rejected with `DATA_LOSS`
+    or is not valid JSON as "nothing marked denied" for the job and logs it once. A write cut off
+    partway leaves either kind, depending on whether the cut split a character. The runner caches
+    nothing for such a list, so a later deny or allow fails instead of saving a fresh list over the
+    unreadable one.
+  - That deny or allow rejects with `(DENIED_RESULTS_UNREADABLE)` in its message, and the checks
+    side panel shows a warning for it. A message marker is used because a code does not survive the
+    TypeScript handler hops (`adr-platform-error-code-crosses-json-rpc`).
+  - Any other failure to read that list fails the check as before. That failure may clear up on a
+    rerun, and treating it like a corrupt list would show denied results as active.
+- **Alternatives:**
+  - *A strict encoding without a byte order mark.* Rejected: `StreamReader`'s byte order mark
+    detection then swaps in the lenient `Encoding.UTF8` for any document that starts with the mark,
+    which is every document this provider has written.
+  - *Return the raw bytes, or a "corrupt" flag, instead of throwing.* Rejected: it changes the
+    method's type for every PDP, and a caller that ignores the flag is back to saving damage.
+  - *Turn off byte order mark detection.* It would make reads reject a document with a UTF-16 or
+    UTF-32 byte order mark too, but a valid UTF-16 document would then fail instead of reading
+    losslessly. Rejected; the docs state the exception instead.
+  - *Strict reads only.* Workable, since the writer's replacement always produced valid UTF-8, but
+    the writer would still silently replace characters. One encoding keeps reads and writes in step.
+- **Consequences:**
+  - Every `getExtensionData` caller must treat a rejection as "unknown contents", never as an empty
+    document to overwrite; the TypeScript docs say so.
+  - Recovering a corrupt document is left to the user or a future repair tool; the provider offers
+    no lenient read.
+  - Strict reads do not protect against a write cut off partway: `SetExtensionData` truncates the
+    file and rewrites it in place. A cut that splits a multi-byte character reads as `DATA_LOSS`;
+    any other cut reads as valid but truncated text. Atomic writes (a temporary file, then
+    `File.Replace`) are a separate change.
+  - A document starting with a UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    encoding, as before. This provider never writes one.
+  - An unpaired surrogate sent from TypeScript is refused earlier, when the JSON-RPC request is
+    deserialized. Only in-process C# callers reach the `InvalidArgument` write error.
 
 ## adr-extension-host-exits-on-lost-connection: The extension host exits when its connection to main dies; main relays the stop to every window, and the user restarts it
 
@@ -5264,6 +5658,57 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Source:** PT-4262 implementation (PR #2632), where the review asked why the mandated dependency
   was not used.
 
+## adr-home-closes-after-opening-a-project: In Simple mode, the editor closes Home through a new `papi.webViews.closeWebView` once a project opened from it has opened, before the "Updating project view" cover lifts
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** Simple mode shows one project at a time, so a user who opens a project from Home was
+  left looking at Home with the project open behind it. The product owner asked for Home to close
+  once a project from it has opened — only Home, only in Simple, with no general "close after use"
+  mechanism for other windows. PAPI had no way to close a web view: `papi.webViews` could open,
+  reload and read web views, and the renderer's `closeTab` was not exposed.
+- **Decision:** Add `papi.webViews.closeWebView(webViewId)`, marked `@experimental`. The main
+  process's web view router sends it to the window that holds the web view, as it does
+  `reloadWebView`; with no such window it answers `false`, and with a window it could not ask it
+  throws rather than fall back to the focused window. That window's shard waits out a layout load
+  in flight, as the move's close half does, so the load cannot put the web view back, then removes
+  its tab, and `onDidCloseWebView` fires as for the user's own close. It refuses a tab the user
+  cannot close (`isClosable: false`), such as Simple mode's fixed columns. Home passes its own id
+  to `platformScriptureEditor.openScriptureEditor` as `webViewIdToCloseOnOpen` whenever it opens a
+  project. In Simple mode the editor closes that web view once its own open has succeeded and only
+  then lifts the "Updating project view" overlay (`finishOpenFromView`), so Home is gone before the
+  project shows; it does so whether or not a Get or Sync that Home started is still running. A
+  failed open, including an editor that answers with no web view, closes nothing and the user is
+  told. Because the closed Home can no longer record the project as recently opened, the editor
+  records it after closing Home; when the close fails Home is still open and records it itself.
+  The editor's open command also returns without waiting for Find and Checks to follow the new
+  project.
+- **Alternatives:** **Click Home's own tab close button in `window.top.document`** — no new API,
+  but it breaks silently with rc-dock's tab markup, has an extension reach into the host page's DOM,
+  and relies on same-origin web views reaching `window.top` (PT-2649). **Home closes itself once the
+  editor's open command answers** — the first version: the overlay lifts before the answer reaches
+  Home, so Home showed in front of the project for the round trips between the overlay lifting and
+  the close, which the product owner did not want. **Keep the overlay up until Home reports it has
+  closed** — the overlay is released by the editor's own did-finish event, so this needs a second
+  handshake across three processes for one caller. **Keep Home open while a Get or Sync it started
+  is running** — the product owner's first choice, reversed after seeing it: Home coming back once
+  the overlay lifted was unexpected. **Report a later failure of such a request as a
+  notification** — not now: the product owner is designing how sync status shows generally, and
+  asked for nothing more here. **Leave Home open while it is its window's last docked tab** — Home
+  cannot see the dock through PAPI, and closing it then does what the user's own close does (Home
+  is docked again, or the window closes).
+- **Consequences:** Any extension can now close an open web view by id, except one whose tab the
+  user cannot close, and any caller of `openScriptureEditor` can name the web view it opened from
+  to have it closed the same way. The overlay stays up for one close round trip longer; the project
+  is usable at about the same moment as before. With several opens from Home running at once, the
+  first to succeed closes Home; an open still running then goes on, but if it fails the user is not
+  told, since its failure would have shown from Home. A Get or Sync started from Home that fails
+  after Home closed is not reported unless its failure has a notification of its own, until that
+  sync status design lands. Find and Checks can still be following the previous project for about a
+  second after the open command answers; overlapping switches could already interleave these
+  updates, since the overlay lifts before them.
+- **Source:** PT-4829.
+
 ## adr-implied-paragraph-reports-p-and-bar-follows-top-level-block: Verses outside any paragraph marker report `p`, and the character-marker bar follows the caret's top-level block
 
 - **Date:** 2026-11-12
@@ -5749,6 +6194,93 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   blocks the certificates itself.
 - **Source:** PR #2938
 
+## adr-library-dist-merge-friendly: platform-bible-react/utils commit a merge-friendly dist, kept current by a check-only CI status
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** `platform-bible-react` and `platform-bible-utils` commit their built `dist/` because
+  eight consumer repos load it through `file:` links and through CI checkouts of `main`. Any two
+  branches that each rebuilt a library conflicted in `dist/` even when their source changes were
+  unrelated, for three reasons (measured 2026-11-19): the source maps were single lines of up to
+  1.3 MB, the `.cjs` output was minified, and chunk names carried a content hash, so two branches
+  added different files and deleted the same old one. In an experiment merging two independent
+  component changes, 16 `dist/` files conflicted with the old settings and none with merge-friendly
+  settings, and the merged `dist/` was byte-identical to a fresh build. `dist/` also shrank from
+  9.2-12 MB to about 2.8 MB. Nothing noticed a forgotten rebuild, so a source change could fail to
+  ship.
+- **Decision:** (1) Both builds emit line-by-line output: no minification (including Tailwind's own
+  CSS minification, set in pbr's `vite.config.ts`), pbr's injected CSS in import order (an in-repo
+  plugin, `scripts/inject-css.vite-plugin.ts`, replaced `@senojs/rollup-plugin-style-inject`, which
+  ordered stylesheets by which finished loading first, so builds differed under load; build-only, so
+  Storybook and Vitest keep their CSS), unhashed chunk
+  names
+  (`<name>.js` / `<name>.cjs`), real names for the exports shared between entries and chunks
+  (`minifyInternalExports: false`, so adding one does not rename the rest), and source maps generated by every build but gitignored
+  (`lib/platform-bible-*/dist/*.map`), so the committed files end with the same
+  `//# sourceMappingURL=` comment everywhere. (2) Core keeps loading the committed `dist/`; nothing
+  changes for consumers. (3) A check-only CI status, `Library dist current`, merges the PR into its
+  base tip, rebuilds both libraries, compares `dist/` and smoke-loads it. It reports only through the
+  commit status API (a same-named check run would make GitHub require both, and a pending status
+  would never clear). A separate workflow posts the status from default-branch code, and the check
+  itself runs PR code with a read-only token (`library-dist-check.yml`, `library-dist-report.yml`).
+  The split exists because: a fork PR always gets a read-only token, so a check that posted its own
+  status could never post one there and a required status would block every fork PR; the posting
+  workflow runs on `workflow_run`, which GitHub always runs from the default branch's copy, so a PR
+  cannot change what posts the status (and a PR that adds these workflows shows no status until
+  merge); and building PR code in a job holding a write token would hand that token to the PR's
+  code, so the build stays read-only and only its result file crosses over, treated as untrusted
+  data. It does not protect against same-repo PRs, which already run with a write token in
+  `test.yml` and could add a workflow of their own; their authors already have push access.
+  (4) After a library change lands on a base branch, every open library PR into it is marked pending
+  first, and then each one's own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
+  when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
+  branch's context. Runs still in progress are all cancelled first and waited for together, and a PR
+  whose head moved since it was listed is skipped, since the new head's own run checks it. Check runs
+  are grouped per PR and head commit, so a newer run at the same commit replaces an older one but
+  nothing cancels a newer commit's check. Each run checks the commit it was started for, against the
+  base looked up when it starts; a run whose commit is no longer the PR's head stops without
+  building, and the report posts nothing for it, or, if that commit is the head again by then, a
+  failure asking for a re-run. Only a run that wrote a real result can post success. A "library change" is anything that can change the build output, fail the build or
+  change the check (`isLibraryPath`: the library folders, root build config, install inputs such as
+  `dev-packages.json` and `patches/`, `.gitignore` and `.gitattributes`, the generated
+  `themes.data.json`, and the check's own scripts and workflow), including a file moved out of a
+  library folder. Library builds may write outside `dist/` (pbr writes
+  `src/shared/data/themes.data.json`), and everything they write must be committed, so the comparison
+  covers every file the build changes anywhere in the working tree, not only `dist/`. The final check
+  on the branch itself goes red if its build output is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
+  Windows, macOS and Linux and compares (`library-dist-determinism.yml`), after library changes
+  reach `main` and, not required, on PRs that change build tooling. Local check:
+  `npm run verify:library-dist`.
+- **Alternatives:** A pushing bot that rebuilds and commits `dist/` on PRs: deferred, since it needs
+  a GitHub App token and merge logic, and can be added on top of the check later. CI rebuilding and
+  committing `dist/` on `main` only: needs an identity able to push to protected `main`, and leaves
+  `main` stale for minutes after every merge. Untracked `dist/`: all eight consumer repos would have
+  to change. nx or build caching: does not fix conflicts by itself; moved to PT-2690. Building core
+  from the libraries' source through webpack aliases for hot reload: rejected (hot reload itself is
+  not; it stays open under PT-2631, planned as a library `vite build --watch` during `npm start`)
+  because core would
+  then run webpack's build while consumers run Vite's, so Vite-only problems (externals, CSS
+  injection order, chunk naming, `.cjs`) would no longer be exercised by core's app or e2e tests.
+- **Consequences:** Rebuilding and committing `dist/` stays a manual step; forgetting it fails the
+  check. Conflicts are reduced, not eliminated: changes landing close together in the output
+  (adjacent export names, the same component) still conflict and are resolved by deleting `dist/`,
+  rebuilding and committing. A race of a few seconds remains between a library merge and the re-check
+  marking open PRs pending; a PR can merge in that window, the final check on `main` goes red, and
+  it is fixed by hand with a rebuild PR. A PR whose check run is still running when a library change
+  lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
+  fail, and any later error (no check run for its head commit, a cancel that does not finish, a
+  refused re-run) marks it failed with "push a commit to run the check again", so an error never
+  leaves a success checked against the old base tip. If the re-check job itself dies (timeout,
+  cancellation, lost runner), a follow-up job fails every PR still showing its pending status. A commit status belongs to a commit, not a PR,
+  so one head commit open as PRs into two bases shares one status, and the last check to finish sets
+  it for both; the re-check re-runs each PR's own run. Builds must be byte-identical on
+  every OS, or the check fails for developers on another OS; the determinism workflow watches this.
+  Transition: landing the new output rewrote every file in both `dist/` folders, so a branch open at
+  that moment with `dist/` changes conflicts once; its author deletes `dist/`, runs
+  `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
+  check on `main` is a repository-settings change outside the code.
+- **Source:** PT-2631
+
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default
 
 - **Date:** 2026-09-10
@@ -5793,7 +6325,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   reads the committed `lib/platform-bible-react/dist/`, which no CI step rebuilds, so a newly
   exported array is covered only once the library is rebuilt and the rebuilt bundle committed —
   meaning a skipped fourth step can still reach main until that rebuild lands. Revisit if the
-  fixture becomes generated (alternative c), which would make most of the guard redundant.
+  fixture becomes generated (alternative c), which would make most of the guard redundant. The
+  committed `dist/` it reads is now kept current by the `Library dist current` check (see
+  `adr-library-dist-merge-friendly`).
 - **Source:** PR #2664
 
 ## adr-licensing-boundary: Platform.Bible is AGPL-3.0-or-later, with an MIT carve-out drawn by runtime linking
@@ -6536,7 +7070,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     whether a menu may change under the pointer while it is open, and with it whether the authoring
     rule below stands. TODO(PT-5037): settle or change D3 per that review, then drop this note.
     Every surface updates while open: toolbar, web view top menus, self-rendered menus, tab menus
-    and overlay context menus. On the macOS menubar, enabled/checked update in place on the
+    and overlay context menus. The exception is a tab menu opened in the overlay with
+    `openMenuInOverlay`, which shows the menu as it was when it opened
+    (`adr-tab-menus-open-in-the-overlay`). On the macOS menubar, enabled/checked update in place on the
     existing native items; a visibility or structure change rebuilds the menubar, because
     evaluation removes hidden items and prunes emptied containers. Behaviour while a native menu is
     open is unverified on a real Mac as of 2026-11-02. `enabledWhen` became allowed on tab-menu and
@@ -6991,6 +7527,50 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `platform-scripture-extender-pdpe.model.ts`. Revisit if the package ever ships its own Node
   fallback.
 - **Source:** PT-4412, review of #2714.
+
+## adr-node-version-follows-electron: Repos build and test on the shipped Electron's Node.js major, never a newer minor, and core's `engines.node` floor moves last
+
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Context:** The main process, the extension host and every extension run on the Node.js that
+  Electron bundles, whatever a repo's tooling says. The tooling — Volta, CI, npm, `@types/node` —
+  only decides what each repo builds and tests on, and what its code type-checks against. How far
+  the two may differ depends on the level. A different **major** changes runtime features and the
+  native ABI, and `@types/node` is versioned by major. A newer **minor** in development than at
+  runtime is the quiet hazard: Node.js minors add and unflag APIs, `@types/node` doesn't tell
+  minors apart, so code can pass typecheck and tests and then fail in the app (core's own floor was
+  once `>=22.18.0` for a minor-level feature, `--experimental-strip-types`). An older development
+  minor, or any **patch** difference, is harmless. Electron itself moves its Node.js minor within a
+  major, on its own minor releases: as of 2026-11-30, Electron 36 went from Node.js 22.14 to 22.19
+  and Electron 43 from 24.17 to 24.22 (Electron's `releases.json`). Separately, the repos that
+  install core in CI (`npm ci --ignore-scripts` of core `main`, on their own Node.js) see core's
+  `engines.node`.
+- **Decision:** Node.js moves only with Electron. Every repo that builds or runs our code uses the
+  same Node.js major as the shipped Electron, and never a newer minor. An Electron upgrade sets
+  every `volta.node` to the Node.js version the new Electron bundles (Volta's `package.json` field
+  needs an exact version; `volta pin node@<major>.<minor>` resolves the newest matching patch and
+  writes it). `@types/node` follows the major. A later Electron release in the same major doesn't
+  move the other pins, since its Node.js can only be the same or newer. The upgrade lands runtime
+  first: core's Electron upgrade merges before the templates hand extensions the new Node.js types.
+  Core's `engines.node` floor rises last, once every repo that installs core in CI has moved. The
+  process is in `Electron-Upgrade-Guide.md`.
+- **Alternatives:** **Upgrade Node.js on its own schedule** — a development minor or major ahead of
+  the runtime lets tooling and tests accept features the shipped app lacks. **Every pin exactly
+  equal to Electron's Node.js at all times** — no safer than "never a newer minor", and every
+  Electron patch or minor in the same major would touch every repo, since Electron changes Node.js
+  minors that often. **Templates first** (the Electron 45 design's original order) — changed on
+  2026-11-12 after Katherine's review of paranext-multi-extension-template #100: extensions would
+  have type-checked against Node.js 24 while the extension host still ran 22. **Raise
+  `engines.node` with the Electron upgrade** — every consumer still on the old Node.js prints
+  `EBADENGINE` mid-migration, or fails where engine checks are strict; TJ's review of #3059 found
+  two consumers (sneeze-board, biblical-terms) the plan had missed.
+- **Consequences:** Every Electron major upgrade touches every repo in the list, in a fixed order.
+  A repo may move its development Node.js to a newer patch, or a minor no newer than the shipped
+  Electron's, without coordinating; it should not move ahead. Nothing enforces the minor rule
+  automatically. The list of consumers comes from a search of the organizations' workflows, not
+  memory (the guide gives the command).
+- **Source:** PT-3111 (Electron 39.8.8 → 45, Node.js 22 → 24); paranext-multi-extension-template
+  #100 review; paranext-core #3059 review.
 
 ## adr-notices-derived-from-what-ships: Third-party notices are derived from what ships, and every admission path fails closed
 
@@ -7744,6 +8324,60 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   pruned, including for deleted projects. A write shows once the setting reports it back, a round
   trip to the extension host. A hidden panel needs no catch-up: the switch reloads it like a visible
   one, and picking the selection is data, not layout.
+
+## adr-papi-connection-identity-and-access-table: Main identifies each PAPI connection by a per-launch secret and restricts a short list of request types by identity
+
+- **Date:** 2026-11-13
+- **Status:** Accepted
+- **Context:** The PAPI WebSocket on `localhost:8876` checked nothing at connect, so any local
+  process and any page open in the user's browser could call every request type and register any
+  unclaimed one, including a sensitive one before its real handler started. A sweep found a
+  browser page could change the proxy and DBL server addresses while the saved passwords stayed in
+  use, delete or switch the registration, decrypt anything protected with `papi.dataProtection`,
+  and read the whole main log. The only guard was an `Origin`-header check on
+  `requestRegistryTokens:getAccessToken`, which trusted a header the caller supplies.
+- **Decision:** Main issues two secrets (`crypto.randomBytes(32)`, base64url) to each child each
+  time it launches it: over fork IPC to the extension host, before any extension loads; on standard
+  input to packaged .NET; in an environment variable set only in the spawn options to .NET in
+  development, where `dotnet watch` passes it to each restart. The child presents the client secret
+  in the `x-papi-client-secret` handshake header and closes unless main's reply carries the server
+  secret in `x-papi-server-secret`; it uses them once and drops them. Main keeps only a SHA-256
+  digest of each client secret and tags every connection `main`, `renderer` (port broker),
+  `extensionHost`, `dotnetDataProvider` or `unidentified`; a wrong secret is refused with 401, a
+  second connection of an open launch with 409, and an earlier launch's connection is closed when
+  the next launch connects. A frozen table in `src/shared/data/request-access.data.ts` names, for a
+  short list of request types, who may call (main always may) and the one identity that may
+  register. Registrants can restrict their own handlers with `allowedCallers` on
+  `NetworkMethodHandlerOptions`, ignored for a request type the table restricts. `RpcServer` enforces both on every
+  remote call (before the event branch, per request in a batch) and registration;
+  `RpcClient.request` enforces them on the in-process shortcut, and .NET's `PapiClient` calls its own
+  handlers directly. The `Origin` check is removed.
+- **Alternatives:** Deny by default: closes the browser-page hole, but every external client would
+  need a credential route, and it reverses the position that browser clients (the OpenRPC
+  playground, browser-based testing) are legitimate. Read-only unless identified: needs every
+  request type classified. Presenting the secret in a grown `network:announcePeer`: the connection
+  would exist unidentified until it arrived, so a registration could come first. Hard-coding
+  extension commands in core's table: core would have to know other repos' command names;
+  extensions declare `allowedCallers` instead. A shared secret between a WebViewController and its
+  WebView: same-origin WebViews can read each other and share one connection. Encrypting the socket
+  (`wss`): loopback traffic never leaves the machine, the server secret already proves main to its
+  children, `wss` identifies no client, and it would need a per-launch certificate, pinning in `ws`
+  and C#, and a user-installed trusted certificate for browsers, which breaks the playground. A C#
+  copy of the table: no third-party code runs in .NET, and a second copy would drift.
+- **Consequences:** The guarantee for a restricted request type is "only the extension host
+  process", not "only the extensions that hold the privilege": every extension shares the host's
+  realm and connection, so a malicious installed extension can still send anything on it (PT-5072
+  decides how to separate extensions). A WebView can drive its window's connection, so rows that
+  allow `renderer` allow a WebView. Unidentified clients keep everything not on the list, including
+  writes to project data and settings. A child started without main (`npm run start:data`, VS Code's
+  "Debug .NET Core", `npm run start:extension-host`, "Debug Extension Host") has no secret, connects
+  unidentified, and loses the restricted features; if that ever matters while debugging, the route
+  to add is dev-only: in unpackaged builds main writes both children's secrets to a user-only file,
+  and a standalone child reads it when it was handed nothing. No child reconnects today; reconnect
+  work (PT-4495) will need a way to obtain a fresh secret. The secret-delivery channel is the one a
+  dynamic port (PT-4109) can reuse. Event ownership is unchanged (PT-5073). A new sensitive request
+  type goes in the table, with a test that its string matches the constant its handler registers.
+- **Source:** PT-2893; the Marketplace's use of `allowedCallers` is PT-5074.
 
 ## adr-papi-port-blocked-at-the-session: Renderer windows are kept off the PAPI port by the main process's session, not by the renderer alone
 
@@ -8981,6 +9615,16 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `parseProjectNameTemplate`. Hardcoding the visible order beside a localizable joined form is the
   failure this guards against: a locale that reorders the string would make the label and its own
   tooltip disagree.
+- **Amended 2026-12-01 (PT-5064, resource picker order):** `ResourcePickerDialog` orders its rows
+  by language first, then short name (through `compareProjectShortNames`), then full name. This is
+  a deliberate exception to "lists sort by `shortName`": it is Paratext 9's default Install
+  Resources order, and the bug report asked for it, because users browse a DBL catalog by language.
+  The same resources therefore order differently here than on Home's resource cards. Language and
+  full name compare locale-aware through one default-options `Intl.Collator`, rather than
+  ordinally as Paratext 9 did. The language filter's options are built in that order too, but
+  `MultiSelectComboBox` re-sorts them itself when `sortSelected` is set, so the rendered filter
+  follows the combo box's order, not this collator. As a result, a language starting with an
+  accented letter sorts beside its base letter instead of after "Z".
 
 ## adr-project-selector-consumer-driven-groupings: ProjectSelector groupings are consumer-supplied descriptors over an untyped `customData` bag
 
@@ -9636,6 +10280,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   follow-up above, previously tracked as PT-4750, is retargeted to PT-4884 (throw codes instead of
   returning them); revisit it together with the WebSocket-authentication and consent-prompt
   conditions above.
+- **Amended 2026-11-13:** Main now identifies each connection by a per-launch secret, and only the
+  extension host process may call `requestRegistryTokens:` request types and only the data
+  provider main launched may register them (`adr-papi-connection-identity-and-access-table`). The
+  `Origin`-header stopgap described above is removed. A web page or WebView can no longer send the
+  request type, because it is not the extension host's connection. The public PAPI surface gives
+  extensions no way to send this request type, so an honest extension reaches it only through the
+  privilege getter, which checks the allowlist; a malicious extension sharing the host's connection
+  can still send it directly. This meets the WebSocket-authentication revisit
+  condition the 2026-11-03 amendment refers to; the consent-prompt and PT-4884 conditions remain.
 
 ## adr-renderer-crash-reload-is-user-driven-and-uncapped: React-level crash recovery is one user-driven reload with no budget, unlike the process-level path
 
@@ -10749,6 +11402,59 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Decision:** Move it to `lib/platform-bible-utils/src/promises/`, alongside `AsyncVariable`, `Mutex` and `PromiseChainingMap`, and export it from `platform-bible-utils`. Core imports it from the package like any other consumer.
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
+
+## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
+
+- **Date:** 2026-11-18
+- **Status:** Accepted
+- **Context:** Every keyboard shortcut shown in the app (menus, context menus, the menu bar, button
+  tooltips) renders through `ShortcutKeys` in `platform-bible-react`. A tooltip on the keycaps that
+  reads the shortcut out ("Press Control and +") was requested. As a prop, the localized template
+  would have to be threaded through `TabToolbar`, `TabDropdownMenu`, `PlatformMenubar` and every
+  context menu, and every web view that renders one would have to fetch it; a menu that forgot
+  would silently have no tooltip. Keycaps also appear inside other tooltips (Undo/Redo,
+  Back/Forward), where a tooltip of their own cannot open.
+- **Decision:** `ShortcutKeys` always offers the tooltip. It reads the localized template, and the
+  language to join the keys in, from `ShortcutKeysLocalizedStringsProvider`, which the
+  platform puts at the root of the main window (`src/renderer/index.tsx`) and of every web view (the
+  mount call in `web-view.service-shard.ts`), through `ShortcutKeysLocalizationRoot`.
+  `TooltipContent` marks its content with `InTooltipContext`, and `ShortcutKeys` adds no tooltip
+  there. Without a provider, or while the strings load, the keycaps render without a tooltip.
+  Extensions bundle their own copy of `platform-bible-react` (it is not in the extension webpack
+  `externals`), so a context made with plain `createContext` in one copy is invisible to another.
+  Both contexts are therefore made by `getSharedContext`, which keeps each in a
+  `Symbol.for('platform-bible-react.context.<name>')` slot on `globalThis` and reuses a slot another
+  copy already filled; each web view's bootstrap copies those slots from the main window into its
+  frame before the web view's code runs, as it copies `WebViewErrorBoundary`.
+- **Alternatives:** **A prop on `ShortcutKeys` threaded by each caller** — rejected: it is a pattern
+  every menu and extension has to follow, and missing it fails silently. **An opt-out prop for
+  keycaps inside a tooltip** — rejected for the same reason; the tooltip content knows it is a
+  tooltip, so it says so. **English text built into the component** — rejected by
+  `adr-shared-components-take-localized-strings`. **Make `platform-bible-react` a web view external**
+  so every extension uses the host's copy — rejected for this change: it alters how every extension
+  is built and versioned, which is a decision of its own; the shared slots work with bundled copies.
+- **Consequences:** This narrows `adr-shared-components-take-localized-strings` for one string: the
+  component still takes a localized string, never a key, and never composes the caller's text, but
+  the host supplies it once through context rather than each caller through a prop. The template
+  holds its own grammar (`Press {keys}`); the component fills `{keys}` with
+  `formatReplacementStringToArray`, joining the key names with `Intl.ListFormat` without a serial
+  comma, in the language `%shortcutKeys_tooltip_language%` names. That string is localized beside
+  the template, so a locale that has not translated the template falls back to English for both, and
+  the "and" never comes from a different language than the rest of the sentence. The readout is
+  worked out only while the tooltip is open. An open tooltip is the topmost Radix layer and would
+  swallow a menu's Escape, so `ShortcutKeys` closes it on any keydown before the menu sees the key.
+  The root costs each web view one localized-strings subscription. UX decided (PR #3036) that every
+  shortcut gets the readout, including Windows and Linux hints it mostly repeats, as a documented
+  exception to the redundant-tooltip rule in Guidelines/Tooltips; that it opens after the pointer
+  rests on the keycaps for 400 ms; and that screen readers keep hearing the keycap glyphs for now.
+  Key names are English for now, as the hints themselves are (`TODO(PT-4629)`). The value a shared
+  context holds is read by copies built from different versions of the library, so its shape must
+  stay readable by older and newer copies; an extension built against a version without these slots
+  shows no keycap tooltip. `platform-bible-react` used outside the app, such as in Storybook, shows
+  no keycap tooltip unless it adds the provider. The web view half is mounted from generated script
+  text, so `shortcut-keys-localization-root-wiring.test.ts` pins its wiring the way the error
+  boundary's wiring test does, and `web-view.service-shard.test.ts` runs the generated bridge under
+  `vm`.
 
 ## adr-shrink-step-override-context: The shrink-step test seam is a context, not a prop on every toolbar
 
@@ -11882,6 +12588,57 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`2026-08-25-pt-4282-tab-move-menu-design.md`), Paratext 9 `ParatextFloatWindow.SetText`
   and `MainForm`'s Window menu.
 
+## adr-tab-menus-open-in-the-overlay: Web view tab toolbar menus open in the overlay and hand the pick back
+
+- **Date:** 2026-11-18
+- **Status:** Accepted
+- **Context:** A tab toolbar rendered inside a web view's iframe (the scripture editor, the
+  markers checklist, hello-rock3) opens its menus inside that iframe, so a narrow tab cuts the
+  menu off at the frame's edge and its submenus open outside the frame where nobody can see them.
+  The overlay service already draws context menus in the renderer's top document, but only from
+  `contextMenu` contributions, through a converter that drops column headings, column order and
+  icons, and it runs the picked command itself.
+- **Decision:** `papi.overlays.showTabMenu(menu, webViewId, options)` draws the tab menu the web
+  view passes, below its trigger's rectangle, and settles with the picked item instead of running
+  it. Both the in-frame menu and the overlay render the same `TabDropdownMenuItems` from
+  `platform-bible-react` (the overlay through `AnchoredTabMenu`), so headings, column order,
+  icons, shortcuts and tooltips cannot drift between the two. `TabToolbar` and `TabFloatingMenu`
+  opt in with an `openMenuInOverlay` prop; without it the menu still opens in the frame, which is
+  right for the renderer's own tab toolbar (already in the top document) and for extensions that
+  have not opted in. On a pick the service focuses the requesting iframe synchronously before
+  settling, because the web view's handler runs on settlement and its clipboard actions need the
+  frame focused and the click's user activation.
+- **Alternatives:** Keep the menu in the frame, shrink it to the tab and slide submenus back over
+  the parent when neither side has room — prototyped first and dropped in favour of this, because
+  a menu in a narrow tab is cramped whatever it does. Reuse `showContextMenu` with the `topMenu` —
+  rejected; it loses the headings and column order and runs the command in the renderer, which
+  breaks handlers that act inside the web view (the editor's Cut/Copy/Paste, the checklist's
+  Copy). Render the overlay's menu with its own copy of the tab menu layout — rejected; two
+  layouts drift.
+- **Consequences:**
+  - The pick reaches the web view's handler a microtask after the click, in another document.
+    Focusing the iframe blurs the top window synchronously, and the blur dismissal would settle the
+    same menu again, so `showTabMenu` counts only the first settle. As of 2026-11-18, a review probe
+    in the Electron app found the frame focused and its user activation active after the pick, and
+    `execCommand('copy')` and `navigator.clipboard.writeText` succeeded. As of 2026-11-19, Paste
+    from the scripture editor's Edit submenu was confirmed working in the Electron app by hand.
+  - The overlay shows the menu as it was when it opened: an `enabledWhen` or `checkedWhen` change
+    while it is open appears the next time it opens, unlike the in-frame menu (an exception to
+    `adr-menus-gate-declaratively-with-context-keys` D3). Handlers keep their own guards.
+  - Menu data supplied by a web view now renders in the top document, outside the web view's own
+    error boundary. `validateTabMenu` refuses the shapes known to throw while rendering (missing
+    columns or groups, items without a group, submenu cycles, a malformed anchor), and the overlay
+    wraps the menu in an error boundary that settles it as closed without a pick.
+  - A key pressed in the web view's frame never reaches the top document, so Radix there cannot
+    tell the menu was opened from the keyboard: the trigger says so itself (`focusFirstItem`) and
+    the overlay focuses the first item. For the same reason the trigger cannot tell an Escape from a
+    click away, so it hides its focus ring only after a pick.
+  - A web view whose tab is not visible cannot open its menu (the service refuses, as for context
+    menus). The menu is dismissed by the overlay service's rules (click away anywhere, Escape, tab
+    change, window blur), and scrolling inside it does not dismiss it.
+- **Source:** PR #3032; overlay service in `src/renderer/services/overlays/overlay.service-host.ts`
+  (`showTabMenu`) and `AnchoredTabMenu` in `platform-bible-react`'s `tab-dropdown-menu.component.tsx`.
+
 ## adr-tab-order-anchor-insert-before: Column 3 tab order is expressed as anchor + insert-before in the layout supplement, not as a pinning mechanism
 
 - **Formerly:** ADR-0021
@@ -12448,6 +13205,41 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   backend signal; see `adr-unsynced-changes-signal-is-backend-read`.
 - **Source:** PT-4348, under PT-4336 NN-4; `sync-state.ts` in `paratext-bible-internal-extensions` for
   the `lastRequestedProjectIds` and `syncingProjectIds` contracts.
+
+## adr-tooltips-we-open-ignore-radix-closes: A tooltip our own handlers open also closes only through our own handlers
+
+- **Date:** 2026-11-20
+- **Status:** Accepted
+- **Context:** Several labels drive a controlled Radix tooltip from their own pointer and focus
+  handlers, because the tooltip should open only when the label is clipped or abbreviated:
+  `ToolbarCompoundLabel` (the BCV control, the Simple project selector, the paragraph-style
+  trigger) and the model text panel header (`useTruncationTooltip`). They passed Radix's close
+  requests through `onOpenChange`, so that Escape and an outside press would dismiss them. Radix
+  1.2.8 also closes every open tooltip when any tooltip broadcasts its `tooltip.open` event, and a
+  tooltip trigger broadcasts on hover from a zero-delay timer whose setter still reads a controlled
+  tooltip as closed. So these tooltips opened and closed again within a few milliseconds of the
+  pointer arriving. The broadcast can come from the label's own trigger or from any uncontrolled
+  tooltip around it: `DisabledActionTooltip` wraps the paragraph-style trigger and broadcasts on
+  every hover even while it has nothing to show.
+- **Decision:** Such a tooltip passes no `onOpenChange`. It closes on its own pointer leave, press
+  and blur, and handles Escape and an outside press on `TooltipContent` (`onEscapeKeyDown`,
+  `onPointerDownOutside`). Radix's close requests, the broadcast included, reach nothing.
+- **Alternatives:** **Keep Radix's own hover handling out of the trigger** — a `pointer-events-none`
+  anchor as the trigger, or an `onPointerMove` that default-prevents so Radix skips its handler.
+  This shipped first and was rejected: it silences only the label's own trigger, so a broadcast
+  from an ancestor tooltip still closes it, and every new consumer has to remember it.
+  **Close the ancestor tooltip's broadcast at its source** (make `DisabledActionTooltip` render no
+  tooltip while enabled) — rejected as the fix: it repairs one source, and any other tooltip that
+  wraps or neighbours a toolbar control is another. **Filter `onOpenChange` by cause** — not
+  possible: Radix reports every close as the same `false`.
+- **Consequences:** Every source of the broadcast is harmless to these tooltips. They no longer
+  close when an ancestor scrolls or when another tooltip opens, so their own leave, press and blur
+  handling must stay complete; the tests pin each. `ToolbarCompoundLabel` keeps its
+  `pointer-events-none` anchor, but only to position the tooltip against the whole control. A new
+  controlled tooltip that opens from its own handlers should follow the same shape. Escape is still
+  default-prevented by the content's dismissable layer, as for every Radix layer, so the tooltip
+  must close in return rather than swallow the key.
+- **Source:** paranext-core PR #3043.
 
 ## adr-tour-offered-in-both-modes: Offer the orientation tour in both interface modes, letting the anchor filter decide what each mode sees
 
