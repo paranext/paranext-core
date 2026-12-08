@@ -224,7 +224,9 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `body.dock-dragging` (set for the length of every drag). The cross-window
   drop target also reads `.dock-fbox` and `.dock-mbox` (floating and maximized tab groups), and
   relies on rc-tabs rendering a tab group's `.dock-tab` elements in `.dock-nav-list` in the order of
-  `PanelData.tabs` (pinned against a real rc-dock render by
+  `PanelData.tabs`, and on rc-dock rendering each box (`.dock-box`, with its `data-dockid`) as the
+  direct parent element of its children, so a split's indicator is drawn `depth` `parentElement`
+  steps above the tab group, as `DockDropEdge` does (both pinned against a real rc-dock render by
   `cross-window-drop-target.dom-contract.test.tsx`).
 - **APIs:** `DragDropDiv` (`getRef`, `onDragOverT`/`onDragLeaveT`/`onDropT`; `reject()` lets the
   hit-test walk keep going up, `accept('')` stops it); `DragState.getData('tab' | 'panel', dockId)`;
