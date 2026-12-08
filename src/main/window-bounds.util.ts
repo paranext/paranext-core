@@ -114,6 +114,12 @@ export const TEAR_OFF_MIN_HEIGHT = 400;
  * moved, then shrunk if it must be, to lie within `workArea`, the work area of the display the drop
  * landed on, so the new window is never partly off screen or under the taskbar.
  *
+ * The one exception is a work area narrower than `minSize.width`: there the minimum width wins and
+ * the window starts at the work area's left edge, overflowing on the right. Every window has that
+ * minimum width (`minWidth`), so Electron would widen a narrower window anyway, and a window placed
+ * against the right edge would then be pushed off it. `minSize.height` has no such floor in
+ * Electron, so a work area shorter than it wins.
+ *
  * All in DIP.
  *
  * @param placement Where and how large, from the drag
@@ -125,9 +131,9 @@ export function getTearOffWindowBounds(
   workArea: WindowRectangle,
   minSize: { width: number; height: number },
 ): WindowRectangle {
-  const width = Math.min(
-    Math.max(Math.round(placement.tabGroupSize.width + placement.dockChrome.width), minSize.width),
-    workArea.width,
+  const width = Math.max(
+    Math.min(Math.round(placement.tabGroupSize.width + placement.dockChrome.width), workArea.width),
+    minSize.width,
   );
   const height = Math.min(
     Math.max(
@@ -139,7 +145,8 @@ export function getTearOffWindowBounds(
   const x = Math.round(placement.dropPoint.x - placement.grabOffset.x - placement.dockOffset.x);
   const y = Math.round(placement.dropPoint.y - placement.grabOffset.y - placement.dockOffset.y);
   return {
-    x: Math.min(Math.max(x, workArea.x), workArea.x + workArea.width - width),
+    // The left edge wins over the right for a window wider than the work area
+    x: Math.max(Math.min(x, workArea.x + workArea.width - width), workArea.x),
     y: Math.min(Math.max(y, workArea.y), workArea.y + workArea.height - height),
     width,
     height,

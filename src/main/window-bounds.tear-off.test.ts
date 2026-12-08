@@ -69,6 +69,19 @@ describe('getTearOffWindowBounds', () => {
     expect(bounds).toEqual({ x: -1536, y: 253, width: 1536, height: 913 });
   });
 
+  test('keeps the minimum width on a work area narrower than it, starting at its left edge', () => {
+    // Electron's `minWidth` would widen a narrower window anyway, pushing it past the right edge
+    const narrowScreen = { x: 100, y: 0, width: 800, height: 1040 };
+    const bounds = getTearOffWindowBounds(
+      { ...PLACEMENT, dropPoint: { x: 600, y: 300 } },
+      narrowScreen,
+      MIN,
+    );
+
+    expect(bounds.width).toBe(900);
+    expect(bounds.x).toBe(100);
+  });
+
   test('keeps the window on a display left of and below the primary display', () => {
     const leftScreen = { x: -1536, y: 253, width: 1536, height: 913 };
     const bounds = getTearOffWindowBounds(
