@@ -296,14 +296,14 @@ describe('TabGroupJoinDropZone', () => {
     expect(root.querySelector(`.${TAB_GROUP_JOIN_DROP_ZONE_FRAME_CLASS}`)).toBeNull();
   });
 
+  // Only the removal is checked: an unmounted zone draws nothing even if its listener leaked, so
+  // checking the tab group's element after a new drag could not fail.
   it('stops listening when unmounted', () => {
-    const { unmount, panelElement } = renderZone(createPanel());
+    const { unmount } = renderZone(createPanel());
     const listener = vi.mocked(addDragStateListener).mock.calls.at(-1)?.[0];
     expect(listener).toBeDefined();
     unmount();
 
     expect(removeDragStateListener).toHaveBeenCalledWith(listener);
-    startDrag({ tab: createTab({ id: 'dragged' }) });
-    expect(panelElement).toBeEmptyDOMElement();
   });
 });
