@@ -205,10 +205,8 @@ test.describe('Power-mode Standard view and Preview', () => {
         .filter({ hasNot: editorFrame.locator('.editor-input') })
         .last();
       await text.dblclick();
-      // macOS binds insert-comment only to Cmd+Option+M; Ctrl+Shift+N exists only elsewhere.
-      await mainPage.keyboard.press(
-        process.platform === 'darwin' ? 'Meta+Alt+m' : 'Control+Shift+N',
-      );
+      // Insert comment is Cmd+Option+M on macOS and Ctrl+Alt+M elsewhere.
+      await mainPage.keyboard.press('ControlOrMeta+Alt+m');
       await expect(commentEditor).toBeVisible({ timeout: 20_000 });
       // The comment editor takes focus shortly after it opens, and only its focused text box
       // closes it on Escape.
@@ -244,7 +242,7 @@ test.describe('Power-mode Standard view and Preview', () => {
         .locator('.scripture-editor-tab-nav')
         .getByRole('button', { name: 'Undo', exact: true });
 
-      // Control: with no view switch, Ctrl+Z undoes the typing.
+      // Control: with no view switch, undo undoes the typing.
       await expect(mainInput).not.toContainText('zq');
       await text.click();
       await mainPage.keyboard.type('zq');
@@ -262,7 +260,7 @@ test.describe('Power-mode Standard view and Preview', () => {
       await pressCtrlEInText();
       await expectStandardView();
 
-      // The editor reports an empty history, and Ctrl+Z leaves the typing in place.
+      // The editor reports an empty history, and undo leaves the typing in place.
       await expect(undoButton).toBeDisabled({ timeout: 10_000 });
       await text.click();
       await mainPage.keyboard.press('ControlOrMeta+z');
