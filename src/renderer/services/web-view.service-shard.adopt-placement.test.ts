@@ -81,6 +81,9 @@ type AdoptingShard = {
 
 const MOVED_VIEW: SavedWebViewDefinition = { id: 'moved-view', webViewType: 'test.type' };
 
+/** A tab already in `group-1`, which a drop on its tab header places the adopted tab beside */
+const NEIGHBOR_TAB_ID = 'neighbor-tab';
+
 /**
  * The rc-dock instance the window registers for cross-window drops, reduced to what placing a tab
  * reads and calls. The adopted tab is missing from it until the test says the dock has committed
@@ -95,6 +98,7 @@ function makeCrossWindowDock() {
   const state = { isAdoptedTabCommitted: false };
   const find = vi.fn((id: string) => {
     if (id === 'group-1') return tabGroup;
+    if (id === NEIGHBOR_TAB_ID) return { id, title: 'Neighbor', parent: tabGroup };
     if (id === MOVED_VIEW.id && state.isAdoptedTabCommitted)
       return { id, title: 'Moved', parent: tabGroup };
     return undefined;
@@ -278,6 +282,27 @@ describe('adoptWebView with a placement from a cross-window drop', () => {
       expect.objectContaining({ id: 'moved-view' }),
       crossWindowDock.tabGroup,
       'left',
+    );
+  });
+
+  test('a join beside a tab moves the opened tab next to that tab', async () => {
+    const { shard, crossWindowDock, layoutOf } = await startWindowWithCrossWindowDock();
+    crossWindowDock.commitAdoptedTab();
+
+    await expect(
+      shard.adoptWebView(MOVED_VIEW, undefined, {
+        kind: 'join',
+        tabGroupId: 'group-1',
+        nextTo: { tabId: NEIGHBOR_TAB_ID, position: 'before-tab' },
+      }),
+    ).resolves.toBe('moved-view');
+
+    expect(layoutOf('moved-view')).toEqual({ type: 'tab', parentTabGroupId: 'group-1' });
+    expect(crossWindowDock.dockMove).toHaveBeenCalledTimes(1);
+    expect(crossWindowDock.dockMove).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'moved-view' }),
+      expect.objectContaining({ id: NEIGHBOR_TAB_ID }),
+      'before-tab',
     );
   });
 
