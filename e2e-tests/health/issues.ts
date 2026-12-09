@@ -180,7 +180,7 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
     marker('incident', suite, incident.id),
     `The \`${suite}\` run has failed on ${incident.tests.length === 1 ? 'this test' : 'these tests'} since [the run of ${day(incident.failingSince.startedAt)}](${incident.failingSince.runUrl})${
       incident.lastPassed && !incident.addedFailing
-        ? `; they were not failing in [the run of ${day(incident.lastPassed.startedAt)}](${incident.lastPassed.runUrl}).`
+        ? `; ${incident.tests.length === 1 ? 'it was' : 'they were'} not failing in [the run of ${day(incident.lastPassed.startedAt)}](${incident.lastPassed.runUrl}).`
         : '.'
     }`,
     '',
