@@ -30,12 +30,9 @@ jobs:
       matrix:
         # Steps pick their OS with `runner.os`, so changing a runner label here is the whole change.
         os:
-          - windows-latest
-          # The label after `||` is the default image: push runs have no inputs, and a dispatch
-          # with `macos_runner` left empty falls through to it too.
-          - ${{ inputs.macos_runner || 'macos-15' }}
-          # The Ubuntu version must align with the "core" version in electron-builder.json5
-          - ubuntu-22.04
+          # SPIKE (not for merge): Linux leg only, on the 26.04 image, with `base: core22` unchanged,
+          # to see what a runner newer than the snap base breaks.
+          - ubuntu-26.04
 
     steps:
       - name: Check the dispatched macOS runner label
@@ -202,6 +199,47 @@ jobs:
           # Before the artifact upload below: this workflow's snap is the one shared internally, so
           # a bad one should fail here rather than be published as a build someone can install.
           npm run assert:snap-metadata
+
+      # SPIKE (not for merge): what did the 26.04 host put into the core22 snap, and does it start?
+      - name: Spike probe - host libraries inside the snap
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          shopt -s nullglob
+          echo "=== host ==="; lsb_release -ds; ldd --version | head -1; snap version; snapcraft --version || true
+          snaps=(./release/build/*.snap)
+          if [ ${#snaps[@]} -eq 0 ]; then echo "no snap was built"; exit 0; fi
+          sudo unsquashfs -q -d /tmp/snap-root "${snaps[0]}"
+          echo "=== meta/snap.yaml ==="; cat /tmp/snap-root/meta/snap.yaml
+          echo "=== ICU libraries shipped next to the data provider ==="
+          find /tmp/snap-root -name 'libicu*' -printf '%p %s bytes\n'
+          echo "=== newest glibc/libstdc++ symbol version each bundled ELF file needs (core22 has GLIBC 2.35, GLIBCXX 3.4.30) ==="
+          find /tmp/snap-root/resources/dotnet -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) | while read -r f; do
+            needs=$(objdump -T "$f" 2>/dev/null | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -uV | awk -F_ '{last[$1]=$0} END {for (k in last) printf "%s ", last[k]}')
+            [ -n "$needs" ] && echo "$needs  $f"
+          done | sort -V | tail -40
+          echo "=== ICU files needing a glibc newer than 2.35 ==="
+          for f in $(find /tmp/snap-root -name 'libicu*.so*'); do
+            objdump -T "$f" | grep -oE 'GLIBC_2\.(3[6-9]|[4-9][0-9])' | sort -u | sed "s|^|$f needs |"
+          done
+
+      - name: Spike probe - install and start the snap
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          shopt -s nullglob
+          snaps=(./release/build/*.snap)
+          [ ${#snaps[@]} -gt 0 ] || { echo "no snap was built"; exit 0; }
+          sudo apt-get install -y xvfb dbus-x11 >/dev/null
+          sudo snap install --dangerous "${snaps[0]}"
+          snap connections platform-bible || true
+          (xvfb-run -a dbus-run-session -- snap run platform-bible --no-sandbox > /tmp/app.log 2>&1 &)
+          sleep 120
+          echo "=== app output ==="; tail -200 /tmp/app.log
+          echo "=== processes ==="; ps -eo pid,etime,args | grep -iE "platform-bible|ParanextDataProvider|dotnet" | grep -v grep || echo "(none running)"
+          echo "=== app log files ==="
+          find "$HOME" -path '*platform-bible*' -name '*.log' 2>/dev/null | while read -r f; do echo "--- $f"; tail -80 "$f"; done
+          echo "=== snapd/apparmor denials ==="; sudo journalctl --no-pager -k --since '-5 min' | grep -iE "apparmor.*DENIED|segfault" | tail -40 || true
 
       # The Linux failures worth debugging leave their evidence outside the build's own
       # output: snapcraft's log holds the real mksquashfs error rather than the bare
