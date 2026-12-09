@@ -100,7 +100,10 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
     [Category("Contract")]
     public void GetProjectSetting_DerivedProjectWithBaseNamedOnly_HasNoBaseProjectId()
     {
-        SetProjectType(_scrText, ProjectType.BackTranslation);
+        _scrText.Settings.TranslationInfo = new TranslationInformation(
+            ProjectType.BackTranslation,
+            _baseScrText.Name
+        );
 
         Assert.Multiple(() =>
         {
