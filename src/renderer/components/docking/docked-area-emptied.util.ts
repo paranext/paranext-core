@@ -30,7 +30,8 @@ function dockedAreaShowsTab(dockLayout: Pick<DockLayout, 'find'>): boolean {
  * tab group, or moving a tab to another window. It is also floating or closing a tab while the
  * docked area is already empty, as it can be after a refill failed or in a layout saved with only
  * floating tabs: closing the last of those leaves a window with nothing in it, which the main
- * process must hear about.
+ * process must hear about. Opening a new floating tab there (a dialog included) counts as floating
+ * one, since rc-dock reports both as `'float'`.
  *
  * Any other change made while the docked area is already empty answers `false` — a floating tab
  * updating itself while Home is on its way, or a tab moving between floats — so one emptying asks
