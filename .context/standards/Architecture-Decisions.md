@@ -3482,6 +3482,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - Checked on Electron 39 on Linux and on Windows (probes), and end to end on Linux by
     `in-editor-paste.spec.ts`. macOS was researched, not run.
 - **Source:** PT-4921; paranext-core#2976, paranext/scripture-editors#43.
+- **Amended 2026-12-09 (PT-2609):** the Scripture editor's right-click menu is now the platform's
+  own, and its listener runs on the document ahead of `usePauseEditing`. So the web view turns that
+  menu off itself while a chapter loads, and closes an open one when the chapter changes;
+  `usePauseEditing`'s `contextmenu` hold-off now keeps only the browser's own menu shut. A pick that
+  lands during the load anyway has its Cut and Paste refused by the read-only check, and its Insert
+  items do nothing. See `adr-editor-context-menus-use-the-platform-menu`.
 
 ## adr-editor-collapsed-note-hides-its-annotations: An annotation inside a collapsed note is not shown, as in Paratext 9
 

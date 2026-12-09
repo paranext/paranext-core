@@ -760,8 +760,6 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     locations: [
       'lib/platform-bible-react/src/hooks/use-editor-context-menu.hook.ts',
       'extensions/src/platform-scripture-editor/src/platform-scripture-editor.web-view.tsx',
-      'extensions/src/platform-scripture-editor/src/use-pause-editing.hook.ts',
-      'lib/platform-bible-react/src/components/advanced/editor-context-menu.util.ts',
       'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
       'extensions/src/platform-scripture-editor/src/pane-footnote-editor-context-menu.component.tsx',
       'extensions/src/platform-scripture-editor/src/use-read-only-panel-context-menu.hook.ts',
@@ -773,7 +771,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-paragraph-markers-menu',
     purpose:
-      'In Standard view, open the paragraph markers menu to split the paragraph. In other views, creates a new paragraph marker whose style matches the current paragraph marker style. Shift+Enter does the same as Enter: the editor has no line break inside a paragraph. While the right-click menu is open, that menu owns Enter instead: it invokes the highlighted item, or does nothing.',
+      'In Standard view, open the paragraph markers menu to split the paragraph. In other views, creates a new paragraph marker whose style matches the current paragraph marker style. Shift+Enter does the same as Enter: the editor has no line break inside a paragraph.',
     category: 'Editing',
     context: 'Scripture editor web view',
     // Enter is claimed in EVERY modifier state, matching PT9's KeyPressEditHandler (no modifier
@@ -928,11 +926,10 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     category: 'Editing',
     // The gate is the editor package's own right-click menu, when the footnote editor shows it
     // (`hasBuiltInContextMenu`, on by default). A host's platform menu has the keyboard in the app
-    // window while it is open, so no key reaches this frame.
+    // window while it is open, so no key reaches this frame. In a view that hides markers the
+    // footnote editor claims this key in the capture phase, so the editor (the scripture-editors
+    // repo's UnstorableTextPlugin), which refuses a typed `\`, sees it only when no menu opens.
     context: 'Footnote editor',
-    // In a view that hides markers the popover claims this key in the capture phase, so the editor
-    // (the scripture-editors repo's UnstorableTextPlugin), which refuses a typed `\`, sees it only
-    // when no menu opens.
     keys: { macOS: '\\', windows: '\\', linux: '\\' },
     locations: [
       'lib/platform-bible-react/src/components/advanced/footnote-editor/footnote-editor.component.tsx',
