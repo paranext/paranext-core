@@ -23,6 +23,7 @@ import {
   loadLayout,
   loadTab,
 } from './platform-dock-layout-storage.util';
+import { getFloatPosition } from './platform-dock-layout-positioning.util';
 
 vi.mock('../../../shared/services/logger.service');
 vi.mock('@renderer/services/theme.service', () => ({
@@ -495,6 +496,21 @@ describe('where a float opens', () => {
       floatTabById('tab-to-float', dock);
       // 80% of the width would be 720, so the requested 800 is limited; 85% of the height is 331
       expect(floatedAt()).toEqual({ left: 90, top: 29.5, width: 720, height: 331 });
+    });
+
+    it('does not move where the next cascaded float opens', () => {
+      const size = { width: 1264, height: 740 };
+      const { dock, floatedAt } = dockOfSize(size);
+      const cascade: FloatLayout = { type: 'float', floatSize: { width: 300, height: 200 } };
+      addTabToDock({ id: 'cascaded-before', tabType: TAB_TYPE_BUTTONS }, cascade, true, dock);
+      const cascadedBefore = floatedAt();
+      floatTabById('tab-to-float', dock);
+      const floatedTab = floatedAt();
+      addTabToDock({ id: 'cascaded-after', tabType: TAB_TYPE_BUTTONS }, cascade, true, dock);
+
+      // One cascade step on from the float cascaded before, as if "Float tab" had not run
+      expect(floatedAt()).toEqual(getFloatPosition(cascade, cascadedBefore, size));
+      expect(floatedAt()).not.toEqual(getFloatPosition(cascade, floatedTab, size));
     });
   });
 
