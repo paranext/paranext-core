@@ -541,18 +541,40 @@ describe('where a float opens', () => {
      * at a known place: one cascade step in a docked area too small for any float always starts the
      * cascade over at its first offset, and each step after that in a full-size docked area moves
      * it further down and to the right, as floats opened before the window shrank do.
+     *
+     * @returns Where the float the next cascade step continues from opened
      */
-    function startCascadeAfter(stepsInFullSizeArea: number) {
-      const { dock: tooSmall } = dockOfSize({ width: 10, height: 10 });
-      addTabToDock({ id: 'seed', tabType: TAB_TYPE_BUTTONS }, SEED_LAYOUT, true, tooSmall);
-      const { dock: fullSize } = dockOfSize(DOCKED_AREA_SIZES[0]);
-      for (let i = 0; i < stepsInFullSizeArea; i++)
-        addTabToDock({ id: `seed-${i}`, tabType: TAB_TYPE_BUTTONS }, SEED_LAYOUT, true, fullSize);
+    function startCascadeAfter(stepsInFullSizeArea: number): FloatPosition {
+      const tooSmall = dockOfSize({ width: 10, height: 10 });
+      addTabToDock({ id: 'seed', tabType: TAB_TYPE_BUTTONS }, SEED_LAYOUT, true, tooSmall.dock);
+      let start = tooSmall.floatedAt();
+      const fullSize = dockOfSize(DOCKED_AREA_SIZES[0]);
+      for (let i = 0; i < stepsInFullSizeArea; i++) {
+        addTabToDock(
+          { id: `seed-${i}`, tabType: TAB_TYPE_BUTTONS },
+          SEED_LAYOUT,
+          true,
+          fullSize.dock,
+        );
+        start = fullSize.floatedAt();
+      }
+      return start;
     }
+
+    const STEPS_AFTER_FIRST_OFFSET = [0, 8, 16];
+
+    it('starts from as many different places as it names', () => {
+      const tops = STEPS_AFTER_FIRST_OFFSET.map((steps) => startCascadeAfter(steps).top);
+      expect(new Set(tops).size).toBe(STEPS_AFTER_FIRST_OFFSET.length);
+    });
 
     it.each(
       DOCKED_AREA_SIZES.flatMap((size) =>
-        [0, 8, 16].map((steps) => ({ ...size, steps, start: `${steps} steps into a cascade` })),
+        STEPS_AFTER_FIRST_OFFSET.map((steps) => ({
+          ...size,
+          steps,
+          start: `${steps} steps after the cascade's first offset`,
+        })),
       ),
     )(
       'keep the header inside a $width x $height docked area, $start',
