@@ -21,7 +21,7 @@ on:
 
 jobs:
   publish:
-    name: Main on ${{ matrix.os }}
+    name: Main on ${{ matrix.os }} (ICU from ${{ matrix.icu }})
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
@@ -33,6 +33,9 @@ jobs:
           # SPIKE (not for merge): Linux leg only, on the 26.04 image, with `base: core22` unchanged,
           # to see what a runner newer than the snap base breaks.
           - ubuntu-26.04
+        # `host`: ICU copied from the runner, as the build does today. `base`: the runner's copy is
+        # removed and the snap stages core22's own libicu70 instead.
+        icu: [host, base]
 
     steps:
       - name: Check the dispatched macOS runner label
@@ -195,6 +198,11 @@ jobs:
           # no hardlinks so dependencies are copied
           USE_HARD_LINKS: false
         run: |
+          if [ "${{ matrix.icu }}" = "base" ]; then
+            rm -v c-sharp/bin/Release/net10.0/publish/linux-x64/libicu*
+            sed -i "s/^    stagePackages: \[/    stagePackages: [\n      'libicu70',/" electron-builder.json5
+            grep -n -A3 "stagePackages" electron-builder.json5
+          fi
           npx electron-builder build --publish never --linux
           # Before the artifact upload below: this workflow's snap is the one shared internally, so
           # a bad one should fail here rather than be published as a build someone can install.
@@ -213,7 +221,7 @@ jobs:
           echo "=== ICU libraries shipped next to the data provider ==="
           find /tmp/snap-root -name 'libicu*' -printf '%p %s bytes\n'
           echo "=== newest glibc/libstdc++ symbol version each bundled ELF file needs (core22 has GLIBC 2.35, GLIBCXX 3.4.30) ==="
-          find /tmp/snap-root/resources/dotnet -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) | while read -r f; do
+          find /tmp/snap-root/app/resources/dotnet -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) | while read -r f; do
             needs=$(objdump -T "$f" 2>/dev/null | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -uV | awk -F_ '{last[$1]=$0} END {for (k in last) printf "%s ", last[k]}')
             [ -n "$needs" ] && echo "$needs  $f"
           done | sort -V | tail -40
@@ -233,12 +241,21 @@ jobs:
           sudo apt-get install -y xvfb dbus-x11 >/dev/null
           sudo snap install --dangerous "${snaps[0]}"
           snap connections platform-bible || true
-          (xvfb-run -a dbus-run-session -- snap run platform-bible --no-sandbox > /tmp/app.log 2>&1 &)
-          sleep 120
+          sudo snap connect platform-bible:dot-platform-bible || true
+          # `snap run` asks the user's systemd for a scope, so it needs the real user session bus.
+          sudo loginctl enable-linger "$USER"; sleep 3
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          echo "=== can the snap's own loader resolve ICU? ==="
+          snap run --shell platform-bible -c 'for f in "$SNAP"/app/resources/dotnet/libicuuc.so.* "$SNAP"/usr/lib/x86_64-linux-gnu/libicuuc.so.*; do [ -e "$f" ] && { echo "--- $f"; ldd "$f" 2>&1 | head -12; }; done' || echo "(snap shell failed)"
+          (xvfb-run -a snap run platform-bible --no-sandbox > /tmp/app.log 2>&1 &)
+          sleep 150
           echo "=== app output ==="; tail -200 /tmp/app.log
           echo "=== processes ==="; ps -eo pid,etime,args | grep -iE "platform-bible|ParanextDataProvider|dotnet" | grep -v grep || echo "(none running)"
           echo "=== app log files ==="
-          find "$HOME" -path '*platform-bible*' -name '*.log' 2>/dev/null | while read -r f; do echo "--- $f"; tail -80 "$f"; done
+          find "$HOME" \( -path '*platform-bible*' -o -path '*platform.bible*' \) -name '*.log' 2>/dev/null | while read -r f; do
+            echo "--- $f ($(wc -l < "$f") lines)"; grep -inE "icu|data provider|dotnet|error|exited|c#" "$f" | cut -c1-300 | head -60
+          done
           echo "=== snapd/apparmor denials ==="; sudo journalctl --no-pager -k --since '-5 min' | grep -iE "apparmor.*DENIED|segfault" | tail -40 || true
 
       # The Linux failures worth debugging leave their evidence outside the build's own
@@ -262,7 +279,7 @@ jobs:
         timeout-minutes: 90
         uses: actions/upload-artifact@v4
         with:
-          name: snapcraft-logs
+          name: snapcraft-logs-icu-${{ matrix.icu }}
           path: |
             ~/.local/state/snapcraft/log/
           if-no-files-found: warn
@@ -332,7 +349,7 @@ jobs:
         timeout-minutes: 90
         uses: actions/upload-artifact@v4
         with:
-          name: app-linux${{ steps.linux-build.outcome == 'failure' && '-failed' || '' }}
+          name: app-linux-icu-${{ matrix.icu }}${{ steps.linux-build.outcome == 'failure' && '-failed' || '' }}
           path: |
             ./release/build/*.snap
 
