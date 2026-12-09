@@ -4123,12 +4123,18 @@ function PlatformScriptureEditor({
           notifyRepair: () =>
             notifyChapterMarkerCorrected(savedBookName, savedChapterSelector.chapterNum),
         });
-      if (pushBackSkippedBecause)
+      if (pushBackSkippedBecause) {
+        const whyNotShown =
+          pushBackSkippedBecause === 'anotherChapterShown'
+            ? `the editor now shows ${chapterKeyRef.current}`
+            : 'the user is still editing';
+        const whetherTold = usjToSave
+          ? 'the user is told if the write succeeds'
+          : 'nothing to write, so the user is not told';
         logger.debug(
-          `Corrected the chapter marker of ${savedChapterKey} without putting the correction on screen: ` +
-            `${pushBackSkippedBecause === 'anotherChapterShown' ? `the editor now shows ${chapterKeyRef.current}` : 'the user is still editing'}; ` +
-            `${usjToSave ? 'the user is told if the write succeeds' : 'nothing to write, so the user is not told'}`,
+          `Corrected the chapter marker of ${savedChapterKey} without putting the correction on screen: ${whyNotShown}; ${whetherTold}`,
         );
+      }
 
       if (usjToSave)
         return saveUsjToPdpInternal(
@@ -4958,8 +4964,9 @@ function PlatformScriptureEditor({
     // `blur` does not fire, but the editor no longer has focus and so no longer claims the chapter.
     // Scoped to the editor itself, not `editorContainerRef`, which also holds the footnotes pane:
     // the editor's claim rests on the editor having focus, so focus moving into the pane can end it
-    // too, whenever the pane does not hold the claim itself. Sending the save there costs nothing
-    // when the pane does hold it.
+    // too, whenever the pane does not hold the claim itself. The save sent there is not free even
+    // when the pane does hold the claim: the user is no longer typing in the editor, so it puts a
+    // pending chapter-marker correction back on screen.
     const flushOnLeavingEditor = (event: FocusEvent) => {
       if (
         isFocusLeavingContainer(

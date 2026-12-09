@@ -1384,6 +1384,9 @@ describe('Scripture editor when its latest edits cannot be saved', () => {
 
       fireEvent.focusOut(editorElement, { relatedTarget: outside });
 
+      expect(vi.mocked(logger.debug)).toHaveBeenCalledWith(
+        "Flushed the editor's waiting save: focus left the editor",
+      );
       expect(editor.editorUsj()).toEqual(chapterText(1, 'In the beginning'));
       expect(notificationsSend).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1440,6 +1443,34 @@ describe('Scripture editor when its latest edits cannot be saved', () => {
       expect(editor.saves).toHaveLength(1);
 
       fireEvent.focusIn(pane);
+      editor.edit(chapterText(15, 'In the beginning God created'));
+      await editor.finishSave(0);
+      await editor.deliver(1, chapterText(1, 'In the beginning God'));
+
+      // Positive control: the update did send what the editor held, corrected.
+      expect(editor.saves).toHaveLength(2);
+      expect(editor.saves[1].usj).toEqual(chapterText(1, 'In the beginning God created'));
+      expect(editor.editorUsj()).toEqual(chapterText(15, 'In the beginning God created'));
+      expect(vi.mocked(logger.debug)).toHaveBeenCalledWith(
+        expect.stringContaining('the user is still editing'),
+      );
+    } finally {
+      hasFocus.mockRestore();
+    }
+  });
+
+  // The same, typing in the editor itself: the editor's own focus is what says the keys still
+  // come here.
+  it('leaves a mistyped chapter number on screen while the user is typing in the editor', async () => {
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const editor = await setUp();
+    try {
+      editor.type('In the beginning God');
+      editor.blurWindow();
+      // Positive control: a save is in flight, so the next one waits for its update.
+      expect(editor.saves).toHaveLength(1);
+
+      editor.focus();
       editor.edit(chapterText(15, 'In the beginning God created'));
       await editor.finishSave(0);
       await editor.deliver(1, chapterText(1, 'In the beginning God'));
