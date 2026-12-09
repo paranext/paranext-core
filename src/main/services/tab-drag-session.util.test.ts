@@ -263,6 +263,42 @@ describe('TabDragSessionController', () => {
       expect(deps.ghost.hide).toHaveBeenCalledTimes(1);
     });
 
+    it('cancels the drag when reading the pointer fails, and is ready for the next drag', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(150);
+      deps.getPointer.mockImplementationOnce(() => {
+        throw new Error('no screen');
+      });
+
+      await vi.advanceTimersByTimeAsync(TAB_DRAG_POINTER_POLL_MS);
+
+      expect(controller.current).toBeUndefined();
+      expect(deps.log.warn).toHaveBeenCalledWith(expect.stringContaining('no screen'));
+      expect(deps.log.info).toHaveBeenCalledWith(expect.stringContaining('tracking-failed'));
+      expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
+      expect(deps.ghost.dispose).toHaveBeenCalled();
+      const reads = deps.getPointer.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(TAB_DRAG_POINTER_POLL_MS * 10);
+      expect(deps.getPointer.mock.calls.length).toBe(reads);
+      expect(controller.begin(START)).toBe('session-1');
+    });
+
+    it('is ready for the next drag even when removing the label fails while ending a drag', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(150);
+      deps.ghost.dispose.mockImplementationOnce(() => {
+        throw new Error('label gone');
+      });
+
+      controller.cancel('escape');
+
+      expect(controller.current).toBeUndefined();
+      expect(deps.log.warn).toHaveBeenCalledWith(expect.stringContaining('label gone'));
+      expect(controller.begin(START)).toBe('session-1');
+    });
+
     it('does not send a queued position to a window the pointer has already left', async () => {
       const { controller, deps, moveTo, holdDragOver } = makeHarness();
       controller.begin(START);
@@ -374,6 +410,22 @@ describe('TabDragSessionController', () => {
       expect(result?.kind).toBe('torn-off');
     });
 
+    it('still tears a tab off when its label cannot be removed', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(350);
+      deps.ghost.dispose.mockImplementationOnce(() => {
+        throw new Error('label gone');
+      });
+
+      const result = await controller.end('session-1', 'released');
+
+      expect(result?.kind).toBe('torn-off');
+      expect(deps.moveToNewWindow).toHaveBeenCalled();
+      expect(deps.log.warn).toHaveBeenCalledWith(expect.stringContaining('label gone'));
+      expect(controller.begin(START)).toBe('session-1');
+    });
+
     it.each([
       ['asking where the tab lands fails', 'resolveDrop'],
       ['the move fails', 'moveToWindow'],
@@ -438,6 +490,26 @@ describe('TabDragSessionController', () => {
       expect(controller.current).toBeUndefined();
       expect(controller.begin(START)).toBe('session-1');
     });
+
+    it.each([['getPointer'], ['findWindowAt']] as const)(
+      'reports a release that failed while %s was locating it, and is ready for the next drag',
+      async (failing) => {
+        const { controller, deps, moveTo } = makeHarness();
+        controller.begin(START);
+        await moveTo(150);
+        deps[failing].mockImplementationOnce(() => {
+          throw new Error('no screen');
+        });
+
+        const result = await controller.end('session-1', 'released');
+
+        expect(result).toEqual({ kind: 'failed', error: 'no screen' });
+        expect(controller.current).toBeUndefined();
+        // The window the pointer was last seen over stops showing where the tab would land
+        expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
+        expect(controller.begin(START)).toBe('session-1');
+      },
+    );
 
     it('ignores an end for a drag it is not tracking', async () => {
       const { controller, deps } = makeHarness();

@@ -57,7 +57,9 @@ export type TabDragCancelReason =
   | 'source-window-crashed'
   | 'target-window-closed'
   | 'timed-out'
-  | 'superseded';
+  | 'superseded'
+  /** Reading the pointer, or following it, threw: the drag ends rather than retry every poll */
+  | 'tracking-failed';
 
 /** What a drag's release did, for the log and for tests */
 export type TabDragResult =
@@ -265,10 +267,25 @@ export class TabDragSessionController {
       this.cancel('target-window-closed');
   }
 
-  /** Read the pointer and follow it: called by the poll */
+  /**
+   * Read the pointer and follow it: called by the poll. A failure ends the drag, as the poll would
+   * otherwise hit it again every few milliseconds, uncaught
+   */
   private track(): void {
     const session = this.active;
     if (!session || session.isReleasing) return;
+    try {
+      this.followPointer(session);
+    } catch (e) {
+      this.deps.log.warn(
+        `Drag ${session.id} of ${session.start.webViewId} could not follow the pointer: ${getErrorMessage(e)}`,
+      );
+      this.cancel('tracking-failed');
+    }
+  }
+
+  /** Move the label to the pointer, and tell the windows it enters and leaves */
+  private followPointer(session: ActiveSession): void {
     const point = this.deps.getPointer();
     const windowId = this.deps.findWindowAt(point);
     const previous = session.where;
@@ -361,8 +378,18 @@ export class TabDragSessionController {
   private stop(session: ActiveSession): void {
     clearInterval(session.poll);
     clearTimeout(session.watchdog);
-    this.deps.ghost.dispose();
+    // The drag is over even if its label cannot be removed: a drag left tracked would refuse the next
     if (this.active === session) this.active = undefined;
+    this.disposeLabel(session);
+  }
+
+  /** Remove the floating label. A label that cannot be removed is logged; it never decides a drag */
+  private disposeLabel(session: ActiveSession): void {
+    try {
+      this.deps.ghost.dispose();
+    } catch (e) {
+      this.deps.log.warn(`Could not remove the label of drag ${session.id}: ${getErrorMessage(e)}`);
+    }
   }
 
   /**
@@ -397,15 +424,22 @@ export class TabDragSessionController {
     session.isReleasing = true;
     clearInterval(session.poll);
     clearTimeout(session.watchdog);
-    this.deps.ghost.dispose();
     const { start } = session;
-    const released = this.locateRelease(session, releasedInSourceWindow);
-    const windowId = released ? released.windowId : start.sourceWindowId;
     const lastTarget = session.where.kind === 'target' ? session.where.windowId : undefined;
-    if (lastTarget !== undefined && lastTarget !== windowId) this.leave(lastTarget, session.id);
+    // The window under the release, or the source window for a release inside it. Until the
+    // release is located, the window the pointer was last seen over, so a release that fails
+    // before then still clears what that window showed
+    let windowId = lastTarget;
 
+    // Everything that can throw stays inside the `try`: the drag must stop being tracked however
+    // its release ends, or every later drag is refused as "still being released"
+    this.disposeLabel(session);
     let result: TabDragResult;
     try {
+      const released = this.locateRelease(session, releasedInSourceWindow);
+      windowId = released ? released.windowId : start.sourceWindowId;
+      if (lastTarget !== undefined && lastTarget !== windowId) this.leave(lastTarget, session.id);
+
       // rc-dock has already handled a release inside the window the drag started in
       result = released
         ? await this.decideRelease(session, released.point, released.windowId)
