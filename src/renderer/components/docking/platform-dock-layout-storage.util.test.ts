@@ -421,11 +421,13 @@ describe('Dock Layout Component', () => {
 });
 
 /**
- * Height of a floating tab group's tab header row in px, as drawn (`.dock-bar`). A float whose top
- * is inside the docked area and whose header row ends above the docked area's bottom can always be
- * dragged and closed.
+ * Height of a floating tab group's tab header row in px, as drawn (`.dock-bar`): `$tab-bar-height`
+ * in `_tab-bar-metrics.scss`, the 30px panel buttons plus `--tab-header-to-content-gap` (6px, set
+ * in `dock-layout-wrapper.component.scss`) above and below them. A float whose top is inside the
+ * docked area and whose header row ends above the docked area's bottom can always be dragged and
+ * closed.
  */
-const FLOAT_HEADER_ROW_HEIGHT = 30;
+const FLOAT_HEADER_ROW_HEIGHT = 42;
 
 /**
  * Docked-area sizes from a full-size window down to one too short to hold any float at its
