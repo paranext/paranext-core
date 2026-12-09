@@ -7,7 +7,11 @@ import {
   PanelData,
   removeDragStateListener,
 } from 'rc-dock';
-import { resolveTabBarDropZoneSource } from './tab-bar-drop-zone.util';
+import {
+  clearDropRect,
+  isTabOrTabGroupDragRunning,
+  resolveTabBarDropZoneSource,
+} from './tab-bar-drop-zone.util';
 import './tab-bar-drop-zone.component.scss';
 
 export interface TabBarDropZoneProps {
@@ -52,20 +56,6 @@ const MIN_DRAWN_INDICATOR_WIDTH = 30;
  * the zone claiming a region and `onDragOver` accepting a drop there always agree.
  */
 const MIN_VISIBLE_INDICATOR_WIDTH = 1;
-
-/**
- * Clears a zone's claimed drop indicator. rc-dock's own `.d.ts` types `setDropRect`'s `element`
- * param as non-nullable `HTMLElement`, but its own `DockDropSquare`
- * (`node_modules/rc-dock/src/DockDropLayer.tsx`) calls `setDropRect(null, 'remove', this)` to clear
- * its indicator — direction `'remove'` doesn't read `element` at all. This mirrors that established
- * clearing call, centralizing the resulting type-declaration mismatch in one place.
- */
-function clearDropRect(context: DockContext, source: unknown): void {
-  // @ts-expect-error ts(2345) - see this function's TSDoc: rc-dock's own runtime usage passes
-  // `null` here, its `.d.ts` just doesn't say so.
-  // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
-  context.setDropRect(null, 'remove', source);
-}
 
 /** Ends `zone`'s drag-time state, undoing whatever {@link claimLastTabOverlap} last set. */
 function clearLastTabOverlap(zone: HTMLElement): void {
@@ -228,16 +218,17 @@ export function TabBarDropZone({ panelData, context }: TabBarDropZoneProps) {
   // to the bar's end (the `body:has(> .dragging-layer.dock-style-platform-bible)` rule in
   // dock-layout-wrapper.component.scss). That holds only because rc-dock's `createDraggingElement`
   // (node_modules/rc-dock/src/dragdrop/DragManager.ts) appends `.dragging-layer` to <body> before it
-  // calls these listeners, and `getBoundingClientRect` flushes that style change. If an upgrade
-  // swapped those steps, the zone would be measured with "+" still ahead of it, and the backward
-  // extension would reach one button plus gap too far, over the last tab's leading half. The two
-  // signals cannot disagree in this app: every tab or panel drag in this dock carries a
+  // calls these listeners, and `getBoundingClientRect` flushes that style change. A zone that mounts
+  // mid-drag finds `.dragging-layer` already on <body>, so the assumption holds there too. If an
+  // upgrade swapped those steps, the zone would be measured with "+" still ahead of it, and the
+  // backward extension would reach one button plus gap too far, over the last tab's leading half. The
+  // two signals cannot disagree in this app: every tab or panel drag in this dock carries a
   // `platform-bible` group class.
   //
-  // rc-dock calls these listeners with the drag's scope at drag start and with `null` at drag end
-  // (`destroyDraggingElement`, same file), including on drop and Escape.
+  // rc-dock calls these listeners at drag start and with `null` at drag end
+  // (`destroyDraggingElement`, same file), including on drop and Escape. It does not replay a running
+  // drag to a new listener, so a zone that mounts mid-drag claims once after subscribing.
   useEffect(() => {
-    const dockId = context.getDockId();
     const onDragStateChange = (scope: unknown) => {
       const zone = zoneRef.current;
       if (!zone) return;
@@ -245,10 +236,13 @@ export function TabBarDropZone({ panelData, context }: TabBarDropZoneProps) {
         clearLastTabOverlap(zone);
         return;
       }
-      if (!DragState.getData('tab', dockId) && !DragState.getData('panel', dockId)) return;
+      if (!isTabOrTabGroupDragRunning(context)) return;
       claimLastTabOverlap(zone);
     };
     addDragStateListener(onDragStateChange);
+    if (isTabOrTabGroupDragRunning(context) && zoneRef.current) {
+      claimLastTabOverlap(zoneRef.current);
+    }
     return () => removeDragStateListener(onDragStateChange);
   }, [context]);
 
