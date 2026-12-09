@@ -355,6 +355,8 @@ export function PowerTabNavList({
    * first and last tab. Simple mode keeps rc-dock's own handling, which steps from the active tab.
    */
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, focusedKey: string) => {
+    // rc-dock creates rc-tabs' tabs without a direction, so `rtl` is always false in the app; the
+    // arrows mirror only once rc-dock passes one
     const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight';
     const backKey = rtl ? 'ArrowRight' : 'ArrowLeft';
     // Arrows step from the tab that has focus, which need not be the active one
