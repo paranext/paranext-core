@@ -215,6 +215,10 @@ jobs:
         run: |
           shopt -s nullglob
           snaps=(./release/build/*.snap)
+          if [ ${#snaps[@]} -ne 1 ]; then
+            echo "::error::Expected exactly one snap in release/build to start, found ${#snaps[@]}."
+            exit 1
+          fi
           timeout 10m sudo apt-get install -y xvfb
           sudo snap install --dangerous "${snaps[0]}"
           # A sideloaded snap does not get this plug connected for it; the data provider keeps its
@@ -238,7 +242,13 @@ jobs:
             fi
             sleep 5
           done
-          echo "::error::The installed snap did not log 'Paranext data provider ready!' within 5 minutes."
+          if [ -e "$log" ]; then
+            echo "::error::The installed snap did not log 'Paranext data provider ready!' within 5 minutes."
+          else
+            echo "::error::The installed snap wrote no log at $log within 5 minutes, so the data provider could not be checked."
+          fi
+          echo "=== app logs found under $HOME/snap/platform-bible ==="
+          find "$HOME/snap/platform-bible" -name main.log 2>/dev/null || true
           echo "=== app log ==="; tail -150 "$log" || echo "(no app log at $log)"
           echo "=== app output ==="; tail -60 /tmp/snap-app.log || true
           snap connections platform-bible || true
