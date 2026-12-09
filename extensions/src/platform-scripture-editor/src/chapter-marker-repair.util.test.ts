@@ -747,11 +747,30 @@ describe('applyChapterSavePreparation', () => {
     expect(result.shouldAnnounceRepairOnWrite).toBe(false);
   });
 
+  // The caller logs this, so it has to name the case that actually held the repair back.
+  it.each([
+    ['nothing when the repair was put on screen', {}, undefined],
+    [
+      'the chapter when the user has left it',
+      { currentChapterKey: 'GEN 4' },
+      'anotherChapterShown',
+    ],
+    ['the user while they are still typing', { isUserEditing: true }, 'userEditing'],
+    [
+      'the chapter when the user has left it while still typing',
+      { currentChapterKey: 'GEN 4', isUserEditing: true },
+      'anotherChapterShown',
+    ],
+  ])('says why a repair was kept off screen: %s', (_label, args, expected) => {
+    expect(apply(args).result.pushBackSkippedBecause).toBe(expected);
+  });
+
   it('touches nothing and saves normally when no repair was needed', () => {
     const { result, applyRepairToEditor, notifyRepair } = apply({ repairedUsj: undefined });
     expect(applyRepairToEditor).not.toHaveBeenCalled();
     expect(notifyRepair).not.toHaveBeenCalled();
     expect(result).toEqual({ usjToSave: TO_SAVE, shouldAnnounceRepairOnWrite: false });
+    expect(result.pushBackSkippedBecause).toBeUndefined();
   });
 });
 
