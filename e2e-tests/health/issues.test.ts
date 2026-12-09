@@ -386,7 +386,18 @@ describe('asking the owner of an area', () => {
     const other = { ...FIND_CHANGE, files: ['package.json'] };
     const built = await owned(BROKEN, [DOCS_CHANGE, other]);
     const data = { generatedAt: NOW, suites: [built] };
-    expect(renderBoardMarkdown(data)).toContain('Area owner: `find-owner`');
+    // The board names the area's owner whoever the issue asks: it says who owns the area, and its
+    // label says when that person is asked
+    const withAuthor = {
+      generatedAt: NOW,
+      suites: [await owned(BROKEN, [DOCS_CHANGE, FIND_CHANGE])],
+    };
+    expect(renderBoardMarkdown(data)).toContain(
+      'Area owner: `find-owner` (asked when no author is)',
+    );
+    expect(renderBoardMarkdown(withAuthor)).toContain(
+      'Area owner: `find-owner` (asked when no author is)',
+    );
     // And nothing where no owner is recorded
     const plain = { generatedAt: NOW, suites: [await report(BROKEN, [DOCS_CHANGE, other])] };
     expect(renderBoardMarkdown(plain)).not.toContain('Area owner');
