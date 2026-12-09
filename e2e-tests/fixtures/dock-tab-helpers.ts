@@ -212,20 +212,36 @@ export async function floatPanelIds(page: Page): Promise<string[]> {
 }
 
 /**
- * Run the renderer command `command`, which opens a floating panel, and answer that panel's id. The
- * command is not awaited, because a dialog's command answers only once the dialog closes; a
- * rejection is logged so a failure doesn't surface only as the timeout below.
+ * Run `action`, which opens a floating panel, and answer that panel's id. Throws `failureMessage`
+ * if no new floating panel appears.
  */
-export async function openFloat(page: Page, command: string): Promise<string> {
+async function newFloatPanelIdAfter(
+  page: Page,
+  action: () => Promise<void>,
+  failureMessage: string,
+): Promise<string> {
   const before = await floatPanelIds(page);
-  await sendCommandFromPageWithoutWaiting(page, command);
+  await action();
   let added: string | undefined;
   await expect(async () => {
     added = (await floatPanelIds(page)).find((id) => !before.includes(id));
     expect(added).toBeDefined();
   }).toPass({ timeout: 30_000 });
-  if (!added) throw new Error(`${command} opened no floating panel`);
+  if (!added) throw new Error(failureMessage);
   return added;
+}
+
+/**
+ * Run the renderer command `command`, which opens a floating panel, and answer that panel's id. The
+ * command is not awaited, because a dialog's command answers only once the dialog closes; a
+ * rejection is logged so a failure doesn't surface only as the wait for the panel timing out.
+ */
+export async function openFloat(page: Page, command: string): Promise<string> {
+  return newFloatPanelIdAfter(
+    page,
+    () => sendCommandFromPageWithoutWaiting(page, command),
+    `${command} opened no floating panel`,
+  );
 }
 
 /**
@@ -233,16 +249,14 @@ export async function openFloat(page: Page, command: string): Promise<string> {
  * floating panel that holds it.
  */
 export async function floatTabFromMenu(page: Page, webViewId: string): Promise<string> {
-  const before = await floatPanelIds(page);
-  await tabButton(page, webViewId).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Float tab' }).click();
-  let added: string | undefined;
-  await expect(async () => {
-    added = (await floatPanelIds(page)).find((id) => !before.includes(id));
-    expect(added).toBeDefined();
-  }).toPass({ timeout: 30_000 });
-  if (!added) throw new Error(`"Float tab" floated no panel for ${webViewId}`);
-  return added;
+  return newFloatPanelIdAfter(
+    page,
+    async () => {
+      await tabButton(page, webViewId).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Float tab' }).click();
+    },
+    `"Float tab" floated no panel for ${webViewId}`,
+  );
 }
 
 /** Click a panel's "+" and return the id of the tab it added. */
