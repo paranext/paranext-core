@@ -172,6 +172,23 @@ describe('shouldHandleEmptyDockedArea', () => {
     expect(await answers()).toEqual([false, false]);
   });
 
+  it.each([
+    ['closed', 'remove'],
+    ['floated', 'float'],
+  ] as const)(
+    'answers false when a docked tab is %s and other docked tabs remain',
+    async (_label, direction) => {
+      const { find, move, answers } = renderDock(['T', 'U']);
+      await move(
+        find('T'),
+        NO_TARGET,
+        direction,
+        direction === 'float' ? FLOAT_POSITION : undefined,
+      );
+      expect(await answers()).toEqual([false]);
+    },
+  );
+
   it('answers true once, not again for other changes while the docked area stays empty', async () => {
     const { dock, find, change, move, answers } = renderDock(['T']);
     await move(find('T'), find('F'), 'after-tab');
