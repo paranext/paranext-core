@@ -72,6 +72,10 @@ A prefix that names a file that no longer exists does not fail the test:
 author as a warning, so moving or deleting a source file a prefix names means updating the
 prefix.
 
+An entry may also name an `owner`, the GitHub login of the person who decides who looks at a
+failure in that area when no change stands out as its cause. Once any entry names one, every area
+needs one (`health/owners.test.ts`); see "Area owners" in `e2e-tests/health/README.md`.
+
 `/review-paratext` uses the map to recommend which subsets to run. A new
 `scripture-editor/no-unasked-edits-*.spec.ts` needs no key of its own: the prefix key
 `scripture-editor/no-unasked-edits-` covers it.

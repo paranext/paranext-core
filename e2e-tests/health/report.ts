@@ -11,6 +11,7 @@ import {
   type TestHealth,
   groupIncidents,
 } from './analyze';
+import { areaOwnersOf, ownerOfSpec } from './owners';
 import { specFileOfKey } from './run-record';
 import { type Change, type Confidence, type Suspect, confidenceOf, rankSuspects } from './suspects';
 
@@ -27,6 +28,11 @@ export interface IncidentReport extends Incident {
   rangeError?: string;
   /** Commands that run the failing specs locally. */
   reproduceCommands: string[];
+  /**
+   * GitHub logins of the owners of the areas the failing tests belong to; empty when none is
+   * recorded.
+   */
+  areaOwners: string[];
 }
 
 export interface HealthReport {
@@ -34,6 +40,8 @@ export interface HealthReport {
   health: SuiteHealth;
   incidents: IncidentReport[];
   flaky: TestHealth[];
+  /** The area owner of each flaky test that has one, by test key. */
+  flakyOwners: Record<string, string>;
   parked: TestHealth[];
   /** Counts of tests by state after the newest run. */
   totals: { passing: number; failing: number; flaky: number; parked: number };
@@ -98,16 +106,27 @@ export async function buildReport(
           : {}),
         ...(rangeError ? { rangeError } : {}),
         reproduceCommands: reproduceCommandsFor(incident.tests),
+        areaOwners: areaOwnersOf(
+          incident.tests.map((test) => test.key),
+          sources,
+        ),
       };
     }),
   );
+  const flaky = health.tests.filter((test) => test.state === 'flaky');
   const count = (state: TestHealth['state']) =>
     health.tests.filter((test) => test.state === state).length;
   return {
     generatedAt,
     health,
     incidents,
-    flaky: health.tests.filter((test) => test.state === 'flaky'),
+    flaky,
+    flakyOwners: Object.fromEntries(
+      flaky.flatMap((test) => {
+        const owner = ownerOfSpec(specFileOfKey(test.key), sources);
+        return owner ? [[test.key, owner]] : [];
+      }),
+    ),
     parked: health.tests.filter((test) => test.state === 'parked'),
     totals: {
       passing: count('passing'),
