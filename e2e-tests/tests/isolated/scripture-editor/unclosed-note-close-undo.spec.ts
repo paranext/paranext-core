@@ -24,6 +24,7 @@
  */
 import { type ElectronApplication, type Frame, type Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
+import { DOC_END_KEY } from '../../../fixtures/caret-keys';
 import { writeClipboardText } from '../../../fixtures/helpers';
 import {
   getEditorFrame,
@@ -112,9 +113,9 @@ async function closeThenUndo(
 ): Promise<{ afterClose: ChapterEnd; afterUndo: ChapterEnd }> {
   const text = frame.locator('.editor-input').first();
   await text.click();
-  await text.press('Control+End');
+  await text.press(DOC_END_KEY);
   await writeClipboardText(electronApp, UNCLOSED_NOTE_USFM);
-  await text.press('Control+V');
+  await text.press('ControlOrMeta+V');
   await expect.poll(async () => (await readChapterEnd(frame)).noteText).toContain('as');
   await mainPage.waitForTimeout(PAUSE_MS);
   await mainPage.keyboard.type('df', { delay: 150 });
@@ -142,9 +143,9 @@ async function closeThenUndo(
 
   if (undoFrom === 'after-clicking-in-the-text') {
     await text.click();
-    await text.press('Control+End');
+    await text.press(DOC_END_KEY);
   }
-  await mainPage.keyboard.press('Control+z');
+  await mainPage.keyboard.press('ControlOrMeta+z');
   await mainPage.waitForTimeout(PAUSE_MS);
   const afterUndo = await readChapterEnd(frame);
   return { afterClose, afterUndo };

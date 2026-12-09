@@ -65,6 +65,7 @@ import path from 'path';
 import { type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { test, expect } from './isolated.fixture';
 import { EDITOR_SAVE_DEBOUNCE_MS } from './editor-save-debounce';
+import { DOC_END_KEY } from './caret-keys';
 import { TEXT_NOTE_CALLER_SELECTOR } from './content-zoom-helpers';
 import {
   readClipboardText,
@@ -275,8 +276,7 @@ export const COPY_KEY = isMac ? 'Meta+C' : 'Control+C';
 export const CUT_KEY = isMac ? 'Meta+X' : 'Control+X';
 /** The OS's paste chord. */
 export const PASTE_KEY = isMac ? 'Meta+V' : 'Control+V';
-const UNDO_KEY = isMac ? 'Meta+Z' : 'Control+Z';
-const DOC_END_KEY = isMac ? 'Meta+ArrowDown' : 'Control+End';
+const UNDO_KEY = 'ControlOrMeta+Z';
 
 // #endregion
 

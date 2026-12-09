@@ -33,6 +33,7 @@
  */
 import { type Locator, type Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
+import { DOC_END_KEY, DOC_START_KEY } from '../../../fixtures/caret-keys';
 import {
   readClipboardHtml,
   readClipboardText,
@@ -178,16 +179,12 @@ async function dragSelect(
   await page.mouse.up();
 }
 
-// `Control+C`/`V`/`Z` and `Control+Home`/`End` are the OS's own editing chords, not app
-// accelerators, so they must be spelled per-platform — macOS uses `Meta` for clipboard/undo and
-// `Meta+Arrow` for document start/end. Same pattern as navigation-history.spec.ts.
-const isMac = process.platform === 'darwin';
-const COPY_KEY = isMac ? 'Meta+C' : 'Control+C';
-const PASTE_KEY = isMac ? 'Meta+V' : 'Control+V';
-const UNDO_KEY = isMac ? 'Meta+Z' : 'Control+Z';
-const DOC_START_KEY = isMac ? 'Meta+ArrowUp' : 'Control+Home';
-const DOC_END_KEY = isMac ? 'Meta+ArrowDown' : 'Control+End';
-const SELECT_TO_DOC_END_KEY = isMac ? 'Shift+Meta+ArrowDown' : 'Shift+Control+End';
+// The OS's own editing chords, not app accelerators: clipboard and undo differ by modifier only
+// (`ControlOrMeta`), and the document start/end keys come per platform from `caret-keys`.
+const COPY_KEY = 'ControlOrMeta+C';
+const PASTE_KEY = 'ControlOrMeta+V';
+const UNDO_KEY = 'ControlOrMeta+Z';
+const SELECT_TO_DOC_END_KEY = `Shift+${DOC_END_KEY}`;
 
 test.describe('scripture editor clipboard USFM round trip', () => {
   test('Standard view copy/paste round-trips byte-faithful USFM through the real OS clipboard', async ({
