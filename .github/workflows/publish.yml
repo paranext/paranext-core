@@ -47,7 +47,7 @@ jobs:
           # images are often slow to get a runner.
           - macos-15
           # The Ubuntu version must align with the "core" version in electron-builder.json5
-          - ubuntu-22.04
+          - ubuntu-26.04
 
     steps:
       - name: Output Workflow Dispatch Inputs

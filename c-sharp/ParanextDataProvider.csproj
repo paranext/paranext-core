@@ -110,13 +110,6 @@
   </ItemGroup>
 
 
-  <!-- This assumes that icu4c libs are installed under "/usr/lib/x86_64-linux-gnu" on Linux. -->
-  <ItemGroup>
-    <Content Include="/usr/lib/x86_64-linux-gnu/libicu*.so.??" Exclude="/usr/lib/x86_64-linux-gnu/libicutest*;/usr/lib/x86_64-linux-gnu/libicutu*" Condition="$([MSBuild]::IsOsPlatform('Linux'))">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
-
   <!--
     Workaround for .NET bug: https://github.com/dotnet/runtime/issues/57784
     We also set the environment variable DOTNET_LTTNG to 0 to disable LTTng tracing in the snap.

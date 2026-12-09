@@ -35,7 +35,7 @@ jobs:
     # Builds the pull request's code, so it holds a read-only token. The status is posted by
     # library-dist-report.yml.
     if: github.event.action != 'edited' || github.event.changes.base
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Resolve what to check

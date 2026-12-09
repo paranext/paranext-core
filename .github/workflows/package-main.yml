@@ -35,7 +35,7 @@ jobs:
           - ubuntu-26.04
         # Both remove the runner's ICU copy. `staged` also lists libicu70 in stagePackages; `none`
         # stages nothing, to see whether the core22 base already provides ICU on its own.
-        icu: [staged, none]
+        icu: [none]
 
     steps:
       - name: Check the dispatched macOS runner label
@@ -198,7 +198,7 @@ jobs:
           # no hardlinks so dependencies are copied
           USE_HARD_LINKS: false
         run: |
-          rm -v c-sharp/bin/Release/net10.0/publish/linux-x64/libicu*
+          ls c-sharp/bin/Release/net10.0/publish/linux-x64/ | grep -i icu || echo "no ICU files in the publish output"
           if [ "${{ matrix.icu }}" = "staged" ]; then
             sed -i "s/^    stagePackages: \[/    stagePackages: [\n      'libicu70',/" electron-builder.json5
             grep -n -A3 "stagePackages" electron-builder.json5
@@ -233,7 +233,6 @@ jobs:
       - name: Spike probe - install and start the snap
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         continue-on-error: true
-        timeout-minutes: 15
         run: |
           shopt -s nullglob
           snaps=(./release/build/*.snap)

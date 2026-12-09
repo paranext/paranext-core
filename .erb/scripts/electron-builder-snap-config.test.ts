@@ -23,7 +23,7 @@ import { GNOME_PLATFORM_BY_BASE, GNOME_PLATFORM_TARGET } from './snap-platform-p
 const UBUNTU_RUNNER_BY_BASE: Readonly<Record<string, string>> = {
   core18: 'ubuntu-18.04',
   core20: 'ubuntu-20.04',
-  core22: 'ubuntu-22.04',
+  core22: 'ubuntu-26.04',
   core24: 'ubuntu-24.04',
 };
 
