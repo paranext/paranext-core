@@ -87,6 +87,8 @@
         // out is what lets the runner's Ubuntu version differ from `snap.base` below; inside the
         // snap the data provider loads the ICU that matches the base instead. See
         // adr-snap-excludes-build-machine-icu in .context/standards/Architecture-Decisions.md.
+        // The unpacked build under release/build/linux-unpacked loses the files too: run a packaged
+        // Linux build by installing the snap, not from that folder.
         filter: ['**/*', '!libicu*'],
       },
     ],
