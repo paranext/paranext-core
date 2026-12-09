@@ -193,8 +193,12 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   cleared before the `null` call, which `isTabOrTabGroupDragRunning` relies on);
   `DockContext.setDropRect(element, 'middle', source)` (sizes the
   indicator from `element.getBoundingClientRect()`; `'remove'` clears only a matching `source`);
-  `DockContext.dockMove(source, panel, 'middle')` (appends);
-  `DockLayout.getRootElement()` and `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
+  `DockContext.dockMove(source, panel, 'middle')` (appends and selects the moved tab);
+  `DockContext.getRootElement()` (searched for `.dock-panel[data-dockid]` by the join drop zone);
+  `DockLayout.getRootElement()` (the drag tracker and `PlatformDockLayout`);
+  `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
+  `DockDropEdge.getDirection`'s split rule (a normalized distance under 0.3 of `min(side, 500)`,
+  mirrored by `getTabGroupDropRegion` and pinned by its test against rc-dock's own code);
   `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock` (read only by `DockDropLayer`
   and `DockDropEdge`, keyed on the dragged item's group, and never by `dockMove`).
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged
