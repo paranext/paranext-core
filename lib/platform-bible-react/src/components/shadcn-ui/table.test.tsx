@@ -96,3 +96,53 @@ describe('Table keyboard navigation', () => {
     expect(screen.getByRole('table')).toHaveFocus();
   });
 });
+
+function TableWithSelectOnFocus({ onSelect }: { onSelect: () => void }) {
+  return (
+    <Table aria-label="Analyses">
+      <TableBody>
+        <TableRow data-testid="row" onSelect={onSelect} setFocusAlsoRunsSelect>
+          <TableCell>
+            <input aria-label="Check row" type="checkbox" />
+          </TableCell>
+          <TableCell>Row</TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+  );
+}
+
+describe('TableRow select on focus', () => {
+  it('selects the row when the row takes focus (positive control)', () => {
+    const onSelect = vi.fn();
+    render(<TableWithSelectOnFocus onSelect={onSelect} />);
+
+    screen.getByTestId('row').focus();
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not select the row when a control inside it takes focus', () => {
+    const onSelect = vi.fn();
+    render(<TableWithSelectOnFocus onSelect={onSelect} />);
+
+    screen.getByRole('checkbox', { name: 'Check row' }).focus();
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('Table accessible name', () => {
+  it('takes the aria-label its caller passes', () => {
+    render(
+      <>
+        <span id="table-label">Unrelated</span>
+        <Table aria-label="Projects">
+          <TableBody />
+        </Table>
+      </>,
+    );
+
+    expect(screen.getByRole('table', { name: 'Projects' })).toBeInTheDocument();
+  });
+});

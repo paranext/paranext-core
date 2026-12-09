@@ -124,9 +124,8 @@ function Table({
           'tw:focus:relative tw:focus:z-10 tw:focus:ring-2 tw:focus:ring-ring tw:focus:ring-offset-1 tw:focus:ring-offset-background',
           className,
         )}
-        // CUSTOM: Add aria-label and aria-labelledby for accessibility
+        // CUSTOM: Add a fallback aria-label for accessibility; callers should pass their own
         aria-label="Table"
-        aria-labelledby="table-label"
         {...props}
       />
     </div>
@@ -352,10 +351,11 @@ function TableRow({
   );
 
   // CUSTOM: Handle focus event — when setFocusAlsoRunsSelect is true, call onSelect when the row
-  // receives focus so that focusing a row also selects it
+  // itself receives focus so that focusing a row also selects it. Focus that lands on a control
+  // inside the row bubbles here too, and must not select the row.
   const handleFocus = React.useCallback(
     (e: React.FocusEvent<HTMLTableRowElement>) => {
-      if (setFocusAlsoRunsSelect) onSelect?.(e);
+      if (setFocusAlsoRunsSelect && e.target === e.currentTarget) onSelect?.(e);
     },
     [setFocusAlsoRunsSelect, onSelect],
   );
