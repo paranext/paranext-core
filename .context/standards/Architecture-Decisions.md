@@ -12007,6 +12007,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   icu.net accepts, before relying on it. Retiring a runner image is a one-line change per workflow.
   Anything else native that a future change copies from the build machine into the publish folder
   reintroduces the coupling, and only the ICU case is checked.
+  The filter applies to the unpacked build electron-builder makes the snap from
+  (`release/build/linux-unpacked`) as well, since the snap is that folder. Started directly, outside
+  a snap, that build has no GNOME platform to supply ICU, so its data provider is not expected to
+  start (not run; inferred from the C# test result under Alternatives). Install the snap to run a
+  packaged Linux build.
 - **Source:** PT-5148.
 
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config
