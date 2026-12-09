@@ -1,10 +1,10 @@
 ---
 title: Component Builder Patterns Reference
 description: Reference patterns and examples for building React UI components — file naming, structure, shadcn/ui conventions.
-version: 1.7.8
+version: 1.7.9
 status: active
 created: 2026-03-04
-last_updated: 2026-10-19
+last_updated: 2026-11-19
 toc: true
 ---
 

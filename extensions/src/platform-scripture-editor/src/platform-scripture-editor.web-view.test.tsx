@@ -40,8 +40,6 @@ const {
   mockShowContextMenu,
   mockDismissContextMenu,
   mockSendCommand,
-  editorialOptions,
-  mockLoggerDebug,
   rowEditorHandle,
   toolbarSelectHandler,
 } = vi.hoisted(() => {
@@ -92,10 +90,6 @@ const {
     mockDismissContextMenu: vi.fn(),
     /** Stands in for `papi.commands.sendCommand`. */
     mockSendCommand: vi.fn(),
-    /** The `options` the stubbed editor was last rendered with. */
-    editorialOptions: { current: undefined as unknown },
-    /** Stands in for `logger.debug`. */
-    mockLoggerDebug: vi.fn(),
     /**
      * What the footnotes pane's row editor's inner editor exposes through its ref; the main
      * editor's handle when unset. The row editor is the stubbed editor instance given no selection
@@ -206,7 +200,7 @@ vi.mock('@papi/frontend', () => {
   );
   return {
     default: papi,
-    logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: mockLoggerDebug },
+    logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
   };
 });
 
@@ -257,7 +251,6 @@ vi.mock('@eten-tech-foundation/platform-editor', async (importOriginal) => {
     Editorial: React.forwardRef((props: Record<string, unknown>, ref) => {
       editorProps.current = props;
       captureSelectionHandler(props.onSelectionChange);
-      editorialOptions.current = props.options;
       React.useImperativeHandle(ref, () =>
         props.onSelectionChange === undefined && rowEditorHandle.current
           ? rowEditorHandle.current
@@ -356,7 +349,6 @@ beforeEach(() => {
   toolbarSelectHandler.current = undefined;
   captureSelectionHandler.mockClear();
   mockContextKeysSet.mockClear();
-  editorialOptions.current = undefined;
   mockShowContextMenu.mockReset();
   mockShowContextMenu.mockResolvedValue(undefined);
   mockDismissContextMenu.mockReset();
@@ -2067,7 +2059,7 @@ describe('Scripture editor right-click menu', () => {
   it('stops the editor from showing its own right-click menu', async () => {
     await renderEditor();
 
-    const options = editorialOptions.current;
+    const options = editorProps.current?.options;
     expect(options).toMatchObject({ hasBuiltInContextMenu: false });
     expect(options).not.toHaveProperty('contextMenu');
   });
@@ -2155,26 +2147,6 @@ describe('Scripture editor right-click menu', () => {
       await expectNoRequestOn(document.querySelector('svg.tw\\:animate-spin'));
     });
 
-    it('opens no menu while the next chapter loads behind the chapter being left', async () => {
-      // The chapter being left stays on screen while the next one loads, as the real hook keeps
-      // its last value; the right-click menu must not offer its items for that text.
-      const chapterOne = chapterWithText;
-      chapterUsjFor.current = (chapterNum) =>
-        chapterNum === 1 ? [chapterOne, false] : [chapterOne, true];
-      stubEditor();
-      const tab = await renderEditor();
-      // Positive control: the same text is served before the switch.
-      await rightClick(screen.getByTestId('editorial'));
-      expect(mockShowContextMenu).toHaveBeenCalledTimes(1);
-      mockShowContextMenu.mockClear();
-
-      await tab.rerender({ chapterNum: 2 });
-      expect(screen.getByTestId('editorial')).toBeInTheDocument();
-
-      await rightClick(screen.getByTestId('editorial'));
-      expect(mockShowContextMenu).not.toHaveBeenCalled();
-    });
-
     it('opens no menu on the banner shown while a setting cannot be read', async () => {
       projectSettings.set(ALLOW_INVISIBLE_KEY, newPlatformError('project unavailable'));
       await renderEditor();
@@ -2209,6 +2181,26 @@ describe('Scripture editor right-click menu', () => {
 
       expect(mockShowContextMenu).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('opens no menu while the next chapter loads behind the chapter being left', async () => {
+    // The chapter being left stays on screen while the next one loads, as the real hook keeps
+    // its last value; the right-click menu must not offer its items for that text.
+    const chapterOne = chapterWithText;
+    chapterUsjFor.current = (chapterNum) =>
+      chapterNum === 1 ? [chapterOne, false] : [chapterOne, true];
+    stubEditor();
+    const tab = await renderEditor();
+    // Positive control: the same text is served before the switch.
+    await rightClick(screen.getByTestId('editorial'));
+    expect(mockShowContextMenu).toHaveBeenCalledTimes(1);
+    mockShowContextMenu.mockClear();
+
+    await tab.rerender({ chapterNum: 2 });
+    expect(screen.getByTestId('editorial')).toBeInTheDocument();
+
+    await rightClick(screen.getByTestId('editorial'));
+    expect(mockShowContextMenu).not.toHaveBeenCalled();
   });
 
   it('opens no menu for a right-click on a header alert', async () => {
@@ -2417,7 +2409,7 @@ describe('Scripture editor right-click menu', () => {
   });
 
   describe('a menu that shows no pick', () => {
-    beforeEach(() => mockLoggerDebug.mockReset());
+    beforeEach(() => vi.mocked(logger.debug).mockReset());
 
     it('logs a request the platform rejected, with its code, naming the web view', async () => {
       stubEditor();
@@ -2428,7 +2420,7 @@ describe('Scripture editor right-click menu', () => {
 
       await rightClick(screen.getByTestId('editorial'));
 
-      expect(mockLoggerDebug).toHaveBeenCalledWith(
+      expect(logger.debug).toHaveBeenCalledWith(
         expect.stringMatching(new RegExp(`${WEB_VIEW_ID}.*${RESOURCE_EXHAUSTED}.*debounce`)),
       );
     });
@@ -2440,10 +2432,10 @@ describe('Scripture editor right-click menu', () => {
 
       await rightClick(screen.getByTestId('editorial'));
 
-      expect(mockLoggerDebug).toHaveBeenCalledWith(
+      expect(logger.debug).toHaveBeenCalledWith(
         expect.stringMatching(new RegExp(`${WEB_VIEW_ID} was requested.*main editor: true`)),
       );
-      expect(mockLoggerDebug).toHaveBeenCalledWith(
+      expect(logger.debug).toHaveBeenCalledWith(
         expect.stringMatching(new RegExp(`${WEB_VIEW_ID}.*without a pick`)),
       );
     });
@@ -2571,7 +2563,7 @@ describe('Scripture editor right-click menu', () => {
 
     /** Clicks the note's caller in the main text, as the editor reports it to the web view. */
     const clickNoteCaller = () => {
-      const options = editorialOptions.current;
+      const options = editorProps.current?.options;
       const nodes = typeof options === 'object' && options && 'nodes' in options && options.nodes;
       const onClick =
         typeof nodes === 'object' && nodes && 'noteCallerOnClick' in nodes
