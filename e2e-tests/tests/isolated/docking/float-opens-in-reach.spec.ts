@@ -2,9 +2,9 @@
  * A floating tab group opens with its tab header inside the window, even in a window too short for
  * the size the float asks for, so it can always be dragged and closed. Its bottom may hang off.
  *
- * Covers "Float tab" from a tab's menu, and Settings, a dialog-like tab that opens floating. The
- * window is 450px high: shorter than the 600px "Float tab" asks for and the 600px Settings asks
- * for.
+ * Covers "Float tab" from a tab's menu, twice (the second float must not cover the first one's
+ * header), and Settings, a dialog-like tab that opens floating. The window is 450px high: shorter
+ * than the 600px "Float tab" asks for and the 600px Settings asks for.
  *
  * ## How to run
  *
@@ -91,22 +91,36 @@ test.describe('a float opened in a short window', () => {
       [homeId] = bars[0].tabIds;
     }).toPass({ timeout: 60_000 });
 
-    await test.step('"Float tab"', async () => {
-      const floatId = await floatTabFromMenu(page, homeId);
-      await expectHeaderInReach(page, floatId, 'Float tab');
-      // Floating the only docked tab empties the docked area; let the Home that refills it land
-      // before closing the float, so the close does not leave a window with nothing in it
-      await expect
-        .poll(
-          async () =>
-            (await readBars(page))
-              .filter((bar) => bar.panelId !== floatId)
-              .flatMap((bar) => bar.tabIds)
-              .filter((id) => id !== homeId).length,
-          { message: 'a Home docked in place of the floated tab', timeout: 30_000 },
-        )
-        .toBe(1);
-      await closeWithButton(page, floatId);
+    /**
+     * Wait for the Home that refills the docked area once its only tab floats, and answer its id.
+     * Closing a float before it lands would leave a window with nothing in it.
+     */
+    async function refilledHomeId(floatedTabIds: string[]): Promise<string> {
+      let refillId = '';
+      await expect(async () => {
+        const docked = (await readBars(page))
+          .flatMap((bar) => bar.tabIds)
+          .filter((id) => !floatedTabIds.includes(id));
+        expect(docked, 'a Home docked in place of the floated tab').toHaveLength(1);
+        [refillId] = docked;
+      }).toPass({ timeout: 30_000 });
+      return refillId;
+    }
+
+    await test.step('"Float tab", twice', async () => {
+      const firstFloatId = await floatTabFromMenu(page, homeId);
+      await expectHeaderInReach(page, firstFloatId, 'Float tab');
+      const secondHomeId = await refilledHomeId([homeId]);
+
+      // The second float would open exactly where the first one is, so it opens a step down and
+      // to the right instead, leaving the first one's tab header uncovered
+      const secondFloatId = await floatTabFromMenu(page, secondHomeId);
+      await expectHeaderInReach(page, secondFloatId, 'second Float tab');
+      await expectHeaderInReach(page, firstFloatId, 'first Float tab, after the second');
+      await refilledHomeId([homeId, secondHomeId]);
+
+      await closeWithButton(page, secondFloatId);
+      await closeWithButton(page, firstFloatId);
     });
 
     await test.step('Settings', async () => {
