@@ -426,6 +426,9 @@ describe('Dock Layout Component', () => {
  * in `dock-layout-wrapper.component.scss`) above and below them. A float whose top is inside the
  * docked area and whose header row ends above the docked area's bottom can always be dragged and
  * closed.
+ *
+ * A hand-kept copy: update it whenever `$tab-bar-height` or `--tab-header-to-content-gap` changes.
+ * `float-opens-in-reach.spec.ts` checks the drawn header against the window, not this value.
  */
 const FLOAT_HEADER_ROW_HEIGHT = 42;
 
@@ -530,16 +533,39 @@ describe('where a float opens', () => {
     });
   });
 
-  // A cascade continues from wherever the previous float in this module opened, so these start from
-  // the position the tests above left behind: the header must be in reach from any starting point.
   describe('cascaded floats', () => {
-    it.each(DOCKED_AREA_SIZES)('keep the header inside a $width x $height docked area', (size) => {
-      const { dock, floatedAt } = dockOfSize(size);
-      const layout: FloatLayout = { type: 'float', floatSize: { width: 700, height: 800 } };
-      for (let i = 0; i < 4; i++) {
-        addTabToDock({ id: `cascaded-${i}`, tabType: TAB_TYPE_BUTTONS }, layout, true, dock);
-        expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
-      }
-    });
+    const SEED_LAYOUT: FloatLayout = { type: 'float', floatSize: { width: 300, height: 200 } };
+
+    /**
+     * A cascade continues from wherever the previous float in this module opened, so put that float
+     * at a known place: one cascade step in a docked area too small for any float always starts the
+     * cascade over at its first offset, and each step after that in a full-size docked area moves
+     * it further down and to the right, as floats opened before the window shrank do.
+     */
+    function startCascadeAfter(stepsInFullSizeArea: number) {
+      const { dock: tooSmall } = dockOfSize({ width: 10, height: 10 });
+      addTabToDock({ id: 'seed', tabType: TAB_TYPE_BUTTONS }, SEED_LAYOUT, true, tooSmall);
+      const { dock: fullSize } = dockOfSize(DOCKED_AREA_SIZES[0]);
+      for (let i = 0; i < stepsInFullSizeArea; i++)
+        addTabToDock({ id: `seed-${i}`, tabType: TAB_TYPE_BUTTONS }, SEED_LAYOUT, true, fullSize);
+    }
+
+    it.each(
+      DOCKED_AREA_SIZES.flatMap((size) =>
+        [0, 8, 16].map((steps) => ({ ...size, steps, start: `${steps} steps into a cascade` })),
+      ),
+    )(
+      'keep the header inside a $width x $height docked area, $start',
+      ({ width, height, steps }) => {
+        const size = { width, height };
+        startCascadeAfter(steps);
+        const { dock, floatedAt } = dockOfSize(size);
+        const layout: FloatLayout = { type: 'float', floatSize: { width: 700, height: 800 } };
+        for (let i = 0; i < 4; i++) {
+          addTabToDock({ id: `cascaded-${i}`, tabType: TAB_TYPE_BUTTONS }, layout, true, dock);
+          expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
+        }
+      },
+    );
   });
 });
