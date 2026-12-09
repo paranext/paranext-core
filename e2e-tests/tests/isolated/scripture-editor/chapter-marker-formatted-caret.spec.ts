@@ -58,6 +58,16 @@ test.describe('scripture editor chapter-marker repair in the Formatted view', ()
   test('leaves the caret where the editor put it, so typing after the repair stays in order', async ({
     mainPage,
   }) => {
+    // Delete on a selected chapter number no longer removes the chapter marker in the views that
+    // hide markers: the editor keeps the book and chapter lines there on purpose (scripture-editors
+    // #43), so this test's gesture never breaks the chapter and no repair follows. Turn it back on
+    // once it reaches the repair another way, a Formatted-view gesture that still breaks the chapter
+    // line; if none exists, the test is retired instead. PT-5123 decides which.
+    test.fixme(
+      true,
+      'PT-5123: deleting a selected chapter number in the Formatted view no longer removes the marker, so no repair runs',
+    );
+
     // Heavy isolated test (own Electron instance, backend-readiness gates). Playwright's 3x "slow"
     // budget.
     test.slow();
