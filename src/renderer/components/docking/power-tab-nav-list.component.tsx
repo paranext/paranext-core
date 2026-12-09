@@ -17,6 +17,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from 'platform-bible-react';
 import { formatReplacementString, isLocalizeKey, LocalizeKey } from 'platform-bible-utils';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
@@ -259,6 +263,26 @@ export function PowerTabNavList({
   // The list goes away with its button when every tab fits again; it must not come back open the
   // next time tabs overflow
   if (!run.isOverflowing && isOverflowListOpen) setIsOverflowListOpen(false);
+
+  const [isOverflowTooltipOpen, setIsOverflowTooltipOpen] = useState(false);
+  // Set as the list closes. Radix hands focus back to the overflow button then, and the tooltip
+  // reads any focus as a reason to open; but the pointer is wherever the list was used, so no
+  // pointer leave would ever close that tooltip again. The next request to open it is ignored and
+  // clears this; the pointer entering the button clears it too, so a close that sends focus
+  // elsewhere cannot swallow a later hover.
+  const isFocusReturningFromListRef = useRef(false);
+  const setOverflowListOpen = (open: boolean) => {
+    isFocusReturningFromListRef.current = !open;
+    if (!open) setIsOverflowTooltipOpen(false);
+    setIsOverflowListOpen(open);
+  };
+  const onOverflowTooltipOpenChange = (open: boolean) => {
+    if (open && isFocusReturningFromListRef.current) {
+      isFocusReturningFromListRef.current = false;
+      return;
+    }
+    setIsOverflowTooltipOpen(open);
+  };
   // A tab can be dragged out of the overflow list by its row. The list stays mounted while the drag
   // runs, because unmounting the row's header would cancel the drag; it is hidden meanwhile (see
   // the stylesheet) and closes when the drag ends, however it ends.
@@ -270,7 +294,12 @@ export function PowerTabNavList({
     let hasDragStarted = false;
     const onDragStateChange = (scope: unknown) => {
       if (scope) hasDragStarted = true;
-      else if (hasDragStarted) setIsOverflowListOpen(false);
+      else if (hasDragStarted) {
+        // As any close of the list does (see `setOverflowListOpen`)
+        isFocusReturningFromListRef.current = true;
+        setIsOverflowTooltipOpen(false);
+        setIsOverflowListOpen(false);
+      }
     };
     addDragStateListener(onDragStateChange);
     return () => removeDragStateListener(onDragStateChange);
@@ -394,10 +423,11 @@ export function PowerTabNavList({
   };
 
   const listedCount = listedTabs.length;
-  const overflowButtonLabel = formatReplacementString(
-    localizedStrings[OVERFLOW_BUTTON_LABEL_KEY] ?? '',
-    { count: listedCount },
-  );
+  const overflowButtonLabelFormat = localizedStrings[OVERFLOW_BUTTON_LABEL_KEY];
+  // Until the localized label arrives, the count alone still names the button
+  const overflowButtonLabel = overflowButtonLabelFormat
+    ? formatReplacementString(overflowButtonLabelFormat, { count: listedCount })
+    : String(listedCount);
   // The count's room is the widest it can get with these tabs (every tab but the active one listed),
   // so the button's width, and with it the run, does not change as tabs move in and out of the list
   const countDigits = String(Math.max(1, tabs.length - 1)).length;
@@ -423,27 +453,43 @@ export function PowerTabNavList({
         <div className="dock-nav-operations">
           {/* Not modal: a modal menu would stop pointer events on the rest of the window, where a
               tab dragged from a row has to be dropped */}
-          <DropdownMenu
-            open={isOverflowListOpen}
-            onOpenChange={setIsOverflowListOpen}
-            modal={false}
-          >
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="dock-nav-more power-tab-overflow-button"
-                aria-label={overflowButtonLabel}
-                // The list opens on the press and takes focus. rc-dock's panel moves focus to its
-                // tab bar on a click inside the panel while focus is outside it, which would close
-                // the list again as the click lands, so the click stops here.
-                onClick={(event) => event.stopPropagation()}
+          <DropdownMenu open={isOverflowListOpen} onOpenChange={setOverflowListOpen} modal={false}>
+            <TooltipProvider>
+              {/* Never shown while the list is open, so it cannot cover the list */}
+              <Tooltip
+                open={isOverflowTooltipOpen && !isOverflowListOpen}
+                onOpenChange={onOverflowTooltipOpenChange}
               >
-                {moreIcon}
-                <span className="power-tab-overflow-count" style={countStyle} aria-hidden="true">
-                  {listedCount}
-                </span>
-              </button>
-            </DropdownMenuTrigger>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="dock-nav-more power-tab-overflow-button"
+                      aria-label={overflowButtonLabel}
+                      // The list opens on the press and takes focus. rc-dock's panel moves focus to
+                      // its tab bar on a click inside the panel while focus is outside it, which
+                      // would close the list again as the click lands, so the click stops here.
+                      onClick={(event) => event.stopPropagation()}
+                      onPointerEnter={() => {
+                        isFocusReturningFromListRef.current = false;
+                      }}
+                    >
+                      {moreIcon}
+                      <span
+                        className="power-tab-overflow-count"
+                        style={countStyle}
+                        aria-hidden="true"
+                      >
+                        {listedCount}
+                      </span>
+                    </button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent className="power-tab-overflow-tooltip" side="bottom">
+                  {overflowButtonLabel}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
             <DropdownMenuContent
               className={`dock-dropdown dock-dropdown-menu power-tab-overflow-list ${popupClassName ?? ''}`.trim()}
               align="end"
