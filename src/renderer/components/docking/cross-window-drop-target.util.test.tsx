@@ -73,7 +73,7 @@ describe('getCrossWindowDrop', () => {
     ['center', { x: 300, y: 200 }],
     ['left band', { x: 110, y: 200 }],
     ['bottom band', { x: 300, y: 340 }],
-  ])('joins a floating or maximized tab group from its %s: it has no split bands', (_, point) => {
+  ])('joins a floating tab group from its %s: it has no split bands', (_, point) => {
     expect(getCrossWindowDrop(floating, point)).toEqual({
       placement: { kind: 'join', tabGroupId: 'group' },
       indicatorDirection: 'middle',
@@ -254,15 +254,20 @@ describe('hitTestCrossWindowDock and resolveCrossWindowDrop', () => {
     });
   });
 
-  it('gives a maximized tab group no split bands: its left band joins', () => {
+  // Adding a tab to a tab group by id finds docked and floating groups only, so a drop on a
+  // maximized one would land somewhere else; offering none keeps the indicator honest
+  it.each([
+    ['a tab header', '#tab-b .dock-tab-btn', { x: 190, y: 15 }],
+    ['the rest of the tab bar', '#plus', { x: 220, y: 15 }],
+    ['the center of its content', '#docked-frame', { x: 300, y: 230 }],
+    ['an edge band of its content', '#docked-frame', { x: 20, y: 230 }],
+  ])('offers nothing on %s of a maximized tab group', (_, selector, point) => {
     const { dockLayout, q } = buildDock();
-    q('.dock-box').className = 'dock-mbox';
-    pointAt(q('#docked-frame'));
+    q('.dock-box').className = 'dock-box dock-mbox dock-mbox-show';
+    pointAt(q(selector));
 
-    expect(resolveCrossWindowDrop(dockLayout, { x: 20, y: 230 })?.placement).toEqual({
-      kind: 'join',
-      tabGroupId: 'docked',
-    });
+    expect(hitTestCrossWindowDock(dockLayout, point)).toBeUndefined();
+    expect(resolveCrossWindowDrop(dockLayout, point)).toBeUndefined();
   });
 
   it('gives a floating tab group no split bands', () => {

@@ -96,7 +96,9 @@ this window's dock (`getCrossWindowDock().setDropRect`), so it looks like a drag
   placement, and the tab then opens where a move from the tab menu puts it.
 - **Mapping it:** a tab header joins before or after that tab by its hit area's midpoint; the rest of
   a tab bar appends; a tab group's content goes through `getTabGroupDropRegion` (center joins, edge
-  bands split). A floating or maximized tab group has no split bands: its whole content joins.
+  bands split). A floating tab group has no split bands: its whole content joins. A maximized tab
+  group is no spot at all: the adopt finds the tab group it opens a dropped tab into by id among
+  docked and floating tab groups only, so the tab would not land where the indicator showed.
 - **Near an outer edge:** a split very close to an edge splits an enclosing box, as rc-dock's
   in-window edge drop does (a full-width row along the bottom of the window, for example): the same
   thresholds (`getRequestedSplitDepth`) and the same walk up the layout (`getActualSplitDepth`,
@@ -222,7 +224,8 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   z-index of 100, which `TabGroupJoinDropZone`'s frame must exceed),
   `.dock-drop-square`, `.dock-fbox` (the class the float selector relies on), and
   `body.dock-dragging` (set for the length of every drag). The cross-window
-  drop target also reads `.dock-fbox` and `.dock-mbox` (floating and maximized tab groups), and
+  drop target also reads `.dock-fbox` (a floating tab group, which has no split bands) and
+  `.dock-mbox` (a maximized tab group, which it refuses as a target), and
   relies on rc-tabs rendering a tab group's `.dock-tab` elements in `.dock-nav-list` in the order of
   `PanelData.tabs`, and on rc-dock rendering each box (`.dock-box`, with its `data-dockid`) as the
   direct parent element of its children, so a split's indicator is drawn `depth` `parentElement`

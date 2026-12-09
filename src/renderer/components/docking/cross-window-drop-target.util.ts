@@ -14,7 +14,7 @@ import {
  * - `tabBar` — the rest of that tab group's tab bar: its empty remainder, the "+" button, the
  *   overflow button.
  * - `content` — the tab group's content, below its tab bar. `hasSplitBands` is `false` for a floating
- *   or maximized tab group, which rc-dock never splits.
+ *   tab group, which rc-dock never splits.
  */
 export type CrossWindowDockHit =
   | { kind: 'tab'; tabGroupId: string; tabId: string; tabRect: TabGroupDropRegionRect }
@@ -41,8 +41,8 @@ export type CrossWindowDrop = {
  *   (rc-dock's `TabCache.getDropDirection`: past the midpoint is `after-tab`).
  * - On the rest of a tab bar, appended as the last tab, as `TabBarDropZone` does.
  * - On a tab group's content, `getTabGroupDropRegion` decides: the center joins (appended last, as
- *   the center join target does) and each edge band splits toward its side. A floating or maximized
- *   tab group has no split bands, so its whole content joins.
+ *   the center join target does) and each edge band splits toward its side. A floating tab group
+ *   has no split bands, so its whole content joins.
  *
  * A tab over its own tab group's center offers no drop inside one window. Across windows that case
  * cannot arise — the dragged tab is never in this window's dock — so nothing here tests for it.
@@ -123,6 +123,10 @@ export type CrossWindowDockHitWithElement = {
  * tab group or tab whose box has no area yields a rect `getCrossWindowDrop` refuses. So a point
  * whose geometry cannot be measured resolves to "no placement" — the tab then opens where a move
  * from the tab menu puts it — rather than to a placement computed from zeros.
+ *
+ * A maximized tab group is no hit either, so it shows no indicator and a release over it gets the
+ * default placement: the adopt opens a dropped tab into its tab group by id, which finds docked and
+ * floating tab groups only, so the tab would land somewhere other than the indicator showed.
  */
 export function hitTestCrossWindowDock(
   dockLayout: DockLayout,
@@ -137,6 +141,7 @@ export function hitTestCrossWindowDock(
 
   const panelElement = element.closest<HTMLElement>('.dock-panel[data-dockid]');
   if (!panelElement || !root.contains(panelElement)) return undefined;
+  if (panelElement.closest('.dock-mbox')) return undefined;
   const tabGroupId = panelElement.getAttribute('data-dockid') ?? '';
   const panelData = dockLayout.find(tabGroupId);
   if (!isPanel(panelData)) return undefined;
@@ -186,7 +191,7 @@ export function hitTestCrossWindowDock(
         right: panelRect.right,
         bottom: panelRect.bottom,
       },
-      hasSplitBands: !panelElement.closest('.dock-fbox, .dock-mbox'),
+      hasSplitBands: !panelElement.closest('.dock-fbox'),
     },
     indicatorElement: panelElement,
     tabGroup: panelData,
