@@ -77,6 +77,16 @@ $overflow-button-gap: 2px;
   width: auto;
 }
 
+// The overflow button's tooltip only informs: it must never catch a press or a drop meant for what
+// is under it, and it does not show while a tab is dragged (rc-dock marks `<body>` meanwhile)
+.power-tab-overflow-tooltip {
+  pointer-events: none;
+
+  .dock-dragging & {
+    display: none;
+  }
+}
+
 // Digits all as wide as each other, so the count's reserved room (a minimum width in `ch`, set on
 // the element) fits any count with that many digits
 .power-tab-overflow-count {

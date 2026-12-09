@@ -5,6 +5,7 @@ import { createElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DockContext, DockContextType } from 'rc-dock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { PowerTabNavList, PowerTabNavListProps } from './power-tab-nav-list.component';
 import {
   createDockContext,
@@ -25,11 +26,15 @@ vi.mock('rc-dock', async (importOriginal) => {
   };
 });
 
-vi.mock('@renderer/hooks/papi-hooks', () => ({
-  useLocalizedStrings: vi.fn(() => [
-    { '%tab_overflowList_button_ariaLabel%': 'More tabs: {count}' },
-  ]),
-}));
+vi.mock('@renderer/hooks/papi-hooks', () => ({ useLocalizedStrings: vi.fn() }));
+
+/** The localized strings the hook answers with, unless a test sets others */
+const LOCALIZED_STRINGS = { '%tab_overflowList_button_ariaLabel%': 'More tabs: {count}' };
+
+/** Makes the localized-strings hook answer with `strings` from its next call on */
+function mockLocalizedStrings(strings: Record<string, string>) {
+  vi.mocked(useLocalizedStrings).mockReturnValue([strings, false]);
+}
 
 /** Width every tab's measuring-row copy reports, before the list's gap */
 const FLOOR = 100;
@@ -123,6 +128,7 @@ function barKeys(container: HTMLElement): string[] {
 
 describe('PowerTabNavList', () => {
   beforeEach(() => {
+    mockLocalizedStrings(LOCALIZED_STRINGS);
     stubNoopResizeObserver();
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function stub(
       this: Element,
@@ -368,6 +374,71 @@ describe('PowerTabNavList', () => {
     expect(
       container.querySelector('.power-tab-overflow-button .power-tab-overflow-count'),
     ).toHaveTextContent('4');
+  });
+
+  it('names the overflow button by its count until the localized label arrives', () => {
+    navWidth = navWidthFor(4);
+    mockLocalizedStrings({});
+    const { rerenderWith } = renderStrip();
+
+    expect(screen.getByRole('button', { name: '4' })).toBeInTheDocument();
+
+    mockLocalizedStrings(LOCALIZED_STRINGS);
+    rerenderWith({});
+    expect(screen.getByRole('button', { name: 'More tabs: 4' })).toBeInTheDocument();
+  });
+
+  describe('overflow button tooltip', () => {
+    it('shows the button’s label on hover', async () => {
+      navWidth = navWidthFor(4);
+      renderStrip();
+
+      await userEvent
+        .setup({ pointerEventsCheck: 0 })
+        .hover(screen.getByRole('button', { name: /^More tabs/ }));
+
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('More tabs: 4');
+    });
+
+    it('shows the button’s label when the button gets keyboard focus', async () => {
+      navWidth = navWidthFor(4);
+      renderStrip();
+
+      act(() => screen.getByRole('button', { name: /^More tabs/ }).focus());
+
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('More tabs: 4');
+    });
+
+    it('stays hidden while the overflow list is open, so it cannot cover the list', async () => {
+      navWidth = navWidthFor(4);
+      renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const button = screen.getByRole('button', { name: /^More tabs/ });
+
+      await user.click(button);
+      expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+      await user.unhover(button);
+      await user.hover(button);
+
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('does not show when the closing list hands focus back to the button', async () => {
+      navWidth = navWidthFor(4);
+      renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(screen.getByRole('button', { name: /^More tabs/ }));
+      const row = document.querySelector('.dock-dropdown li[data-tab-key="t6"]');
+      if (!row) throw new Error('no row for t6');
+
+      // A pick with the pointer: the pointer ends up where the row was, never on the button, so a
+      // tooltip opened by the returning focus would get no pointer leave to close it
+      await user.click(row);
+
+      expect(document.querySelector('.dock-dropdown')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: /^More tabs/ }));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
   });
 
   it('keeps room in the count for as many digits as the group can list', () => {
