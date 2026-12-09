@@ -366,6 +366,54 @@ describe('PowerTabNavList', () => {
     expect(screen.queryAllByText('Key terms')).toHaveLength(0);
   });
 
+  it('measures a title that is a localize key from its localized text, again once that arrives', () => {
+    const titleKey = (key: string) => `%test_tabTitle_${key}%`;
+    // Each tab's measuring-row copy is as wide as a floor once it has text, and narrower before
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function stub(
+      this: Element,
+    ) {
+      if (this.classList.contains('power-tab-floor-probe-tab')) {
+        const title = this.querySelector('.power-tab-floor-probe-title')?.getAttribute(
+          'data-title',
+        );
+        return DOMRect.fromRect({ width: title ? FLOOR : FLOOR / 4 });
+      }
+      return DOMRect.fromRect({ width: widthFor(this) });
+    });
+    navWidth = navWidthFor(4);
+    mockLocalizedStrings(LOCALIZED_STRINGS);
+    const { container, rerenderWith } = renderStrip(
+      {},
+      {
+        find: vi.fn((key: string) =>
+          Object.assign(createTab({ id: key }), { tabTitle: titleKey(key) }),
+        ),
+      },
+    );
+
+    // Not yet localized: no title text is measured, and every tab fits
+    expect(useLocalizedStrings).toHaveBeenLastCalledWith(
+      expect.arrayContaining(KEYS.map(titleKey)),
+    );
+    expect(container.querySelector('.power-tab-floor-probe-title')).toHaveAttribute(
+      'data-title',
+      '',
+    );
+    expect(barKeys(container)).toEqual(KEYS);
+
+    mockLocalizedStrings({
+      ...LOCALIZED_STRINGS,
+      ...Object.fromEntries(KEYS.map((key) => [titleKey(key), `Notes ${key}`])),
+    });
+    rerenderWith({});
+
+    expect(container.querySelector('.power-tab-floor-probe-title')).toHaveAttribute(
+      'data-title',
+      'Notes t1',
+    );
+    expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+  });
+
   it('shows how many tabs are in the overflow list, in its accessible name too', () => {
     navWidth = navWidthFor(4);
     const { container } = renderStrip();
