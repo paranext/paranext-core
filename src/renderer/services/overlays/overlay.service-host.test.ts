@@ -32,6 +32,13 @@ import { WINDOW_BLUR_PRESS_MARKER } from './window-blur-press.util';
 /** Must match DEBOUNCE_COOLDOWN_MS in overlay.service-host.ts */
 const DEBOUNCE_COOLDOWN_MS = 50;
 
+/** The first open context menu, narrowed so `resolve` takes the picked command */
+function getContextMenuOverlay() {
+  const overlay = getOverlays().find((o) => o.type === 'contextMenu');
+  if (overlay?.type !== 'contextMenu') throw new Error('No context menu is open');
+  return overlay;
+}
+
 /** Payload of the app-window input network event the main process emits */
 type AppWindowInputEvent = { kind: 'mouseDown' | 'escape' };
 
@@ -2956,7 +2963,7 @@ describe('overlay.service-host', () => {
         const { dismissed } = await openContextMenuPastGrace();
         focusInsideOverlayContent(getOverlays()[0].id);
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
         await expect(dismissed).resolves.toBe('ext.cut');
         await settleFocusReturn();
 
@@ -2980,7 +2987,7 @@ describe('overlay.service-host', () => {
         duringSetFocus = () => frame.focus();
         const { dismissed } = await openContextMenuPastGrace();
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
         await dismissed;
         await settleFocusReturn();
 
@@ -3026,9 +3033,9 @@ describe('overlay.service-host', () => {
 
       it('leaves the frame alone when a popover or a command palette returns focus', async () => {
         const popoverId = await openPopoverPastGrace();
-        getOverlays()
-          .find((o) => o.id === popoverId)
-          ?.resolve('action');
+        const popover = getOverlays().find((o) => o.id === popoverId);
+        if (popover?.type !== 'popover') throw new Error('The popover is not open');
+        popover.resolve('action');
         await settleFocusReturn();
         resetDebounceState();
         const { dismissed: palettePicked } = await openPaletteBeyondGrace();
@@ -3048,7 +3055,7 @@ describe('overlay.service-host', () => {
         duringSetFocus = () => toolbarButton.focus();
         const { dismissed } = await openContextMenuPastGrace();
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
         await dismissed;
         await settleFocusReturn();
 
@@ -3060,7 +3067,7 @@ describe('overlay.service-host', () => {
         duringSetFocus = () => setAppFocused(false);
         const { dismissed } = await openContextMenuPastGrace();
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
         await dismissed;
         await settleFocusReturn();
 
@@ -3072,7 +3079,7 @@ describe('overlay.service-host', () => {
         duringSetFocus = () => vi.mocked(isWebViewVisible).mockReturnValue(false);
         const { dismissed } = await openContextMenuPastGrace();
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
         await dismissed;
         await settleFocusReturn();
 
@@ -3088,7 +3095,7 @@ describe('overlay.service-host', () => {
         };
         const { dismissed } = await openContextMenuPastGrace();
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
 
         await expect(dismissed).resolves.toBe('ext.cut');
         await settleFocusReturn();
@@ -3103,7 +3110,7 @@ describe('overlay.service-host', () => {
         duringSetFocus = () => otherFrame.focus();
         const { dismissed } = await openContextMenuPastGrace();
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
         await dismissed;
         await settleFocusReturn();
 
@@ -3117,7 +3124,7 @@ describe('overlay.service-host', () => {
         });
         const { dismissed } = await openContextMenuPastGrace();
 
-        getOverlays()[0].resolve('ext.cut');
+        getContextMenuOverlay().resolve('ext.cut');
 
         await expect(dismissed).resolves.toBe('ext.cut');
         await settleFocusReturn();
