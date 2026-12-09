@@ -422,7 +422,7 @@ describe('EnhancedScripturePane', () => {
     });
   });
 
-  it('hands Editorial no context-menu container, so the editor keeps its menu at interface scale', () => {
+  it("hands Editorial no context-menu container: the right-click menu is the platform's, and pop-ups stay at interface scale", () => {
     render(
       <EnhancedScripturePane
         usj={{ type: 'USJ', version: '3.1', content: [] }}

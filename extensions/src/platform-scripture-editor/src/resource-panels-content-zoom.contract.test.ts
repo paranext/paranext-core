@@ -147,7 +147,7 @@ describe('content zoom markers (Bible Texts / Commentaries panel)', () => {
     );
   });
 
-  it('hands the editor no right-click menu container, so the menu stays at interface scale', () => {
+  it("hands the editor no context-menu container: the right-click menu is the platform's, and pop-ups stay at interface scale", () => {
     // Positive control: the editor options are still built in this file.
     expect(panel).toContain('const options: EditorOptions = useMemo(');
     expect(panel).not.toContain('contextMenuContainer');
@@ -164,7 +164,7 @@ describe('content zoom markers (Model Text panel)', () => {
     );
   });
 
-  it('hands the editor no right-click menu container, so the menu stays at interface scale', () => {
+  it("hands the editor no context-menu container: the right-click menu is the platform's, and pop-ups stay at interface scale", () => {
     // Positive control: the editor options are still built in this file.
     expect(panel).toContain('const options: EditorOptions = useMemo(');
     expect(panel).not.toContain('contextMenuContainer');

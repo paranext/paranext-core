@@ -307,7 +307,9 @@ export type ShowContextMenuOptions = {
   /**
    * Context keys for this request only, evaluated by the menu's `when` and `enabledWhen`
    * expressions as if they were shared context keys. A request key shadows a shared key of the same
-   * name and is never written to the shared context key service.
+   * name and is never written to the shared context key service. An entry the shared service would
+   * refuse (a key name that is not a valid context key, or a value that is not a string, number or
+   * boolean) is dropped with a warning in the log; the other entries still apply.
    *
    * @experimental This option is unstable and may change or disappear without notice
    */

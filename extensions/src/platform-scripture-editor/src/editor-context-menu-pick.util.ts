@@ -1,4 +1,5 @@
 import type { ViewOptions } from '@eten-tech-foundation/platform-editor';
+import type { ShowContextMenuOptions } from '@papi/core';
 import type papi from '@papi/frontend';
 import type { CommandHandlers } from 'papi-shared-types';
 import type { EditorContextMenuRequest } from 'platform-bible-react/experimental';
@@ -48,18 +49,23 @@ export const CONTEXT_MENU_HAS_SELECTION_KEY = 'platformScriptureEditor.contextMe
 /** The request key the menu's `when` reads for "this is the main Scripture text". */
 export const CONTEXT_MENU_IS_MAIN_EDITOR_KEY = 'platformScriptureEditor.contextMenu.isMainEditor';
 
+/** The request key the panels' Find item reads for "a project to search has resolved". */
+export const CONTEXT_MENU_CAN_FIND_KEY = 'platformScriptureEditor.contextMenu.canFind';
+
 /**
  * The options `papi.overlays.showContextMenu` gets for one editor right-click: where to open, the
  * facts the menu's conditions read, and no command run by the platform (the editor runs what was
  * picked itself, see {@link dispatchContextMenuPick}).
  *
  * @param request What the editor reported for the right-click
- * @param isMainEditor Whether the click was in the main Scripture text rather than a note editor
+ * @param target Which editor was clicked
+ * @param target.isMainEditor Whether the click was in the main Scripture text rather than a note
+ *   editor
  */
 export function getContextMenuShowOptions(
   request: EditorContextMenuRequest,
-  isMainEditor: boolean,
-) {
+  { isMainEditor }: { isMainEditor: boolean },
+): ShowContextMenuOptions {
   return {
     position: request.position,
     shouldRunCommand: false,

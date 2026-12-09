@@ -25,10 +25,13 @@ import { localizationService } from '@shared/services/localization.service';
 import { logger } from '@shared/services/logger.service';
 import { sendCommand } from '@shared/services/command.service';
 import {
+  ContextKeyValue,
   formatReplacementString,
   isLocalizeKey,
   getErrorMessage,
   isPlatformError,
+  isValidContextKey,
+  isValidContextKeyValue,
   LocalizeKey,
   newGuid,
   newPlatformError,
@@ -689,6 +692,33 @@ async function showContextMenu(
   }
 }
 
+/**
+ * Keeps the request-scoped context keys the shared context key service would accept from `set`: a
+ * valid key name with a string, number or boolean value. Logs one warning naming the keys it drops,
+ * so a caller's mistake shows in the log instead of reaching menu evaluation.
+ *
+ * @param contextKeys The keys the caller passed for this request, if any
+ * @param webViewId The web view that requested the menu, named in the warning
+ * @returns The valid keys, or `undefined` when the caller passed none
+ */
+function filterValidRequestContextKeys(
+  contextKeys: ShowContextMenuOptions['contextKeys'],
+  webViewId: string,
+): ShowContextMenuOptions['contextKeys'] {
+  if (!contextKeys) return undefined;
+  const dropped: string[] = [];
+  const valid: Record<string, ContextKeyValue> = {};
+  Object.entries(contextKeys).forEach(([key, value]) => {
+    if (isValidContextKey(key) && isValidContextKeyValue(value)) valid[key] = value;
+    else dropped.push(key);
+  });
+  if (dropped.length > 0)
+    logger.warn(
+      `Context menu request from web view ${webViewId} dropped invalid context keys (a key needs at least two dot-separated segments of word characters or hyphens, and a string, number or boolean value): ${dropped.map((key) => `'${key}'`).join(', ')}`,
+    );
+  return valid;
+}
+
 /** Fetches the menu data, then registers the overlay unless the request was cancelled meanwhile. */
 async function buildAndShowContextMenu(
   webViewType: string,
@@ -729,11 +759,12 @@ async function buildAndShowContextMenu(
     logger.warn(
       `Error evaluating context menu when-expression '${expression}': ${getErrorMessage(error)}`,
     );
+  const requestContextKeys = filterValidRequestContextKeys(options?.contextKeys, webViewId);
   const initialEvaluation = evaluateMenuRecordingReads(
     contextMenu,
     templateVars,
     onEvaluationError,
-    options?.contextKeys,
+    requestContextKeys,
   );
   let { readKeys } = initialEvaluation;
   const items = convertContributionToContextMenuItems(initialEvaluation.evaluatedMenu);
@@ -794,7 +825,7 @@ async function buildAndShowContextMenu(
         contextMenu,
         templateVars,
         onEvaluationError,
-        options?.contextKeys,
+        requestContextKeys,
       );
       readKeys = next.readKeys;
       const nextItems = convertContributionToContextMenuItems(next.evaluatedMenu);

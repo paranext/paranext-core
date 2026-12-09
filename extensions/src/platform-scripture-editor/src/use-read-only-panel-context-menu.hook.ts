@@ -43,8 +43,8 @@ export type UseReadOnlyPanelContextMenuOptions = {
   editorRef: RefObject<EditorRef | null>;
   /** The web view's platform calls. */
   callbacks: ReadOnlyPanelContextMenuCallbacks;
-  /** Receives a failure of the menu or of a pick. */
-  logger?: { warn: (message: string) => void };
+  /** Receives a failure of the menu or of a pick, and a pick that found no editor to run on. */
+  logger?: { warn: (message: string) => void; debug: (message: string) => void };
 };
 
 /**
@@ -78,7 +78,12 @@ export function useReadOnlyPanelContextMenu({
       dispatchContextMenuPick(command, request, {
         runClipboardCommand: (clipboardCommand) => {
           const editor = editorRef.current;
-          if (!editor) return;
+          if (!editor) {
+            logger?.debug(
+              `The read-only panel context menu did not run ${clipboardCommand}: the panel's editor is gone`,
+            );
+            return;
+          }
           focusEditorKeepingSelection(editor, false);
           runEditMenuAction(clipboardCommand, editor, { isReadOnly: true });
           // The menu hands focus back to its tab as it closes; return it to the frame so the

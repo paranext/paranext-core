@@ -574,8 +574,9 @@ test.describe('platform right-click menu in Scripture editors', () => {
         await expect(await contextMenuItem(menu, 'Copy')).toBeEnabled();
         await (await contextMenuItem(menu, 'Copy')).click();
         await expectClipboard(readClipboard, 'wickedness');
-        // Both waits above put these checks well past the frame in which a read-only editor's
-        // selection used to collapse to the end of the chapter and take the reference with it.
+        // Both waits above put these checks well past the frame in which a read-only editor's copy
+        // would collapse the selection to the end of the chapter, taking the reference with it, if
+        // the selection were not kept.
         await expect.poll(() => frameHasFocus(frame)).toBe(true);
         expect(await readSelection(frame)).toBe('wickedness');
         await expect(bcvTrigger).toHaveText('Jonah 1:2');

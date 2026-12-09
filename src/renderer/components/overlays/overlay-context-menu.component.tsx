@@ -91,7 +91,6 @@ export type OverlayContextMenuItem =
        */
       id?: string;
       label: string | LocalizeKey;
-      icon?: PlatformIconName;
       items: OverlayContextMenuItem[];
     };
 

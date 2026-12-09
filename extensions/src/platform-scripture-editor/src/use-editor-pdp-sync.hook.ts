@@ -334,8 +334,8 @@ export function useEditorPdpSync({
   // the pre-merge text over the merge once writes are accepted again: a footnote row editor session
   // still open (`isEditingSessionActive`), and a merge delivered after the user has typed again.
   // The block outlasts the write gate by the store's `HIDE_GRACE_MS` to make the second unlikely,
-  // but nothing here rules it out. Called before the sync effect so a block and a delivery in the same render
-  // are handled in that order.
+  // but nothing here rules it out. Called before the sync effect so a block and a delivery in the
+  // same render are handled in that order.
   useForgetEditsWhen(isSyncBlocked, lastLocalEditTimestamp);
   // Leaving for another web view ends the claim for good, rather than only while focus is away:
   // an update from that web view (a Find replacement) can arrive after the user has clicked back,
@@ -498,8 +498,8 @@ export function useEditorPdpSync({
       // never reported stale; once that claim lapses, the update replaces the document and ends
       // the session. A note session with no row editor behind it is bounded web-view-side (a
       // wedged one stops deferring once stale). A marker-palette session has no bound: while one
-      // stays open, every differing same-document update is deferred and the editor's content pushed over it,
-      // including a genuine external merge — a known gap documented on
+      // stays open, every differing same-document update is deferred and the editor's content
+      // pushed over it, including a genuine external merge — a known gap documented on
       // `resolveEditingSessionActivity`.
       //
       // When the editor is NOT focused (idle, blurred) and no session is active, the PDP update

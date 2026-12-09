@@ -61,7 +61,7 @@ describe('content zoom markers (platform-scripture-editor.web-view.tsx)', () => 
     ].forEach((control) => expect(inside).not.toContain(control));
   });
 
-  it('hands the editor no context-menu container, so its right-click menu stays at interface scale', () => {
+  it("hands the editor no context-menu container: the right-click menu is the platform's, and pop-ups stay at interface scale", () => {
     // Positive control: the editor options are still built in this file.
     expect(source).toContain('const options = useMemo<EditorOptions>(');
     expect(source).not.toContain('contextMenuContainer');

@@ -74,7 +74,7 @@ describe('dispatchContextMenuPick', () => {
 
 describe('getContextMenuShowOptions', () => {
   it('opens at the click, runs nothing itself and reports the selection and the main editor', () => {
-    expect(getContextMenuShowOptions(REQUEST, true)).toEqual({
+    expect(getContextMenuShowOptions(REQUEST, { isMainEditor: true })).toEqual({
       position: { x: 4, y: 5 },
       shouldRunCommand: false,
       contextKeys: {
@@ -85,7 +85,10 @@ describe('getContextMenuShowOptions', () => {
   });
 
   it('reports no selection and a note editor when that is what was clicked', () => {
-    const { contextKeys } = getContextMenuShowOptions({ ...REQUEST, hasSelection: false }, false);
+    const { contextKeys } = getContextMenuShowOptions(
+      { ...REQUEST, hasSelection: false },
+      { isMainEditor: false },
+    );
 
     expect(contextKeys).toEqual({
       'platformScriptureEditor.contextMenu.hasSelection': false,

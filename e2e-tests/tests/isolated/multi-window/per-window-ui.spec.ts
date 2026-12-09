@@ -49,7 +49,10 @@ import {
   waitForProjectMetadata,
   waitForPapiMethodRegistered,
 } from '../../../fixtures/helpers';
-import { openScriptureEditorForProject } from '../../../fixtures/scripture-editor-helpers';
+import {
+  openScriptureEditorForProject,
+  platformContextMenu,
+} from '../../../fixtures/scripture-editor-helpers';
 import {
   DUPLICATE_REGISTRATION_PATTERN,
   FAULT_MARKERS,
@@ -403,11 +406,9 @@ test.describe('per-window UI isolation', () => {
     // The request stays pending when the menu never renders; its rejection at teardown must not
     // surface as an unhandled rejection.
     contextMenuPromise.catch(() => undefined);
-    // The rendered menu, not `[data-overlay-context-menu]`: that marks the trigger, which is a
-    // zero-size, opacity-0, aria-hidden anchor button and so is never visible by design.
-    const contextMenu2 = page2.locator('.overlay-context-menu-content');
+    const contextMenu2 = platformContextMenu(page2);
     await expect(contextMenu2).toBeVisible({ timeout: 15_000 });
-    await expect(mainPage.locator('.overlay-context-menu-content')).toHaveCount(0);
+    await expect(platformContextMenu(mainPage)).toHaveCount(0);
     // Escape dismisses it, which resolves the pending request with undefined (no command chosen).
     await page2.keyboard.press('Escape');
     expect(await contextMenuPromise).toBeUndefined();

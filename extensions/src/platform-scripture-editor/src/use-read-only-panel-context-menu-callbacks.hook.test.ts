@@ -2,8 +2,8 @@ import { toUsfmNbspSpelling } from '@eten-tech-foundation/platform-editor';
 import type { EditorContextMenuRequest } from 'platform-bible-react/experimental';
 import { describe, expect, it, vi } from 'vitest';
 import { getOpenFindTriggerArgs } from './find-trigger.util';
+import { CONTEXT_MENU_CAN_FIND_KEY } from './editor-context-menu-pick.util';
 import {
-  CONTEXT_MENU_CAN_FIND_KEY,
   createReadOnlyPanelContextMenuCallbacks,
   getReadOnlyPanelContextMenuShowOptions,
   type ReadOnlyPanelContextMenuCallbacksOptions,

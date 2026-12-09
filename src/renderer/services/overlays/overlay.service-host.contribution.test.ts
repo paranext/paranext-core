@@ -689,6 +689,69 @@ describe('showContextMenu contribution integration', () => {
       await promise;
     });
 
+    describe('invalid request keys', () => {
+      const twoKeyMenu: ContextMenu = {
+        groups: { 'ext.group1': { order: 1 } },
+        items: [
+          {
+            command: 'ext.a',
+            group: 'ext.group1',
+            label: 'A',
+            order: 1,
+            localizeNotes: '',
+            enabledWhen: 'ext.req.valid',
+          },
+          {
+            command: 'ext.b',
+            group: 'ext.group1',
+            label: 'B',
+            order: 2,
+            localizeNotes: '',
+            enabledWhen: 'ext.req.object',
+          },
+        ],
+      };
+
+      it('drops an invalid key or value with one warning and still applies the valid keys', async () => {
+        // A caller outside TypeScript can send any JSON value over the network
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        const objectValue = { nested: true } as unknown as boolean;
+
+        const { promise, overlay } = await openMenu(twoKeyMenu, {
+          contextKeys: {
+            'ext.req.valid': true,
+            'ext.req.object': objectValue,
+            noDots: true,
+          },
+        });
+
+        expect(overlay.items[0]).not.toHaveProperty('disabled');
+        // The dropped key reads as unset, so the item whose truthy object value would have enabled
+        // it stays disabled and the shared service is asked instead
+        expect(overlay.items[1]).toMatchObject({ disabled: true });
+        expect(contextKeysService.get).toHaveBeenCalledWith('ext.req.object');
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+        const warning = String(vi.mocked(logger.warn).mock.calls[0][0]);
+        expect(warning).toContain("'ext.req.object'");
+        expect(warning).toContain("'noDots'");
+        expect(warning).not.toContain("'ext.req.valid'");
+        overlay.resolve(undefined);
+        await promise;
+      });
+
+      it('warns about nothing when every request key is valid', async () => {
+        const { promise, overlay } = await openMenu(twoKeyMenu, {
+          contextKeys: { 'ext.req.valid': true, 'ext.req.object': 'text' },
+        });
+
+        expect(overlay.items[0]).not.toHaveProperty('disabled');
+        expect(overlay.items[1]).not.toHaveProperty('disabled');
+        expect(logger.warn).not.toHaveBeenCalled();
+        overlay.resolve(undefined);
+        await promise;
+      });
+    });
+
     it('dismissContextMenu resolves the open menu with undefined and runs no command', async () => {
       const { promise } = await openMenu(singleItemMenu({}));
 
