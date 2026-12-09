@@ -40,14 +40,14 @@ export function areaOwnersOf(testKeys: string[], sources: SubsetSources): string
  * The areas with no owner, when owners are in use at all: once one area names an owner, every area
  * has to, since a failure in an area without one would again belong to nobody. An area is a subset
  * directory or a loose spec; a spec or prefix key inside a subset may name its own owner and
- * otherwise has its subset's.
+ * otherwise has the owner {@link ownerOfSpec} finds for it.
  */
 export function areasMissingAnOwner(sources: SubsetSources): string[] {
   const keys = Object.keys(sources);
   if (keys.every((key) => !sources[key].owner)) return [];
-  return keys.filter((key) => {
-    if (sources[key].owner) return false;
-    const subset = key.includes('/') ? key.split('/')[0] : undefined;
-    return !(subset && sources[subset]?.owner);
-  });
+  // Asked the way a spec at that path would be: a nested key has an owner when its own entry, a
+  // prefix key that covers it, or its subset names one
+  return keys.filter(
+    (key) => !sources[key].owner && !ownerOfSpec(`${ISOLATED_ROOT}${key}`, sources),
+  );
 }

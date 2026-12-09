@@ -363,6 +363,33 @@ describe('asking the owner of an area', () => {
     const other = { ...FIND_CHANGE, files: ['package.json'] };
     const body = bodyOf(planIssues(await owned(history, [DOCS_CHANGE, other]), []));
     expect(body).toContain('@dock-owner @find-owner: no change stands out');
+    // Two failing Find tests, one owner mention
+    expect(body.split('@find-owner')).toHaveLength(2);
+  });
+
+  it('asks the owner when the range could not be read, and when nothing was merged in it', async () => {
+    const unreadable = await buildReport(
+      analyzeSuite(BROKEN),
+      OWNED,
+      async () => {
+        throw new Error('fatal: Invalid revision range');
+      },
+      NOW,
+    );
+    expect(bodyOf(planIssues(unreadable, []))).toContain('@find-owner: no change stands out');
+    expect(bodyOf(planIssues(await owned(BROKEN, []), []))).toContain(
+      '@find-owner: no change stands out',
+    );
+  });
+
+  it('shows the owner on the board', async () => {
+    const other = { ...FIND_CHANGE, files: ['package.json'] };
+    const built = await owned(BROKEN, [DOCS_CHANGE, other]);
+    const data = { generatedAt: NOW, suites: [built] };
+    expect(renderBoardMarkdown(data)).toContain('Area owner: `find-owner`');
+    // And nothing where no owner is recorded
+    const plain = { generatedAt: NOW, suites: [await report(BROKEN, [DOCS_CHANGE, other])] };
+    expect(renderBoardMarkdown(plain)).not.toContain('Area owner');
   });
 
   it('asks the owner of a flaky test, and nobody where no owner is recorded', async () => {
