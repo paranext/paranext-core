@@ -259,18 +259,27 @@ export function PowerTabNavList({
       previous: previousRunRef.current,
     });
   }
+  // While unmeasured the bar keeps saying whether it overflows as last measured, so the overflow
+  // button is not removed and added again (replaying its appear highlight) on every tab count change
+  const wasOverflowingRef = useRef(false);
+  const isOverflowing = isMeasured ? run.isOverflowing : wasOverflowingRef.current;
   useLayoutEffect(() => {
     if (!isMeasured) return;
     const first = tabs[run.start];
     previousRunRef.current = first ? { firstKey: first.key, startIndex: run.start } : undefined;
+    wasOverflowingRef.current = run.isOverflowing;
   });
 
   const [isOverflowListOpen, setIsOverflowListOpen] = useState(false);
-  // The list goes away with its button when every tab fits again; it must not come back open the
-  // next time tabs overflow
-  if (!run.isOverflowing && isOverflowListOpen) setIsOverflowListOpen(false);
-
   const [isOverflowTooltipOpen, setIsOverflowTooltipOpen] = useState(false);
+  // The list goes away with its button when every tab fits again; neither it nor the button's
+  // tooltip may come back open the next time tabs overflow. A tab count change alone, measured
+  // before paint, does not close them.
+  if (!isOverflowing && (isOverflowListOpen || isOverflowTooltipOpen)) {
+    setIsOverflowListOpen(false);
+    setIsOverflowTooltipOpen(false);
+  }
+
   // Set only while the closing list hands focus back to the overflow button. The tooltip reads any
   // focus as a reason to open, but the pointer is wherever the list was used, so no pointer leave
   // would ever close that tooltip again; its request to open is ignored meanwhile.
@@ -453,14 +462,14 @@ export function PowerTabNavList({
     <div
       ref={setElement('nav')}
       className="dock-nav power-tab-nav"
-      data-overflowing={run.isOverflowing ? '' : undefined}
+      data-overflowing={isOverflowing ? '' : undefined}
     >
       <div ref={setElement('wrap')} className="dock-nav-wrap">
         <div ref={setElement('list')} className="dock-nav-list">
           {shownTabs.map(renderTab)}
         </div>
       </div>
-      {run.isOverflowing && (
+      {isOverflowing && (
         <div className="dock-nav-operations">
           {/* Not modal: a modal menu would stop pointer events on the rest of the window, where a
               tab dragged from a row has to be dropped */}

@@ -297,6 +297,32 @@ describe('PowerTabNavList', () => {
     expect(document.querySelector('.dock-dropdown')).toBeNull();
   });
 
+  it('keeps the overflow list open when a listed tab is closed and tabs still overflow', async () => {
+    navWidth = navWidthFor(4);
+    const { rerenderWith } = renderStrip();
+    await openOverflowList();
+    expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+
+    // Close a listed tab: the tab count changes, but the bar still overflows
+    rerenderWith({ panes: panes(KEYS.slice(0, KEYS.length - 1)) });
+
+    expect(screen.getByRole('button', { name: /^More tabs/ })).toBeInTheDocument();
+    expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+  });
+
+  it('keeps the same overflow button when the tab count changes and tabs still overflow', () => {
+    navWidth = navWidthFor(4);
+    const { rerenderWith } = renderStrip();
+    // The button's appear highlight plays when the element is added, so a new element replays it
+    const button = screen.getByRole('button', { name: /^More tabs/ });
+
+    rerenderWith({ panes: panes(KEYS.slice(0, KEYS.length - 1)) });
+    expect(screen.getByRole('button', { name: /^More tabs/ })).toBe(button);
+    rerenderWith({ panes: panes(KEYS) });
+
+    expect(screen.getByRole('button', { name: /^More tabs/ })).toBe(button);
+  });
+
   it('activates a tab picked from the overflow list', async () => {
     navWidth = navWidthFor(4);
     const { onTabClick } = renderStrip();
@@ -468,6 +494,26 @@ describe('PowerTabNavList', () => {
       await user.unhover(button);
       await user.hover(button);
 
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('does not show by itself when the button returns after every tab fitted', async () => {
+      navWidth = navWidthFor(4);
+      const { rerenderWith } = renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const button = screen.getByRole('button', { name: /^More tabs/ });
+      await user.click(button);
+      // Hovering the button while the list is open asks for the tooltip, which the open list hides
+      await user.unhover(button);
+      await user.hover(button);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      // Every tab fits: the list and its button go away; then tabs overflow again
+      rerenderWith({ panes: panes(KEYS.slice(0, 3)) });
+      expect(screen.queryByRole('button', { name: /^More tabs/ })).toBeNull();
+      rerenderWith({ panes: panes(KEYS) });
+
+      expect(screen.getByRole('button', { name: /^More tabs/ })).toBeInTheDocument();
       expect(screen.queryByRole('tooltip')).toBeNull();
     });
 
