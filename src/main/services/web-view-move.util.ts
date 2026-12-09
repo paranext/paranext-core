@@ -339,10 +339,7 @@ async function moveCapturedWebView(
     // claims the caret only once something later raises that window, at a moment the user never
     // associated with this move.
     const { placement } = target;
-    adoptIntoDestination = (definition) =>
-      placement
-        ? shard.adoptWebView(definition, undefined, placement)
-        : shard.adoptWebView(definition);
+    adoptIntoDestination = (definition) => shard.adoptWebView(definition, undefined, placement);
   }
 
   let captured: SavedWebViewDefinition | undefined;
