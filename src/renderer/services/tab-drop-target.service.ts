@@ -11,6 +11,7 @@ import { ClientPoint, TabDropPlacement, TabDropResolution } from '@shared/models
 import { logger } from '@shared/services/logger.service';
 import { getCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 import { resolveCrossWindowDrop } from '@renderer/components/docking/cross-window-drop-target.util';
+import { clearDropRect } from '@renderer/components/docking/tab-bar-drop-zone.util';
 
 /**
  * OS pointer events that show the pointer is over this window. Any of them counts: which one the OS
@@ -106,11 +107,8 @@ function clearDropIndicator(): void {
   if (shownSessionId === undefined) return;
   shownSessionId = undefined;
   try {
-    // rc-dock types `element` as non-nullable, but its own drop targets pass `null` with `'remove'`
-    // (`DockDropEdge`, `TabCache`), and `'remove'` never reads it
-    // @ts-expect-error ts(2345) - see the comment above
-    // eslint-disable-next-line no-null/no-null -- required by rc-dock's own `setDropRect` contract
-    getCrossWindowDock()?.setDropRect(null, 'remove', dropIndicatorSource);
+    const dock = getCrossWindowDock();
+    if (dock) clearDropRect(dock, dropIndicatorSource);
   } catch (e) {
     logger.warn(`Could not remove the drop indicator for a tab dragged in: ${getErrorMessage(e)}`);
   }
