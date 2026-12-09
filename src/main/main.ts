@@ -916,6 +916,7 @@ async function main() {
         screen.getAllDisplays(),
         screen.getPrimaryDisplay(),
       );
+    // A torn-off window's computed size gives way to --window-size below; only automation passes it
     else if (creationOptions.initialBounds) boundsState = { bounds: creationOptions.initialBounds };
 
     // If --window-size (or --windowSize) is specified, use those dimensions instead of the saved
