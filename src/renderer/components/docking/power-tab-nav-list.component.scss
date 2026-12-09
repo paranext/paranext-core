@@ -198,6 +198,13 @@ $overflow-button-gap: 2px;
 .power-tab-overflow-list .dock-dropdown-menu-item {
   display: flex;
 
+  // The row the arrow keys reached looks like a hovered row (dock-layout-wrapper.component.scss).
+  // The menu's own highlight classes sit in a CSS layer, so the rows' unlayered background there
+  // would hide them.
+  &[data-highlighted] {
+    background-color: var(--accent);
+  }
+
   > * {
     flex: 1 1 auto;
     min-width: 0;
