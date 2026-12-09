@@ -210,6 +210,18 @@ describe('shouldHandleEmptyDockedArea', () => {
     expect(await answers()).toEqual([true]);
   });
 
+  it('answers true when a new tab opens floating while the docked area is already empty', async () => {
+    const { move, answers } = renderDock([]);
+    await move(tab('G'), NO_TARGET, 'float', FLOAT_POSITION);
+    expect(await answers()).toEqual([true]);
+  });
+
+  it('answers false when a new tab opens floating while a tab stays docked', async () => {
+    const { move, answers } = renderDock(['T']);
+    await move(tab('G'), NO_TARGET, 'float', FLOAT_POSITION);
+    expect(await answers()).toEqual([false]);
+  });
+
   it('answers false when a tab joins or moves within a float while the docked area is already empty', async () => {
     const { find, move, answers } = renderDock([]);
     // A new tab joins the float, then moves ahead of the float's other tab
