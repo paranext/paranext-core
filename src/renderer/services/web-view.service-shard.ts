@@ -4183,12 +4183,18 @@ const PLACE_ADOPTED_TAB_PAINT_WAITS = 5;
  * tab, or into a new tab group on one side. A move that cannot be made leaves the tab in the tab
  * group it opened into, which is still in the window the user dropped it on; a placement is never
  * worth failing an adopt that already succeeded.
+ *
+ * @returns Whether the tab was moved to the placement; `false` when the dock is not ready, the
+ *   placement cannot be applied, or applying it throws
  */
-async function placeAdoptedTab(webViewId: WebViewId, placement: TabDropPlacement): Promise<void> {
+async function placeAdoptedTab(
+  webViewId: WebViewId,
+  placement: TabDropPlacement,
+): Promise<boolean> {
   const dock = getCrossWindowDock();
   if (!dock) {
     logger.warn(`Could not place dropped web view ${webViewId}: this window's dock is not ready`);
-    return;
+    return false;
   }
   // rc-dock answers `find` from the layout it last set until React renders the dock, and from React
   // state after that, so the tab the open just docked is normally found at once. A render that has
@@ -4204,9 +4210,10 @@ async function placeAdoptedTab(webViewId: WebViewId, placement: TabDropPlacement
     // eslint-disable-next-line no-await-in-loop
     await withTimeout(waitForNextPaint, PAINT_WAIT_TIMEOUT_MS);
   try {
-    placeTabInDock(dock, webViewId, placement);
+    return placeTabInDock(dock, webViewId, placement);
   } catch (e) {
     logger.warn(`Could not place dropped web view ${webViewId}: ${getErrorMessage(e)}`);
+    return false;
   }
 }
 
@@ -4294,9 +4301,13 @@ async function adoptWebView(
     if (
       adoptedId &&
       checkedPlacement &&
-      (checkedPlacement.kind === 'split' || checkedPlacement.nextTo)
+      (checkedPlacement.kind === 'split' || checkedPlacement.nextTo) &&
+      !(await placeAdoptedTab(adoptedId, checkedPlacement))
     )
-      await placeAdoptedTab(adoptedId, checkedPlacement);
+      // Info, not a warning: the adopt itself succeeded, and the reason was already logged
+      logger.info(
+        `Adopted web view ${adoptedId} stays in the tab group it opened into: its drop placement could not be applied`,
+      );
     // A provider that declines returns no id, which is a failed adopt like any other: the seed is
     // a write this window would not otherwise have made, and it persists as soon as it is made
     if (!adoptedId && wasStateSeeded)

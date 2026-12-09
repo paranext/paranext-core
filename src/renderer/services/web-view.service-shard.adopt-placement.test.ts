@@ -14,6 +14,7 @@ globalThis.processType = ProcessType.Renderer;
 
 const mocks = vi.hoisted(() => ({
   networkRequest: vi.fn(),
+  loggerInfo: vi.fn(),
   loggerWarn: vi.fn(),
 }));
 
@@ -28,9 +29,9 @@ vi.mock('@shared/services/settings.service', () => ({
     subscribe: vi.fn(async () => async () => true),
   },
 }));
-// A factory, so the warnings the placement path writes can be asserted on
+// A factory, so the lines the placement path logs can be asserted on
 vi.mock('@shared/services/logger.service', () => ({
-  logger: { debug: vi.fn(), info: vi.fn(), warn: mocks.loggerWarn, error: vi.fn() },
+  logger: { debug: vi.fn(), info: mocks.loggerInfo, warn: mocks.loggerWarn, error: vi.fn() },
 }));
 vi.mock('@shared/services/network.service', () => ({
   createBufferedNetworkEventEmitter: () => ({ emit: vi.fn(), dispose: vi.fn() }),
@@ -80,6 +81,13 @@ type AdoptingShard = {
 };
 
 const MOVED_VIEW: SavedWebViewDefinition = { id: 'moved-view', webViewType: 'test.type' };
+
+/** The info lines saying an adopted tab stayed where it opened because its placement missed */
+function missedPlacementInfoLines() {
+  return mocks.loggerInfo.mock.calls.filter(([message]) =>
+    /moved-view stays in the tab group it opened into/i.test(String(message)),
+  );
+}
 
 /** A tab already in `group-1`, which a drop on its tab header places the adopted tab beside */
 const NEIGHBOR_TAB_ID = 'neighbor-tab';
@@ -192,16 +200,20 @@ async function startWindowWithCrossWindowDock() {
   await vi.waitFor(() => expect(loadedLayouts.length).toBe(1));
 
   const crossWindowDock = makeCrossWindowDock();
-  registerCrossWindowDock(crossWindowDock.dock);
+  const unregisterCrossWindowDock = registerCrossWindowDock(crossWindowDock.dock);
   const [, shard] = vi.mocked(networkObjectService.set).mock.calls[0];
   return {
     module,
     shard: shard as unknown as AdoptingShard,
     crossWindowDock,
+    unregisterCrossWindowDock,
     /** The layout each adopted web view was docked with, by web view id */
     layoutOf: (webViewId: string) => adds.find(({ webView }) => webView.id === webViewId)?.layout,
   };
 }
+
+/** A window {@link startWindowWithCrossWindowDock} started */
+type StartedWindow = Awaited<ReturnType<typeof startWindowWithCrossWindowDock>>;
 
 // Starting the shard deletes `globalThis.open` so web views cannot make popups. That is a one-way
 // change to the real `window`, which these tests share across every re-import.
@@ -304,7 +316,49 @@ describe('adoptWebView with a placement from a cross-window drop', () => {
       expect.objectContaining({ id: NEIGHBOR_TAB_ID }),
       'before-tab',
     );
+    expect(missedPlacementInfoLines()).toHaveLength(0);
   });
+
+  test.each([
+    [
+      'its neighbor tab has gone',
+      {
+        kind: 'join',
+        tabGroupId: 'group-1',
+        nextTo: { tabId: 'closed-tab', position: 'after-tab' },
+      },
+      () => {},
+    ],
+    [
+      'moving the tab throws',
+      { kind: 'split', tabGroupId: 'group-1', side: 'left' },
+      ({ crossWindowDock }: StartedWindow) => {
+        crossWindowDock.dockMove.mockImplementation(() => {
+          throw new Error('dock in a bad state');
+        });
+      },
+    ],
+    [
+      'the dock is not ready',
+      { kind: 'split', tabGroupId: 'group-1', side: 'left' },
+      ({ unregisterCrossWindowDock }: StartedWindow) => {
+        unregisterCrossWindowDock();
+      },
+    ],
+  ])(
+    'a placement that cannot be applied (%s) still adopts, and says the tab stayed put',
+    async (_, placement, breakPlacement) => {
+      const started = await startWindowWithCrossWindowDock();
+      started.crossWindowDock.commitAdoptedTab();
+      breakPlacement(started);
+
+      await expect(started.shard.adoptWebView(MOVED_VIEW, undefined, placement)).resolves.toBe(
+        'moved-view',
+      );
+
+      expect(missedPlacementInfoLines()).toHaveLength(1);
+    },
+  );
 
   test('gives up on a tab the dock never shows, leaving it where the open put it', async () => {
     const { shard, crossWindowDock } = await startWindowWithCrossWindowDock();

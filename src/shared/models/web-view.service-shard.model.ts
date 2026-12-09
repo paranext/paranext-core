@@ -165,7 +165,9 @@ export interface WebViewServiceShard extends WebViewServiceType {
    *   created this window without activating it and the user has not activated it since
    * @param placement Where a tab dropped into this window from another one lands. Without it the
    *   web view opens where a move from the tab menu puts it. A placement whose tab group is no
-   *   longer in this window is logged and the web view opens there instead
+   *   longer in this window is logged and the web view opens there instead. A placement that cannot
+   *   be applied once the web view has opened (its neighbor tab has gone, say) is logged, leaves
+   *   the tab in the tab group it opened into, and still returns the web view's id
    * @returns Id of the web view this window now holds, or `undefined` if the provider declined
    * @throws If the definition does not carry a non-empty `id` and `webViewType`, or if `state` is
    *   present and is not a plain serializable object. Reachable from any process, so it checks
