@@ -8,6 +8,10 @@
 $tab-bar-extra-gap: vars.$space--sm;
 // Width and height of the tab bar's panel buttons ("+" and the overflow "more" button).
 $panel-button-size: 30px;
+// Width and height of a panel button's icon (`%panel-button-base` in dock-panel-button-base.scss).
+// The never-scrolling tab list's measuring row (power-tab-nav-list.component.scss) reserves the
+// same width for the overflow button's icon.
+$panel-button-icon-size: 1rem;
 // `.dock-bar`'s inline padding, the space between the last button and the bar's end.
 $tab-bar-padding-inline: vars.$space--xs;
 // Full height of the tab bar: the tab row drives it. `.dock-tab`'s own height

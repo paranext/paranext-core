@@ -54,7 +54,6 @@
 // The overflow button: its icon and, after it, how many tabs are in the overflow list. It is
 // wider than the other panel buttons, so it gets its own layout here, which the measuring row's copy
 // shares (`.power-tab-overflow-button-layout`) so the run reserves exactly its width.
-$overflow-button-icon-size: 1rem;
 $overflow-button-padding-inline: vars.$space--xs;
 $overflow-button-gap: 2px;
 
@@ -165,7 +164,7 @@ $overflow-button-gap: 2px;
 
 .power-tab-floor-probe-more-icon {
   flex: none;
-  width: $overflow-button-icon-size;
+  width: tab-bar-metrics.$panel-button-icon-size;
 }
 
 // The overflow list's rows sit in a plain list; rc-dock's stylesheet styles each row
