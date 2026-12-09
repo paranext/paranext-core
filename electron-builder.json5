@@ -82,6 +82,9 @@
       {
         from: './c-sharp/bin/Release/net10.0/publish/linux-x64/',
         to: './dotnet/',
+        // SPIKE: the publish output holds the BUILD MACHINE's ICU, which only fits a snap whose
+        // base is the same Ubuntu release. Leave it out; the snap's GNOME platform supplies ICU.
+        filter: ['**/*', '!libicu*'],
       },
     ],
   },
