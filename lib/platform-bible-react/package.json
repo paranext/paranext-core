@@ -110,7 +110,6 @@
     "@babel/preset-react": "^7.26.3",
     "@babel/preset-typescript": "^7.26.0",
     "@dreamsicle.io/stylelint-config-tailwindcss": "^1.2.2",
-    "@senojs/rollup-plugin-style-inject": "^0.2.3",
     "@tailwindcss/postcss": "^4.0.0",
     "@tailwindcss/typography": "^0.5.16",
     "@tailwindcss/vite": "^4.0.0",

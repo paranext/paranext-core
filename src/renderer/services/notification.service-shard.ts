@@ -63,6 +63,9 @@ async function send(notification: PlatformNotification): Promise<string | number
   } catch (e) {
     notificationString = `<error stringifying notification: ${e}>`;
   }
+  // `e2e-tests/fixtures/toast-recorder.ts` reads each notification's id from this line in the
+  // renderer's console, to dismiss every toast between steps: keep its wording up to the JSON and a
+  // level the console shows. `notification.service-shard.test.ts` pins the form.
   logger.info(`Notification service shard received notification: ${notificationString}`);
 
   const { notificationId } = notification;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using SIL.Scripture;
 
 namespace Paranext.DataProvider.EnhancedResources;
@@ -190,7 +191,7 @@ internal sealed class DictionaryService(DictionaryData data, IMarbleBookTokenPro
 
             items.Add(
                 new DictionaryDisplayItem(
-                    TokenId: token.Index.ToString(),
+                    TokenId: token.Index.ToString(CultureInfo.InvariantCulture),
                     EntryId: lemmaKey,
                     Term: lemma,
                     SourceText: token.Text ?? "",
@@ -278,7 +279,7 @@ internal sealed class DictionaryService(DictionaryData data, IMarbleBookTokenPro
         return sense.Glosses.FirstOrDefault()?.Text ?? "";
     }
 
-    private static IList<string> BuildGlossesForLanguage(
+    private static List<string> BuildGlossesForLanguage(
         DictionaryEntryRecord? entry,
         string glossLanguage
     )

@@ -6,10 +6,10 @@ name: Test
 
 on:
   push:
-    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+    branches: ['main', 'release-prep', 'hotfix-*']
   pull_request:
     # The branches below should be a subset of the branches above
-    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+    branches: ['main', 'release-prep', 'hotfix-*']
   workflow_dispatch:
     inputs:
       debug_enabled:
@@ -315,6 +315,14 @@ jobs:
         timeout-minutes: 90
         run: dotnet test c-sharp-tests/c-sharp-tests.csproj
 
+      # The tests for the PNX analyzers. Nothing else builds this project: the data provider loads
+      # the analyzers themselves, not their tests. Linux only, since the analyzers run on Roslyn
+      # alone and behave the same on every platform.
+      - name: dotnet analyzer tests
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: dotnet test c-sharp/Paranext.Analyzers.Tests/Paranext.Analyzers.Tests.csproj
+
       - name: Install Playwright Browsers
         timeout-minutes: 90
         run: npx playwright install --with-deps
@@ -369,6 +377,27 @@ jobs:
           dotnet tool restore
           dotnet csharpier --check .
 
+      # Fails on any .NET analyzer warning (CA, IDE and the custom PNX rules) in the projects under
+      # c-sharp/. Their builds report these as warnings (Directory.Build.props), so local and IDE
+      # builds still succeed; only this step makes them fail. Compiler (CS) and NuGet (NU) warnings
+      # don't fail it. The two builds cover all three projects under c-sharp/ (the analyzer tests
+      # reference the analyzers) and leave out c-sharp-tests, which the analyzers don't cover.
+      # --no-incremental, because an up-to-date project prints no warnings.
+      - name: check .NET analyzer warnings
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/dotnet-analyzer-build.log"
+          for project in c-sharp/ParanextDataProvider.csproj c-sharp/Paranext.Analyzers.Tests/Paranext.Analyzers.Tests.csproj; do
+            dotnet build "$project" --no-incremental -tl:off -clp:NoSummary 2>&1 | tee -a "$log"
+          done
+          if grep -E ': warning (CA|IDE|PNX)[0-9]+:' "$log" | sort -u | grep .; then
+            echo "::error::Fix the .NET analyzer warnings above, or suppress each at its site with a reason."
+            exit 1
+          fi
+          echo "No .NET analyzer warnings"
+
       - name: check JS/TS formatting
         if: ${{ runner.os == 'Linux' }}
         run: npm run format:check
@@ -376,6 +405,13 @@ jobs:
       - name: check JS/TS linting
         if: ${{ runner.os == 'Linux' }}
         run: npm run lint
+
+      # The stricter .eslintrc.strict.js rules, on every TypeScript file outside lib/, extensions
+      # included. Errors fail the step; warnings don't. Scope and the lib/ decision:
+      # adr-pre-commit-runs-only-fast-staged-checks in .context/standards/Architecture-Decisions.md.
+      - name: check strict lint rules
+        if: ${{ runner.os == 'Linux' }}
+        run: npm run lint:strict
 
       - name: check packaging
         id: packaging

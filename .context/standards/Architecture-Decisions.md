@@ -3965,6 +3965,63 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   sentence alone and it must look the same either way. The reasoning is in the 2026-10-22 amendment
   to `adr-resource-missing-book-message`.
 
+## adr-extension-data-is-strict-utf-8: Extension data that is not valid UTF-8 fails the read with `DATA_LOSS`; nothing is replaced with U+FFFD in either direction
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** `ParatextProjectDataProvider.GetExtensionData` decoded with `Encoding.UTF8`, which
+  turns invalid bytes into U+FFFD without a word. A caller could not tell a corrupt document from a
+  good one. The usual read-modify-write then saved the damaged text, and Send/Receive committed it
+  to every clone. The write side used the same encoding, which turns an unpaired surrogate into
+  U+FFFD the same way.
+- **Decision:** One strict encoding serves both directions:
+  `UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true)`.
+  - A read of bytes that are not valid UTF-8 throws an `InvalidDataException` carrying
+    `PlatformErrorCodes.DataLoss`, so a TypeScript caller gets a `PlatformError` with
+    `code: 'DATA_LOSS'` (`adr-platform-error-code-crosses-json-rpc`). The message names the
+    extension and data qualifier, never a file path.
+  - A write of text holding an unpaired surrogate throws an `ArgumentException` carrying
+    `InvalidArgument`. The text is encoded before the document is opened, so a refused write never
+    truncates what is stored.
+  - A write of `null` throws an `ArgumentNullException` carrying `InvalidArgument` instead of
+    clearing the document, because a JavaScript caller's `undefined` arrives as `null`. Passing ""
+    clears a document.
+  - An absent document still reads as "", and writes still start with a byte order mark.
+  - The extension host check runner treats a denied-results list that is rejected with `DATA_LOSS`
+    or is not valid JSON as "nothing marked denied" for the job and logs it once. A write cut off
+    partway leaves either kind, depending on whether the cut split a character. The runner caches
+    nothing for such a list, so a later deny or allow fails instead of saving a fresh list over the
+    unreadable one.
+  - That deny or allow rejects with `(DENIED_RESULTS_UNREADABLE)` in its message, and the checks
+    side panel shows a warning for it. A message marker is used because a code does not survive the
+    TypeScript handler hops (`adr-platform-error-code-crosses-json-rpc`).
+  - Any other failure to read that list fails the check as before. That failure may clear up on a
+    rerun, and treating it like a corrupt list would show denied results as active.
+- **Alternatives:**
+  - *A strict encoding without a byte order mark.* Rejected: `StreamReader`'s byte order mark
+    detection then swaps in the lenient `Encoding.UTF8` for any document that starts with the mark,
+    which is every document this provider has written.
+  - *Return the raw bytes, or a "corrupt" flag, instead of throwing.* Rejected: it changes the
+    method's type for every PDP, and a caller that ignores the flag is back to saving damage.
+  - *Turn off byte order mark detection.* It would make reads reject a document with a UTF-16 or
+    UTF-32 byte order mark too, but a valid UTF-16 document would then fail instead of reading
+    losslessly. Rejected; the docs state the exception instead.
+  - *Strict reads only.* Workable, since the writer's replacement always produced valid UTF-8, but
+    the writer would still silently replace characters. One encoding keeps reads and writes in step.
+- **Consequences:**
+  - Every `getExtensionData` caller must treat a rejection as "unknown contents", never as an empty
+    document to overwrite; the TypeScript docs say so.
+  - Recovering a corrupt document is left to the user or a future repair tool; the provider offers
+    no lenient read.
+  - Strict reads do not protect against a write cut off partway: `SetExtensionData` truncates the
+    file and rewrites it in place. A cut that splits a multi-byte character reads as `DATA_LOSS`;
+    any other cut reads as valid but truncated text. Atomic writes (a temporary file, then
+    `File.Replace`) are a separate change.
+  - A document starting with a UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    encoding, as before. This provider never writes one.
+  - An unpaired surrogate sent from TypeScript is refused earlier, when the JSON-RPC request is
+    deserialized. Only in-process C# callers reach the `InvalidArgument` write error.
+
 ## adr-extension-host-exits-on-lost-connection: The extension host exits when its connection to main dies; main relays the stop to every window, and the user restarts it
 
 - **Date:** 2026-10-14
@@ -6137,6 +6194,100 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   blocks the certificates itself.
 - **Source:** PR #2938
 
+## adr-library-dist-merge-friendly: platform-bible-react/utils commit a merge-friendly dist, kept current by a check-only CI status
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** `platform-bible-react` and `platform-bible-utils` commit their built `dist/` because
+  eight consumer repos load it through `file:` links and through CI checkouts of `main`. Any two
+  branches that each rebuilt a library conflicted in `dist/` even when their source changes were
+  unrelated, for three reasons (measured 2026-11-19): the source maps were single lines of up to
+  1.3 MB, the `.cjs` output was minified, and chunk names carried a content hash, so two branches
+  added different files and deleted the same old one. In an experiment merging two independent
+  component changes, 16 `dist/` files conflicted with the old settings and none with merge-friendly
+  settings, and the merged `dist/` was byte-identical to a fresh build. `dist/` also shrank from
+  9.2-12 MB to about 2.8 MB. Nothing noticed a forgotten rebuild, so a source change could fail to
+  ship.
+- **Decision:** (1) Both builds emit line-by-line output: no minification (including Tailwind's own
+  CSS minification, set in pbr's `vite.config.ts`), pbr's injected CSS in import order (an in-repo
+  plugin, `scripts/inject-css.vite-plugin.ts`, replaced `@senojs/rollup-plugin-style-inject`, which
+  ordered stylesheets by which finished loading first, so builds differed under load; build-only, so
+  Storybook and Vitest keep their CSS), unhashed chunk
+  names
+  (`<name>.js` / `<name>.cjs`), real names for the exports shared between entries and chunks
+  (`minifyInternalExports: false`, so adding one does not rename the rest), and source maps generated by every build but gitignored
+  (`lib/platform-bible-*/dist/*.map`), so the committed files end with the same
+  `//# sourceMappingURL=` comment everywhere. (2) Core keeps loading the committed `dist/`; nothing
+  changes for consumers. (3) A check-only CI status, `Library dist current`, merges the PR into its
+  base tip, rebuilds both libraries, compares `dist/` and smoke-loads it. It reports only through the
+  commit status API (a same-named check run would make GitHub require both, and a pending status
+  would never clear). A separate workflow posts the status from default-branch code, and the check
+  itself runs PR code with a read-only token (`library-dist-check.yml`, `library-dist-report.yml`).
+  The split exists because: a fork PR always gets a read-only token, so a check that posted its own
+  status could never post one there and a required status would block every fork PR; the posting
+  workflow runs on `workflow_run`, which GitHub always runs from the default branch's copy, so a PR
+  cannot change what posts the status (and a PR that adds these workflows shows no status until
+  merge); and building PR code in a job holding a write token would hand that token to the PR's
+  code, so the build stays read-only and only its result file crosses over, treated as untrusted
+  data. It does not protect against same-repo PRs, which already run with a write token in
+  `test.yml` and could add a workflow of their own; their authors already have push access.
+  (4) After a library change lands on a base branch, every open library PR into it is marked pending
+  first, and then each one's own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
+  when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
+  branch's context. Runs still in progress are all cancelled first and waited for together, and a PR
+  whose head moved since it was listed is skipped, since the new head's own run checks it. Check runs
+  are grouped per PR and head commit, so a newer run at the same commit replaces an older one but
+  nothing cancels a newer commit's check. Each run checks the commit it was started for, against the
+  base looked up when it starts; a run whose commit is no longer the PR's head stops without
+  building, and the report posts nothing for it, or, if that commit is the head again by then, a
+  failure asking for a re-run. Only a run that wrote a real result can post success. A "library change" is anything that can change the build output, fail the build or
+  change the check (`isLibraryPath`: the library folders, root build config, install inputs such as
+  `dev-packages.json` and `patches/`, `.gitignore` and `.gitattributes`, the generated
+  `themes.data.json`, and the check's own scripts and workflow), including a file moved out of a
+  library folder. Library builds may write outside `dist/` (pbr writes
+  `src/shared/data/themes.data.json`), and everything they write must be committed, so the comparison
+  covers every file the build changes anywhere in the working tree, not only `dist/`. The final check
+  on the branch itself goes red if its build output is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
+  Windows, macOS and Linux and compares (`library-dist-determinism.yml`), after library changes
+  reach `main` and, not required, on PRs that change build tooling. Local check:
+  `npm run verify:library-dist`.
+- **Alternatives:** A pushing bot that rebuilds and commits `dist/` on PRs: deferred, since it needs
+  a GitHub App token and merge logic, and can be added on top of the check later. CI rebuilding and
+  committing `dist/` on `main` only: needs an identity able to push to protected `main`, and leaves
+  `main` stale for minutes after every merge. Untracked `dist/`: all eight consumer repos would have
+  to change. nx or build caching: does not fix conflicts by itself; moved to PT-2690. Building core
+  from the libraries' source through webpack aliases for hot reload: rejected (hot reload itself is
+  not; it stays open under PT-2631, planned as a library `vite build --watch` during `npm start`)
+  because core would
+  then run webpack's build while consumers run Vite's, so Vite-only problems (externals, CSS
+  injection order, chunk naming, `.cjs`) would no longer be exercised by core's app or e2e tests.
+- **Consequences:** Rebuilding and committing `dist/` stays a manual step; forgetting it fails the
+  check. Conflicts are reduced, not eliminated: changes landing close together in the output
+  (adjacent export names, the same component) still conflict and are resolved by deleting `dist/`,
+  rebuilding and committing. A race of a few seconds remains between a library merge and the re-check
+  marking open PRs pending; a PR can merge in that window, the final check on `main` goes red, and
+  it is fixed by hand with a rebuild PR. A PR whose check run is still running when a library change
+  lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
+  fail, and any later error (check runs that cannot be listed, a cancel that does not finish, a
+  refused re-run) marks it failed with "push a commit to run the check again", so an error never
+  leaves a success checked against the old base tip. A PR with no usable check run at its head
+  commit is not a re-check error and does not fail the re-check job, but it is still marked failed
+  ("Not checked yet; merge the base branch (resolving any conflicts) or push a commit to run the
+  check"). This case is permanent, not only a leftover from heads pushed before the check existed:
+  GitHub starts no `pull_request` workflow while a PR has a merge conflict or for a `[skip ci]`
+  commit, so a conflicted PR is not checked until its conflicts are resolved. Failing the job here
+  would turn the re-check on `main` red whenever any library PR has a conflict. If the re-check job
+  itself dies (timeout, cancellation, lost runner), a follow-up job fails every PR still showing its
+  pending status. A commit status belongs to a commit, not a PR, so one head commit open as PRs into two
+  bases shares one status, and the last check to finish sets it for both; the re-check re-runs each
+  PR's own run. Builds must be byte-identical on every OS, or the check fails for developers on
+  another OS; the determinism workflow watches this.
+  Transition: landing the new output rewrote every file in both `dist/` folders, so a branch open at
+  that moment with `dist/` changes conflicts once; its author deletes `dist/`, runs
+  `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
+  check on `main` is a repository-settings change outside the code.
+- **Source:** PT-2631
+
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default
 
 - **Date:** 2026-09-10
@@ -6181,7 +6332,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   reads the committed `lib/platform-bible-react/dist/`, which no CI step rebuilds, so a newly
   exported array is covered only once the library is rebuilt and the rebuilt bundle committed —
   meaning a skipped fourth step can still reach main until that rebuild lands. Revisit if the
-  fixture becomes generated (alternative c), which would make most of the guard redundant.
+  fixture becomes generated (alternative c), which would make most of the guard redundant. The
+  committed `dist/` it reads is now kept current by the `Library dist current` check (see
+  `adr-library-dist-merge-friendly`).
 - **Source:** PR #2664
 
 ## adr-licensing-boundary: Platform.Bible is AGPL-3.0-or-later, with an MIT carve-out drawn by runtime linking
@@ -6336,6 +6489,64 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the four themes, so an inter-thread gap stops reading as separation and a divider becomes
   load-bearing. **Revisit** for any list row whose background already carries state — the same
   overload is the general case, not a comments-specific one.
+
+## adr-localized-string-resolution-helper: One predicate decides whether a localized value can be shown, and it lives in `platform-bible-utils`
+
+- **Date:** 2026-09-17
+- **Status:** Accepted (current approach)
+- **Context:** `useLocalizedStrings` seeds its state with `defaultState[key] = key`
+  (`src/renderer/hooks/papi-hooks/use-localized-strings-hook.ts`), returns that seed for the whole
+  first render pass, and returns it permanently if the localization provider errors. An unresolved
+  lookup is therefore the literal `'%some_key%'` — a defined, non-empty string — so the common
+  `localizedStrings[key] ?? 'Default'` idiom never falls back and renders the raw key at the user.
+  The predicate that catches this existed in three divergent copies: `resolveLocalizedString` in
+  `lib/platform-bible-react/src/utils/localization.util.ts`, `localizedOrEnglish` +
+  `createCrashedViewLocalizer` in `src/renderer/components/`, and a same-named but
+  different-signature `resolveLocalizedString(map, key)` in
+  `extensions/src/platform-scripture-editor/src/scripture-text-grid/view-options-notice.utils.ts`.
+  The hook is not the only producer of a raw key, and fixing it alone would not have worked:
+  `getLocalizedString`/`getLocalizedStrings` in
+  `src/extension-host/services/localization.service-host.ts` also return `localizeKey` itself when
+  nothing resolves in any requested or fallback language, and that is a pinned contract
+  (`localization.service-host.test.ts`, "Keys returned with localizeKeys that do not exist"). A raw
+  key therefore arrives from two independent layers, which is the strongest argument for judging the
+  *value* rather than patching a producer — and a maintainer who reads the seed as the whole root
+  cause will go fix the wrong layer.
+- **Decision:** One implementation in `lib/platform-bible-utils/src/localization.util.ts` —
+  `isResolvedLocalizedValue`, plus the two readers built on it: `resolveLocalizedString` (value +
+  fallback, for a caller that owns English text) and `localizedStringOrUndefined` (map + key, for a
+  caller with no fallback to offer that must pass the absence onward). Exported from the stable
+  `index.ts` and imported from there by every consumer, React and non-React alike.
+  `platform-bible-react/experimental` deliberately does NOT re-export them: a second import path for
+  the symbol whose whole purpose is one canonical home would have to be reasoned about on two
+  published surfaces at every future signature change, and would contradict the import path the lint
+  rule names. All three prior copies collapse onto these — including the `platform-scripture-editor`
+  helper whose name collided, which is deleted outright rather than renamed once its body became a
+  pass-through.
+- **Alternatives:** (a) keep it in `platform-bible-react/experimental` — rejected: the renderer and
+  any non-React consumer cannot reach it without inverting the workspace dependency
+  (`platform-bible-react` depends on `platform-bible-utils`, not the reverse). (b) Move it but leave
+  the private copies — rejected: three implementations of one rule drift, which is how the
+  signature collision arose. (c) Export from `platform-bible-utils/experimental` — rejected: the
+  lint rule names this import path in its message, and pointing contributors at a no-guarantees
+  tier is a bad trade for a one-boolean contract. (d) Fix it at the producer instead — have
+  `getLocalizedStrings` omit unresolved keys so absence becomes representable and `??` starts working
+  — rejected: it is a breaking change to a contract pinned by tests and relied on by callers that
+  expect every requested key present, it would not help the hook's own seed, and it trades a
+  value-shape test every consumer can apply locally for a cross-process behavior change. Worth
+  revisiting if the two-producer split ever becomes a maintenance problem in its own right.
+- **Consequences:** `platform-bible-utils` is the canonical import path, named by
+  `paranext/no-nullish-localized-fallback`. The collapsed copies widen their fallback path slightly:
+  they compared `value === key` (exact self-match), while `isResolvedLocalizedValue` rejects any
+  `%…%`-shaped value and any blank-or-whitespace string. `platform-bible-utils` and
+  `platform-bible-react` ship through committed `dist/`, and the root `npm run build` does not
+  rebuild either — a source change to this helper that is not accompanied by a rebuilt, committed
+  `dist/` does not ship. `platform-bible-react`'s bundle leaves `platform-bible-utils` external
+  (`import … from "platform-bible-utils"` in the `.js` bundles, `require("platform-bible-utils")` in
+  the `.cjs` twins, and a type import in `dist/index.d.ts`), so rebuilding utils does not by itself
+  require rebuilding react. **Revisit** if a consumer ever
+  needs to distinguish "absent" from "seeded with its key", which this predicate deliberately merges.
+- **Source:** PT-4673 / PR #2834, a follow-up from PR #2829 review finding 16.
 
 ## adr-log-file-writes-queued: Main's log file writes are queued and coalesced, trading tail durability for an event loop that never blocks on log disk I/O
 
@@ -9290,6 +9501,89 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   and a new view-dependent behavior must be added to one of the two helpers (or a sibling) rather
   than checked inline, or Simple and Power will drift apart.
 - **Source:** PT-4777.
+
+## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
+
+- **Date:** 2026-11-24
+- **Status:** Accepted, amended 2026-12-07 — CI now enforces both checks on every file in scope
+- **Context:** The stricter checks were tied to `ai/*` branch names: `.husky/pre-commit` ran an
+  extra set of checks only on `ai/*` branches, and `c-sharp/Directory.Build.props` switched the C#
+  analyzers on only when `.git/HEAD` named an `ai/` branch (which never matched in a git worktree,
+  where `.git` is a file). With `ai/main` merged into `main`, the branch names are retired, so the
+  checks had to either run everywhere or move. Measured on Windows in November 2026, the extra hook
+  checks added 53 s to a warm commit with one TypeScript and one C# file, 285 s cold, and 3–4
+  minutes of typecheck alone when a `lib/` file was staged (13 workspaces), on top of a hook that
+  already took over two minutes. Typecheck, the data provider build and its tests (`c-sharp-tests`),
+  formatting and the base ESLint config already run in CI (`.github/workflows/test.yml`). The
+  hook's `dotnet build` of `c-sharp/ParanextDataProvider.sln` was the only thing that compiled
+  `c-sharp/Paranext.Analyzers.Tests`, and nothing ran those tests. The hook's C# analyzer step
+  (`dotnet format analyzers … --verify-no-changes`) reported nothing even on files with known
+  analyzer warnings, so it enforced nothing.
+- **Decision:** The hook keeps only the two sub-second checks — localization keys and import
+  boundaries, in `.husky/lib/staged-file-checks.sh` — and runs them on every branch, on the lines a
+  commit adds rather than on whole files. A renamed file's unchanged lines do not count as added,
+  and neither do the lines a merge brings in from the other branch. The one exception: the boundary
+  check reads every line of a file moved into another process directory, since its imports are new
+  to that process. The localization check skips code that never ships (tests, test support,
+  Storybook) and comments, where placeholder keys are often made up. It counts a key as defined
+  where `shipped-locale-assets.test.ts` does (an English value, or a `fallbackKey` redirect onto
+  one), reading the staged string files, so a key must be committed with the code that uses it.
+  Whole files would block edits: as of 2026-11-24, 82 tracked files held `%…%` tokens with no defined key (mostly
+  placeholders in comments and tests) and 7 held imports the boundary check rejects. CI runs the
+  `.eslintrc.strict.js` rules on the TypeScript files a pull request changes outside `lib/` and
+  `extensions/` (the scope the hook used), and the analyzer tests, as steps in the Linux build job.
+  The C# analyzers (.NET Recommended, the PNX rules, `analyzers.globalconfig`) are on for every
+  build, as warnings.
+- **Alternatives:** Run all the extra checks in the hook on every branch — rejected: minutes per
+  commit, mostly repeating what CI already does. Keep the C# analyzers hook-only — rejected: the
+  hook step does not work, and the branch detection fails in worktrees. Run the `.eslintrc.strict.js`
+  rules on the whole repository in CI — rejected for now: existing violations would fail every
+  build (38 errors in 22 files outside `lib/` and `extensions/`, which were not counted), and
+  `src/` alone took 10 minutes locally. A separate CI job — rejected: a new check is not required
+  until a repository admin adds it to the ruleset, while a step in the existing Linux build job is
+  required already.
+- **Consequences:** Commits are no slower than before on most branches, and nothing depends on the
+  branch name. A pull request that touches a file with existing `.eslintrc.strict.js` errors must fix
+  them. The 94 existing C# analyzer warnings show in every build until they are fixed; nothing fails
+  a build on them yet. Since only added lines are read, a key renamed or removed in a string file is
+  not caught where an unchanged line still uses it; existing keys are deprecated rather than
+  removed (see "Existing Strings Are Immutable" in the Localization Guide), and
+  `shipped-locale-assets.test.ts` catches it for the keys `platform-bible-react` exports. Revisit
+  when the existing violations are fixed (open work: PT-5126): then the strict ESLint rules can
+  cover the whole repository, and CI can treat the analyzer warnings as errors.
+- **Source:** PT-5035.
+- **Amended 2026-12-07 (PT-5126, enforcement):** with the existing violations fixed, CI enforces
+  both checks, still as steps in the Linux build job.
+  - **Strict ESLint:** the step runs `npm run lint:strict` on every TypeScript file outside `lib/`,
+    on pull requests and on pushes to `main`, `release-prep` and `hotfix-*`, instead of only on the
+    files a pull request changes. Errors fail it; warnings do not. `extensions/` is in scope with no
+    rules or extensions deferred. The root `.eslintignore` skips it, so a second pass lints it with
+    `extensions/.eslintignore` instead, run from the repository root: ESLint resolves the `files`
+    globs of a `--config` file against the working directory, so from inside `extensions/` none of
+    the config's `extensions/src/**` overrides would apply. Measured on Windows in December 2026,
+    the two passes took 4 min 41 s and 2 min with no `--cache`, about as long as the whole
+    `npm run lint` step takes on CI's Linux runner (6 min 48 s), so the step is expected to stay
+    under the 10 minutes PT-5126 allowed before a faster setup (`--cache`, or a separate job) had to
+    be discussed. A separate job is still rejected, for the ruleset reason above.
+  - **`lib/` stays out.** The rules are written for app and extension code. `platform-bible-react`'s
+    overlay components use shadows by design, and its components take their user-facing strings
+    from their callers, so the localization rules would flag its defaults. Measured on 2026-12-07,
+    the `paranext/*` rules report 59 errors in `lib/`: 20 shadow errors in `platform-bible-react`
+    (14 in its shadcn-ui overlays), 38 color errors there (21 in Storybook files), and one string
+    comparison in `platform-bible-utils` (a `'[object RegExp]'` type tag). The library packages
+    also lint with their own ESLint setup; a strict run from the root uses the root setup instead,
+    which reports 888 more errors there from `import/*` rules, none of them real. Revisit if the
+    library wants the color rule for its own components, run with each package's own setup.
+  - **C# analyzers:** the "check .NET analyzer warnings" step builds the three projects under
+    `c-sharp/` and fails on any CA, IDE or PNX warning in the output. The projects still report them
+    as warnings, so local and IDE builds succeed, and compiler (CS) and NuGet (NU) warnings do not
+    fail the step. `c-sharp-tests/` stays out of scope, as before. Rejected: `error` severities in
+    `analyzers.globalconfig`, which would fail local builds too, and Paratext 10 Studio's, whose
+    repo patches add C# files to core's data provider; MSBuild's `WarningsAsErrors`,
+    which takes no wildcards, so every CA, IDE and PNX ID would need listing and a new one would
+    slip through; and `CodeAnalysisTreatWarningsAsErrors`, which covers only the CA rules.
+    `IDE0076` is on as a warning, so a `[SuppressMessage]` whose `Target` no longer names a member
+    fails the step too.
 
 ## adr-primary-window-owns-app-lifetime: The primary window's close decides whether the app quits; the role stays a role
 
@@ -12349,6 +12643,59 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   when the PT-3330 follow-up reshapes tab-bar dropping.
 - **Source:** Reported defect PT-3288; implemented in PR #2767 and its review.
 
+## adr-tab-group-center-join-app-side-target: The center of a tab group's content joins the group through an app-portalled drop target stacked above rc-dock's edge layer
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** In Power mode (`dropMode="edge"`, every group `floatable: false`), rc-dock's
+  `DockDropEdge` offers only splits: past its 30% split threshold `getDirection` answers `'float'`,
+  and with floating disabled the center of a tab group fell through to the nearest edge. The tab bar
+  was the only way to add a tab to an existing tab group (PT-3330). The same join/split decision is
+  also needed for a drag that arrives from another window, where rc-dock is not running the drag;
+  that caller applies its own "no bands" rule for floating and maximized tab groups.
+- **Decision:**
+  - **Rule:** `getTabGroupDropRegion`
+    (`src/renderer/components/docking/tab-group-drop-region.util.ts`) is a pure function of the tab
+    group's content rect and the pointer, returning `'join'` or a side. Its bands copy rc-dock's
+    rule (30% of the side, normalized by at most 500 px, so at most 150 px deep) and a grid test
+    pins its agreement with rc-dock's own `getDirection`.
+  - **Target:** the in-window target is `TabGroupJoinDropZone`, rendered through
+    `TabGroup.panelExtra` (Power mode only) and, for the length of a tab or tab-group drag,
+    portalled into the tab group's `.dock-panel` as a sibling of rc-dock's `.dock-drop-edge`. Its
+    frame covers the edge layer's rect, the target is inset from it by CSS `min(30%, 150px)` fed
+    from the function's constants, and it is stacked one above the edge layer's z-index, so
+    rc-dock's topmost-element hit test finds it in the center and the edge layer in the bands.
+  - **Refuses:** what `resolveTabBarDropZoneSource` refuses, plus a tab over its own tab group
+    (reordering within a group stays the tab bar's job) and a floating tab group being moved (a
+    float would otherwise dock at the first center it passes over; it docks only through a tab
+    bar), both decided 2026-12-03.
+  - **Drop:** `dockMove(source, panel, 'middle')`, which appends the tab as the last one and selects
+    it, the same as the tab-bar drop zone, overriding PT-3330's "front of the tab group".
+  - **No patch:** rc-dock is not patched (`adr-tab-bar-drop-zone-app-side-target`: patch for bugs,
+    build features app-side).
+- **Alternatives:** Patch `DockDropEdge.getDirection` to answer `'middle'` past the threshold —
+  rejected: a feature patch carried across every upgrade. Turn on `floatable` and intercept the
+  float drop — rejected: the center would then promise a float, and the drop handler is rc-dock's.
+  Portal the target into `.dock-drop-edge` itself, so a rejection falls through to the split —
+  rejected: rc-dock mounts and unmounts that layer per panel as the pointer moves, so the target
+  would have to follow it with a mutation observer. Render it inside the tab content — rejected: the
+  content can form its own stacking context, which would trap it below the edge layer. Size the
+  target in JavaScript at drag start — rejected: CSS percentages track a resize mid-drag for free.
+- **Consequences:** The app depends on `.dock-drop-edge`'s z-index (100) and rect, on
+  `DockPanel` rendering its drop layer last, and on `getDirection`'s rule; the docking README lists
+  them for upgrades, and the grid test fails if rc-dock's rule changes. A refused center drop (a tab
+  or tab group over its own tab group) shows no indicator, does nothing rather than splitting, and
+  shows rc-dock's not-allowed badge, because the hit test never reaches the edge layer beside the
+  target; a moved float passes through silently and keeps moving. Any tab over its own tab group's
+  center is refused, even one the tab bar's empty space would move to the end, so the center and
+  the tab bar answer a self-drop differently on purpose. The function decides the side only:
+  rc-dock's near-edge "depth" (splitting an ancestor row or column) stays in-window behaviour and
+  is not modelled for cross-window drops. A floating tab group gets the center target too, covering
+  its whole content, so a single tab dropped anywhere on a float joins it (rc-dock mounts no edge
+  layer in a float, so it has no bands to keep). Simple mode has no `panelExtra`, so no target.
+- **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by center drop,
+  tear-off, cross-window drag).
+
 ## adr-tab-menu-channel-and-window-naming: The tab context menu is a contribution channel, and a window is named by its content
 
 - **Date:** 2026-08-25
@@ -13234,6 +13581,78 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   resolved. Rejected alternative: deferring the decision one task and guessing from the active
   element, which could not tell a click elsewhere from Escape.
 - **Source:** PT-2989 (PR #2963); related PT-2205, PT-4627; prototype PR #2887.
+
+## adr-type-aware-lint-rules: `paranext` ESLint rules may require type information, and one registration in `.eslintrc.js` reaches the whole repo
+
+- **Date:** 2026-09-17
+- **Status:** Accepted (current approach)
+- **Context:** `paranext/no-nullish-localized-fallback` has to recognize a localized-strings map
+  however it is spelled. Measured across the repo (136 unique sites: 24 in `src/renderer`, 45 in
+  `lib/platform-bible-react`, 67 across 49 files in `extensions`), the identifier holding one is
+  `localizedStrings` (80 sites), `strings` (31), `stringsBag` (6), and a tail including
+  `stringsMap`, `langStrings` and `localizedStringsDefaulted` — while unrelated maps (`widths`,
+  `scrRefs`, `listeners`, `acc`) share the same syntactic shape. No rule in
+  `lib/eslint-plugin-paranext` was type-aware, and its shared `ruleTester` (`src/test.utils.ts`)
+  configures no `project`, so it could not type-check fixtures. Separately: `.eslintrc.js` (what
+  CI's `npm run lint` runs) loads the `paranext` plugin but enabled only `require-disable-comment`;
+  every other plugin rule lived in `.eslintrc.ai.js`, run by `lint:ai-strict`, which no workflow in
+  `.github/` invokes. And `extensions/.eslintrc.cjs` sets no `root: true`, so ESLint cascades it
+  onto the top-level `.eslintrc.js` rather than replacing it. One registration in `.eslintrc.js`
+  therefore reaches all 136 sites, including the 67 in `extensions` and the most important known
+  instance, the `t` lookup callback in
+  `extensions/src/platform-scripture/src/manage-books-dialog/manage-books-dialog.component.tsx`.
+  Confirm this by resolved config rather than by reading: `eslint --print-config` on an extension
+  file shows `paranext/require-disable-comment`, which only the root config enables.
+- **Decision:** The rule keys on the *type* of the indexed object (assignable to `LanguageStrings`,
+  or indexed by `LocalizeKey`), making it the plugin's first type-aware rule. `src/test.utils.ts`
+  gains a `typeAwareRuleTester` alongside the existing untyped one, backed by a fixture tsconfig in
+  `src/fixtures/`. The rule is registered at `warn` in `.eslintrc.js` alone (not in
+  `.eslintrc.ai.js`), and `extensions/.eslintrc.cjs` is left untouched. The cascade carries the rule
+  and both its story/test overrides onto extension source unchanged. A second registration there
+  would be redundant, and would have to live outside that file's `#region shared with
+  …paranext-extension-template` — which opens at line 1 and closes at the last line, so every rule
+  block inside it is template-shared — because `paranext-extension-template` cannot resolve the
+  plugin. Registering once in the root config avoids that divergence entirely rather than managing
+  it. A type-aware rule also throws when `ESLintUtils.getParserServices` is called on a file linted
+  without type information, which ESLint turns into a rule-loading failure that aborts the entire
+  run rather than skipping the file; this broke `npm run lint` once the rule was registered, because
+  `lib/browserslist-config-detect-electron` nulls `parserOptions.project` for `*.js` in its own
+  override. The rule now stands down — registers no listeners and returns — whenever type
+  information is unavailable, which is the general shape any future type-aware rule in this plugin
+  needs, and also makes `configs.recommended` safe for a downstream repo that lints without type
+  information.
+- **Alternatives:** (a) identifier-name heuristic — rejected: needs a curated regex over ambiguous
+  names (`strings`), still misses aliases, and false-positives on the unrelated tail. (b) Register
+  in `.eslintrc.ai.js` beside the sibling localization rules — rejected: no workflow runs
+  `lint:ai-strict`, so the rule would have near-zero teeth. (c) Register at `error` immediately —
+  rejected: forces the full site sweep into the same change. (d) Register the rule a second time in
+  `extensions/.eslintrc.cjs` as insurance against that file gaining `root: true` later — rejected:
+  it changes nothing today, and the only place it could live is outside the template-shared region,
+  where it buys a permanent divergence against a hypothetical. If that file ever does become a root
+  config, the same `--print-config` check that establishes the cascade will show it.
+- **Consequences:** type-aware rules are now an available pattern here, at the cost of type
+  information during lint (already computed — `.eslintrc.js` sets `parserOptions.project:
+  './tsconfig.lint.json'`) and of a mandatory stand-down path for any file linted without a
+  type-checked program. `extensions/.eslintrc.cjs` is unchanged, so this rule raises no
+  template-propagation question at all. That matters because the file is marked at its own top as
+  shared with `paranext-extension-template`, which has no `eslint-plugin-paranext` — the plugin is a
+  root-only `file:./lib/eslint-plugin-paranext` dependency and is never published — and an
+  unresolvable `plugins` entry there is not a skipped rule but `Failed to load plugin 'paranext'`, a
+  hard failure that aborts the entire ESLint run for every file in that repo. Any future `paranext`
+  rule should likewise be registered in the root config only. Relatedly, a type-aware rule's own
+  tests must set `disallowAutomaticSingleRunInference` in the RuleTester's `parserOptions`: with
+  `CI` set, `typescript-estree` infers single-run mode and never type-checks RuleTester's in-memory
+  source, so type-dependent cases silently stop reporting and `valid` cases stop being able to fail.
+  `npm run lint`'s aggregate count for this rule (203) is inflated by the root `workspaces` array
+  (`["lib/*","extensions","extensions/src/*"]`), which lints extension source twice — a distortion
+  that affects every rule's aggregate, not just this one, and is worth remembering the next time a
+  lint count is read as a site count. The rule's warning count is the follow-up sweep's work list,
+  tracked as PT-4103. That ticket predates this rule: as first written it scoped itself to
+  `lib/platform-bible-react` alone and prescribed the `?? 'English'` idiom this entry's sibling
+  (`adr-localized-string-resolution-helper`) disproves, so it was rewritten around the shared reader
+  and widened to the repo. **Revisit** to escalate the rule to `error` once that count reaches zero,
+  and to reconsider whether `lint:ai-strict` should run in CI at all given nothing invokes it.
+- **Source:** PT-4673 / PR #2834, a follow-up from PR #2829 review finding 16.
 
 ## adr-unresolvable-spdx-operators-drop-the-dependency: A declaration carrying an SPDX operator this pipeline cannot resolve drops the dependency
 

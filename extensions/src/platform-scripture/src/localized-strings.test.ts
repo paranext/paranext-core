@@ -60,6 +60,28 @@ describe.each(SYNC_EDIT_BLOCKED_STRING_KEYS)('sync edit-blocked notification %s'
   });
 });
 
+/** The warning shown when a deny or allow is refused because the denied-results list is corrupt */
+const DENIED_RESULTS_UNREADABLE_STRING_KEYS = [
+  '%webView_platformScripture_error_deniedResultsUnreadable%',
+];
+
+describe.each(DENIED_RESULTS_UNREADABLE_STRING_KEYS)(
+  'denied-results-unreadable notification %s',
+  (key) => {
+    it('has an English string', () => {
+      expect(localizedStrings.en[key]).toBeTruthy();
+    });
+
+    it('has a Spanish string', () => {
+      expect(localizedStrings.es[key]).toBeTruthy();
+    });
+
+    it('Spanish string differs from English', () => {
+      expect(localizedStrings.es[key]).not.toBe(localizedStrings.en[key]);
+    });
+  },
+);
+
 describe.each(EXTRA_MATERIAL_STRING_KEYS)('extra-material explanation %s', (key) => {
   it('has an English string', () => {
     expect(localizedStrings.en[key]).toBeTruthy();

@@ -284,7 +284,7 @@ test.describe('Simple mode: dragging never changes what is docked', () => {
 test.describe('Power mode (control): the same drags are allowed', () => {
   test.use({ interfaceMode: 'power' });
 
-  test('a float dragged by its tab bar over a docked panel is offered a drop', async ({
+  test("a float dragged by its tab bar over a docked panel mounts that panel's drop layer", async ({
     mainPage: page,
   }) => {
     let dockedPanelId: string | undefined;
@@ -299,7 +299,9 @@ test.describe('Power mode (control): the same drags are allowed', () => {
     try {
       const target = await visibleCenterOf(page, dockedPanelId);
       await page.mouse.move(target.x, target.y, { steps: 10 });
-      await expect(page.locator(DROP_OFFERS).first()).toBeAttached({ timeout: 5_000 });
+      await expect(page.locator(`${panelSelector(dockedPanelId)} > .dock-drop-edge`)).toBeAttached({
+        timeout: 5_000,
+      });
     } finally {
       // Escape first, so the release cancels the drag instead of docking the float
       await page.keyboard.press('Escape');

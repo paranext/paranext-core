@@ -1,33 +1,28 @@
 <Project>
   <!--
-    AI branch detection: reads .git/HEAD to determine the current branch.
-    On ai/* branches, enables additional analyzers and severity overrides.
-    On other branches this file is effectively a no-op.
-    Can be overridden by setting PARANEXT_AI_BRANCH=true in the environment.
+    Code analysis for every project under c-sharp/: the .NET analyzers at the Recommended level, the
+    custom Paranext analyzers (PNX rules), and the severity overrides in analyzers.globalconfig.
+    Their findings are warnings, so they show in the IDE and the build output but never fail a
+    local build. CI fails on any of them (the "check .NET analyzer warnings" step in
+    .github/workflows/test.yml); compiler (CS) and NuGet (NU) warnings do not fail it.
   -->
 
-  <PropertyGroup Condition="'$(PARANEXT_AI_BRANCH)' == ''">
-    <_GitHeadFile>$([System.IO.Path]::Combine('$(MSBuildThisFileDirectory)', '..', '.git', 'HEAD'))</_GitHeadFile>
-    <_GitHead Condition="Exists('$(_GitHeadFile)')">$([System.IO.File]::ReadAllText('$(_GitHeadFile)').Trim())</_GitHead>
-    <PARANEXT_AI_BRANCH Condition="'$(_GitHead)' != '' AND $(_GitHead.Contains('refs/heads/ai/'))">true</PARANEXT_AI_BRANCH>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(PARANEXT_AI_BRANCH)' == 'true'">
+  <PropertyGroup>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <AnalysisMode>Recommended</AnalysisMode>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <_SkipUpgradeNetAnalyzersNuGetWarning>true</_SkipUpgradeNetAnalyzersNuGetWarning>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(PARANEXT_AI_BRANCH)' == 'true'">
+  <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="10.0.100">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
-    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)ai-analyzers.globalconfig" />
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)analyzers.globalconfig" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Paranext.Analyzers' AND '$(MSBuildProjectName)' != 'Paranext.Analyzers.Tests' AND '$(PARANEXT_AI_BRANCH)' == 'true'">
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Paranext.Analyzers' AND '$(MSBuildProjectName)' != 'Paranext.Analyzers.Tests'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)Paranext.Analyzers/Paranext.Analyzers.csproj">
       <PrivateAssets>all</PrivateAssets>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>

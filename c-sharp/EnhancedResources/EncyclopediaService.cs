@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using SIL.Scripture;
 
@@ -138,7 +139,7 @@ internal sealed partial class EncyclopediaService(
 
             items.Add(
                 new EncyclopediaDisplayItem(
-                    TokenId: token.Index.ToString(),
+                    TokenId: token.Index.ToString(CultureInfo.InvariantCulture),
                     Lemma: lemma,
                     SourceText: token.Text ?? "",
                     Translit: "",
@@ -171,7 +172,7 @@ internal sealed partial class EncyclopediaService(
     // falling back to English when the requested language has no slice. Each result
     // is paired with its EncyclopediaEntryType so callers can build the
     // "{TYPE}:{Key}" lookup key without losing type information.
-    private IReadOnlyList<(
+    private List<(
         EncyclopediaEntryType Type,
         MarbleEncyclopediaEntry Entry
     )> SelectEntriesForLanguage(string userLanguage)

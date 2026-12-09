@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Paranext.DataProvider.NetworkObjects;
 using Paranext.DataProvider.NetworkObjects.Documentation;
 using Paranext.DataProvider.ParatextUtils;
@@ -1393,7 +1394,7 @@ internal sealed class ManageBooksService : NetworkObject
     /// produces the keys; this service's wire methods resolve them via
     /// <see cref="ResolveTooltipEntries"/> before serialization.
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, string> TooltipFallbacks = new Dictionary<
+    private static readonly FrozenDictionary<string, string> TooltipFallbacks = new Dictionary<
         string,
         string
     >
@@ -1408,7 +1409,7 @@ internal sealed class ManageBooksService : NetworkObject
             CopyBooksOrchestrator.SourceIsNewerTooltipFallback,
         [CopyBooksOrchestrator.SourceIsOlderTooltipKey] =
             CopyBooksOrchestrator.SourceIsOlderTooltipFallback,
-    };
+    }.ToFrozenDictionary();
 
     /// <summary>
     /// Walks <paramref name="entries"/> and resolves any

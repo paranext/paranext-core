@@ -43,6 +43,8 @@ import fs from 'fs';
 import type { ConsoleMessage, Locator } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
 import {
+  getWebViewTabMenu,
+  openWebViewTabMenu,
   readClipboardText,
   readClipboardTextAndHtml,
   sendPapiRequestOnce,
@@ -287,11 +289,11 @@ test.describe('the editor’s own paste in Simple mode’s paragraph-structure v
       const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
       await expectPastedAt(EDIT_MENU_POINT, COPIED_USFM, async () => {
         await expect(hamburger).toBeVisible({ timeout: 15_000 });
-        await hamburger.click();
-        await editorFrame.getByRole('menuitem', { name: /^Edit/ }).click();
-        await editorFrame.getByRole('menuitem', { name: 'Paste', exact: true }).click();
+        const tabMenu = await openWebViewTabMenu(mainPage, hamburger);
+        await tabMenu.getByRole('menuitem', { name: /^Edit/ }).click();
+        await tabMenu.getByRole('menuitem', { name: 'Paste', exact: true }).click();
       });
-      await expect(editorFrame.getByRole('menu')).toHaveCount(0);
+      await expect(getWebViewTabMenu(mainPage)).toHaveCount(0);
       await expect
         .poll(() => isEditorFocused(editorInput), {
           message: 'the editor should have the focus after the Edit flyout’s Paste',

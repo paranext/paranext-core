@@ -42,7 +42,13 @@ const ALLOWED_COMPARISON_STRINGS = new Set([
   'debug',
 ]);
 
-/** Check if a string looks like a technical identifier rather than user-facing text. */
+/**
+ * Check if a string looks like a technical identifier rather than user-facing text.
+ *
+ * Trade-off: single unbroken words, dotted keys and slash paths are all accepted as identifiers, so
+ * only text with a space between its words (or a sentence ending in a period) is flagged. A
+ * one-word English string such as 'Finished' passes.
+ */
 function isTechnicalString(str: string): boolean {
   const lower = str.toLowerCase();
 
@@ -52,8 +58,9 @@ function isTechnicalString(str: string): boolean {
   // File extensions
   if (/^\.[a-z0-9]+$/.test(str)) return true;
 
-  // MIME types
-  if (/^[a-z]+\/[a-z0-9.+-]+$/.test(str)) return true;
+  // MIME types. Only the registered top-level types, so English like "and/or" is not one.
+  if (/^(application|audio|font|image|message|model|multipart|text|video)\/[a-z0-9.+-]+$/.test(str))
+    return true;
 
   // URL protocols
   if (/^https?:\/\//.test(str)) return true;
@@ -61,12 +68,23 @@ function isTechnicalString(str: string): boolean {
   // Localization key patterns like %key%
   if (/^%[a-zA-Z0-9_]+%$/.test(str)) return true;
 
-  // camelCase or PascalCase identifiers
-  if (/^[a-z][a-zA-Z0-9]*$/.test(str) || /^[A-Z][a-zA-Z0-9]*$/.test(str)) {
-    // But not if it looks like a sentence (has multiple uppercase)
-    const upperCount = (str.match(/[A-Z]/g) || []).length;
-    if (upperCount <= 2) return true;
-  }
+  // A single unbroken word of letters and digits: camelCase and PascalCase identifiers, and also
+  // one-word English, which cannot be told apart from an identifier.
+  if (/^[a-zA-Z][a-zA-Z0-9]*$/.test(str)) return true;
+
+  // Dotted keys (settings, commands, menu ids) and file names: words joined by dots. A trailing dot
+  // is excluded, so a one-word sentence like "Done." is still flagged.
+  if (/^[A-Za-z_$][\w$-]*(\.[A-Za-z0-9_$][\w$-]*)+$/.test(str)) return true;
+
+  // Paths and scoped package names, with no spaces: a leading `/`, `./`, `../` or `@`, or at least
+  // two slashes. A single slash between words ("and/or") is English.
+  if (/^(\/|\.\.?\/|@)\S+$/.test(str) || /^[^\s/]+(\/[^\s/]+){2,}$/.test(str)) return true;
+
+  // Command-line flags
+  if (/^--?[a-z][a-z0-9-]*$/.test(str)) return true;
+
+  // $-prefixed internal property names, like React's `$$typeof`
+  if (/^\$+[A-Za-z_]\w*$/.test(str)) return true;
 
   // snake_case or SCREAMING_SNAKE_CASE
   if (/^[a-z_]+$/.test(str) || /^[A-Z_]+$/.test(str)) return true;
@@ -83,7 +101,7 @@ function isTechnicalString(str: string): boolean {
  * Detects comparisons against hardcoded English strings, which should typically use localized
  * string references instead.
  *
- * Bad: if (status === "Success") { ... } Bad: if (message === "File not found") { ... }
+ * Bad: if (status === "Upload complete") { ... } Bad: if (message === "File not found") { ... }
  *
  * Good: if (status === STATUS.SUCCESS) { ... } Good: if (message ===
  * localizedStrings['%error_not_found%']) { ... }

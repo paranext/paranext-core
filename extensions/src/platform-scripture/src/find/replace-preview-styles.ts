@@ -1,9 +1,10 @@
 import { ReplacePreviewColor, ReplacePreviewHighlightShape } from './replace-preview-types';
 
 // Shape class lookup — all classes are complete literals so Tailwind content scanning picks them up.
-// Bar uses box-shadow (via --tw-ring-color) instead of CSS borders because a global
-// `* { border-color: hsl(var(--border)) }` rule in app.component.scss sits outside any CSS layer
-// and therefore overrides all Tailwind border-color utilities. Ring/shadow is unaffected.
+// The bar's lines are inset shadows in --tw-ring-color rather than borders, so each color scheme's
+// one ring class below colors both the bar and the rounded ring.
+/* eslint-disable paranext/no-tailwind-shadows -- the bar shape's lines are inset shadows, for the
+   ring-color reason above; they draw lines, not elevation */
 const SHAPE_CLASSES: Record<ReplacePreviewHighlightShape, string> = {
   bar: 'tw:shadow-[inset_0_2px_0_0_var(--tw-ring-color),inset_0_-2px_0_0_var(--tw-ring-color)]',
   rounded: 'tw:rounded-sm tw:ring-1 tw:ring-inset',
@@ -23,10 +24,13 @@ const SHAPE_CLASSES_RIGHT: Record<ReplacePreviewHighlightShape, string> = {
   rounded: 'tw:rounded-r-sm tw:ring-1 tw:ring-inset',
   plain: '',
 };
+/* eslint-enable paranext/no-tailwind-shadows */
 
 // Color class lookups — all classes are complete literals so Tailwind content scanning picks them
 // up. Dark mode uses a near-black background so the highlights read as colored text on dark. The
 // ring color classes set --tw-ring-color, which both the rounded ring and the bar shadow consume.
+/* eslint-disable paranext/no-hardcoded-tailwind-colors -- the user picks one of these schemes by
+   name ('red-cyan', 'red-green', 'grey-blue'), so the colors are fixed on purpose */
 const FIND_COLOR_CLASSES: Record<ReplacePreviewColor, string> = {
   'red-cyan':
     'tw:bg-red-100 tw:text-red-700 tw:ring-red-300 tw:dark:bg-[#111111] tw:dark:text-red-300 tw:dark:ring-red-700',
@@ -52,14 +56,19 @@ const REPLACE_TEXT_COLOR_CLASSES: Record<ReplacePreviewColor, string> = {
   'red-green': 'tw:text-green-700 tw:dark:text-green-300',
   'grey-blue': 'tw:text-blue-800 tw:dark:text-blue-300',
 };
+/* eslint-enable paranext/no-hardcoded-tailwind-colors */
 
 /** Lighter amber/gold color classes used for the find highlight in the verse text context area. */
+/* eslint-disable paranext/no-hardcoded-tailwind-colors -- a fixed amber, so it stays distinct from
+   every scheme's colors above in every theme; no theme token is amber in every theme (warning is
+   brown in the dark themes) */
 const GOLD_FIND_COLOR = {
   bg: 'tw:bg-amber-100 tw:dark:bg-[#111111]',
   text: 'tw:text-amber-700 tw:dark:text-amber-300',
   // Sets --tw-ring-color used by both the bar shadow and the rounded ring
   border: 'tw:ring-amber-500 tw:dark:ring-amber-700',
 };
+/* eslint-enable paranext/no-hardcoded-tailwind-colors */
 
 /**
  * Returns Tailwind class string for the gold/amber find highlight used in the verse text context

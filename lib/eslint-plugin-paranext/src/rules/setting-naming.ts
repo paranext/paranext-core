@@ -1,5 +1,5 @@
 import { ESLintUtils, TSESTree } from '@typescript-eslint/utils';
-import { isValidExtensionIdentifier, suggestFix } from '../utils/naming-patterns';
+import { isValidExtensionIdentifier, renameSuggestions } from '../utils/naming-patterns';
 
 const createRule = ESLintUtils.RuleCreator(() => '');
 
@@ -17,11 +17,12 @@ export default createRule({
       description: "Enforce setting naming convention: 'extensionName.settingName' (camelCase)",
       recommended: 'error',
     },
-    fixable: 'code',
+    hasSuggestions: true,
     schema: [],
     messages: {
       invalidSettingName:
-        "Setting name '{{actual}}' does not follow the pattern 'extensionName.settingName' (camelCase). Suggested: '{{suggested}}'",
+        "Setting name '{{actual}}' does not follow the pattern 'extensionName.settingName' (camelCase)",
+      renameSetting: "Rename to '{{suggested}}' - also update everything that uses the old name",
     },
   },
   defaultOptions: [],
@@ -38,22 +39,14 @@ export default createRule({
 
         const settingName = key.value;
         if (typeof settingName !== 'string') return;
+        if (isValidExtensionIdentifier(settingName)) return;
 
-        // Validate the setting name
-        if (!isValidExtensionIdentifier(settingName)) {
-          context.report({
-            node: key,
-            messageId: 'invalidSettingName',
-            data: {
-              actual: settingName,
-              suggested: suggestFix(settingName),
-            },
-            fix(fixer) {
-              const suggested = suggestFix(settingName);
-              return fixer.replaceText(key, `'${suggested}'`);
-            },
-          });
-        }
+        context.report({
+          node: key,
+          messageId: 'invalidSettingName',
+          data: { actual: settingName },
+          suggest: renameSuggestions(key, settingName, 'renameSetting'),
+        });
       },
     };
   },

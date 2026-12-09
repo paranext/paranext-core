@@ -49,10 +49,9 @@ import {
 } from './platform-scripture-editor.web-view.utils';
 import { EDITOR_OWNERSHIP_WINDOW_MS } from './use-editor-pdp-sync.hook';
 
-// insertNoteAtCurrentSelectionCore logs its read-only/no-editor skip through `logger.debug`; the
-// shared `@papi/frontend` mock exports no `logger`, so the skip path needs its own, same as
-// use-open-find-shortcut.hook.test.ts. Hoisted so the vi.mock factory below can reference it (the
-// factory is hoisted above imports).
+// insertNoteAtCurrentSelectionCore logs its read-only/no-editor skip through `logger.debug`. This
+// file mocks `@papi/frontend` itself so it holds the `loggerDebug` spy those tests assert on.
+// Hoisted so the vi.mock factory below can reference it (the factory is hoisted above imports).
 const { loggerDebug } = vi.hoisted(() => ({ loggerDebug: vi.fn() }));
 vi.mock('@papi/frontend', () => ({
   default: {},

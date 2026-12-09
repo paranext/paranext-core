@@ -200,7 +200,7 @@ internal static class MarkersDataSource
         if (string.IsNullOrEmpty(filter.Trim()))
             return markerFilter;
 
-        foreach (string token in filter.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        foreach (string token in filter.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             markerFilter.Add(token);
 
         return markerFilter;

@@ -280,8 +280,11 @@ export function BookGridGroupByToggle({
     none: localizedStrings?.groupByNone ?? 'None',
     groupBy: localizedStrings?.groupByLabel ?? 'Group by',
   };
+  // The selected item's edge marks it: its background is barely lighter than the muted track in
+  // the light themes (about 1.1:1), and muted-foreground is the one token with 3:1 contrast against
+  // the track in every theme. Every item has the border, so selecting one does not resize it.
   const itemClass =
-    'tw:h-6 tw:px-2 tw:text-xs tw:data-[state=on]:!bg-background tw:data-[state=on]:shadow-xs';
+    'tw:h-6 tw:border tw:border-transparent tw:px-2 tw:text-xs tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=off]:text-muted-foreground';
   return (
     <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2" data-testid="book-grid-groupby">
       <Label className="tw:hidden tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:[@media(min-width:640px)]:block">
@@ -660,11 +663,9 @@ export function BookGridSelector({
     const showBadge = item.tone !== 'neutral';
     const badgeClass =
       'tw:ml-auto tw:shrink-0 tw:whitespace-nowrap tw:px-1.5 tw:py-0 tw:text-[10px] tw:leading-tight';
-    const badgeLabel =
-      item.statusLabel === 'New' || item.statusLabel.startsWith('New -') ? 'New' : item.statusLabel;
     const badge = showBadge ? (
       <Badge variant={STATUS_BADGE_VARIANT[item.tone]} className={badgeClass}>
-        {badgeLabel}
+        {item.statusLabel}
       </Badge>
     ) : undefined;
 
@@ -724,11 +725,10 @@ export function BookGridSelector({
     );
 
     const englishName = Canon.bookIdToEnglishName(item.book) || item.book;
+    // The pill's color and dot already say whether the book is in the project, so the tooltip leaves
+    // that status out. Decided by the locale-stable group key, since `statusLabel` is translated.
     const isRedundantStatus =
-      item.statusLabel === 'In scope' ||
-      item.statusLabel === 'Out of scope' ||
-      item.statusLabel === 'In project' ||
-      item.statusLabel === 'Not in project';
+      item.statusGroupKey === 'inProject' || item.statusGroupKey === 'notInProject';
     const tooltipContent = (
       <div className="tw:flex tw:flex-col tw:gap-0.5 tw:text-xs">
         <div className="tw:font-semibold">{englishName}</div>

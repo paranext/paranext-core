@@ -713,6 +713,11 @@ export interface ChapterSaveApplication {
    * selected — and a notice that a correction was made would then describe nothing.
    */
   shouldAnnounceRepairOnWrite: boolean;
+  /**
+   * Why a repair was not put back into the editor, or `undefined` when it was, or when there was
+   * nothing to repair.
+   */
+  pushBackSkippedBecause?: 'anotherChapterShown' | 'userEditing';
 }
 
 /**
@@ -772,10 +777,13 @@ export function applyChapterSavePreparation({
   const { repairedUsj, usjToSave, caretTarget } = preparation;
   if (!repairedUsj) return { usjToSave, shouldAnnounceRepairOnWrite: false };
 
-  const shouldPushBack = savedChapterKey === currentChapterKey && !isUserEditing;
-  if (shouldPushBack) {
+  let pushBackSkippedBecause: ChapterSaveApplication['pushBackSkippedBecause'];
+  if (savedChapterKey !== currentChapterKey) pushBackSkippedBecause = 'anotherChapterShown';
+  else if (isUserEditing) pushBackSkippedBecause = 'userEditing';
+  if (!pushBackSkippedBecause) {
     applyRepairToEditor(repairedUsj, caretTarget);
     notifyRepair();
+    return { usjToSave, shouldAnnounceRepairOnWrite: false };
   }
-  return { usjToSave, shouldAnnounceRepairOnWrite: !!usjToSave && !shouldPushBack };
+  return { usjToSave, shouldAnnounceRepairOnWrite: !!usjToSave, pushBackSkippedBecause };
 }
