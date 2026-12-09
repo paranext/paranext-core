@@ -13,7 +13,10 @@
 import { serializeRequestType } from '@shared/utils/util';
 import { WebViewId } from '@shared/models/web-view.model';
 
-/** A point in screen coordinates (DIP), as Electron's `screen.getCursorScreenPoint` returns it */
+/**
+ * A point in screen coordinates, in device-independent pixels (DIP), as Electron's
+ * `screen.getCursorScreenPoint` returns it
+ */
 export type ScreenPoint = { x: number; y: number };
 
 /** A point in a window's document, in CSS px relative to its viewport's top-left corner */

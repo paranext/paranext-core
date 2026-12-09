@@ -105,7 +105,7 @@ export function ensureBoundsVisibleOnSomeDisplay(
  * otherwise open a window too short to show its tab content; the width already has a minimum on
  * every window (`WINDOW_MIN_WIDTH_PX`).
  */
-export const TEAR_OFF_MIN_HEIGHT = 400;
+export const TEAR_OFF_MIN_HEIGHT_PX = 400;
 
 /**
  * Bounds for the window a tear-off opens: its tab group lands where the pointer released the tab —

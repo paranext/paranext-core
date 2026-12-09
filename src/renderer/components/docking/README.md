@@ -112,7 +112,7 @@ by `simple-mode-no-dock.test.tsx` and the `docking` e2e subset (`simple-mode-no-
 A single web-view tab can be dragged out of its window: released outside every window of the app it
 opens in a new window there (tear-off); released over another window it moves into that window.
 rc-dock runs the drag as long as the pointer is inside the source window; the main process follows
-it from there (`src/main/services/tab-drag-session.util.ts`). This folder holds the window's halves:
+it from there (`src/main/services/tab-drag-session.util.ts`). The window's halves are:
 
 - `tab-drag-tracker.util.ts` (`installTabDragTracker`, installed by `PlatformDockLayout`) tells the
   main process when a tab starts and stops being dragged, with its tab group's geometry. A whole tab

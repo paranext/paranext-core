@@ -203,7 +203,7 @@ import {
   type DisplaySettleState,
   ensureBoundsVisibleOnSomeDisplay,
   getTearOffWindowBounds,
-  TEAR_OFF_MIN_HEIGHT,
+  TEAR_OFF_MIN_HEIGHT_PX,
 } from '@main/window-bounds.util';
 import type { NewWindowPlacement } from '@shared/models/tab-drag.model';
 import {
@@ -2030,7 +2030,7 @@ async function main() {
   const getTearOffWindowBoundsAt = (placement: NewWindowPlacement): WindowRectangle =>
     getTearOffWindowBounds(placement, screen.getDisplayNearestPoint(placement.dropPoint).workArea, {
       width: WINDOW_MIN_WIDTH_PX,
-      height: TEAR_OFF_MIN_HEIGHT,
+      height: TEAR_OFF_MIN_HEIGHT_PX,
     });
 
   // The router that serves `openWebView` starts before this closure exists, so it is handed the

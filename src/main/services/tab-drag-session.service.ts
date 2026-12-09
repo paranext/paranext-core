@@ -304,9 +304,14 @@ const controller = new TabDragSessionController({
 /** Undoes the window event listeners the tracked drag attached to its source window */
 let detachSourceListeners: (() => void) | undefined;
 
-function cancel(reason: TabDragCancelReason): void {
+/** Remove the listeners the tracked drag attached to its source window, if it has any */
+function detachFromSourceWindow(): void {
   detachSourceListeners?.();
   detachSourceListeners = undefined;
+}
+
+function cancel(reason: TabDragCancelReason): void {
+  detachFromSourceWindow();
   controller.cancel(reason);
 }
 
@@ -423,7 +428,7 @@ async function handleBegin(info: TabDragBeginInfo): Promise<{ sessionId: string 
   if (!sessionId) return undefined;
   ghost.setTitle(info.tabTitle);
   // A drag the controller ended on its own (the watchdog) leaves its listeners behind until here
-  detachSourceListeners?.();
+  detachFromSourceWindow();
   detachSourceListeners = attachSourceListeners(window);
   return { sessionId };
 }
@@ -431,8 +436,7 @@ async function handleBegin(info: TabDragBeginInfo): Promise<{ sessionId: string 
 async function handleEnd(sessionId: string, outcome: TabDragOutcome): Promise<void> {
   if (typeof sessionId !== 'string' || (outcome !== 'released' && outcome !== 'cancelled')) return;
   if (controller.current?.sessionId !== sessionId) return;
-  detachSourceListeners?.();
-  detachSourceListeners = undefined;
+  detachFromSourceWindow();
   await controller.end(sessionId, outcome);
 }
 
@@ -441,10 +445,7 @@ async function handleEnd(sessionId: string, outcome: TabDragOutcome): Promise<vo
  * `main.ts`.
  */
 export function handleTabDragWindowClosed(windowId: string): void {
-  if (controller.current?.sourceWindowId === windowId) {
-    detachSourceListeners?.();
-    detachSourceListeners = undefined;
-  }
+  if (controller.current?.sourceWindowId === windowId) detachFromSourceWindow();
   controller.handleWindowClosed(windowId);
 }
 
