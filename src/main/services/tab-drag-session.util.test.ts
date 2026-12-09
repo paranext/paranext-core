@@ -82,7 +82,7 @@ function makeHarness() {
 const START: TabDragStart = {
   sourceWindowId: 'source',
   webViewId: 'web-view-1',
-  isOnlyTabInWindow: false,
+  wouldCloseSourceWindow: false,
   tabGroupSize: { width: 640, height: 480 },
   grabOffset: { x: 30, y: 10 },
   dockOffset: { x: 8, y: 47 },
@@ -205,6 +205,62 @@ describe('TabDragSessionController', () => {
         x: 30,
         y: 50,
       });
+    });
+
+    describe('for a tab whose window would close without it', () => {
+      const WOULD_CLOSE: TabDragStart = { ...START, wouldCloseSourceWindow: true };
+
+      it('shows no label over no window, where a release does nothing', async () => {
+        const { controller, deps, moveTo } = makeHarness();
+        controller.begin(WOULD_CLOSE);
+
+        await moveTo(350);
+        await moveTo(360);
+
+        expect(deps.ghost.show).not.toHaveBeenCalled();
+        expect(deps.ghost.move).not.toHaveBeenCalled();
+      });
+
+      it('shows the label over another window, where the tab can drop, and hides it again past that window', async () => {
+        const { controller, deps, moveTo } = makeHarness();
+        controller.begin(WOULD_CLOSE);
+
+        await moveTo(350);
+        await moveTo(150, 60);
+        expect(deps.ghost.show).toHaveBeenCalledTimes(1);
+        expect(deps.ghost.show).toHaveBeenCalledWith({ x: 150, y: 60 });
+
+        await moveTo(250, 70);
+        expect(deps.ghost.move).toHaveBeenCalledWith({ x: 250, y: 70 });
+        expect(deps.ghost.hide).not.toHaveBeenCalled();
+
+        await moveTo(350);
+        expect(deps.ghost.hide).toHaveBeenCalledTimes(1);
+        expect(deps.ghost.move).toHaveBeenCalledTimes(1);
+      });
+
+      it('shows the label again when the pointer comes back over another window', async () => {
+        const { controller, deps, moveTo } = makeHarness();
+        controller.begin(WOULD_CLOSE);
+
+        await moveTo(150);
+        await moveTo(350);
+        await moveTo(250, 40);
+
+        expect(deps.ghost.show).toHaveBeenCalledTimes(2);
+        expect(deps.ghost.show).toHaveBeenLastCalledWith({ x: 250, y: 40 });
+      });
+    });
+
+    it('hides the label only once while the pointer stays where it is not wanted', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+
+      await moveTo(350);
+      await moveTo(50);
+      await moveTo(60);
+
+      expect(deps.ghost.hide).toHaveBeenCalledTimes(1);
     });
 
     it('does not send a queued position to a window the pointer has already left', async () => {
@@ -348,20 +404,20 @@ describe('TabDragSessionController', () => {
       expect(deps.targets.dragLeave).not.toHaveBeenCalled();
     });
 
-    it("does not tear off a window's only tab", async () => {
+    it('does not tear off a tab whose window would close without it', async () => {
       const { controller, deps, moveTo } = makeHarness();
-      controller.begin({ ...START, isOnlyTabInWindow: true });
+      controller.begin({ ...START, wouldCloseSourceWindow: true });
       await moveTo(350);
 
       const result = await controller.end('session-1', 'released');
 
-      expect(result).toEqual({ kind: 'tear-off-refused-only-tab' });
+      expect(result).toEqual({ kind: 'tear-off-refused-window-would-close' });
       expect(deps.moveToNewWindow).not.toHaveBeenCalled();
     });
 
-    it("drops a window's only tab into another window (the emptied window follows its close rules)", async () => {
+    it('drops a tab whose window would close without it into another window (the emptied window follows its close rules)', async () => {
       const { controller, deps, moveTo } = makeHarness();
-      controller.begin({ ...START, isOnlyTabInWindow: true });
+      controller.begin({ ...START, wouldCloseSourceWindow: true });
       await moveTo(150);
 
       const result = await controller.end('session-1', 'released');

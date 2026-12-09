@@ -2372,7 +2372,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   open and would keep the app running after the user closed every other window. It is created with
   DevTools disabled: a dev build opens DevTools for every new window, and that DevTools window would
   take focus and end the drag as a blur of its source window. Revisit if Electron gains a way to
-  read z-order or the window at a point.
+  read z-order or the window at a point. A window's only tab tears off only from the primary window,
+  the rule the tab menu's "Move tab to new window" follows: any other window closes once emptied,
+  so a tear-off would only replace it. Main decides that itself (`isPrimaryWindow`); only the tab
+  count comes from the renderer. For such a tab the label shows only over another window of the
+  app, not over no window, where a release does nothing. It still shows where another
+  application's window covers one of the app's, though a release there is refused too: it counts
+  as a tear-off.
 - **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
   its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
 

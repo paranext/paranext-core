@@ -15,8 +15,11 @@
  * 1. Escape while the tab is outside the window cancels: nothing moves, no window opens.
  * 2. Releasing outside every window opens the tab in a new window, and only that tab moves.
  * 3. The new window lies on the display, at least the minimum window size.
- * 4. Dragging a window's only tab out of it does nothing.
- * 5. No window of the floating label is left behind once a drag ends, hidden or not.
+ * 4. The only tab of a window other than the main one does not tear off: that window would close
+ *    without it. Its label shows over another window of the app, where it can drop, but not over no
+ *    window, where releasing it does nothing.
+ * 5. The main window's only tab tears off, and the main window then shows Home.
+ * 6. No window of the floating label is left behind once a drag ends, hidden or not.
  *
  * Asserted on web view ids, never on tab counts alone (see
  * `web-view-move-between-windows.spec.ts`).
@@ -39,6 +42,7 @@ import { startDrag, tabButton } from '../../../fixtures/dock-tab-helpers';
 import {
   WINDOW_COUNT_STABLE_MS,
   createStepLogger,
+  expectWindowDockHasOnlyHomeTab,
   focusWindowAndWaitForRouting,
   getAppPages,
   getHeldWebViewIds,
@@ -144,6 +148,26 @@ async function pointOutsideWindows(
   });
 }
 
+/** A screen point over `windowId`'s content that no other window of the app covers */
+async function pointOverOnly(
+  electronApp: ElectronApplication,
+  windowId: string,
+): Promise<ScreenPoint> {
+  return withPlatformWindow(electronApp, windowId, (win, { BrowserWindow }) => {
+    const content = win.getContentBounds();
+    const otherRects = BrowserWindow.getAllWindows()
+      .filter((other) => other.id !== win.id && other.isVisible())
+      .map((other) => other.getBounds());
+    for (let y = content.y + 20; y < content.y + content.height; y += 40)
+      for (let x = content.x + 20; x < content.x + content.width; x += 40)
+        if (
+          !otherRects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+        )
+          return { x, y };
+    throw new Error('other windows of the app cover all of this one');
+  });
+}
+
 /** Open a New Tab web view in a tab group of its own, so the window holds two tabs */
 async function openNewTab(page: Page): Promise<string> {
   const tabId = await page.evaluate(async (webViewType) => {
@@ -172,7 +196,7 @@ test.use({
 test.describe('tearing a tab off', () => {
   test.setTimeout(480_000);
 
-  test('a tab released outside every window opens in a new window; Escape and an only tab do not', async ({
+  test("a tab released outside every window opens in a new window; Escape and a closing window's only tab do not", async ({
     electronApp,
     mainPage,
   }) => {
@@ -249,22 +273,70 @@ test.describe('tearing a tab off', () => {
       expect(bounds.y + bounds.height).toBeLessThanOrEqual(workArea.y + workArea.height);
     });
 
-    await test.step("dragging a window's only tab out of it does nothing", async () => {
+    await test.step('the only tab of a window that would close without it does not tear off, and shows no label where it would not', async () => {
       if (!createdPage) throw new Error('no second window');
       const createdId = getWindowIdOfPage(createdPage);
       await focusWindowAndWaitForRouting(electronApp, createdId);
       const outsideBoth = await pointOutsideWindows(electronApp, createdId);
+      const overWindow1 = await pointOverOnly(electronApp, window1Id);
       await startDrag(createdPage, newTabId);
-      await setTestPointer(electronApp, outsideBoth);
-      // The control: the drag is tracked, so staying put below is the only-tab rule, not a drag
-      // the main process never saw
+      // The control: over another window, where the tab can drop, the label shows, so the drag is
+      // tracked and what follows is the only-tab rule, not a drag the main process never saw
+      await setTestPointer(electronApp, overWindow1);
       await expect.poll(() => isDragLabelShown(electronApp), { timeout: 10_000 }).toBe(true);
+      // Over no window a release does nothing for this tab, so no label promises a tear-off there
+      await setTestPointer(electronApp, outsideBoth);
+      await expect.poll(() => isDragLabelShown(electronApp), { timeout: 10_000 }).toBe(false);
+      // Hidden, not gone: a drag that ended would remove the label's window, and hide it as well
+      expect(await hasDragLabelWindow(electronApp)).toBe(true);
       await createdPage.mouse.up();
       await waitForAppWindowCount(electronApp, 2, 30_000, 'an only tab to stay put', {
         stableForMs: WINDOW_COUNT_STABLE_MS,
       });
       await setTestPointer(electronApp, undefined);
       expect(await getHeldWebViewIds(createdPage)).toEqual([newTabId]);
+      expect(await hasDragLabelWindow(electronApp)).toBe(false);
+    });
+
+    await test.step("the main window's only tab tears off, and the main window then shows Home", async () => {
+      if (!createdPage) throw new Error('no second window');
+      const knownWindowIds = [window1Id, getWindowIdOfPage(createdPage)];
+      // Window 1 is the main window, and Home has been its only tab since the tear-off above
+      expect(await getHeldWebViewIds(mainPage)).toEqual([homeId]);
+      await focusWindowAndWaitForRouting(electronApp, window1Id);
+      const outsideAll = await pointOutsideWindows(electronApp, window1Id);
+      await startDrag(mainPage, homeId);
+      await setTestPointer(electronApp, outsideAll);
+      // The control: this tab can tear off, so its label follows it over no window
+      await expect.poll(() => isDragLabelShown(electronApp), { timeout: 10_000 }).toBe(true);
+      await mainPage.mouse.up();
+      await waitForAppWindowCount(
+        electronApp,
+        3,
+        120_000,
+        'the torn-off Home tab to get a window',
+        {
+          stableForMs: WINDOW_COUNT_STABLE_MS,
+        },
+      );
+      expect(await hasDragLabelWindow(electronApp)).toBe(false);
+      await setTestPointer(electronApp, undefined);
+      const tornOffPage = getAppPages(electronApp).find(
+        (page) => !knownWindowIds.includes(getWindowIdOfPage(page)),
+      );
+      if (!tornOffPage) throw new Error('no third window');
+      await pollUntil(
+        async () => getHeldWebViewIds(tornOffPage),
+        (ids) => ids.length === 1 && ids[0] === homeId,
+        120_000,
+        'the new window to hold the torn-off Home tab and nothing else',
+      );
+      // Emptied, the main window stays open (the window count held at 3) and docks a Home of its own
+      await expectWindowDockHasOnlyHomeTab(mainPage);
+      expect(await getHeldWebViewIds(mainPage)).not.toContain(homeId);
+      logStep(
+        `the main window's only tab ${homeId} moved to window ${getWindowIdOfPage(tornOffPage)}`,
+      );
     });
   });
 });

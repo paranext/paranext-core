@@ -106,6 +106,8 @@ const mocks = vi.hoisted(() => {
     },
     /** The app's window ids, most recently focused first */
     focusRecency,
+    /** The window holding the primary role, which docks Home when emptied instead of closing */
+    primaryWindowId: { value: 'window-1' },
   };
 });
 
@@ -190,6 +192,9 @@ vi.mock('@main/services/window-state.service', () => ({
 vi.mock('@main/services/interface-mode-windows.service', () => ({
   getCachedInterfaceMode: () => mocks.interfaceMode.value,
 }));
+vi.mock('@main/services/window-layout-persistence.service', () => ({
+  isPrimaryWindow: (windowId: string) => windowId === mocks.primaryWindowId.value,
+}));
 vi.mock('@main/services/web-view-shard-index', () => ({
   getWebViewShard: vi.fn(async (windowId: string) => {
     if (windowId === 'window-2') return mocks.targetShard;
@@ -246,6 +251,7 @@ describe('tab drag session service', () => {
     mocks.overlapShard.tabDragLeave.mockClear();
     mocks.overlapShard.resolveTabDrop.mockClear();
     mocks.focusRecency.value = [];
+    mocks.primaryWindowId.value = 'window-1';
     const { startTabDragSessionService } = await import('@main/services/tab-drag-session.service');
     await startTabDragSessionService();
   });
@@ -317,6 +323,91 @@ describe('tab drag session service', () => {
       },
       true,
     );
+  });
+
+  describe("a window's only tab", () => {
+    /** Begin dragging `window-1`'s only tab; gives back the session id */
+    async function beginOnlyTab() {
+      const session = await begin({ ...INFO, isOnlyTabInWindow: true });
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      return String(session.sessionId);
+    }
+
+    it('tears off from the primary window, which shows Home once emptied rather than closing', async () => {
+      mocks.primaryWindowId.value = 'window-1';
+      const sessionId = await beginOnlyTab();
+      await vi.advanceTimersByTimeAsync(20);
+
+      await end(sessionId, 'released');
+
+      // The same move "Move tab to new window" makes; the emptied primary then reports its dock
+      // empty and is answered with Home (`window-emptiness.util.ts`)
+      expect(mocks.moveWebView).toHaveBeenCalledWith(
+        'web-view-1',
+        expect.objectContaining({ kind: 'new' }),
+        true,
+      );
+    });
+
+    it('does not tear off from any other window, which would close once emptied', async () => {
+      mocks.primaryWindowId.value = 'window-2';
+      const sessionId = await beginOnlyTab();
+      await vi.advanceTimersByTimeAsync(20);
+
+      await end(sessionId, 'released');
+
+      expect(mocks.moveWebView).not.toHaveBeenCalled();
+    });
+
+    it('still tears off one of several tabs from a window that is not the primary', async () => {
+      mocks.primaryWindowId.value = 'window-2';
+      const session = await begin(INFO);
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      await vi.advanceTimersByTimeAsync(20);
+
+      await end(String(session.sessionId), 'released');
+
+      expect(mocks.moveWebView).toHaveBeenCalledWith(
+        'web-view-1',
+        expect.objectContaining({ kind: 'new' }),
+        true,
+      );
+    });
+
+    it('shows no label over no window when it cannot tear off, but shows it over another window', async () => {
+      mocks.primaryWindowId.value = 'window-2';
+      mocks.targetState.isTracked = true;
+      const firstNew = mocks.labelWindows.length;
+      const sessionId = await beginOnlyTab();
+      const isLabelShown = () => mocks.labelWindows.slice(firstNew).some((label) => label.shown);
+
+      await vi.advanceTimersByTimeAsync(20);
+      expect(isLabelShown()).toBe(false);
+
+      mocks.pointer.x = 2300;
+      mocks.pointer.y = 400;
+      await vi.advanceTimersByTimeAsync(20);
+      expect(isLabelShown()).toBe(true);
+
+      mocks.pointer.x = 5000;
+      mocks.pointer.y = 5000;
+      await vi.advanceTimersByTimeAsync(20);
+      expect(isLabelShown()).toBe(false);
+      await end(sessionId, 'cancelled');
+    });
+
+    it('shows the label over no window when it can tear off', async () => {
+      mocks.primaryWindowId.value = 'window-1';
+      const firstNew = mocks.labelWindows.length;
+      const sessionId = await beginOnlyTab();
+
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(mocks.labelWindows.slice(firstNew).some((label) => label.shown)).toBe(true);
+      await end(sessionId, 'cancelled');
+    });
   });
 
   describe('over another window of the app', () => {

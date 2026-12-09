@@ -43,6 +43,7 @@ import {
   isWindowReady,
 } from '@main/services/window-state.service';
 import { getCachedInterfaceMode } from '@main/services/interface-mode-windows.service';
+import { isPrimaryWindow } from '@main/services/window-layout-persistence.service';
 import { getWebViewShard } from '@main/services/web-view-shard-index';
 import { moveWebView } from '@main/services/web-view-move.util';
 import { getCurrentThemeSync } from '@main/services/theme.service-host';
@@ -418,7 +419,10 @@ async function handleBegin(info: TabDragBeginInfo): Promise<{ sessionId: string 
   const start: TabDragStart = {
     sourceWindowId: info.sourceWindowId,
     webViewId: info.webViewId,
-    isOnlyTabInWindow: info.isOnlyTabInWindow,
+    // Decided as the window-emptiness handler decides it: the primary window docks Home when
+    // emptied, any other window closes. Whether this is the primary is the main process's own
+    // knowledge; only the tab count has to come from the window
+    wouldCloseSourceWindow: info.isOnlyTabInWindow && !isPrimaryWindow(info.sourceWindowId),
     tabGroupSize: sizeToDip(info.tabGroupSize, zoom),
     grabOffset: pointToDip(info.grabOffset, zoom),
     dockOffset: pointToDip(info.dockOffset, zoom),

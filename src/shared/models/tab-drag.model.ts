@@ -81,7 +81,11 @@ export type TabDragBeginInfo = {
   webViewId: WebViewId;
   /** The dragged tab's title as its tab header shows it, for the label that follows the pointer */
   tabTitle: string;
-  /** Whether the dragged tab is the only tab in its window, floating tabs included */
+  /**
+   * Whether the dragged tab is the only tab in its window, floating tabs included. The main process
+   * does not tear off such a tab unless the window is the primary one: any other window closes once
+   * emptied, and the new window would only replace it.
+   */
   isOnlyTabInWindow: boolean;
   /** Size of the dragged tab's tab group, in CSS px of the source window */
   tabGroupSize: Size;

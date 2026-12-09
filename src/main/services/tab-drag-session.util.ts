@@ -6,7 +6,8 @@
  * where the pointer goes from the moment the drag begins: over another window of this app (that
  * window is told, so it can show where the tab would land), or over no window of it. On release, it
  * docks the tab in the window under the pointer, opens it in a new window there (tear-off), or does
- * nothing because the release was inside the source window and rc-dock already handled it.
+ * nothing: the release was inside the source window and rc-dock already handled it, or the tab is
+ * the only one in a window that would close without it, which a tear-off would only replace.
  *
  * Electron-free: everything it touches comes in through {@link TabDragSessionDeps}, so the whole
  * state machine is unit-tested with a fake screen and fake windows. `tab-drag-session.service.ts`
@@ -63,7 +64,7 @@ export type TabDragResult =
   | { kind: 'released-in-source' }
   | { kind: 'dropped-in-window'; windowId: string }
   | { kind: 'torn-off'; placement: NewWindowPlacement }
-  | { kind: 'tear-off-refused-only-tab' }
+  | { kind: 'tear-off-refused-window-would-close' }
   | { kind: 'cancelled'; reason: TabDragCancelReason }
   | { kind: 'failed'; error: string };
 
@@ -71,7 +72,13 @@ export type TabDragResult =
 export type TabDragStart = {
   sourceWindowId: string;
   webViewId: WebViewId;
-  isOnlyTabInWindow: boolean;
+  /**
+   * Whether moving the tab out of its window would close that window: it is the window's only tab,
+   * and the window is not the primary one, which shows Home when emptied instead of closing. Such a
+   * tab is not torn off, as the tab menu does not offer "Move tab to new window" for it: the new
+   * window would only replace the one that closes.
+   */
+  wouldCloseSourceWindow: boolean;
   /** Size of the dragged tab's tab group, in DIP */
   tabGroupSize: Size;
   /** Where the pointer held the tab, relative to its tab group's top-left corner, in DIP */
@@ -82,11 +89,18 @@ export type TabDragStart = {
   dockChrome: Size;
 };
 
-/** The floating label that follows the pointer once it is outside the source window */
+/**
+ * The floating label that follows the pointer once it is outside the source window: over another
+ * window of the app, and over no window unless the tab cannot be torn off
+ * ({@link TabDragStart.wouldCloseSourceWindow})
+ */
 export type TabDragGhost = {
   show(point: ScreenPoint): void;
   move(point: ScreenPoint): void;
-  /** Hide the label while the drag goes on, for when the pointer returns to the source window */
+  /**
+   * Hide the label while the drag goes on, for when the pointer returns to the source window or,
+   * for a tab that cannot be torn off, leaves every window of the app
+   */
   hide(): void;
   /**
    * Remove the label at the end of a drag. Its window must not outlive the drag: a hidden window
@@ -142,6 +156,8 @@ type ActiveSession = {
   start: TabDragStart;
   startedAt: number;
   where: Where;
+  /** Whether the floating label is on screen for this drag */
+  isLabelShown: boolean;
   poll: ReturnType<typeof setInterval>;
   watchdog: ReturnType<typeof setTimeout>;
   /** A `dragOver` call is on its way to this window; newer points wait in `pendingOver` */
@@ -194,6 +210,7 @@ export class TabDragSessionController {
       start,
       startedAt: this.deps.now(),
       where: { kind: 'source' },
+      isLabelShown: false,
       poll: setInterval(() => this.track(), TAB_DRAG_POINTER_POLL_MS),
       watchdog: setTimeout(() => {
         this.cancel('timed-out');
@@ -248,15 +265,18 @@ export class TabDragSessionController {
     const windowId = this.deps.findWindowAt(point);
     const previous = session.where;
 
+    // rc-dock's own drag image takes over inside the source window. Over no window, a tab that
+    // cannot be torn off gets no label: it would promise a tear-off the release does not make
+    const wantsLabel =
+      windowId !== session.start.sourceWindowId &&
+      (windowId !== undefined || !session.start.wouldCloseSourceWindow);
+    this.placeLabel(session, wantsLabel ? point : undefined);
+
     if (windowId === session.start.sourceWindowId) {
       if (previous.kind === 'target') this.leave(previous.windowId, session.id);
-      if (previous.kind !== 'source') this.deps.ghost.hide();
       session.where = { kind: 'source' };
       return;
     }
-
-    if (previous.kind === 'source') this.deps.ghost.show(point);
-    else this.deps.ghost.move(point);
 
     if (windowId === undefined) {
       if (previous.kind === 'target') this.leave(previous.windowId, session.id);
@@ -269,6 +289,14 @@ export class TabDragSessionController {
     session.where = { kind: 'target', windowId };
     const clientPoint = this.deps.toClientPoint(windowId, point);
     if (clientPoint) this.over(session, windowId, clientPoint);
+  }
+
+  /** Show the floating label at `point` and keep it there, or hide it for `undefined` */
+  private placeLabel(session: ActiveSession, point: ScreenPoint | undefined): void {
+    if (point && session.isLabelShown) this.deps.ghost.move(point);
+    else if (point) this.deps.ghost.show(point);
+    else if (session.isLabelShown) this.deps.ghost.hide();
+    session.isLabelShown = point !== undefined;
   }
 
   /**
@@ -400,8 +428,7 @@ export class TabDragSessionController {
       }
     }
 
-    // Tearing off a window's only tab would leave an empty window behind
-    if (start.isOnlyTabInWindow) return { kind: 'tear-off-refused-only-tab' };
+    if (start.wouldCloseSourceWindow) return { kind: 'tear-off-refused-window-would-close' };
     const placement: NewWindowPlacement = {
       dropPoint: point,
       tabGroupSize: start.tabGroupSize,
