@@ -11,6 +11,7 @@ import * as crypto from 'crypto';
 import { compareByNameThenVersion, compareStrings } from './compare';
 import { canonicalText } from './corpus';
 import { parseDeclared } from './declared';
+import { npmKey } from './lock';
 import { normalizeText } from './package-files';
 import { DEFAULT_PRODUCT_NAME } from './product';
 import { separateProgramIds } from './separate-programs';
@@ -1097,9 +1098,7 @@ export function externalListingHeading(extensions: string[], checkoutName: strin
 export function externalListingRowsParagraph(extensionCount: number, packages: NpmRow[]): string {
   return (
     `${extensionCount === 1 ? 'Its' : 'Their'} bundled npm packages, listed under ` +
-    `"npm production dependencies" below, include ${packages
-      .map((pkg) => `\`${pkg.name}@${pkg.version}\``)
-      .join(', ')}.`
+    `"npm production dependencies" below, include ${packageNames(packages)}.`
   );
 }
 
@@ -1463,7 +1462,6 @@ function assertNpmRowsAccountedFor(
   }: NpmAccount,
   canonical: CollectedTexts,
 ): void {
-  const rowKey = (row: { name: string; version: string }) => `${row.name}@${row.version}`;
   const named = new Set(
     [
       ...noTextCanonical,
@@ -1472,18 +1470,18 @@ function assertNpmRowsAccountedFor(
       ...unreadNoCanonical,
       ...platformOnly,
       ...platformOnlyNoCanonical,
-    ].map(rowKey),
+    ].map(npmKey),
   );
   // "Fully reproduced" is its own file AND, for a conjunction, the canonical texts of the operands
   // it does not carry. Anything else owes the reader a sentence saying so.
   const unaccounted = npmDescribed.filter(
-    (row) => !(row.hasText && (!row.compound || row.hasCanonicalText)) && !named.has(rowKey(row)),
+    (row) => !(row.hasText && (!row.compound || row.hasCanonicalText)) && !named.has(npmKey(row)),
   );
   if (unaccounted.length)
     throw new Error(
       `${unaccounted.length} npm package(s) have no license text reproduced in full and are named ` +
         'in none of the paragraphs that account for that: ' +
-        `${unaccounted.map((row) => `${row.name}@${row.version}`).join(', ')}. ` +
+        `${unaccounted.map(npmKey).join(', ')}. ` +
         'Every such package must appear in one of them - the document otherwise omits, silently, ' +
         'the fact that nothing of theirs is reproduced.',
     );
@@ -1501,7 +1499,7 @@ function assertNpmRowsAccountedFor(
     throw new Error(
       `${overclaimed.length} npm package(s) are named in a paragraph stating their canonical ` +
         'license text is reproduced, but no canonical text was reproduced for them: ' +
-        `${overclaimed.map((row) => `${row.name}@${row.version}`).join(', ')}.`,
+        `${overclaimed.map(npmKey).join(', ')}.`,
     );
 }
 

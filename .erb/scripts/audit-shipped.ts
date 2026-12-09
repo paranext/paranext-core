@@ -280,7 +280,7 @@ export function readOptions(
   env: Record<string, string | undefined>,
 ): StudioOptions | undefined {
   const taken = ['studio-notices', 'studio-lock'].filter(
-    (name) => env[`npm_config_${name.replace('-', '_')}`] !== undefined,
+    (name) => env[`npm_config_${name.replaceAll('-', '_')}`] !== undefined,
   );
   if (taken.length)
     throw new Error(
@@ -392,9 +392,10 @@ export async function auditShipped(
   if (studio) queued.push(...readZipTargets(studio, report));
   if (!queued.length) return report;
 
+  const allRows = queued.flatMap(({ rows }) => rows);
   let result;
   try {
-    result = await query(queued.flatMap(({ rows }) => rows));
+    result = await query(allRows);
   } catch (err) {
     if (!studio) throw err;
     queued.forEach(({ target }) =>
@@ -416,7 +417,6 @@ export async function auditShipped(
   });
   report.notCovered.push(...unchecked);
   // Core's rows hold the versions core ships, so the claim needs them among what was checked.
-  const allRows = queued.flatMap(({ rows }) => rows);
   report.editorsChecked =
     queued.some(({ target }) => target === core) &&
     EDITOR_PACKAGES.every((name) => {
@@ -475,6 +475,7 @@ export function formatReport(report: AuditShippedReport): string[] {
           "Assistant, Marketplace and Send/Receive). To check those zips as Studio's notices list " +
           'them, pass `-- --studio-notices <path> --studio-lock <path>` with absolute paths to ' +
           "Studio's THIRD-PARTY-NOTICES.md and THIRD-PARTY-NOTICES.lock.json.",
+    'Audit the code the scripture-editors packages bundle in the scripture-editors repository.',
   );
   return out;
 }

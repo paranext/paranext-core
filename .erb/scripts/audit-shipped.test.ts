@@ -388,8 +388,11 @@ describe('auditShipped', () => {
     expect(exitCodeFor(report)).toBe(0);
     const lines = formatReport(report);
     expect(lines[0]).toBe('No shipped npm package version has a known advisory.');
-    expect(lines.at(-1)).toMatch(/^Not covered: the code the scripture-editors packages/);
-    expect(lines.at(-1)).not.toContain('their own versions were checked');
+    expect(lines.at(-2)).toMatch(/^Not covered: the code the scripture-editors packages/);
+    expect(lines.at(-2)).not.toContain('their own versions were checked');
+    expect(lines.at(-1)).toBe(
+      'Audit the code the scripture-editors packages bundle in the scripture-editors repository.',
+    );
   });
 
   it("throws core's failure when there are no Studio options", async () => {
@@ -440,14 +443,14 @@ describe('auditShipped', () => {
     const lines = formatReport(report);
     expect(lines).toContain('js-yaml@3.13.0: 2 advisories, highest high');
     // Only one of the two editor packages was among the rows.
-    expect(lines.at(-1)).not.toContain('their own versions were checked');
+    expect(lines.at(-2)).not.toContain('their own versions were checked');
   });
 
   it('says the editor packages were checked when the queried rows hold both', async () => {
     writeCoreNotices([coreRows[0], ...editorRows]);
     const report = await auditShipped(repo, undefined, queryFinding());
     expect(report.editorsChecked).toBe(true);
-    expect(formatReport(report).at(-1)).toContain(
+    expect(formatReport(report).at(-2)).toContain(
       'scripture-utilities) bundle, though their own versions were checked;',
     );
   });
@@ -465,7 +468,7 @@ describe('auditShipped', () => {
     expect(report.editorsChecked).toBe(false);
     expect(report.notCovered.map((n) => n.subject)).toEqual([prerelease]);
     expect(report.targets[0].unchecked).toEqual([prerelease]);
-    expect(formatReport(report).at(-1)).not.toContain('their own versions were checked');
+    expect(formatReport(report).at(-2)).not.toContain('their own versions were checked');
     expect(exitCodeFor(report)).toBe(2);
   });
 
@@ -483,7 +486,7 @@ describe('auditShipped', () => {
       'paratext-bible-marketplace',
       'paratext-bible-send-receive',
     ]);
-    expect(formatReport(report).at(-1)).toMatch(
+    expect(formatReport(report).at(-2)).toMatch(
       /^Also not covered: the code the scripture-editors packages/,
     );
     expect(exitCodeFor(report)).toBe(2);
@@ -506,7 +509,10 @@ describe('auditShipped', () => {
       '== paranext-core ==',
       'Not checked: see "Not covered" below.',
     ]);
-    expect(lines.at(-1)).not.toContain('their own versions were checked');
+    expect(lines.at(-2)).not.toContain('their own versions were checked');
+    expect(lines.at(-1)).toBe(
+      'Audit the code the scripture-editors packages bundle in the scripture-editors repository.',
+    );
     expect(exitCodeFor(report)).toBe(2);
   });
 
