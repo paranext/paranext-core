@@ -1,15 +1,14 @@
+import type { ShowContextMenuOptions } from '@papi/core';
 import papi, { logger } from '@papi/frontend';
 import type { EditorContextMenuRequest } from 'platform-bible-react/experimental';
 import { useMemo } from 'react';
 import {
+  CONTEXT_MENU_CAN_FIND_KEY,
   CONTEXT_MENU_HAS_SELECTION_KEY,
   createContextMenuCommandEffects,
 } from './editor-context-menu-pick.util';
 import type { ReadOnlyPanelContextMenuCallbacks } from './use-read-only-panel-context-menu.hook';
 import { useContextMenuRequestLog } from './use-context-menu-request-log.hook';
-
-/** The request key the panels' Find item reads for "a project to search has resolved". */
-export const CONTEXT_MENU_CAN_FIND_KEY = 'platformScriptureEditor.contextMenu.canFind';
 
 /**
  * The options `papi.overlays.showContextMenu` gets for one read-only panel right-click: where to
@@ -22,7 +21,7 @@ export const CONTEXT_MENU_CAN_FIND_KEY = 'platformScriptureEditor.contextMenu.ca
 export function getReadOnlyPanelContextMenuShowOptions(
   request: EditorContextMenuRequest,
   canFind: boolean,
-) {
+): ShowContextMenuOptions {
   return {
     position: request.position,
     shouldRunCommand: false,

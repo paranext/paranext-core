@@ -82,7 +82,7 @@ export function PaneFootnoteEditorContextMenu({
         papi.overlays.showContextMenu(
           SCRIPTURE_EDITOR_WEBVIEW_TYPE,
           webViewId,
-          getContextMenuShowOptions(request, false),
+          getContextMenuShowOptions(request, { isMainEditor: false }),
         ),
       ),
     dismissMenu: () => papi.overlays.dismissContextMenu(webViewId),

@@ -353,7 +353,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     keys: { macOS: 'F12', windows: 'F12', linux: 'F12' },
     locations: ['src/main/main.ts'],
   },
-  // Copy, Cut, Paste and Paste as Plain Text are handled inside the editor library that ships as
+  // Copy, Cut, Paste and Paste as plain text are handled inside the editor library that ships as
   // the `@eten-tech-foundation/platform-editor` package (its `ClipboardPlugin`, which every
   // editor mounts, claims the chords and dispatches the copy, cut or paste), so there is no handler
   // file in this repo to link. `locations` names the components that mount that editor, because a
@@ -417,7 +417,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     category: 'Editing',
     context:
       'Scripture editor web view, main text and the footnote editors (handled by the @eten-tech-foundation/platform-editor package)',
-    // The editor's right-click menu has the same "Paste as Plain Text" item. macOS's own ⌥⇧⌘V
+    // The right-click menu has the same "Paste as plain text" item. macOS's own ⌥⇧⌘V
     // (the Edit menu's "Paste and Match Style") is not handled by the editor: it is a paste the
     // browser delivers itself, so it keeps the unconverted paste.
     keys: { macOS: '⇧⌘V', windows: 'Ctrl+Shift+V', linux: 'Ctrl+Shift+V' },
@@ -452,7 +452,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-cut-paste-held-off-chapter-loading',
     purpose:
-      'While the next chapter is loading, the Cut, Paste and Paste as Plain Text keys do nothing',
+      'While the next chapter is loading, the Cut, Paste and Paste as plain text keys do nothing',
     category: 'Editing',
     context: 'Scripture editor, while it moves to another chapter',
     keys: {
@@ -755,7 +755,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     // locations mount that hook. macOS has no Menu key and no Shift+F10 equivalent; a Ctrl+click there is a mouse
     // gesture, handled like a right-click.
     context:
-      'Scripture text. A project’s main text: Cut, Copy, Paste, Paste as plain text, Find and the Insert items. A resource’s main text: Copy and Find. The footnotes pane’s row editor: the clipboard items and Find. The Bible Texts, Commentaries and Model text panels: Copy, and Find where the panel has it. The Enhanced Resources Scripture pane: Copy',
+      'Scripture text. A project’s main text: Cut, Copy, Paste, Paste as plain text, Find and the Insert items. A resource’s main text: Copy and Find. The footnotes pane’s row editor: the clipboard items and Find. The Bible texts, Commentaries and Model text panels: Copy, and Find where the panel has it. The Enhanced Resources Scripture pane: Copy',
     keys: { macOS: '— (no equivalent)', windows: 'Shift+F10 / Menu', linux: 'Shift+F10 / Menu' },
     locations: [
       'lib/platform-bible-react/src/hooks/use-editor-context-menu.hook.ts',

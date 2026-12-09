@@ -547,6 +547,11 @@ function getSaveNotificationIds(webViewId: string) {
   };
 }
 
+/** The footnotes pane's rows container, or `null` while the pane is not rendered. */
+function getFootnotesRows(): Element | null {
+  return document.querySelector(`[${FOOTNOTES_ROWS_ATTRIBUTE}]`);
+}
+
 function PlatformScriptureEditor({
   id: webViewId,
   projectId,
@@ -1590,7 +1595,8 @@ function PlatformScriptureEditor({
           surface,
           usesPaneModel: usesPaneModelNow,
         });
-        if (decision.action === 'ignore-expanded' || decision.action === 'ignore-read-only') return;
+        if (decision.action === 'ignore-expanded' || decision.action === 'ignore-no-surface')
+          return;
 
         // Alongside whichever editor opens below: show the pane when the click is what reveals it
         // (Power mode, or a pane-model view), and select/highlight the clicked note there (PT9
@@ -3446,7 +3452,7 @@ function PlatformScriptureEditor({
   // browser selection is rather than by the main editor's own selection report.
   const editTarget = useEditTarget({
     getMainEditorRoot: () => mainEditorWrapperRef.current,
-    getFootnotesRows: () => document.querySelector(`[${FOOTNOTES_ROWS_ATTRIBUTE}]`),
+    getFootnotesRows,
     recheckToken: `${footnotesPaneRendered}|${paneEditingIndex}`,
     resetToken: `${projectId}|${scrRef.book}|${scrRef.chapterNum}|${viewType}`,
     mainHasSelection,
@@ -5070,12 +5076,12 @@ function PlatformScriptureEditor({
   // is open, even though DOM focus sits in the overlay: a same-document echo replacing the editor
   // mid-session regenerates every Lexical key and kills the session (the editor "jumping to the
   // top" mid-insert). A footnotes-pane session claims less. Its row editor saves as it goes, like
-  // the Scripture editor, so it holds updates back only on the Scripture editor's terms: focus in the pane and an
-  // edit in this view (the text or a pane row) within the ownership window, with the same settle
-  // hold while focus may be moving (`isFootnotesPaneOwner`), and a Send/Receive or a visit to
-  // another web view ends that claim (`useEditorPdpSync` forgets `lastLocalEditTimestamp`). Past
-  // that, a differing update replaces the document and ends the session (`setEditorUsj`) rather
-  // than being overwritten by this view's older copy.
+  // the Scripture editor, so it holds updates back only on the Scripture editor's terms: focus in
+  // the pane and an edit in this view (the text or a pane row) within the ownership window, with
+  // the same settle hold while focus may be moving (`isFootnotesPaneOwner`), and a Send/Receive or
+  // a visit to another web view ends that claim (`useEditorPdpSync` forgets
+  // `lastLocalEditTimestamp`). Past that, a differing update replaces the document and ends the
+  // session (`setEditorUsj`) rather than being overwritten by this view's older copy.
   // A note session past its staleness bound is the exception — that key is orphaned bookkeeping
   // from an editor that died without cleanup, and without the time bound it would wedge sync
   // until the user happened to click another note caller. `resolveEditingSessionActivity` makes
@@ -5433,8 +5439,8 @@ function PlatformScriptureEditor({
   // selection in the pane's rows, which the pane's copy handler limits as it does Ctrl+C. With
   // nothing selected there, Copy does nothing; the main editor is not consulted either way.
   const copyFootnotesSelection = useCallback(() => {
-    const rows = document.querySelector(`[${FOOTNOTES_ROWS_ATTRIBUTE}]`);
-    if (hasFootnotesRowsSelection(document.getSelection(), rows)) document.execCommand('copy');
+    if (hasFootnotesRowsSelection(document.getSelection(), getFootnotesRows()))
+      document.execCommand('copy');
   }, []);
 
   const menuCommandHandler = useCallback<SelectMenuItemHandler>(
@@ -5534,7 +5540,7 @@ function PlatformScriptureEditor({
         papi.overlays.showContextMenu(
           SCRIPTURE_EDITOR_WEBVIEW_TYPE,
           webViewId,
-          getContextMenuShowOptions(request, true),
+          getContextMenuShowOptions(request, { isMainEditor: true }),
         ),
       ),
     dismissMenu: () => papi.overlays.dismissContextMenu(webViewId),

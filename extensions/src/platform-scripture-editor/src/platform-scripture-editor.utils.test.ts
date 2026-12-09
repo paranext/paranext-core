@@ -4949,7 +4949,7 @@ describe('decideNoteCallerClickAction (caller-click must not dead-end)', () => {
       surface: 'none',
       usesPaneModel: false,
     });
-    expect(d.action).toBe('ignore-read-only');
+    expect(d.action).toBe('ignore-no-surface');
   });
 
   it('ignores clicks on expanded notes', () => {
@@ -5034,7 +5034,7 @@ describe('decideNoteCallerClickAction (caller-click must not dead-end)', () => {
           paneRendered: true,
         }),
       ).toEqual({
-        action: 'ignore-read-only',
+        action: 'ignore-no-surface',
         sendPaneFocusRequest: false,
         showPane: false,
       });

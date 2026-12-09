@@ -31,6 +31,7 @@ import {
   useEditorContextMenu,
 } from 'platform-bible-react/experimental';
 import { getErrorMessage, type LocalizedStringValue } from 'platform-bible-utils';
+import { ENHANCED_RESOURCE_WEB_VIEW_TYPE } from '../../enhanced-resource.const';
 import type { MarbleAnnotation } from '../../lib/marble-converter';
 import type { EnhancedResourcesNetworkObject } from '../../lib/use-enhanced-resources-proxy';
 import {
@@ -563,8 +564,6 @@ function makeEditorialLogger(): {
 // follow the stable-reference pattern (EDITORIAL_OPTIONS) to avoid forcing reconciliations.
 const EDITORIAL_LOGGER = makeEditorialLogger();
 
-/** The web view type whose `contextMenu` contribution the pane's right-click menu is built from. */
-const ENHANCED_RESOURCE_WEB_VIEW_TYPE = 'platformEnhancedResources.enhancedResource';
 /** The command the pane's context menu Copy item runs; the pane runs it itself. */
 const COPY_SELECTION_COMMAND = 'platformEnhancedResources.copySelection';
 /** The fact the context menu's Copy item reads to know whether any text is selected. */

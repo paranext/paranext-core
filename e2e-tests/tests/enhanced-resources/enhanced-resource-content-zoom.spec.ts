@@ -45,7 +45,10 @@ import {
 } from '../../fixtures/scripture-editor-helpers';
 import { closeAllNonHomeDockTabs, dismissMarbleGuideIfShown } from './test-helpers';
 
-/** `platformEnhancedResources.enhancedResource` (`main.ts`'s `ENHANCED_RESOURCE_WEB_VIEW_TYPE`). */
+/**
+ * `platformEnhancedResources.enhancedResource` (`ENHANCED_RESOURCE_WEB_VIEW_TYPE` in the
+ * extension's `enhanced-resource.const.ts`).
+ */
 const ENHANCED_RESOURCE_WEBVIEW_TYPE = 'platformEnhancedResources.enhancedResource';
 
 /**

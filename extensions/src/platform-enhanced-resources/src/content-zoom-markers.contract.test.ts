@@ -60,7 +60,7 @@ describe('content zoom markers (Enhanced Resources)', () => {
     );
   });
 
-  it('hands the Bible text pane no right-click menu container, so the menu stays at interface scale', () => {
+  it("hands the Bible text pane no right-click menu container: the right-click menu is the platform's, and pop-ups stay at interface scale", () => {
     expect(webView).toContain('<EnhancedScripturePane');
     expect(webView).not.toContain('contextMenuContainer');
     expect(webView).not.toContain('scriptureZoomRootRef');
