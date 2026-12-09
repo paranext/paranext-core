@@ -41,12 +41,15 @@
  *    next tab to the right, or to the left when the run already ends at the last tab, at the same
  *    width either way.
  * 3. Closing, switching and moving tabs. In the overflow list: every row's close button shows without
- *    hovering, at the row's far end; a click on a row's name switches to that tab and moves
- *    nothing; a press on a row's "x" released elsewhere changes nothing; a click on a row's "x", a
- *    press on it that moves a little, or a middle click on a row closes that row's tab, without
- *    starting a drag; a row dragged by its name onto another group's tab bar moves its tab into
- *    that group. In the tab bar: a press on "x" dragged away starts no drag and closes nothing, and
- *    a click on "x" that moves a little still closes the tab.
+ *    hovering, at the row's far end; the arrow keys move a visible highlight through the rows, and
+ *    Left and Right switch no tab and keep focus in the list; closing the list hands focus back to
+ *    the overflow button without showing its tooltip, which focusing it again does show; a click on
+ *    a row's name switches to that tab and moves nothing; a press on a row's "x" released elsewhere
+ *    changes nothing; a click on a row's "x", a press on it that moves a little, or a middle click
+ *    on a row closes that row's tab, without starting a drag; a row dragged by its name onto
+ *    another group's tab bar moves its tab into that group. In the tab bar: a press on "x" dragged
+ *    away starts no drag and closes nothing, and a click on "x" that moves a little still closes
+ *    the tab.
  * 4. Headers shorten before tabs overflow, with two tabs: a wide group shows both full titles, and
  *    activating the other tab changes no header's width; narrowing step by step, every header is
  *    shortened while no tab is listed yet; at the last width with nothing listed, each header is
@@ -121,6 +124,12 @@ const ROW_END_PADDING_PX = 16;
 
 /** The least clear space between a row's title and its close button, in px */
 const MIN_TITLE_TO_CLOSE_GAP_PX = 12;
+
+/**
+ * The least difference, in one sRGB channel (0–255), between a highlighted row's background and a
+ * plain row's for the highlight to count as visible
+ */
+const MIN_VISIBLE_CHANNEL_DIFFERENCE = 8;
 
 /** One tab header drawn in the bar */
 type DrawnTab = { id: string; left: number; right: number; isActive: boolean };
@@ -817,6 +826,78 @@ test.describe('crowded Power-mode tab bar', () => {
         'close buttons line up',
       ).toBeLessThan(1);
       await closeOverflowList(page);
+    });
+
+    await test.step('the arrow keys move a visible highlight through the list and switch no tab', async () => {
+      const activeBefore = await activeTabIdOf(page, panelId);
+      const list = await openOverflowList(page, panelId);
+      // Pressed on the list itself, which Radix focuses as it opens, so the key cannot go to a web
+      // view's frame instead
+      await list.press('ArrowDown');
+      const highlighted = page.locator(`${OPEN_OVERFLOW_LIST} li[data-highlighted]`);
+      await expect(highlighted, 'one row highlighted').toHaveCount(1);
+      // Each row's background as painted once its color transition has finished, in sRGB: the same
+      // color can be written in different color spaces, so the computed strings alone cannot tell
+      // whether two rows look different
+      const backgrounds = await page
+        .locator(`${OPEN_OVERFLOW_LIST} li.dock-dropdown-menu-item`)
+        .evaluateAll(async (rows) => {
+          await Promise.all(
+            rows.flatMap((row) => row.getAnimations().map((animation) => animation.finished)),
+          );
+          const context = document.createElement('canvas').getContext('2d', {
+            willReadFrequently: true,
+          });
+          if (!context) throw new Error('no 2D canvas context');
+          return rows.map((row) => {
+            const background = getComputedStyle(row).backgroundColor;
+            context.clearRect(0, 0, 1, 1);
+            context.fillStyle = background;
+            context.fillRect(0, 0, 1, 1);
+            return {
+              isHighlighted: row.hasAttribute('data-highlighted'),
+              background,
+              rgb: Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3)),
+            };
+          });
+        });
+      const highlightedRgb = backgrounds.find((row) => row.isHighlighted)?.rgb;
+      if (!highlightedRgb) throw new Error('no highlighted row read');
+      const otherBackgrounds = backgrounds.filter((row) => !row.isHighlighted);
+      expect(otherBackgrounds.length, 'rows that are not highlighted').toBeGreaterThan(0);
+      otherBackgrounds.forEach((row) =>
+        expect(
+          Math.max(...row.rgb.map((channel, index) => Math.abs(channel - highlightedRgb[index]))),
+          `a plain row (${row.background}) looks different from the highlighted one`,
+        ).toBeGreaterThanOrEqual(MIN_VISIBLE_CHANNEL_DIFFERENCE),
+      );
+
+      // Left and Right mean nothing in the list; rc-dock's tab bar, which the list's key events
+      // bubble to through React, must not take them as a move to the next tab
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator(OPEN_OVERFLOW_LIST), 'the list stays open').toHaveCount(1);
+      expect(
+        await page.evaluate(
+          (selector) => !!document.activeElement?.closest(selector),
+          OPEN_OVERFLOW_LIST,
+        ),
+        'focus stays in the list',
+      ).toBe(true);
+      expect(await activeTabIdOf(page, panelId), 'the active tab').toBe(activeBefore);
+
+      await closeOverflowList(page);
+      // Focus goes back to the overflow button as the list closes; that alone shows no tooltip
+      const button = panelLocator(page, panelId).locator('.dock-nav-more');
+      await expect(button, 'focus back on the overflow button').toBeFocused();
+      await expect(page.getByRole('tooltip'), 'no tooltip after closing the list').toHaveCount(0);
+      // Positive control: focusing the button again, the same way of opening the tooltip, shows it
+      await button.blur();
+      await button.focus();
+      await expect(page.getByRole('tooltip'), 'tooltip on focus').toContainText('More tabs');
+      await button.blur();
+      await expect(page.getByRole('tooltip'), 'tooltip gone with the focus').toHaveCount(0);
     });
 
     await test.step('a click on a row’s name only switches to that tab: it closes and moves nothing', async () => {
