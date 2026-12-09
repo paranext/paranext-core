@@ -90,6 +90,86 @@ export function readSnapMetadata(snapPath: string): string {
   }
 }
 
+/** The directory `unsquashfs -l` prints every path under. */
+const LISTING_ROOT = 'squashfs-root';
+
+/**
+ * Where the packaged app keeps the data provider's publish output inside the snap: electron-builder
+ * puts the unpacked app under `app/`, and `linux.extraResources` in `electron-builder.json5` copies
+ * the publish folder to `resources/dotnet/` within it.
+ */
+const DATA_PROVIDER_PATH_IN_SNAP = 'app/resources/dotnet/';
+
+/**
+ * The paths inside a snap, from the output of `unsquashfs -l`.
+ *
+ * That output opens with a few lines about the run itself; every line that names a path starts with
+ * the listing root, so those are the ones kept, relative to the root of the snap.
+ */
+export function parseSnapListing(listing: string): string[] {
+  return listing
+    .split('\n')
+    .filter((line) => line.startsWith(`${LISTING_ROOT}/`))
+    .map((line) => line.slice(LISTING_ROOT.length + 1));
+}
+
+/**
+ * Every path inside a built snap.
+ *
+ * @throws If `unsquashfs` is unavailable or fails. The entry script turns that into a failed build.
+ */
+export function listSnapFiles(snapPath: string): string[] {
+  try {
+    return parseSnapListing(
+      execFileSync('unsquashfs', ['-l', snapPath], {
+        encoding: 'utf8',
+        // The listing is one line per file in the app, well past the 1 MiB default.
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    );
+  } catch (error) {
+    throw new Error(
+      `Could not list the contents of ${snapPath}. This needs \`unsquashfs\` (squashfs-tools) on ` +
+        `PATH. Cause: ${error instanceof Error ? error.message : error}`,
+    );
+  }
+}
+
+/**
+ * Problems with ICU libraries in the snap's data provider folder, given every path in the snap. An
+ * empty array means there are none.
+ *
+ * `ParanextDataProvider.csproj` copies the build machine's `libicu*` into the publish folder, which
+ * is right wherever the machine that builds is the machine that runs. A snap runs on its base's
+ * system libraries instead, so a copy from a newer Ubuntu fails to load there and the data provider
+ * exits at startup. `electron-builder.json5` leaves those files out of the package; this is the
+ * check that it did.
+ */
+export function checkNoBuildMachineIcu(snapFiles: string[]): string[] {
+  const dataProviderFiles = snapFiles.filter((file) => file.startsWith(DATA_PROVIDER_PATH_IN_SNAP));
+
+  if (dataProviderFiles.length === 0)
+    return [
+      `The snap holds nothing under ${DATA_PROVIDER_PATH_IN_SNAP}, so there is no data provider ` +
+        'to check. If the packaged layout changed, this check needs revisiting.',
+    ];
+
+  const icuLibraries = dataProviderFiles
+    .map((file) => file.slice(DATA_PROVIDER_PATH_IN_SNAP.length))
+    .filter((name) => name.startsWith('libicu'));
+
+  if (icuLibraries.length > 0)
+    return [
+      `The snap carries the build machine's ICU libraries under ${DATA_PROVIDER_PATH_IN_SNAP} ` +
+        `(${icuLibraries.join(', ')}). They load only on a snap base at least as new as the ` +
+        'machine that built them, so on any other base the data provider exits at startup. The ' +
+        '`linux.extraResources` filter in electron-builder.json5 is what leaves them out.',
+    ];
+
+  return [];
+}
+
 /**
  * Problems with the snap metadata electron-builder generated, as messages naming what shipped and
  * what was expected. An empty array means the metadata is correct.

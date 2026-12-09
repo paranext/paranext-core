@@ -5,6 +5,8 @@ import os from 'os';
 import path from 'path';
 import {
   checkGeneratedSnapMetadata,
+  checkNoBuildMachineIcu,
+  parseSnapListing,
   resolveSnapArtifact,
 } from './assert-generated-snap-metadata.util';
 import { GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
@@ -267,5 +269,74 @@ describe('resolveSnapArtifact', () => {
     // whose name merely starts that way is rejected by the extension test and proves nothing.
     mkdirSync(path.join(outDir, 'staging.snap'));
     expect(() => resolveSnapArtifact(outDir)).toThrow(/No snap artifact found/);
+  });
+});
+
+describe('parseSnapListing', () => {
+  it('returns the paths inside the snap, without the listing header or the root prefix', () => {
+    const listing = [
+      'Parallel unsquashfs: Using 4 processors',
+      '8399 inodes (8510 blocks) to write',
+      '',
+      'squashfs-root',
+      'squashfs-root/meta',
+      'squashfs-root/meta/snap.yaml',
+      'squashfs-root/app/resources/dotnet/ParanextDataProvider',
+    ].join('\n');
+
+    expect(parseSnapListing(listing)).toEqual([
+      'meta',
+      'meta/snap.yaml',
+      'app/resources/dotnet/ParanextDataProvider',
+    ]);
+  });
+});
+
+describe('checkNoBuildMachineIcu', () => {
+  /** Files every packaged data provider carries, none of them ICU's native libraries. */
+  const DATA_PROVIDER_FILES = [
+    'app/resources/dotnet/ParanextDataProvider',
+    'app/resources/dotnet/libcoreclr.so',
+    // The managed wrapper and its config are named for ICU and are not the native libraries.
+    'app/resources/dotnet/icu.net.dll',
+    'app/resources/dotnet/icu.net.dll.config',
+  ];
+
+  it('accepts a snap whose data provider folder holds no ICU libraries', () => {
+    expect(checkNoBuildMachineIcu(DATA_PROVIDER_FILES)).toEqual([]);
+  });
+
+  it('rejects ICU libraries next to the data provider, naming each one', () => {
+    // What the publish folder holds on any Linux build machine: that machine's own ICU, which
+    // loads only on a base with the same or a newer system library.
+    const problems = checkNoBuildMachineIcu([
+      ...DATA_PROVIDER_FILES,
+      'app/resources/dotnet/libicuuc.so.78',
+      'app/resources/dotnet/libicudata.so.78',
+    ]);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('libicuuc.so.78');
+    expect(problems[0]).toContain('libicudata.so.78');
+  });
+
+  it('leaves alone ICU that the snap stages from its own base', () => {
+    // Staged packages land under the snap's `usr/lib` and come from the base's archive, so they
+    // match the base by construction.
+    expect(
+      checkNoBuildMachineIcu([
+        ...DATA_PROVIDER_FILES,
+        'usr/lib/x86_64-linux-gnu/libicuuc.so.70',
+        'usr/lib/x86_64-linux-gnu/libicuuc.so.70.1',
+      ]),
+    ).toEqual([]);
+  });
+
+  it('refuses a listing that shows no data provider at all', () => {
+    // An empty or misparsed listing would otherwise pass for want of anything to object to.
+    const problems = checkNoBuildMachineIcu(['meta/snap.yaml']);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('app/resources/dotnet/');
   });
 });

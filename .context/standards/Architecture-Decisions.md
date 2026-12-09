@@ -11967,6 +11967,48 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **What covers this ground instead:** `adr-scroll-group-hosted-in-main` and
   `adr-theme-hosted-in-main`.
 
+## adr-snap-excludes-build-machine-icu: The Linux snap leaves out the build machine's ICU, so the runner's Ubuntu version is free of the snap base
+
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** GitHub removes the `ubuntu-22.04` runner image on 2027-04-17, with announced
+  outages from 2027-03-23. Until now every snap-building workflow had to run on the Ubuntu release
+  matching `snap.base` (`core22`, so `ubuntu-22.04`), and a test enforced it. The reason was one
+  leak: `ParanextDataProvider.csproj` copies the build machine's `libicu*.so` into the publish
+  folder, and `linux.extraResources` packed that whole folder into the snap. electron-builder
+  cannot build a `core26` snap (as of 2026-12-09 its newest base is `core24`), so matching the base
+  to a 26.04 runner was not available. Measured on a trial branch that day: a `core22` snap built
+  on `ubuntu-26.04` builds and passes every existing check, but carries ICU 78, and the data
+  provider exits at startup with `GLIBC_2.38 not found (required by libicuuc.so.78)` — a green
+  build and a broken app.
+- **Decision:** Keep the ICU copy in the project, and leave `libicu*` out when the publish folder
+  is packed into the snap (`filter` on the `linux.extraResources` entry in
+  `electron-builder.json5`). Inside the snap the data provider then loads ICU 70 from the GNOME
+  platform snap the app already mounts (`gnome-42-2204` carries
+  `usr/lib/x86_64-linux-gnu/libicuuc.so.70`, checked in revision 263) — the version the snap
+  shipped before, so collation and Unicode behaviour do not change. With no native library from
+  the build machine in the snap, the workflows pin one explicit runner, `ubuntu-26.04`, and
+  `snap.base` stays `core22`. Two checks hold it:
+  `.erb/scripts/electron-builder-snap-config.test.ts` asserts the filter and that all three
+  snap-building workflows use the same explicit `ubuntu-NN.NN` label, and
+  `.erb/scripts/assert-generated-snap-metadata.ts` fails a build whose snap has `libicu*` in the
+  data provider's folder.
+- **Alternatives:** Remove the copy from the project — rejected, measured: the C# tests then fail
+  at startup in `Icu.NativeMethods.u_init`, on Ubuntu 24.04 and 26.04 alike, and pass
+  again with the copy restored. Stage `libicu70` through
+  `snap.stagePackages` — tried; the built snap contained no ICU files under either variant, and the
+  app worked the same with and without it, so it added nothing. Move the base to `core24` and the
+  runners to `ubuntu-24.04` — a larger change to what runs on users' machines (PT-4525), and it
+  would tie the runner to the base again at the next image retirement. `ubuntu-latest` — rejected:
+  it moves to the next release with no commit here, and the snap and end-to-end jobs are the ones
+  an operating system change breaks.
+- **Consequences:** The snap now depends on the GNOME platform snap for ICU. A base change
+  (PT-4525) must confirm that the platform snap paired with the new base carries an ICU that
+  icu.net accepts, before relying on it. Retiring a runner image is a one-line change per workflow.
+  Anything else native that a future change copies from the build machine into the publish folder
+  reintroduces the coupling, and only the ICU case is checked.
+- **Source:** PT-5148.
+
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config
 
 - **Date:** 2026-09-02
@@ -12024,6 +12066,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   but "no companion studio change" no longer holds: a patch-package file name carries the package
   version, so every `app-builder-lib` version change also needs paratext-10-studio to rename its
   patch, and to update the `notices/policy.json` evidence entry and `LICENSING.md` that name it.
+- **Amended 2026-12-09 (PT-5148):** the workflow runners are no longer tied to `base`; see
+  `adr-snap-excludes-build-machine-icu`. `electron-builder-snap-config.test.ts` still enforces the
+  pairing with the GNOME platform snap.
 - **Source:** PT-4496. PR #2747 review raised the upgrade path, which the original cold-install
   diagnosis had not considered; its re-review then established the sequenced-patch mechanism above,
   correcting an earlier belief that patch-package allows only one patch per package+version and that

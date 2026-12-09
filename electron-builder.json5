@@ -82,6 +82,12 @@
       {
         from: './c-sharp/bin/Release/net10.0/publish/linux-x64/',
         to: './dotnet/',
+        // The publish folder holds the BUILD MACHINE's ICU (`ParanextDataProvider.csproj` copies
+        // it there), which loads only on a snap base at least as new as that machine. Leaving it
+        // out is what lets the runner's Ubuntu version differ from `snap.base` below; inside the
+        // snap the data provider loads the ICU that matches the base instead. See
+        // adr-snap-excludes-build-machine-icu in .context/standards/Architecture-Decisions.md.
+        filter: ['**/*', '!libicu*'],
       },
     ],
   },
@@ -127,11 +133,11 @@
     repo: 'paranext-core',
   },
   snap: {
-    // The base version needs to align with the Ubuntu runners in the GitHub Actions workflows.
-    // Some things are built in the host OS, and some are built in the snap environment. If they
-    // don't match, there will likely be compatibility issues.
+    // The base is the Ubuntu release whose system libraries the app runs on. It does not have to
+    // match the Ubuntu runners in the GitHub Actions workflows: nothing native from the build
+    // machine goes into the snap (see the `linux.extraResources` filter above).
     //
-    // It must also align with the GNOME platform content snap mounted at $SNAP/gnome-platform,
+    // It must align with the GNOME platform content snap mounted at $SNAP/gnome-platform,
     // which is NOT configurable here: electron-builder's snapcraft template hardcodes that plug
     // and config can replace a template plug entry but never rename or remove one. Renaming it is
     // what matters -- snapd matches stored connections by plug NAME on refresh, so an attribute-only
@@ -160,8 +166,8 @@
     base: 'core22',
     category: 'Development',
     environment: {
-      // We copy the ICU libraries to the .NET app directory to avoid snap confinement issues
-      // We need to allow the ICU libraries to load their dependencies from the same directory
+      // Lets a native library beside the data provider load its dependencies from the directory
+      // the data provider runs in. No ICU is packed there (see `linux.extraResources` above).
       LD_LIBRARY_PATH: '$LD_LIBRARY_PATH:.',
       // Workaround for .NET bug: https://github.com/dotnet/runtime/issues/57784
       DOTNET_LTTNG: '0',
