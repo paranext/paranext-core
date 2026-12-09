@@ -60,7 +60,7 @@
  * steps share one launch. Run: `npm run test:e2e:isolated scripture-editor`.
  */
 import { test, expect } from '../../../fixtures/isolated.fixture';
-import { setWindowHeight } from '../../../fixtures/helpers';
+import { openWebViewTabMenu, setWindowHeight } from '../../../fixtures/helpers';
 import {
   EDITOR_HAMBURGER_SELECTOR,
   makeSampleProjectEditable,
@@ -417,8 +417,8 @@ test.describe('scripture editor endnote insert + context-menu parity', () => {
       // compares labels and order, not the command name) still green.
       const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
       await expect(hamburger).toBeVisible({ timeout: 15_000 });
-      await hamburger.click();
-      const insertEndnoteMenuItem = editorFrame.getByRole('menuitem', {
+      const tabMenu = await openWebViewTabMenu(mainPage, hamburger);
+      const insertEndnoteMenuItem = tabMenu.getByRole('menuitem', {
         name: 'Insert endnote',
         exact: true,
       });

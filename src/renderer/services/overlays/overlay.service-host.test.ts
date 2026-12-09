@@ -390,6 +390,40 @@ describe('overlay.service-host', () => {
       await second;
     });
 
+    it('opens a menu requested a second after the last one even if the wall clock stepped back', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+      const first = overlayService.showTabMenu(TAB_MENU, 'tab-webview', { anchor: ANCHOR });
+      getTabMenuOverlay().resolve(undefined);
+      await first;
+      const firstRequestedAt = Date.now();
+
+      // A second passes, but the system clock is corrected backwards meanwhile (a VM resuming, a
+      // time sync): the wall clock now reads earlier than when the first menu was requested
+      vi.advanceTimersByTime(1000);
+      vi.setSystemTime(firstRequestedAt - 285);
+
+      const second = overlayService.showTabMenu(TAB_MENU, 'tab-webview', { anchor: ANCHOR });
+      getTabMenuOverlay().resolve(undefined);
+      await expect(second).resolves.toBeUndefined();
+    });
+
+    it('closes a menu on window blur a second after it opened even if the wall clock stepped back', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+      await startOverlayService();
+      const openedAt = Date.now();
+      const open = overlayService.showTabMenu(TAB_MENU, 'tab-webview', { anchor: ANCHOR });
+
+      // Past the creation grace by a second, but the wall clock now reads as if the menu had only
+      // just opened
+      vi.advanceTimersByTime(1000);
+      vi.setSystemTime(openedAt + 10);
+      window.dispatchEvent(new Event('blur'));
+
+      // Closed by the blur itself, checked before awaiting so a menu left open fails here
+      expect(getOverlays()).toHaveLength(0);
+      await expect(open).resolves.toBeUndefined();
+    });
+
     it('rejects an invalid menu or anchor without closing the menu already open', async () => {
       const actualValidation =
         await vi.importActual<typeof import('./overlay-validation')>('./overlay-validation');

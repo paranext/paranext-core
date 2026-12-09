@@ -45,6 +45,7 @@ import {
   waitForPopupAnimations,
   zoomAreaTo,
 } from '../../../fixtures/content-zoom-helpers';
+import { openWebViewTabMenu } from '../../../fixtures/helpers';
 import {
   CONTENT_ZOOM_COMMANDS,
   ensureFootnotesVisible,
@@ -593,14 +594,23 @@ test.describe('scripture editor content zoom', () => {
       const toolbarMenuTrigger = editorFrame
         .locator('.scripture-editor-tab-nav button[aria-haspopup="menu"]')
         .first();
-      await toolbarMenuTrigger.click();
-      const toolbarMenu = editorFrame.locator('[data-slot="dropdown-menu-content"]').last();
-      await expect(toolbarMenu).toBeVisible();
+      // The toolbar's menus open in the main window's document, over the zoomed text area, so a
+      // menu item is the same size whatever the text's zoom.
+      const measureMenuItem = async () => {
+        const toolbarMenu = await openWebViewTabMenu(mainPage, toolbarMenuTrigger);
+        const menuItem = toolbarMenu.getByRole('menuitem').first();
+        await waitForPopupAnimations(toolbarMenu.first());
+        const { height } = await boxOf(menuItem);
+        await mainPage.keyboard.press('Escape');
+        await expect(toolbarMenu).toHaveCount(0);
+        return height;
+      };
       // Positive control that the text really is zoomed right now.
       expect(await readFactor(editorFrame, '')).toBe(2);
-      await expect(toolbarMenu).not.toHaveAttribute('data-platform-content-zoom-root', /.*/);
-      await mainPage.keyboard.press('Escape');
+      const heightAtDouble = await measureMenuItem();
       await zoomAreaTo(mainPage, editorFrame, editorId, 'main', 1);
+      const heightAtDefault = await measureMenuItem();
+      expect(heightAtDouble / heightAtDefault).toBeCloseTo(1, 1);
     });
 
     await test.step('Ctrl+= zooms the text area in two steps, Ctrl+- zooms out, Ctrl+0 resets', async () => {

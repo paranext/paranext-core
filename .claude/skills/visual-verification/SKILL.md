@@ -361,19 +361,19 @@ Always enter the editor's iframe first when you want the full hamburger.
 
 **Iframe titles**: a project opened in Edit mode has iframe title `"{PROJECT_NAME} (Editable)"`; Read-only is `"{PROJECT_NAME} (Read-only)"`. Use a broad `title*="${projectName}" i` plus `title*="Editable" i` (or relax to just the project name if you don't care which mode).
 
-**Menu items render inside the iframe.** Radix's `DropdownMenu` portals to `document.body`, which inside an iframe context means *the iframe's own body* — not the main page. So selectors after the click must also target the iframe.
+**The menu renders in the main page, not in the iframe.** The button is inside the iframe, but the editor opens its menu through the overlay service, which draws it in the main window's document (`adr-tab-menus-open-in-the-overlay`). So after clicking the button, `frame-reset` before targeting menu items. Every surface of that menu (submenus included) carries `data-overlay-tab-menu`; the Platform menubar's menus do not. Role-name matching is a substring match, so `"name":"Settings"` also matches "Project settings" — use a name unique within the open menu.
 
-**Navigation pattern** (open project from Home → click hamburger → click menu item):
+**Navigation pattern** (open project from Home → click hamburger → click menu item). Fill in an item the hamburger actually shows — list them with the debugging recipe below; some tools' items are hidden from this menu (the Markers Checklist opens by command instead):
 
 ```bash
 # Assumes the project is already open as a tab. If not, open it from Home first
 # (frame-by-title "Home" → click "Open" on the project row).
 echo '{"cmd":"frame-by-title","title":"wgPIDGIN (Editable)"}
 {"cmd":"click","selector":"button[aria-label=\"Project\"]"}
-{"cmd":"wait-ms","ms":300}
-{"cmd":"click","role":"menuitem","name":"Markers Checklist"}
 {"cmd":"frame-reset"}
-{"cmd":"wait","selector":".dock-tab","hasText":"Markers Checklist","timeout":10000}
+{"cmd":"wait-ms","ms":300}
+{"cmd":"click","role":"menuitem","name":"<item label>"}
+{"cmd":"wait","selector":".dock-tab","hasText":"<title of the tab it opens>","timeout":10000}
 {"cmd":"quit"}' | node .claude/skills/visual-verification/scripts/pw-server.mjs 2>/dev/null
 ```
 
@@ -388,8 +388,9 @@ echo '{"cmd":"frame-by-title","title":"wgPIDGIN (Editable)"}
 # Menu items after opening the hamburger
 echo '{"cmd":"frame-by-title","title":"wgPIDGIN (Editable)"}
 {"cmd":"click","selector":"button[aria-label=\"Project\"]"}
+{"cmd":"frame-reset"}
 {"cmd":"wait-ms","ms":500}
-{"cmd":"eval","code":"Array.from(document.querySelectorAll(\"[role=menuitem]\")).map(e => e.textContent?.trim())"}
+{"cmd":"eval","code":"Array.from(document.querySelectorAll(\"[data-overlay-tab-menu] [role=menuitem]\")).map(e => e.textContent?.trim())"}
 {"cmd":"quit"}' | node .claude/skills/visual-verification/scripts/pw-server.mjs 2>/dev/null
 ```
 

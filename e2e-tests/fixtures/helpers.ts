@@ -3215,6 +3215,34 @@ export async function sendOpenMarkersChecklistCommand(page: Page): Promise<void>
   await sendCommandFromPage(page, 'platformScripture.openMarkersChecklist', editorWebViewId);
 }
 
+/**
+ * The surfaces of a web view's tab menu (the Scripture editor's hamburger menu, for one) while it
+ * is open. The menu does not render in the web view's iframe: the overlay service draws it in the
+ * main window's document, and each submenu is a further surface of its own. Every surface carries
+ * `data-overlay-tab-menu`, which the Platform menubar's menus and a web view's own menus do not, so
+ * this never matches them.
+ *
+ * Items of the menu and of any open submenu are found with `.getByRole('menuitem', …)` on the
+ * result; `expect(menu).toHaveCount(0)` means the menu, and every submenu, is closed. Use
+ * `.first()` to assert that the menu itself is visible.
+ */
+export function getWebViewTabMenu(page: Page): Locator {
+  return page.locator('[role="menu"][data-overlay-tab-menu]');
+}
+
+/**
+ * Clicks a web view's tab menu trigger (a locator inside the web view's frame) and waits for the
+ * menu to show in the main window's document.
+ *
+ * @returns The tab menu's surfaces, as {@link getWebViewTabMenu} describes
+ */
+export async function openWebViewTabMenu(page: Page, trigger: Locator): Promise<Locator> {
+  await trigger.click();
+  const menu = getWebViewTabMenu(page);
+  await expect(menu.first()).toBeVisible();
+  return menu;
+}
+
 /** Options accepted by {@link openFromEditorHamburger}. */
 export interface OpenFromEditorHamburgerOptions {
   /**
@@ -3233,19 +3261,20 @@ export interface OpenFromEditorHamburgerOptions {
   /**
    * Optional callback awaited while the hamburger menu is open, BEFORE the menu item is clicked
    * (e.g. to capture a mid-flow evidence screenshot of the open menu). Receives the editor iframe's
-   * FrameLocator — the menu items render INSIDE the editor's iframe (Radix portals to the iframe
-   * body), so assertions on them must go through this frame, not the main page.
+   * FrameLocator and the menu locator from {@link getWebViewTabMenu} — the menu renders in the main
+   * window's document, not in the editor's iframe, so assertions on its items go through the menu
+   * locator.
    */
-  onMenuOpen?: (editorFrame: FrameLocator) => Promise<void>;
+  onMenuOpen?: (editorFrame: FrameLocator, menu: Locator) => Promise<void>;
 }
 
 /**
  * Open a tool (e.g. "Manage books…") from the scripture editor's hamburger ("Project") menu.
  *
  * Tool entry points live in the scripture editor's hamburger menu rather than the application main
- * menu. The hamburger button (`button[aria-label='Project']`) and its Radix menu both render INSIDE
- * the editor's iframe, while the resulting tool web view surfaces as a dock tab at MAIN-PAGE
- * level.
+ * menu. The hamburger button (`button[aria-label='Project']`) renders inside the editor's iframe,
+ * its menu renders in the main window's document (see {@link getWebViewTabMenu}), and the resulting
+ * tool web view surfaces as a dock tab at MAIN-PAGE level.
  *
  * Steps:
  *
@@ -3253,7 +3282,7 @@ export interface OpenFromEditorHamburgerOptions {
  *    relevant dock tab is activated first — in-iframe elements (Home's Open buttons, the editor's
  *    hamburger) are only clickable while their tab is the visible one in its dock panel.
  * 2. Enter the editor iframe and click the hamburger.
- * 3. Optionally await `onMenuOpen(editorFrame)` while the menu is open.
+ * 3. Optionally await `onMenuOpen(editorFrame, menu)` while the menu is open.
  * 4. Click the menu item, then wait for the target dock tab to appear at main-page level.
  */
 export async function openFromEditorHamburger(
@@ -3279,9 +3308,12 @@ export async function openFromEditorHamburger(
   }
 
   const editorFrame = page.frameLocator(`iframe[title*="${projectName}" i][title*="Editable" i]`);
-  await editorFrame.locator("button[aria-label='Project']").first().click();
-  if (onMenuOpen) await onMenuOpen(editorFrame);
-  await editorFrame.getByRole('menuitem', { name: menuItem }).first().click();
+  const menu = await openWebViewTabMenu(
+    page,
+    editorFrame.locator("button[aria-label='Project']").first(),
+  );
+  if (onMenuOpen) await onMenuOpen(editorFrame, menu);
+  await menu.getByRole('menuitem', { name: menuItem }).first().click();
 
   // The tool's web view appears as a dock tab at MAIN-PAGE level (not inside the editor iframe).
   await expect(page.locator('.dock-tab', { hasText: tabTitle })).toBeVisible({ timeout: 15_000 });
