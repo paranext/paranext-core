@@ -243,10 +243,23 @@ export function PowerTabNavList({
   const activeIndex = Math.max(0, foundActiveIndex);
 
   const previousRunRef = useRef<TabRunAnchor | undefined>(undefined);
+  // The last measured run, while it overflowed: how many tabs it showed from which first tab
+  const lastOverflowingRunRef = useRef<
+    { firstKey: string; startIndex: number; shownCount: number } | undefined
+  >(undefined);
   // Until the measuring row has measured the current tabs (one render after tabs are added or
-  // removed, re-measured before paint), every tab is drawn and the last run is kept for the next
+  // removed, re-measured before paint), the last run is kept for the next. Meanwhile a bar that
+  // overflowed shows as many tabs as it did from the same first tab, so the overflow button and the
+  // list's rows (and a row's focus) are not removed and added again; any other bar draws every tab.
   const isMeasured = !!metrics && metrics.floors.length === tabs.length;
   let run: TabRunResult = { start: 0, end: tabs.length, isOverflowing: false };
+  if (!isMeasured && lastOverflowingRunRef.current && tabs.length > 0) {
+    const { firstKey, startIndex, shownCount } = lastOverflowingRunRef.current;
+    const firstIndex = tabs.findIndex((tab) => tab.key === firstKey);
+    const start = Math.min(firstIndex >= 0 ? firstIndex : startIndex, tabs.length - 1);
+    const end = Math.min(tabs.length, start + shownCount);
+    run = { start, end, isOverflowing: end - start < tabs.length };
+  }
   if (metrics && isMeasured) {
     run = computeTabRun({
       tabs: tabs.map((tab, index) => ({ key: tab.key, floor: metrics.floors[index] })),
@@ -259,15 +272,15 @@ export function PowerTabNavList({
       previous: previousRunRef.current,
     });
   }
-  // While unmeasured the bar keeps saying whether it overflows as last measured, so the overflow
-  // button is not removed and added again (replaying its appear highlight) on every tab count change
-  const wasOverflowingRef = useRef(false);
-  const isOverflowing = isMeasured ? run.isOverflowing : wasOverflowingRef.current;
+  const { isOverflowing } = run;
   useLayoutEffect(() => {
     if (!isMeasured) return;
     const first = tabs[run.start];
     previousRunRef.current = first ? { firstKey: first.key, startIndex: run.start } : undefined;
-    wasOverflowingRef.current = run.isOverflowing;
+    lastOverflowingRunRef.current =
+      first && run.isOverflowing
+        ? { firstKey: first.key, startIndex: run.start, shownCount: run.end - run.start }
+        : undefined;
   });
 
   const [isOverflowListOpen, setIsOverflowListOpen] = useState(false);
