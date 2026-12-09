@@ -47,6 +47,15 @@ const mocks = vi.hoisted(() => {
     off: () => {},
     webContents: { getZoomFactor: () => 1.5, on: () => {}, off: () => {} },
   };
+  const focusRecency: { value: string[] } = { value: [] };
+  const overlapState = { isTracked: false };
+  const overlapWindow = {
+    ...targetWindow,
+    isVisible: () => true,
+    isMinimized: () => false,
+    // Covers `window-2`'s content wholly, as a window stacked over it would
+    getContentBounds: () => ({ x: 1900, y: 0, width: 1000, height: 800 }),
+  };
   return {
     handlers,
     windowListeners,
@@ -74,6 +83,17 @@ const mocks = vi.hoisted(() => {
       tabDragLeave: vi.fn(async () => {}),
       resolveTabDrop: vi.fn(async () => ({ pointerArrived: true })),
     },
+    /** A third window of the app, `window-3`, whose content covers all of `window-2`'s */
+    overlapState,
+    overlapWindow,
+    /** `window-3`'s shard */
+    overlapShard: {
+      tabDragOver: vi.fn(async () => {}),
+      tabDragLeave: vi.fn(async () => {}),
+      resolveTabDrop: vi.fn(async () => ({ pointerArrived: true })),
+    },
+    /** The app's window ids, most recently focused first */
+    focusRecency,
   };
 });
 
@@ -142,12 +162,16 @@ vi.mock('@main/services/window-state.service', () => ({
   getTrackedWindows: () => [
     ...(mocks.isSourceTracked.value ? [{ windowId: 'window-1', window: mocks.sourceWindow }] : []),
     ...(mocks.targetState.isTracked ? [{ windowId: 'window-2', window: mocks.targetWindow }] : []),
+    ...(mocks.overlapState.isTracked
+      ? [{ windowId: 'window-3', window: mocks.overlapWindow }]
+      : []),
   ],
   getWindowById: (id: string) => {
     if (id === 'window-1') return mocks.sourceWindow;
+    if (id === 'window-3' && mocks.overlapState.isTracked) return mocks.overlapWindow;
     return id === 'window-2' && mocks.targetState.isTracked ? mocks.targetWindow : undefined;
   },
-  getWindowIdsByFocusRecency: () => [],
+  getWindowIdsByFocusRecency: () => mocks.focusRecency.value,
   isWindowClosing: (id: string) => mocks.closingWindowIds.has(id),
   isWindowReady: () => true,
 }));
@@ -155,9 +179,10 @@ vi.mock('@main/services/interface-mode-windows.service', () => ({
   getCachedInterfaceMode: () => mocks.interfaceMode.value,
 }));
 vi.mock('@main/services/web-view-shard-index', () => ({
-  getWebViewShard: vi.fn(async (windowId: string) =>
-    windowId === 'window-2' ? mocks.targetShard : undefined,
-  ),
+  getWebViewShard: vi.fn(async (windowId: string) => {
+    if (windowId === 'window-2') return mocks.targetShard;
+    return windowId === 'window-3' ? mocks.overlapShard : undefined;
+  }),
 }));
 vi.mock('@main/services/web-view-move.util', () => ({ moveWebView: mocks.moveWebView }));
 vi.mock('@main/services/theme.service-host', () => ({
@@ -204,6 +229,11 @@ describe('tab drag session service', () => {
     mocks.targetShard.tabDragOver.mockClear();
     mocks.targetShard.tabDragLeave.mockClear();
     mocks.targetShard.resolveTabDrop.mockClear();
+    mocks.overlapState.isTracked = false;
+    mocks.overlapShard.tabDragOver.mockClear();
+    mocks.overlapShard.tabDragLeave.mockClear();
+    mocks.overlapShard.resolveTabDrop.mockClear();
+    mocks.focusRecency.value = [];
     const { startTabDragSessionService } = await import('@main/services/tab-drag-session.service');
     await startTabDragSessionService();
   });
@@ -344,6 +374,37 @@ describe('tab drag session service', () => {
         expect(mocks.moveWebView).toHaveBeenCalledWith(
           'web-view-1',
           expect.objectContaining({ kind: 'new' }),
+          true,
+        );
+      },
+    );
+
+    // `window-3` covers the same point as `window-2`, and comes after it in the tracked list
+    it.each([
+      ['window-3 was focused after window-2', ['window-3', 'window-2'], 'window-3'],
+      ['window-2 was focused after window-3', ['window-2', 'window-3'], 'window-2'],
+      ['only window-3 was ever focused', ['window-3'], 'window-3'],
+      ['neither was ever focused', [], 'window-2'],
+    ])(
+      'gives a point two windows cover to the more recently focused one: %s',
+      async (_case, recency, expectedWindowId) => {
+        mocks.overlapState.isTracked = true;
+        mocks.focusRecency.value = recency;
+        const [winner, loser] =
+          expectedWindowId === 'window-2'
+            ? [mocks.targetShard, mocks.overlapShard]
+            : [mocks.overlapShard, mocks.targetShard];
+        const sessionId = await dragOverTarget();
+
+        await end(sessionId, 'released');
+
+        expect(winner.tabDragOver).toHaveBeenCalled();
+        expect(winner.resolveTabDrop).toHaveBeenCalled();
+        expect(loser.tabDragOver).not.toHaveBeenCalled();
+        expect(loser.resolveTabDrop).not.toHaveBeenCalled();
+        expect(mocks.moveWebView).toHaveBeenCalledWith(
+          'web-view-1',
+          { kind: 'window', windowId: expectedWindowId },
           true,
         );
       },
