@@ -22,6 +22,7 @@ env:
   STATUS_CONTEXT: Library dist current
   PENDING_DESCRIPTION: Re-checking after a library change on the base branch
   FAILED_DESCRIPTION: Could not re-check; push a commit to run the check again
+  NOT_CHECKED_DESCRIPTION: Not checked yet; merge the base branch (resolving any conflicts) or push a commit to run the check
 
 jobs:
   recheck-open-pull-requests:
@@ -205,8 +206,19 @@ jobs:
               continue
             fi
             RUN="$PICKED"
+            # A head with no usable check run has nothing to re-run. This is an ongoing case, not a
+            # leftover: GitHub starts no pull_request workflow while a pull request has a merge
+            # conflict or for a [skip ci] commit, a head pushed before the check existed has none,
+            # and pick_run also finds none when every candidate it looks at skipped its check job.
+            # It is not a re-check error, so it must not fail this job (that would turn the re-check
+            # on the base branch red whenever any library pull request has a conflict), but it must
+            # not be left pending or keep a success checked against an older base.
             if [ -z "$RUN" ]; then
-              mark_failed "$PR" "No check run found at $SHA" "$SHA"
+              echo "::notice::No usable check run at $SHA; pull request #$PR is checked once a push runs the check"
+              if ! set_status "$SHA" failure "$NOT_CHECKED_DESCRIPTION"; then
+                echo "::warning::Could not mark pull request #$PR not checked"
+                FAILED=1
+              fi
               continue
             fi
             read -r ID STATUS <<< "$RUN"
