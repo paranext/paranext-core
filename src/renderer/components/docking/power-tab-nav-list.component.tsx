@@ -62,6 +62,12 @@ type TabListMetrics = {
 
 const OVERFLOW_BUTTON_LABEL_KEY: LocalizeKey = '%tab_overflowList_button_ariaLabel%';
 
+/**
+ * Frames a keyboard-activated tab's focus request keeps trying after the first, while rc-dock has
+ * not drawn the tab in the bar yet; it gives up after that rather than take focus much later
+ */
+const FOCUS_RETRY_FRAMES = 10;
+
 /** Reads the tabs from rc-tabs' panes, as rc-tabs' own `parseTabList` does. */
 function parsePanes(panes: ReactNode): PaneTab[] {
   const list: PaneTab[] = [];
@@ -309,9 +315,9 @@ export function PowerTabNavList({
   const listedTabs = [...tabs.slice(0, run.start), ...tabs.slice(run.end)];
 
   // A tab activated by keyboard gets focus once it is drawn in the bar. Focus moves after a frame,
-  // so it lands after the app's own focus handling for the activation, and tries a few more frames
-  // while rc-dock's layout update has not drawn the tab yet. Only the latest activation's request
-  // is kept: a newer one, or unmounting, cancels it.
+  // so it lands after the app's own focus handling for the activation, and tries up to
+  // `FOCUS_RETRY_FRAMES` more frames while rc-dock's layout update has not drawn the tab yet. Only
+  // the latest activation's request is kept: a newer one, or unmounting, cancels it.
   const focusFrameRef = useRef<number | undefined>(undefined);
   const cancelPendingFocus = () => {
     if (focusFrameRef.current !== undefined) cancelAnimationFrame(focusFrameRef.current);
@@ -320,7 +326,7 @@ export function PowerTabNavList({
   useEffect(() => cancelPendingFocus, []);
   const focusTabButton = (key: string) => {
     cancelPendingFocus();
-    let framesLeft = 10;
+    let framesLeft = FOCUS_RETRY_FRAMES;
     const tryFocus = () => {
       focusFrameRef.current = undefined;
       const tab = Array.from(elementsRef.current.list?.children ?? []).find(
@@ -336,7 +342,8 @@ export function PowerTabNavList({
     focusFrameRef.current = requestAnimationFrame(tryFocus);
   };
 
-  const activateByOffset = (event: KeyboardEvent, index: number) => {
+  /** Activates the tab at `index` in the group's order and moves focus to it */
+  const activateTabAt = (event: KeyboardEvent, index: number) => {
     const tab = tabs[index];
     if (!tab) return;
     onTabClick(tab.key, event);
@@ -362,7 +369,7 @@ export function PowerTabNavList({
     if (targetIndex >= 0 && targetIndex < tabs.length) {
       // Nothing to do only when the target is the focused tab and already active (Home or End on it)
       if (targetIndex !== focusedIndex || targetIndex !== activeIndex)
-        activateByOffset(event, targetIndex);
+        activateTabAt(event, targetIndex);
       event.preventDefault();
       event.stopPropagation();
       return;
