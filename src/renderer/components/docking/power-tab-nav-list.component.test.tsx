@@ -76,6 +76,8 @@ function renderStrip(
 ) {
   const { keys = KEYS, onAncestorClick, ...rest } = props;
   const onTabClick = vi.fn();
+  /** Keys that reached the bar's own key handler, which rc-dock's `DockTabBar` puts there */
+  const keysReachingBar: string[] = [];
   const dockContext = createDockContext({ find: vi.fn(() => undefined), ...context });
   const element = (overrides: Partial<PowerTabNavListProps> = {}) =>
     createElement(
@@ -83,8 +85,13 @@ function renderStrip(
       { value: dockContext },
       createElement(
         'div',
-        // Stands in for rc-dock's panel, whose React click handler sits above the bar
-        { className: 'dock-bar', onClick: onAncestorClick },
+        // Stands in for rc-dock's `DockTabBar`, which handles every arrow key that reaches it, and
+        // for its panel, whose React click handler sits above the bar
+        {
+          className: 'dock-bar',
+          onClick: onAncestorClick,
+          onKeyDown: (event: { key: string }) => keysReachingBar.push(event.key),
+        },
         createElement(PowerTabNavList, {
           id: 'tabs',
           activeKey: keys[0],
@@ -102,6 +109,7 @@ function renderStrip(
     ...result,
     onTabClick,
     dockContext,
+    keysReachingBar,
     rerenderWith: (overrides: Partial<PowerTabNavListProps>) => result.rerender(element(overrides)),
   };
 }
@@ -569,17 +577,48 @@ describe('PowerTabNavList', () => {
             : undefined,
         );
       const keyedPanes = KEYS.map((key) => createElement('div', { key, tab: headerWithMenu(key) }));
-      const { onTabClick, dockContext } = renderStrip({ activeKey: 't3', panes: keyedPanes });
+      const { onTabClick, dockContext, keysReachingBar } = renderStrip({
+        activeKey: 't3',
+        panes: keyedPanes,
+      });
       const menuItem = document.querySelector('[data-menu-item="t3"]');
       if (!menuItem) throw new Error('no menu item');
 
-      ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Enter'].forEach((key) =>
+      ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter'].forEach((key) =>
         fireEvent.keyDown(menuItem, { key }),
       );
 
       expect(onTabClick).not.toHaveBeenCalled();
       expect(dockContext.navigateToPanel).not.toHaveBeenCalled();
+      // Nor do they reach rc-dock's own arrow handling on the bar, which would switch tabs or
+      // move to another tab group while the menu's submenus open and close
+      expect(keysReachingBar.filter((key) => key.startsWith('Arrow'))).toEqual([]);
       portalTarget.remove();
+    });
+
+    it('keeps arrow keys pressed in the overflow list from reaching the bar', async () => {
+      navWidth = navWidthFor(4);
+      const { onTabClick, keysReachingBar } = renderStrip();
+      await openOverflowList();
+      const row = document.querySelector('.dock-dropdown li[data-tab-key="t6"]');
+      if (!row) throw new Error('no row for t6');
+
+      ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].forEach((key) =>
+        fireEvent.keyDown(row, { key }),
+      );
+
+      expect(keysReachingBar.filter((key) => key.startsWith('Arrow'))).toEqual([]);
+      expect(onTabClick).not.toHaveBeenCalled();
+    });
+
+    it('leaves the up and down arrows on a tab to rc-dock, which moves to the group above or below', () => {
+      navWidth = 2000;
+      const { container, keysReachingBar } = renderStrip({ activeKey: 't2' });
+
+      pressOn(container, 't2', 'ArrowDown');
+      pressOn(container, 't2', 'ArrowUp');
+
+      expect(keysReachingBar).toEqual(['ArrowDown', 'ArrowUp']);
     });
 
     it('steps from the focused tab in a right-to-left layout too', () => {
