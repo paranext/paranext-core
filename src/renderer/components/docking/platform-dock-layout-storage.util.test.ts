@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { createElement } from 'react';
-import DockLayout, { FloatPosition, LayoutBase, LayoutData, TabData } from 'rc-dock';
+import DockLayout, { FloatPosition, LayoutBase, LayoutData, PanelData, TabData } from 'rc-dock';
 import { Filter } from 'rc-dock/lib/Algorithm';
 import { anything, capture, deepEqual, instance, mock, verify, when } from 'ts-mockito';
 import {
@@ -464,14 +464,23 @@ const HEADER_IN_REACH = {
 describe('where a float opens', () => {
   const tabToFloat: TabData = { id: 'tab-to-float', title: 'Tab', content: createElement('div') };
 
-  /** A dock of `size` holding `tabToFloat`, answering the position it is asked to float a tab at */
-  function dockOfSize(size: { width: number; height: number }) {
+  /** A floating tab group at `position`, holding `tabs` (by default one tab of its own) */
+  function floatAt(position: FloatPosition, id: string, tabs?: TabData[]): PanelData {
+    const { left: x, top: y, width: w, height: h } = position;
+    return { id, tabs: tabs ?? [{ ...tabToFloat, id: `${id}-tab` }], x, y, w, h };
+  }
+
+  /**
+   * A dock of `size` holding `tabToFloat` docked, and `floats` floating, answering the position it
+   * is asked to float a tab at
+   */
+  function dockOfSize(size: { width: number; height: number }, floats: PanelData[] = []) {
     const mockDock = mock(DockLayout);
     when(mockDock.find('tab-to-float')).thenReturn(tabToFloat);
     when(mockDock.getLayoutSize()).thenReturn(size);
     const layout: LayoutData = {
       dockbox: { mode: 'horizontal', children: [{ tabs: [tabToFloat] }] },
-      floatbox: { mode: 'float', children: [] },
+      floatbox: { mode: 'float', children: floats },
     };
     when(mockDock.getLayout()).thenReturn(layout);
     const floatedAt = (): FloatPosition => {
@@ -490,10 +499,62 @@ describe('where a float opens', () => {
       expect(headerPlacement(floatedAt(), size)).toEqual(HEADER_IN_REACH);
     });
 
-    it('opens 800 x 600 and centered when the docked area has room', () => {
+    it('opens 800 x 600 and centered when the docked area has room and no float is there', () => {
       const { dock, floatedAt } = dockOfSize({ width: 1264, height: 740 });
       floatTabById('tab-to-float', dock);
       expect(floatedAt()).toEqual({ left: 232, top: 70, width: 800, height: 600 });
+    });
+
+    describe('when a float already opens where it would put the tab', () => {
+      const size = { width: 1264, height: 740 };
+      const CENTERED = { left: 232, top: 70, width: 800, height: 600 };
+      /** `CENTERED` moved `steps` cascade steps (28px each) down and to the right */
+      const stepsOn = (steps: number) => ({
+        ...CENTERED,
+        left: CENTERED.left + 28 * steps,
+        top: CENTERED.top + 28 * steps,
+      });
+
+      it('opens one cascade step down and to the right of it', () => {
+        const { dock, floatedAt } = dockOfSize(size, [floatAt(CENTERED, 'first')]);
+        floatTabById('tab-to-float', dock);
+        expect(floatedAt()).toEqual(stepsOn(1));
+      });
+
+      it('steps on again while the next spot is taken too', () => {
+        const { dock, floatedAt } = dockOfSize(size, [
+          floatAt(stepsOn(1), 'second'),
+          floatAt(CENTERED, 'first'),
+        ]);
+        floatTabById('tab-to-float', dock);
+        expect(floatedAt()).toEqual(stepsOn(2));
+      });
+
+      it('opens centered when that float has since been moved', () => {
+        const moved = { ...CENTERED, left: CENTERED.left + 5 };
+        const { dock, floatedAt } = dockOfSize(size, [floatAt(moved, 'first')]);
+        floatTabById('tab-to-float', dock);
+        expect(floatedAt()).toEqual(CENTERED);
+      });
+
+      it('opens centered when that float is the one the tab is leaving, as its only tab', () => {
+        const { dock, floatedAt } = dockOfSize(size, [floatAt(CENTERED, 'own', [tabToFloat])]);
+        floatTabById('tab-to-float', dock);
+        expect(floatedAt()).toEqual(CENTERED);
+      });
+
+      it.each(DOCKED_AREA_SIZES)(
+        'opens elsewhere, header inside, in a $width x $height docked area',
+        (smallSize) => {
+          const empty = dockOfSize(smallSize);
+          floatTabById('tab-to-float', empty.dock);
+          const centered = empty.floatedAt();
+          const { dock, floatedAt } = dockOfSize(smallSize, [floatAt(centered, 'first')]);
+          floatTabById('tab-to-float', dock);
+          expect(floatedAt()).not.toEqual(centered);
+          expect(headerPlacement(floatedAt(), smallSize)).toEqual(HEADER_IN_REACH);
+        },
+      );
     });
 
     it('limits its size the way a float opened for a new tab is limited', () => {

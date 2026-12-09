@@ -60,7 +60,11 @@ import { Filter } from 'rc-dock/lib/Algorithm';
 
 import { RCDockTabInfo, TabType, isPanel, isTab } from './docking-framework-internal.model';
 import { ErrorTabData, TAB_TYPE_ERROR, createErrorTab, saveErrorTab } from './error-tab.component';
-import { getFloatPosition, layoutDefaults } from './platform-dock-layout-positioning.util';
+import {
+  getFloatPosition,
+  layoutDefaults,
+  stepOffTakenFloatSpots,
+} from './platform-dock-layout-positioning.util';
 import { createRCDockTabFromTabInfo } from './platform-dock-tab.component';
 import {
   DOCK_SPAN_TOLERANCE,
@@ -1814,7 +1818,28 @@ const FLOAT_TAB_LAYOUT: FloatLayout = {
 };
 
 /**
- * Floats the tab with the specified ID
+ * Where the floating tab groups in the dock sit now, leaving out the one floating `tabId` would
+ * remove: a group whose only tab it is
+ */
+function floatSpotsOtherThan(
+  dockLayout: DockLayout,
+  tabId: string,
+): { left: number; top: number }[] {
+  return (dockLayout.getLayout().floatbox?.children ?? [])
+    .filter(isPanel)
+    .filter((panel) => !(panel.tabs.length === 1 && panel.tabs[0].id === tabId))
+    .flatMap(({ x, y }) => (x === undefined || y === undefined ? [] : [{ left: x, top: y }]));
+}
+
+/**
+ * Floats the tab with the specified ID.
+ *
+ * The float opens centered and as large as the docked area allows, up to 800 x 600. When a floating
+ * tab group already sits exactly there, as after "Float tab" on another tab, it opens a cascade
+ * step down and to the right instead (further while that spot is taken too), so it does not cover
+ * that group's tab header. Where the floats sit is read from the layout as it is now, so a group
+ * the user has moved away no longer counts. It does not change where the next cascaded float
+ * opens.
  *
  * @param tabId The ID of the tab to float
  * @param dockLayout The rc-dock dock layout React component ref. Used to perform operations on the
@@ -1832,10 +1857,11 @@ export function floatTabById(tabId: string, dockLayout: DockLayout): void {
   // shorter or narrower than the requested size still gets a float whose tab header is in reach.
   // A centered float ignores the previous float's position, and opening it does not move where
   // the next cascaded float goes.
-  const floatPosition = getFloatPosition(
-    FLOAT_TAB_LAYOUT,
-    previousFloatPosition,
-    dockLayout.getLayoutSize(),
+  const layoutSize = dockLayout.getLayoutSize();
+  const floatPosition = stepOffTakenFloatSpots(
+    getFloatPosition(FLOAT_TAB_LAYOUT, previousFloatPosition, layoutSize),
+    floatSpotsOtherThan(dockLayout, tabId),
+    layoutSize,
   );
 
   // Float the tab using rc-dock's dockMove function

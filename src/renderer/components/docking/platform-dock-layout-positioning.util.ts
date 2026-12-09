@@ -224,6 +224,33 @@ export function getFloatPosition(
   return { left, top, width, height };
 }
 
+/**
+ * Where a float that would open at `position` opens instead, so it does not land exactly on a
+ * floating tab group already there and cover that group's tab header: one cascade step down and to
+ * the right, again while that spot is taken too, starting over at the first offset on an axis where
+ * a step would leave the docked area, as a cascade does. Gives up after as many steps as there are
+ * taken spots, which only leaves it on a taken spot when the steps have started over onto it.
+ *
+ * @param position Where the float would open
+ * @param takenSpots Where the floating tab groups already in the layout sit, as they sit now (a
+ *   group the user has moved is compared where it is, not where it opened)
+ * @param layoutSize Of the whole dock layout
+ * @returns `position`, or the first spot one or more cascade steps on from it that nothing sits at
+ */
+export function stepOffTakenFloatSpots(
+  position: FloatPosition,
+  takenSpots: readonly { left: number; top: number }[],
+  layoutSize: LayoutSize,
+): FloatPosition {
+  let { left, top } = position;
+  const isTaken = () => takenSpots.some((spot) => spot.left === left && spot.top === top);
+  for (let step = 0; step < takenSpots.length && isTaken(); step++) {
+    left = offsetOrOverflowAxis(left, position.width, layoutSize.width);
+    top = offsetOrOverflowAxis(top, position.height, layoutSize.height);
+  }
+  return { ...position, left, top };
+}
+
 /** Set up defaults for webview layout instructions */
 export function layoutDefaults(layout: Layout, savedTabInfo: SavedTabInfo): Layout {
   const layoutDefaulted = cloneDeep(layout);
