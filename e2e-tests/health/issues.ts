@@ -110,7 +110,7 @@ function suspectsSection(incident: IncidentReport, repository: string): string[]
   const lead: Record<IncidentReport['confidence'], string> = {
     single: `One change was merged between the last passing run and the first failing one (${range}), so it is the place to start.`,
     ranked: `${incident.suspects.length} changes were merged between the last passing run and the first failing one (${range}). Those listed first touch what the failing tests are about.`,
-    unranked: `${incident.suspects.length} changes were merged between the last passing run and the first failing one (${range}). None stands out, so this needs someone to look before it has an owner.`,
+    unranked: `${incident.suspects.length} changes were merged between the last passing run and the first failing one (${range}). None stands out, so nobody can be asked by name.`,
     none: `No change to this repository was merged between the last passing run and the first failing one (${range}); only the dependency changes below.`,
   };
   const mentions = mentionable(incident).map((suspect) => `@${suspect.change.authorLogin}`);

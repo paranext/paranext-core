@@ -78,6 +78,16 @@ describe('areasMissingAnOwner', () => {
     expect(areasMissingAnOwner(SOURCES)).toEqual(['docking']);
   });
 
+  it('counts a nested entry as owned when a prefix key that covers it names an owner', () => {
+    expect(
+      areasMissingAnOwner({
+        editor: { main: [], incidental: [] },
+        'editor/no-edits-': { main: [], incidental: [], owner: 'fidelity' },
+        'editor/no-edits-paste.spec.ts': { main: [], incidental: [] },
+      }),
+    ).toEqual(['editor']);
+  });
+
   it('lists a nested entry whose subset has no owner either', () => {
     expect(
       areasMissingAnOwner({
@@ -109,7 +119,10 @@ describe('the owners recorded in subset-sources.json', () => {
   });
 
   it('are GitHub logins, written without the @', () => {
-    const owners = Object.values(sources).flatMap((entry) => (entry.owner ? [entry.owner] : []));
+    // Every entry that has the field at all, so that an empty one is caught too
+    const owners = Object.values(sources).flatMap((entry) =>
+      'owner' in entry ? [entry.owner] : [],
+    );
     owners.forEach((owner) => expect(owner).toMatch(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/));
   });
 });

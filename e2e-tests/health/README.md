@@ -86,9 +86,10 @@ An entry in `tests/isolated/subset-sources.json` may name an `owner`: the GitHub
 `@`, of the person who decides who looks at a failure in that area when no change stands out as its
 cause.
 
-- The author of a suspect change always comes first. An issue asks the area's owner only when it
-  asks no author: no change in the range touched the tested code, the range could not be read, or
-  the tests have failed in every run on record. A flaky test's issue asks its area's owner.
+- The author of a suspect change always comes first. An issue asks the area's owner whenever it
+  asks no author, whatever the reason: no change in the range touched the tested code, nothing was
+  merged in the range, the range could not be read, or the tests have failed in every run on
+  record. A flaky test's issue asks its area's owner.
 - An owner is the fallback, not the person who fixes everything in the area.
 - A spec or prefix key inside a subset may name its own owner; otherwise it has its subset's.
 - **Once one area names an owner, every area must**: `owners.test.ts` then fails for an area

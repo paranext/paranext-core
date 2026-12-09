@@ -205,10 +205,20 @@ async function report(options: Options): Promise<void> {
   );
 }
 
-const readReport = (options: Options) =>
+function readReport(options: Options): HealthReport {
   // A report file is this tooling's own output
   // eslint-disable-next-line no-type-assertion/no-type-assertion
-  readJson(required(options, 'report')) as HealthReport;
+  const saved = readJson(required(options, 'report')) as HealthReport;
+  // A report saved before area owners existed has neither field
+  return {
+    ...saved,
+    flakyOwners: saved.flakyOwners ?? {},
+    incidents: saved.incidents.map((incident) => ({
+      ...incident,
+      areaOwners: incident.areaOwners ?? [],
+    })),
+  };
+}
 
 function describe(action: IssueAction): string {
   switch (action.kind) {
