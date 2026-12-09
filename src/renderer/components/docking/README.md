@@ -73,7 +73,7 @@ This document describes the customizations to rc-dock, expected behaviors, and k
   indicator shows from the next move. In the window, the join/split decision is the target's CSS
   inset (the same constants as `getTabGroupDropRegion`) plus rc-dock's hit test;
   `getTabGroupDropRegion` (`tab-group-drop-region.util.ts`) is a pure function of the content rect
-  and the pointer, for a drop that rc-dock is not running (see its `TODO(PT-5132)`).
+  and the pointer, for a drop that rc-dock is not running (the cross-window drop target's).
 - rc-tabs' idle overflow box is removed from layout in both modes (the Simple-mode Resources column
   included).
 - In Power mode, rc-dock's edge-split drop layer (`.dock-drop-edge`) starts below the tab bar
