@@ -275,6 +275,28 @@ jobs:
       # Linux only: the NuGet section is read from the restore closure, which is RID-dependent, so
       # exactly one platform has to be canonical or the three legs would each produce a different
       # file. It needs Ruby and the dotnet restore that `npm run build` above performs.
+      # SPIKE (not for merge): regenerate the notices document and its lock from this build.
+      - name: Regenerate third-party notices
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: |
+          npm run build:third-party-notices
+          git status --short
+          git diff --stat
+
+      - name: Upload regenerated notices
+        if: ${{ runner.os == 'Linux' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: regenerated-notices
+          path: |
+            THIRD-PARTY-NOTICES.md
+            THIRD-PARTY-NOTICES.lock.json
+
+      - name: Stop here
+        if: ${{ runner.os == 'Linux' }}
+        run: exit 1
+
       - name: verify third-party notices against the committed lock
         if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 90
