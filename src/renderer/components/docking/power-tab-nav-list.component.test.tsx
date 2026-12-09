@@ -310,6 +310,21 @@ describe('PowerTabNavList', () => {
     expect(document.querySelector('.dock-dropdown')).not.toBeNull();
   });
 
+  it('keeps the focused overflow-list row when a different listed tab is closed', async () => {
+    navWidth = navWidthFor(4);
+    const { rerenderWith } = renderStrip();
+    await openOverflowList();
+    const row = document.querySelector<HTMLElement>('.dock-dropdown li[data-tab-key="t6"]');
+    if (!row) throw new Error('no row for t6');
+    act(() => row.focus());
+    expect(document.activeElement).toBe(row);
+
+    rerenderWith({ panes: panes(KEYS.filter((key) => key !== 't8')) });
+
+    expect(document.querySelector('.dock-dropdown li[data-tab-key="t6"]')).toBe(row);
+    expect(document.activeElement).toBe(row);
+  });
+
   it('keeps the same overflow button when the tab count changes and tabs still overflow', () => {
     navWidth = navWidthFor(4);
     const { rerenderWith } = renderStrip();
