@@ -145,7 +145,7 @@ function suspectsSection(incident: IncidentReport, repository: string): string[]
     ...(mentions.length > 0
       ? [
           '',
-          `${mentions.join(' ')}: could you take a look? If it is yours, fix it or revert the change; if it is not, say so here so that someone else picks it up.`,
+          `${mentions.join(' ')}: could you take a look? If it is yours, please fix it; if it is not, say so here so that someone else picks it up.`,
         ]
       : []),
   ];
@@ -204,7 +204,7 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
     '',
     '### What happens next',
     '',
-    '- The fix, or a revert, goes in as a normal pull request. Reverting is a fine first move: it gets the suite back while the fix is worked out.',
+    '- The fix goes in as a normal pull request. Reverting the change is the last resort, for when a fix cannot land soon.',
     '- If the failure is a product bug that cannot be fixed now, park the test with `test.fixme` naming its ticket. Never re-run to get green.',
     '- This issue is updated after every run and closes by itself once no test listed here is failing. Closing it by hand is respected: it is not opened again.',
   ].join('\n');
