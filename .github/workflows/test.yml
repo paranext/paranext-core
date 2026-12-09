@@ -49,8 +49,9 @@ jobs:
             # A trial image gets its own artifact name, so it never replaces the branch's real
             # macOS build.
             artifact_name: app-macos-test${{ inputs.macos_runner && format('-{0}', inputs.macos_runner) || '' }}
-          # The Ubuntu version must align with the "core" version in electron-builder.json5
-          - os: ubuntu-22.04
+          # One explicit Ubuntu version for every Linux job. It need not match `snap.base` in
+          # electron-builder.json5: nothing native from the runner goes into the snap.
+          - os: ubuntu-26.04
             artifact_name: app-linux-test
 
     steps:
@@ -605,7 +606,7 @@ jobs:
   # what it saves through), and on every run that is not a pull request.
   e2e-core-selection:
     name: E2E core, pick the spec lists
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 180
     # Reads the pull request's changed files and nothing else; it does not check out the repository.
     permissions:

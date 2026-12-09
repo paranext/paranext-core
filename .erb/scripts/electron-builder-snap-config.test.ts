@@ -12,20 +12,14 @@ import { parse as parseYaml } from 'yaml';
 import { GNOME_PLATFORM_BY_BASE, GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
 
 /**
- * The Ubuntu runner each snap base is built on.
- *
- * Parts of the snap are assembled in the host OS and parts in the snap environment, so a base that
- * disagrees with the runner mixes libraries from two Ubuntu releases into one snap.
- *
- * The `core18` and `core20` rows are historical: GitHub Actions has retired both of those runner
- * images, so those pairings document what was true rather than something reachable today.
+ * The folder `dotnet publish` writes the Linux data provider to, as `linux.extraResources` in
+ * `electron-builder.json5` names it. It is the one place a native library from the build machine
+ * can reach the snap: `ParanextDataProvider.csproj` copies that machine's ICU into it.
  */
-const UBUNTU_RUNNER_BY_BASE: Readonly<Record<string, string>> = {
-  core18: 'ubuntu-18.04',
-  core20: 'ubuntu-20.04',
-  core22: 'ubuntu-22.04',
-  core24: 'ubuntu-24.04',
-};
+const LINUX_PUBLISH_FOLDER = './c-sharp/bin/Release/net10.0/publish/linux-x64/';
+
+/** A runner label that names one Ubuntu release, as opposed to the moving `ubuntu-latest`. */
+const EXPLICIT_UBUNTU_RUNNER = /^ubuntu-\d+\.\d+$/;
 
 /** Workflows that pin the Linux runner the snap is built on, in their job's `strategy.matrix`. */
 const LINUX_RUNNER_WORKFLOWS = ['test.yml', 'package-main.yml', 'publish.yml'];
@@ -100,6 +94,30 @@ function readSnapBase(): string {
         'test and the GNOME platform pairing it guards both need revisiting.',
     );
   return base;
+}
+
+/**
+ * The `filter` of the `linux.extraResources` entry that packs the data provider's publish folder.
+ *
+ * Validated rather than narrowed, like `readSnapBase`: if the entry is gone or reshaped, the check
+ * on it below should say so instead of passing for want of anything to read.
+ */
+function readLinuxPublishFolderFilter(): string[] {
+  const config = readConfig();
+  const linux = isRecord(config) ? config.linux : undefined;
+  const extraResources: unknown = isRecord(linux) ? linux.extraResources : undefined;
+  const entry = (Array.isArray(extraResources) ? extraResources : [])
+    .filter(isRecord)
+    .find((candidate) => candidate.from === LINUX_PUBLISH_FOLDER);
+  if (!entry)
+    throw new Error(
+      `electron-builder.json5 has no \`linux.extraResources\` entry from ${LINUX_PUBLISH_FOLDER}. ` +
+        'If the data provider is packed some other way now, the ICU exclusion this test guards ' +
+        'has to move with it.',
+    );
+  return Array.isArray(entry.filter)
+    ? entry.filter.filter((pattern): pattern is string => typeof pattern === 'string')
+    : [];
 }
 
 /**
@@ -267,12 +285,10 @@ function readWorkflowSnapMetadataChecks(): { workflow: string; checks: boolean }
 }
 
 describe('electron-builder snap configuration', () => {
-  it('declares a snap base whose matching GNOME platform snap and runner are known', () => {
-    // Bumping `base` without teaching these maps the new pairings should fail loudly rather than
-    // silently leaving the previous release's platform snap or runner in place.
-    const base = readSnapBase();
-    expect(Object.keys(GNOME_PLATFORM_BY_BASE)).toContain(base);
-    expect(Object.keys(UBUNTU_RUNNER_BY_BASE)).toContain(base);
+  it('declares a snap base whose matching GNOME platform snap is known', () => {
+    // Bumping `base` without teaching this map the new pairing should fail loudly rather than
+    // silently leaving the previous release's platform snap in place.
+    expect(Object.keys(GNOME_PLATFORM_BY_BASE)).toContain(readSnapBase());
   });
 
   it('keeps a confinement that ships plugs at all', () => {
@@ -286,14 +302,31 @@ describe('electron-builder snap configuration', () => {
     expect(confinement).not.toBe('classic');
   });
 
-  it('builds the snap on the Ubuntu runner matching snap.base', () => {
-    // `base` is coupled to three things: the GNOME platform snap (asserted below), and the runner
-    // pinned by every workflow that builds a snap. That second coupling was comment-only until
-    // now, so a `base` bump could leave the runners behind and mix two Ubuntu releases into one
-    // snap -- the same class of mismatch this whole guard exists to prevent.
-    const expected = UBUNTU_RUNNER_BY_BASE[readSnapBase()];
-    expect(readWorkflowLinuxRunners()).toEqual(
-      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, runners: [expected] })),
+  it("keeps the build machine's ICU out of the snap", () => {
+    // The runner may be a newer Ubuntu than `base`, and then the ICU that
+    // `ParanextDataProvider.csproj` copies into the publish folder cannot load inside the snap:
+    // the build stays green and the data provider exits at startup. Excluding those files is what
+    // makes the runner's version free to differ from `base`.
+    //
+    // electron-builder applies the patterns in order and a later one overrides an earlier one, so
+    // the exclusion has to come after any pattern that would include the files again.
+    const filter = readLinuxPublishFolderFilter();
+    const exclusion = filter.lastIndexOf('!libicu*');
+
+    expect(exclusion).toBeGreaterThanOrEqual(0);
+    expect(filter.slice(exclusion + 1).filter((pattern) => !pattern.startsWith('!'))).toEqual([]);
+  });
+
+  it('builds the snap on one explicit Ubuntu runner in every snap-building workflow', () => {
+    // Three workflows build the same snap. A release built on a different Ubuntu than the one pull
+    // requests are tested on would be the first build of its kind, at the worst moment to find
+    // out. And `ubuntu-latest` would move all three to the next release with no commit here.
+    const runners = readWorkflowLinuxRunners();
+    const [reference] = runners[0].runners;
+
+    expect(reference).toMatch(EXPLICIT_UBUNTU_RUNNER);
+    expect(runners).toEqual(
+      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, runners: [reference] })),
     );
   });
 

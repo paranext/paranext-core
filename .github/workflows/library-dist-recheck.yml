@@ -25,7 +25,7 @@ env:
 
 jobs:
   recheck-open-pull-requests:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       selected: ${{ steps.select.outputs.selected }}
@@ -277,7 +277,7 @@ jobs:
   mark-unfinished-failed:
     needs: recheck-open-pull-requests
     if: ${{ always() && (needs.recheck-open-pull-requests.result == 'failure' || needs.recheck-open-pull-requests.result == 'cancelled') && needs.recheck-open-pull-requests.outputs.finished != 'true' }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Fail pull requests still pending from the re-check

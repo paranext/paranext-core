@@ -1,6 +1,7 @@
 /**
- * Asserts that the snap electron-builder actually generated mounts exactly one GNOME platform plug,
- * named and provided for the platform snap that pairs with its own `base`.
+ * Asserts two things about the snap electron-builder actually generated: that it mounts exactly one
+ * GNOME platform plug, named and provided for the platform snap that pairs with its own `base`, and
+ * that it carries none of the build machine's ICU libraries.
  *
  * Run after a packaging run that built a snap. Its companion,
  * `electron-builder-snap-config.test.ts`, checks the same pairing from the inputs -- this repo's
@@ -14,6 +15,8 @@ import path from 'path';
 import JSON5 from 'json5';
 import {
   checkGeneratedSnapMetadata,
+  checkNoBuildMachineIcu,
+  listSnapFiles,
   readSnapMetadata,
   resolveSnapArtifact,
 } from './assert-generated-snap-metadata.util';
@@ -50,7 +53,10 @@ function readOutDir(): string {
 
 function main(): void {
   const snapPath = resolveSnapArtifact(readOutDir());
-  const problems = checkGeneratedSnapMetadata(readSnapMetadata(snapPath));
+  const problems = [
+    ...checkGeneratedSnapMetadata(readSnapMetadata(snapPath)),
+    ...checkNoBuildMachineIcu(listSnapFiles(snapPath)),
+  ];
 
   if (problems.length > 0) {
     console.error(`The snap this build produced is wrong (${snapPath}):\n`);
@@ -58,7 +64,9 @@ function main(): void {
     process.exit(1);
   }
 
-  console.log(`Snap mounts the correct GNOME platform plug (${snapPath}).`);
+  console.log(
+    `Snap mounts the correct GNOME platform plug and carries no build-machine ICU (${snapPath}).`,
+  );
 }
 
 try {

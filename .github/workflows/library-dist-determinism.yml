@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15, ubuntu-22.04]
+        os: [windows-latest, macos-15, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -87,12 +87,12 @@ jobs:
 
   compare:
     needs: build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: built
       - name: Compare the three builds
         run: |
-          diff -r built/dist-ubuntu-22.04 built/dist-windows-latest
-          diff -r built/dist-ubuntu-22.04 built/dist-macos-15
+          diff -r built/dist-ubuntu-26.04 built/dist-windows-latest
+          diff -r built/dist-ubuntu-26.04 built/dist-macos-15
