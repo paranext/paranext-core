@@ -325,6 +325,38 @@ describe('PowerTabNavList', () => {
     expect(document.activeElement).toBe(row);
   });
 
+  it('keeps a focused tab in the bar when the bar’s first shown tab is closed', () => {
+    navWidth = navWidthFor(4);
+    // The bar shows t5–t8
+    const { container, rerenderWith } = renderStrip({ activeKey: 't8' });
+    const button = container.querySelector<HTMLElement>('[data-tab-key="t7"] > .dock-tab-btn');
+    if (!button) throw new Error('t7 is not shown in the bar');
+    act(() => button.focus());
+
+    rerenderWith({ panes: panes(KEYS.filter((key) => key !== 't5')), activeKey: 't8' });
+
+    expect(container.querySelector('[data-tab-key="t7"] > .dock-tab-btn')).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('closes the overflow list when so many tabs close at once that the rest fit', async () => {
+    navWidth = navWidthFor(4);
+    const { rerenderWith } = renderStrip({ activeKey: 't8' });
+    await openOverflowList();
+    expect(document.querySelector('.dock-dropdown li[data-tab-key="t1"]')).not.toBeNull();
+
+    // The bar showed t5–t8: its first shown tab is now past the end of the remaining tabs
+    rerenderWith({ panes: panes(['t1', 't2', 't3']), activeKey: 't3' });
+
+    const drawnHeaders = Array.from(
+      document.querySelectorAll('.dock-nav-list [data-header]'),
+      (header) => header.getAttribute('data-header'),
+    );
+    expect(drawnHeaders).toEqual(['t1', 't2', 't3']);
+    expect(screen.queryByRole('button', { name: /^More tabs/ })).toBeNull();
+    expect(document.querySelector('.dock-dropdown')).toBeNull();
+  });
+
   it('keeps the same overflow button when the tab count changes and tabs still overflow', () => {
     navWidth = navWidthFor(4);
     const { rerenderWith } = renderStrip();
