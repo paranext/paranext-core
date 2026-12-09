@@ -245,8 +245,10 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
   `DockDropEdge.getDirection`'s split rule (a normalized distance under 0.3 of `min(side, 500)`,
   mirrored by `getTabGroupDropRegion` and pinned by its test against rc-dock's own code);
-  `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock` (read only by `DockDropLayer`
-  and `DockDropEdge`, keyed on the dragged item's group, and never by `dockMove`).
+  `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock`, read by rc-dock's
+  `DockDropLayer` and `DockDropEdge` for the dragged item's group, and by `hitTestCrossWindowDock`
+  (through `DockLayout.getGroup`) for the group of the target tab group, the one under the pointer;
+  `dockMove` never reads it.
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged
   group's classes, and a copy of the dragged tab's header, whose text the drag tracker reads as the
   tab's title) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
