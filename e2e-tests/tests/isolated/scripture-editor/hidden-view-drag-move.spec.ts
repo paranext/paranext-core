@@ -151,8 +151,9 @@ async function dragSelection(
   await mainPage.mouse.move(frameBox.x + start.x, frameBox.y + start.y);
   await mainPage.mouse.down();
   // Hold before moving: on macOS Blink starts dragging selected text only once the button has been
-  // down for its text-drag delay (0.15 s; none elsewhere), so an immediate move just extends or
-  // drops the selection instead of dragging it.
+  // down for its text-drag delay (0.15 s), so an immediate move just extends or drops the selection
+  // instead of dragging it. Other platforms have no delay; the hold runs there too and costs only
+  // the wait.
   await mainPage.waitForTimeout(TEXT_DRAG_HOLD_MS);
   await mainPage.mouse.move(frameBox.x + start.x + 4, frameBox.y + start.y, { steps: 4 });
   await mainPage.mouse.move(frameBox.x + end.x, frameBox.y + end.y, { steps: 12 });
