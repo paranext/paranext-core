@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { analyzeSuite } from './analyze';
 import { type GitHubGet } from './changes';
 import {
   parseCommandLine,
@@ -8,7 +9,9 @@ import {
   readReports,
   selectHistory,
   toExistingIssues,
+  withOwnerDefaults,
 } from './cli-support';
+import { type HealthReport, buildReport } from './report';
 import { run } from './test-helpers';
 
 describe('parseCommandLine', () => {
@@ -208,5 +211,40 @@ describe('parseNow', () => {
 
   it.each(['nonsense', '', '2026-13-45'])('rejects "%s", naming the option', (value) => {
     expect(() => parseNow(value)).toThrow(/--now/);
+  });
+});
+
+describe('withOwnerDefaults', () => {
+  const build = () =>
+    buildReport(
+      analyzeSuite([run(1, 'a', { test: 'passed' }), run(2, 'b', { test: 'failed' })]),
+      {},
+      async () => [],
+      '2026-01-03T00:00:00Z',
+    );
+
+  it('gives a report saved without owner fields empty ones', async () => {
+    const built = await build();
+    // What a report written before owners existed looks like once parsed
+    const old: HealthReport = JSON.parse(
+      JSON.stringify(built, (key, value) =>
+        key === 'flakyOwners' || key === 'areaOwners' ? undefined : value,
+      ),
+    );
+    expect(old).not.toHaveProperty('flakyOwners');
+    const read = withOwnerDefaults(old);
+    expect(read.flakyOwners).toEqual({});
+    expect(read.incidents).toHaveLength(1);
+    expect(read.incidents[0].areaOwners).toEqual([]);
+  });
+
+  it('keeps the owners a report has', async () => {
+    const built = await build();
+    const owned = {
+      ...built,
+      flakyOwners: { some: 'owner' },
+      incidents: built.incidents.map((incident) => ({ ...incident, areaOwners: ['dock-owner'] })),
+    };
+    expect(withOwnerDefaults(owned)).toEqual(owned);
   });
 });

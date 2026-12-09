@@ -36,6 +36,7 @@ import {
   readLabeledIssues,
   readReports,
   selectHistory,
+  withOwnerDefaults,
 } from './cli-support';
 import { renderDigest } from './digest';
 import { type PlaywrightReport, toRunRecord } from './ingest';
@@ -208,16 +209,7 @@ async function report(options: Options): Promise<void> {
 function readReport(options: Options): HealthReport {
   // A report file is this tooling's own output
   // eslint-disable-next-line no-type-assertion/no-type-assertion
-  const saved = readJson(required(options, 'report')) as HealthReport;
-  // A report saved before area owners existed has neither field
-  return {
-    ...saved,
-    flakyOwners: saved.flakyOwners ?? {},
-    incidents: saved.incidents.map((incident) => ({
-      ...incident,
-      areaOwners: incident.areaOwners ?? [],
-    })),
-  };
+  return withOwnerDefaults(readJson(required(options, 'report')) as HealthReport);
 }
 
 function describe(action: IssueAction): string {

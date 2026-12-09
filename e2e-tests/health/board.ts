@@ -138,7 +138,7 @@ export function renderBoardMarkdown(data: BoardData): string {
       }
       if (incident.areaOwners.length > 0) {
         lines.push(
-          `${incident.areaOwners.length === 1 ? 'Area owner' : 'Area owners'}: ${incident.areaOwners.map((owner) => code(owner)).join(', ')}`,
+          `${incident.areaOwners.length === 1 ? 'Area owner' : 'Area owners'}: ${incident.areaOwners.map((owner) => code(owner)).join(', ')} (asked when no author is)`,
           '',
         );
       }
