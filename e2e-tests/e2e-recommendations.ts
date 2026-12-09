@@ -33,7 +33,18 @@ import {
  * prefix keys through `main` counts for that key first; the report then folds the key into the
  * subset when both are recommended.
  */
-export type SubsetSources = Record<string, { main: string[]; incidental: string[] }>;
+export type SubsetSources = Record<
+  string,
+  {
+    main: string[];
+    incidental: string[];
+    /**
+     * GitHub login of the area's owner: who decides who looks at a failure here when no change
+     * stands out as its cause. Read by `health/owners.ts`.
+     */
+    owner?: string;
+  }
+>;
 
 /** How CI treats a recommended key. */
 export type CiStatus =
