@@ -487,6 +487,25 @@ describe('PowerTabNavList', () => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: /^More tabs/ }));
       expect(screen.queryByRole('tooltip')).toBeNull();
     });
+
+    it('shows on keyboard focus after the list closed without handing focus back', async () => {
+      navWidth = navWidthFor(4);
+      const outside = document.body.appendChild(document.createElement('button'));
+      renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const button = screen.getByRole('button', { name: /^More tabs/ });
+      await user.click(button);
+      expect(document.querySelector('.dock-dropdown')).not.toBeNull();
+
+      // A press outside closes the list and Radix leaves focus where the press put it
+      await user.click(outside);
+      expect(document.querySelector('.dock-dropdown')).toBeNull();
+      expect(document.activeElement).not.toBe(button);
+      act(() => button.focus());
+
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('More tabs: 4');
+      outside.remove();
+    });
   });
 
   it('keeps room in the count for as many digits as the group can list', () => {
