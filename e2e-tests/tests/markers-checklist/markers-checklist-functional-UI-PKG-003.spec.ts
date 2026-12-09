@@ -11,7 +11,7 @@
  * Feature: markers-checklist Work Package: UI-PKG-003 — Marker Settings Dialog (wiring phase)
  *
  * RED-phase functional tests. All tests use `test(...)` because the wiring layer that opens the
- * dialog from the tab-menu `Settings…` item and commits the result back to `useWebViewState` does
+ * dialog from the tab-menu `Settings` item and commits the result back to `useWebViewState` does
  * NOT exist yet. The presentational `MarkerSettingsDialog` component is already implemented
  * (extensions/src/platform-scripture/src/components/marker-settings-dialog.component.tsx); these
  * tests define the contract the wiring layer (checklist.web-view.tsx + menus.json) must satisfy at
@@ -24,8 +24,8 @@
  *
  * 1. Open project (wgPIDGIN) from Home web view.
  * 2. Open Markers Checklist tool (main menu → "Open Markers Checklist" — UI-PKG-001 wiring).
- * 3. Click the three-dot tab-view menu (EllipsisVertical) in the Markers Checklist tab toolbar.
- * 4. Click the `Settings…` item → fires `platformScripture.openMarkersChecklistSettings`.
+ * 3. Click the left hamburger (`Project`) in the Markers Checklist tab toolbar.
+ * 4. Click the `Settings` item → fires `platformScripture.openMarkersChecklistSettings`.
  * 5. Dialog `MarkerSettingsDialog` opens over the checklist tab.
  *
  * Evidence points EVD-009..EVD-012 captured as screenshots to
@@ -39,7 +39,11 @@
  */
 import type { FrameLocator, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/cdp.fixture';
-import { sendOpenMarkersChecklistCommand, waitForAppReady } from '../../fixtures/helpers';
+import {
+  openWebViewTabMenu,
+  sendOpenMarkersChecklistCommand,
+  waitForAppReady,
+} from '../../fixtures/helpers';
 
 // The suite's layout is written for Power mode, and the editor menu hides the Markers Checklist item
 // in both modes, so the checklist is opened by command.
@@ -95,14 +99,14 @@ async function openMarkersChecklistTool(page: Page): Promise<void> {
 }
 
 /**
- * From an open Markers Checklist tab, click the hamburger (`View Info`) menu and pick the
- * `Settings…` item. Asserts the dialog opens (role=dialog with title "Marker Settings"). Returns a
+ * From an open Markers Checklist tab, click the left hamburger (`Project`) menu and pick the
+ * `Settings` item. Asserts the dialog opens (role=dialog with title "Marker Settings"). Returns a
  * `FrameLocator` for the Markers Checklist web view (the dialog renders inside the same iframe per
  * the inline-Dialog implementation pattern).
  *
- * The hamburger menu lives INSIDE the Markers Checklist iframe (Platform.Bible's web-view chrome
+ * The hamburger button lives inside the Markers Checklist iframe (Platform.Bible's web-view chrome
  * renders the `topMenu` contributions there — same pattern as the scripture editor's Project
- * hamburger). Radix portals the menu items into the iframe body, so menu items are also in-frame.
+ * hamburger); its menu opens in the main window's document, so menu items are found there.
  */
 async function openMarkerSettingsDialog(page: Page): Promise<FrameLocator> {
   // Ensure the Markers Checklist dock-tab is the active tab so the hamburger is available.
@@ -115,12 +119,16 @@ async function openMarkerSettingsDialog(page: Page): Promise<FrameLocator> {
 
   const frame = page.frameLocator('iframe[title*="Markers Checklist"]');
 
-  // The web-view chrome renders the hamburger (`aria-label="View Info"`) inside the iframe.
-  await frame.locator("button[aria-label='View Info']").first().click();
+  // The web-view chrome renders the left hamburger (`aria-label="Project"`) inside the iframe; its
+  // menu opens in the main window's document.
+  const tabMenu = await openWebViewTabMenu(
+    page,
+    frame.locator("button[aria-label='Project']").first(),
+  );
 
-  // Settings... menu item. Matched exactly so it cannot match the default contributions'
+  // Settings menu item. Matched exactly so it cannot match the default contributions'
   // "Project settings" item.
-  await frame.getByRole('menuitem', { name: 'Settings...', exact: true }).click();
+  await tabMenu.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 
   // Primary dialog title assertion — confirms `MarkerSettingsDialog` mounted with `open={true}`.
   await expect(
@@ -181,7 +189,7 @@ test.describe('markers-checklist UI-PKG-003: Marker Settings Dialog', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   // @behavior BHV-312
-  test('opens the Marker Settings dialog via the hamburger-menu Settings… item', async ({
+  test('opens the Marker Settings dialog via the hamburger-menu Settings item', async ({
     mainPage,
   }) => {
     await waitForAppReady(mainPage);
@@ -190,13 +198,13 @@ test.describe('markers-checklist UI-PKG-003: Marker Settings Dialog', () => {
 
     const frame = mainPage.frameLocator('iframe[title*="Markers Checklist"]');
 
-    // The hamburger (`View Info`) lives INSIDE the Markers Checklist iframe — the web-view chrome
-    // renders `topMenu` contributions there. Radix portals the menu into the iframe body.
-    const hamburger = frame.locator("button[aria-label='View Info']");
+    // The left hamburger (`Project`) lives inside the Markers Checklist iframe — the web-view chrome
+    // renders `topMenu` contributions there — and its menu opens in the main window's document.
+    const hamburger = frame.locator("button[aria-label='Project']");
     await expect(hamburger).toBeVisible();
-    await hamburger.click();
+    const tabMenu = await openWebViewTabMenu(mainPage, hamburger);
 
-    const settingsMenuItem = frame.getByRole('menuitem', { name: 'Settings...', exact: true });
+    const settingsMenuItem = tabMenu.getByRole('menuitem', { name: 'Settings', exact: true });
     await expect(settingsMenuItem).toBeVisible();
     await settingsMenuItem.click();
 

@@ -3,7 +3,7 @@ name: Chromatic
 on:
   pull_request:
     types: [labeled, synchronize]
-    branches: [ai/main]
+    branches: [main]
 
 jobs:
   chromatic:
@@ -76,7 +76,7 @@ jobs:
       # Post the AUTHORITATIVE Chromatic URLs back onto the PR as a sticky comment so humans (and
       # the porting pr-updater agent) get a link that actually resolves. We do NOT reconstruct the
       # URL from the branch name: Chromatic slugifies + truncates the branch to 37 chars
-      # (https://www.chromatic.com/docs/permalinks/), so long AI branch names produce ambiguous or
+      # (https://www.chromatic.com/docs/permalinks/), so long branch names produce ambiguous or
       # non-resolving permalinks. chromaui/action exposes verified outputs — storybookUrl (the
       # per-branch/PR preview) and buildUrl — which we surface verbatim.
       - name: Post Chromatic URLs to PR

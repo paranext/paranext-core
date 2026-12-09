@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Paranext.DataProvider.Scripture;
 using SIL.Scripture;
@@ -349,7 +350,12 @@ internal static class ChecklistRowBuilder
                     : start.Verse;
             try
             {
-                return new VerseRef(start.Book, start.ChapterNum.ToString(), verse, _versification);
+                return new VerseRef(
+                    start.Book,
+                    start.ChapterNum.ToString(CultureInfo.InvariantCulture),
+                    verse,
+                    _versification
+                );
             }
             catch
             {
@@ -394,8 +400,7 @@ internal static class ChecklistRowBuilder
                     {
                         var vrefCopy = vRef;
                         vrefCopy.ChangeVersification(_versification);
-                        if (!_referenceMap[col].ContainsKey(vrefCopy))
-                            _referenceMap[col].Add(vrefCopy, cell);
+                        _referenceMap[col].TryAdd(vrefCopy, cell);
                         cellRefs.Add(vrefCopy);
                     }
                     _cellRefMap[col][cell] = cellRefs;

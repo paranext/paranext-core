@@ -287,6 +287,195 @@ namespace TestParanextDataProvider.Projects
             });
         }
 
+        [TestCase(
+            new byte[] { 0x61, 0xFF, 0x62 },
+            TestName = "GetExtensionData_InvalidByte_Throws"
+        )]
+        [TestCase(
+            new byte[] { 0xEF, 0xBB, 0xBF, 0x61, 0xFF, 0x62 },
+            TestName = "GetExtensionData_InvalidByteAfterByteOrderMark_Throws"
+        )]
+        [TestCase(
+            new byte[] { 0x61, 0xE2, 0x82 },
+            TestName = "GetExtensionData_TruncatedSequenceAtEnd_Throws"
+        )]
+        [TestCase(new byte[] { 0xC0, 0xAF }, TestName = "GetExtensionData_OverlongEncoding_Throws")]
+        [TestCase(
+            new byte[] { 0xED, 0xA0, 0x80 },
+            TestName = "GetExtensionData_EncodedSurrogate_Throws"
+        )]
+        public void GetExtensionData_InvalidUtf8_ThrowsDataLossNamingTheDocument(byte[] stored)
+        {
+            DummyParatextProjectDataProvider provider =
+                new(PdpName, Client, _projectDetails, ParatextProjects);
+            provider.SetStoredBytes(ExtensionDataStreamName("myExtension", "corrupt.json"), stored);
+
+            var exception = Assert.Throws<InvalidDataException>(
+                () =>
+                    provider.GetExtensionData(
+                        new ProjectDataScope
+                        {
+                            ExtensionName = "myExtension",
+                            DataQualifier = "corrupt.json",
+                        }
+                    )
+            );
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(
+                    PlatformErrorCodes.TryGetCode(exception!, out var code),
+                    Is.True,
+                    "carries a platform error code"
+                );
+                Assert.That(code, Is.EqualTo(PlatformErrorCodes.DataLoss));
+                Assert.That(exception!.Message, Does.Contain("'myExtension'"));
+                Assert.That(exception.Message, Does.Contain("'corrupt.json'"));
+                // The message crosses to TypeScript callers; a path could hold the user's name
+                Assert.That(
+                    exception.Message,
+                    Does.Not.Contain(LocalParatextProjects.EXTENSION_DATA_SUBDIRECTORY)
+                );
+                Assert.That(
+                    provider.GetStoredBytes(ExtensionDataStreamName("myExtension", "corrupt.json")),
+                    Is.EqualTo(stored)
+                );
+            });
+        }
+
+        [TestCase(new byte[] { 0x61, 0xC3, 0xA9 }, "aé", TestName = "GetExtensionData_Utf8_Reads")]
+        [TestCase(
+            new byte[] { 0xEF, 0xBB, 0xBF, 0x61, 0xC3, 0xA9 },
+            "aé",
+            TestName = "GetExtensionData_Utf8AfterByteOrderMark_ReadsWithoutIt"
+        )]
+        [TestCase(
+            new byte[] { 0xF0, 0x9D, 0x84, 0x9E },
+            "\U0001D11E",
+            TestName = "GetExtensionData_FourByteSequence_Reads"
+        )]
+        [TestCase(
+            new byte[] { 0xEF, 0xBB, 0xBF },
+            "",
+            TestName = "GetExtensionData_ByteOrderMarkOnly_ReadsEmpty"
+        )]
+        [TestCase(new byte[] { }, "", TestName = "GetExtensionData_EmptyDocument_ReadsEmpty")]
+        public void GetExtensionData_ValidUtf8_Reads(byte[] stored, string expected)
+        {
+            DummyParatextProjectDataProvider provider =
+                new(PdpName, Client, _projectDetails, ParatextProjects);
+            provider.SetStoredBytes(ExtensionDataStreamName("myExtension", "data.json"), stored);
+
+            var data = provider.GetExtensionData(
+                new ProjectDataScope { ExtensionName = "myExtension", DataQualifier = "data.json" }
+            );
+
+            Assert.That(data, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void SetExtensionData_StoresUtf8WithByteOrderMarkThatReadsBack()
+        {
+            DummyParatextProjectDataProvider provider =
+                new(PdpName, Client, _projectDetails, ParatextProjects);
+            const string data = "aé\U0001D11E";
+
+            SetExtensionData(provider, "myExtension", "data.json", data);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(
+                    provider.GetStoredBytes(ExtensionDataStreamName("myExtension", "data.json")),
+                    Is.EqualTo(
+                        new byte[] { 0xEF, 0xBB, 0xBF, 0x61, 0xC3, 0xA9, 0xF0, 0x9D, 0x84, 0x9E }
+                    )
+                );
+                Assert.That(
+                    provider.GetExtensionData(
+                        new ProjectDataScope
+                        {
+                            ExtensionName = "myExtension",
+                            DataQualifier = "data.json",
+                        }
+                    ),
+                    Is.EqualTo(data)
+                );
+            });
+        }
+
+        [Test]
+        public void SetExtensionData_UnpairedSurrogate_ThrowsAndKeepsTheStoredDocument()
+        {
+            DummyParatextProjectDataProvider provider =
+                new(PdpName, Client, _projectDetails, ParatextProjects);
+            SetExtensionData(provider, "myExtension", "data.json", "original");
+
+            var exception = Assert.Throws<ArgumentException>(
+                () => SetExtensionData(provider, "myExtension", "data.json", "a\uD800b")
+            );
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(PlatformErrorCodes.TryGetCode(exception!, out var code), Is.True);
+                Assert.That(code, Is.EqualTo(PlatformErrorCodes.InvalidArgument));
+                Assert.That(exception!.Message, Does.Contain("'myExtension'"));
+                Assert.That(exception.Message, Does.Contain("'data.json'"));
+                // Not truncated, and not written with U+FFFD in place of the surrogate
+                Assert.That(
+                    provider.GetExtensionData(
+                        new ProjectDataScope
+                        {
+                            ExtensionName = "myExtension",
+                            DataQualifier = "data.json",
+                        }
+                    ),
+                    Is.EqualTo("original")
+                );
+            });
+        }
+
+        [Test]
+        public void SetExtensionData_UnpairedSurrogate_CreatesNothing()
+        {
+            DummyParatextProjectDataProvider provider =
+                new(PdpName, Client, _projectDetails, ParatextProjects);
+
+            Assert.Throws<ArgumentException>(
+                () => SetExtensionData(provider, "myExtension", "data.json", "\uDC00")
+            );
+            Assert.That(provider.GetStoredStreamNames(), Is.Empty);
+        }
+
+        [Test]
+        public void SetExtensionData_Null_ThrowsAndKeepsTheStoredDocument()
+        {
+            DummyParatextProjectDataProvider provider =
+                new(PdpName, Client, _projectDetails, ParatextProjects);
+            SetExtensionData(provider, "myExtension", "data.json", "original");
+
+            var exception = Assert.Throws<ArgumentNullException>(
+                () => SetExtensionData(provider, "myExtension", "data.json", null!)
+            );
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(PlatformErrorCodes.TryGetCode(exception!, out var code), Is.True);
+                Assert.That(code, Is.EqualTo(PlatformErrorCodes.InvalidArgument));
+                Assert.That(exception!.Message, Does.Contain("'myExtension'"));
+                Assert.That(exception.Message, Does.Contain("'data.json'"));
+                Assert.That(
+                    provider.GetExtensionData(
+                        new ProjectDataScope
+                        {
+                            ExtensionName = "myExtension",
+                            DataQualifier = "data.json",
+                        }
+                    ),
+                    Is.EqualTo("original")
+                );
+            });
+        }
+
         [Test]
         public void SetExtensionData_WriteLockUnavailable_CreatesNothing()
         {
@@ -641,6 +830,9 @@ namespace TestParanextDataProvider.Projects
         {
             public override bool IsResourceProject => true;
         }
+
+        private static string ExtensionDataStreamName(string extensionName, string dataQualifier) =>
+            $"{LocalParatextProjects.EXTENSION_DATA_SUBDIRECTORY}/{extensionName}/{dataQualifier}";
 
         private void SetExtensionData(
             DummyParatextProjectDataProvider provider,

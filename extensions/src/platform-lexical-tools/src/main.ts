@@ -225,7 +225,7 @@ export async function activate(context: ExecutionActivationContext) {
     async (newValue) => typeof newValue === 'boolean',
   );
 
-  const lexicalReferenceService = await lexicalReferenceServicePromise;
+  await lexicalReferenceServicePromise;
   try {
     await lexicalReferenceTextManager.registerLexicalReferenceText(
       'papi-extension://platformLexicalTools/assets/lexical-db/lexical.db',
@@ -240,7 +240,7 @@ export async function activate(context: ExecutionActivationContext) {
     await dictionaryWebViewProviderPromise,
     await openDictionaryCommandPromise,
     lexicalReferenceTextManager,
-    lexicalReferenceService,
+    await lexicalReferenceServicePromise,
     await lexicalReferencePdpefPromise,
     await hideLessRelevantSensesValidatorPromise,
   );

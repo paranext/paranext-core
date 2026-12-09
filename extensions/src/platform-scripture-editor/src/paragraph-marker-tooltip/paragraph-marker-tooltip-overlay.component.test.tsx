@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
 import '@testing-library/jest-dom';
+import { join } from 'path';
+import postcss from 'postcss';
+import { compile } from 'sass';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ParagraphMarkerTooltipOverlay } from './paragraph-marker-tooltip-overlay.component';
@@ -398,5 +401,52 @@ describe('ParagraphMarkerTooltipOverlay hover delay', () => {
       vi.advanceTimersByTime(300);
     });
     expect(queryTooltip()).not.toBeInTheDocument();
+  });
+});
+
+describe('ParagraphMarkerTooltipOverlay hit-testing', () => {
+  /**
+   * Selectors of the editor stylesheet's rules that turn pointer events off. The stylesheet every
+   * editor web view loads is compiled, so the test sees what ships rather than the source text.
+   */
+  const getPointerEventsNoneSelectors = () => {
+    const selectors: string[] = [];
+    postcss.parse(compile(join(__dirname, '../_editor-overrides.scss')).css).walkRules((rule) => {
+      if (
+        rule.nodes.some(
+          (node) => node.type === 'decl' && node.prop === 'pointer-events' && node.value === 'none',
+        )
+      )
+        selectors.push(...rule.selectors);
+    });
+    return selectors;
+  };
+
+  it("lets the pointer through the open tooltip's positioning wrapper, not only its content", () => {
+    renderEditor();
+    const para = screen.getByText('First paragraph');
+    stubHoverTarget(para);
+    fireEvent.mouseOver(para);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    // Radix positions the tooltip in a wrapper of its own, which takes the pointer unless styled
+    const wrapper = queryTooltip()?.closest('[data-radix-popper-content-wrapper]');
+    expect(wrapper).toBeInstanceOf(HTMLElement);
+    const selectors = getPointerEventsNoneSelectors();
+    expect(selectors.some((selector) => wrapper?.matches(selector))).toBe(true);
+
+    // Only this tooltip's wrapper: an ordinary tooltip's wrapper keeps taking the pointer, so its
+    // content stays hoverable
+    const ordinaryWrapper = document.createElement('div');
+    ordinaryWrapper.setAttribute('data-radix-popper-content-wrapper', '');
+    ordinaryWrapper.appendChild(document.createElement('div')).setAttribute('role', 'tooltip');
+    document.body.appendChild(ordinaryWrapper);
+    try {
+      expect(selectors.some((selector) => ordinaryWrapper.matches(selector))).toBe(false);
+    } finally {
+      ordinaryWrapper.remove();
+    }
   });
 });

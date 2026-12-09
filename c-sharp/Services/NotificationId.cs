@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Paranext.DataProvider.JsonUtils;
 
@@ -19,11 +20,13 @@ public readonly struct NotificationId
 
     // Assumes numeric IDs are integers (which sonner produces).
     // GetInt64() will throw for decimal-point numbers — acceptable per spec.
-    internal static NotificationId FromNumber(long value) => new(value.ToString(), true);
+    internal static NotificationId FromNumber(long value) =>
+        new(value.ToString(CultureInfo.InvariantCulture), true);
 
     // Returns string or long so StreamJsonRpc serializes the correct JSON type back to TypeScript.
     // JavaScript Map.get() is type-sensitive: 42 !== "42".
-    internal object ToSerializable() => _isNumber ? long.Parse(_value) : _value;
+    internal object ToSerializable() =>
+        _isNumber ? long.Parse(_value, CultureInfo.InvariantCulture) : _value;
 
     public override string ToString() => _value;
 }

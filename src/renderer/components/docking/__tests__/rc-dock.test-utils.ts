@@ -1,6 +1,14 @@
 import { createElement } from 'react';
 import { vi } from 'vitest';
-import { DockContext, DragState, PanelData, TabData, TabGroup } from 'rc-dock';
+import {
+  destroyDraggingElement,
+  DockContext,
+  DragState,
+  isDragging,
+  PanelData,
+  TabData,
+  TabGroup,
+} from 'rc-dock';
 
 /** Dock id shared `DockContext`/`DragState` fixtures below are keyed to. */
 export const DOCK_ID = 'test-dock';
@@ -47,9 +55,10 @@ export function createDockContext(overrides: Partial<DockContext> = {}): DockCon
 export function createDragState(
   data: Record<string, unknown> | undefined,
   scope: unknown = DOCK_ID,
+  pointer: { clientX: number; clientY: number } = { clientX: 0, clientY: 0 },
 ): DragState {
   const state = new DragState(
-    new MouseEvent('mousemove', { clientX: 0, clientY: 0 }),
+    new MouseEvent('mousemove', pointer),
     {
       element: document.createElement('div'),
       ownerDocument: document,
@@ -63,6 +72,29 @@ export function createDragState(
   );
   state.setData(data, scope);
   return state;
+}
+
+/**
+ * Starts a drag the way rc-dock's `onDragStartT` handlers do: seeds the drag data, then runs
+ * rc-dock's own `startDrag`, which marks the drag as running and only then calls the drag-state
+ * listeners. Pair with {@link endRealDrag}.
+ */
+export function startRealDrag(
+  data: Record<string, unknown> | undefined,
+  scope: unknown = DOCK_ID,
+): DragState {
+  const state = createDragState(data, scope);
+  state.startDrag();
+  return state;
+}
+
+/**
+ * Ends the running drag through rc-dock's own teardown, which clears the drag data and then calls
+ * the drag-state listeners with `null`. Does nothing when no drag is running.
+ */
+export function endRealDrag(state?: DragState): void {
+  if (!isDragging()) return;
+  destroyDraggingElement(state ?? createDragState(undefined, undefined));
 }
 
 /**

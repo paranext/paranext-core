@@ -152,12 +152,9 @@ const OVERLAY_STYLESHEET_DATA_ATTR = 'data-er-marble-overlays';
  * Color tokens (`--er-marble-*`) are declared centrally in `_er-tokens.scss` and are fixed brand
  * colors for the research-term UI, not derived from Platform.Bible's theme tokens.
  *
- * Each rule also pins `color: black`. The pastel backgrounds are fixed in both light and dark mode
- * (the marble overlays must visually match the chip swatches in `marble-guide.component.tsx`), but
- * the underlying scripture text inherits the theme `--foreground`, which is near-white in dark mode
- * and would render illegibly on the pastel. Forcing dark text on the marked word only is scoped
- * tight enough not to bleed into the rest of the scripture text. In light mode the inherited
- * foreground was already near-black, so this is visually a no-op.
+ * Each rule also sets `color: var(--er-on-pastel-foreground)`: the pastels stay light in dark
+ * themes (they must match the chips in `marble-guide.component.tsx`), where inherited scripture
+ * text is near-white. Only the marked word is affected.
  */
 function buildMarbleOverlayCss(state: {
   highlightAllOn: boolean;
@@ -168,22 +165,22 @@ function buildMarbleOverlayCss(state: {
   const parts: string[] = [];
   if (state.highlightAllOn) {
     parts.push(
-      '.editor-typed-mark-external-marble-word { background-color: var(--er-marble-highlight-all-bg); color: black; }',
+      '.editor-typed-mark-external-marble-word { background-color: var(--er-marble-highlight-all-bg); color: var(--er-on-pastel-foreground); }',
     );
   }
   if (state.hoverMatchIds.size > 0) {
     parts.push(
-      `${selectorForAnnotationIds(state.hoverMatchIds)} { background-color: var(--er-marble-hover-match-bg); color: black; }`,
+      `${selectorForAnnotationIds(state.hoverMatchIds)} { background-color: var(--er-marble-hover-match-bg); color: var(--er-on-pastel-foreground); }`,
     );
   }
   if (state.filterMatchIds.size > 0) {
     parts.push(
-      `${selectorForAnnotationIds(state.filterMatchIds)} { background-color: var(--er-marble-filter-match-bg); color: black; }`,
+      `${selectorForAnnotationIds(state.filterMatchIds)} { background-color: var(--er-marble-filter-match-bg); color: var(--er-on-pastel-foreground); }`,
     );
   }
   if (state.filteredTokenId !== undefined) {
     parts.push(
-      `${selectorForAnnotationIds([state.filteredTokenId])} { background-color: var(--er-marble-filter-bg); color: black; }`,
+      `${selectorForAnnotationIds([state.filteredTokenId])} { background-color: var(--er-marble-filter-bg); color: var(--er-on-pastel-foreground); }`,
     );
   }
   return parts.join('\n');
@@ -217,9 +214,8 @@ function selectorForAnnotationIds(ids: Iterable<string>): string {
  * both the chunked-apply race in Effect A and any scroll-driven mark recreation, with zero JS work
  * per scroll/mutation.
  *
- * Color tokens (`--er-marble-*`) are declared centrally in `_er-tokens.scss`. The Storybook story
- * re-declares the same tokens inline since it doesn't load the extension bundle - see
- * `scripture-pane.stories.tsx` `MARBLE_TOKEN_FALLBACK_STYLE`.
+ * Color tokens (`--er-marble-*`) are declared centrally in `_er-tokens.scss`, which the Storybook
+ * stories import directly since they don't load the extension bundle.
  *
  * The `mark { background-color: initial }` rule resets the user-agent `<mark>` yellow default so
  * marble-word marks don't show yellow in any surrounding-CSS-free environment.
@@ -233,10 +229,10 @@ mark {
   cursor: pointer;
   /* No 'color: inherit' here — it ties on specificity with the dynamic highlight-all rule in
      buildMarbleOverlayCss (single class selector), and depending on stylesheet mount order can
-     beat the overlay's 'color: black', leaving dark-mode text near-white on the pastel
-     background. Without an explicit color here, marks naturally inherit the surrounding
-     scripture color when no overlay is active, and the overlay's 'color: black' wins by being
-     the only color rule when an overlay applies. */
+     beat the overlay's color, leaving dark-mode text near-white on the pastel background.
+     Without an explicit color here, marks naturally inherit the surrounding scripture color
+     when no overlay is active, and the overlay's color wins by being the only color rule when
+     an overlay applies. */
 }
 /* A word the editor paints as several elements (a mark cut where another annotation or a char
    span begins) keeps one rounded outline: only its first element rounds its leading corners and

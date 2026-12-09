@@ -14,8 +14,7 @@ namespace Paranext.Analyzers.Rules;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoTupleReturnTypesAnalyzer : DiagnosticAnalyzer
 {
-    // Warning (not Error) so existing code can build. The AI pre-commit hook treats
-    // warnings as blocking for newly staged files via run_ai_lint_csharp().
+    // Warning (not Error) so existing code can build.
     private static readonly DiagnosticDescriptor Rule =
         new(
             DiagnosticIds.NoTupleReturnTypes,

@@ -86,11 +86,11 @@ export function MediaItemDetail({
           />
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             size="icon"
             onClick={onMaximize}
             aria-label={maximizeLabel}
-            className="tw:absolute tw:right-2 tw:top-2 tw:h-8 tw:w-8 tw:bg-background/80 tw:shadow"
+            className="tw:absolute tw:right-2 tw:top-2 tw:h-8 tw:w-8 tw:bg-background/80"
           >
             <Maximize2 className="tw:h-4 tw:w-4" aria-hidden="true" />
           </Button>

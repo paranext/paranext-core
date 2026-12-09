@@ -61,7 +61,7 @@ internal sealed class TooltipService
         );
     }
 
-    private IReadOnlyList<string> ResolveRawGlosses(MarbleToken token, string glossLanguage)
+    private string[] ResolveRawGlosses(MarbleToken token, string glossLanguage)
     {
         if (token.LexicalLinks is not { Count: > 0 } lexicalLinks)
             return [];

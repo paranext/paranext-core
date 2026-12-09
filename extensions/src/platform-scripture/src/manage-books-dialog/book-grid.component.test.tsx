@@ -2,7 +2,7 @@
 
 import type React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from 'platform-bible-react';
@@ -184,5 +184,68 @@ describe('BookGridSelector scrollToBook', () => {
     );
     expect(unsafePill).toBeTruthy();
     expect(scrolledElements()).toEqual([unsafePill]);
+  });
+});
+
+describe('BookGridSelector pill tooltip', () => {
+  /** A grid whose pill tooltips open without a delay. Disabled pills exist only when interactive. */
+  const tooltipGrid = (items: BookGridItem[], interactive: boolean) => (
+    <TooltipProvider delayDuration={0}>
+      <BookGridSelector
+        items={items}
+        selected={new Set()}
+        onToggle={vi.fn()}
+        groupBy="none"
+        interactive={interactive}
+      />
+    </TooltipProvider>
+  );
+
+  /** Hovers the pill for `book` and returns its open tooltip. */
+  const hoverPill = async (container: HTMLElement, book: string) => {
+    // `data-book` sits on the list item; the tooltip hangs off the pill inside it.
+    const trigger = container.querySelector(`[data-book="${book}"] [data-slot="tooltip-trigger"]`);
+    if (!trigger) throw new Error(`No tooltip trigger for ${book}`);
+    await userEvent.setup({ pointerEventsCheck: 0 }).hover(trigger);
+    // Radix renders the text twice (visible and a hidden `role="tooltip"` copy), so read the role.
+    return screen.findByRole('tooltip');
+  };
+
+  it('leaves out an in-project status the pill already shows, whatever the language', async () => {
+    const items: BookGridItem[] = [
+      {
+        book: 'GEN',
+        present: true,
+        tone: 'neutral',
+        statusGroupKey: 'inProject',
+        statusLabel: 'Dans le projet',
+      },
+    ];
+    const { container } = render(tooltipGrid(items, false));
+
+    const tooltip = await hoverPill(container, 'GEN');
+
+    expect(tooltip).toHaveTextContent('Genesis');
+    expect(tooltip).not.toHaveTextContent('Dans le projet');
+  });
+
+  it('explains once why a book cannot be chosen', async () => {
+    // A book missing from the reference project is disabled, and its status label is the reason.
+    const items: BookGridItem[] = [
+      {
+        book: 'GEN',
+        present: false,
+        tone: 'neutral',
+        statusGroupKey: 'notInProject',
+        statusLabel: 'Pas dans ABC',
+        disabled: true,
+        disabledReason: 'Pas dans ABC',
+      },
+    ];
+    const { container } = render(tooltipGrid(items, true));
+
+    const tooltip = await hoverPill(container, 'GEN');
+
+    expect(within(tooltip).getAllByText('Pas dans ABC')).toHaveLength(1);
   });
 });

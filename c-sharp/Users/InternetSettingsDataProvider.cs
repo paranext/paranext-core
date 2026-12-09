@@ -133,7 +133,7 @@ internal sealed class InternetSettingsDataProvider : NetworkObjects.DataProvider
     /// Returns information about the user's current ParatextData.dll internet settings. Also backs
     /// the deprecated <c>paratextRegistration.getParatextDataInternetSettings</c> command.
     /// </summary>
-    public InternetAccess.InternetSettingsMemento GetInternetSettings()
+    public static InternetAccess.InternetSettingsMemento GetInternetSettings()
     {
         try
         {
@@ -157,7 +157,10 @@ internal sealed class InternetSettingsDataProvider : NetworkObjects.DataProvider
         catch (Exception e)
         {
             Console.WriteLine($"Getting ParatextData InternetSettings failed! {e}");
-            throw new Exception($"Getting ParatextData InternetSettings failed! {e.Message}");
+            throw new InvalidOperationException(
+                $"Getting ParatextData InternetSettings failed! {e.Message}",
+                e
+            );
         }
     }
 
@@ -280,7 +283,10 @@ internal sealed class InternetSettingsDataProvider : NetworkObjects.DataProvider
         catch (Exception e)
         {
             Console.WriteLine($"Setting ParatextData InternetSettings failed! {e}");
-            throw new Exception($"Setting ParatextData InternetSettings failed! {e.Message}");
+            throw new InvalidOperationException(
+                $"Setting ParatextData InternetSettings failed! {e.Message}",
+                e
+            );
         }
     }
 }

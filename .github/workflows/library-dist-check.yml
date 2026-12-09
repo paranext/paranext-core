@@ -1,0 +1,186 @@
+name: Library dist check
+
+# Builds the pull request's code with a read-only token and uploads only a result file;
+# library-dist-report.yml posts the status. Split because a fork pull request only ever gets a
+# read-only token, and a job that builds pull request code must not hold a write token the code could
+# use. See adr-library-dist-merge-friendly.
+
+on:
+  pull_request:
+    # `edited` covers a change of base branch; other edits are skipped by the job's `if`.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+  # Not `ai/main`: it is also the head of a pull request into main, so a push run would post a
+  # second status on the same commit, and the last run to finish would win.
+  push:
+    branches: ['main', 'release-prep', 'hotfix-*']
+
+# One group per pull request and head commit, and one per pushed commit. A newer run at the same
+# commit (a base change, or the recheck re-running it) cancels the older one, whose result would be
+# for the old base. Runs at different commits never cancel each other: the recheck re-runs a commit's
+# run when the pull request may already have a newer head, and that re-run must not cancel the newer
+# head's own check. The pull request number keeps two pull requests that share a head commit apart.
+# An edit that does not change the base gets a group of its own, so a title edit never cancels a
+# real check.
+concurrency:
+  group: library-dist-${{ github.event_name == 'push' && github.sha || (github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id)) || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    # Builds the pull request's code, so it holds a read-only token. The status is posted by
+    # library-dist-report.yml.
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Resolve what to check
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          # The target file lives outside the workspace because actions/checkout cleans untracked
+          # files there. The `runner` context is unavailable in job-level `env`, so it is set here.
+          TARGET_FILE="$RUNNER_TEMP/library-dist/target.json"
+          mkdir -p "$(dirname "$TARGET_FILE")"
+          echo "TARGET_FILE=$TARGET_FILE" >> "$GITHUB_ENV"
+          if [ "$EVENT_NAME" = push ]; then
+            echo "pr=" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "base_ref=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "diff_from=$BEFORE_SHA" >> "$GITHUB_OUTPUT"
+            printf '{"sha":"%s","attempt":%s,"description":"Checking"}' "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
+          else
+            PR="$EVENT_PR"
+            # Always the commit the run was started for, which is the commit GitHub labels it with,
+            # so every result the report accepts is for the commit it checked. Written before the
+            # lookup so a failed lookup still uploads a target and the report posts a failure,
+            # rather than nothing.
+            HEAD_SHA="$EVENT_HEAD_SHA"
+            printf '{"pr":%s,"sha":"%s","attempt":%s,"description":"Checking"}' "$PR" "$HEAD_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
+            # The base is looked up at run time, so a re-run after a change of base checks against the
+            # current base. One retry covers a transient API error.
+            PR_FIELDS='"\(.head.sha) \(.base.ref)"'
+            read -r CURRENT_HEAD_SHA BASE_REF < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq "$PR_FIELDS" \
+              || { sleep 5; gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq "$PR_FIELDS"; })
+            [ -n "$CURRENT_HEAD_SHA" ] && [ -n "$BASE_REF" ] || { echo "Could not look up pull request #$PR"; exit 1; }
+            echo "pr=$PR" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+            echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
+            # A newer push's own run checks the pull request, so this one stops without building and
+            # the report skips it, because its commit is no longer the head. Stopping also avoids
+            # merging a commit a force push may have removed from the pull request's ref. If the
+            # commit is the head again by the time the report runs, the report posts a failure
+            # asking for a re-run, never a success. "Superseded" is SUPERSEDED_DESCRIPTION in
+            # .erb/scripts/library-dist/library-dist.util.ts.
+            if [ "$CURRENT_HEAD_SHA" != "$HEAD_SHA" ]; then
+              echo "Pull request #$PR has moved on to $CURRENT_HEAD_SHA; not checking $HEAD_SHA"
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              printf '{"pr":%s,"sha":"%s","attempt":%s,"description":"Superseded"}' "$PR" "$HEAD_SHA" "$GITHUB_RUN_ATTEMPT" > "$TARGET_FILE"
+            fi
+          fi
+
+      - name: Upload the target early
+        uses: actions/upload-artifact@v4
+        with:
+          name: library-dist-target
+          path: ${{ runner.temp }}/library-dist/target.json
+          overwrite: true
+
+      # A pull request is checked as merged into its base's current tip; a push is checked at the
+      # pushed commit.
+      - uses: actions/checkout@v4
+        if: steps.target.outputs.superseded != 'true'
+        with:
+          ref: ${{ steps.target.outputs.pr != '' && steps.target.outputs.base_ref || steps.target.outputs.head_sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        if: steps.target.outputs.superseded != 'true'
+        with:
+          node-version-file: package.json
+
+      - name: Merge the pull request into its base
+        if: steps.target.outputs.pr != '' && steps.target.outputs.superseded != 'true'
+        env:
+          PR: ${{ steps.target.outputs.pr }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          BASE_REF: ${{ steps.target.outputs.base_ref }}
+        run: |
+          git fetch origin "refs/pull/$PR/head"
+          git config user.name library-dist-check
+          git config user.email library-dist-check@users.noreply.github.com
+          if ! git merge --no-ff -m "Simulated merge for the library dist check" "$HEAD_SHA"; then
+            node .erb/scripts/library-dist/write-description.ts "Merge conflict with $BASE_REF: merge it into your branch and resolve"
+            exit 1
+          fi
+
+      # `--no-renames` lists both paths of a move, so a file moved out of a library folder still counts
+      # as a library change (it can take Tailwind classes out of the build).
+      - name: Classify the change
+        id: classify
+        if: steps.target.outputs.superseded != 'true'
+        env:
+          PR: ${{ steps.target.outputs.pr }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          DIFF_FROM: ${{ steps.target.outputs.diff_from }}
+        run: |
+          if [ -n "$PR" ]; then
+            FILES=$(git diff --name-only --no-renames "$(git merge-base HEAD^1 "$HEAD_SHA")" "$HEAD_SHA")
+          elif [ -z "$DIFF_FROM" ] || [ "$DIFF_FROM" = 0000000000000000000000000000000000000000 ]; then
+            FILES=lib/platform-bible-react/
+          else
+            FILES=$(git diff --name-only --no-renames "$DIFF_FROM" HEAD)
+          fi
+          LIBRARY=$(printf '%s\n' "$FILES" | node .erb/scripts/library-dist/classify-library-change.ts)
+          [ "$LIBRARY" = true ] || [ "$LIBRARY" = false ] || { echo "Unexpected classification: $LIBRARY"; exit 1; }
+          echo "library=$LIBRARY" >> "$GITHUB_OUTPUT"
+
+      - name: No library changes
+        if: steps.target.outputs.superseded != 'true' && steps.classify.outputs.library != 'true'
+        run: node .erb/scripts/library-dist/write-description.ts "No library changes"
+
+      - name: Install
+        if: steps.classify.outputs.library == 'true'
+        run: npm ci
+
+      - name: Rebuild and compare dist
+        if: steps.classify.outputs.library == 'true'
+        run: |
+          # Exit code 3 is STALE_BUILD_OUTPUT_EXIT_CODE in .erb/scripts/library-dist/library-dist.util.ts:
+          # the build changed files, in dist/ or elsewhere. Any other failure means the build or the
+          # comparison broke, and rebuilding would not help.
+          npm run verify:library-dist && CODE=0 || CODE=$?
+          if [ "$CODE" = 0 ]; then
+            node .erb/scripts/library-dist/write-description.ts "dist matches a fresh build"
+          elif [ "$CODE" = 3 ]; then
+            node .erb/scripts/library-dist/write-description.ts "dist is stale: rebuild with build:pbu and build:pbr, commit; see the run log if it still differs"
+            exit 1
+          else
+            node .erb/scripts/library-dist/write-description.ts "Library build failed; see the run log"
+            exit 1
+          fi
+
+      - name: Smoke-load dist
+        if: steps.classify.outputs.library == 'true'
+        run: |
+          npm run verify:library-dist-load || {
+            node .erb/scripts/library-dist/write-description.ts "dist fails to load; see the run log"
+            exit 1
+          }
+
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: library-dist-target
+          path: ${{ runner.temp }}/library-dist/target.json
+          overwrite: true

@@ -1,3 +1,4 @@
+import { logger } from '@papi/frontend';
 import { useEffect } from 'react';
 
 /**
@@ -97,10 +98,16 @@ export function usePauseEditing(
     const container = root?.parentElement;
     if (!root || !container) return undefined;
 
+    let hasLoggedHoldOff = false;
     const holdOff = (event: Event) => {
       if (!(event.target instanceof Node) || !root.contains(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
+      // The user sees nothing happen, so say in the log why the edit did not land. Once per pause,
+      // since a held key repeats, and by event type only, so the log never holds what was typed.
+      if (hasLoggedHoldOff) return;
+      hasLoggedHoldOff = true;
+      logger.debug(`Held off a ${event.type} in the editor while the chapter loads`);
     };
     const holdOffEditingKey = (event: KeyboardEvent) => {
       if (isHeldOffKey(event)) holdOff(event);

@@ -542,7 +542,7 @@ export function Tour({ steps, open, onDone, onSkip, localizedStrings }: TourProp
           card buttons is the intended interaction while the tour is open. */}
       <div
         ref={cardRef}
-        className="tw:fixed tw:flex tw:flex-col tw:gap-2 tw:overflow-y-auto tw:rounded-lg tw:border tw:border-border tw:bg-popover tw:p-4 tw:shadow-lg"
+        className="tw:fixed tw:flex tw:flex-col tw:gap-2 tw:overflow-y-auto tw:rounded-lg tw:border tw:border-border tw:bg-popover tw:p-4"
         style={{
           top: cardPos.top,
           left: cardPos.left,

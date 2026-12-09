@@ -44,11 +44,3 @@ internal static class LocalizationService
         }
     }
 }
-
-public class LocalizationSelector(string localizeKey)
-{
-    /// <summary>
-    /// ID of the project (must be unique and case-insensitive)
-    /// </summary>
-    public string LocalizeKey { get; } = localizeKey;
-}

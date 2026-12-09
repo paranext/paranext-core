@@ -121,7 +121,10 @@ internal class ParatextRegistrationService(
         catch (Exception e)
         {
             Console.WriteLine($"Getting Paratext Registration data failed! {e}");
-            throw new Exception($"Getting Paratext Registration data failed! {e.Message}");
+            throw new InvalidOperationException(
+                $"Getting Paratext Registration data failed! {e.Message}",
+                e
+            );
         }
     }
 
@@ -168,7 +171,7 @@ internal class ParatextRegistrationService(
                 && newRegistrationData.Email == RegistrationInfo.DefaultUser.EmailAddress
                 && newRegistrationData.SupporterName == RegistrationInfo.DefaultUser.SupportPerson
             )
-                throw new Exception("No changes were made to the registration data");
+                throw new ArgumentException("No changes were made to the registration data");
 
             // Adapted from `RegistrationForm.cmdOK_Click`
 
@@ -179,7 +182,7 @@ internal class ParatextRegistrationService(
             )
             {
                 shouldSkipAppendingToExceptionMessage = true;
-                throw new Exception(
+                throw new ArgumentException(
                     LocalizationService.GetLocalizedString(
                         PapiClient,
                         "%paratextRegistration_warning_invalid_email%",
@@ -196,7 +199,7 @@ internal class ParatextRegistrationService(
             )
             {
                 shouldSkipAppendingToExceptionMessage = true;
-                throw new Exception(
+                throw new ArgumentException(
                     LocalizationService.GetLocalizedString(
                         PapiClient,
                         "%paratextRegistration_warning_invalid_registration%",
@@ -235,10 +238,11 @@ internal class ParatextRegistrationService(
         catch (Exception e)
         {
             Console.WriteLine($"Setting Paratext Registration data failed! {e}");
-            throw new Exception(
+            throw new InvalidOperationException(
                 shouldSkipAppendingToExceptionMessage
                     ? e.Message
-                    : $"Setting Paratext Registration data failed! {e.Message}"
+                    : $"Setting Paratext Registration data failed! {e.Message}",
+                e
             );
         }
     }

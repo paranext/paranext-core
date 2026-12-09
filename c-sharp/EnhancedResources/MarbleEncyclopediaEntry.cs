@@ -62,7 +62,7 @@ internal sealed class MarbleEncyclopediaEntry
     /// Extracts paragraph text from all Section elements. Handles both V1 plain text
     /// and V2 mixed content with child elements like &lt;image/&gt;.
     /// </summary>
-    private static IList<string> ExtractParagraphs(IEnumerable<XElement>? sections)
+    private static List<string> ExtractParagraphs(IEnumerable<XElement>? sections)
     {
         if (sections == null)
             return [];
@@ -77,7 +77,7 @@ internal sealed class MarbleEncyclopediaEntry
     /// <summary>
     /// Extracts BibleImage IDs from BibleImages sections (V2 format only).
     /// </summary>
-    private static IList<string> ExtractBibleImageIds(IEnumerable<XElement>? sections)
+    private static List<string> ExtractBibleImageIds(IEnumerable<XElement>? sections)
     {
         if (sections == null)
             return [];

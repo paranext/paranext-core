@@ -4,6 +4,7 @@ import {
   isCamelCase,
   getExtensionName,
   suggestFix,
+  suggestRename,
 } from './naming-patterns';
 
 describe('isCamelCase', () => {
@@ -91,5 +92,20 @@ describe('suggestFix', () => {
 
   it('returns input unchanged if no dot separator', () => {
     expect(suggestFix('noDotHere')).toBe('noDotHere');
+  });
+});
+
+describe('suggestRename', () => {
+  it('suggests the corrected name', () => {
+    expect(suggestRename('platformScripture.USFM_Book')).toBe('platformScripture.usfmBook');
+  });
+
+  it('suggests nothing when no valid name can be made', () => {
+    expect(suggestRename('current-time')).toBeUndefined();
+    expect(suggestRename('too.many.dots')).toBeUndefined();
+  });
+
+  it('suggests nothing for a name that is already valid', () => {
+    expect(suggestRename('platformScripture.openFind')).toBeUndefined();
   });
 });
