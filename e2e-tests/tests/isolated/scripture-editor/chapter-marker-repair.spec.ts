@@ -47,6 +47,7 @@ import { EDITOR_SAVE_DEBOUNCE_MS } from '../../../fixtures/editor-save-debounce'
 import { sendPapiRequestOnce } from '../../../fixtures/helpers';
 import {
   findScriptureEditorFrame,
+  EDITOR_HAMBURGER_SELECTOR,
   getSampleProjectDataProviderId,
   makeSampleProjectEditable,
   navigateToolbarBcv,
@@ -135,29 +136,25 @@ async function stampKeydowns(editorEvalFrame: Frame) {
 }
 
 /**
- * Moves focus to a button in the editor's own web view, outside the editor and the footnotes pane
- * (focus in the pane counts as still typing in this document), and marks it with
- * `data-e2e-focus-target`. Found and focused in one in-page call: picking the button first would
- * put a probe between the keystroke and the move, which gives the trailing save time to fire.
+ * Moves focus to the project menu button in the editor's own web view and marks it with
+ * `data-e2e-focus-target`. That button is outside the editor and the footnotes pane (focus in the
+ * pane counts as still typing in this document) and does nothing on focus, so whatever happens to
+ * focus afterwards comes from the editor. Found and focused in one in-page call: picking the button
+ * first would put a probe between the keystroke and the move, which gives the trailing save time to
+ * fire.
  *
  * @returns Whether the button took focus, and how long after the last stamped key the move came
  */
 async function moveFocusToControlInWebView(editorEvalFrame: Frame) {
-  return editorEvalFrame.evaluate(() => {
-    const control = [...document.querySelectorAll('button')].find(
-      (button) =>
-        !button.disabled &&
-        button.getClientRects().length > 0 &&
-        !button.closest('.editor-container') &&
-        !button.closest('[data-footnotes-pane]'),
-    );
+  return editorEvalFrame.evaluate((selector) => {
+    const control = document.querySelector<HTMLButtonElement>(selector);
     control?.setAttribute('data-e2e-focus-target', '');
     control?.focus();
     return {
       movedToControl: document.activeElement === control,
       msSinceLastKey: performance.now() - Number(document.documentElement.dataset.e2eLastKeydownAt),
     };
-  });
+  }, EDITOR_HAMBURGER_SELECTOR);
 }
 
 test.describe('scripture editor chapter-marker repair', () => {
