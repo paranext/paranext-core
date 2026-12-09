@@ -4244,14 +4244,11 @@ async function adoptWebView(
   throwIfWindowIsClosing(`adopt web view ${savedWebViewDefinition.id}`);
   // A malformed placement is not worth failing the move over: the web view opens where a move from
   // the tab menu puts it
-  if (placement !== undefined && !isTabDropPlacement(placement)) {
+  const checkedPlacement = isTabDropPlacement(placement) ? placement : undefined;
+  if (placement !== undefined && !checkedPlacement)
     logger.warn(
       `Ignoring a malformed placement for adopted web view ${savedWebViewDefinition.id}: ${JSON.stringify(placement)}`,
     );
-    // Parameter reassigned on purpose: everything below reads the checked value
-    // eslint-disable-next-line no-param-reassign
-    placement = undefined;
-  }
   await waitForInitialize();
   await waitForLayoutLoadToSettle();
   // Again, because the wait above parks for as long as a load takes and this window's close can be
@@ -4287,13 +4284,19 @@ async function adoptWebView(
     // the default placement, with a warning, when that tab group has gone.
     const adoptedId = await openOrReloadWebView(
       savedWebViewDefinition,
-      placement ? { type: 'tab', parentTabGroupId: placement.tabGroupId } : { type: 'tab' },
+      checkedPlacement
+        ? { type: 'tab', parentTabGroupId: checkedPlacement.tabGroupId }
+        : { type: 'tab' },
       getWebViewOptionsDefaults({}),
       false,
       activateWithoutDocumentFocus,
     );
-    if (adoptedId && placement && (placement.kind === 'split' || placement.nextTo))
-      await placeAdoptedTab(adoptedId, placement);
+    if (
+      adoptedId &&
+      checkedPlacement &&
+      (checkedPlacement.kind === 'split' || checkedPlacement.nextTo)
+    )
+      await placeAdoptedTab(adoptedId, checkedPlacement);
     // A provider that declines returns no id, which is a failed adopt like any other: the seed is
     // a write this window would not otherwise have made, and it persists as soon as it is made
     if (!adoptedId && wasStateSeeded)
