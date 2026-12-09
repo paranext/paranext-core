@@ -25,15 +25,24 @@ type LabelWindowRecord = {
 const mocks = vi.hoisted(() => {
   const labelWindows: LabelWindowRecord[] = [];
   const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
-  const windowListeners = new Map<string, () => void>();
+  type Listener = (...args: unknown[]) => void;
+  const windowListeners = new Map<string, Listener>();
+  const webContentsListeners = new Map<string, Listener>();
+  /** `on` and `off` for an emitter whose listeners `listeners` records, one per event */
+  const recordListeners = (listeners: Map<string, Listener>) => ({
+    on: (event: string, listener: Listener) => listeners.set(event, listener),
+    // Removes only the listener `on` added, as an emitter does
+    off: (event: string, listener: Listener) => {
+      if (listeners.get(event) === listener) listeners.delete(event);
+    },
+  });
   const sourceWindow = {
     isDestroyed: () => false,
     isVisible: () => true,
     isMinimized: () => false,
     getContentBounds: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
-    on: (event: string, listener: () => void) => windowListeners.set(event, listener),
-    off: (event: string) => windowListeners.delete(event),
-    webContents: { getZoomFactor: () => 1.5, on: () => {}, off: () => {} },
+    ...recordListeners(windowListeners),
+    webContents: { getZoomFactor: () => 1.5, ...recordListeners(webContentsListeners) },
   };
   const themeCssVariables: { value: Record<string, string | undefined> } = { value: {} };
   const targetState = { isTracked: false, isVisible: true, isMinimized: false };
@@ -58,7 +67,10 @@ const mocks = vi.hoisted(() => {
   };
   return {
     handlers,
+    /** The listeners the service has on the source window, by event */
     windowListeners,
+    /** The listeners the service has on the source window's `webContents`, by event */
+    webContentsListeners,
     sourceWindow,
     interfaceMode: { value: 'power' },
     focusedWindowId: { value: 'window-1' },
@@ -420,6 +432,88 @@ describe('tab drag session service', () => {
     await end(String(session.sessionId), 'released');
 
     expect(mocks.moveWebView).not.toHaveBeenCalled();
+  });
+
+  describe('listeners on the source window', () => {
+    /** Begin a drag with the pointer outside every window, so a release tears off; gives its id */
+    async function beginDragOutside() {
+      const session = await begin(INFO);
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      await vi.advanceTimersByTimeAsync(20);
+      return String(session.sessionId);
+    }
+
+    /** Deliver `event` to the listener the service has for it, failing if it has none */
+    function fire(event: string, ...args: unknown[]) {
+      const listener = mocks.webContentsListeners.get(event);
+      if (!listener) throw new Error(`no '${event}' listener on the source window's webContents`);
+      listener(...args);
+    }
+
+    it.each([
+      ['is destroyed', 'destroyed', []],
+      ['loses its renderer', 'render-process-gone', [{}, { reason: 'crashed' }]],
+      [
+        'starts loading another page',
+        'did-start-navigation',
+        [{ isMainFrame: true, isSameDocument: false }],
+      ],
+    ])('ends a drag without moving anything when it %s', async (_case, event, args) => {
+      const sessionId = await beginDragOutside();
+
+      fire(event, ...args);
+      await end(sessionId, 'released');
+
+      expect(mocks.moveWebView).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a navigation within the same page', { isMainFrame: true, isSameDocument: true }],
+      ['a navigation in a frame inside the page', { isMainFrame: false, isSameDocument: false }],
+    ])('does not end a drag on %s', async (_case, details) => {
+      const sessionId = await beginDragOutside();
+
+      fire('did-start-navigation', details);
+      await end(sessionId, 'released');
+
+      expect(mocks.moveWebView).toHaveBeenCalledWith(
+        'web-view-1',
+        expect.objectContaining({ kind: 'new' }),
+        true,
+      );
+    });
+
+    it.each([
+      ['the end request', async (sessionId: string) => end(sessionId, 'cancelled')],
+      ['a source window event', async () => fire('destroyed')],
+      [
+        'the source window closing',
+        async () => {
+          const { handleTabDragWindowClosed } = await import(
+            '@main/services/tab-drag-session.service'
+          );
+          handleTabDragWindowClosed('window-1');
+        },
+      ],
+    ])(
+      'removes every listener it put on the source window once the drag ends through %s',
+      async (_case, endDrag) => {
+        const sessionId = await beginDragOutside();
+        // Positive control: the drag listens while it goes on
+        expect([...mocks.windowListeners.keys()]).toEqual(['blur']);
+        expect([...mocks.webContentsListeners.keys()].sort()).toEqual([
+          'destroyed',
+          'did-start-navigation',
+          'render-process-gone',
+        ]);
+
+        await endDrag(sessionId);
+
+        expect([...mocks.windowListeners.keys()]).toEqual([]);
+        expect([...mocks.webContentsListeners.keys()]).toEqual([]);
+      },
+    );
   });
 
   it('gives each drag a label window of its own, with the dragged title, and removes it when the drag ends', async () => {
