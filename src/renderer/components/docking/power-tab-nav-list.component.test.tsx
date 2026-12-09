@@ -564,6 +564,23 @@ describe('PowerTabNavList', () => {
       expect(screen.queryByRole('tooltip')).toBeNull();
     });
 
+    it('does not show by itself when the button returns after it went away while hovered', async () => {
+      navWidth = navWidthFor(4);
+      const { rerenderWith } = renderStrip();
+      await userEvent
+        .setup({ pointerEventsCheck: 0 })
+        .hover(screen.getByRole('button', { name: /^More tabs/ }));
+      expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+
+      // Every tab fits while the pointer is still over the button; then tabs overflow again
+      rerenderWith({ panes: panes(KEYS.slice(0, 3)) });
+      expect(screen.queryByRole('button', { name: /^More tabs/ })).toBeNull();
+      rerenderWith({ panes: panes(KEYS) });
+
+      expect(screen.getByRole('button', { name: /^More tabs/ })).toBeInTheDocument();
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
     it('does not show when the closing list hands focus back to the button', async () => {
       navWidth = navWidthFor(4);
       renderStrip();
