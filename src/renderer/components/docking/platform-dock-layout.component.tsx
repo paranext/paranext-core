@@ -340,13 +340,15 @@ export function PlatformDockLayout() {
         // window: a tab the user just floated (or a dialog, which opens as a float) has not gone
         // away. Only a window with nothing left anywhere is reported, and whether it closes or docks
         // Home is the main process's call — the only place that knows how many windows exist.
-        // Otherwise Home fills the docked area behind the tabs that are still there.
-        if (shouldHandleEmptyDockedArea(dockLayoutRef.current, layout, direction))
-          // `layout` is rc-dock's `LayoutBase`, and it is the layout the dock is changing to, where
-          // `dockLayoutRef.current` still holds the one it is changing from. Cross to the opaque
-          // `LayoutInfo` here, as elsewhere in this file.
-          // eslint-disable-next-line no-type-assertion/no-type-assertion
-          handleDockEmptiedByRemoval(layout as unknown as LayoutInfo);
+        // Otherwise Home fills the docked area behind the tabs that are still there. The answer
+        // comes once the dock has adopted `layout`, a microtask from now.
+        (async () => {
+          if (await shouldHandleEmptyDockedArea(dockLayoutRef.current, layout, direction))
+            // `layout` is rc-dock's `LayoutBase`, the layout the dock is changing to. Cross to the
+            // opaque `LayoutInfo` here, as elsewhere in this file.
+            // eslint-disable-next-line no-type-assertion/no-type-assertion
+            await handleDockEmptiedByRemoval(layout as unknown as LayoutInfo);
+        })();
 
         // What this window is called follows what it is showing, so it is recomputed whenever the
         // layout moves: a tab switch, or a tab opening, closing or moving between windows.
