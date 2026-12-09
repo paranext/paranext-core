@@ -204,6 +204,47 @@ jobs:
           # a bad one should fail here rather than be published as a build someone can install.
           npm run assert:snap-metadata
 
+      # The checks in the step above read what is IN the snap. This one starts it. The data provider
+      # takes ICU from the GNOME platform snap rather than from the package (see
+      # adr-snap-excludes-build-machine-icu in .context/standards/Architecture-Decisions.md), so a
+      # platform snap that stopped supplying one would leave every other check green and the data
+      # provider dead at startup.
+      - name: Start the snap and wait for the data provider
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: |
+          shopt -s nullglob
+          snaps=(./release/build/*.snap)
+          timeout 10m sudo apt-get install -y xvfb
+          sudo snap install --dangerous "${snaps[0]}"
+          # A sideloaded snap does not get this plug connected for it; the data provider keeps its
+          # settings behind it.
+          sudo snap connect platform-bible:dot-platform-bible
+          # `snap run` asks the user's systemd for a scope to run in, so it needs the user's session
+          # bus, which a runner job does not have until lingering starts the user's systemd.
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          for attempt in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          # --no-sandbox: the runner's AppArmor policy denies the user namespaces Chromium's sandbox
+          # needs. It concerns the browser processes only; the data provider is what is under test.
+          (xvfb-run -a snap run platform-bible --no-sandbox > /tmp/snap-app.log 2>&1 &)
+          log="$HOME/snap/platform-bible/current/.config/platform-bible/logs/main.log"
+          for attempt in $(seq 1 60); do
+            if grep -qF "Paranext data provider ready!" "$log" 2>/dev/null; then
+              echo "The data provider came up inside the snap (after about $((attempt * 5)) seconds)."
+              pkill -f /snap/platform-bible/ || true
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The installed snap did not log 'Paranext data provider ready!' within 5 minutes."
+          echo "=== app log ==="; tail -150 "$log" || echo "(no app log at $log)"
+          echo "=== app output ==="; tail -60 /tmp/snap-app.log || true
+          snap connections platform-bible || true
+          pkill -f /snap/platform-bible/ || true
+          exit 1
+
       # The Linux failures worth debugging leave their evidence outside the build's own
       # output: snapcraft's log holds the real mksquashfs error rather than the bare
       # "mksquashfs call failed:" that reaches the console, and if the kernel ever kills

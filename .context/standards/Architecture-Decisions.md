@@ -11992,7 +11992,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `.erb/scripts/electron-builder-snap-config.test.ts` asserts the filter and that all three
   snap-building workflows use the same explicit `ubuntu-NN.NN` label, and
   `.erb/scripts/assert-generated-snap-metadata.ts` fails a build whose snap has `libicu*` in the
-  data provider's folder.
+  data provider's folder. `package-main.yml` also installs the snap it built and fails unless the
+  data provider logs that it is ready, which is the only check that the platform snap still
+  supplies a usable ICU.
 - **Alternatives:** Remove the copy from the project — rejected, measured: the C# tests then fail
   at startup in `Icu.NativeMethods.u_init`, on Ubuntu 24.04 and 26.04 alike, and pass
   again with the copy restored. Stage `libicu70` through
