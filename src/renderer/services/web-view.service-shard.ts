@@ -4172,10 +4172,11 @@ async function deleteSeededStateUnlessDocked(webViewId: WebViewId): Promise<void
   deleteFullWebViewStateById(webViewId);
 }
 
-/** How many times {@link placeAdoptedTab} waits for rc-dock to show the adopted tab */
-const PLACE_ADOPTED_TAB_ATTEMPTS = 10;
-/** How long each of those waits is, in ms: about one frame */
-const PLACE_ADOPTED_TAB_RETRY_MS = 16;
+/**
+ * How many paints {@link placeAdoptedTab} waits for rc-dock to show the adopted tab. Each wait is
+ * bounded by {@link PAINT_WAIT_TIMEOUT_MS}, so a window that is not painting still finishes.
+ */
+const PLACE_ADOPTED_TAB_PAINT_WAITS = 5;
 
 /**
  * Move a tab an adopt just docked to the spot a cross-window drop chose for it: beside a neighbor
@@ -4189,16 +4190,19 @@ async function placeAdoptedTab(webViewId: WebViewId, placement: TabDropPlacement
     logger.warn(`Could not place dropped web view ${webViewId}: this window's dock is not ready`);
     return;
   }
-  // rc-dock applies a layout change through React state, so the tab the open just docked may not be
-  // findable for a frame or two
+  // rc-dock answers `find` from the layout it last set until React renders the dock, and from React
+  // state after that, so the tab the open just docked is normally found at once. A render that has
+  // not taken this change yet (React rendering a more urgent update first) leaves the tab out until
+  // React gets to it, and React schedules that render on its own clock rather than at the next
+  // paint, so one paint is not a guarantee
   for (
-    let attempt = 0;
-    attempt < PLACE_ADOPTED_TAB_ATTEMPTS && !isTab(dock.find(webViewId));
-    attempt += 1
+    let paintWait = 0;
+    paintWait < PLACE_ADOPTED_TAB_PAINT_WAITS && !isTab(dock.find(webViewId));
+    paintWait += 1
   )
-    // Sequential waits: each gives rc-dock one more render
+    // Sequential waits: each gives React another chance to render the dock
     // eslint-disable-next-line no-await-in-loop
-    await wait(PLACE_ADOPTED_TAB_RETRY_MS);
+    await withTimeout(waitForNextPaint, PAINT_WAIT_TIMEOUT_MS);
   try {
     placeTabInDock(dock, webViewId, placement);
   } catch (e) {
