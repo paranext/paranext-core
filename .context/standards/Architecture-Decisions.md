@@ -2364,10 +2364,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     nothing shows that a drag outside the window is still going, and rc-dock's drag image is an
     element of the source window's document, clipped at that window's edge, so it vanishes exactly
     where the tear-off happens.
-- **Consequences:** Native Wayland is unsupported: there the drag never leaves the source window
-  (Electron 45 runs this app under X11/XWayland by default on Linux, so this is not the default
-  path). That no pointer event reaches another window during a drag was measured on Windows and
-  X11 with a mouse; macOS, pen and touch are unverified. A release where another application's
+- **Consequences:** Native Wayland is unverified. A Wayland client cannot read its own screen
+  position, so the drag is expected not to follow the pointer out of its window there, and what a
+  release then does has not been measured. Since Electron 38 an app started in a Wayland session
+  runs natively on Wayland unless it is launched with `--ozone-platform=x11`, and this app sets no
+  such flag, so a Wayland desktop takes that path; nothing refuses the drag there. That no pointer
+  event reaches another window during a drag was measured on Windows and X11 with a mouse; macOS,
+  pen and touch are unverified. A release where another application's
   window covers one of this app's windows tears off rather than dropping into the covered window.
   The begin request is renderer-only but names its source window itself (main's request handlers
   cannot tell which window sent a request), so main accepts it only from the focused window; a
