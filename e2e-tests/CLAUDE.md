@@ -185,7 +185,7 @@ one of these.
   To add or remove a spec, edit the list.
 - **Every night** (`.github/workflows/e2e-nightly.yml`, also startable by hand): every isolated
   spec, split over eight runners. GitHub runs the schedule only on `main`. A test that turns red in the
-  nightly run belongs to the author of the change that broke it, who fixes it forward; when no
+  nightly run belongs to the author of the change that broke it, who fixes it; when no
   change stands out, the owner of the test area decides who looks (see "Working with E2E tests" in
   `.context/standards/Testing-Guide.md`). A run started by hand on a feature branch belongs to that
   branch's owner. GitHub e-mails a failed scheduled run only to
