@@ -18,8 +18,16 @@ export type TabDragTrackerOptions = {
   getWindowId: () => string | undefined;
   /** Tell the main process a tab started being dragged; answers its session id, if it tracks it */
   sendBegin: (info: TabDragBeginInfo) => Promise<{ sessionId: string } | undefined>;
-  /** Tell the main process the drag ended */
-  sendEnd: (sessionId: string, outcome: TabDragOutcome) => Promise<void>;
+  /**
+   * Tell the main process the drag ended. For a released drag whose release the tracker saw, also
+   * whether that release was inside this page's viewport; left out for a cancelled drag, and for a
+   * release the tracker did not see
+   */
+  sendEnd: (
+    sessionId: string,
+    outcome: TabDragOutcome,
+    releasedInSourceWindow?: boolean,
+  ) => Promise<void>;
   /** Report a request that failed; the drag inside this window is not affected */
   onError: (message: string) => void;
 };
@@ -27,6 +35,8 @@ export type TabDragTrackerOptions = {
 type TrackedDrag = {
   begin: Promise<{ sessionId: string } | undefined>;
   wasEscapePressed: boolean;
+  /** Whether the release that ended the drag was inside this page's viewport, once seen */
+  releasedInSourceWindow?: boolean;
 };
 
 /** The rect of a dock element, by rc-dock's `data-dockid`, or `undefined` if it is not rendered */
@@ -57,6 +67,13 @@ function hasOtherTabs(dock: DockLayout, tabId: string): boolean {
  * this document has keyboard focus: pressing a tab header to drag it moves focus out of a web view
  * into this document, so the key arrives here in practice.
  *
+ * The tracker also records where the release was, from the `mouseup` or `touchend` rc-dock ends the
+ * drag on, and tells the main process whether it was inside this page's viewport. By the time the
+ * end request arrives, the pointer may have crossed the window's edge since the release. DevTools
+ * docked in this window are outside the viewport, so a release over them counts as a release
+ * outside the window, which can tear the tab off. Accepted: DevTools are a developer tool, and that
+ * release does land outside the page.
+ *
  * See `adr-cross-window-tab-drag-coordinated-by-main` in `Architecture-Decisions.md`.
  *
  * @returns Stops tracking
@@ -79,6 +96,21 @@ export function installTabDragTracker(options: TabDragTrackerOptions): () => voi
   const onKeyDown = (event: KeyboardEvent) => {
     const drag = tracked ?? ending;
     if (drag && event.key === 'Escape') drag.wasEscapePressed = true;
+  };
+  // The events rc-dock ends a drag on, and this document gets them even when the release is
+  // outside the window. Their position and the viewport's size are both in this document's CSS px,
+  // so interface scaling does not change the answer
+  const onRelease = (event: MouseEvent | TouchEvent) => {
+    const drag = tracked ?? ending;
+    const view = document.defaultView;
+    if (!drag || !view || drag.releasedInSourceWindow !== undefined) return;
+    const at = 'changedTouches' in event ? event.changedTouches[0] : event;
+    if (!at) return;
+    drag.releasedInSourceWindow =
+      at.clientX >= 0 &&
+      at.clientX < view.innerWidth &&
+      at.clientY >= 0 &&
+      at.clientY < view.innerHeight;
   };
 
   const start = () => {
@@ -142,8 +174,13 @@ export function installTabDragTracker(options: TabDragTrackerOptions): () => voi
       const session = await drag.begin;
       if (!session) return;
       const outcome: TabDragOutcome = drag.wasEscapePressed ? 'cancelled' : 'released';
+      // Read here rather than when rc-dock ended the drag: its `mouseup` listener and this
+      // tracker's can run in either order
+      const { releasedInSourceWindow } = drag;
       try {
-        await options.sendEnd(session.sessionId, outcome);
+        if (outcome === 'released' && releasedInSourceWindow !== undefined)
+          await options.sendEnd(session.sessionId, outcome, releasedInSourceWindow);
+        else await options.sendEnd(session.sessionId, outcome);
       } catch (e) {
         options.onError(`Could not tell the main process a tab drag ended: ${getErrorMessage(e)}`);
       }
@@ -157,10 +194,14 @@ export function installTabDragTracker(options: TabDragTrackerOptions): () => voi
 
   document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('keydown', onKeyDown, true);
+  document.addEventListener('mouseup', onRelease, true);
+  document.addEventListener('touchend', onRelease, true);
   addDragStateListener(onDragStateChange);
   return () => {
     document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('keydown', onKeyDown, true);
+    document.removeEventListener('mouseup', onRelease, true);
+    document.removeEventListener('touchend', onRelease, true);
     removeDragStateListener(onDragStateChange);
   };
 }

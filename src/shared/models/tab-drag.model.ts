@@ -131,7 +131,12 @@ const CATEGORY_TAB_DRAG = 'tabDrag';
 export const TAB_DRAG_BEGIN_REQUEST_TYPE = serializeRequestType(CATEGORY_TAB_DRAG, 'begin');
 
 /**
- * Sent by the source window's renderer when the drag ends. Takes the session id and a
- * {@link TabDragOutcome}. The release point is not sent: the main process reads the pointer itself.
+ * Sent by the source window's renderer when the drag ends. Takes the session id, a
+ * {@link TabDragOutcome}, and, for a release the source window saw, whether it was inside that
+ * window's page viewport (`releasedInSourceWindow`, optional boolean, left out for a cancelled
+ * drag). DevTools docked in the window are outside that viewport. That flag alone decides a release
+ * inside the source window: the pointer can have crossed the window's edge before this request
+ * arrives. The release point itself is not sent: for a release outside the source window the main
+ * process reads the pointer, in screen coordinates no renderer has to convert.
  */
 export const TAB_DRAG_END_REQUEST_TYPE = serializeRequestType(CATEGORY_TAB_DRAG, 'end');

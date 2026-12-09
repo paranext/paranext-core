@@ -224,13 +224,21 @@ export class TabDragSessionController {
   /**
    * The source window says the drag ended.
    *
+   * @param releasedInSourceWindow Whether the release was inside the source window's page viewport,
+   *   as that window saw it; `undefined` for a cancelled drag and for a release it did not see.
+   *   Decides a release inside it without reading the pointer, which can have crossed the window's
+   *   edge since
    * @returns What the release did, or `undefined` when `sessionId` is not the tracked drag
    */
-  async end(sessionId: string, outcome: TabDragOutcome): Promise<TabDragResult | undefined> {
+  async end(
+    sessionId: string,
+    outcome: TabDragOutcome,
+    releasedInSourceWindow?: boolean,
+  ): Promise<TabDragResult | undefined> {
     const session = this.active;
     if (!session || session.id !== sessionId || session.isReleasing) return undefined;
     if (outcome === 'cancelled') return this.cancel('escape');
-    return this.release(session);
+    return this.release(session, releasedInSourceWindow);
   }
 
   /**
@@ -357,20 +365,51 @@ export class TabDragSessionController {
     if (this.active === session) this.active = undefined;
   }
 
-  private async release(session: ActiveSession): Promise<TabDragResult> {
+  /**
+   * Where a released drag was released: the pointer and the window of this app under it, or
+   * `undefined` for a release inside the source window, which rc-dock has already handled
+   */
+  private locateRelease(
+    session: ActiveSession,
+    releasedInSourceWindow: boolean | undefined,
+  ): { point: ScreenPoint; windowId: string | undefined } | undefined {
+    const { sourceWindowId } = session.start;
+    // The source window saw the release itself; the pointer read now cannot know better
+    if (releasedInSourceWindow === true) return undefined;
+    const point = this.deps.getPointer();
+    const windowId = this.deps.findWindowAt(point);
+    if (windowId !== sourceWindowId) return { point, windowId };
+    // Without word from the source window, the pointer is all there is to go by
+    if (releasedInSourceWindow === undefined) return undefined;
+    // Released outside the source window, so rc-dock did not take the tab, but the pointer has come
+    // back over it since. It has usually moved only a little, so the tab tears off at the pointer:
+    // close to where it was released, and the only place this side knows for sure
+    this.deps.log.debug(
+      `Drag ${session.id} was released outside its window, but the pointer is back over it; tearing off at the pointer`,
+    );
+    return { point, windowId: undefined };
+  }
+
+  private async release(
+    session: ActiveSession,
+    releasedInSourceWindow: boolean | undefined,
+  ): Promise<TabDragResult> {
     session.isReleasing = true;
     clearInterval(session.poll);
     clearTimeout(session.watchdog);
     this.deps.ghost.dispose();
     const { start } = session;
-    const point = this.deps.getPointer();
-    const windowId = this.deps.findWindowAt(point);
+    const released = this.locateRelease(session, releasedInSourceWindow);
+    const windowId = released ? released.windowId : start.sourceWindowId;
     const lastTarget = session.where.kind === 'target' ? session.where.windowId : undefined;
     if (lastTarget !== undefined && lastTarget !== windowId) this.leave(lastTarget, session.id);
 
     let result: TabDragResult;
     try {
-      result = await this.decideRelease(session, point, windowId);
+      // rc-dock has already handled a release inside the window the drag started in
+      result = released
+        ? await this.decideRelease(session, released.point, released.windowId)
+        : { kind: 'released-in-source' };
       this.deps.log.info(`Drag ${session.id} of ${start.webViewId} ended: ${result.kind}`);
     } catch (e) {
       this.deps.log.warn(
@@ -391,14 +430,13 @@ export class TabDragSessionController {
     return result;
   }
 
+  /** What a release outside the source window does, at `point` over `windowId` (or over none) */
   private async decideRelease(
     session: ActiveSession,
     point: ScreenPoint,
     windowId: string | undefined,
   ): Promise<TabDragResult> {
     const { start } = session;
-    // rc-dock has already handled a release inside the window the drag started in
-    if (windowId === start.sourceWindowId) return { kind: 'released-in-source' };
 
     if (windowId !== undefined) {
       const clientPoint = this.deps.toClientPoint(windowId, point);

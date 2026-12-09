@@ -2320,10 +2320,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   never a renderer's to reconcile. It picks the window under the pointer (most recently focused
   first, since z-order is unknowable), tells that window where the pointer is in its own document
   coordinates, and shows a floating label (a focus-less, click-through window) outside the source
-  window. At the release it asks the window under the pointer where the tab lands and whether an OS
-  pointer event reached it since the drag began; if one did, the tab moves there, otherwise
-  (another application covers the point, or no window of the app is there) it is torn off. The
-  target window answers where the tab would land, computed from its own dock (`resolveTabDrop` on
+  window. Whether the release was inside the source window's page viewport, the source window
+  says: its tracker reads the `mouseup` or `touchend` rc-dock ends the drag on and sends the answer
+  with the end request, since the pointer main reads when that request arrives can have crossed
+  the window's edge by then. A release inside the viewport is rc-dock's. For a release outside it
+  main reads the pointer (tearing off there should it be back over the source window), asks the
+  window under the pointer where the tab lands and whether an OS pointer event reached it since
+  the drag began; if one did, the tab moves there, otherwise (another application covers the
+  point, or no window of the app is there) it is torn off. The target window answers where the
+  tab would land, computed from its own dock (`resolveTabDrop` on
   the internal `WebViewServiceShard`) and expressed as a `TabDropPlacement`. Docking the tab at
   that placement comes with PT-5132; until then a tab dropped into another window lands where
   "Move tab to window" puts it. Both outcomes end in the existing `moveWebView` (a tear-off carries
@@ -2347,6 +2352,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     event can arrive before main's request does. Each window records its last pointer event
     always, and main asks about events since the drag began, which no event during the drag can
     satisfy.
+  - The source window sends the release point itself — rejected: a point outside the window,
+    converted from the source document's CSS px with that window's bounds and zoom, is wrong on a
+    display whose scale factor differs from the source window's, which is where a tear-off often
+    lands. The source window sends only whether the release was inside it, which needs no
+    conversion.
   - Cancel only on Escape and a source-window close, relying on the release — rejected: Windows
     never delivers the release after Alt+Tab, which would leave the pointer poll and the label
     running.
@@ -2365,8 +2375,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   still tracked. A release over another window counts its OS pointer event, so a synthetic
   pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
   stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
-  poll, and a cross-window drop is verified live. Across windows there is no rc-dock "depth" split
-  (a drop near an edge splitting an ancestor box): a `TabDropPlacement` names one tab group. The
+  poll, and by releasing Playwright's mouse past the page's edge (the page still gets that
+  release, as it gets a real one outside the window); a cross-window drop is verified live.
+  DevTools docked in the source window lie outside its page's viewport, so a release over them
+  counts as outside the window and can tear the tab off; accepted, as DevTools are a developer
+  tool. Across windows there is no rc-dock "depth" split (a drop near an edge splitting an
+  ancestor box): a `TabDropPlacement` names one tab group. The
   floating label costs a window of its own: a new focus-less window for each drag, destroyed when
   the drag ends rather than kept hidden for the next one, because a hidden window still counts as
   open and would keep the app running after the user closed every other window. It is created with

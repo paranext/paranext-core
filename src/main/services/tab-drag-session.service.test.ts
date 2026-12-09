@@ -223,10 +223,11 @@ async function begin(info: unknown) {
   return handler(info);
 }
 
-async function end(sessionId: string, outcome: string) {
+/** Send the end request; `rest` is what follows the outcome on the wire, if anything */
+async function end(sessionId: string, outcome: string, ...rest: unknown[]) {
   const handler = mocks.handlers.get(TAB_DRAG_END_REQUEST_TYPE);
   if (!handler) throw new Error('end handler not registered');
-  return handler(sessionId, outcome);
+  return handler(sessionId, outcome, ...rest);
 }
 
 describe('tab drag session service', () => {
@@ -861,5 +862,76 @@ describe('tab drag session service', () => {
     // Still tracked: the real end that follows tears the tab off
     await end(String(session.sessionId), 'released');
     expect(mocks.moveWebView).toHaveBeenCalledTimes(1);
+  });
+
+  describe('where the source window saw the release', () => {
+    /** Begin a drag and let the poll see the pointer outside every window; gives its id */
+    async function beginDragOutside() {
+      const session = await begin(INFO);
+      if (!session || typeof session !== 'object' || !('sessionId' in session))
+        throw new Error('drag not tracked');
+      await vi.advanceTimersByTimeAsync(20);
+      return String(session.sessionId);
+    }
+
+    it('moves nothing when the source window saw the release inside it, wherever the pointer is now', async () => {
+      const sessionId = await beginDragOutside();
+
+      await end(sessionId, 'released', true);
+
+      expect(mocks.moveWebView).not.toHaveBeenCalled();
+    });
+
+    it('tears off when the source window saw the release outside it, though the pointer is back over it', async () => {
+      mocks.isSourceTracked.value = true;
+      const sessionId = await beginDragOutside();
+      mocks.pointer.x = 100;
+      mocks.pointer.y = 100;
+
+      await end(sessionId, 'released', false);
+
+      expect(mocks.moveWebView).toHaveBeenCalledWith(
+        'web-view-1',
+        expect.objectContaining({ kind: 'new' }),
+        true,
+      );
+    });
+
+    const NOT_BOOLEANS = [
+      ['a string', 'true'],
+      ['a number', 0],
+      // What an undefined param arrives as over JSON-RPC
+      // eslint-disable-next-line no-null/no-null
+      ['null', null],
+    ] as const;
+
+    it.each(NOT_BOOLEANS)(
+      'decides from the pointer alone when what it sent is %s, not a boolean: outside every window',
+      async (_case, sent) => {
+        const sessionId = await beginDragOutside();
+
+        await end(sessionId, 'released', sent);
+
+        expect(mocks.moveWebView).toHaveBeenCalledWith(
+          'web-view-1',
+          expect.objectContaining({ kind: 'new' }),
+          true,
+        );
+      },
+    );
+
+    it.each(NOT_BOOLEANS)(
+      'decides from the pointer alone when what it sent is %s, not a boolean: over the source window',
+      async (_case, sent) => {
+        mocks.isSourceTracked.value = true;
+        const sessionId = await beginDragOutside();
+        mocks.pointer.x = 100;
+        mocks.pointer.y = 100;
+
+        await end(sessionId, 'released', sent);
+
+        expect(mocks.moveWebView).not.toHaveBeenCalled();
+      },
+    );
   });
 });

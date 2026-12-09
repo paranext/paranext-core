@@ -565,4 +565,80 @@ describe('TabDragSessionController', () => {
       await expect(release).resolves.toMatchObject({ kind: 'torn-off' });
     });
   });
+
+  // The end request reaches the main process a timer and a network hop after the release, so the
+  // pointer it reads by then may have crossed the source window's edge since
+  describe('deciding from where the source window saw the release', () => {
+    it('leaves a release the source window saw inside it to rc-dock, though the pointer has left it since', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(40);
+      // Released at x 40; by the time the end request arrives the pointer is outside every window
+      deps.getPointer.mockReturnValue({ x: 350, y: 50 });
+      const reads = deps.getPointer.mock.calls.length;
+
+      const result = await controller.end('session-1', 'released', true);
+
+      expect(result).toEqual({ kind: 'released-in-source' });
+      expect(deps.getPointer.mock.calls.length).toBe(reads);
+      expect(deps.moveToWindow).not.toHaveBeenCalled();
+      expect(deps.moveToNewWindow).not.toHaveBeenCalled();
+      expect(deps.targets.resolveDrop).not.toHaveBeenCalled();
+    });
+
+    it('clears what a window showed for the drag when the source window saw the release inside it', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(150);
+
+      await controller.end('session-1', 'released', true);
+
+      expect(deps.targets.dragLeave).toHaveBeenCalledWith('target', 'session-1');
+      expect(deps.targets.resolveDrop).not.toHaveBeenCalled();
+    });
+
+    it('tears off at the pointer a release the source window saw outside it, though the pointer is back over it', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(350);
+      // Released outside; the pointer has drifted back over the source window since
+      deps.getPointer.mockReturnValue({ x: 95, y: 50 });
+
+      const result = await controller.end('session-1', 'released', false);
+
+      expect(result?.kind).toBe('torn-off');
+      expect(deps.moveToNewWindow).toHaveBeenCalledTimes(1);
+      expect(deps.moveToNewWindow).toHaveBeenCalledWith(
+        'web-view-1',
+        expect.objectContaining({ dropPoint: { x: 95, y: 50 } }),
+      );
+      expect(deps.moveToWindow).not.toHaveBeenCalled();
+    });
+
+    it('decides a release the source window saw outside it from the pointer, over another window as anywhere', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(150);
+
+      const result = await controller.end('session-1', 'released', false);
+
+      expect(result).toEqual({ kind: 'dropped-in-window', windowId: 'target' });
+      expect(deps.moveToWindow).toHaveBeenCalledTimes(1);
+      // The tab and the window it moves to; anything after them is not what this test is about
+      expect(deps.moveToWindow.mock.calls[0].slice(0, 2)).toEqual(['web-view-1', 'target']);
+      expect(deps.moveToNewWindow).not.toHaveBeenCalled();
+    });
+
+    it('decides from the pointer alone when the source window did not say where the release was', async () => {
+      const { controller, deps, moveTo } = makeHarness();
+      controller.begin(START);
+      await moveTo(350);
+      deps.getPointer.mockReturnValue({ x: 95, y: 50 });
+
+      const result = await controller.end('session-1', 'released');
+
+      expect(result).toEqual({ kind: 'released-in-source' });
+      expect(deps.moveToNewWindow).not.toHaveBeenCalled();
+    });
+  });
 });

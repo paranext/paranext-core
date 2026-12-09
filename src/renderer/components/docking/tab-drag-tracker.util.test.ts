@@ -323,4 +323,107 @@ describe('installTabDragTracker', () => {
 
     expect(sendBegin).not.toHaveBeenCalled();
   });
+
+  describe('where the release landed', () => {
+    /** Rc-dock ends a mouse drag on the document's `mouseup`, which this window gets wherever it is */
+    function mouseUpAt(clientX: number, clientY: number) {
+      document.dispatchEvent(new MouseEvent('mouseup', { button: 0, clientX, clientY }));
+    }
+
+    it.each([
+      ['inside the window', 500, 300, true],
+      ['at its top-left corner', 0, 0, true],
+      ['on its last pixel', 999.5, 759.5, true],
+      ['left of the window', -1, 300, false],
+      ['above the window', 500, -0.5, false],
+      ['right of the window', 1000, 300, false],
+      ['below the window', 500, 760, false],
+    ])(
+      'says whether the mouse-up that ended the drag was in this window: %s',
+      async (_case, clientX, clientY, isInside) => {
+        install();
+        startDrag();
+
+        mouseUpAt(clientX, clientY);
+        endDrag();
+        await vi.runAllTimersAsync();
+
+        expect(sendEnd).toHaveBeenCalledWith('session-1', 'released', isInside);
+      },
+    );
+
+    it('reads a mouse-up rc-dock handled before this tracker saw it', async () => {
+      install();
+      startDrag();
+
+      endDrag();
+      mouseUpAt(1200, 300);
+      await vi.runAllTimersAsync();
+
+      expect(sendEnd).toHaveBeenCalledWith('session-1', 'released', false);
+    });
+
+    it('reads where the finger left the screen for a touch drag', async () => {
+      install();
+      startDrag();
+
+      document.dispatchEvent(
+        Object.assign(new Event('touchend'), { changedTouches: [{ clientX: 20, clientY: 300 }] }),
+      );
+      endDrag();
+      await vi.runAllTimersAsync();
+
+      expect(sendEnd).toHaveBeenCalledWith('session-1', 'released', true);
+    });
+
+    it('keeps the first release of a drag, not a later mouse-up', async () => {
+      install();
+      startDrag();
+
+      mouseUpAt(500, 300);
+      endDrag();
+      mouseUpAt(1200, 300);
+      await vi.runAllTimersAsync();
+
+      expect(sendEnd).toHaveBeenCalledWith('session-1', 'released', true);
+    });
+
+    it('does not count a mouse-up from before the drag began', async () => {
+      install();
+      mouseUpAt(1200, 300);
+      startDrag();
+
+      endDrag();
+      await vi.runAllTimersAsync();
+
+      expect(sendEnd).toHaveBeenCalledWith('session-1', 'released');
+    });
+
+    it('does not count the mouse-up of an earlier drag', async () => {
+      install();
+      startDrag();
+      mouseUpAt(1200, 300);
+      endDrag();
+      await vi.runAllTimersAsync();
+      sendEnd.mockClear();
+
+      startDrag();
+      endDrag();
+      await vi.runAllTimersAsync();
+
+      expect(sendEnd).toHaveBeenCalledWith('session-1', 'released');
+    });
+
+    it('sends no release position for a drag Escape cancelled', async () => {
+      install();
+      startDrag();
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      endDrag();
+      mouseUpAt(1200, 300);
+      await vi.runAllTimersAsync();
+
+      expect(sendEnd).toHaveBeenCalledWith('session-1', 'cancelled');
+    });
+  });
 });

@@ -27,7 +27,23 @@ export async function sendTabDragBegin(
   );
 }
 
-/** Tell the main process how a drag it is tracking ended */
-export async function sendTabDragEnd(sessionId: string, outcome: TabDragOutcome): Promise<void> {
-  return request<[string, TabDragOutcome], void>(TAB_DRAG_END_REQUEST_TYPE, sessionId, outcome);
+/**
+ * Tell the main process how a drag it is tracking ended
+ *
+ * @param releasedInSourceWindow Whether the release that ended the drag was inside this page's
+ *   viewport, if this window saw it. Leave it out for a cancelled drag; it is then not sent at all
+ */
+export async function sendTabDragEnd(
+  sessionId: string,
+  outcome: TabDragOutcome,
+  releasedInSourceWindow?: boolean,
+): Promise<void> {
+  if (releasedInSourceWindow === undefined)
+    return request<[string, TabDragOutcome], void>(TAB_DRAG_END_REQUEST_TYPE, sessionId, outcome);
+  return request<[string, TabDragOutcome, boolean], void>(
+    TAB_DRAG_END_REQUEST_TYPE,
+    sessionId,
+    outcome,
+    releasedInSourceWindow,
+  );
 }

@@ -115,7 +115,10 @@ rc-dock runs the drag as long as the pointer is inside the source window; the ma
 it from there (`src/main/services/tab-drag-session.util.ts`). The window's halves are:
 
 - `tab-drag-tracker.util.ts` (`installTabDragTracker`, installed by `PlatformDockLayout`) tells the
-  main process when a tab starts and stops being dragged, with its tab group's geometry. A whole tab
+  main process when a tab starts and stops being dragged, with its tab group's geometry, and
+  whether the release was inside this window's page viewport (the main process cannot tell that
+  from the pointer it reads later). DevTools docked in the window are outside that viewport, so a
+  release over them can tear the tab off; accepted, as DevTools are a developer tool. A whole tab
   group, a floating group rc-dock drags as a group, and a tab that is not a web view are not
   tracked.
 - A tab dropped from another window lands where "Move tab to window" puts it. Docking it where it
@@ -214,6 +217,11 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
 - **A release outside the window:** rc-dock keeps receiving the pointer while its button is held
   outside the window, and ends its drag normally (drag-state listeners get `null`) on a release
   there. The drag tracker relies on that to report the end of a drag that left the window.
+- **The release event:** `DragDropDiv` ends a drag from a capture `mouseup` listener on the
+  document (`touchend` for a touch drag), calling drag-state listeners synchronously from it. The
+  drag tracker reads the same event's `clientX`/`clientY` to tell the main process whether the
+  release was inside the page's viewport; it reads its answer only after that event, so the order of its
+  listener and rc-dock's does not matter.
 
 ---
 

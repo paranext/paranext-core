@@ -4,7 +4,10 @@
  *
  * The drag is rc-dock's real drag in the real source window, driven by Playwright's mouse, and the
  * main process's real drag session decides what the release does. Playwright's mouse belongs to one
- * page and cannot leave it, so the one stand-in is where the main process thinks the pointer is:
+ * page: it can go past the page's edges, where the page still gets its moves and its release (the
+ * source window decides from that release whether it was inside the window, so every drag here but
+ * the one checking a release inside the window is taken past the edge), but it cannot reach the
+ * screen around the window. So the one stand-in is where the main process thinks the pointer is:
  * the spec replaces Electron's `screen.getCursorScreenPoint` in the main process, which the drag
  * session reads on every poll, and puts the original back afterwards. Everything the app does with
  * that point — tracking, the release, the move, the new window's placement — is the app's own
@@ -12,7 +15,8 @@
  *
  * One test, one launch, steps in order:
  *
- * 1. Escape while the tab is outside the window cancels: nothing moves, no window opens.
+ * 1. Escape while the tab is outside the window cancels: nothing moves, no window opens. A release
+ *    inside the window stays rc-dock's even while the main process reads the pointer outside it.
  * 2. Releasing outside every window opens the tab in a new window, and only that tab moves.
  * 3. The new window lies on the display, at least the minimum window size.
  * 4. The only tab of a window other than the main one does not tear off: that window would close
@@ -38,7 +42,7 @@
 import type { ElectronApplication, Page } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
 import { waitForAppReady } from '../../../fixtures/helpers';
-import { startDrag, tabButton } from '../../../fixtures/dock-tab-helpers';
+import { startDrag as startDragInPage, tabButton } from '../../../fixtures/dock-tab-helpers';
 import {
   WINDOW_COUNT_STABLE_MS,
   createStepLogger,
@@ -96,6 +100,30 @@ async function setTestPointer(
         `screen.getCursorScreenPoint reads ${JSON.stringify(read)}, not the stubbed ${JSON.stringify(stubbedPoint)}`,
       );
   }, point);
+}
+
+/**
+ * Start dragging a tab, then take Playwright's mouse past the page's left edge, as a real drag out
+ * of the window goes: rc-dock then has no drop target in the page, and the release that follows is
+ * outside the page, where the source window's tracker reads it. Fails here if the page did not see
+ * the mouse there, rather than later as a release the app took for one inside the window.
+ */
+async function startDrag(page: Page, webViewId: string): Promise<void> {
+  await startDragInPage(page, webViewId);
+  const outsideX = -40;
+  await page.evaluate(() => {
+    // An earlier drag's reading must not stand in for this one's
+    Reflect.deleteProperty(globalThis, '__e2eFirstMouseMoveX');
+    document.addEventListener(
+      'mousemove',
+      (event) => Reflect.set(globalThis, '__e2eFirstMouseMoveX', event.clientX),
+      { capture: true, once: true },
+    );
+  });
+  await page.mouse.move(outsideX, 20);
+  const seenX: unknown = await page.evaluate(() => Reflect.get(globalThis, '__e2eFirstMouseMoveX'));
+  if (typeof seenX !== 'number' || seenX >= 0)
+    throw new Error(`the page saw the mouse at x ${seenX}, not past its left edge`);
 }
 
 /**
@@ -228,6 +256,33 @@ test.describe('tearing a tab off', () => {
       expect((await getHeldWebViewIds(mainPage)).sort()).toEqual([homeId, newTabId].sort());
       expect(await hasDragLabelWindow(electronApp)).toBe(false);
       logStep('Escape moved nothing');
+    });
+
+    await test.step('a release inside the window does not tear off, wherever the main process reads the pointer', async () => {
+      await focusWindowAndWaitForRouting(electronApp, window1Id);
+      // The mouse stays in the page: the release below is inside the source window, as a fast flick
+      // released just inside its edge is, while the pointer the main process reads has moved out
+      await startDragInPage(mainPage, newTabId);
+      await setTestPointer(electronApp, outside);
+      // The control: the main process sees the pointer outside every window, so deciding from the
+      // pointer alone would tear the tab off
+      await expect.poll(() => isDragLabelShown(electronApp), { timeout: 10_000 }).toBe(true);
+      await mainPage.mouse.up();
+      await waitForAppWindowCount(
+        electronApp,
+        1,
+        30_000,
+        'a release inside the window to open none',
+        {
+          stableForMs: WINDOW_COUNT_STABLE_MS,
+        },
+      );
+      // Only now: until the end request has been handled, a main process that decided from the
+      // pointer would still read it outside every window
+      await setTestPointer(electronApp, undefined);
+      expect((await getHeldWebViewIds(mainPage)).sort()).toEqual([homeId, newTabId].sort());
+      expect(await hasDragLabelWindow(electronApp)).toBe(false);
+      logStep('a release inside the window moved nothing');
     });
 
     let createdPage: Page | undefined;

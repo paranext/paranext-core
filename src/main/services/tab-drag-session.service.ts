@@ -437,11 +437,20 @@ async function handleBegin(info: TabDragBeginInfo): Promise<{ sessionId: string 
   return { sessionId };
 }
 
-async function handleEnd(sessionId: string, outcome: TabDragOutcome): Promise<void> {
+async function handleEnd(
+  sessionId: string,
+  outcome: TabDragOutcome,
+  releasedInSourceWindow: unknown,
+): Promise<void> {
   if (typeof sessionId !== 'string' || (outcome !== 'released' && outcome !== 'cancelled')) return;
   if (controller.current?.sessionId !== sessionId) return;
   detachFromSourceWindow();
-  await controller.end(sessionId, outcome);
+  // Optional: anything but a boolean counts as not sent, and the pointer decides alone
+  await controller.end(
+    sessionId,
+    outcome,
+    typeof releasedInSourceWindow === 'boolean' ? releasedInSourceWindow : undefined,
+  );
 }
 
 /**
@@ -499,7 +508,7 @@ export async function startTabDragSessionService(): Promise<void> {
     ),
     networkService.registerRequestHandler(
       TAB_DRAG_END_REQUEST_TYPE,
-      async (...args) => handleEnd(args[0], args[1]),
+      async (...args) => handleEnd(args[0], args[1], args[2]),
       {
         method: {
           'x-experimental': true,
@@ -516,6 +525,16 @@ export async function startTabDragSessionService(): Promise<void> {
               required: true,
               summary: 'Whether the tab was released or the drag was cancelled',
               schema: { type: 'string', enum: ['released', 'cancelled'] },
+            },
+            {
+              name: 'releasedInSourceWindow',
+              required: false,
+              summary:
+                "Whether the release that ended the drag was inside the source window's page " +
+                'viewport, as the source window saw it. Left out for a cancelled drag, and for a ' +
+                'release the source window did not see; such a release is decided from the ' +
+                'pointer read when this request arrives',
+              schema: { type: 'boolean' },
             },
           ],
           result: { name: 'return value', schema: { type: 'null' } },
