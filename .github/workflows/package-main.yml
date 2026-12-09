@@ -30,12 +30,6 @@ jobs:
       matrix:
         # Steps pick their OS with `runner.os`, so changing a runner label here is the whole change.
         os:
-          - windows-latest
-          # The label after `||` is the default image: push runs have no inputs, and a dispatch
-          # with `macos_runner` left empty falls through to it too.
-          - ${{ inputs.macos_runner || 'macos-15' }}
-          # One explicit Ubuntu version for every Linux job. It need not match `snap.base` in
-          # electron-builder.json5: nothing native from the runner goes into the snap.
           - ubuntu-26.04
 
     steps:
@@ -176,132 +170,18 @@ jobs:
       # is being packaged. It runs AFTER the production extension build so it reads the manifests of
       # the graph this job packages; each extension bundle caches per bundle and per mode
       # (`extensionCacheDirectory`), so that build is cold and its manifests can be trusted.
-      - name: Verify third-party notices describe what this build ships
-        run: npm run verify:third-party-notices:shipping-set
-
-      - name: Publish releases - Windows
-        if: ${{ runner.os == 'Windows' }}
-        timeout-minutes: 90
+      # SPIKE (not for merge): regenerate the notices document and its lock from this build.
+      - name: Regenerate third-party notices
         run: |
-          npx electron-builder build --publish never --win
+          dotnet restore c-sharp/ParanextDataProvider.csproj
+          npm run build:third-party-notices
+          git status --short
+          git diff --stat
 
-      - name: Publish releases - macOS
-        if: ${{ runner.os == 'macOS' }}
-        timeout-minutes: 90
-        run: |
-          npx electron-builder build --publish never --mac
-
-      - name: Publish releases - Linux
-        id: linux-build
-        if: ${{ runner.os == 'Linux' }}
-        timeout-minutes: 90
-        env:
-          # no hardlinks so dependencies are copied
-          USE_HARD_LINKS: false
-        run: |
-          npx electron-builder build --publish never --linux
-          # Before the artifact upload below: this workflow's snap is the one shared internally, so
-          # a bad one should fail here rather than be published as a build someone can install.
-          npm run assert:snap-metadata
-
-      # The Linux failures worth debugging leave their evidence outside the build's own
-      # output: snapcraft's log holds the real mksquashfs error rather than the bare
-      # "mksquashfs call failed:" that reaches the console, and if the kernel ever kills
-      # the build for memory it names the process it chose only in dmesg.
-      - name: Capture Linux failure diagnostics
-        if: ${{ failure() && runner.os == 'Linux' }}
-        run: |
-          echo "=== kernel OOM activity ==="
-          sudo dmesg --ctime 2>/dev/null | grep -iE "out of memory|oom-kill|killed process" || echo "(no OOM entries in dmesg)"
-          echo "=== kernel log tail ==="
-          sudo dmesg --ctime 2>/dev/null | tail -40 || true
-          echo "=== memory ==="; free -h; swapon --show || true
-          echo "=== disk ==="; df -h /
-          echo "=== processes (a timed-out step leaves its children running) ==="
-          ps -eo pid,etime,rss,args --sort=-rss | head -25
-
-      - name: Upload snapcraft logs (Linux)
-        if: ${{ failure() && runner.os == 'Linux' }}
-        timeout-minutes: 90
+      - name: Upload regenerated notices
         uses: actions/upload-artifact@v4
         with:
-          name: snapcraft-logs
+          name: regenerated-notices
           path: |
-            ~/.local/state/snapcraft/log/
-          if-no-files-found: warn
-
-      - name: Rename Windows exe to include GitHub Action Run ID
-        if: ${{ runner.os == 'Windows' }}
-        run: |
-          Get-ChildItem -Path ./release/build/*.exe | ForEach-Object {
-            if (-not ($_.Name -like "*Setup*.exe")) {
-              $newName = "$($_.BaseName)-${{ github.run_id }}.exe"
-              Rename-Item -Path $_.FullName -NewName $newName
-              Write-Host "Renamed $($_.Name) to $newName"
-            }
-          }
-
-      - name: Upload Windows artifacts
-        if: ${{ runner.os == 'Windows' }}
-        timeout-minutes: 90
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-windows
-          path: |
-            ./release/build/*.exe
-            !./release/build/*Setup*.exe
-
-      - name: Rename macOS dmg to include GitHub Action Run ID
-        if: ${{ runner.os == 'macOS' }}
-        run: |
-          for file in ./release/build/*.dmg; do
-            newName="${file%.dmg}-${{ github.run_id }}.dmg"
-            mv "$file" "$newName"
-            echo "Renamed $file to $newName"
-          done
-
-      - name: Upload macOS artifacts
-        if: ${{ runner.os == 'macOS' }}
-        timeout-minutes: 90
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-macos
-          path: |
-            ./release/build/*.dmg
-
-      # `!cancelled()` rather than the implicit `success()`: this workflow's snap is the one shared
-      # internally, so a build that fails the metadata check is exactly the one someone needs to
-      # unsquash to see what shipped. The default gate would discard it and keep every passing one.
-      #
-      # `nullglob` because that gate also lets this run when there is no snap at all — an earlier
-      # step failing skips the build entirely. Without it the unmatched glob survives as a literal,
-      # `mv` fails on it, and the real failure gains a second red step blaming the wrong thing.
-      - name: Rename Linux snap to include GitHub Action Run ID
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: |
-          shopt -s nullglob
-          for file in ./release/build/*.snap; do
-            newName="${file%.snap}-${{ github.run_id }}.snap"
-            mv "$file" "$newName"
-            echo "Renamed $file to $newName"
-          done
-
-      # `!cancelled()` means this uploads snaps from failed runs as well as passing ones, so the name
-      # states which it is: `app-linux` is the build to install, `app-linux-failed` is one to
-      # investigate. Named for the step rather than the check because that step both builds and
-      # checks, so it can also fail before a snap exists — in which case the artifact is empty.
-      - name: Upload Linux artifacts
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        timeout-minutes: 90
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-linux${{ steps.linux-build.outcome == 'failure' && '-failed' || '' }}
-          path: |
-            ./release/build/*.snap
-
-      # Enable tmate debugging of manually-triggered workflows if the input option was provided
-      - name: Setup tmate session
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
-        uses: mxschmitt/action-tmate@v3
-        with:
-          limit-access-to-actor: true
+            THIRD-PARTY-NOTICES.md
+            THIRD-PARTY-NOTICES.lock.json
