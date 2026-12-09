@@ -102,6 +102,16 @@ function getTabTitle(tabData: unknown): string {
   return typeof tabData.tabTitle === 'string' ? tabData.tabTitle : '';
 }
 
+/**
+ * Keeps an arrow key from bubbling on. Menus this list renders in a portal (the overflow list, a
+ * tab header's right-click menu) still bubble their key events through React to rc-dock's tab bar,
+ * whose handler takes every arrow key as a move to another tab or tab group. Their own handlers sit
+ * deeper and have already run, so only the bubbling stops.
+ */
+function stopArrowKeys(event: KeyboardEvent) {
+  if (event.key.startsWith('Arrow')) event.stopPropagation();
+}
+
 /** Class of the tab-bar drop zone, the one part of the extra content that only fills leftover room */
 const DROP_ZONE_CLASS = 'platform-tab-bar-drop-zone';
 
@@ -363,9 +373,12 @@ export function PowerTabNavList({
           }}
           onKeyDown={(event) => {
             // A menu the header opens (its right-click menu) renders in a portal, and React still
-            // bubbles its key events here; they are the menu's own
-            if (!(event.target instanceof Node && event.currentTarget.contains(event.target)))
+            // bubbles its key events here; they are the menu's own, also past here (see
+            // `stopArrowKeys`)
+            if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) {
+              stopArrowKeys(event);
               return;
+            }
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               activate(event);
@@ -434,6 +447,8 @@ export function PowerTabNavList({
             <DropdownMenuContent
               className={`dock-dropdown dock-dropdown-menu power-tab-overflow-list ${popupClassName ?? ''}`.trim()}
               align="end"
+              // The list's keys are its own, though React bubbles them to rc-dock's tab bar
+              onKeyDown={stopArrowKeys}
             >
               <ul role="none">
                 {listedTabs.map((tab, index) => (
