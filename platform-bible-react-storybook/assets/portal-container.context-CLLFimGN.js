@@ -1,0 +1,1 @@
+import{e as n,j as i}from"./iframe-Dv7i7esm.js";function s(){const t=n.createContext(null);function r({container:o,children:a}){return i.jsx(t.Provider,{value:o,children:a})}function e(){return n.useContext(t)??void 0}return{PortalContainerProvider:r,usePortalContainer:e}}export{s as c};

@@ -1,5 +1,0 @@
-import{r as s,j as n}from"./iframe-BkT9uS7c.js";import{c as r}from"./utils-Dvaozg0g.js";import{P as l}from"./index-DJC4Tsfp.js";var d="Label",i=s.forwardRef((e,a)=>n.jsx(l.label,{...e,ref:a,onMouseDown:t=>{var o;t.target.closest("button, input, select, textarea")||((o=e.onMouseDown)==null||o.call(e,t),!t.defaultPrevented&&t.detail>1&&t.preventDefault())}}));i.displayName=d;var c=i;function m({className:e,...a}){return n.jsx(c,{"data-slot":"label",className:r("pr-twp tw:flex tw:items-center tw:gap-2 tw:text-sm tw:leading-none tw:font-medium tw:select-none tw:group-data-[disabled=true]:pointer-events-none tw:group-data-[disabled=true]:opacity-50 tw:peer-disabled:cursor-not-allowed tw:peer-disabled:opacity-50",e),...a})}m.__docgenInfo={description:`The Label component renders an accessible label associated with controls. This component is built
-on Radix UI primitives and styled with Shadcn UI.
-
-@see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/label}
-@see Radix UI Documentation: {@link https://www.radix-ui.com/primitives/docs/components/label}`,methods:[],displayName:"Label"};export{m as L};
