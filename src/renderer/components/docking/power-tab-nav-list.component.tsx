@@ -271,23 +271,26 @@ export function PowerTabNavList({
   if (!run.isOverflowing && isOverflowListOpen) setIsOverflowListOpen(false);
 
   const [isOverflowTooltipOpen, setIsOverflowTooltipOpen] = useState(false);
-  // Set as the list closes. Radix hands focus back to the overflow button then, and the tooltip
-  // reads any focus as a reason to open; but the pointer is wherever the list was used, so no
-  // pointer leave would ever close that tooltip again. The next request to open it is ignored and
-  // clears this; the pointer entering the button clears it too, so a close that sends focus
-  // elsewhere cannot swallow a later hover.
+  // Set only while the closing list hands focus back to the overflow button. The tooltip reads any
+  // focus as a reason to open, but the pointer is wherever the list was used, so no pointer leave
+  // would ever close that tooltip again; its request to open is ignored meanwhile.
   const isFocusReturningFromListRef = useRef(false);
+  // Runs just before Radix moves focus back to the button, if it does (it does not after a press
+  // outside the list), and in the same task: the flag is cleared once that task's synchronous work
+  // is done, so a later focus or hover always shows the tooltip
+  const onOverflowListCloseAutoFocus = () => {
+    isFocusReturningFromListRef.current = true;
+    queueMicrotask(() => {
+      isFocusReturningFromListRef.current = false;
+    });
+  };
   const setOverflowListOpen = (open: boolean) => {
-    isFocusReturningFromListRef.current = !open;
+    // A request to open the tooltip while the list was open must not take effect once it closes
     if (!open) setIsOverflowTooltipOpen(false);
     setIsOverflowListOpen(open);
   };
   const onOverflowTooltipOpenChange = (open: boolean) => {
-    if (open && isFocusReturningFromListRef.current) {
-      isFocusReturningFromListRef.current = false;
-      return;
-    }
-    setIsOverflowTooltipOpen(open);
+    if (!open || !isFocusReturningFromListRef.current) setIsOverflowTooltipOpen(open);
   };
   // A tab can be dragged out of the overflow list by its row. The list stays mounted while the drag
   // runs, because unmounting the row's header would cancel the drag; it is hidden meanwhile (see
@@ -302,7 +305,6 @@ export function PowerTabNavList({
       if (scope) hasDragStarted = true;
       else if (hasDragStarted) {
         // As any close of the list does (see `setOverflowListOpen`)
-        isFocusReturningFromListRef.current = true;
         setIsOverflowTooltipOpen(false);
         setIsOverflowListOpen(false);
       }
@@ -479,9 +481,6 @@ export function PowerTabNavList({
                       // its tab bar on a click inside the panel while focus is outside it, which
                       // would close the list again as the click lands, so the click stops here.
                       onClick={(event) => event.stopPropagation()}
-                      onPointerEnter={() => {
-                        isFocusReturningFromListRef.current = false;
-                      }}
                     >
                       {moreIcon}
                       <span
@@ -504,6 +503,7 @@ export function PowerTabNavList({
               align="end"
               // The list's keys are its own, though React bubbles them to rc-dock's tab bar
               onKeyDown={stopArrowKeys}
+              onCloseAutoFocus={onOverflowListCloseAutoFocus}
             >
               <ul role="none">
                 {listedTabs.map((tab, index) => (
