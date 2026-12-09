@@ -204,8 +204,8 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
     '',
     '### What happens next',
     '',
-    '- The fix goes in as a normal pull request. Reverting the change is the last resort, for when a fix cannot land soon.',
-    '- If the failure is a product bug that cannot be fixed now, park the test with `test.fixme` naming its ticket. Never re-run to get green.',
+    '- The fix goes in as a normal pull request. If fixing is not possible or feasible, change or revert what broke the test.',
+    '- As a last resort, switch the test off with `test.fixme` and create a Jira ticket to get it fixed; name the ticket in the call. Never re-run to get green.',
     '- This issue is updated after every run and closes by itself once no test listed here is failing. Closing it by hand is respected: it is not opened again.',
   ].join('\n');
 }
@@ -245,7 +245,7 @@ export function flakyBody(test: TestHealth, report: HealthReport): string {
     '',
     '### What happens next',
     '',
-    `A flaky test is a defect, in the test or in the product. Find which: run it repeatedly (\`npx playwright test --config e2e-tests/playwright.config.ts --project=isolated e2e-tests/tests/${specFileOfKey(test.key)} --repeat-each=20\`). If the product is at fault and cannot be fixed now, park the test with \`test.fixme\` naming its ticket.`,
+    `A flaky test is a defect, in the test or in the product. Find which: run it repeatedly (\`npx playwright test --config e2e-tests/playwright.config.ts --project=isolated e2e-tests/tests/${specFileOfKey(test.key)} --repeat-each=20\`). As a last resort, switch the test off with \`test.fixme\` and create a Jira ticket to get it fixed; name the ticket in the call.`,
     '',
     'This issue is updated after every run and closes by itself once the test has passed every run in the window without a retry. Closed by hand as "not planned", it is not opened again.',
   ].join('\n');
