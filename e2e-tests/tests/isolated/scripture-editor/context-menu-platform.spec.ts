@@ -33,6 +33,7 @@ import fs from 'fs';
 import { type Frame, type Page } from '@playwright/test';
 import { test as isolatedTest, expect } from '../../../fixtures/isolated.fixture';
 import {
+  openWebViewTabMenu,
   readClipboardText,
   sendPapiRequestOnce,
   waitForOpenWebViewIdByType,
@@ -608,10 +609,14 @@ test.describe('platform right-click menu in Scripture editors', () => {
         await mainPage.mouse.dblclick(inRow.x, inRow.y);
         await expect.poll(() => readSelection(frame)).toBe('Elohim');
         await writeClipboardText(electronApp, CLIPBOARD_SENTINEL);
-        await frame.locator(EDITOR_HAMBURGER_SELECTOR).first().click();
-        // A project's Copy sits in the Edit flyout.
-        await frame.getByRole('menuitem', { name: 'Edit', exact: true }).first().hover();
-        const copyItem = frame.getByRole('menuitem', { name: /^Copy/ }).first();
+        // The tab menu, and its Edit flyout, open over the window. A project's Copy sits in that
+        // flyout.
+        const tabMenu = await openWebViewTabMenu(
+          mainPage,
+          frame.locator(EDITOR_HAMBURGER_SELECTOR).first(),
+        );
+        await tabMenu.getByRole('menuitem', { name: 'Edit', exact: true }).first().hover();
+        const copyItem = tabMenu.getByRole('menuitem', { name: /^Copy/ }).first();
         await expect(copyItem).toBeVisible({ timeout: 10_000 });
         await copyItem.click();
         await expectClipboard(readClipboard, 'Elohim');

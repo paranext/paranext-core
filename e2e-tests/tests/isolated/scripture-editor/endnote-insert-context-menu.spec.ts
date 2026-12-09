@@ -50,6 +50,7 @@ const JONAH_1 = { book: 'JON', chapterNum: 1, verseNum: 1 };
 /** The most ArrowDown presses the menu can need to reach its last item, with room to spare. */
 const MAX_ARROW_PRESSES = 12;
 
+
 test.describe('scripture editor endnote insert + context-menu parity', () => {
   test('right-click menu mirrors the Insert menu and inserts a \\fe endnote', async ({
     mainPage,
