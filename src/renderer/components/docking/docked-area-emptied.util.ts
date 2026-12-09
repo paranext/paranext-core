@@ -45,7 +45,9 @@ function dockedAreaShowsTab(dockLayout: Pick<DockLayout, 'find'>): boolean {
  *
  * Asked from rc-dock's `onLayoutChange`, which runs before the dock adopts the layout it reports.
  * rc-dock adopts it synchronously once `onLayoutChange` returns, so this reads the layout changed
- * to after a microtask, and answers then.
+ * to after a microtask, and answers then. That holds only for an uncontrolled dock, one given no
+ * `layout` prop, as `DockLayoutWrapper` is: a controlled dock adopts a layout only when its owner
+ * re-renders it, so this would read the layout changed from twice.
  *
  * @param dockLayout The dock whose layout is changing, still holding the layout it is changing from
  * @param nextLayout The layout the dock is changing to, as rc-dock reports it (the saved form)
