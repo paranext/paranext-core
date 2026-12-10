@@ -1948,7 +1948,13 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
         // The project type and base project are parts of the one TranslationInfo setting
         if (settingName == ProjectSettingsNames.PB_PROJECT_TYPE)
-            return scrText.Settings.TranslationInfo.Type.InternalValue;
+        {
+            // ParatextData reports a published Standard project as Resource. platform.isPublished
+            // already says whether a project is published, and "Resource" means too many things
+            // to put on the API, so the type reads Standard there.
+            Enum<ProjectType> type = scrText.Settings.TranslationInfo.Type;
+            return (type == ProjectType.Resource ? ProjectType.Standard : type).InternalValue;
+        }
         if (settingName == ProjectSettingsNames.PB_BASE_PROJECT_ID)
             return scrText.Settings.TranslationInfo.BaseProjectGuid?.ToString().ToUpperInvariant()
                 ?? "";

@@ -75,6 +75,18 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
         });
     }
 
+    [Test]
+    [Category("Contract")]
+    public void GetProjectSetting_ResourceType_ReportsStandard()
+    {
+        SetProjectType(_scrText, ProjectType.Resource);
+
+        Assert.That(
+            _provider.GetProjectSetting(ProjectSettingsNames.PB_PROJECT_TYPE),
+            Is.EqualTo("Standard")
+        );
+    }
+
     [TestCase("BackTranslation")]
     [TestCase("Daughter")]
     [TestCase("TransliterationManual")]

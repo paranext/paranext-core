@@ -3739,11 +3739,11 @@ declare module 'papi-shared-types' {
     'platformScripture.copyrightNotice': CopyrightNotice;
 
     /**
-     * The project's type, as ParatextData reports it from the `TranslationInfo` field of
-     * `Settings.xml`: e.g. `Standard`, `Resource` (a published resource not derived from another
-     * project; use `platform.isPublished` to detect resources), `BackTranslation`, `Daughter`,
-     * `TransliterationManual`, `TransliterationWithEncoder`, `StudyBibleAdditions`, or `Auxiliary`.
-     * Read-only through the settings surface.
+     * The project's type, from the `TranslationInfo` field of `Settings.xml`: e.g. `Standard`,
+     * `BackTranslation`, `Daughter`, `TransliterationManual`, `TransliterationWithEncoder`,
+     * `StudyBibleAdditions`, or `Auxiliary`. A published project reports its underlying type
+     * (usually `Standard`); use `platform.isPublished` to tell published projects apart. Read-only
+     * through the settings surface.
      */
     'platformScripture.projectType': string;
 

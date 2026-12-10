@@ -62,9 +62,10 @@ public sealed class ProjectSettingsNames
 
     /// <summary>
     /// The project's type: the internal value of <c>TranslationInfo.Type</c> (e.g. "Standard",
-    /// "BackTranslation", "Daughter"). A computed, read-only setting: Settings.xml stores the type
-    /// and the base project together in one <c>TranslationInfo</c> value, so no Paratext setting
-    /// name maps to the type alone.
+    /// "BackTranslation", "Daughter"), except that "Resource", which ParatextData reports for a
+    /// published Standard project, reads as "Standard". A computed, read-only setting: Settings.xml
+    /// stores the type and the base project together in one <c>TranslationInfo</c> value, so no
+    /// Paratext setting name maps to the type alone.
     /// </summary>
     public const string PB_PROJECT_TYPE = "platformScripture.projectType";
 
