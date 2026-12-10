@@ -15,7 +15,12 @@ import {
 import type { Advisory, QueryAdvisories, TargetResult } from './audit-shipped.util';
 import { npmKey } from './third-party-notices/compare';
 import { sha256 } from './third-party-notices/lock';
-import type { NpmRow } from './third-party-notices/types';
+import { pushExternalExtensionsSection } from './third-party-notices/render';
+import type {
+  ExternalExtension,
+  ExternalExtensionListing,
+  NpmRow,
+} from './third-party-notices/types';
 
 const advisory = (name: string, n = 1, range = '*'): Advisory => ({
   title: `${name} problem ${n}`,
@@ -35,11 +40,18 @@ const entry = (url: string, range: string) => ({
 });
 const canaryUrl = 'https://github.com/advisories/GHSA-xvch-5gv4-984h';
 const canary = { minimist: [entry(canaryUrl, '>=1.0.0 <1.2.6')] };
+/** Lockfile entries the notices do not list: build tooling, and a nested copy at another version. */
+const unlistedLockEntries = {
+  'node_modules/webpack': { version: '5.0.0' },
+  'node_modules/foo/node_modules/dompurify': { version: '2.0.0' },
+};
 
 describe('getShippedRows', () => {
-  const packageLock = { packages: { 'node_modules/electron': { version: '39.8.8' } } };
+  const packageLock = {
+    packages: { 'node_modules/electron': { version: '39.8.8' }, ...unlistedLockEntries },
+  };
 
-  it('takes the npm rows and adds Electron', () => {
+  it('takes the npm rows and adds Electron, and nothing else from the lockfile', () => {
     const rows = getShippedRows(
       [
         { ecosystem: 'npm', name: 'dompurify', version: '3.4.12' },
@@ -351,36 +363,46 @@ describe('auditShipped', () => {
       JSON.stringify({ packages: rows.map((row) => ({ ecosystem: 'npm', ...row })) }),
     );
 
-  const listingOf = (checkout: string, zip: string, rows: string[]) =>
-    [
-      `### ${zip} (built in ${checkout})`,
-      '',
-      'Its bundled npm packages, listed under "npm production dependencies" below, include ' +
-        `${rows.map((row) => `\`${row}\``).join(', ')}.`,
-      '',
-    ].join('\n');
-  const notItemized = (zip: string) =>
-    `### ${zip}\n\nIts bundled dependencies are **not itemized** in this document. Elsewhere.\n`;
-  const studioText = (blocks: string[]) =>
-    [
-      '# Notices',
-      '',
-      '## Extensions packed from other repositories',
-      '',
-      'Prose.',
-      '',
-      ...blocks,
-      '## .NET data provider (NuGet)',
-      '',
-    ].join('\n');
-  const writeStudio = (blocks: string[], recordedText?: string) => {
-    const text = studioText(blocks);
+  /** One zip in Studio's notices: itemized, with its checkout's listing, or not itemized. */
+  type StudioZip = { zip: string; listing?: ExternalExtensionListing };
+  const rowOf = (key: string): NpmRow => {
+    const at = key.lastIndexOf('@');
+    return { name: key.slice(0, at), version: key.slice(at + 1) };
+  };
+  const listingOf = (checkout: string, zip: string, rows: string[]): StudioZip => ({
+    zip,
+    listing: { checkoutName: checkout, extensions: [zip], packages: rows.map(rowOf) },
+  });
+  const notItemized = (zip: string): StudioZip => ({ zip });
+  /** Studio's notices as the renderer writes them, so the wording has one source. */
+  const studioText = (zips: StudioZip[]) => {
+    const entries = Object.fromEntries(
+      zips.map(({ zip, listing }): [string, ExternalExtension] => [
+        zip,
+        listing
+          ? { itemized: true, sourceCheckout: listing.checkoutName, reason: 'Itemized.' }
+          : { itemized: false, reason: 'Elsewhere.' },
+      ]),
+    );
+    const out = ['# Notices', ''];
+    pushExternalExtensionsSection(
+      out,
+      entries,
+      zips.flatMap(({ listing }) => (listing ? [listing] : [])),
+    );
+    out.push('## .NET data provider (NuGet)', '');
+    return out.join('\n');
+  };
+  /** Writes Studio's notices, and a lock that records `recordedText`'s hash, by default theirs. */
+  const writeStudioText = (text: string, recordedText = text) => {
     fs.writeFileSync(notices, text);
     fs.writeFileSync(
       studioLock,
-      JSON.stringify({ documentSha256: sha256(recordedText ?? text), packages: [] }),
+      JSON.stringify({ documentSha256: sha256(recordedText), packages: [] }),
     );
   };
+  const writeStudio = (zips: StudioZip[], recordedText?: string) =>
+    writeStudioText(studioText(zips), recordedText);
   const studio = () => ({ notices, lock: studioLock });
   /** A query that finds the given advisories by `name@version`, and records the rows it gets. */
   const queryFinding = (advisories: Record<string, Advisory[]> = {}) =>
@@ -404,7 +426,9 @@ describe('auditShipped', () => {
     fs.mkdirSync(repo);
     fs.writeFileSync(
       path.join(repo, 'package-lock.json'),
-      JSON.stringify({ packages: { 'node_modules/electron': { version: '39.8.8' } } }),
+      JSON.stringify({
+        packages: { 'node_modules/electron': { version: '39.8.8' }, ...unlistedLockEntries },
+      }),
     );
     writeCoreNotices([coreRows[0]]);
     notices = path.join(dir, 'THIRD-PARTY-NOTICES.md');
@@ -427,6 +451,20 @@ describe('auditShipped', () => {
     expect(lines.at(-1)).toBe(
       'Audit the code the scripture-editors packages bundle in the scripture-editors repository.',
     );
+  });
+
+  it('neither queries nor reports a lockfile package the notices do not list', async () => {
+    const query = queryFinding({
+      'webpack@5.0.0': [advisory('webpack')],
+      'dompurify@2.0.0': [advisory('dompurify')],
+    });
+    const report = await auditShipped(repo, undefined, query);
+    expect(query).toHaveBeenCalledWith(coreRows);
+    expect(report.targets[0].found).toEqual(new Map());
+    const text = formatReport(report).join('\n');
+    expect(text).not.toContain('webpack');
+    expect(text).not.toContain('dompurify@2.0.0');
+    expect(exitCodeFor(report)).toBe(0);
   });
 
   it("throws core's failure when there are no Studio options", async () => {
@@ -658,6 +696,44 @@ describe('auditShipped', () => {
     fs.writeFileSync(studioLock, JSON.stringify({ documentSha256: sha256('# Notices\n') }));
     const report = await auditShipped(repo, studio(), queryFinding());
     expect(report.notCovered[0].reason).toMatch(/no "Extensions packed/);
+    expect(exitCodeFor(report)).toBe(2);
+  });
+
+  const oneListing = [listingOf('paratext-assistant', 'checking-assistant', ['a@1.0.0'])];
+  it.each([
+    [
+      'a listing that passes the hash check but does not read back',
+      () => writeStudioText(studioText(oneListing).replace('`a@1.0.0`', 'a@1.0.0')),
+      /"a@1\.0\.0" under .* is not a backticked row/,
+    ],
+    [
+      'a missing notices file',
+      () => {
+        writeStudio(oneListing);
+        fs.rmSync(notices);
+      },
+      /could not read Studio's notices/,
+    ],
+    [
+      'a lock with no documentSha256',
+      () => {
+        writeStudio(oneListing);
+        fs.writeFileSync(studioLock, JSON.stringify({ packages: [] }));
+      },
+      /the committed lock records no documentSha256/,
+    ],
+  ])('reports the zips as not covered given %s', async (_, write, reason) => {
+    write();
+    const query = queryFinding();
+    const report = await auditShipped(repo, studio(), query);
+    expect(query).toHaveBeenCalledWith(coreRows);
+    expect(report.targets.map((t) => t.label)).toEqual(['paranext-core']);
+    expect(report.notCovered).toEqual([
+      {
+        subject: "the extension zips Studio's notices describe",
+        reason: expect.stringMatching(reason),
+      },
+    ]);
     expect(exitCodeFor(report)).toBe(2);
   });
 
