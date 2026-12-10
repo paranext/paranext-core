@@ -11,8 +11,8 @@ import {
   postBulkAdvisories,
   queryAdvisories,
   readOptions,
-} from './audit-shipped';
-import type { Advisory, QueryAdvisories, TargetResult } from './audit-shipped';
+} from './audit-shipped.util';
+import type { Advisory, QueryAdvisories, TargetResult } from './audit-shipped.util';
 import { npmKey } from './third-party-notices/compare';
 import { sha256 } from './third-party-notices/lock';
 import type { NpmRow } from './third-party-notices/types';
