@@ -42,6 +42,7 @@ const firstRepeat = (values: string[]) =>
 function splitNames(joined: string): string[] {
   const lastAnd = joined.lastIndexOf(' and ');
   if (lastAnd < 0) return [joined];
+
   return [...joined.slice(0, lastAnd).split(', '), joined.slice(lastAnd + ' and '.length)];
 }
 
@@ -101,6 +102,7 @@ export function readExternalExtensionsSection(
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const start = lines.indexOf(EXTERNAL_EXTENSIONS_HEADING);
   if (start < 0) return undefined;
+
   if (lines.indexOf(EXTERNAL_EXTENSIONS_HEADING, start + 1) >= 0)
     throw new Error(`the document has more than one "${EXTERNAL_EXTENSIONS_HEADING}" section`);
   const next = lines.findIndex((line, index) => index > start && /^#{1,2} /.test(line));

@@ -192,6 +192,13 @@ describe('queryAdvisories', () => {
     ).rejects.toThrow(/did not report .*GHSA-xvch-5gv4-984h for minimist@1\.2\.5/);
   });
 
+  it('says how to replace the canary when it does not come back', async () => {
+    await expect(queryAdvisories([{ name: 'a', version: '1.0.0' }], answering({}))).rejects.toThrow(
+      'pick another long-published advisory and update `CANARY` in ' +
+        '.erb/scripts/audit-shipped.util.ts',
+    );
+  });
+
   it("finds the canary's advisory by its id, however its URL is written", async () => {
     const answer = { minimist: [entry(`${canaryUrl}/`, '>=1.0.0 <1.2.6')] };
     await expect(

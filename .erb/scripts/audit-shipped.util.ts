@@ -199,7 +199,9 @@ export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<Q
     (answer.get(row.name) ?? []).forEach((entry) => {
       const range = entry.vulnerable_versions;
       if (semver.validRange(range) && !semver.satisfies(row.version, range)) return;
+
       if (list.some((a) => a.url === entry.url)) return;
+
       list.push({ title: entry.title, url: entry.url, severity: entry.severity, range });
     });
     return list;
@@ -207,7 +209,9 @@ export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<Q
   if (!advisoriesFor(CANARY).some((a) => a.url.includes(CANARY.advisoryId)))
     throw new Error(
       `npm's advisory endpoint did not report ${CANARY.advisoryId} for ${npmKey(CANARY)}, so ` +
-        'its answer cannot be trusted',
+        'its answer cannot be trusted. If npm has withdrawn or re-keyed that advisory, pick ' +
+        'another long-published advisory and update `CANARY` in ' +
+        '.erb/scripts/audit-shipped.util.ts.',
     );
 
   const found = new Map<string, Advisory[]>();
@@ -337,17 +341,18 @@ function readStudioSection(studio: StudioOptions) {
  * cannot be read, or has no listings section, is recorded as not covered.
  */
 function readZipTargets(studio: StudioOptions, report: AuditShippedReport): TargetRows[] {
-  const zips = "the extension zips Studio's notices describe";
+  const zipsSubject = "the extension zips Studio's notices describe";
   let section;
   try {
     section = readStudioSection(studio);
   } catch (err) {
-    report.notCovered.push({ subject: zips, reason: messageOf(err) });
+    report.notCovered.push({ subject: zipsSubject, reason: messageOf(err) });
     return [];
   }
+
   if (!section) {
     report.notCovered.push({
-      subject: zips,
+      subject: zipsSubject,
       reason: `the document has no "${EXTERNAL_EXTENSIONS_HEADING.slice('## '.length)}" section`,
     });
     return [];
@@ -422,6 +427,7 @@ export async function auditShipped(
     );
     return report;
   }
+
   const { found, notAudited } = result;
   const uncheckedKeys = new Set(notAudited.map(({ subject }) => subject));
   queued.forEach(({ target, rows }) => {
@@ -431,8 +437,10 @@ export async function auditShipped(
         return advisories ? [[npmKey(row), advisories] as const] : [];
       }),
     );
-    const left = [...new Set(rows.map(npmKey))].filter((key) => uncheckedKeys.has(key));
-    if (left.length) target.unchecked = left;
+    const uncheckedForTarget = [...new Set(rows.map(npmKey))].filter((key) =>
+      uncheckedKeys.has(key),
+    );
+    if (uncheckedForTarget.length) target.unchecked = uncheckedForTarget;
   });
   report.notAudited.push(...notAudited);
   // Core's rows hold the versions core ships, so the claim needs them among what was checked.
@@ -452,6 +460,7 @@ export async function auditShipped(
  */
 export function exitCodeFor(report: AuditShippedReport): 0 | 1 | 2 {
   if (report.notCovered.length) return 2;
+
   return report.targets.some((target) => target.found?.size) ? 1 : 0;
 }
 
@@ -465,6 +474,7 @@ export function formatReport(report: AuditShippedReport): string[] {
       out.push('Not checked: see "Not covered" below.');
       return;
     }
+
     target.found.forEach((advisories, key) => {
       const bySeverity = advisories.toSorted(
         (a, b) => getSeverityRank(b.severity) - getSeverityRank(a.severity),
