@@ -36,6 +36,15 @@ const QUERY_TIMEOUT_MS = 60_000;
  * is found by its id in the URL, so a change in how the URL is written does not fail the run.
  */
 const CANARY = { name: 'minimist', version: '1.2.5', advisoryId: 'GHSA-xvch-5gv4-984h' };
+/**
+ * The options that name Studio's files, as `util.parseArgs` takes them. Each is repeatable, as
+ * `util.parseArgs` would otherwise keep the last of a repeated option silently, so that a repeat
+ * can be refused.
+ */
+const STUDIO_OPTIONS = {
+  'studio-notices': { type: 'string', multiple: true },
+  'studio-lock': { type: 'string', multiple: true },
+} as const;
 /** The scripture-editors packages, which paranext-core links. No check here reads their code. */
 const EDITOR_PACKAGES = [
   '@eten-tech-foundation/platform-editor',
@@ -253,21 +262,13 @@ export async function postBulkAdvisories(payload: Record<string, string[]>): Pro
  * `--option <path>` or `--option=<path>` with an absolute path.
  *
  * @returns `undefined` when neither is given.
- * @throws On an unknown, repeated, incomplete or relative option, or a value that starts with `-`
- *   and is not written as `--option=<value>`.
+ * @throws On an unknown, repeated, incomplete or relative option; on a positional argument,
+ *   including one after `--`; or on a value that starts with `-` and is not written as
+ *   `--option=<value>`.
  */
 export function readStudioArgs(argv: string[]): StudioOptions | undefined {
-  // `multiple` keeps every value of a repeated option, which would otherwise keep the last one
-  // silently, so the repeat can be refused.
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      'studio-notices': { type: 'string', multiple: true },
-      'studio-lock': { type: 'string', multiple: true },
-    },
-    strict: true,
-  });
-  const readPath = (name: 'studio-notices' | 'studio-lock') => {
+  const { values } = parseArgs({ args: argv, options: STUDIO_OPTIONS, strict: true });
+  const readPath = (name: keyof typeof STUDIO_OPTIONS) => {
     const given = values[name];
     if (!given) return undefined;
 
@@ -299,7 +300,7 @@ export function readOptions(
   argv: string[],
   env: Record<string, string | undefined>,
 ): StudioOptions | undefined {
-  const taken = ['studio-notices', 'studio-lock'].filter(
+  const taken = Object.keys(STUDIO_OPTIONS).filter(
     (name) => env[`npm_config_${name.replaceAll('-', '_')}`] !== undefined,
   );
   if (taken.length)
