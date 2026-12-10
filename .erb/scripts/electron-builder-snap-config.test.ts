@@ -456,12 +456,17 @@ describe('electron-builder snap configuration', () => {
     // The script carries its own copy because the snap-tools step runs before checkout and cannot
     // source it. Both guard the same snap store, so a fix to one copy belongs in the other.
     const script = readFileSync(path.join(REPO_ROOT, SNAP_START_SCRIPT), 'utf8');
-    const [{ step }] = readSnapToolsSteps();
-    const stepRun = typeof step?.run === 'string' ? step.run : '';
-
     const scriptRetry = extractRetryFunction(script);
     expect(scriptRetry).toBeDefined();
-    expect(scriptRetry).toEqual(extractRetryFunction(stepRun));
+
+    // Per workflow, so a failure names the one that drifted.
+    const steps = readSnapToolsSteps();
+    expect(
+      steps.map(({ workflow, step }) => ({
+        workflow,
+        retry: extractRetryFunction(typeof step?.run === 'string' ? step.run : ''),
+      })),
+    ).toEqual(steps.map(({ workflow }) => ({ workflow, retry: scriptRetry })));
   });
 
   it('can tell a step that runs the start check from one that only names it', () => {
