@@ -116,9 +116,19 @@ jobs:
           BASE_REF: ${{ steps.target.outputs.base_ref }}
         run: |
           # Fetch the head commit by SHA: GitHub serves any commit a ref reaches (the head branch, or
-          # refs/pull/N/merge for a fork), and it occasionally fails to create refs/pull/N/head for a
-          # new pull request, so the ref is only the fallback.
-          git fetch origin "$HEAD_SHA" || git fetch origin "refs/pull/$PR/head"
+          # refs/pull/N/merge for a fork, when GitHub has built it because the pull request merges
+          # cleanly), and it occasionally fails to create refs/pull/N/head for a new pull request, so
+          # the ref is only the fallback.
+          if ! git fetch origin "$HEAD_SHA"; then
+            echo "Fetching $HEAD_SHA by SHA failed (error above); fetching refs/pull/$PR/head instead"
+            git fetch origin "refs/pull/$PR/head" || true
+          fi
+          # Without this, a commit neither fetch brought in (the pull ref moved on after a force push,
+          # or both fetches failed) would reach `git merge` and be reported as a merge conflict.
+          if ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            node .erb/scripts/library-dist/write-description.ts "Could not fetch the pull request head $HEAD_SHA: re-run the check"
+            exit 1
+          fi
           git config user.name library-dist-check
           git config user.email library-dist-check@users.noreply.github.com
           if ! git merge --no-ff -m "Simulated merge for the library dist check" "$HEAD_SHA"; then
