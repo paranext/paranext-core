@@ -12,9 +12,50 @@ function makeDeps(overrides: Partial<Deps> = {}): Deps {
     extractXzFile: vi.fn(async (p: string) => p.replace('.xz', '')),
     fileExists: vi.fn(() => false),
     ensureDir: vi.fn(),
+    renameFile: vi.fn(),
+    removeFile: vi.fn(),
+    readTextFile: vi.fn(() => undefined),
+    writeTextFile: vi.fn(),
     log: vi.fn(),
     warn: vi.fn(),
     ...overrides,
+  };
+}
+
+const XZ_PATH = '/tmp/lexical-db/lexical.db.xz';
+const STAGED_PATH = `${XZ_PATH}.download`;
+const EXTRACTED_PATH = '/tmp/lexical-db/lexical.db';
+const MARKER_PATH = '/tmp/lexical-db/lexical.db.source';
+
+/**
+ * Fake file operations over an in-memory map of path to text, so tests can state what is on disk
+ * and read back what a run left there. `downloadFile` writes the staged file; `renameFile` moves
+ * it.
+ */
+function makeFileDeps(initial: Record<string, string> = {}): {
+  files: Map<string, string>;
+  deps: Partial<Deps>;
+} {
+  const files = new Map(Object.entries(initial));
+  return {
+    files,
+    deps: {
+      fileExists: vi.fn((p: string) => files.has(p)),
+      readTextFile: vi.fn((p: string) => files.get(p)),
+      writeTextFile: vi.fn((p: string, content: string) => {
+        files.set(p, content);
+      }),
+      renameFile: vi.fn((from: string, to: string) => {
+        files.set(to, files.get(from) ?? '');
+        files.delete(from);
+      }),
+      removeFile: vi.fn((p: string) => {
+        files.delete(p);
+      }),
+      downloadFile: vi.fn(async (url: string, destination: string) => {
+        if (url.endsWith('.xz')) files.set(destination, 'downloaded');
+      }),
+    },
   };
 }
 
@@ -159,11 +200,10 @@ describe('runDownload', () => {
     expect(deps.warn).not.toHaveBeenCalled();
   });
 
-  it('local file present + matching checksum: skips download, skips extract if extracted file exists', async () => {
+  it('local file present + matching checksum: skips download, skips extract if the marker matches', async () => {
     const deps = makeDeps({
-      fileExists: vi.fn(
-        (p: string) => p === '/tmp/lexical-db/lexical.db.xz' || p === '/tmp/lexical-db/lexical.db',
-      ),
+      fileExists: vi.fn((p: string) => p === XZ_PATH || p === EXTRACTED_PATH),
+      readTextFile: vi.fn((p: string) => (p === MARKER_PATH ? 'abc123\n' : undefined)),
       calculateChecksum: vi.fn(async () => 'abc123'),
     });
     await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
@@ -208,14 +248,120 @@ describe('runDownload', () => {
     expect(deps.warn).not.toHaveBeenCalled();
   });
 
-  it('downloaded file with mismatched checksum: throws', async () => {
+  it('downloaded file with mismatched checksum twice: throws and asks to try again later', async () => {
     const deps = makeDeps({
       fetchRemoteChecksum: vi.fn(async () => 'remote-hash'),
       calculateChecksum: vi.fn(async () => 'local-hash'),
     });
     await expect(
       runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
-    ).rejects.toThrow('Checksum verification failed');
+    ).rejects.toThrow('try again in a few minutes');
+  });
+
+  it('checksum race: a mismatch is retried with a fresh checksum and then accepted', async () => {
+    // Just after a database update the .sha256 and the .xz hosts can disagree for a few minutes.
+    const { files, deps: fileDeps } = makeFileDeps();
+    const deps = makeDeps({
+      ...fileDeps,
+      fetchRemoteChecksum: vi
+        .fn()
+        .mockResolvedValueOnce('old-hash')
+        .mockResolvedValueOnce('new-hash'),
+      calculateChecksum: vi
+        .fn()
+        .mockResolvedValueOnce('new-hash')
+        .mockResolvedValueOnce('new-hash'),
+    });
+    // The first checksum fetched is stale while the downloaded file is already the new one, so the
+    // first comparison fails; the re-fetched checksum agrees with the second download.
+    await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
+    expect(deps.fetchRemoteChecksum).toHaveBeenCalledTimes(2);
+    expect(downloadedUrls(deps).filter(isDbUrl)).toHaveLength(2);
+    expect(deps.renameFile).toHaveBeenCalledTimes(1);
+    expect(deps.renameFile).toHaveBeenCalledWith(STAGED_PATH, XZ_PATH);
+    expect(deps.extractXzFile).toHaveBeenCalledTimes(1);
+    expect(files.get(MARKER_PATH)).toBe('new-hash\n');
+  });
+
+  it('two mismatches: leaves the existing files alone and removes the staged download', async () => {
+    const { files, deps: fileDeps } = makeFileDeps({
+      [XZ_PATH]: 'old xz',
+      [EXTRACTED_PATH]: 'old db',
+      [MARKER_PATH]: 'old-hash\n',
+    });
+    const deps = makeDeps({
+      ...fileDeps,
+      fetchRemoteChecksum: vi.fn(async () => 'remote-hash'),
+      calculateChecksum: vi.fn(async (p: string) =>
+        p === XZ_PATH ? 'old-hash' : 'something-else',
+      ),
+    });
+    await expect(
+      runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
+    ).rejects.toThrow('try again in a few minutes');
+    expect(deps.renameFile).not.toHaveBeenCalled();
+    expect(deps.removeFile).toHaveBeenCalledWith(STAGED_PATH);
+    expect(files.has(STAGED_PATH)).toBe(false);
+    expect(files.get(XZ_PATH)).toBe('old xz');
+    expect(files.get(EXTRACTED_PATH)).toBe('old db');
+    expect(files.get(MARKER_PATH)).toBe('old-hash\n');
+    expect(deps.extractXzFile).not.toHaveBeenCalled();
+  });
+
+  it('stuck install: matching .xz, lexical.db present, no marker: decompresses and writes the marker', async () => {
+    const { files, deps: fileDeps } = makeFileDeps({ [XZ_PATH]: 'xz', [EXTRACTED_PATH]: 'db' });
+    const deps = makeDeps(fileDeps);
+    await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
+    expect(downloadedUrls(deps).filter(isDbUrl)).toHaveLength(0);
+    expect(deps.extractXzFile).toHaveBeenCalledTimes(1);
+    expect(files.get(MARKER_PATH)).toBe('abc123\n');
+  });
+
+  it('stuck install: a marker with a different checksum decompresses again', async () => {
+    const { files, deps: fileDeps } = makeFileDeps({
+      [XZ_PATH]: 'xz',
+      [EXTRACTED_PATH]: 'db',
+      [MARKER_PATH]: 'some-older-hash\n',
+    });
+    const deps = makeDeps(fileDeps);
+    await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
+    expect(deps.extractXzFile).toHaveBeenCalledTimes(1);
+    expect(files.get(MARKER_PATH)).toBe('abc123\n');
+  });
+
+  it('up to date: matching .xz, lexical.db and marker: neither downloads nor decompresses', async () => {
+    const { deps: fileDeps } = makeFileDeps({
+      [XZ_PATH]: 'xz',
+      [EXTRACTED_PATH]: 'db',
+      [MARKER_PATH]: 'abc123\n',
+    });
+    const deps = makeDeps(fileDeps);
+    await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
+    expect(downloadedUrls(deps).filter(isDbUrl)).toHaveLength(0);
+    expect(deps.extractXzFile).not.toHaveBeenCalled();
+    expect(deps.writeTextFile).not.toHaveBeenCalled();
+  });
+
+  it('missing lexical.db with a marker present: decompresses', async () => {
+    const { deps: fileDeps } = makeFileDeps({ [XZ_PATH]: 'xz', [MARKER_PATH]: 'abc123\n' });
+    const deps = makeDeps(fileDeps);
+    await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
+    expect(deps.extractXzFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes the marker only after a complete decompression', async () => {
+    const { files, deps: fileDeps } = makeFileDeps({ [XZ_PATH]: 'xz', [EXTRACTED_PATH]: 'db' });
+    const deps = makeDeps({
+      ...fileDeps,
+      extractXzFile: vi.fn(async () => {
+        throw new Error('decompression cut off');
+      }),
+    });
+    await expect(
+      runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
+    ).rejects.toThrow('decompression cut off');
+    expect(deps.writeTextFile).not.toHaveBeenCalled();
+    expect(files.has(MARKER_PATH)).toBe(false);
   });
 
   it('fetches the notice files into the DB directory', async () => {
@@ -238,7 +384,10 @@ describe('runDownload', () => {
   // be kept forever and copied into every installer. They are a few kilobytes, so they are
   // re-fetched every run instead.
   it('DB up to date and notices present: still re-fetches the notices', async () => {
-    const deps = makeDeps({ fileExists: vi.fn(() => true) });
+    const deps = makeDeps({
+      fileExists: vi.fn(() => true),
+      readTextFile: vi.fn(() => 'abc123\n'),
+    });
     await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
     expect(downloadedUrls(deps)).toEqual([`${RAW_BASE}/LICENSE.md`, `${RAW_BASE}/SOURCE.md`]);
     // The DB itself is still gated on its checksum - that one is large, and the gate is sound.

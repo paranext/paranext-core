@@ -5,7 +5,7 @@ import https from 'https';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { downloadFile, fetchRemoteChecksum } from './download-db';
+import { downloadFile, extractXzFile, fetchRemoteChecksum } from './download-db';
 
 /**
  * A destination that already holds a good file is the normal state these downloads run against:
@@ -396,5 +396,23 @@ describe('fetchRemoteChecksum', () => {
     await expect(fetchRemoteChecksum('https://example.invalid/lexical.db.xz.sha256')).resolves.toBe(
       'b'.repeat(64),
     );
+  });
+});
+
+describe('extractXzFile', () => {
+  it('a decompression that fails partway leaves an existing lexical.db untouched and no .part', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    const dbPath = path.join(dir, 'lexical.db');
+    // Not a valid XZ stream, so decompression fails.
+    fs.writeFileSync(xzPath, 'this is not xz data');
+    fs.writeFileSync(dbPath, 'previous good database');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(extractXzFile(xzPath)).rejects.toThrow();
+
+    expect(fs.readFileSync(dbPath, 'utf8')).toBe('previous good database');
+    expect(fs.existsSync(`${dbPath}.part`)).toBe(false);
   });
 });

@@ -25,6 +25,9 @@ const DEPENDENCIES_REPO = 'dependencies';
 /** Core's `dev-packages.json`, which pins the {@link DEPENDENCIES_REPO} commit to download from. */
 const DEV_PACKAGES_JSON_PATH = path.join(__dirname, '..', '..', '..', '..', 'dev-packages.json');
 
+/** Written beside the decompressed DB: the checksum of the `.xz` it was decompressed from. */
+const EXTRACTED_MARKER_SUFFIX = '.source';
+
 /** Subdirectory within {@link DEPENDENCIES_REPO} that holds the DB and checksum files. */
 const DEPENDENCIES_SUBDIR = 'lexical-db';
 
@@ -389,12 +392,17 @@ export function downloadFile(url: string, destination: string): Promise<void> {
 /**
  * Extract an XZ compressed file using pure JavaScript implementation
  *
+ * Decompresses to `<output>.part` and renames it over the output only once the whole stream has
+ * been written, so a failed or interrupted run leaves any existing output untouched. Exported so
+ * that staging behaviour can be tested directly.
+ *
  * @param filePath Path to the compressed file
  * @returns Promise resolving to the path of the extracted file
  */
-async function extractXzFile(filePath: string): Promise<string> {
+export async function extractXzFile(filePath: string): Promise<string> {
+  const outputFile = filePath.replace(/\.xz$/, '');
+  const partPath = `${outputFile}.part`;
   try {
-    const outputFile = filePath.replace('.xz', '');
     console.log(`Extracting ${filePath} using xz-decompress...`);
 
     // Read the compressed file
@@ -409,7 +417,7 @@ async function extractXzFile(filePath: string): Promise<string> {
     const reader = decompressedData.getReader();
 
     // Create a write stream for the output file
-    const writeStream = fs.createWriteStream(outputFile);
+    const writeStream = fs.createWriteStream(partPath);
 
     // Process the stream chunks until done
     let result;
@@ -426,9 +434,12 @@ async function extractXzFile(filePath: string): Promise<string> {
       writeStream.end();
     });
 
+    fs.renameSync(partPath, outputFile);
+
     console.log(`Extracted to ${outputFile}`);
     return outputFile;
   } catch (error) {
+    fs.rmSync(partPath, { force: true });
     console.error(
       `Error extracting file: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -540,6 +551,13 @@ export interface DownloadDeps {
   extractXzFile: (filePath: string) => Promise<string>;
   fileExists: (path: string) => boolean;
   ensureDir: (path: string) => void;
+  /** Moves `from` over `to`, replacing it. */
+  renameFile: (from: string, to: string) => void;
+  /** Deletes `path` if it exists. */
+  removeFile: (path: string) => void;
+  /** The file's text, or `undefined` if it does not exist. */
+  readTextFile: (path: string) => string | undefined;
+  writeTextFile: (path: string, content: string) => void;
   log: (msg: string) => void;
   warn: (msg: string) => void;
 }
@@ -553,6 +571,70 @@ export interface RunDownloadOptions {
   dbFilename: string;
   checksumFilename: string;
   noticeFilenames: string[];
+}
+
+/**
+ * The checksum of the `.xz` already at `localDbPath`, or `undefined` if there is none or it could
+ * not be read (in which case the caller downloads it to be safe).
+ */
+async function localChecksumOrUndefined(
+  localDbPath: string,
+  deps: DownloadDeps,
+): Promise<string | undefined> {
+  if (!deps.fileExists(localDbPath)) {
+    deps.log('Local DB file does not exist, will download it.');
+    return undefined;
+  }
+  deps.log('Local DB file exists, checking if it needs updating...');
+  try {
+    const localChecksum = await deps.calculateChecksum(localDbPath);
+    deps.log(`Local checksum: ${localChecksum}`);
+    return localChecksum;
+  } catch (error) {
+    deps.warn(
+      `Error calculating local checksum: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    deps.log('Will download the file to be safe.');
+    return undefined;
+  }
+}
+
+/** Downloads attempted before giving up on a checksum mismatch. */
+const MAX_DB_DOWNLOAD_ATTEMPTS = 2;
+
+/**
+ * Downloads the DB to a staging file, verifies it, and only then moves it over `localDbPath`, so a
+ * failed or mismatched download leaves the previous `.xz` (and the `lexical.db` decompressed from
+ * it) untouched. A mismatch is retried once with a freshly fetched checksum: the checksum and the
+ * DB come from two hosts that cache separately, and can briefly disagree after an update.
+ *
+ * @returns The checksum of the file now at `localDbPath`
+ */
+async function downloadVerified(
+  urls: { dbUrl: string; checksumUrl: string; remoteChecksum: string; localDbPath: string },
+  deps: DownloadDeps,
+): Promise<string> {
+  const stagedPath = `${urls.localDbPath}.download`;
+  let expected = urls.remoteChecksum;
+  for (let attempt = 1; attempt <= MAX_DB_DOWNLOAD_ATTEMPTS; attempt += 1) {
+    // Each attempt depends on the previous one's outcome, so they cannot run in parallel.
+    /* eslint-disable no-await-in-loop */
+    if (attempt > 1) expected = await deps.fetchRemoteChecksum(urls.checksumUrl);
+    deps.log(`Downloading ${urls.dbUrl}...`);
+    await deps.downloadFile(urls.dbUrl, stagedPath);
+    const actual = await deps.calculateChecksum(stagedPath);
+    /* eslint-enable no-await-in-loop */
+    if (actual === expected) {
+      deps.renameFile(stagedPath, urls.localDbPath);
+      deps.log('Checksum verification passed.');
+      return actual;
+    }
+    deps.removeFile(stagedPath);
+    deps.warn(`Downloaded DB checksum ${actual} does not match the published ${expected}.`);
+  }
+  throw new Error(
+    `The downloaded lexical DB did not match its published checksum after ${MAX_DB_DOWNLOAD_ATTEMPTS} attempts. Your existing DB was left unchanged. If the DB in the dependencies repository was just updated, GitHub may still be serving a cached copy of one of the two files: try again in a few minutes.`,
+  );
 }
 
 /**
@@ -606,48 +688,34 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     const remoteChecksum = await deps.fetchRemoteChecksum(checksumUrl);
     deps.log(`Remote checksum: ${remoteChecksum}`);
 
-    let needsDownload = true;
-    if (deps.fileExists(localDbPath)) {
-      deps.log('Local DB file exists, checking if it needs updating...');
-      try {
-        const localChecksum = await deps.calculateChecksum(localDbPath);
-        deps.log(`Local checksum: ${localChecksum}`);
-        if (localChecksum === remoteChecksum) {
-          deps.log('Checksums match, no need to download again.');
-          needsDownload = false;
-        } else {
-          deps.log('Checksums differ, will download updated file.');
-        }
-      } catch (error) {
-        deps.warn(
-          `Error calculating local checksum: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        deps.log('Will download the file to be safe.');
-      }
+    const dbUrl = `${mediaBaseUrl}/${dbFilename}`;
+
+    // The checksum of the .xz that will be on disk when this block finishes.
+    let xzChecksum = await localChecksumOrUndefined(localDbPath, deps);
+    if (xzChecksum === remoteChecksum) {
+      deps.log('Checksums match, no need to download again.');
     } else {
-      deps.log('Local DB file does not exist, will download it.');
+      if (xzChecksum !== undefined) deps.log('Checksums differ, will download updated file.');
+      xzChecksum = await downloadVerified(
+        { dbUrl, checksumUrl, remoteChecksum, localDbPath },
+        deps,
+      );
     }
 
-    if (needsDownload) {
-      deps.log(`Downloading ${dbFilename}...`);
-      const dbUrl = `${mediaBaseUrl}/${dbFilename}`;
-      await deps.downloadFile(dbUrl, localDbPath);
-      deps.log(`Downloaded ${dbFilename} to ${localDbPath}`);
-
-      const downloadedChecksum = await deps.calculateChecksum(localDbPath);
-      if (downloadedChecksum !== remoteChecksum) {
-        throw new Error(
-          `Checksum verification failed after download. Expected: ${remoteChecksum}, Got: ${downloadedChecksum}`,
-        );
-      }
-      deps.log('Checksum verification passed.');
+    // The decompressed DB is trusted only when the marker says it came from this exact .xz. An
+    // existing lexical.db alone is not evidence: it may be truncated, or from an older .xz.
+    const extractedPath = localDbPath.replace(/\.xz$/, '');
+    const markerPath = `${extractedPath}${EXTRACTED_MARKER_SUFFIX}`;
+    const marker = deps.readTextFile(markerPath)?.trim();
+    if (!deps.fileExists(extractedPath) || marker !== xzChecksum) {
+      deps.log(
+        marker === undefined || !deps.fileExists(extractedPath)
+          ? 'Decompressing the DB...'
+          : 'The decompressed DB does not match the downloaded file; decompressing again...',
+      );
       await deps.extractXzFile(localDbPath);
-    } else {
-      const extractedPath = localDbPath.replace('.xz', '');
-      if (!deps.fileExists(extractedPath)) {
-        deps.log('Extracted DB file does not exist, extracting now...');
-        await deps.extractXzFile(localDbPath);
-      }
+      // Only after a complete decompression, so an interrupted one is redone on the next run.
+      deps.writeTextFile(markerPath, `${xzChecksum}\n`);
     }
 
     // Fetched after the DB rather than with it because they describe data that is now on disk, and
@@ -758,6 +826,10 @@ async function main(): Promise<void> {
             console.log(`Created directory: ${dir}`);
           }
         },
+        renameFile: fs.renameSync,
+        removeFile: (p: string) => fs.rmSync(p, { force: true }),
+        readTextFile: (p: string) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : undefined),
+        writeTextFile: (p: string, content: string) => fs.writeFileSync(p, content),
         log: (msg: string) => console.log(msg),
         warn: (msg: string) => console.warn(msg),
       },
