@@ -11,7 +11,8 @@
 import fs from 'fs';
 import path from 'path';
 import semver from 'semver';
-import { diffDocument, npmKey, readLock, sha256 } from './third-party-notices/lock';
+import { npmKey } from './third-party-notices/compare';
+import { diffDocument, readLock, sha256 } from './third-party-notices/lock';
 import { messageOf, readJsonFile } from './third-party-notices/read-json';
 import { readExternalExtensionsSection } from './third-party-notices/read-external-listings';
 import { EXTERNAL_EXTENSIONS_HEADING, joinNames } from './third-party-notices/render';

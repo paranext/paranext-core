@@ -3,7 +3,7 @@
 //
 // Strict by design: a listing read only in part would be audited in part and could still read as
 // clean, so anything this reader does not recognize is an error rather than something to skip.
-import { npmKey } from './lock';
+import { npmKey } from './compare';
 import {
   EXTERNAL_EXTENSIONS_HEADING,
   NOT_ITEMIZED_SENTENCE,

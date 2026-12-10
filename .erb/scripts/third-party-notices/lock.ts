@@ -1,11 +1,8 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import { compareStrings, compareVersions } from './compare';
+import { compareStrings, compareVersions, npmKey } from './compare';
 import { readJsonFile } from './read-json';
 import type { Lock, NpmRow, ReportRow } from './types';
-
-/** An npm package's `name@version`, the key npm packages are compared and reported by. */
-export const npmKey = (p: NpmRow) => `${p.name}@${p.version}`;
 
 /**
  * Builds the committed lock sidecar.

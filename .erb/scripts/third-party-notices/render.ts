@@ -8,10 +8,9 @@
  */
 
 import * as crypto from 'crypto';
-import { compareByNameThenVersion, compareStrings } from './compare';
+import { compareByNameThenVersion, compareStrings, npmKey } from './compare';
 import { canonicalText } from './corpus';
 import { parseDeclared } from './declared';
-import { npmKey } from './lock';
 import { normalizeText } from './package-files';
 import { DEFAULT_PRODUCT_NAME } from './product';
 import { separateProgramIds } from './separate-programs';
@@ -477,7 +476,7 @@ function describeReport(rows: ReportRow[]): DescribedReport {
 
   const described = rows.map((row) => {
     const label = ECOSYSTEM_LABEL[row.ecosystem];
-    const subject = `${row.name}@${row.version}`;
+    const subject = npmKey(row);
     const hasText = !!normalizeText(row.text);
     if (hasText) collectText(texts, row.text, label === 'npm' ? subject : `${subject} (${label})`);
     const noticeText = joinTexts(row.notices ?? []);

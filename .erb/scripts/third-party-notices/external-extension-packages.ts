@@ -1,8 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { compareByNameThenVersion, compareStrings } from './compare';
+import { compareByNameThenVersion, compareStrings, npmKey } from './compare';
 import type { ItemizedCheckout } from './external-extensions';
-import { npmKey } from './lock';
 import { platformProvidedPackages } from './platform-provided';
 import { messageOf } from './read-json';
 import {

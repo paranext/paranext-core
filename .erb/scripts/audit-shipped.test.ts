@@ -13,7 +13,8 @@ import {
   readOptions,
 } from './audit-shipped';
 import type { Advisory, QueryAdvisories, TargetResult } from './audit-shipped';
-import { npmKey, sha256 } from './third-party-notices/lock';
+import { npmKey } from './third-party-notices/compare';
+import { sha256 } from './third-party-notices/lock';
 import type { NpmRow } from './third-party-notices/types';
 
 const advisory = (name: string, n = 1, range = '*'): Advisory => ({

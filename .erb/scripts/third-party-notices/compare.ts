@@ -1,10 +1,11 @@
 /**
- * Ordering primitives shared by the notices pipeline.
+ * Ordering and keying primitives shared by the notices pipeline.
  *
  * They live in their own file rather than inside `render.ts` because `nuget-set.ts` needs
  * `compareVersions` for its shared-framework comparison, and a data-collection module importing the
- * renderer to get a number comparison would be a worse dependency than a two-function module.
+ * renderer to get a number comparison would be a worse dependency than a small module of its own.
  */
+import type { NpmRow } from './types';
 
 /**
  * Orders two dotted version strings by their numeric components.
@@ -107,3 +108,6 @@ export function compareByNameThenVersion(
 ): number {
   return compareStrings(first.name, second.name) || compareVersions(first.version, second.version);
 }
+
+/** An npm package's `name@version`, the key npm packages are compared and reported by. */
+export const npmKey = (p: NpmRow) => `${p.name}@${p.version}`;
