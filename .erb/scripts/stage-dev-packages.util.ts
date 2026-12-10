@@ -10,7 +10,11 @@
  *
  * Consumed by `stage-dev-packages.ts` and `postinstall.ts`, which both run under bare `node` with
  * type stripping, so they reach it with `require('./stage-dev-packages.util.ts')` — the explicit
- * extension is required there.
+ * extension is required there. Also consumed by
+ * `extensions/src/platform-lexical-tools/lib/download-db.ts`, which is loaded through ts-node from
+ * that extension's postinstall, before the root preinstall runs. This module must therefore stay
+ * free of imports, so it cannot reach the staged dev packages or anything else that is not
+ * installed yet.
  */
 
 /** The dependency sections npm records for a `file:` package and validates against the lockfile. */

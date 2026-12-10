@@ -42,8 +42,10 @@ the pinned commit gets a 404, which lenient mode skips.
 
 A downloaded `.xz` replaces the existing one only after it matches its published checksum. A
 mismatch is retried once with a freshly fetched checksum and database; if they still disagree, the
-install fails with a "try again in a few minutes" error (GitHub can briefly serve a cached copy of one
-file) and the existing `lexical.db.xz` and `lexical.db` are left in place.
+install fails and the existing `lexical.db.xz` and `lexical.db` are left in place. Files at a pinned
+commit do not change, so this usually means a corrupted or interrupted transfer: run `npm install`
+again, and if it keeps failing the files published at that commit of the `dependencies` repository
+may be bad.
 
 The `.xz` is decompressed through `lexical.db.part`, then renamed to `lexical.db`. Beside it,
 `lexical.db.source` records the checksum of the `.xz` the database was decompressed from. The

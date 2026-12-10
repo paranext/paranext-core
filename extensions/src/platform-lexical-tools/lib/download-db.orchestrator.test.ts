@@ -211,6 +211,22 @@ describe('runDownload', () => {
     expect(deps.extractXzFile).not.toHaveBeenCalled();
   });
 
+  it('leftover staging files from a killed run are removed even when no download is needed', async () => {
+    const { files, deps: fileDeps } = makeFileDeps({
+      [XZ_PATH]: 'xz',
+      [EXTRACTED_PATH]: 'db',
+      [MARKER_PATH]: 'abc123\n',
+      [STAGED_PATH]: 'partial',
+      [`${STAGED_PATH}.part`]: 'partial',
+    });
+    const deps = makeDeps({ ...fileDeps, calculateChecksum: vi.fn(async () => 'abc123') });
+    await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
+    expect(downloadedUrls(deps).filter(isDbUrl)).toHaveLength(0);
+    expect(files.has(STAGED_PATH)).toBe(false);
+    expect(files.has(`${STAGED_PATH}.part`)).toBe(false);
+    expect(files.get(XZ_PATH)).toBe('xz');
+  });
+
   it('local file present + matching checksum + missing extracted file: extracts', async () => {
     const deps = makeDeps({
       fileExists: vi.fn((p: string) => p === '/tmp/lexical-db/lexical.db.xz'),
@@ -248,18 +264,18 @@ describe('runDownload', () => {
     expect(deps.warn).not.toHaveBeenCalled();
   });
 
-  it('downloaded file with mismatched checksum twice: throws and asks to try again later', async () => {
+  it('downloaded file with mismatched checksum twice: throws naming the revision and asking to try again', async () => {
     const deps = makeDeps({
       fetchRemoteChecksum: vi.fn(async () => 'remote-hash'),
       calculateChecksum: vi.fn(async () => 'local-hash'),
     });
     await expect(
       runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
-    ).rejects.toThrow('try again in a few minutes');
+    ).rejects.toThrow(`published at ${REVISION} after 2 attempts`);
   });
 
   it('checksum race: a mismatch is retried with a fresh checksum and then accepted', async () => {
-    // Just after a database update the .sha256 and the .xz hosts can disagree for a few minutes.
+    // A first attempt that fails verification is retried once with a freshly fetched checksum.
     const { files, deps: fileDeps } = makeFileDeps();
     const deps = makeDeps({
       ...fileDeps,
@@ -298,7 +314,7 @@ describe('runDownload', () => {
     });
     await expect(
       runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
-    ).rejects.toThrow('try again in a few minutes');
+    ).rejects.toThrow('try again');
     expect(deps.renameFile).not.toHaveBeenCalled();
     expect(deps.removeFile).toHaveBeenCalledWith(STAGED_PATH);
     expect(files.has(STAGED_PATH)).toBe(false);

@@ -436,7 +436,11 @@ export async function extractXzFile(filePath: string): Promise<string> {
       stream.end();
     });
 
-    fs.renameSync(partPath, outputFile);
+    try {
+      fs.renameSync(partPath, outputFile);
+    } catch (error) {
+      throw replaceFailedError(outputFile, error);
+    }
 
     console.log(`Extracted to ${outputFile}`);
     return outputFile;
@@ -617,6 +621,17 @@ async function localChecksumOrUndefined(
   }
 }
 
+/**
+ * The error for a file that could not be replaced. On Windows a rename fails when something else
+ * holds the target open.
+ */
+function replaceFailedError(filePath: string, cause: unknown): Error {
+  return new Error(
+    `Could not replace ${filePath}: ${cause instanceof Error ? cause.message : String(cause)}. Close anything that may be using it (for example a running Platform.Bible or an antivirus scan) and run \`npm install\` again.`,
+    { cause },
+  );
+}
+
 /** Downloads attempted before giving up on a checksum mismatch. */
 const MAX_DB_DOWNLOAD_ATTEMPTS = 2;
 
@@ -629,7 +644,13 @@ const MAX_DB_DOWNLOAD_ATTEMPTS = 2;
  * @returns The checksum of the file now at `localDbPath`
  */
 async function downloadVerified(
-  urls: { dbUrl: string; checksumUrl: string; remoteChecksum: string; localDbPath: string },
+  urls: {
+    dbUrl: string;
+    checksumUrl: string;
+    remoteChecksum: string;
+    localDbPath: string;
+    revision: string;
+  },
   deps: DownloadDeps,
 ): Promise<string> {
   const stagedPath = `${urls.localDbPath}.download`;
@@ -649,7 +670,11 @@ async function downloadVerified(
     }
     /* eslint-enable no-await-in-loop */
     if (actual === expected) {
-      deps.renameFile(stagedPath, urls.localDbPath);
+      try {
+        deps.renameFile(stagedPath, urls.localDbPath);
+      } catch (error) {
+        throw replaceFailedError(urls.localDbPath, error);
+      }
       deps.log('Checksum verification passed.');
       return actual;
     }
@@ -657,7 +682,7 @@ async function downloadVerified(
     deps.warn(`Downloaded DB checksum ${actual} does not match the published ${expected}.`);
   }
   throw new Error(
-    `The downloaded lexical DB did not match its published checksum after ${MAX_DB_DOWNLOAD_ATTEMPTS} attempts. Your existing DB was left unchanged. If the DB in the dependencies repository was just updated, GitHub may still be serving a cached copy of one of the two files: try again in a few minutes.`,
+    `The downloaded lexical DB did not match the checksum published at ${urls.revision} after ${MAX_DB_DOWNLOAD_ATTEMPTS} attempts. Your existing DB was left unchanged. This usually means a corrupted or interrupted transfer, so try again. If it keeps failing, the files published at that commit of the ${DEPENDENCIES_REPO} repository may be bad.`,
   );
 }
 
@@ -714,6 +739,11 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
 
     const dbUrl = `${mediaBaseUrl}/${dbFilename}`;
 
+    // A killed run can leave its staging files behind. They sit in a directory that local
+    // installers copy, so they are removed whether or not this run downloads.
+    deps.removeFile(`${localDbPath}.download`);
+    deps.removeFile(`${localDbPath}.download.part`);
+
     // The checksum of the .xz that will be on disk when this block finishes.
     let xzChecksum = await localChecksumOrUndefined(localDbPath, deps);
     if (xzChecksum === remoteChecksum) {
@@ -721,7 +751,7 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     } else {
       if (xzChecksum !== undefined) deps.log('Checksums differ, will download updated file.');
       xzChecksum = await downloadVerified(
-        { dbUrl, checksumUrl, remoteChecksum, localDbPath },
+        { dbUrl, checksumUrl, remoteChecksum, localDbPath, revision },
         deps,
       );
     }
@@ -824,10 +854,16 @@ async function main(): Promise<void> {
     // Read here, not at module load, so importing this module never touches disk. A missing or
     // malformed file is a broken checkout rather than an unpublished fork, so it throws in both
     // strict and lenient mode.
-    const revision = getFileRepoRevision(
-      JSON.parse(fs.readFileSync(DEV_PACKAGES_JSON_PATH, 'utf8')),
-      DEPENDENCIES_REPO,
-    );
+    let devPackages: unknown;
+    try {
+      devPackages = JSON.parse(fs.readFileSync(DEV_PACKAGES_JSON_PATH, 'utf8'));
+    } catch (error) {
+      throw new Error(
+        `Could not read ${DEV_PACKAGES_JSON_PATH}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    const revision = getFileRepoRevision(devPackages, DEPENDENCIES_REPO);
     await runDownload(
       {
         detection: detectGitHubOrg(),
