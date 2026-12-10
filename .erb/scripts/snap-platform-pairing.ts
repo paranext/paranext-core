@@ -20,6 +20,8 @@ export type SystemLibraryLimits = {
   glibc: string;
   /** Highest `GLIBCXX_x.y.z` the base's C++ standard library provides. */
   glibcxx: string;
+  /** Highest `CXXABI_x.y.z` the base's C++ standard library provides. */
+  cxxabi: string;
   /**
    * `GLIBC_*` requirements named rather than numbered (`GLIBC_ABI_DT_RELR`) that the base's C
    * library satisfies.
@@ -36,11 +38,24 @@ export type SystemLibraryLimits = {
  *
  * Ubuntu 22.04 (core22): glibc 2.35, libstdc++ from GCC 12. Ubuntu 24.04 (core24): glibc 2.39,
  * libstdc++ from GCC 14; glibc gained `GLIBC_ABI_DT_RELR` in 2.36.
+ *
+ * The `GCC_*` versions of libgcc_s are not listed or checked: they change far more rarely than
+ * libstdc++'s, and the row would need a value verified on each base.
  */
 export const SYSTEM_LIBRARY_LIMITS_BY_BASE: Readonly<Partial<Record<string, SystemLibraryLimits>>> =
   {
-    core22: { glibc: '2.35', glibcxx: '3.4.30', allowedNamedGlibcVersions: [] },
-    core24: { glibc: '2.39', glibcxx: '3.4.33', allowedNamedGlibcVersions: ['GLIBC_ABI_DT_RELR'] },
+    core22: {
+      glibc: '2.35',
+      glibcxx: '3.4.30',
+      cxxabi: '1.3.13',
+      allowedNamedGlibcVersions: [],
+    },
+    core24: {
+      glibc: '2.39',
+      glibcxx: '3.4.33',
+      cxxabi: '1.3.15',
+      allowedNamedGlibcVersions: ['GLIBC_ABI_DT_RELR'],
+    },
   };
 
 /** Mount point the snap's launch scripts read the GNOME platform from. */

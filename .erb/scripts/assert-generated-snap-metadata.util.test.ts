@@ -479,13 +479,40 @@ describe('checkSystemLibraryVersions', () => {
 
   it('rejects a file that needs a newer C++ library than the base', () => {
     const problems = checkSystemLibraryVersions(
-      [{ file: 'app/y.so', versions: ['GLIBCXX_3.4.32'] }],
+      [{ file: 'app/y.so', versions: ['GLIBC_2.17', 'GLIBCXX_3.4.32'] }],
       'core22',
     );
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('GLIBCXX_3.4.32');
     expect(problems[0]).toContain('3.4.30');
+  });
+
+  it('rejects a file that needs a newer C++ ABI version than the base', () => {
+    // GCC 13 and later can raise CXXABI_ without a GLIBCXX_ need that gives it away.
+    const problems = checkSystemLibraryVersions(
+      [...TODAYS_SNAP, { file: 'app/w.node', versions: ['GLIBC_2.17', 'CXXABI_1.3.14'] }],
+      'core22',
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('CXXABI_1.3.14');
+    expect(problems[0]).toContain('1.3.13');
+  });
+
+  it('refuses a scan in which no file needs any glibc version', () => {
+    // Every dynamically linked file needs libc, so this means readelf's output was misread, and
+    // passing it would pass every file unchecked.
+    const problems = checkSystemLibraryVersions(
+      [
+        { file: 'app/a.so', versions: [] },
+        { file: 'app/b.so', versions: [] },
+      ],
+      'core22',
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('not understood');
   });
 
   it("rejects a named glibc requirement the base's glibc does not know", () => {

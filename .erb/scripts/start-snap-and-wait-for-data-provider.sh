@@ -43,7 +43,7 @@ sudo snap connect platform-bible:dot-platform-bible
 
 # `snap run` asks the user's systemd for a scope to run in, so it needs the user's session bus,
 # which a runner job does not have until lingering starts the user's systemd.
-sudo loginctl enable-linger "$USER"
+sudo loginctl enable-linger "$(id -un)"
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 for _ in $(seq 1 30); do
@@ -67,15 +67,23 @@ setsid xvfb-run -a snap run platform-bible --no-sandbox > /tmp/snap-app.log 2>&1
 app_group=$!
 trap 'kill -TERM -- "-$app_group" 2>/dev/null || true' EXIT
 
+app_exited=false
 for attempt in $(seq 1 60); do
   if grep -qF "Paranext data provider ready!" "$log" 2>/dev/null; then
     echo "The data provider came up inside the snap (after about $((attempt * 5)) seconds)."
     exit 0
   fi
+  # An app that already quit will never log the line; say so now rather than after five minutes.
+  if ! kill -0 -- "-$app_group" 2>/dev/null; then
+    app_exited=true
+    break
+  fi
   sleep 5
 done
 
-if [ -e "$log" ]; then
+if [ "$app_exited" = true ]; then
+  echo "::error::The snap's app exited without the data provider logging 'Paranext data provider ready!'."
+elif [ -e "$log" ]; then
   echo "::error::The installed snap did not log 'Paranext data provider ready!' within 5 minutes."
 else
   echo "::error::The installed snap wrote no log at $log within 5 minutes, so the data provider could not be checked."

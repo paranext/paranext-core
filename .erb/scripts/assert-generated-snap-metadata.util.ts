@@ -256,6 +256,9 @@ const NUMBERED_GLIBC = /^GLIBC_(\d+(?:\.\d+)*)$/;
 /** A numbered C++ standard library version: `GLIBCXX_3.4.30`. */
 const NUMBERED_GLIBCXX = /^GLIBCXX_(\d+(?:\.\d+)*)$/;
 
+/** A numbered C++ ABI version, also from the C++ standard library: `CXXABI_1.3.13`. */
+const NUMBERED_CXXABI = /^CXXABI_(\d+(?:\.\d+)*)$/;
+
 /** Glibc's internal version, used only between glibc's own libraries, which the base supplies. */
 const GLIBC_PRIVATE = 'GLIBC_PRIVATE';
 
@@ -283,6 +286,14 @@ export function checkSystemLibraryVersions(needs: ElfVersionNeeds[], base: strin
         'provider, so the extraction or the scan failed.',
     ];
 
+  // Every dynamically linked native file needs some glibc version, so none at all means the
+  // `readelf` output was not understood -- which would otherwise pass every file.
+  if (!needs.some(({ versions }) => versions.some((version) => version.startsWith('GLIBC_'))))
+    return [
+      `None of the snap's ${needs.length} native files needs any GLIBC_ version, which no real ` +
+        "build produces: `readelf`'s output was not understood, so nothing was checked.",
+    ];
+
   return needs.flatMap(({ file, versions }) => {
     const tooNew = versions.filter((version) => {
       if (version === GLIBC_PRIVATE) return false;
@@ -290,14 +301,17 @@ export function checkSystemLibraryVersions(needs: ElfVersionNeeds[], base: strin
       if (glibc) return isNewerVersion(glibc[1], limits.glibc);
       const glibcxx = NUMBERED_GLIBCXX.exec(version);
       if (glibcxx) return isNewerVersion(glibcxx[1], limits.glibcxx);
+      const cxxabi = NUMBERED_CXXABI.exec(version);
+      if (cxxabi) return isNewerVersion(cxxabi[1], limits.cxxabi);
       // A named requirement such as GLIBC_ABI_DT_RELR: only those the base is known to satisfy.
       return version.startsWith('GLIBC_') && !limits.allowedNamedGlibcVersions.includes(version);
     });
     return tooNew.length === 0
       ? []
       : [
-          `${file} needs ${tooNew.join(', ')}, but ${base} provides at most GLIBC_${limits.glibc} ` +
-            `and GLIBCXX_${limits.glibcxx}, so it fails to load in the snap. It was built on a ` +
+          `${file} needs ${tooNew.join(', ')}, but ${base} provides at most GLIBC_${limits.glibc}, ` +
+            `GLIBCXX_${limits.glibcxx} and CXXABI_${limits.cxxabi}, so it fails to load in the ` +
+            'snap. It was built on a ' +
             'newer Ubuntu than the base -- the build machine, if this build compiled or copied it.',
         ];
   });
