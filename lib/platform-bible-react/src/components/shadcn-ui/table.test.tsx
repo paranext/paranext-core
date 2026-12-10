@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { createPortal } from 'react-dom';
 import { vi } from 'vitest';
-import { Table, TableBody, TableCell, TableRow } from './table';
+import { Table, TableBody, TableCaption, TableCell, TableRow } from './table';
 
 // `getFocusableElements` skips elements with no layout, and jsdom lays nothing out, so give every
 // element a box for the table's keyboard navigation to find.
@@ -144,5 +144,16 @@ describe('Table accessible name', () => {
     );
 
     expect(screen.getByRole('table', { name: 'Projects' })).toBeInTheDocument();
+  });
+
+  it('takes its name from a caption', () => {
+    render(
+      <Table>
+        <TableCaption>Recent invoices</TableCaption>
+        <TableBody />
+      </Table>,
+    );
+
+    expect(screen.getByRole('table', { name: 'Recent invoices' })).toBeInTheDocument();
   });
 });

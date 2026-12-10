@@ -4261,6 +4261,8 @@ export declare function Switch({ className, size, ...props }: React$1.ComponentP
  * Table components provide a responsive table. These components are built and styled with Shadcn
  * UI.
  *
+ * The table takes Tab focus, so give it an accessible name with `aria-label` or a `TableCaption`.
+ *
  * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/table}
  */
 export declare function Table({ className, stickyHeader, ref, ...props }: React$1.ComponentProps<"table"> & {

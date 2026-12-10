@@ -16,6 +16,8 @@ function isEventFromWithin(e: React.KeyboardEvent, container: HTMLElement): bool
  * Table components provide a responsive table. These components are built and styled with Shadcn
  * UI.
  *
+ * The table takes Tab focus, so give it an accessible name with `aria-label` or a `TableCaption`.
+ *
  * @see Shadcn UI Documentation: {@link https://ui.shadcn.com/docs/components/table}
  */
 function Table({
@@ -124,8 +126,6 @@ function Table({
           'tw:focus:relative tw:focus:z-10 tw:focus:ring-2 tw:focus:ring-ring tw:focus:ring-offset-1 tw:focus:ring-offset-background',
           className,
         )}
-        // CUSTOM: Add a fallback aria-label for accessibility; callers should pass their own
-        aria-label="Table"
         {...props}
       />
     </div>
