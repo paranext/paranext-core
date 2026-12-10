@@ -130,6 +130,12 @@ import mintFreshWebViewIds, {
   type MintedWebViewIdMap,
 } from '@renderer/components/docking/mint-web-view-ids.util';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
+import { isTabDropPlacement, TabDropPlacement } from '@shared/models/tab-drag.model';
+import {
+  getCrossWindowDock,
+  placeTabInDock,
+} from '@renderer/components/docking/cross-window-dock.util';
+import { isTab } from '@renderer/components/docking/docking-framework-internal.model';
 import {
   resolveTabDrop,
   startRecordingPointerArrival,
@@ -4166,10 +4172,56 @@ async function deleteSeededStateUnlessDocked(webViewId: WebViewId): Promise<void
   deleteFullWebViewStateById(webViewId);
 }
 
+/**
+ * How many paints {@link placeAdoptedTab} waits for rc-dock to show the adopted tab. Each wait is
+ * bounded by {@link PAINT_WAIT_TIMEOUT_MS}, so a window that is not painting still finishes.
+ */
+const PLACE_ADOPTED_TAB_PAINT_WAITS = 5;
+
+/**
+ * Move a tab an adopt just docked to the spot a cross-window drop chose for it: beside a neighbor
+ * tab, or into a new tab group on one side. A move that cannot be made leaves the tab in the tab
+ * group it opened into, which is still in the window the user dropped it on; a placement is never
+ * worth failing an adopt that already succeeded.
+ *
+ * @returns Whether the tab was moved to the placement; `false` when the dock is not ready, the
+ *   placement cannot be applied, or applying it throws
+ */
+async function placeAdoptedTab(
+  webViewId: WebViewId,
+  placement: TabDropPlacement,
+): Promise<boolean> {
+  const dock = getCrossWindowDock();
+  if (!dock) {
+    logger.warn(`Could not place dropped web view ${webViewId}: this window's dock is not ready`);
+    return false;
+  }
+  // rc-dock answers `find` from the layout it last set until React renders the dock, and from React
+  // state after that, so the tab the open just docked is normally found at once. A render that has
+  // not taken this change yet (React rendering a more urgent update first) leaves the tab out until
+  // React gets to it, and React schedules that render on its own clock rather than at the next
+  // paint, so one paint is not a guarantee
+  for (
+    let paintWait = 0;
+    paintWait < PLACE_ADOPTED_TAB_PAINT_WAITS && !isTab(dock.find(webViewId));
+    paintWait += 1
+  )
+    // Sequential waits: each gives React another chance to render the dock
+    // eslint-disable-next-line no-await-in-loop
+    await withTimeout(waitForNextPaint, PAINT_WAIT_TIMEOUT_MS);
+  try {
+    return placeTabInDock(dock, webViewId, placement);
+  } catch (e) {
+    logger.warn(`Could not place dropped web view ${webViewId}: ${getErrorMessage(e)}`);
+    return false;
+  }
+}
+
 /** See {@link WebViewServiceShard.adoptWebView} */
 async function adoptWebView(
   savedWebViewDefinition: SavedWebViewDefinition,
   activateWithoutDocumentFocus: boolean | undefined = undefined,
+  placement: TabDropPlacement | undefined = undefined,
 ): Promise<WebViewId | undefined> {
   // Ahead of the seeding below, and of anything that reads the bundle: this method is reachable
   // from any process, so an unvalidated bundle would let an arbitrary caller write a state blob
@@ -4197,6 +4249,13 @@ async function adoptWebView(
   // Ahead of everything, including the state seeding below: a move that lands in a window on its
   // way out loses the web view outright, since its source tab closed before this window was asked
   throwIfWindowIsClosing(`adopt web view ${savedWebViewDefinition.id}`);
+  // A malformed placement is not worth failing the move over: the web view opens where a move from
+  // the tab menu puts it
+  const checkedPlacement = isTabDropPlacement(placement) ? placement : undefined;
+  if (placement !== undefined && !checkedPlacement)
+    logger.warn(
+      `Ignoring a malformed placement for adopted web view ${savedWebViewDefinition.id}: ${JSON.stringify(placement)}`,
+    );
   await waitForInitialize();
   await waitForLayoutLoadToSettle();
   // Again, because the wait above parks for as long as a load takes and this window's close can be
@@ -4227,13 +4286,28 @@ async function adoptWebView(
   const wasStateSeeded = !!stateToSeed;
   if (stateToSeed) setFullWebViewStateById(savedWebViewDefinition.id, stateToSeed);
   try {
+    // A dropped tab opens straight into the tab group it was dropped on, which is already right for
+    // an append and is where it stays if moving it further fails. `parentTabGroupId` falls back to
+    // the default placement, with a warning, when that tab group has gone.
     const adoptedId = await openOrReloadWebView(
       savedWebViewDefinition,
-      { type: 'tab' },
+      checkedPlacement
+        ? { type: 'tab', parentTabGroupId: checkedPlacement.tabGroupId }
+        : { type: 'tab' },
       getWebViewOptionsDefaults({}),
       false,
       activateWithoutDocumentFocus,
     );
+    if (
+      adoptedId &&
+      checkedPlacement &&
+      (checkedPlacement.kind === 'split' || checkedPlacement.nextTo) &&
+      !(await placeAdoptedTab(adoptedId, checkedPlacement))
+    )
+      // Info, not a warning: the adopt itself succeeded, and the reason was already logged
+      logger.info(
+        `Adopted web view ${adoptedId} stays in the tab group it opened into: its drop placement could not be applied`,
+      );
     // A provider that declines returns no id, which is a failed adopt like any other: the seed is
     // a write this window would not otherwise have made, and it persists as soon as it is made
     if (!adoptedId && wasStateSeeded)

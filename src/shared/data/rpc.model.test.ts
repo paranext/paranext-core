@@ -3,6 +3,7 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 import { JSONRPCErrorCode, JSONRPCResponse } from 'json-rpc-2.0';
 import {
+  deserializeMessage,
   describeWebSocketCloseEvent,
   describeWebSocketErrorEvent,
   INTENTIONAL_CLOSE_CODE,
@@ -695,5 +696,28 @@ describe('isRequestTimedOutError', () => {
     ).toBe(false);
     expect(isRequestTimedOutError(new Error('some unrelated failure'))).toBe(false);
     expect(isRequestTimedOutError(undefined)).toBe(false);
+  });
+});
+
+describe('request parameters across the wire', () => {
+  test('an `undefined` parameter arrives as `undefined`, not `null`', () => {
+    // Callers pass optional parameters as an explicit `undefined` (the web view router's move does,
+    // for an adopt with no drop placement), and the receiving method checks them against
+    // `undefined`: a `null` would read as a value that was sent
+    const send = vi.fn();
+    sendPayloadToWebSocket(makeFakeSocket(1, send), {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'object:WebViewService-3.adoptWebView',
+      params: [{ id: 'view-1' }, undefined, undefined],
+    });
+
+    const received = deserializeMessage(send.mock.calls[0][0]);
+
+    if (Array.isArray(received) || !('params' in received) || !Array.isArray(received.params))
+      throw new Error('expected a single request with positional parameters');
+    expect(received.params).toHaveLength(3);
+    expect(received.params[1]).toBeUndefined();
+    expect(received.params[2]).toBeUndefined();
   });
 });

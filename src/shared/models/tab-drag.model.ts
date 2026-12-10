@@ -38,7 +38,9 @@ export type TabGroupSplitSide = 'left' | 'right' | 'top' | 'bottom';
  * - `join` adds the tab to `tabGroupId`. With `nextTo`, it goes just before or after that tab (a drop
  *   on a tab header); without, it is appended as the last tab and activated (a drop on the center
  *   of the tab group's content, or on the empty remainder of its tab bar).
- * - `split` opens the tab in a new tab group on `side` of `tabGroupId`.
+ * - `split` opens the tab in a new tab group on `side` of `tabGroupId` — or, with `depth`, on that
+ *   side of the box `depth` levels above it, as rc-dock's own edge drop does for a drop very close
+ *   to an edge (a full-width row along the bottom of the window, for example).
  *
  * Its own type rather than the public `PanelLayout`, whose sides follow reading order and which
  * lands a tab elsewhere than the same drop inside the window would: see
@@ -50,7 +52,54 @@ export type TabDropPlacement =
       tabGroupId: string;
       nextTo?: { tabId: string; position: 'before-tab' | 'after-tab' };
     }
-  | { kind: 'split'; tabGroupId: string; side: TabGroupSplitSide };
+  | {
+      kind: 'split';
+      tabGroupId: string;
+      side: TabGroupSplitSide;
+      /**
+       * How many boxes above `tabGroupId` the split is made: absent or 0 splits beside the tab
+       * group, 1 splits the box that holds it, and so on. A depth past the outermost box splits the
+       * outermost box.
+       */
+      depth?: number;
+    };
+
+const TAB_GROUP_SPLIT_SIDES: readonly string[] = ['left', 'right', 'top', 'bottom'];
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Whether a value that arrived over the wire is a well-formed {@link TabDropPlacement}. The methods
+ * that take one are reachable from any process, and rc-dock does not reject a malformed placement:
+ * it misplaces the tab instead.
+ */
+export function isTabDropPlacement(value: unknown): value is TabDropPlacement {
+  if (typeof value !== 'object' || !value || !('kind' in value) || !('tabGroupId' in value))
+    return false;
+  if (!isNonEmptyString(value.tabGroupId)) return false;
+  if (value.kind === 'split')
+    return (
+      'side' in value &&
+      typeof value.side === 'string' &&
+      TAB_GROUP_SPLIT_SIDES.includes(value.side) &&
+      (!('depth' in value) ||
+        value.depth === undefined ||
+        (typeof value.depth === 'number' && Number.isInteger(value.depth) && value.depth >= 0))
+    );
+  if (value.kind !== 'join') return false;
+  if (!('nextTo' in value) || value.nextTo === undefined) return true;
+  const { nextTo } = value;
+  return (
+    typeof nextTo === 'object' &&
+    !!nextTo &&
+    'tabId' in nextTo &&
+    isNonEmptyString(nextTo.tabId) &&
+    'position' in nextTo &&
+    (nextTo.position === 'before-tab' || nextTo.position === 'after-tab')
+  );
+}
 
 /**
  * Where a new window opened by a tear-off goes. The main process turns this into window bounds: the
@@ -110,11 +159,7 @@ export type TabDropResolution = {
   pointerArrived: boolean;
   /**
    * Where the tab lands, or `undefined` for a point over no tab group (title bar, toolbar), which
-   * gets the same placement as a move from the tab menu.
-   *
-   * TODO(PT-5132): the main process does not act on a returned placement yet: a tab dropped into
-   * another window lands where "Move tab to window" puts it. Docking it at this placement comes
-   * with the cross-window drop.
+   * gets the same placement as a move from the tab menu
    */
   placement?: TabDropPlacement;
 };

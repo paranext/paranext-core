@@ -22,6 +22,7 @@ import {
   ScreenPoint,
   Size,
   TabDragOutcome,
+  TabDropPlacement,
   TabDropResolution,
 } from '@shared/models/tab-drag.model';
 import { WebViewId } from '@shared/models/web-view.model';
@@ -64,7 +65,7 @@ export type TabDragCancelReason =
 /** What a drag's release did, for the log and for tests */
 export type TabDragResult =
   | { kind: 'released-in-source' }
-  | { kind: 'dropped-in-window'; windowId: string }
+  | { kind: 'dropped-in-window'; windowId: string; placement?: TabDropPlacement }
   | { kind: 'torn-off'; placement: NewWindowPlacement }
   | { kind: 'tear-off-refused-window-would-close' }
   | { kind: 'cancelled'; reason: TabDragCancelReason }
@@ -137,7 +138,11 @@ export type TabDragSessionDeps = {
   toClientPoint: (windowId: string, point: ScreenPoint) => ClientPoint | undefined;
   targets: TabDragTargets;
   /** Move the web view into an existing window (the same move the tab menu makes) */
-  moveToWindow: (webViewId: WebViewId, windowId: string) => Promise<unknown>;
+  moveToWindow: (
+    webViewId: WebViewId,
+    windowId: string,
+    placement: TabDropPlacement | undefined,
+  ) => Promise<unknown>;
   /** Move the web view into a new window placed at the drop */
   moveToNewWindow: (webViewId: WebViewId, placement: NewWindowPlacement) => Promise<unknown>;
   ghost: TabDragGhost;
@@ -487,11 +492,8 @@ export class TabDragSessionController {
           TAB_DROP_POINTER_WAIT_MS,
         );
         if (resolution.pointerArrived) {
-          // TODO(PT-5132): dock the tab at `resolution.placement`, where the target window said it
-          // lands. Until then a placement it returns is not acted on, and the tab lands where "Move
-          // tab to window" puts it
-          await this.deps.moveToWindow(start.webViewId, windowId);
-          return { kind: 'dropped-in-window', windowId };
+          await this.deps.moveToWindow(start.webViewId, windowId, resolution.placement);
+          return { kind: 'dropped-in-window', windowId, placement: resolution.placement };
         }
         // Another application's window covers this one at the release point
         this.deps.log.debug(
