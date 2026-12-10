@@ -476,7 +476,7 @@ function describeReport(rows: ReportRow[]): DescribedReport {
 
   const described = rows.map((row) => {
     const label = ECOSYSTEM_LABEL[row.ecosystem];
-    const subject = npmKey(row);
+    const subject = `${row.name}@${row.version}`;
     const hasText = !!normalizeText(row.text);
     if (hasText) collectText(texts, row.text, label === 'npm' ? subject : `${subject} (${label})`);
     const noticeText = joinTexts(row.notices ?? []);
