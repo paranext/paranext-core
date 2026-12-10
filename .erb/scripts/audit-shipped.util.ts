@@ -37,9 +37,8 @@ const QUERY_TIMEOUT_MS = 60_000;
  */
 const CANARY = { name: 'minimist', version: '1.2.5', advisoryId: 'GHSA-xvch-5gv4-984h' };
 /**
- * The options that name Studio's files, as `util.parseArgs` takes them. Each is repeatable, as
- * `util.parseArgs` would otherwise keep the last of a repeated option silently, so that a repeat
- * can be refused.
+ * The options that name Studio's files, as `util.parseArgs` takes them. Each is declared repeatable
+ * so that a repeat can be refused: otherwise `util.parseArgs` keeps the last one silently.
  */
 const STUDIO_OPTIONS = {
   'studio-notices': { type: 'string', multiple: true },
