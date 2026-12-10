@@ -26,6 +26,7 @@ Read these when you need depth on a topic. Keep them in mind when writing or rev
 | Git and GitHub          | [Git-Guide.md](.context/standards/Git-Guide.md)                           | Branch structure, squash-merge, template merges              |
 | Electron upgrades       | [Electron-Upgrade-Guide.md](.context/standards/Electron-Upgrade-Guide.md) | Upgrading Electron and the Node.js it bundles across every repo: the pin rule, repo inventory, order of work, where it broke, verification |
 | Code Review             | [Code-Review-Guide.md](.context/standards/Code-Review-Guide.md)           | Reviewable, code-steward, review workflow, auto-merge        |
+| Contributor Guide       | [CONTRIBUTING-EXTENSIONS.md](CONTRIBUTING-EXTENSIONS.md)                  | For APMs who code and partner teams building Paratext 10 extensions with Claude Code: access, setup, the quality bar, review and merge, releases, getting help |
 | Current Epic            | [Current-Epic.md](.context/standards/Current-Epic.md)                     | What the current epic is, where it is articulated (roadmap, JIRA sprint board, Discord), is work item in epic? |
 | Security                | [Security-Guide.md](.context/standards/Security-Guide.md)                 | CSP, module import restrictions, extension sandboxing        |
 | PT9 Feature Inventory   | [paratext-9-features/](.context/research/paratext-9-features/README.md) | Catalogue of Paratext 9 features (entry points, forms, classes, sources) — used by `/investigate-prd` |
