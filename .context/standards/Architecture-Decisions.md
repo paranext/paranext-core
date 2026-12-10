@@ -4333,7 +4333,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     race where the checksum and the database are published at different moments.
   - Committed checksums in core. Rejected: a pinned commit already fixes the bytes, so a second copy
     of the checksum is one more value to keep in step with the first.
-  - Reading the revision inside `download-db.ts`. Rejected: the helper lives with the other
+  - Locating and validating the revision inside `download-db.ts`. Rejected: the helper lives with the other
     `dev-packages.json` helpers so bare `node` scripts can load it (standard library only,
     loadable with type stripping), and the extension's `ts-node` loads it from `.erb/scripts/` at runtime.
 - **Consequences:** Every database update is a reviewed core PR that changes the hash, made in the

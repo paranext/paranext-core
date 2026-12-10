@@ -399,7 +399,45 @@ describe('fetchRemoteChecksum', () => {
   });
 });
 
+/** `new database\n`, compressed with `xz -C crc32`. */
+const VALID_XZ_BASE64 =
+  '/Td6WFoAAAFpIt42AgAhARYAAAB0L+WjAQAMbmV3IGRhdGFiYXNlCgAAAAAggxXbAAEhDXXcqNKQQpkNAQAAAAABWVo=';
+
 describe('extractXzFile', () => {
+  it('decompresses over an existing lexical.db and leaves no .part', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    const dbPath = path.join(dir, 'lexical.db');
+    fs.writeFileSync(xzPath, Buffer.from(VALID_XZ_BASE64, 'base64'));
+    fs.writeFileSync(dbPath, 'previous good database');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await expect(extractXzFile(xzPath)).resolves.toBe(dbPath);
+
+    expect(fs.readFileSync(dbPath, 'utf8')).toBe('new database\n');
+    expect(fs.existsSync(`${dbPath}.part`)).toBe(false);
+  });
+
+  it('a rename that fails reports how to recover and leaves an existing lexical.db untouched', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    const dbPath = path.join(dir, 'lexical.db');
+    fs.writeFileSync(xzPath, Buffer.from(VALID_XZ_BASE64, 'base64'));
+    fs.writeFileSync(dbPath, 'previous good database');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('EPERM: operation not permitted');
+    });
+
+    await expect(extractXzFile(xzPath)).rejects.toThrow(
+      `Could not replace ${dbPath}: EPERM: operation not permitted. Close anything`,
+    );
+
+    expect(fs.readFileSync(dbPath, 'utf8')).toBe('previous good database');
+    expect(fs.existsSync(`${dbPath}.part`)).toBe(false);
+  });
+
   it('a decompression that fails partway leaves an existing lexical.db untouched and no .part', async () => {
     const dir = makeTempDir();
     const xzPath = path.join(dir, 'lexical.db.xz');

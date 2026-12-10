@@ -28,6 +28,17 @@ const DEV_PACKAGES_JSON_PATH = path.join(__dirname, '..', '..', '..', '..', 'dev
 /** Written beside the decompressed DB: the checksum of the `.xz` it was decompressed from. */
 const EXTRACTED_MARKER_SUFFIX = '.source';
 
+/** A file being written is staged at its own path plus this suffix until it is complete. */
+const PARTIAL_FILE_SUFFIX = '.part';
+
+/** The DB is downloaded to its own path plus this suffix and moved into place once verified. */
+const DOWNLOAD_STAGING_SUFFIX = '.download';
+
+/** Where the `.xz` at `xzPath` is decompressed to. */
+function decompressedPathFor(xzPath: string): string {
+  return xzPath.replace(/\.xz$/, '');
+}
+
 /** Subdirectory within {@link DEPENDENCIES_REPO} that holds the DB and checksum files. */
 const DEPENDENCIES_SUBDIR = 'lexical-db';
 
@@ -190,7 +201,7 @@ export function downloadFile(url: string, destination: string): Promise<void> {
     // leave the packaged extension carrying the database with no attribution. On Windows it is
     // worse still: the unlink races an asynchronous `close()`, and losing that race leaves the
     // truncated body in place under the real name.
-    const staged = `${destination}.part`;
+    const staged = `${destination}${PARTIAL_FILE_SUFFIX}`;
 
     // Created only once a 200 response is in hand, not up front, so the redirect path can re-enter
     // this handler without piping into a stream it has already closed.
@@ -400,8 +411,8 @@ export function downloadFile(url: string, destination: string): Promise<void> {
  * @returns Promise resolving to the path of the extracted file
  */
 export async function extractXzFile(filePath: string): Promise<string> {
-  const outputFile = filePath.replace(/\.xz$/, '');
-  const partPath = `${outputFile}.part`;
+  const outputFile = decompressedPathFor(filePath);
+  const partPath = `${outputFile}${PARTIAL_FILE_SUFFIX}`;
   let writeStream: fs.WriteStream | undefined;
   try {
     console.log(`Extracting ${filePath} using xz-decompress...`);
@@ -638,13 +649,13 @@ const MAX_DB_DOWNLOAD_ATTEMPTS = 2;
 /**
  * Downloads the DB to a staging file, verifies it, and only then moves it over `localDbPath`, so a
  * failed or mismatched download leaves the previous `.xz` (and the `lexical.db` decompressed from
- * it) untouched. A mismatch is retried once with a freshly fetched checksum: the checksum and the
- * DB come from two hosts that cache separately, and can briefly disagree after an update.
+ * it) untouched. A mismatch is retried once, fetching the checksum again too: the files at a pinned
+ * commit never change, so a mismatch means one of the two transfers was corrupted or cut short.
  *
  * @returns The checksum of the file now at `localDbPath`
  */
 async function downloadVerified(
-  urls: {
+  request: {
     dbUrl: string;
     checksumUrl: string;
     remoteChecksum: string;
@@ -653,14 +664,14 @@ async function downloadVerified(
   },
   deps: DownloadDeps,
 ): Promise<string> {
-  const stagedPath = `${urls.localDbPath}.download`;
-  let expected = urls.remoteChecksum;
+  const stagedPath = `${request.localDbPath}${DOWNLOAD_STAGING_SUFFIX}`;
+  let expected = request.remoteChecksum;
   for (let attempt = 1; attempt <= MAX_DB_DOWNLOAD_ATTEMPTS; attempt += 1) {
     // Each attempt depends on the previous one's outcome, so they cannot run in parallel.
     /* eslint-disable no-await-in-loop */
-    if (attempt > 1) expected = await deps.fetchRemoteChecksum(urls.checksumUrl);
-    deps.log(`Downloading ${urls.dbUrl}...`);
-    await deps.downloadFile(urls.dbUrl, stagedPath);
+    if (attempt > 1) expected = await deps.fetchRemoteChecksum(request.checksumUrl);
+    deps.log(`Downloading ${request.dbUrl}...`);
+    await deps.downloadFile(request.dbUrl, stagedPath);
     let actual: string;
     try {
       actual = await deps.calculateChecksum(stagedPath);
@@ -671,9 +682,9 @@ async function downloadVerified(
     /* eslint-enable no-await-in-loop */
     if (actual === expected) {
       try {
-        deps.renameFile(stagedPath, urls.localDbPath);
+        deps.renameFile(stagedPath, request.localDbPath);
       } catch (error) {
-        throw replaceFailedError(urls.localDbPath, error);
+        throw replaceFailedError(request.localDbPath, error);
       }
       deps.log('Checksum verification passed.');
       return actual;
@@ -682,7 +693,7 @@ async function downloadVerified(
     deps.warn(`Downloaded DB checksum ${actual} does not match the published ${expected}.`);
   }
   throw new Error(
-    `The downloaded lexical DB did not match the checksum published at ${urls.revision} after ${MAX_DB_DOWNLOAD_ATTEMPTS} attempts. Your existing DB was left unchanged. This usually means a corrupted or interrupted transfer, so try again. If it keeps failing, the files published at that commit of the ${DEPENDENCIES_REPO} repository may be bad.`,
+    `The downloaded lexical DB did not match the checksum published at ${request.revision} after ${MAX_DB_DOWNLOAD_ATTEMPTS} attempts. Your existing DB was left unchanged. This usually means a corrupted or interrupted transfer, so try again. If it keeps failing, the files published at that commit of the ${DEPENDENCIES_REPO} repository may be bad.`,
   );
 }
 
@@ -740,9 +751,11 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     const dbUrl = `${mediaBaseUrl}/${dbFilename}`;
 
     // A killed run can leave its staging files behind. They sit in a directory that local
-    // installers copy, so they are removed whether or not this run downloads.
-    deps.removeFile(`${localDbPath}.download`);
-    deps.removeFile(`${localDbPath}.download.part`);
+    // installers copy, so they are removed whether or not this run downloads or decompresses.
+    const extractedPath = decompressedPathFor(localDbPath);
+    deps.removeFile(`${localDbPath}${DOWNLOAD_STAGING_SUFFIX}`);
+    deps.removeFile(`${localDbPath}${DOWNLOAD_STAGING_SUFFIX}${PARTIAL_FILE_SUFFIX}`);
+    deps.removeFile(`${extractedPath}${PARTIAL_FILE_SUFFIX}`);
 
     // The checksum of the .xz that will be on disk when this block finishes.
     let xzChecksum = await localChecksumOrUndefined(localDbPath, deps);
@@ -758,12 +771,12 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
 
     // The decompressed DB is trusted only when the marker says it came from this exact .xz. An
     // existing lexical.db alone is not evidence: it may be truncated, or from an older .xz.
-    const extractedPath = localDbPath.replace(/\.xz$/, '');
     const markerPath = `${extractedPath}${EXTRACTED_MARKER_SUFFIX}`;
     const marker = deps.readTextFile(markerPath)?.trim();
-    if (!deps.fileExists(extractedPath) || marker !== xzChecksum) {
+    const extractedExists = deps.fileExists(extractedPath);
+    if (!extractedExists || marker !== xzChecksum) {
       deps.log(
-        marker === undefined || !deps.fileExists(extractedPath)
+        marker === undefined || !extractedExists
           ? 'Decompressing the DB...'
           : 'The decompressed DB does not match the downloaded file; decompressing again...',
       );

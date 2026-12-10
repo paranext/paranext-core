@@ -218,13 +218,16 @@ describe('runDownload', () => {
       [MARKER_PATH]: 'abc123\n',
       [STAGED_PATH]: 'partial',
       [`${STAGED_PATH}.part`]: 'partial',
+      [`${EXTRACTED_PATH}.part`]: 'partial',
     });
     const deps = makeDeps({ ...fileDeps, calculateChecksum: vi.fn(async () => 'abc123') });
     await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
     expect(downloadedUrls(deps).filter(isDbUrl)).toHaveLength(0);
     expect(files.has(STAGED_PATH)).toBe(false);
     expect(files.has(`${STAGED_PATH}.part`)).toBe(false);
+    expect(files.has(`${EXTRACTED_PATH}.part`)).toBe(false);
     expect(files.get(XZ_PATH)).toBe('xz');
+    expect(files.get(EXTRACTED_PATH)).toBe('db');
   });
 
   it('local file present + matching checksum + missing extracted file: extracts', async () => {
@@ -274,7 +277,7 @@ describe('runDownload', () => {
     ).rejects.toThrow(`published at ${REVISION} after 2 attempts`);
   });
 
-  it('checksum race: a mismatch is retried with a fresh checksum and then accepted', async () => {
+  it('a mismatch is retried with a fresh checksum and then accepted', async () => {
     // A first attempt that fails verification is retried once with a freshly fetched checksum.
     const { files, deps: fileDeps } = makeFileDeps();
     const deps = makeDeps({
@@ -288,8 +291,8 @@ describe('runDownload', () => {
         .mockResolvedValueOnce('new-hash')
         .mockResolvedValueOnce('new-hash'),
     });
-    // The first checksum fetched is stale while the downloaded file is already the new one, so the
-    // first comparison fails; the re-fetched checksum agrees with the second download.
+    // The first comparison fails, as it would after a corrupted transfer of either file; the
+    // re-fetched checksum agrees with the second download.
     await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
     expect(deps.fetchRemoteChecksum).toHaveBeenCalledTimes(2);
     expect(downloadedUrls(deps).filter(isDbUrl)).toHaveLength(2);

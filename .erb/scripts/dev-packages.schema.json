@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "DevPackagesConfig",
-  "description": "Configuration for development repositories staged into `dev-packages/staging/` for `file:` consumption by this repo, and for repositories that individual files are downloaded from at install time. The DevRepo and DevPackage types in stage-dev-packages.ts mirror this schema — if you change one, update the other.",
+  "description": "Configuration for development repositories staged into `dev-packages/staging/` for `file:` consumption by this repo, and for repositories that individual files are downloaded from at install time. The DevRepo and DevPackage types in stage-dev-packages.ts, and the FileRepo checks in getFileRepoRevision in stage-dev-packages.util.ts, mirror this schema — if you change one, update the other.",
   "type": "object",
   "required": ["repos"],
   "additionalProperties": false,
