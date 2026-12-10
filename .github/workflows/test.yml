@@ -569,8 +569,8 @@ jobs:
 
       # `!cancelled()` means this uploads snaps from a failed packaging step, sandbox check, metadata
       # check or start check as well as passing ones, so the name states which it is:
-      # `app-linux-test` passed, `app-linux-test-failed-check` did not. Download the plain name when you want a
-      # working snap, the suffixed one when you want to unsquash the build that failed.
+      # `app-linux-test` passed, `app-linux-test-failed-check` did not. Download the plain name when
+      # you want a working snap, the suffixed one when you want to unsquash the build that failed.
       - name: Upload Linux artifacts
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 90

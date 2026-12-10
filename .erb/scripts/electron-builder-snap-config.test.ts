@@ -313,6 +313,19 @@ function stepRunsSnapStartCheck(step: WorkflowStep): boolean {
   );
 }
 
+/**
+ * The `retry` shell function defined in a script, its lines trimmed so indentation does not count,
+ * or `undefined` when the script defines none. From its `retry() {` line to the first line that is
+ * only `}`.
+ */
+function extractRetryFunction(script: string): string[] | undefined {
+  const lines = script.split('\n').map((line) => line.trim());
+  const start = lines.indexOf('retry() {');
+  if (start < 0) return undefined;
+  const end = lines.indexOf('}', start);
+  return end < 0 ? undefined : lines.slice(start, end + 1);
+}
+
 /** Whether each workflow that should start its snap has a step that does, named for failures. */
 function readWorkflowSnapStartChecks(): { workflow: string; starts: boolean }[] {
   return SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({
@@ -437,6 +450,18 @@ describe('electron-builder snap configuration', () => {
     expect(readWorkflowSnapStartChecks()).toEqual(
       SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({ workflow, starts: true })),
     );
+  });
+
+  it("keeps the start script's store retry identical to the snap-tools step's", () => {
+    // The script carries its own copy because the snap-tools step runs before checkout and cannot
+    // source it. Both guard the same snap store, so a fix to one copy belongs in the other.
+    const script = readFileSync(path.join(REPO_ROOT, SNAP_START_SCRIPT), 'utf8');
+    const [{ step }] = readSnapToolsSteps();
+    const stepRun = typeof step?.run === 'string' ? step.run : '';
+
+    const scriptRetry = extractRetryFunction(script);
+    expect(scriptRetry).toBeDefined();
+    expect(scriptRetry).toEqual(extractRetryFunction(stepRun));
   });
 
   it('can tell a step that runs the start check from one that only names it', () => {

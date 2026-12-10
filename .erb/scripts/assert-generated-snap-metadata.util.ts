@@ -216,7 +216,7 @@ export function parseVersionNeeds(readelfOutput: string): string[] {
 /** `e_machine` value of x86-64 in the ELF header. */
 const ELF_MACHINE_X86_64 = 0x3e;
 
-/** Bytes of the ELF header `isX8664Elf` reads: through `e_machine` at offset 18. */
+/** Bytes of the ELF header `isAmd64Elf` reads: through `e_machine` at offset 18. */
 const ELF_HEADER_BYTES_READ = 20;
 
 /**
@@ -224,7 +224,7 @@ const ELF_HEADER_BYTES_READ = 20;
  * an amd64 snap loads. Files for other processors (an npm prebuild can carry several) are never
  * loaded, so what they need does not matter.
  */
-export function isX8664Elf(header: Buffer): boolean {
+export function isAmd64Elf(header: Buffer): boolean {
   return (
     header.length >= ELF_HEADER_BYTES_READ &&
     header[0] === 0x7f &&
@@ -267,9 +267,9 @@ const GLIBC_PRIVATE = 'GLIBC_PRIVATE';
  * file's needs and the snap's `base`. An empty array means every file loads on that base.
  *
  * A file built on a newer Ubuntu than `base` can need a C or C++ library version the base lacks,
- * and then refuses to load ("GLIBC_2.38 not found") only when the app reaches it. That is what
- * tying the build machine to the base used to rule out; this checks the files themselves instead,
- * whatever put them in the snap.
+ * and then refuses to load ("GLIBC_2.38 not found") only when the app reaches it. The build machine
+ * is free to be a newer Ubuntu than the base, so this checks the files themselves, whatever put
+ * them in the snap.
  */
 export function checkSystemLibraryVersions(needs: ElfVersionNeeds[], base: string): string[] {
   const limits = SYSTEM_LIBRARY_LIMITS_BY_BASE[base];
@@ -311,8 +311,8 @@ export function checkSystemLibraryVersions(needs: ElfVersionNeeds[], base: strin
       : [
           `${file} needs ${tooNew.join(', ')}, but ${base} provides at most GLIBC_${limits.glibc}, ` +
             `GLIBCXX_${limits.glibcxx} and CXXABI_${limits.cxxabi}, so it fails to load in the ` +
-            'snap. It was built on a ' +
-            'newer Ubuntu than the base -- the build machine, if this build compiled or copied it.',
+            'snap. It was built on a newer Ubuntu than the base -- the build machine, if this ' +
+            'build compiled or copied it.',
         ];
   });
 }
@@ -361,7 +361,7 @@ export function readSnapElfVersionNeeds(snapPath: string): ElfVersionNeeds[] {
     }
 
     return listRegularFiles(workDir)
-      .filter((file) => isX8664Elf(readFileHeader(file)))
+      .filter((file) => isAmd64Elf(readFileHeader(file)))
       .map((file) => {
         let output: string;
         try {

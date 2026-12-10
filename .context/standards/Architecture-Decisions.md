@@ -11992,8 +11992,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `core22`. Three checks hold it. `.erb/scripts/electron-builder-snap-config.test.ts` asserts the
   filter and that all three snap-building workflows use the same explicit `ubuntu-NN.NN` label.
   `.erb/scripts/assert-generated-snap-metadata.ts` fails a build whose snap has `libicu*` in the
-  data provider's folder, or any x86-64 native file that needs a newer `GLIBC_` or `GLIBCXX_`
-  version than the base provides (`SYSTEM_LIBRARY_LIMITS_BY_BASE` in
+  data provider's folder, or any x86-64 native file that needs a newer `GLIBC_`, `GLIBCXX_` or
+  `CXXABI_` version than the base provides (`SYSTEM_LIBRARY_LIMITS_BY_BASE` in
   `.erb/scripts/snap-platform-pairing.ts`) — that keeps the coupling the runner-equals-base rule
   used to prevent from coming back through any other native file, such as a native npm module
   rebuilt on the runner. And `.erb/scripts/start-snap-and-wait-for-data-provider.sh`, run in

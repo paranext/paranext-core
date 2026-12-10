@@ -7,7 +7,7 @@ import {
   checkGeneratedSnapMetadata,
   checkNoBuildMachineIcu,
   checkSystemLibraryVersions,
-  isX8664Elf,
+  isAmd64Elf,
   parseVersionNeeds,
   parseSnapListing,
   readGeneratedSnapBase,
@@ -403,7 +403,7 @@ describe('parseVersionNeeds', () => {
   });
 });
 
-describe('isX8664Elf', () => {
+describe('isAmd64Elf', () => {
   /** The first 20 bytes of an ELF header: magic, class, data, version, padding, type, machine. */
   function elfHeader(elfClass: number, machine: number): Buffer {
     const header = Buffer.alloc(20);
@@ -415,18 +415,18 @@ describe('isX8664Elf', () => {
   }
 
   it('accepts a 64-bit x86-64 ELF file', () => {
-    expect(isX8664Elf(elfHeader(2, 0x3e))).toBe(true);
+    expect(isAmd64Elf(elfHeader(2, 0x3e))).toBe(true);
   });
 
   it('rejects an ELF file for another processor, which the snap never loads', () => {
     // An npm prebuild can carry arm64 binaries beside the x86-64 one.
-    expect(isX8664Elf(elfHeader(2, 0xb7))).toBe(false);
+    expect(isAmd64Elf(elfHeader(2, 0xb7))).toBe(false);
   });
 
   it('rejects a 32-bit ELF file and a file that is not ELF at all', () => {
-    expect(isX8664Elf(elfHeader(1, 0x3e))).toBe(false);
-    expect(isX8664Elf(Buffer.from('#!/bin/sh\necho not an ELF file\n'))).toBe(false);
-    expect(isX8664Elf(Buffer.from([0x7f, 0x45]))).toBe(false);
+    expect(isAmd64Elf(elfHeader(1, 0x3e))).toBe(false);
+    expect(isAmd64Elf(Buffer.from('#!/bin/sh\necho not an ELF file\n'))).toBe(false);
+    expect(isAmd64Elf(Buffer.from([0x7f, 0x45]))).toBe(false);
   });
 });
 
