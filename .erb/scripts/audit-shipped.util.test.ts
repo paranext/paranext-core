@@ -7,10 +7,10 @@ import {
   exitCodeFor,
   formatReport,
   getShippedRows,
-  parseArgs,
   postBulkAdvisories,
   queryAdvisories,
   readOptions,
+  readStudioArgs,
 } from './audit-shipped.util';
 import type { Advisory, QueryAdvisories, TargetResult } from './audit-shipped.util';
 import { npmKey } from './third-party-notices/compare';
@@ -271,31 +271,35 @@ describe('postBulkAdvisories', () => {
   });
 });
 
-describe('parseArgs', () => {
+describe('readStudioArgs', () => {
   const notices = path.resolve('/studio/THIRD-PARTY-NOTICES.md');
   const lock = path.resolve('/studio/THIRD-PARTY-NOTICES.lock.json');
 
   it('returns undefined without options', () => {
-    expect(parseArgs([])).toBe(undefined);
+    expect(readStudioArgs([])).toBe(undefined);
   });
 
   it('reads both options, spaced or with =', () => {
-    expect(parseArgs(['--studio-notices', notices, `--studio-lock=${lock}`])).toEqual({
+    expect(readStudioArgs(['--studio-notices', notices, `--studio-lock=${lock}`])).toEqual({
       notices,
       lock,
     });
   });
 
   it.each([
-    [['--extension', 'a=b'], /unknown option/],
+    [['--extension', 'a=b'], /Unknown option '--extension'/],
+    [[notices], /Unexpected argument/],
     [['--studio-notices', notices], /together/],
     [['--studio-lock', lock], /together/],
-    [['--studio-notices'], /needs a path/],
-    [['--studio-notices', '--studio-lock', lock], /needs a path/],
+    [['--studio-notices'], /argument missing/],
+    [['--studio-notices=', '--studio-lock', lock], /--studio-notices needs a path/],
+    [['--studio-notices', '--studio-lock', lock], /'--studio-notices' argument is ambiguous/],
+    [['--studio-notices=--studio-lock', '--studio-lock', lock], /absolute path/],
     [['--studio-notices', 'notices.md', '--studio-lock', lock], /absolute/],
     [['--studio-notices', notices, '--studio-notices', notices], /more than once/],
+    [['--studio-notices', notices, `--studio-notices=${notices}`], /more than once/],
   ])('throws on %j', (argv, message) => {
-    expect(() => parseArgs(argv)).toThrow(message);
+    expect(() => readStudioArgs(argv)).toThrow(message);
   });
 });
 

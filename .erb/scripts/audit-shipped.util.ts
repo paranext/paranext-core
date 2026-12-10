@@ -11,6 +11,7 @@
 import fs from 'fs';
 import path from 'path';
 import semver from 'semver';
+import { parseArgs } from 'util';
 import { npmKey } from './third-party-notices/compare';
 import { diffDocument, readLock, sha256 } from './third-party-notices/lock';
 import { messageOf, readJsonFile } from './third-party-notices/read-json';
@@ -250,27 +251,34 @@ export async function postBulkAdvisories(payload: Record<string, string[]>): Pro
  * `--option <path>` or `--option=<path>` with an absolute path.
  *
  * @returns `undefined` when neither is given.
- * @throws On an unknown, repeated, incomplete or relative option.
+ * @throws On an unknown, repeated, incomplete or relative option, or a value that starts with `-`
+ *   and is not written as `--option=<value>`.
  */
-export function parseArgs(argv: string[]): StudioOptions | undefined {
-  const values = new Map<string, string>();
-  let index = 0;
-  while (index < argv.length) {
-    const arg = argv[index];
-    const equals = arg.indexOf('=');
-    const name = equals < 0 ? arg : arg.slice(0, equals);
-    if (name !== '--studio-notices' && name !== '--studio-lock')
-      throw new Error(`unknown option ${arg}`);
-    if (values.has(name)) throw new Error(`${name} is given more than once`);
-    const value = equals < 0 ? argv[index + 1] : arg.slice(equals + 1);
-    if (!value || value.startsWith('--')) throw new Error(`${name} needs a path`);
-    if (!path.isAbsolute(value)) throw new Error(`${name} needs an absolute path, not ${value}`);
-    values.set(name, value);
-    index += equals < 0 ? 2 : 1;
-  }
-  const notices = values.get('--studio-notices');
-  const lock = values.get('--studio-lock');
+export function readStudioArgs(argv: string[]): StudioOptions | undefined {
+  // `multiple` keeps every value of a repeated option, which would otherwise keep the last one
+  // silently, so the repeat can be refused.
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      'studio-notices': { type: 'string', multiple: true },
+      'studio-lock': { type: 'string', multiple: true },
+    },
+    strict: true,
+  });
+  const readPath = (name: 'studio-notices' | 'studio-lock') => {
+    const given = values[name];
+    if (!given) return undefined;
+
+    if (given.length > 1) throw new Error(`--${name} is given more than once`);
+    const [value] = given;
+    if (!value) throw new Error(`--${name} needs a path`);
+    if (!path.isAbsolute(value)) throw new Error(`--${name} needs an absolute path, not ${value}`);
+    return value;
+  };
+  const notices = readPath('studio-notices');
+  const lock = readPath('studio-lock');
   if (!notices && !lock) return undefined;
+
   if (!notices || !lock)
     throw new Error('--studio-notices and --studio-lock must be given together');
   return { notices, lock };
@@ -283,7 +291,7 @@ export function parseArgs(argv: string[]): StudioOptions | undefined {
  * own config and hand the script nothing, which would audit core alone and could exit 0. npm leaves
  * the option in the environment as `npm_config_studio_notices`, so its presence is refused.
  *
- * @throws When npm took an option meant for the script, or as `parseArgs` does.
+ * @throws When npm took an option meant for the script, or as `readStudioArgs` does.
  */
 export function readOptions(
   argv: string[],
@@ -298,7 +306,7 @@ export function readOptions(
         `passing ${taken.length === 1 ? 'it' : 'them'} to this script. Pass the options after ` +
         '`--`: `npm run audit:shipped -- --studio-notices <path> --studio-lock <path>`.',
     );
-  return parseArgs(argv);
+  return readStudioArgs(argv);
 }
 
 /** Reads Studio's notices, refusing a document that is not the one its lock was written beside. */
