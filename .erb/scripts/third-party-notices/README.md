@@ -294,6 +294,7 @@ merges the checkout's packages into the npm set; its rows are keyed like any oth
 | `separate-programs.ts`           | Third-party programs redistributed as separate executables, and their evidence   |
 | `external-extensions.ts`         | Extension zips packed from other repositories: omissions, and named checkouts    |
 | `external-extension-packages.ts` | The packages an itemized checkout's bundles ship, with its guards                |
+| `read-external-listings.ts`      | Reads a notices document's extension listings back, for `npm run audit:shipped`  |
 | `license-pointers.ts`            | Refuses a `.LICENSE.txt` pointer whose file does not ship                        |
 | `platform-provided.ts`           | Packages the platform supplies to extensions at run time                         |
 
@@ -316,3 +317,9 @@ merges the checkout's packages into the npm set; its rows are keyed like any oth
   nowhere else. Put one whose inputs are committed files in `assertCommittedPolicyGates` (`main.ts`),
   which both paths call; put one that reads the build or a directory on the shipping-set path
   explicitly, scoped to what that platform packages, as `assertExternalExtensionsRecorded` is.
+- **The extension listings are read back.** `npm run audit:shipped` takes a downstream product's
+  rendered notices and reads the "Extensions packed from other repositories" section with
+  `read-external-listings.ts`. The listings travel in that document because it is the one the
+  product already ships and hash-checks against its lock. So a wording change in `render.ts` changes
+  what the reader accepts. The reader renders what it read and compares it to the original lines,
+  so a mismatch makes the audit report those listings as not covered, never as clean.
