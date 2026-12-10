@@ -2,6 +2,9 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import { sendCommandFromPageWithoutWaiting, waitForDockLayoutLoaded } from './helpers';
 
+/** A small React web view every build ships, which the "+" button opens */
+export const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
+
 /** The global overlay rc-dock positions over whatever drop target the pointer is on. */
 export const DROP_INDICATOR = '.dock-layout > .dock-drop-indicator';
 
@@ -14,7 +17,12 @@ export type TabBar = { panelId: string; tabIds: string[] };
 /** A viewport point, as the mouse sees it. */
 export type Point = { x: number; y: number };
 
-/** Each dock panel's id and the web view ids of its tabs, in DOM order. */
+/**
+ * Each dock panel's id and the web view ids of the tabs drawn in its tab bar, in DOM order.
+ *
+ * Only the bar: a Power-mode tab group that does not fit its bar draws some tabs only in its
+ * overflow list, and those are not here. {@link readPanelTabs} reads both.
+ */
 export async function readBars(page: Page): Promise<TabBar[]> {
   return page.locator('.dock-panel[data-dockid]').evaluateAll((panels) =>
     panels.map((panel) => ({
@@ -26,9 +34,143 @@ export async function readBars(page: Page): Promise<TabBar[]> {
   );
 }
 
-/** The web view ids of one panel's tabs, in DOM order; empty if there is no such panel. */
+/**
+ * The web view ids of the tabs drawn in one panel's tab bar, in DOM order; empty if there is no
+ * such panel. Like {@link readBars}, this leaves out tabs that are only in the overflow list.
+ */
 export async function tabIdsOf(page: Page, panelId: string): Promise<string[]> {
   return (await readBars(page)).find((bar) => bar.panelId === panelId)?.tabIds ?? [];
+}
+
+/**
+ * The Power-mode overflow list while it is open. Radix renders the list only while it is open, and
+ * marks it `data-state="closed"` for the length of its closing animation.
+ */
+export const OPEN_OVERFLOW_LIST = '.power-tab-overflow-list[data-state="open"]';
+
+/** One row of the open overflow list, for the tab showing `webViewId`. */
+export function overflowRow(page: Page, webViewId: string): Locator {
+  return page.locator(`${OPEN_OVERFLOW_LIST} li.dock-dropdown-menu-item`, {
+    has: page.locator(`[data-web-view-id="${webViewId}"]`),
+  });
+}
+
+/**
+ * Open the Power-mode overflow list of the panel `panelId` by clicking its overflow button, and
+ * answer the open list. Throws if the panel has no overflow button, i.e. all its tabs fit its bar.
+ */
+export async function openOverflowList(page: Page, panelId: string): Promise<Locator> {
+  const button = panelLocator(page, panelId).locator('.dock-nav-operations .dock-nav-more');
+  const list = page.locator(OPEN_OVERFLOW_LIST);
+  await expect(async () => {
+    if ((await button.count()) === 0)
+      throw new Error(`panel ${panelId} has no overflow button: all its tabs fit its bar`);
+    if ((await list.count()) === 0) await button.click();
+    await expect(list).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  return list;
+}
+
+/**
+ * Close the open overflow list, if any, with Escape pressed on the list itself, and wait until it
+ * is gone. Pressed on the list because the window's focus can be inside a web view's frame, which a
+ * key pressed on the page would go to instead.
+ */
+export async function closeOverflowList(page: Page): Promise<void> {
+  const list = page.locator(OPEN_OVERFLOW_LIST);
+  if ((await list.count()) > 0) await list.press('Escape');
+  await expect(page.locator('.power-tab-overflow-list')).toHaveCount(0, { timeout: 5_000 });
+}
+
+/** The web view ids of the open overflow list's rows, in order. */
+export async function readOverflowListIds(page: Page): Promise<string[]> {
+  return page
+    .locator(`${OPEN_OVERFLOW_LIST} li.dock-dropdown-menu-item`)
+    .evaluateAll((rows) =>
+      rows.map(
+        (row) => row.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? '',
+      ),
+    );
+}
+
+/** A panel's tabs: those drawn in its tab bar and those only in its overflow list, each in order. */
+export type PanelTabs = { bar: string[]; list: string[] };
+
+/**
+ * The web view ids of the panel's tabs drawn in its bar, and of those only in its overflow list.
+ * Opens the list to read it and closes it again; `list` is empty when the panel has no overflow
+ * button. Throws if the bar changed while the list was being read.
+ */
+export async function readPanelTabs(page: Page, panelId: string): Promise<PanelTabs> {
+  const bar = await tabIdsOf(page, panelId);
+  const hasOverflowButton =
+    (await panelLocator(page, panelId)
+      .locator('.dock-nav-operations:not(.dock-nav-operations-hidden) .dock-nav-more')
+      .count()) > 0;
+  if (!hasOverflowButton) return { bar, list: [] };
+  await openOverflowList(page, panelId);
+  const list = await readOverflowListIds(page);
+  await closeOverflowList(page);
+  const barAfter = await tabIdsOf(page, panelId);
+  if (barAfter.join() !== bar.join())
+    throw new Error(
+      `panel ${panelId}'s bar changed while its overflow list was read: ` +
+        `${bar.join()} -> ${barAfter.join()}`,
+    );
+  return { bar, list };
+}
+
+/** The web view id of the active tab of the panel `panelId`, or `undefined` if none is drawn. */
+export async function activeTabIdOf(page: Page, panelId: string): Promise<string | undefined> {
+  const active = panelLocator(page, panelId).locator(
+    '.dock-nav-list .dock-tab-active [data-web-view-id]',
+  );
+  if ((await active.count()) === 0) return undefined;
+  return (await active.first().getAttribute('data-web-view-id')) ?? undefined;
+}
+
+/**
+ * Activate the Power-mode tab showing `webViewId`, whether its header is drawn in a tab bar or only
+ * in an overflow list: click the header in the bar if it is there, otherwise open the overflow list
+ * of each panel that has one until a row for it shows up, and click that row's name. Waits until
+ * the tab is its panel's active tab, drawn in the bar.
+ */
+export async function activateTab(page: Page, webViewId: string): Promise<void> {
+  const inBar = page.locator('.dock-nav-list .dock-tab-btn', {
+    has: page.locator(`.platform-tab-title[data-web-view-id="${webViewId}"]`),
+  });
+  if ((await inBar.count()) > 0) {
+    await inBar.first().locator('.platform-tab-title-text').click();
+  } else {
+    const panelIds = await page
+      .locator('.dock-panel[data-dockid]:has(.dock-nav-operations .dock-nav-more)')
+      .evaluateAll((panels) => panels.map((panel) => panel.getAttribute('data-dockid') ?? ''));
+    let found = false;
+    for (let index = 0; index < panelIds.length && !found; index++) {
+      // Sequential on purpose: only one overflow list can be open at a time
+      // eslint-disable-next-line no-await-in-loop
+      await openOverflowList(page, panelIds[index]);
+      const row = overflowRow(page, webViewId);
+      // Sequential on purpose: the row is looked for in the list just opened
+      // eslint-disable-next-line no-await-in-loop
+      if ((await row.count()) > 0) {
+        // Sequential on purpose: the loop ends once the row is clicked
+        // eslint-disable-next-line no-await-in-loop
+        await row.locator('.platform-tab-title-text').click();
+        found = true;
+      } else {
+        // Sequential on purpose: closed before the next panel's list opens
+        // eslint-disable-next-line no-await-in-loop
+        await closeOverflowList(page);
+      }
+    }
+    if (!found) throw new Error(`tab ${webViewId} is in no tab bar and no overflow list`);
+  }
+  await expect(
+    page.locator(
+      `.dock-nav-list .dock-tab-active .platform-tab-title[data-web-view-id="${webViewId}"]`,
+    ),
+  ).toHaveCount(1, { timeout: 10_000 });
 }
 
 /** CSS selector for the dock panel with rc-dock id `panelId`, for use inside `page.evaluate`. */

@@ -9502,6 +9502,56 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   than checked inline, or Simple and Power will drift apart.
 - **Source:** PT-4777.
 
+## adr-power-tab-bar-never-scrolls: Power mode's tab bar is our own tab list, supplied to rc-dock through a small patch, not a patched rc-tabs
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** rc-tabs (11.16.1, under rc-dock 3.3.2) builds its tab list around scrolling: it
+  positions the list with a transform, scrolls on the mouse wheel and touch, scrolls the active tab
+  into view, and fills its overflow list from a scroll position (`useVisibleRange`). In a crowded
+  Power-mode group a tab could therefore be half visible and in the overflow list at once, the
+  wheel brought listed tabs back into view, and picking a tab from the list shifted the strip and cut
+  tabs off at the start. Hiding the tabs outside rc-tabs' visible range with CSS was tried and
+  rejected on a Windows hand test: the strip still shifted and the wheel still scrolled. What was
+  wanted: the bar never scrolls, shows as many whole tabs as fit, always with the active tab, filling
+  the bar from its start, and every other tab only in the overflow list.
+- **Decision:** Power-mode tab groups render our own tab list, `PowerTabNavList`
+  (`src/renderer/components/docking/power-tab-nav-list.component.tsx`). rc-dock already hands the
+  tab-list component it gets from rc-tabs on to its `DockTabBar`; a small patch hunk in
+  `DockTabs.renderTabBar` (both builds, plus the `TabGroup` type) lets a group supply its own
+  (`TabGroup.tabNavList`), and only the Power branch of `getGroups` sets it. The shown run is a pure
+  function (`computeTabRun`, `tab-run.util.ts`) of each tab's floor, the active tab, the room and
+  the last run's first tab: it slides only as far as needed and fills leftover room to the right,
+  then to the left. Floors come from a hidden measuring row rather than from drawn widths, so tabs
+  that are not drawn are counted at their own floor and the result cannot flip-flop. The list keeps
+  rc-tabs' DOM shape (`.dock-nav > .dock-nav-wrap > .dock-nav-list > .dock-tab > .dock-tab-btn`),
+  draws each rc-dock header once, and renders the overflow list's rows as `<li>` so rc-dock's
+  patched `TabCache` ignores their refs. Simple mode keeps rc-tabs' tab list unchanged. (The
+  separate close-button hunk, `drag-ignore` and no focus move on a press on the "x", applies to every
+  tab group, Simple mode's closable floating tabs and dialogs included.)
+- **Alternatives:** (1) A large rc-tabs patch replacing its scrolling and visible-range logic —
+  most of `TabNavList/index.js`, brittle on any rc-tabs upgrade, and the hiding attempt showed how
+  fragile that road is. (2) A bundler alias replacing rc-tabs' `TabNavList` everywhere — global, so
+  it would also change Simple mode, which must not change silently. (3) Overriding
+  `DockTabs.prototype.renderTabBar` — it is an instance field, so it cannot be overridden without a
+  patch anyway. (4) Keeping rc-tabs and hiding with CSS — tried and rejected (see Context). (5) A
+  uniform floor for every tab instead of the measuring row — simpler, but a short title such as
+  "Find" would reserve as much room as a long one and the bar would show one tab fewer than fits.
+- **Consequences:** The `tabNavList` hunk adds an extension point rather than fixing a bug, an
+  exception to the docking README's patch policy; it is pinned per build by
+  `rc-dock-tab-nav-list-patch.test.ts`. A second hunk follows from it: rc-dock starts a tab drag
+  from the tab's header in the bar, which a tab shown only in the overflow list does not have, so
+  `TabCache.onDragStart` falls back to the pressed header (`rc-dock-tab-drag-start-patch.test.ts`);
+  dragging a tab out of the overflow list keeps working, and the list stays mounted, hidden, while
+  that drag runs. On an rc-dock or rc-tabs upgrade, re-check the
+  props `PowerTabNavList` reads and the DOM classes it keeps (docking README, "rc-dock internals we
+  depend on"). The measuring row rebuilds the header's floor from `_tab-bar-metrics.scss`, so a
+  change to the header's padding, icon box or title floor must change both. While tabs are in the
+  overflow list the bar has no empty end, so the end-of-bar drop zone is not drawn then. Tabs not in
+  the run are in the DOM only while the overflow list is open, which e2e helpers must allow for.
+  Revisit if Simple mode ever needs the same behaviour, or if rc-dock gains a supported way to
+  replace the tab list.
+
 ## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
 
 - **Date:** 2026-11-24

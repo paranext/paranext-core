@@ -1,10 +1,18 @@
 @use '../../styles/vars';
+@use './tab-bar-metrics';
 
 .platform-tab-title {
   position: relative; // containing block for .platform-tab-title-measure below
   display: flex;
   align-items: center;
-  gap: 0.375rem; // tw:gap-1.5
+  gap: tab-bar-metrics.$tab-title-icon-gap;
+}
+
+// A hidden copy of the title that sets the narrowest a Power-mode header in the tab bar may get;
+// see the TAB HEADER region of dock-layout-wrapper.component.scss, which shows it there. Anywhere
+// else, such as a row of the overflow list, it takes no room.
+.platform-tab-title-floor {
+  display: none;
 }
 
 // Always-rendered, invisible clone of this tab's icon+title at full (non-collapsed) size, used to
@@ -22,7 +30,7 @@
   pointer-events: none;
   display: flex;
   align-items: center;
-  gap: 0.375rem; // tw:gap-1.5, matching .platform-tab-title above
+  gap: tab-bar-metrics.$tab-title-icon-gap; // matching .platform-tab-title above
   white-space: nowrap;
 }
 
@@ -58,8 +66,8 @@
   background: transparent;
   background-image: url('/assets/icon.png');
   background-size: 100%;
-  width: vars.$space--md;
-  height: vars.$space--md;
+  width: tab-bar-metrics.$tab-icon-size;
+  height: tab-bar-metrics.$tab-icon-size;
   vertical-align: middle;
 }
 
@@ -72,8 +80,8 @@
   margin: 0;
   margin-top: -1px;
   padding: 0;
-  width: vars.$space--md;
-  height: vars.$space--md;
+  width: tab-bar-metrics.$tab-icon-size;
+  height: tab-bar-metrics.$tab-icon-size;
   vertical-align: middle;
 }
 

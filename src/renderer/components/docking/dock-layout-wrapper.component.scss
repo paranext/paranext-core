@@ -94,6 +94,21 @@ This file styles with SCSS because rc-dock doesn't give us good ways to render w
   display: flex;
   align-items: center;
 }
+
+// Power mode: every row's close button is always shown, pinned to the row's far end with clear
+// space after the title, so it never appears under a pointer that is about to click a row's name.
+// The list is portalled into `<body>`, which carries `data-interface-mode`, so this scopes it.
+[data-interface-mode='power'] .dock-dropdown-menu-item {
+  .drag-initiator {
+    gap: vars.$space--md;
+  }
+
+  .dock-tab-close-btn {
+    flex: none;
+    margin-inline-start: auto;
+    visibility: visible;
+  }
+}
 // #endregion DOCK-MENU ////////////////////////////////////////////////
 
 // #region GENERAL /////////////////////////////////////////////////////
@@ -420,11 +435,140 @@ can currently reach. */
 
 // .drag-initiator happens to be the parent of the tab title, icon, and close button
 .dock-tab .drag-initiator {
-  padding-inline: 0.5rem;
+  padding-inline: tab-bar-metrics.$tab-header-padding-inline;
   padding-block: vars.$space--xs;
   display: flex;
   flex: auto;
   gap: vars.$space--sm;
+}
+
+// Power mode: tab headers shrink to equal widths and shorten their titles with an ellipsis before
+// any tab moves into the overflow list. The tab list (power-tab-nav-list.component.tsx) decides how
+// many tabs it shows from each tab's floor, which its hidden measuring row rebuilds from the same
+// sizes (`_tab-bar-metrics.scss`); keep the two in step.
+//
+// Equal widths: `flex: 1 1 0` shares the bar's room equally among the headers, and the
+// `max-width: max-content` above keeps a header whose whole title fits in its share at its own
+// width, handing the rest to the others. With room for every full title nothing shrinks. While
+// some tabs are in the overflow list, the tab list lifts that cap so the shown headers fill the bar.
+//
+// The floor is the icon plus about eight characters of title and the ellipsis, or the whole title
+// when that is shorter. It is the minimum of the title text's grid column, set by a hidden copy of
+// the title capped at the floor width (`.platform-tab-title-floor`, rendered by the tab title in
+// Power mode) in the same grid cell, rather than by a `min-width` on the header: a grid column adds
+// only its minimum to its container's min-content width, so every box from the title up to the
+// header gets the floor as its automatic minimum (`min-width: auto`) while its natural width still
+// fits the whole title. A drawn header therefore never gets narrower than the floor the tab list
+// counted for it.
+$power-tab-title-text-min-width: tab-bar-metrics.$power-tab-title-text-min-width;
+
+$tab-close-icon-size: tab-bar-metrics.$tab-close-icon-size;
+$tab-close-padding: tab-bar-metrics.$tab-close-padding;
+$power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
+
+[data-interface-mode='power'] .dock-layout .dock-panel.dock-style-platform-bible {
+  .dock-tab {
+    flex: 1 1 0;
+    // rc-dock's own stylesheet gives a tab `min-width: 30px`, which replaces the content-based
+    // minimum: at the floor the bar would then be split evenly, and a header with a wider floor
+    // (the active one, which keeps its close button's room) would be squeezed until its "x" spills
+    // out of it. `auto` restores the content-based minimum, so a header never gets less than its
+    // floor.
+    min-width: auto;
+  }
+
+  .platform-tab-title {
+    display: grid;
+    grid-template-columns: auto minmax(auto, max-content);
+  }
+
+  .platform-tab-title-text {
+    grid-row: 1;
+    grid-column: 2;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  // Its minimum width is the floor: its content's width, capped by `max-width`. Laid out in the
+  // text's cell, painted nowhere, and no taller than nothing.
+  .platform-tab-title-floor {
+    display: block;
+    grid-row: 1;
+    grid-column: 2;
+    max-width: $power-tab-title-text-min-width;
+    height: 0;
+    white-space: nowrap;
+    visibility: hidden;
+    pointer-events: none;
+
+    // The title, from an attribute rather than as text: see the tab title component
+    &::after {
+      content: attr(data-title);
+    }
+  }
+}
+
+// An inactive header shows its close button only on hover, so the room kept for it is the first
+// thing to give way as the header shrinks; the title shortens only once that room is gone. The
+// button itself is placed over the header's end, taking no room, so hovering changes no width
+// or layout (the tab-bar drop zone depends on header widths). The room is kept by a spacer
+// instead: a grid with one `minmax(0, room)` column adds the room to the header's natural width
+// but nothing to its narrowest, and its huge shrink factor makes it give way before the title.
+// With room for every full title, an inactive header is exactly as wide as the active one, so
+// activating a tab shifts nothing.
+[data-interface-mode='power'] .dock-style-platform-bible .dock-tab:not(.dock-tab-active) {
+  .drag-initiator {
+    gap: 0;
+
+    &::after {
+      content: '';
+      display: grid;
+      grid-template-columns: minmax(0, $power-tab-close-button-room);
+      flex: 0 1000000 auto;
+      min-width: 0;
+    }
+  }
+
+  // `top: auto` keeps the button at its static position, which the header's centered flex row
+  // centers vertically. It covers the title's end with the hovered header's look: `--tab-highlight`
+  // is translucent over the bar's `--muted`, so the cover mixes the two into one opaque color, or
+  // the title would show through.
+  .dock-tab-close-btn {
+    --tab-close-cover: var(--tab-highlight);
+
+    position: absolute;
+    top: auto;
+    // The CONTROLS region's base rule sets the physical `right`; clear it, or in a right-to-left
+    // layout the button would get both insets and stretch across the header
+    right: auto;
+    inset-inline-end: 0.5rem;
+    background-color: var(--tab-close-cover);
+    box-shadow: -0.375rem 0 0.375rem var(--tab-close-cover);
+
+    &:dir(rtl) {
+      box-shadow: 0.375rem 0 0.375rem var(--tab-close-cover);
+    }
+
+    &:hover,
+    &:focus {
+      background-color: var(--accent);
+    }
+  }
+}
+
+// Keep this right after the rule above: it overrides that rule's `--tab-close-cover` on the same
+// selector, so it wins only by coming later
+@supports (color: color-mix(in lab, red, red)) {
+  [data-interface-mode='power']
+    .dock-style-platform-bible
+    .dock-tab:not(.dock-tab-active)
+    .dock-tab-close-btn {
+    // The same mix as `--tab-highlight` at the top of this file, laid over the bar's `--muted`
+    // instead of over transparency
+    --tab-close-cover: color-mix(in oklab, var(--primary) 30%, var(--muted));
+  }
 }
 
 // Simple mode's icon-only Column 3 tab strip (resources column) needs more generous
@@ -567,8 +711,8 @@ $tab-bottom-rounding: vars.$space--sm;
 .dock-tab-close-btn::before {
   content: '';
   display: block;
-  width: 16px;
-  height: 16px;
+  width: $tab-close-icon-size;
+  height: $tab-close-icon-size;
   /* X icon from https://lucide.dev/icons/x TODO: papi-extension://platformIcons/assets/semantic/close.svg once this extension exists */
   mask: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJsdWNpZGUgbHVjaWRlLXgtaWNvbiBsdWNpZGUteCI+PHBhdGggZD0iTTE4IDYgNiAxOCIvPjxwYXRoIGQ9Im02IDYgMTIgMTIiLz48L3N2Zz4=');
   mask-size: contain;
@@ -583,8 +727,8 @@ $tab-bottom-rounding: vars.$space--sm;
 .dock-tab-close-btn {
   color: unset;
   border-radius: vars.$space--lg;
-  height: 16px;
-  padding: 2px;
+  height: $tab-close-icon-size;
+  padding: $tab-close-padding;
   top: 5px;
   right: 5px;
   visibility: hidden;

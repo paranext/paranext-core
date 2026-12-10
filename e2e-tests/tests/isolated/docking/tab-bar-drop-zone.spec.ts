@@ -14,9 +14,11 @@
  *    of two.
  * 3. Every part of ANOTHER panel's empty bar space appends: the gap before "+", "+" itself, the bar's
  *    end padding, and the bar's lower band when the pointer arrives from the panel's content.
- * 4. Starting a drag on a crowded bar does not move the tabs; the squeezed zone refuses the drop, a
- *    neighboring tab's drop indicator stays inside the bar, and a release past the bar's last tab
- *    still appends even though the zone itself has no width left to claim.
+ * 4. On a bar crowded enough that some tabs are only in its overflow list, starting a drag does not
+ *    move the tabs; the drop zone is not drawn, so the bar has no end-of-bar drop area; a
+ *    neighboring tab's drop indicator stays inside the bar; and a release on the last shown tab's
+ *    trailing half puts the dragged tab right after that tab, ahead of the tabs that are only in
+ *    the list.
  *
  * Everything is asserted on web view ids read from the tab titles, never on tab counts alone.
  *
@@ -30,17 +32,18 @@ import { waitForAppReady } from '../../../fixtures/helpers';
 import {
   DRAGGING_LAYER,
   DROP_INDICATOR,
+  NEW_TAB_WEB_VIEW_TYPE,
   type Point,
   type TabBar,
+  activateTab,
   addNewTab,
   panelSelector,
   readBars,
+  readPanelTabs,
   startDrag,
   tabButton,
   tabIdsOf,
 } from '../../../fixtures/dock-tab-helpers';
-
-const NEW_TAB_WEB_VIEW_TYPE = 'platformGetResources.newTab';
 
 /**
  * The flex gap between the drop zone and the "+" button (`$tab-bar-extra-gap` in
@@ -383,7 +386,7 @@ test.describe('tab-bar drop zone', () => {
   test('starting a drag on a crowded bar leaves the tab row and the indicator in place', async ({
     mainPage: page,
   }) => {
-    const { panelId } = await setUp(page);
+    const { panelId, homeId } = await setUp(page);
     const panel = panelSelector(panelId);
 
     /**
@@ -446,6 +449,22 @@ test.describe('tab-bar drop zone', () => {
       );
     });
 
+    const tabsBeforeDrag =
+      await test.step('show the first tabs, with the rest in the list', async () => {
+        // A new tab becomes active, which keeps the bar ending at the group's last tab. With the first
+        // tab active the bar shows the group's first tabs and lists the tabs after them, so the bar's
+        // last shown tab is not the group's last tab.
+        await activateTab(page, homeId);
+        await expect(
+          page.locator(`${panel} .dock-nav-list .platform-tab-title-text`, { hasText: '%' }),
+        ).toHaveCount(0, { timeout: 30_000 });
+        await readWhenSettled(page, measure);
+        const tabs = await readPanelTabs(page, panelId);
+        expect(tabs.bar[0], 'the bar starts at the first tab').toBe(homeId);
+        expect(tabs.list.length, 'tabs listed after the bar').toBeGreaterThan(0);
+        return tabs;
+      });
+
     const before = await test.step('wait for the tab row to settle', async () => {
       // A new tab first shows its title's raw localization key, which is wider than the resolved
       // title. When it resolves, rc-tabs re-scrolls the row and animates the move over 0.3s, so a
@@ -482,12 +501,13 @@ test.describe('tab-bar drop zone', () => {
 
       const bar = await rectOf(page, `${panel} .dock-bar`);
 
-      await test.step('hover the gap before "+": the squeezed zone refuses the drop', async () => {
-        const zone = await rectOf(page, `${panel} .platform-tab-bar-drop-zone`);
+      await test.step('hover the gap before "+": a bar with listed tabs has no end drop area', async () => {
+        const zoneDisplay = await page
+          .locator(`${panel} .platform-tab-bar-drop-zone`)
+          .evaluate((zone) => getComputedStyle(zone).display);
         const plus = await rectOf(page, `${panel} .new-tab-button`);
-        // A crowded bar leaves the zone no width, so it refuses the drop rather than draw a
-        // zero-width indicator.
-        expect.soft(zone.width, 'zone width on a crowded bar').toBeLessThan(1);
+        // While tabs are only in the list the shown tabs fill the bar, and the zone is not drawn.
+        expect.soft(zoneDisplay, 'drop zone display while tabs are listed').toBe('none');
         await page.mouse.move(plus.left - 2, (bar.top + bar.bottom) / 2, { steps: 10 });
         expect(await readWhenSettled(page, () => readDropIndicator(page))).toBeUndefined();
       });
@@ -517,14 +537,12 @@ test.describe('tab-bar drop zone', () => {
           .toBeGreaterThan(neighbor.right);
       });
 
-      await test.step("release past the bar's last tab: still appends despite the crowd", async () => {
-        // On a crowded bar the zone itself has no width (see the "gap before +" step above), so
-        // whatever accepts a drop past the bar's LAST tab must be rc-dock's own after-tab handling —
-        // proving the outcome the zone exists to guarantee (dropping past the last tab appends)
-        // still holds even when the zone has no width of its own to claim it. Read the true last
-        // tab's box and the bar's box first: a bar crowded enough to clip that tab behind the
-        // overflow dropdown would send the release point somewhere else entirely, so fail with both
-        // rects named rather than let that happen silently.
+      await test.step("release on the last shown tab's trailing half: lands right after it", async () => {
+        // While tabs are listed the zone is not drawn (see the "gap before +" step above), so a drop
+        // on the last shown tab's trailing half is rc-dock's own after-tab drop: the tab lands right
+        // after that tab, ahead of the listed tabs that follow it, not at the group's end. Read the
+        // tab's box and the bar's box first, and fail with both named if the release point would
+        // fall outside the bar.
         const lastTabBox = await tabButton(page, during.lastTabId).boundingBox();
         if (!lastTabBox) throw new Error(`tab ${during.lastTabId} has no box`);
         const releaseX = lastTabBox.x + 0.75 * lastTabBox.width;
@@ -540,9 +558,22 @@ test.describe('tab-bar drop zone', () => {
         await page.mouse.up();
         await expect(page.locator(DRAGGING_LAYER)).toHaveCount(0, { timeout: 5_000 });
 
+        const allBefore = [...tabsBeforeDrag.bar, ...tabsBeforeDrag.list];
+        const withoutDragged = allBefore.filter((id) => id !== dragged.id);
+        const expected = [...withoutDragged];
+        expected.splice(withoutDragged.indexOf(during.lastTabId) + 1, 0, dragged.id);
+        expect(expected.at(-1), "the last shown tab is not the group's last tab").not.toBe(
+          dragged.id,
+        );
+        // The bar shows a contiguous run of the group's tabs and the list the others in order, so the
+        // group's order is checked by matching both against the expected order.
         await expect(async () => {
-          const tabIds = await tabIdsOf(page, panelId);
-          expect(tabIds.at(-1), 'dragged tab appended despite the crowded bar').toBe(dragged.id);
+          const after = await readPanelTabs(page, panelId);
+          const start = expected.indexOf(after.bar[0]);
+          expect(after, 'dragged tab right after the last shown tab').toEqual({
+            bar: expected.slice(start, start + after.bar.length),
+            list: [...expected.slice(0, start), ...expected.slice(start + after.bar.length)],
+          });
         }).toPass({ timeout: 10_000 });
       });
     } finally {

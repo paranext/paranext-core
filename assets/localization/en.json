@@ -668,6 +668,7 @@
   "%tab_contextMenu_resetZoom%": "Zoom reset",
   "%tab_contextMenu_zoomIn%": "Zoom in",
   "%tab_contextMenu_zoomOut%": "Zoom out",
+  "%tab_overflowList_button_ariaLabel%": "More tabs: {count}",
   "%tab_title_error%": "Error",
   "%tab_title_unknown%": "Unknown",
   "%test_deprecated_string%": "Test Deprecated String",

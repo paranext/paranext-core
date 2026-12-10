@@ -1,0 +1,220 @@
+@use '../../styles/vars';
+@use './tab-bar-metrics';
+
+// Power mode's never-scrolling tab list (power-tab-nav-list.component.tsx). It reuses rc-tabs' class
+// names, so the TAB-BAR and TAB HEADER regions of dock-layout-wrapper.component.scss style it; this
+// file holds only what differs from rc-tabs' scrolling list. Every rule is scoped to
+// `.power-tab-nav`, which only Power-mode tab groups render.
+
+.dock-nav.power-tab-nav {
+  // The measuring row below is positioned against the bar
+  position: relative;
+
+  // The list never scrolls or moves: rc-tabs' own stylesheet positions it for scrolling
+  > .dock-nav-wrap > .dock-nav-list {
+    transform: none;
+  }
+
+  // rc-tabs' operations box grows to share the bar's leftover room; here the overflow button only
+  // takes its own width, after the "+" button
+  > .dock-nav-operations {
+    flex: none;
+  }
+
+  // While some tabs are only in the overflow list, the shown tabs share the whole bar equally and
+  // fill it from its start. Each still keeps at least its floor (`min-width: auto`), which is what
+  // decided how many are shown. The bar has no free end then, so the drop zone that fills it is
+  // not drawn; a tab dropped on a shown tab's leading or trailing half still lands there.
+  &[data-overflowing] {
+    > .dock-nav-wrap {
+      flex: 1 1 0;
+    }
+
+    // The list fills the wrap too, or the headers could only share the list's own width
+    > .dock-nav-wrap > .dock-nav-list {
+      flex-grow: 1;
+    }
+
+    // Beats the TAB HEADER region's `max-width: max-content` on every header, which is scoped by
+    // `.dock-layout .dock-panel.dock-style-platform-bible`, so a short title stretches too
+    > .dock-nav-wrap > .dock-nav-list > .dock-tab {
+      max-width: none;
+    }
+
+    > .dock-extra-content {
+      flex-grow: 0;
+    }
+
+    .platform-tab-bar-drop-zone {
+      display: none;
+    }
+  }
+}
+
+// The overflow button: its icon and, after it, how many tabs are in the overflow list. It is
+// wider than the other panel buttons, so it gets its own layout here, which the measuring row's copy
+// shares (`.power-tab-overflow-button-layout`) so the run reserves exactly its width.
+$overflow-button-padding-inline: vars.$space--xs;
+$overflow-button-gap: 2px;
+
+%power-tab-overflow-button-layout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: tab-bar-metrics.$panel-button-size;
+  padding-inline: $overflow-button-padding-inline;
+  gap: $overflow-button-gap;
+}
+
+.power-tab-overflow-button-layout {
+  @extend %power-tab-overflow-button-layout;
+}
+
+.dock-nav.power-tab-nav .dock-nav-more.power-tab-overflow-button {
+  @extend %power-tab-overflow-button-layout;
+
+  width: auto;
+}
+
+// The overflow button's tooltip only informs: it must never catch a press or a drop meant for what
+// is under it, and it does not show while a tab is dragged (rc-dock marks `<body>` meanwhile)
+.power-tab-overflow-tooltip {
+  pointer-events: none;
+
+  .dock-dragging & {
+    display: none;
+  }
+}
+
+// Digits all as wide as each other, so the count's reserved room (a minimum width in `ch`, set on
+// the element) fits any count with that many digits
+.power-tab-overflow-count {
+  flex: none;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+}
+
+// A brief highlight when the overflow button appears, so a tab moving into the list does not go
+// unnoticed. It plays when the button is first drawn, not when its count changes.
+@media (prefers-reduced-motion: no-preference) {
+  .dock-nav.power-tab-nav .power-tab-overflow-button {
+    animation: power-tab-overflow-button-appear 1.2s ease-out 1;
+  }
+}
+
+@keyframes power-tab-overflow-button-appear {
+  0%,
+  30% {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  100% {
+    background-color: transparent;
+  }
+}
+
+// In the overflow list, a thin line where the tabs shown in the bar sit in the group's order
+.power-tab-overflow-divider {
+  height: 1px;
+  margin-block: vars.$space--xxs;
+  margin-inline: vars.$space--sm;
+  background-color: var(--border);
+  list-style: none;
+}
+
+// What sets each tab's floor in the tab header styles, rebuilt from the same sizes: the header's
+// inline padding, the icon's box, the gap after it, and the title capped at the floor's length.
+// Also the room the active tab keeps for its close button, and the overflow button. Laid out but
+// not painted, and no taller than nothing.
+.power-tab-floor-probes {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.power-tab-floor-probe-tab {
+  display: flex;
+  flex: none;
+  gap: tab-bar-metrics.$tab-title-icon-gap;
+  padding-inline: tab-bar-metrics.$tab-header-padding-inline;
+}
+
+.power-tab-floor-probe-icon {
+  flex: none;
+  width: tab-bar-metrics.$tab-icon-size;
+}
+
+.power-tab-floor-probe-title {
+  max-width: tab-bar-metrics.$power-tab-title-text-min-width;
+  overflow: hidden;
+
+  &::after {
+    content: attr(data-title);
+  }
+}
+
+.power-tab-floor-probe-close {
+  flex: none;
+  width: tab-bar-metrics.$power-tab-close-button-room;
+}
+
+.power-tab-floor-probe-more {
+  flex: none;
+}
+
+.power-tab-floor-probe-more-icon {
+  flex: none;
+  width: tab-bar-metrics.$panel-button-icon-size;
+}
+
+// The overflow list's rows sit in a plain list; rc-dock's stylesheet styles each row
+// (`.dock-dropdown-menu-item`) and dock-layout-wrapper.component.scss places its close button
+.power-tab-overflow-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// The list keeps rc-tabs' `.dock-dropdown` class, which the middle-click handlers and the row
+// styles look for, but rc-dock's stylesheet parks that class far off-screen for rc-tabs' own
+// positioning. Here the dropdown places its content, so the class must not move it.
+.dock-dropdown.power-tab-overflow-list {
+  position: static;
+  inset: auto;
+}
+
+// Each row's header fills the row, so the close button the row styles push to the header's end
+// lines up at the row's far end on every row.
+.power-tab-overflow-list .dock-dropdown-menu-item {
+  display: flex;
+
+  // The row the arrow keys reached looks like a hovered row (dock-layout-wrapper.component.scss).
+  // The menu's own highlight classes sit in a CSS layer, so the rows' unlayered background there
+  // would hide them.
+  &[data-highlighted] {
+    background-color: var(--accent);
+  }
+
+  > * {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+// While a tab dragged from a row is in flight, the list stays mounted (unmounting the row would
+// cancel the drag) but must not show, cover or catch the drop targets beneath it. Opacity rather
+// than `visibility`, which the rows' always-visible close buttons would override for themselves.
+.dock-dragging .power-tab-overflow-list {
+  opacity: 0;
+  pointer-events: none;
+}

@@ -8,6 +8,10 @@
 $tab-bar-extra-gap: vars.$space--sm;
 // Width and height of the tab bar's panel buttons ("+" and the overflow "more" button).
 $panel-button-size: 30px;
+// Width and height of a panel button's icon (`%panel-button-base` in dock-panel-button-base.scss).
+// The never-scrolling tab list's measuring row (power-tab-nav-list.component.scss) reserves the
+// same width for the overflow button's icon.
+$panel-button-icon-size: 1rem;
 // `.dock-bar`'s inline padding, the space between the last button and the bar's end.
 $tab-bar-padding-inline: vars.$space--xs;
 // Full height of the tab bar: the tab row drives it. `.dock-tab`'s own height
@@ -15,3 +19,27 @@ $tab-bar-padding-inline: vars.$space--xs;
 // and `.dock-nav-list` adds a second `--tab-header-to-content-gap` as its own
 // `padding-block-start`. `--tab-header-to-content-gap` is set on `.dock-style-platform-bible` panels.
 $tab-bar-height: calc($panel-button-size + 2 * var(--tab-header-to-content-gap));
+
+// Power mode's floor for a tab header's title text: about eight characters and the ellipsis
+// (dock-layout-wrapper.component.scss, TAB HEADER region). The never-scrolling tab list's measuring
+// row (power-tab-nav-list.component.scss) caps its title copies at the same width.
+$power-tab-title-text-min-width: 4.75em;
+
+// A tab's close button: its icon, and the padding around it (the CONTROLS region of
+// dock-layout-wrapper.component.scss draws it)
+$tab-close-icon-size: 16px;
+$tab-close-padding: 2px;
+
+// The room a header keeps for its close button: the gap before it and the button itself
+$power-tab-close-button-room: calc(
+  #{vars.$space--sm} + #{$tab-close-icon-size} + 2 * #{$tab-close-padding}
+);
+
+// The tab header's square icon box, width and height (`.tab-menu-icon` and `.tab-lucide-icon` in
+// platform-tab-title.component.scss)
+$tab-icon-size: vars.$space--md;
+
+// A tab header's inline padding (`.drag-initiator`) and the gap between its icon and its title
+// (`.platform-tab-title`)
+$tab-header-padding-inline: 0.5rem;
+$tab-title-icon-gap: 0.375rem;

@@ -780,6 +780,7 @@
   "%tab_contextMenu_resetZoom%": "Restablecer el zoom al valor predeterminado",
   "%tab_contextMenu_zoomIn%": "Acercar",
   "%tab_contextMenu_zoomOut%": "Alejar",
+  "%tab_overflowList_button_ariaLabel%": "Más pestañas: {count}",
   "%tab_title_error%": "Error",
   "%tab_title_unknown%": "Desconocido",
   "%test_deprecated_string%": "Test Deprecated String (obsoleto - sin traducir intencionalmente)",
