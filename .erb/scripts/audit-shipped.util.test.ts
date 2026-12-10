@@ -540,7 +540,7 @@ describe('auditShipped', () => {
     expect(report.editorsChecked).toBe(false);
     expect(report.notCovered).toEqual([]);
     expect(report.notAudited.map((n) => n.subject)).toEqual([prerelease]);
-    expect(report.targets[0].unchecked).toEqual([prerelease]);
+    expect(report.targets[0].notAudited).toEqual([prerelease]);
     const lines = formatReport(report);
     expect(lines).toContain(`  ${prerelease}: ${report.notAudited[0].reason}`);
     expect(lines).not.toContain('Not covered:');
@@ -560,7 +560,7 @@ describe('auditShipped', () => {
     ]);
     const lines = formatReport(report);
     expect(lines.slice(0, 5)).toEqual([
-      'Not checked: odd@=1.0.0. See "Not audited" below.',
+      'Not audited: odd@=1.0.0. See "Not audited" below.',
       '',
       'Not audited, as npm cannot audit these versions; they do not change the exit code:',
       `  odd@=1.0.0: ${report.notAudited[0].reason}`,
@@ -655,7 +655,7 @@ describe('auditShipped', () => {
       '== paratext-assistant (checking-assistant) ==',
       'lodash@4.17.20: 1 advisories, highest high',
       '  high  problem at https://example.test/lodash  https://example.test/lodash',
-      'Not checked: pre@2.0.0-beta.1. See "Not audited" below.',
+      'Not audited: pre@2.0.0-beta.1. See "Not audited" below.',
       '',
       'Not audited, as npm cannot audit these versions; they do not change the exit code:',
       `  pre@2.0.0-beta.1: ${report.notAudited[0].reason}`,
