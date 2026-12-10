@@ -33,6 +33,11 @@ import {
   setContentZoomAreas,
 } from '@renderer/services/web-view-content-zoom.service';
 import { registerWebViewRoot } from '@renderer/services/web-view-root.registry';
+import {
+  forgetWebViewDocuments,
+  isWebViewDocumentSuperseded,
+  recordDockedWebViewDocument,
+} from '@renderer/services/web-view-document.registry';
 import { spliceIntoWebViewHead } from '@renderer/services/web-view-head.util';
 import { installCreateElementGuard } from '@renderer/services/renderer-create-element-guard.util';
 import { localThemeService } from '@renderer/services/theme.service';
@@ -2716,6 +2721,9 @@ globalThis.reportContentZoomActiveAreaById = (webViewId, areaId) => {
 };
 // The bootstrap reports each React root it creates so the web view component can unmount it
 globalThis.registerWebViewRootById = registerWebViewRoot;
+// The bootstrap asks this before rendering a definition update, so a document a reload replaced
+// ignores it
+globalThis.isWebViewDocumentSupersededById = isWebViewDocumentSuperseded;
 
 // #endregion Set up global variables to use in `openWebView`'s `imports` below
 
@@ -3027,6 +3035,7 @@ export async function openOrReloadWebView(
   var reportContentZoomAreasById = window.parent.reportContentZoomAreasById;
   var reportContentZoomActiveAreaById = window.parent.reportContentZoomActiveAreaById;
   var registerWebViewRootById = window.parent.registerWebViewRootById;
+  var isWebViewDocumentSupersededById = window.parent.isWebViewDocumentSupersededById;
   window.fetch = papi.fetch;
   window.WebSocket = papi.WebSocket;
   window.XMLHttpRequest = papi.XMLHttpRequest;
@@ -3069,11 +3078,17 @@ export async function openOrReloadWebView(
   ${getContentZoomBootstrapScript(webView.id, getContentZoomDeclaration(webView.webViewType)?.defaultArea)}
   `;
 
-  /** Nonce used to allow scripts and styles to run */
+  /**
+   * Nonce used to allow scripts and styles to run. Also identifies this document to
+   * `web-view-document.registry.ts`, so a reload whose content changes must get a new nonce.
+   */
   // TODO: Generating nonces every time causes webviews to rerender every time `getWebView` is used
   // on an existing webview such as when the extension host is restarted. Should we save webview
   // nonces so the `content` can be the same and not have to rerender?
   // Or this could solve the problem as well https://github.com/paranext/paranext-core/issues/282
+  // Reusing a nonce is only safe when the content is unchanged: the document registry and the
+  // reload-remount consumers (see adr-one-shot-launch-parameters) depend on a new one whenever
+  // content changes.
   const srcNonce = newNonce();
 
   // Deprecated 28 April 2026 - token names for backwards-compatible hsl(var(--TOKEN)) transform.
@@ -3229,9 +3244,14 @@ export async function openOrReloadWebView(
                   );
                 }
 
+                // A reload emits its update before the iframe navigates away from this document;
+                // once replaced, this document ignores definition updates
                 const unsubscribeUpdateWebView = window.papi.webViews.onDidUpdateWebView(
                   ({ webView }) => {
-                    if (webView.id === '${webView.id}')
+                    if (
+                      webView.id === '${webView.id}' &&
+                      !isWebViewDocumentSupersededById?.('${webView.id}', '${srcNonce}')
+                    )
                       renderRoot(webView);
                   },
                 );
@@ -3519,6 +3539,10 @@ export async function openOrReloadWebView(
     deleteFullWebViewStateById(webView.id);
     throw e;
   }
+  // Recorded after the add succeeds and before the update event below, which the document this
+  // replaces still receives
+  recordDockedWebViewDocument(webView.id, srcNonce);
+
   // See `trackSimpleEditorReplaceTab`'s doc: keeps the last-opened-project cache's id tracking
   // current the instant a `replace-tab` placement lands, regardless of webview type — the function
   // itself no-ops unless `layout.targetTabId` is already a tracked Simple editor id. Below the add
@@ -3982,6 +4006,7 @@ export const initialize = () => {
     // #endregion
 
     onDidCloseWebView(({ webView: { id, webViewType } }) => {
+      forgetWebViewDocuments(id);
       if (!deleteWebViewNonce(id))
         logger.warn(
           `Tried to delete webViewNonce for web view with id ${id} (type ${webViewType}), but a nonce was not found. May not be an issue, but worth investigating`,

@@ -11,6 +11,7 @@ import type {
 } from '@shared/models/docking-framework.model';
 import {
   SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+  type SavedWebViewDefinition,
   type WebViewDefinition,
 } from '@shared/models/web-view.model';
 import {
@@ -3872,6 +3873,13 @@ describe('React web view bootstrap teardown', () => {
 
     const root = { render: vi.fn(), unmount: vi.fn() };
     const unsubscribeUpdateWebView = vi.fn(() => true);
+    let updateWebViewListener: ((event: { webView: SavedWebViewDefinition }) => void) | undefined;
+    const onDidUpdateWebView = vi.fn(
+      (listener: (event: { webView: SavedWebViewDefinition }) => void) => {
+        updateWebViewListener = listener;
+        return unsubscribeUpdateWebView;
+      },
+    );
     const windowEvents = new EventTarget();
     const container = {};
     const iframeDocument = { readyState: 'complete', getElementById: () => container };
@@ -3879,13 +3887,15 @@ describe('React web view bootstrap teardown', () => {
       addEventListener: windowEvents.addEventListener.bind(windowEvents),
       removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
       document: iframeDocument,
-      // The `imports` block of the web view captures this from the parent before it deletes the parent
+      // The `imports` block of the web view captures these from the parent before it deletes the
+      // parent
       registerWebViewRootById,
+      isWebViewDocumentSupersededById: window.isWebViewDocumentSupersededById,
       createRoot: vi.fn(() => root),
       React: { createElement: vi.fn(() => ({})) },
       WebViewErrorBoundary: () => undefined,
       ShortcutKeysLocalizationRoot: () => undefined,
-      papi: { webViews: { onDidUpdateWebView: vi.fn(() => unsubscribeUpdateWebView) } },
+      papi: { webViews: { onDidUpdateWebView } },
       getSavedWebViewDefinition: () =>
         canRender ? { id: 'wv-react', webViewType: 'test.type' } : undefined,
       console,
@@ -3906,6 +3916,11 @@ describe('React web view bootstrap teardown', () => {
       iframeDocument,
       unsubscribeUpdateWebView,
       dispatch: (eventName: string) => windowEvents.dispatchEvent(new Event(eventName)),
+      /** Delivers `webView` to the bootstrap's `onDidUpdateWebView` listener, as the renderer does */
+      deliverUpdate: (webView: SavedWebViewDefinition) => {
+        if (!updateWebViewListener) throw new Error('the bootstrap never subscribed to updates');
+        updateWebViewListener({ webView });
+      },
     };
   }
 
@@ -4105,6 +4120,154 @@ describe('React web view bootstrap teardown', () => {
 
     expect(root.unmount).toHaveBeenCalledTimes(1);
     expect(unsubscribeUpdateWebView).toHaveBeenCalledTimes(1);
+  });
+
+  describe('after a reload', () => {
+    const WEB_VIEW_TYPE = 'test.type';
+    // `openWebView` and `reloadWebView` hand their options straight to the provider, so a wider
+    // object carries `projectId` to it, the way an extension's open and reload options do. Declared
+    // as constants because an inline literal would trip TypeScript's excess-property check
+    // (`ReloadWebViewOptions` has only `bringToFront`)
+    const openOnProjectA = { bringToFront: true, projectId: 'project-a' };
+    const reloadOnProjectB = { bringToFront: false, projectId: 'project-b' };
+
+    /**
+     * A dock that keeps what was added to it, so a reload finds its web view: a second add under an
+     * id it already holds is an update (no layout comes back), as in the real dock. `refuseNextAdd`
+     * makes the next add throw with the web view's existing tab left in place.
+     */
+    function makeReloadableDockLayout() {
+      const { dockLayout, addWebViewToDockCalls } =
+        makeDockLayoutThatTracksAdds(layoutWithAnchor());
+      let shouldRefuseNextAdd = false;
+      const findLatest = (id: string) =>
+        [...addWebViewToDockCalls].reverse().find((webView) => webView.id === id);
+      Object.assign(dockLayout, {
+        getWebViewDefinition: findLatest,
+        addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
+          if (shouldRefuseNextAdd) {
+            shouldRefuseNextAdd = false;
+            throw new Error('dock refused the web view');
+          }
+          const isUpdate = findLatest(webView.id) !== undefined;
+          addWebViewToDockCalls.push(webView);
+          return isUpdate ? undefined : layout;
+        },
+      });
+      return {
+        dockLayout,
+        addWebViewToDockCalls,
+        refuseNextAdd: () => {
+          shouldRefuseNextAdd = true;
+        },
+      };
+    }
+
+    /** Opens a React web view on `project-a` and returns what a reload test needs */
+    async function openReloadableReactWebView() {
+      mocks.networkRequest.mockImplementation(async (requestType: string) => {
+        if (requestType === 'windowLayout:get') return { kind: 'empty' };
+        if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+        return undefined;
+      });
+      const module = await primeWebViewOpenPath();
+      getWebViewProviderMock.mockImplementation(async () => ({
+        getWebView: async (
+          saved: { id: string; webViewType: string; projectId?: string },
+          options: { projectId?: string },
+        ) => ({
+          id: saved.id,
+          webViewType: saved.webViewType,
+          contentType: 'react',
+          content: 'globalThis.webViewComponent = function StubWebView() { return null; };',
+          projectId: options.projectId ?? saved.projectId,
+          state: {},
+        }),
+      }));
+      const dock = makeReloadableDockLayout();
+      module.registerDockLayout(dock.dockLayout);
+
+      const webViewId = await module.openWebView(WEB_VIEW_TYPE, { type: 'tab' }, openOnProjectA);
+      if (!webViewId) throw new Error('the web view did not open');
+      return {
+        module,
+        dock,
+        webViewId,
+        firstContent: String(dock.addWebViewToDockCalls[0].content),
+      };
+    }
+
+    const updateEmitter = () => {
+      const emitter = mocks.bufferedEmitters.get(EVENT_NAME_ON_DID_UPDATE_WEB_VIEW);
+      if (!emitter) throw new Error('update emitter was never created');
+      return emitter;
+    };
+
+    test('does not render the outgoing document with a definition delivered after the reload docked its replacement', async () => {
+      const { module, webViewId, firstContent } = await openReloadableReactWebView();
+      const outgoing = runReactBootstrap(firstContent);
+      expect(outgoing.root.render).toHaveBeenCalledTimes(1);
+
+      // Control: before any reload, an update reaches the document showing
+      outgoing.deliverUpdate({ id: webViewId, webViewType: WEB_VIEW_TYPE, projectId: 'project-a' });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+
+      // The renderer hands a reload's update to local subscribers synchronously, while the iframe
+      // still shows the outgoing document
+      updateEmitter().emit.mockImplementation(({ webView }: { webView: SavedWebViewDefinition }) =>
+        outgoing.deliverUpdate(webView),
+      );
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+
+      expect(updateEmitter().emit).toHaveBeenCalledWith({
+        webView: expect.objectContaining({ id: webViewId, projectId: 'project-b' }),
+      });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('renders the replacement document with updates', async () => {
+      const { module, dock, webViewId } = await openReloadableReactWebView();
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+      const replacement = runReactBootstrap(String(dock.addWebViewToDockCalls[1].content));
+      expect(replacement.root.render).toHaveBeenCalledTimes(1);
+
+      replacement.deliverUpdate({
+        id: webViewId,
+        webViewType: WEB_VIEW_TYPE,
+        projectId: 'project-b',
+      });
+
+      expect(replacement.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('keeps the outgoing document live when the dock refuses the reload', async () => {
+      const { module, dock, webViewId, firstContent } = await openReloadableReactWebView();
+      const outgoing = runReactBootstrap(firstContent);
+      dock.refuseNextAdd();
+
+      await expect(
+        module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB),
+      ).rejects.toThrow('dock refused the web view');
+
+      outgoing.deliverUpdate({ id: webViewId, webViewType: WEB_VIEW_TYPE, projectId: 'project-a' });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('forgets which documents were superseded once the web view closes', async () => {
+      const { module, webViewId, firstContent } = await openReloadableReactWebView();
+      const firstNonce = firstContent.match(
+        /isWebViewDocumentSupersededById\?\.\('[^']*', '([^']*)'\)/,
+      )?.[1];
+      if (!firstNonce) throw new Error('the bootstrap does not ask whether it was superseded');
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(true);
+
+      emitNetworkEvent(EVENT_NAME_ON_DID_CLOSE_WEB_VIEW, {
+        webView: { id: webViewId, webViewType: WEB_VIEW_TYPE },
+      });
+
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(false);
+    });
   });
 });
 
