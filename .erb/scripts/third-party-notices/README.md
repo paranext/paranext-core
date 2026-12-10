@@ -322,4 +322,5 @@ merges the checkout's packages into the npm set; its rows are keyed like any oth
   `read-external-listings.ts`. The listings travel in that document because it is the one the
   product already ships and hash-checks against its lock. So a wording change in `render.ts` changes
   what the reader accepts. The reader renders what it read and compares it to the original lines,
-  so a mismatch makes the audit report those listings as not covered, never as clean.
+  so a mismatch makes the audit report every zip in the document as not covered, under the one
+  subject "the extension zips Studio's notices describe", never as clean.

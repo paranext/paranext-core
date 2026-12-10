@@ -11530,8 +11530,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Consequences:**
   - npm's registry, proxy and certificate settings don't apply to the query. Behind a proxy, set
     `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`.
-  - The run exits 2 when the canary's advisory doesn't come back, the query times out, or the
-    answer has an unexpected shape, as well as when something is not covered.
+  - The run exits 2 whenever the check can't be completed or trusted, which the direct query
+    gives new ways to happen: for example, the canary's advisory doesn't come back, the query
+    times out, or the endpoint can't be reached or answers with an error or an unexpected shape.
+    It also exits 2 when something is not covered.
   - A prerelease, or a version `semver.valid` rejects, is listed as not audited and doesn't change
     the exit code: the endpoint leaves prereleases outside ordinary advisory ranges and can answer a
     version it can't parse with nothing. Other versions are sent as `semver.valid` writes them.
