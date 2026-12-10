@@ -7,6 +7,7 @@ import type {
   WindowBoundsState,
   WindowRectangle,
 } from '@shared/data/window-layout-persistence.model';
+import type { NewWindowPlacement } from '@shared/models/tab-drag.model';
 
 /** Width a window falls back to when its saved placement is unusable */
 export const DEFAULT_WINDOW_WIDTH = 1024;
@@ -96,6 +97,59 @@ export function ensureBoundsVisibleOnSomeDisplay(
       width: DEFAULT_WINDOW_WIDTH,
       height: DEFAULT_WINDOW_HEIGHT,
     },
+  };
+}
+
+/**
+ * Shortest a window opened by a tear-off may be. A tab group dragged out of a short pane would
+ * otherwise open a window too short to show its tab content; the width already has a minimum on
+ * every window (`WINDOW_MIN_WIDTH_PX`).
+ */
+export const TEAR_OFF_MIN_HEIGHT_PX = 400;
+
+/**
+ * Bounds for the window a tear-off opens: its tab group lands where the pointer released the tab —
+ * the point the pointer held the tab at stays under the pointer — and it is as large as the tab
+ * group the tab came from, plus the window's own toolbar and margins. Kept at least `minSize` and
+ * moved, then shrunk if it must be, to lie within `workArea`, the work area of the display the drop
+ * landed on, so the new window is never partly off screen or under the taskbar.
+ *
+ * The one exception is a work area narrower than `minSize.width`: there the minimum width wins and
+ * the window starts at the work area's left edge, overflowing on the right. Every window has that
+ * minimum width (`minWidth`), so Electron would widen a narrower window anyway, and a window placed
+ * against the right edge would then be pushed off it. `minSize.height` has no such floor in
+ * Electron, so a work area shorter than it wins.
+ *
+ * All in DIP.
+ *
+ * @param placement Where and how large, from the drag
+ * @param workArea Work area of the display nearest the drop point
+ * @param minSize The smallest window allowed
+ */
+export function getTearOffWindowBounds(
+  placement: NewWindowPlacement,
+  workArea: WindowRectangle,
+  minSize: { width: number; height: number },
+): WindowRectangle {
+  const width = Math.max(
+    Math.min(Math.round(placement.tabGroupSize.width + placement.dockChrome.width), workArea.width),
+    minSize.width,
+  );
+  const height = Math.min(
+    Math.max(
+      Math.round(placement.tabGroupSize.height + placement.dockChrome.height),
+      minSize.height,
+    ),
+    workArea.height,
+  );
+  const x = Math.round(placement.dropPoint.x - placement.grabOffset.x - placement.dockOffset.x);
+  const y = Math.round(placement.dropPoint.y - placement.grabOffset.y - placement.dockOffset.y);
+  return {
+    // The left edge wins over the right for a window wider than the work area
+    x: Math.max(Math.min(x, workArea.x + workArea.width - width), workArea.x),
+    y: Math.min(Math.max(y, workArea.y), workArea.y + workArea.height - height),
+    width,
+    height,
   };
 }
 

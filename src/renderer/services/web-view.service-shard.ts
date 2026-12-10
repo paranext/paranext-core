@@ -130,6 +130,12 @@ import mintFreshWebViewIds, {
   type MintedWebViewIdMap,
 } from '@renderer/components/docking/mint-web-view-ids.util';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
+import {
+  resolveTabDrop,
+  startRecordingPointerArrival,
+  tabDragLeave,
+  tabDragOver,
+} from '@renderer/services/tab-drop-target.service';
 import { SerializedVerseRef } from '@sillsdev/scripture';
 import {
   applyProjectIdToTabs,
@@ -4310,6 +4316,9 @@ const webViewServiceShard: WebViewServiceShard = {
   adoptWebView,
   adjustContentZoom,
   resetContentZoom,
+  tabDragOver,
+  tabDragLeave,
+  resolveTabDrop,
 };
 
 /**
@@ -4340,6 +4349,10 @@ export async function startWebViewServiceShard(): Promise<void> {
   await initialize();
   if (globalThis.windowId === undefined)
     throw new Error('Cannot start WebViewService: windowId is not set');
+
+  // Before the shard is reachable: `resolveTabDrop` answers from what this records, and it lasts
+  // for the life of the window, like the shard itself
+  startRecordingPointerArrival();
 
   // Register this window's shard under a window-scoped name (e.g.
   // "WebViewService-f81d4fae-7dec-11d0-a765-00a0c91e6bf6") so multiple renderers can coexist. The

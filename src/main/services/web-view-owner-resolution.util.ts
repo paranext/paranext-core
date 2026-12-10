@@ -16,6 +16,7 @@ import { shouldContentAvoidDocumentFocus } from '@main/window-activation.util';
 import { resolveShardForWindow } from '@main/services/target-shard-resolver.util';
 import { SavedWebViewDefinition, WebViewId } from '@shared/models/web-view.model';
 import { Layout } from '@shared/models/docking-framework.model';
+import { NewWindowPlacement } from '@shared/models/tab-drag.model';
 import { logger } from '@shared/services/logger.service';
 import { AsyncVariable, getErrorMessage } from 'platform-bible-utils';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
@@ -40,8 +41,13 @@ export type WebViewWindowCreator = {
    *   into — a tab context menu's "Move tab to new window" did, an extension's own web-view open
    *   did not. A window the user asked for comes to the front; one they did not appears without
    *   taking the foreground
+   * @param placement For a tab torn off by dragging it out of every window: where the new window
+   *   goes and how large it is. Without it, the window gets the default size and position
    */
-  createPendingContentWindow: (isUserRequested: boolean) => Promise<string>;
+  createPendingContentWindow: (
+    isUserRequested: boolean,
+    placement?: NewWindowPlacement,
+  ) => Promise<string>;
   /** Close a window created to hold a moved web view whose content never arrived */
   closeWindow: (windowId: string) => void;
 };
@@ -399,10 +405,13 @@ export type FreshWindow = {
  * Never leaks the window: a shard that never arrives closes it again before this throws.
  *
  * @param webViewDescription What the window is being created for, for the errors this raises
+ * @param placement Where a window opened by a tear-off goes; see
+ *   {@link WebViewWindowCreator.createPendingContentWindow}
  */
 export async function createFreshWindow(
   webViewDescription: string,
   isUserRequested: boolean,
+  placement?: NewWindowPlacement,
 ): Promise<FreshWindow> {
   if (!windowCreator) {
     try {
@@ -422,7 +431,7 @@ export async function createFreshWindow(
     throw new Error(
       `Cannot open ${webViewDescription} in a new window: window creation is not wired up`,
     );
-  const windowId = await creator.createPendingContentWindow(isUserRequested);
+  const windowId = await creator.createPendingContentWindow(isUserRequested, placement);
 
   // Closes the window this call created, and never lets a failure to close replace the reason the
   // window is being closed in the first place — a window that fails to close is a leak to warn

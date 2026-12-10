@@ -107,6 +107,28 @@ by `simple-mode-no-dock.test.tsx` and the `docking` e2e subset (`simple-mode-no-
 
 ---
 
+## Power mode: dragging a tab out of its window
+
+A single web-view tab can be dragged out of its window: released outside every window of the app it
+opens in a new window there (tear-off); released over another window it moves into that window.
+rc-dock runs the drag as long as the pointer is inside the source window; the main process follows
+it from there (`src/main/services/tab-drag-session.util.ts`). The window's halves are:
+
+- `tab-drag-tracker.util.ts` (`installTabDragTracker`, installed by `PlatformDockLayout`) tells the
+  main process when a tab starts and stops being dragged, with its tab group's geometry, and
+  whether the release was inside this window's page viewport (the main process cannot tell that
+  from the pointer it reads later). DevTools docked in the window are outside that viewport, so a
+  release over them can tear the tab off; accepted, as DevTools are a developer tool. A whole tab
+  group, a floating group rc-dock drags as a group, and a tab that is not a web view are not
+  tracked.
+- A tab dropped from another window lands where "Move tab to window" puts it. Docking it where it
+  was dropped, and showing where it would land while it is dragged over this window
+  (`src/renderer/services/tab-drop-target.service.ts`), is open work (PT-5132).
+
+See `adr-cross-window-tab-drag-coordinated-by-main` in `.context/standards/Architecture-Decisions.md`.
+
+---
+
 ## Overflow
 
 - Overflow (more) menu is styled to match the rest of the UI.
@@ -172,13 +194,16 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `DockContext.setDropRect(element, 'middle', source)` (sizes the
   indicator from `element.getBoundingClientRect()`; `'remove'` clears only a matching `source`);
   `DockContext.dockMove(source, panel, 'middle')` (appends and selects the moved tab);
-  `DockContext.getRootElement()` (searched for `.dock-panel[data-dockid]`);
+  `DockContext.getRootElement()` (searched for `.dock-panel[data-dockid]` by the join drop zone);
+  `DockLayout.getRootElement()` (the drag tracker and `PlatformDockLayout`);
+  `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
   `DockDropEdge.getDirection`'s split rule (a normalized distance under 0.3 of `min(side, 500)`,
   mirrored by `getTabGroupDropRegion` and pinned by its test against rc-dock's own code);
   `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock` (read only by `DockDropLayer`
   and `DockDropEdge`, keyed on the dragged item's group, and never by `dockMove`).
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged
-  group's classes) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
+  group's classes, and a copy of the dragged tab's header, whose text the drag tracker reads as the
+  tab's title) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
   `startDrag`; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
   `pointer-events: none` elements) and walks up parents, first acceptor wins — so a target
   painted above `.dock-drop-edge` takes the drop there, and one that rejects never falls through
@@ -193,6 +218,14 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   lose its splits silently); a `.dock-panel` element is replaced only by remounting its `DockPanel`
   (`DockBox` keys it by panel id, and `DragDropDiv` keeps its element), which remounts the join
   zone too, so `TabGroupJoinDropZone` looks the element up once per drag.
+- **A release outside the window:** rc-dock keeps receiving the pointer while its button is held
+  outside the window, and ends its drag normally (drag-state listeners get `null`) on a release
+  there. The drag tracker relies on that to report the end of a drag that left the window.
+- **The release event:** `DragDropDiv` ends a drag from a capture `mouseup` listener on the
+  document (`touchend` for a touch drag), calling drag-state listeners synchronously from it. The
+  drag tracker reads the same event's `clientX`/`clientY` to tell the main process whether the
+  release was inside the page's viewport; it reads its answer only after that event, so the order of its
+  listener and rc-dock's does not matter.
 
 ---
 

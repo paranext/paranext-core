@@ -25,6 +25,7 @@ import {
 import { logger } from '@shared/services/logger.service';
 import { getErrorMessage, wait } from 'platform-bible-utils';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
+import { NewWindowPlacement } from '@shared/models/tab-drag.model';
 import { isRequestTimedOutError } from '@shared/data/rpc.model';
 import { settingsService } from '@shared/services/settings.service';
 import { SettingTypes } from 'papi-shared-types';
@@ -49,8 +50,13 @@ import {
  *
  * A tagged union rather than `string | 'new'`, which TypeScript collapses to `string` and would
  * silently destroy the discrimination between an id and the `'new'` sentinel.
+ *
+ * A tab torn off by dragging it out of every window carries a placement: where its new window goes.
+ * Without one, a move does what the tab menu's move does.
  */
-export type MoveWebViewTarget = { kind: 'window'; windowId: string } | { kind: 'new' };
+export type MoveWebViewTarget =
+  | { kind: 'window'; windowId: string }
+  | { kind: 'new'; placement?: NewWindowPlacement };
 
 /**
  * Web views with a move already running, so a second move of the same one is refused rather than
@@ -293,7 +299,7 @@ async function moveCapturedWebView(
     // window that never comes up costs the user a wait and an error rather than a web view open in
     // no window at all. It opens nothing: an empty window gives reuse logic nothing to find, so
     // what makes the capture below have to come before the adopt is untouched by doing this early.
-    const freshWindow = await createFreshWindow(webViewId, isUserRequested);
+    const freshWindow = await createFreshWindow(webViewId, isUserRequested, target.placement);
     freshWindowId = freshWindow.windowId;
     destinationWindowId = freshWindow.windowId;
     adoptIntoDestination = (definition) =>

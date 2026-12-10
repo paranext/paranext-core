@@ -422,7 +422,26 @@ describe('moveWebView', () => {
 
     await moveWebView('view-1', { kind: 'new' }, true);
 
-    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true);
+    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true, undefined);
+  });
+
+  test("a torn-off tab's window is created where the drag dropped it", async () => {
+    const owner = windowShard(['view-1']);
+    const created = windowShard([]);
+    withWindows({ 2: owner, 7: created });
+    const creator = { createPendingContentWindow: vi.fn(async () => '7'), closeWindow: vi.fn() };
+    setWebViewWindowCreator(creator);
+    const placement = {
+      dropPoint: { x: 500, y: 400 },
+      tabGroupSize: { width: 800, height: 600 },
+      grabOffset: { x: 30, y: 10 },
+      dockOffset: { x: 8, y: 47 },
+      dockChrome: { width: 16, height: 55 },
+    };
+
+    await moveWebView('view-1', { kind: 'new', placement }, true);
+
+    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(true, placement);
   });
 
   test('a move nobody asked for creates a window that does not', async () => {
@@ -435,7 +454,7 @@ describe('moveWebView', () => {
 
     await moveWebView('view-1', { kind: 'new' });
 
-    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(false);
+    expect(creator.createPendingContentWindow).toHaveBeenCalledWith(false, undefined);
   });
 
   test('a window created without activation adopts the view without taking document focus', async () => {
