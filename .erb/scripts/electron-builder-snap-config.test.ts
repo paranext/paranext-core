@@ -351,6 +351,28 @@ function jobBlocksOnSnapStartCheck(job: Record<string, unknown>): boolean {
   );
 }
 
+/**
+ * Every distinct pinned Ubuntu version label (`ubuntu-NN.NN`) in a workflow's text, wherever it
+ * appears: `runs-on`, a matrix, a job name, or an artifact path built from the label. Reading the
+ * text rather than the parsed jobs is what catches the last two. `ubuntu-latest` is not a pinned
+ * version and does not match.
+ */
+function findPinnedUbuntuLabels(text: string): string[] {
+  return [...new Set(text.match(/\bubuntu-\d+\.\d+\b/g) ?? [])];
+}
+
+/** The pinned Ubuntu labels of every workflow under `.github/workflows`, named per file. */
+function readAllWorkflowPinnedUbuntuLabels(): { workflow: string; labels: string[] }[] {
+  const workflowsDir = path.join(REPO_ROOT, '.github', 'workflows');
+  return readdirSync(workflowsDir)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()
+    .map((workflow) => ({
+      workflow,
+      labels: findPinnedUbuntuLabels(readFileSync(path.join(workflowsDir, workflow), 'utf8')),
+    }));
+}
+
 /** Whether each workflow that should start its snap has a job that does, named for failures. */
 function readWorkflowSnapStartChecks(): { workflow: string; starts: boolean }[] {
   return SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({
@@ -409,6 +431,35 @@ describe('electron-builder snap configuration', () => {
     expect(runners).toEqual(
       LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, runners: [reference] })),
     );
+  });
+
+  it('pins the same Ubuntu version everywhere a workflow names one', () => {
+    // Retiring a runner image means moving every pinned label at once; one left behind keeps a job
+    // on an image GitHub is removing. Jobs on `ubuntu-latest` are left to move on their own.
+    const [reference] = readWorkflowLinuxRunners()[0].runners;
+    const pinned = readAllWorkflowPinnedUbuntuLabels().filter(({ labels }) => labels.length > 0);
+
+    // Guards against a scan that finds nothing, which would make the comparison below vacuous.
+    expect(pinned.map(({ workflow }) => workflow)).toEqual(
+      expect.arrayContaining(LINUX_RUNNER_WORKFLOWS),
+    );
+    expect(pinned).toEqual(pinned.map(({ workflow }) => ({ workflow, labels: [reference] })));
+  });
+
+  it('finds pinned Ubuntu labels however a workflow writes them, and only those', () => {
+    // The reject side of the assertion above: a label left behind must be seen, in every form.
+    const workflow = [
+      'runs-on: ubuntu-26.04',
+      '    os: [windows-latest, ubuntu-22.04]',
+      '      diff -r built/dist-ubuntu-24.04 built/dist-macos-15',
+      '    runs-on: ubuntu-latest',
+    ].join('\n');
+
+    expect(findPinnedUbuntuLabels(workflow)).toEqual([
+      'ubuntu-26.04',
+      'ubuntu-22.04',
+      'ubuntu-24.04',
+    ]);
   });
 
   it('installs the snap toolchain identically in every snap-building workflow', () => {
