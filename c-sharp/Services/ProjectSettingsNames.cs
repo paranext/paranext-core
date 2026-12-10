@@ -61,19 +61,19 @@ public sealed class ProjectSettingsNames
     public const string PB_COPYRIGHT_NOTICE = "platformScripture.copyrightNotice";
 
     /// <summary>
-    /// The project's type: the internal value of <c>TranslationInfo.Type</c> (e.g. "Standard",
-    /// "BackTranslation", "Daughter"), except that "Resource", which ParatextData reports for a
-    /// published Standard project, reads as "Standard". A computed, read-only setting: Settings.xml
-    /// stores the type and the base project together in one <c>TranslationInfo</c> value, so no
-    /// Paratext setting name maps to the type alone.
+    /// The project's Paratext project type: the internal value of <c>TranslationInfo.Type</c>
+    /// (e.g. "Standard", "BackTranslation", "Daughter"), except that "Resource", which
+    /// ParatextData reports for a published Standard project, reads as "Standard". A computed,
+    /// read-only setting: Settings.xml stores the type and the base project together in one
+    /// <c>TranslationInfo</c> value, so no Paratext setting name maps to the type alone.
     /// </summary>
-    public const string PB_PROJECT_TYPE = "platformScripture.projectType";
+    public const string PB_PARATEXT_PROJECT_TYPE = "platformScripture.paratextProjectType";
 
     /// <summary>
     /// The id of the project this one is based on (<c>TranslationInfo.BaseProjectGuid</c>), in the
     /// uppercase form of PAPI project ids. An empty string when the project has no base project or
     /// <c>TranslationInfo</c> names the base only by its short name (no GUID). A computed, read-only
-    /// setting, like <see cref="PB_PROJECT_TYPE"/>. The GUID alone: unlike
+    /// setting, like <see cref="PB_PARATEXT_PROJECT_TYPE"/>. The GUID alone: unlike
     /// <c>TranslationInformation.IsDerivedFrom</c>, it does not check the stored short name against
     /// the base project's.
     /// </summary>

@@ -3739,13 +3739,15 @@ declare module 'papi-shared-types' {
     'platformScripture.copyrightNotice': CopyrightNotice;
 
     /**
-     * The project's type, from the `TranslationInfo` field of `Settings.xml`: e.g. `Standard`,
-     * `BackTranslation`, `Daughter`, `TransliterationManual`, `TransliterationWithEncoder`,
-     * `StudyBibleAdditions`, or `Auxiliary`. A published project reports its underlying type
-     * (usually `Standard`); use `platform.isPublished` to tell published projects apart. Read-only
-     * through the settings surface.
+     * The project's Paratext project type, from the `TranslationInfo` field of `Settings.xml`: e.g.
+     * `Standard`, `BackTranslation`, `Daughter`, `Transliteration` (a manual transliteration),
+     * `TransliterationWithEncoder`, `StudyBibleAdditions`, or `Auxiliary`. A published project
+     * reports its underlying type (usually `Standard`); use `platform.isPublished` to tell
+     * published projects apart. Read-only through the settings surface.
+     *
+     * @experimental
      */
-    'platformScripture.projectType': string;
+    'platformScripture.paratextProjectType': string;
 
     /**
      * The project ID of the project this project is based on (e.g. the project a back translation
@@ -3758,6 +3760,8 @@ declare module 'papi-shared-types' {
      * Paratext 9's interlinear setup uses) also requires the short name `TranslationInfo` stores to
      * match the base project's, so this setting can name a base project that Paratext 9 would not
      * count.
+     *
+     * @experimental
      */
     'platformScripture.baseProjectId': string;
   }

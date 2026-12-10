@@ -9357,13 +9357,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   project it is based on. Settings.xml stores both in one `TranslationInfo` value, so no Paratext
   setting name maps to either alone.
 - **Decision:** The Paratext project data provider computes two hidden, read-only project
-  settings from `TranslationInfo`: `platformScripture.projectType` (the type's internal value, with
-  ParatextData's `Resource` reported as `Standard`, since `platform.isPublished` marks published
-  projects and "Resource" is too imprecise for the API) and
+  settings from `TranslationInfo`: `platformScripture.paratextProjectType` (the type's internal
+  value, with ParatextData's `Resource` reported as `Standard`, since `platform.isPublished` marks
+  published projects and "Resource" is too imprecise for the API) and
   `platformScripture.baseProjectId` (`BaseProjectGuid`, uppercase like PAPI ids, `""` when there is
-  none). `SetProjectSetting` rejects both, like the other computed settings. The id is the stored
-  GUID alone; it does not apply ParatextData's `IsDerivedFrom`, which also matches the stored base
-  short name.
+  none). The type's key names Paratext because platform-scripture otherwise serves
+  Scripture-generic APIs. Both are marked `@experimental`. `SetProjectSetting` rejects both, like
+  the other computed settings. The id is the stored GUID alone; it does not apply ParatextData's
+  `IsDerivedFrom`, which also matches the stored base short name.
 - **Alternatives:**
   - A call that lists a project's derived projects with their types: one request instead of a read
     per project, but a new API for core to own. Worth adding if the per-project reads prove slow.

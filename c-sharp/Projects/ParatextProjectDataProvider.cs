@@ -1947,7 +1947,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             return CopyrightNotice.FromScrText(scrText);
 
         // The project type and base project are parts of the one TranslationInfo setting
-        if (settingName == ProjectSettingsNames.PB_PROJECT_TYPE)
+        if (settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE)
         {
             // ParatextData reports a published Standard project as Resource. platform.isPublished
             // already says whether a project is published, and "Resource" means too many things
@@ -2082,7 +2082,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE
             || settingName == ProjectSettingsNames.PB_IS_REGISTERED
             || settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR
-            || settingName == ProjectSettingsNames.PB_PROJECT_TYPE
+            || settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE
             || settingName == ProjectSettingsNames.PB_BASE_PROJECT_ID
         )
             throw new InvalidOperationException($"{settingName} is a read-only computed setting.");

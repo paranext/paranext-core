@@ -177,9 +177,9 @@
         "isHidden": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
-      "platformScripture.projectType": {
-        "label": "%project_settings_platformScripture_projectType_label%",
-        "description": "%project_settings_platformScripture_projectType_description%",
+      "platformScripture.paratextProjectType": {
+        "label": "%project_settings_platformScripture_paratextProjectType_label%",
+        "description": "%project_settings_platformScripture_paratextProjectType_description%",
         "default": "Standard",
         "isHidden": true,
         "isReadOnly": true,

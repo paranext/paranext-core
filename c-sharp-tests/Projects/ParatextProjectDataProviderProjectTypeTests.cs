@@ -9,7 +9,7 @@ using ProjectType = Paratext.Data.ProjectType;
 namespace TestParanextDataProvider.Projects;
 
 /// <summary>
-/// Covers the computed <c>platformScripture.projectType</c> and
+/// Covers the computed <c>platformScripture.paratextProjectType</c> and
 /// <c>platformScripture.baseProjectId</c> settings, read from the project's
 /// <c>TranslationInfo</c>.
 /// </summary>
@@ -65,7 +65,7 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
         Assert.Multiple(() =>
         {
             Assert.That(
-                _provider.GetProjectSetting(ProjectSettingsNames.PB_PROJECT_TYPE),
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE),
                 Is.EqualTo("Standard")
             );
             Assert.That(
@@ -82,23 +82,32 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
         SetProjectType(_scrText, ProjectType.Resource);
 
         Assert.That(
-            _provider.GetProjectSetting(ProjectSettingsNames.PB_PROJECT_TYPE),
+            _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE),
             Is.EqualTo("Standard")
         );
     }
 
-    [TestCase("BackTranslation")]
-    [TestCase("Daughter")]
-    [TestCase("TransliterationManual")]
-    [Category("Contract")]
-    public void GetProjectSetting_DerivedProject_ReportsTypeAndBaseProjectPapiId(string typeValue)
+    private static IEnumerable<TestCaseData> DerivedProjectTypes()
     {
-        BaseOn(new Enum<ProjectType>(typeValue), _baseScrText);
+        yield return new TestCaseData(ProjectType.BackTranslation, "BackTranslation");
+        yield return new TestCaseData(ProjectType.Daughter, "Daughter");
+        // The manual transliteration type's stored value is "Transliteration"
+        yield return new TestCaseData(ProjectType.TransliterationManual, "Transliteration");
+    }
+
+    [TestCaseSource(nameof(DerivedProjectTypes))]
+    [Category("Contract")]
+    public void GetProjectSetting_DerivedProject_ReportsTypeAndBaseProjectPapiId(
+        Enum<ProjectType> type,
+        string typeValue
+    )
+    {
+        BaseOn(type, _baseScrText);
 
         Assert.Multiple(() =>
         {
             Assert.That(
-                _provider.GetProjectSetting(ProjectSettingsNames.PB_PROJECT_TYPE),
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE),
                 Is.EqualTo(typeValue)
             );
             Assert.That(
@@ -120,7 +129,7 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
         Assert.Multiple(() =>
         {
             Assert.That(
-                _provider.GetProjectSetting(ProjectSettingsNames.PB_PROJECT_TYPE),
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE),
                 Is.EqualTo("BackTranslation")
             );
             Assert.That(
@@ -130,7 +139,7 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
         });
     }
 
-    [TestCase(ProjectSettingsNames.PB_PROJECT_TYPE, "Standard")]
+    [TestCase(ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE, "Standard")]
     [TestCase(ProjectSettingsNames.PB_BASE_PROJECT_ID, "")]
     [Category("ErrorPath")]
     public void SetProjectSetting_ProjectTypeOrBaseProjectId_ThrowsAndLeavesTranslationInfoUnchanged(
