@@ -115,7 +115,10 @@ jobs:
           HEAD_SHA: ${{ steps.target.outputs.head_sha }}
           BASE_REF: ${{ steps.target.outputs.base_ref }}
         run: |
-          git fetch origin "refs/pull/$PR/head"
+          # Fetch the head commit by SHA: GitHub serves any commit a ref reaches (the head branch, or
+          # refs/pull/N/merge for a fork), and it occasionally fails to create refs/pull/N/head for a
+          # new pull request, so the ref is only the fallback.
+          git fetch origin "$HEAD_SHA" || git fetch origin "refs/pull/$PR/head"
           git config user.name library-dist-check
           git config user.email library-dist-check@users.noreply.github.com
           if ! git merge --no-ff -m "Simulated merge for the library dist check" "$HEAD_SHA"; then
