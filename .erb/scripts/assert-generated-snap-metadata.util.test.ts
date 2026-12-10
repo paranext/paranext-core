@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
+import { vi } from 'vitest';
 import {
   checkGeneratedSnapMetadata,
   checkNoBuildMachineIcu,
@@ -11,6 +12,7 @@ import {
   parseVersionNeeds,
   parseSnapListing,
   readGeneratedSnapBase,
+  removeTemporaryDirectory,
   resolveSnapArtifact,
 } from './assert-generated-snap-metadata.util';
 import { GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
@@ -342,6 +344,27 @@ describe('checkNoBuildMachineIcu', () => {
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('app/resources/dotnet/');
+  });
+});
+
+describe('removeTemporaryDirectory', () => {
+  it('removes the directory it is given', () => {
+    const remove = vi.fn();
+    removeTemporaryDirectory('/tmp/snap-contents-x', remove);
+    expect(remove).toHaveBeenCalledWith('/tmp/snap-contents-x', { recursive: true, force: true });
+  });
+
+  it('warns instead of throwing when the directory cannot be removed', () => {
+    // An unpacked snap can hold a directory without write permission, which rmSync cannot empty.
+    // Thrown from a `finally`, that would replace the check's result or its own error.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const remove = vi.fn(() => {
+      throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    });
+
+    expect(() => removeTemporaryDirectory('/tmp/snap-contents-y', remove)).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('/tmp/snap-contents-y'));
+    warn.mockRestore();
   });
 });
 

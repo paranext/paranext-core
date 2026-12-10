@@ -12014,9 +12014,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (PT-4525) must confirm that the platform snap paired with the new base carries an ICU that
   icu.net accepts, before relying on it, and add the new base's row to
   `SYSTEM_LIBRARY_LIMITS_BY_BASE`. Retiring a runner image is a one-line change per workflow. A
-  native file that a future change builds or copies on the runner and that needs a newer C or C++
-  library than the base fails the build rather than the app; one that needs a library the base
-  lacks altogether is caught only if it loads at start-up, by the start check.
+  native file that a future change builds or copies on the runner and that needs a newer glibc,
+  libstdc++ or C++ ABI version than the base fails the build rather than the app. One that needs a
+  newer version of another library (libgcc_s's `GCC_*` versions are not checked) or a library the
+  base lacks altogether is caught only if it loads at start-up, by the start check.
   The filter applies to the unpacked build electron-builder makes the snap from
   (`release/build/linux-unpacked`) as well, since the snap is that folder. Started directly, outside
   a snap, that build's data provider loads the system's ICU: measured on Ubuntu 24.04 (2026-12-10),

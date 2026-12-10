@@ -382,7 +382,26 @@ export function readSnapElfVersionNeeds(snapPath: string): ElfVersionNeeds[] {
         return { file: path.relative(workDir, file), versions: parseVersionNeeds(output) };
       });
   } finally {
-    rmSync(workDir, { recursive: true, force: true });
+    removeTemporaryDirectory(workDir);
+  }
+}
+
+/**
+ * Removes a temporary directory, warning rather than throwing when it cannot. Called from a
+ * `finally`, a throw here would replace the check's result or its own error, and an unpacked snap
+ * can hold a directory without write permission, which `rmSync` cannot empty.
+ */
+export function removeTemporaryDirectory(
+  directory: string,
+  remove: (target: string, options: { recursive: true; force: true }) => void = rmSync,
+): void {
+  try {
+    remove(directory, { recursive: true, force: true });
+  } catch (error) {
+    console.warn(
+      `Could not remove the temporary directory ${directory}; it is left behind. Cause: ` +
+        `${error instanceof Error ? error.message : error}`,
+    );
   }
 }
 

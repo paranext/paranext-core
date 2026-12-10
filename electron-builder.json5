@@ -139,7 +139,7 @@
     // match the Ubuntu runners in the GitHub Actions workflows: the build machine's ICU is kept out
     // of the snap (see the `linux.extraResources` filter above), and
     // .erb/scripts/assert-generated-snap-metadata.ts fails a snap with any native file that needs a
-    // newer C or C++ library than this base provides.
+    // newer glibc, libstdc++ or C++ ABI version than this base provides.
     //
     // It must align with the GNOME platform content snap mounted at $SNAP/gnome-platform,
     // which is NOT configurable here: electron-builder's snapcraft template hardcodes that plug

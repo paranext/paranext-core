@@ -2,8 +2,9 @@
  * Asserts three things about the snap electron-builder actually generated: that it mounts exactly
  * one GNOME platform plug, named and provided for the platform snap that pairs with its own `base`;
  * that it carries none of the build machine's ICU libraries; and that none of its native files
- * needs a newer C or C++ library than that `base` provides (the build machine may be a newer Ubuntu
- * than the base, and a file built there can fail to load in the snap).
+ * needs a newer glibc, libstdc++ or C++ ABI version than that `base` provides (the build machine
+ * may be a newer Ubuntu than the base, and a file built there can fail to load in the snap). Other
+ * libraries' versions, libgcc_s's among them, are not checked.
  *
  * Run after a packaging run that built a snap. Its companion,
  * `electron-builder-snap-config.test.ts`, checks the same pairing from the inputs -- this repo's
@@ -77,7 +78,7 @@ function main(): void {
 
   console.log(
     'Snap mounts the correct GNOME platform plug, carries no build-machine ICU, and needs no ' +
-      `newer system libraries than its base provides (${snapPath}).`,
+      `newer glibc, libstdc++ or C++ ABI version than its base provides (${snapPath}).`,
   );
 }
 

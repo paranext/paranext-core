@@ -326,14 +326,34 @@ function extractRetryFunction(script: string): string[] | undefined {
   return end < 0 ? undefined : lines.slice(start, end + 1);
 }
 
-/** Whether each workflow that should start its snap has a step that does, named for failures. */
+/**
+ * Whether a step or job is set to carry on past a failure. Anything but an absent or `false`
+ * `continue-on-error` counts, since an expression such as `${{ matrix.experimental }}` can make it
+ * true at run time.
+ */
+function continuesOnError(stepOrJob: Record<string, unknown>): boolean {
+  const value = stepOrJob['continue-on-error'];
+  return value !== undefined && value !== false;
+}
+
+/**
+ * Whether a job runs the snap start check in a way that fails the job when the check fails: a step
+ * running the script, with neither it nor its job set to continue on error.
+ */
+function jobBlocksOnSnapStartCheck(job: Record<string, unknown>): boolean {
+  return (
+    !continuesOnError(job) &&
+    (Array.isArray(job.steps) ? job.steps : [])
+      .filter(isRecord)
+      .some((step) => stepRunsSnapStartCheck(step) && !continuesOnError(step))
+  );
+}
+
+/** Whether each workflow that should start its snap has a job that does, named for failures. */
 function readWorkflowSnapStartChecks(): { workflow: string; starts: boolean }[] {
   return SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({
     workflow,
-    starts: readWorkflowJobs(workflow)
-      .flatMap((job) => (Array.isArray(job.steps) ? job.steps : []))
-      .filter(isRecord)
-      .some(stepRunsSnapStartCheck),
+    starts: readWorkflowJobs(workflow).some(jobBlocksOnSnapStartCheck),
   }));
 }
 
@@ -467,6 +487,26 @@ describe('electron-builder snap configuration', () => {
         retry: extractRetryFunction(typeof step?.run === 'string' ? step.run : ''),
       })),
     ).toEqual(steps.map(({ workflow }) => ({ workflow, retry: scriptRetry })));
+  });
+
+  it('counts the start check only where its failure fails the job', () => {
+    // The check is meant to block: a step or job set to continue on error would leave the pull
+    // request green with the data provider dead in the snap.
+    const runs = { run: SNAP_START_SCRIPT };
+
+    expect(jobBlocksOnSnapStartCheck({ steps: [runs] })).toBe(true);
+    expect(jobBlocksOnSnapStartCheck({ steps: [{ ...runs, 'continue-on-error': false }] })).toBe(
+      true,
+    );
+    expect(jobBlocksOnSnapStartCheck({ steps: [{ ...runs, 'continue-on-error': true }] })).toBe(
+      false,
+    );
+    expect(
+      jobBlocksOnSnapStartCheck({
+        steps: [{ ...runs, 'continue-on-error': '${{ matrix.experimental }}' }],
+      }),
+    ).toBe(false);
+    expect(jobBlocksOnSnapStartCheck({ 'continue-on-error': true, steps: [runs] })).toBe(false);
   });
 
   it('can tell a step that runs the start check from one that only names it', () => {
