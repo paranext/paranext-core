@@ -60,7 +60,7 @@ export interface TargetResult {
   label: string;
   /** Each shipped `name@version` with advisories; absent when the check could not complete. */
   found?: Map<string, Advisory[]>;
-  /** Each shipped `name@version` the query left out, so its advisories are unknown. */
+  /** Each shipped `name@version` left out as not audited, so its advisories are unknown. */
   unchecked?: string[];
 }
 
@@ -74,8 +74,8 @@ export interface NotCovered {
 export interface QueryResult {
   /** Each queried `name@version` with advisories, mapped to them. */
   found: Map<string, Advisory[]>;
-  /** Each row left out of the query, by `name@version`, and why. */
-  unchecked: NotCovered[];
+  /** Each row left out of the query because npm cannot audit its version, and why. */
+  notAudited: NotCovered[];
 }
 
 /** Checks rows against npm's advisory database. */
@@ -83,7 +83,10 @@ export type QueryAdvisories = (rows: NpmRow[]) => Promise<QueryResult>;
 
 export interface AuditShippedReport {
   targets: TargetResult[];
+  /** What the run could not check. Anything here fails the check. */
   notCovered: NotCovered[];
+  /** Shipped rows whose version npm cannot audit. They are reported, but do not fail the check. */
+  notAudited: NotCovered[];
   /** Whether Studio's extension zips were part of the run. */
   studio: boolean;
   /** Whether a completed query checked every shipped version of each scripture-editors package. */
@@ -95,8 +98,6 @@ type TargetRows = { target: TargetResult; rows: NpmRow[] };
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && !!value;
 const getSeverityRank = (severity: string) => SEVERITIES.indexOf(severity);
-/** `semver.valid` also accepts forms such as `=1.2.3`, which the endpoint answers with nothing. */
-const isPlainVersion = (version: string) => semver.valid(version) === version.split('+')[0];
 const isBulkAdvisory = (value: unknown): value is BulkAdvisory =>
   isObject(value) &&
   ['url', 'title', 'severity', 'vulnerable_versions'].every(
@@ -148,26 +149,35 @@ function readBulkAnswer(answer: unknown, names: Set<string>): Map<string, BulkAd
  * Checks each row against npm's advisory database in one query, and keeps the advisories whose
  * range covers the row's version. A range semver can't read is kept.
  *
- * A row whose version is not plain semver, or is a prerelease, is left out and returned as
- * unchecked. The endpoint can answer the first kind with no advisories, and leaves a prerelease
- * outside ordinary advisory ranges, as semver does by default; either would read as clean.
+ * Each row's version is sent, and matched, as `semver.valid` writes it, so `v1.2.3` and `1.2.3+abc`
+ * both go as `1.2.3`. A row whose version `semver.valid` rejects, such as `=1.2.3` or `latest`, or
+ * that is a prerelease, is left out and returned as not audited. The endpoint can answer the first
+ * kind with no advisories, and leaves a prerelease outside ordinary advisory ranges, as semver does
+ * by default; either would read as clean.
  *
  * @throws When the query fails, when its answer is not one this check can read, or when the canary
  *   row does not come back with its advisory.
  */
 export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<QueryResult> {
   const unique = [...new Map(rows.map((row) => [npmKey(row), row])).values()];
-  const unchecked: NotCovered[] = [];
-  const checked = unique.filter((row) => {
-    let reason: string | undefined;
-    if (!isPlainVersion(row.version))
-      reason = "its version is not plain semver, which npm's advisory endpoint may not match";
-    else if (semver.prerelease(row.version))
-      reason =
-        "a prerelease version, which npm's advisory endpoint leaves outside ordinary advisory " +
-        'ranges';
-    if (reason) unchecked.push({ subject: npmKey(row), reason });
-    return !reason;
+  const notAudited: NotCovered[] = [];
+  // Each row the query covers, keyed as shipped, with the version it is sent and matched as.
+  const checked: { key: string; name: string; version: string }[] = [];
+  unique.forEach((row) => {
+    const version = semver.valid(row.version);
+    if (!version)
+      notAudited.push({
+        subject: npmKey(row),
+        reason: "its version is not semver, which npm's advisory endpoint cannot match",
+      });
+    else if (semver.prerelease(version))
+      notAudited.push({
+        subject: npmKey(row),
+        reason:
+          "a prerelease version, which npm's advisory endpoint leaves outside ordinary advisory " +
+          'ranges',
+      });
+    else checked.push({ key: npmKey(row), name: row.name, version });
   });
 
   // Built in a Map, as a package name such as `constructor` would collide with an object's own
@@ -202,9 +212,9 @@ export async function queryAdvisories(rows: NpmRow[], post: PostBulk): Promise<Q
   const found = new Map<string, Advisory[]>();
   checked.forEach((row) => {
     const list = advisoriesFor(row);
-    if (list.length) found.set(npmKey(row), list);
+    if (list.length) found.set(row.key, list);
   });
-  return { found, unchecked };
+  return { found, notAudited };
 }
 
 /** Posts the payload to npm's bulk advisory endpoint, and returns its parsed answer. */
@@ -371,6 +381,7 @@ export async function auditShipped(
   const report: AuditShippedReport = {
     targets: [],
     notCovered: [],
+    notAudited: [],
     studio: !!studio,
     editorsChecked: false,
   };
@@ -403,8 +414,8 @@ export async function auditShipped(
     );
     return report;
   }
-  const { found, unchecked } = result;
-  const uncheckedKeys = new Set(unchecked.map(({ subject }) => subject));
+  const { found, notAudited } = result;
+  const uncheckedKeys = new Set(notAudited.map(({ subject }) => subject));
   queued.forEach(({ target, rows }) => {
     target.found = new Map(
       rows.flatMap((row) => {
@@ -415,7 +426,7 @@ export async function auditShipped(
     const left = [...new Set(rows.map(npmKey))].filter((key) => uncheckedKeys.has(key));
     if (left.length) target.unchecked = left;
   });
-  report.notCovered.push(...unchecked);
+  report.notAudited.push(...notAudited);
   // Core's rows hold the versions core ships, so the claim needs them among what was checked.
   report.editorsChecked =
     queued.some(({ target }) => target === core) &&
@@ -428,7 +439,8 @@ export async function auditShipped(
 
 /**
  * 2 when anything was not covered, so a zip no check read never passes as clean; otherwise 1 when a
- * check found advisories, and 0 when none did.
+ * check found advisories, and 0 when none did. Rows whose version npm cannot audit, such as
+ * prereleases, are reported but do not count.
  */
 export function exitCodeFor(report: AuditShippedReport): 0 | 1 | 2 {
   if (report.notCovered.length) return 2;
@@ -453,12 +465,19 @@ export function formatReport(report: AuditShippedReport): string[] {
       bySeverity.forEach((a) => out.push(`  ${a.severity}  ${a.title}  ${a.url}`));
     });
     if (target.unchecked)
-      out.push(`Not checked: ${target.unchecked.join(', ')}. See "Not covered" below.`);
+      out.push(`Not checked: ${target.unchecked.join(', ')}. See "Not audited" below.`);
     else if (!target.found.size) out.push('No shipped npm package version has a known advisory.');
   });
   if (report.notCovered.length) {
     out.push('', 'Not covered:');
     report.notCovered.forEach(({ subject, reason }) => out.push(`  ${subject}: ${reason}`));
+  }
+  if (report.notAudited.length) {
+    out.push(
+      '',
+      'Not audited, as npm cannot audit these versions; they do not change the exit code:',
+    );
+    report.notAudited.forEach(({ subject, reason }) => out.push(`  ${subject}: ${reason}`));
   }
   const notCovered = report.notCovered.length ? 'Also not covered' : 'Not covered';
   const editors =

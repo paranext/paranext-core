@@ -78,7 +78,7 @@ describe('queryAdvisories', () => {
         entry('https://example.test/2', '<4.3.2'),
       ],
     });
-    const { found, unchecked } = await queryAdvisories(
+    const { found, notAudited } = await queryAdvisories(
       [
         { name: 'js-yaml', version: '4.2.0' },
         { name: '@scope/a', version: '1.0.0' },
@@ -98,7 +98,7 @@ describe('queryAdvisories', () => {
       'https://example.test/1',
       'https://example.test/2',
     ]);
-    expect(unchecked).toEqual([]);
+    expect(notAudited).toEqual([]);
   });
 
   it('matches each range of an advisory that has several, before taking its URL once', async () => {
@@ -127,23 +127,45 @@ describe('queryAdvisories', () => {
     expect(found.get('a@1.0.0')).toHaveLength(1);
   });
 
-  it('leaves out a prerelease or non-plain version as unchecked, and sends build metadata', async () => {
-    const post = answering(canary);
-    const { found, unchecked } = await queryAdvisories(
+  it('sends a version with a v prefix or build metadata as semver writes it, and matches that', async () => {
+    const post = answering({
+      ...canary,
+      a: [entry('https://example.test/a', '<1.0.1')],
+      c: [entry('https://example.test/c', '<1.0.1')],
+    });
+    const { found, notAudited } = await queryAdvisories(
       [
-        { name: 'electron', version: '46.0.0-beta.2' },
         { name: 'a', version: 'v1.0.0' },
-        { name: 'b', version: '^1.0.0' },
         { name: 'c', version: '1.0.0+build.1' },
+        { name: 'c', version: 'v1.0.0+build.2' },
       ],
       post,
     );
-    expect(post).toHaveBeenCalledWith({ c: ['1.0.0+build.1'], minimist: ['1.2.5'] });
+    expect(post).toHaveBeenCalledWith({ a: ['1.0.0'], c: ['1.0.0'], minimist: ['1.2.5'] });
+    expect([...found.keys()]).toEqual(['a@v1.0.0', 'c@1.0.0+build.1', 'c@v1.0.0+build.2']);
+    expect(urlsOf(found.get('c@1.0.0+build.1'))).toEqual(['https://example.test/c']);
+    expect(notAudited).toEqual([]);
+  });
+
+  it('leaves out a prerelease or non-semver version as not audited', async () => {
+    const post = answering(canary);
+    const { found, notAudited } = await queryAdvisories(
+      [
+        { name: 'electron', version: '46.0.0-beta.2' },
+        { name: 'a', version: '=1.0.0' },
+        { name: 'b', version: '^1.0.0' },
+        { name: 'c', version: 'latest' },
+        { name: 'd', version: '1.0.0' },
+      ],
+      post,
+    );
+    expect(post).toHaveBeenCalledWith({ d: ['1.0.0'], minimist: ['1.2.5'] });
     expect(found.size).toBe(0);
-    expect(unchecked).toEqual([
+    expect(notAudited).toEqual([
       { subject: 'electron@46.0.0-beta.2', reason: expect.stringMatching(/prerelease/) },
-      { subject: 'a@v1.0.0', reason: expect.stringMatching(/not plain semver/) },
-      { subject: 'b@^1.0.0', reason: expect.stringMatching(/not plain semver/) },
+      { subject: 'a@=1.0.0', reason: expect.stringMatching(/not semver/) },
+      { subject: 'b@^1.0.0', reason: expect.stringMatching(/not semver/) },
+      { subject: 'c@latest', reason: expect.stringMatching(/not semver/) },
     ]);
   });
 
@@ -174,7 +196,7 @@ describe('queryAdvisories', () => {
     const answer = { minimist: [entry(`${canaryUrl}/`, '>=1.0.0 <1.2.6')] };
     await expect(
       queryAdvisories([{ name: 'a', version: '1.0.0' }], answering(answer)),
-    ).resolves.toEqual({ found: new Map(), unchecked: [] });
+    ).resolves.toEqual({ found: new Map(), notAudited: [] });
   });
 
   it('sends a package whose name is also an object property', async () => {
@@ -358,7 +380,7 @@ describe('auditShipped', () => {
           return list ? [[npmKey(row), list] as const] : [];
         }),
       ),
-      unchecked: [],
+      notAudited: [],
     }));
   const failingQuery = () =>
     vi.fn<QueryAdvisories>(async () => {
@@ -467,10 +489,35 @@ describe('auditShipped', () => {
       queryAdvisories(rows, async () => canary),
     );
     expect(report.editorsChecked).toBe(false);
-    expect(report.notCovered.map((n) => n.subject)).toEqual([prerelease]);
+    expect(report.notCovered).toEqual([]);
+    expect(report.notAudited.map((n) => n.subject)).toEqual([prerelease]);
     expect(report.targets[0].unchecked).toEqual([prerelease]);
-    expect(formatReport(report).at(-2)).not.toContain('their own versions were checked');
-    expect(exitCodeFor(report)).toBe(2);
+    const lines = formatReport(report);
+    expect(lines).toContain(`  ${prerelease}: ${report.notAudited[0].reason}`);
+    expect(lines).not.toContain('Not covered:');
+    expect(lines.at(-2)).not.toContain('their own versions were checked');
+    // npm cannot audit a prerelease, so it is reported without failing the check.
+    expect(exitCodeFor(report)).toBe(0);
+  });
+
+  it('reports a version that is not semver as not audited, without failing the check', async () => {
+    writeCoreNotices([coreRows[0], { name: 'odd', version: '=1.0.0' }]);
+    const report = await auditShipped(repo, undefined, (rows) =>
+      queryAdvisories(rows, async () => canary),
+    );
+    expect(report.notCovered).toEqual([]);
+    expect(report.notAudited).toEqual([
+      { subject: 'odd@=1.0.0', reason: expect.stringMatching(/not semver/) },
+    ]);
+    const lines = formatReport(report);
+    expect(lines.slice(0, 5)).toEqual([
+      'Not checked: odd@=1.0.0. See "Not audited" below.',
+      '',
+      'Not audited, as npm cannot audit these versions; they do not change the exit code:',
+      `  odd@=1.0.0: ${report.notAudited[0].reason}`,
+      '',
+    ]);
+    expect(exitCodeFor(report)).toBe(0);
   });
 
   it('checks only core when every zip is not itemized, and reports the zips', async () => {
@@ -532,7 +579,7 @@ describe('auditShipped', () => {
     expect(exitCodeFor(report)).toBe(2);
   });
 
-  it('names, in its block, a row the query left out, and reports it as not covered', async () => {
+  it('names, in its block, a row the query left out, and reports it as not audited', async () => {
     writeStudio([
       listingOf('paratext-assistant', 'checking-assistant', ['lodash@4.17.20', 'pre@2.0.0-beta.1']),
     ]);
@@ -547,20 +594,25 @@ describe('auditShipped', () => {
       lodash: ['4.17.20'],
       minimist: ['1.2.5'],
     });
-    expect(report.notCovered).toEqual([
+    expect(report.notCovered).toEqual([]);
+    expect(report.notAudited).toEqual([
       { subject: 'pre@2.0.0-beta.1', reason: expect.stringMatching(/prerelease/) },
     ]);
     const lines = formatReport(report);
-    expect(lines.slice(0, 7)).toEqual([
+    expect(lines.slice(0, 10)).toEqual([
       '== paranext-core ==',
       'No shipped npm package version has a known advisory.',
       '',
       '== paratext-assistant (checking-assistant) ==',
       'lodash@4.17.20: 1 advisories, highest high',
       '  high  problem at https://example.test/lodash  https://example.test/lodash',
-      'Not checked: pre@2.0.0-beta.1. See "Not covered" below.',
+      'Not checked: pre@2.0.0-beta.1. See "Not audited" below.',
+      '',
+      'Not audited, as npm cannot audit these versions; they do not change the exit code:',
+      `  pre@2.0.0-beta.1: ${report.notAudited[0].reason}`,
     ]);
-    expect(exitCodeFor(report)).toBe(2);
+    // The advisory on lodash decides the exit code; the prerelease does not.
+    expect(exitCodeFor(report)).toBe(1);
   });
 
   it('refuses a document that is not the one its lock was written beside', async () => {
@@ -628,15 +680,24 @@ describe('exitCodeFor', () => {
   const clean: TargetResult = { label: 'paranext-core', found: new Map() };
   const flagged: TargetResult = { ...clean, found: new Map([['a@1.0.0', [advisory('a')]]]) };
   const notCovered = [{ subject: 'checking-assistant', reason: 'not itemized' }];
+  const notAudited = [{ subject: 'a@1.0.0-beta.1', reason: 'a prerelease version' }];
 
   it.each([
-    ['not covered', 2, [clean], notCovered],
-    ['advisories plus not covered', 2, [flagged], notCovered],
-    ['advisories only', 1, [clean, flagged], []],
-    ['clean', 0, [clean, clean], []],
-  ])('%s exits %i', (_, code, targets, notCoveredList) => {
+    ['not covered', 2, [clean], notCovered, []],
+    ['advisories plus not covered', 2, [flagged], notCovered, []],
+    ['advisories only', 1, [clean, flagged], [], []],
+    ['advisories plus not audited', 1, [flagged], [], notAudited],
+    ['not audited only', 0, [clean], [], notAudited],
+    ['clean', 0, [clean, clean], [], []],
+  ])('%s exits %i', (_, code, targets, notCoveredList, notAuditedList) => {
     expect(
-      exitCodeFor({ targets, notCovered: notCoveredList, studio: true, editorsChecked: false }),
+      exitCodeFor({
+        targets,
+        notCovered: notCoveredList,
+        notAudited: notAuditedList,
+        studio: true,
+        editorsChecked: false,
+      }),
     ).toBe(code);
   });
 });
