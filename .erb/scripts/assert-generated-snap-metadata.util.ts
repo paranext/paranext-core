@@ -1,9 +1,22 @@
 import { execFileSync } from 'child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+} from 'fs';
 import os from 'os';
 import path from 'path';
 import { parse as parseYaml } from 'yaml';
-import { GNOME_PLATFORM_BY_BASE, GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
+import {
+  GNOME_PLATFORM_BY_BASE,
+  GNOME_PLATFORM_TARGET,
+  SYSTEM_LIBRARY_LIMITS_BY_BASE,
+} from './snap-platform-pairing';
 
 /**
  * Where a built snap keeps the metadata snapd reads when it installs and connects it.
@@ -168,6 +181,208 @@ export function checkNoBuildMachineIcu(snapFiles: string[]): string[] {
     ];
 
   return [];
+}
+
+/** The versions one native file in the snap needs from the system's libraries. */
+export type ElfVersionNeeds = { file: string; versions: string[] };
+
+/** The header line `readelf -V` opens the version-needs section with. */
+const VERSION_NEEDS_HEADER = /^Version needs section /;
+
+/** Any section header in `readelf -V` output; the needs section ends at the next one. */
+const VERSION_SECTION_HEADER = /^Version \w+ section /;
+
+/** One needed version inside the needs section: ` 0x0010: Name: GLIBC_2.2.5 Flags: none ...`. */
+const NEEDED_VERSION = /^\s+0x[0-9a-f]+:\s+Name: (\S+)\s+Flags:/;
+
+/**
+ * The version names a file needs, from `LC_ALL=C readelf -V -W` output: the `.gnu.version_r`
+ * section only. The symbol table and the definitions section name versions too, but those are what
+ * the file PROVIDES -- read as needs, a bundled libstdc++ would fail over versions it supplies.
+ */
+export function parseVersionNeeds(readelfOutput: string): string[] {
+  const needs: string[] = [];
+  let inNeeds = false;
+  readelfOutput.split('\n').forEach((line) => {
+    if (VERSION_SECTION_HEADER.test(line)) inNeeds = VERSION_NEEDS_HEADER.test(line);
+    else if (inNeeds) {
+      const match = NEEDED_VERSION.exec(line);
+      if (match) needs.push(match[1]);
+    }
+  });
+  return needs;
+}
+
+/** `e_machine` value of x86-64 in the ELF header. */
+const ELF_MACHINE_X86_64 = 0x3e;
+
+/** Bytes of the ELF header `isX8664Elf` reads: through `e_machine` at offset 18. */
+const ELF_HEADER_BYTES_READ = 20;
+
+/**
+ * Whether a file's first bytes are the header of a 64-bit x86-64 ELF file -- the only native files
+ * an amd64 snap loads. Files for other processors (an npm prebuild can carry several) are never
+ * loaded, so what they need does not matter.
+ */
+export function isX8664Elf(header: Buffer): boolean {
+  return (
+    header.length >= ELF_HEADER_BYTES_READ &&
+    header[0] === 0x7f &&
+    header.toString('latin1', 1, 4) === 'ELF' &&
+    // EI_CLASS 2 is 64-bit; EI_DATA 1 is little-endian, which `e_machine` is read in.
+    header[4] === 2 &&
+    header[5] === 1 &&
+    header.readUInt16LE(18) === ELF_MACHINE_X86_64
+  );
+}
+
+/**
+ * Whether dotted version `a` is newer than `b`, part by part as numbers (`2.4` is older than
+ * `2.35`), a missing part counting as 0.
+ */
+function isNewerVersion(a: string, b: string): boolean {
+  const aParts = a.split('.').map(Number);
+  const bParts = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(aParts.length, bParts.length); i += 1) {
+    const difference = (aParts[i] ?? 0) - (bParts[i] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
+
+/** A numbered C library version: `GLIBC_2.35`. */
+const NUMBERED_GLIBC = /^GLIBC_(\d+(?:\.\d+)*)$/;
+
+/** A numbered C++ standard library version: `GLIBCXX_3.4.30`. */
+const NUMBERED_GLIBCXX = /^GLIBCXX_(\d+(?:\.\d+)*)$/;
+
+/** Glibc's internal version, used only between glibc's own libraries, which the base supplies. */
+const GLIBC_PRIVATE = 'GLIBC_PRIVATE';
+
+/**
+ * Problems with the system library versions the snap's native files need, given every x86-64 ELF
+ * file's needs and the snap's `base`. An empty array means every file loads on that base.
+ *
+ * A file built on a newer Ubuntu than `base` can need a C or C++ library version the base lacks,
+ * and then refuses to load ("GLIBC_2.38 not found") only when the app reaches it. That is what
+ * tying the build machine to the base used to rule out; this checks the files themselves instead,
+ * whatever put them in the snap.
+ */
+export function checkSystemLibraryVersions(needs: ElfVersionNeeds[], base: string): string[] {
+  const limits = SYSTEM_LIBRARY_LIMITS_BY_BASE[base];
+  if (!limits)
+    return [
+      `The snap's base is ${base}, which has no row in SYSTEM_LIBRARY_LIMITS_BY_BASE ` +
+        '(snap-platform-pairing.ts), so what its system libraries provide is unknown. Add the ' +
+        "base's glibc and libstdc++ versions there.",
+    ];
+
+  if (needs.length === 0)
+    return [
+      'Found no native files in the snap to check. Every build carries Electron and the data ' +
+        'provider, so the extraction or the scan failed.',
+    ];
+
+  return needs.flatMap(({ file, versions }) => {
+    const tooNew = versions.filter((version) => {
+      if (version === GLIBC_PRIVATE) return false;
+      const glibc = NUMBERED_GLIBC.exec(version);
+      if (glibc) return isNewerVersion(glibc[1], limits.glibc);
+      const glibcxx = NUMBERED_GLIBCXX.exec(version);
+      if (glibcxx) return isNewerVersion(glibcxx[1], limits.glibcxx);
+      // A named requirement such as GLIBC_ABI_DT_RELR: only those the base is known to satisfy.
+      return version.startsWith('GLIBC_') && !limits.allowedNamedGlibcVersions.includes(version);
+    });
+    return tooNew.length === 0
+      ? []
+      : [
+          `${file} needs ${tooNew.join(', ')}, but ${base} provides at most GLIBC_${limits.glibc} ` +
+            `and GLIBCXX_${limits.glibcxx}, so it fails to load in the snap. It was built on a ` +
+            'newer Ubuntu than the base -- the build machine, if this build compiled or copied it.',
+        ];
+  });
+}
+
+/** The first bytes of a file, enough to tell what kind of ELF file it is, if any. */
+function readFileHeader(file: string): Buffer {
+  const header = Buffer.alloc(ELF_HEADER_BYTES_READ);
+  const descriptor = openSync(file, 'r');
+  try {
+    const bytesRead = readSync(descriptor, header, 0, ELF_HEADER_BYTES_READ, 0);
+    return header.subarray(0, bytesRead);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+/** Every regular file under a directory, without following symbolic links. */
+function listRegularFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) return listRegularFiles(full);
+    return entry.isFile() ? [full] : [];
+  });
+}
+
+/**
+ * The version needs of every x86-64 ELF file inside a built snap, with paths relative to the snap's
+ * root. Unpacks the whole snap to a temporary directory (most of a gigabyte, removed afterwards)
+ * and runs `readelf` on each native file.
+ *
+ * @throws If `unsquashfs` or `readelf` is unavailable or fails. The entry script turns that into a
+ *   failed build.
+ */
+export function readSnapElfVersionNeeds(snapPath: string): ElfVersionNeeds[] {
+  const workDir = mkdtempSync(path.join(os.tmpdir(), 'snap-contents-'));
+  try {
+    try {
+      execFileSync('unsquashfs', ['-force', '-no-progress', '-dest', workDir, snapPath], {
+        stdio: 'pipe',
+      });
+    } catch (error) {
+      throw new Error(
+        `Could not unpack ${snapPath}. This needs \`unsquashfs\` (squashfs-tools) on PATH. ` +
+          `Cause: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+
+    return listRegularFiles(workDir)
+      .filter((file) => isX8664Elf(readFileHeader(file)))
+      .map((file) => {
+        let output: string;
+        try {
+          output = execFileSync('readelf', ['-V', '-W', file], {
+            encoding: 'utf8',
+            env: { ...process.env, LC_ALL: 'C' },
+            // A large library's symbol version table runs to most of a megabyte.
+            maxBuffer: 64 * 1024 * 1024,
+            stdio: ['ignore', 'pipe', 'pipe'],
+          });
+        } catch (error) {
+          throw new Error(
+            `Could not read the version needs of ${path.relative(workDir, file)} in ${snapPath}. ` +
+              'This needs `readelf` (binutils) on PATH. Cause: ' +
+              `${error instanceof Error ? error.message : error}`,
+          );
+        }
+        return { file: path.relative(workDir, file), versions: parseVersionNeeds(output) };
+      });
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The `base` the generated snap metadata declares, or `undefined` when it cannot be read --
+ * `checkGeneratedSnapMetadata` reports why in that case, so callers need not.
+ */
+export function readGeneratedSnapBase(yamlText: string): string | undefined {
+  try {
+    const metadata: unknown = parseYaml(yamlText);
+    return isRecord(metadata) && typeof metadata.base === 'string' ? metadata.base : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

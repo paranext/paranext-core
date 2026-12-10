@@ -1,7 +1,9 @@
 /**
- * Asserts two things about the snap electron-builder actually generated: that it mounts exactly one
- * GNOME platform plug, named and provided for the platform snap that pairs with its own `base`, and
- * that it carries none of the build machine's ICU libraries.
+ * Asserts three things about the snap electron-builder actually generated: that it mounts exactly
+ * one GNOME platform plug, named and provided for the platform snap that pairs with its own `base`;
+ * that it carries none of the build machine's ICU libraries; and that none of its native files
+ * needs a newer C or C++ library than that `base` provides (the build machine may be a newer Ubuntu
+ * than the base, and a file built there can fail to load in the snap).
  *
  * Run after a packaging run that built a snap. Its companion,
  * `electron-builder-snap-config.test.ts`, checks the same pairing from the inputs -- this repo's
@@ -16,7 +18,10 @@ import JSON5 from 'json5';
 import {
   checkGeneratedSnapMetadata,
   checkNoBuildMachineIcu,
+  checkSystemLibraryVersions,
   listSnapFiles,
+  readGeneratedSnapBase,
+  readSnapElfVersionNeeds,
   readSnapMetadata,
   resolveSnapArtifact,
 } from './assert-generated-snap-metadata.util';
@@ -53,9 +58,15 @@ function readOutDir(): string {
 
 function main(): void {
   const snapPath = resolveSnapArtifact(readOutDir());
+  const metadata = readSnapMetadata(snapPath);
+  // An unreadable base is already one of the metadata check's problems.
+  const base = readGeneratedSnapBase(metadata);
   const problems = [
-    ...checkGeneratedSnapMetadata(readSnapMetadata(snapPath)),
+    ...checkGeneratedSnapMetadata(metadata),
     ...checkNoBuildMachineIcu(listSnapFiles(snapPath)),
+    ...(base === undefined
+      ? []
+      : checkSystemLibraryVersions(readSnapElfVersionNeeds(snapPath), base)),
   ];
 
   if (problems.length > 0) {
@@ -65,7 +76,8 @@ function main(): void {
   }
 
   console.log(
-    `Snap mounts the correct GNOME platform plug and carries no build-machine ICU (${snapPath}).`,
+    'Snap mounts the correct GNOME platform plug, carries no build-machine ICU, and needs no ' +
+      `newer system libraries than its base provides (${snapPath}).`,
   );
 }
 

@@ -9,12 +9,20 @@ import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
 import JSON5 from 'json5';
 import { parse as parseYaml } from 'yaml';
-import { GNOME_PLATFORM_BY_BASE, GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
+import {
+  GNOME_PLATFORM_BY_BASE,
+  GNOME_PLATFORM_TARGET,
+  SYSTEM_LIBRARY_LIMITS_BY_BASE,
+} from './snap-platform-pairing';
 
 /**
  * The folder `dotnet publish` writes the Linux data provider to, as `linux.extraResources` in
- * `electron-builder.json5` names it. It is the one place a native library from the build machine
- * can reach the snap: `ParanextDataProvider.csproj` copies that machine's ICU into it.
+ * `electron-builder.json5` names it. `ParanextDataProvider.csproj` copies the build machine's ICU
+ * into it, which the filter on that entry keeps out of the snap. It is not the only way a native
+ * file from the build machine can reach the snap -- a native npm module that `electron-rebuild`
+ * compiles under `release/app` would land under `app/` -- which is why
+ * `assert-generated-snap-metadata` also checks what every native file in the built snap needs from
+ * the base's system libraries.
  */
 const LINUX_PUBLISH_FOLDER = './c-sharp/bin/Release/net10.0/publish/linux-x64/';
 
@@ -289,6 +297,12 @@ describe('electron-builder snap configuration', () => {
     // Bumping `base` without teaching this map the new pairing should fail loudly rather than
     // silently leaving the previous release's platform snap in place.
     expect(Object.keys(GNOME_PLATFORM_BY_BASE)).toContain(readSnapBase());
+  });
+
+  it('declares a snap base whose system library versions are known', () => {
+    // The built-snap check compares every native file's needs against this row and fails a base
+    // without one, so bumping `base` without it would first fail on the Linux packaging leg.
+    expect(Object.keys(SYSTEM_LIBRARY_LIMITS_BY_BASE)).toContain(readSnapBase());
   });
 
   it('keeps a confinement that ships plugs at all', () => {
