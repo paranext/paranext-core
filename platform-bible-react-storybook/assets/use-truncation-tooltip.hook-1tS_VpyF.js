@@ -1,1 +1,0 @@
-import{r as e}from"./iframe-Dv7i7esm.js";function u(){const[r,n]=e.useState(!1),o=e.useRef(null),s=e.useCallback(()=>{const t=o.current;t&&t.scrollWidth>t.clientWidth&&n(!0)},[]),c=e.useCallback(()=>n(!1),[]);return{ref:o,open:r,onPointerEnter:s,onPointerLeave:c}}export{u};

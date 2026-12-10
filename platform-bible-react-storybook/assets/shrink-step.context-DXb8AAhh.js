@@ -1,1 +1,0 @@
-import{r as e}from"./iframe-Dv7i7esm.js";const t=Object.freeze({WIDE:0,TIGHT:1,TIGHTER:2,MINIMUM:3}),r=e.createContext(t.WIDE);function s(){return e.useContext(r)}const n=e.createContext(void 0);function S(){return e.useContext(n)}export{t as S,r as a,s as b,S as u};

@@ -1,0 +1,2 @@
+import{r as o,j as s}from"./iframe-m6PJQqMq.js";import{c as i}from"./utils-Dvaozg0g.js";import{L as a}from"./loader-circle-BLXe2ECb.js";const e=o.forwardRef(({className:r,...t},n)=>s.jsx(a,{size:35,className:i("tw:animate-spin",r),...t,ref:n}));e.displayName="Spinner";e.__docgenInfo={description:`A spinner component that uses the LoaderCircle icon from lucide-react to indicate loading states.
+The spinner rotates to indicate that a process is ongoing.`,methods:[],displayName:"Spinner"};export{e as S};
