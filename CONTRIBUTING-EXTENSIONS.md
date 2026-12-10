@@ -38,7 +38,7 @@ Building your own extension outside these two groups? Start with the [extension 
 | Where your code lives      | Your extension repository in the `paranext` GitHub organization                                    | The same                                                                     |
 | Who reviews your code      | A developer from our team; nobody reviews their own code                                           | Your own team, with checks set up alongside one of our developers            |
 | Who merges                 | You, once your review is approved (as our own developers do, so last-minute changes stay with you) | You, in your own extension repository                                        |
-| Changes to `paranext-core` | Reviewed by our team; you merge once approved                                                      | Reviewed by our team, and merged by us once approved                         |
+| Changes to `paranext-core` | Reviewed by our team, and merged by us once approved                                               | Reviewed by our team, and merged by us once approved                         |
 | Where you post updates     | Your bet's thread under `teamwide-bet-discussions` in the Paratext Team Discord, at least weekly   | The Special Initiatives section of the Paratext Team Discord                 |
 | Demos                      | Our internal demo, held every two weeks                                                            | Recorded regularly and shared in Special Initiatives (Paratext Team Discord) |
 
@@ -58,7 +58,7 @@ If you need a Claude Team account, ask your support engineer, who arranges it.
    - the [multi-extension template](https://github.com/paranext/paranext-multi-extension-template) if you do.
 3. Clone your repository into the same parent folder as `paranext-core`. Then work through [Your First Extension](https://github.com/paranext/paranext-extension-template/wiki/Your-First-Extension), skipping its steps that create a repository: yours already exists.
 4. Run `npm run typecheck` before every pull request, because the build doesn't check types. Your support engineer adds the script and a CI step that runs it; if it fails with "missing script", ask them to add it. If you use types from an extension in another repository, ask your support engineer to add them.
-5. Keep up with template changes: [Merging Template Changes into Your Extension](https://github.com/paranext/paranext-extension-template/wiki/Merging-Template-Changes-into-Your-Extension).
+5. Keep up with template changes: [Merging Template Changes into Your Extension](https://github.com/paranext/paranext-extension-template/wiki/Merging-Template-Changes-into-Your-Extension). Merge a template-update pull request with a merge commit, never squash and merge: a squash makes a later update reset your extension to the template. See [Template Updates Exception](.context/standards/Git-Guide.md#template-updates-exception) for how, including the empty commit body.
 
 ## Working with Claude
 
@@ -69,7 +69,7 @@ If you need a Claude Team account, ask your support engineer, who arranges it.
 - Never commit secrets, and never build them into your extension: anything in the bundle reaches every user. See [Security](.context/standards/Security-Guide.md) and the repository's [no-secrets rule](.claude/rules/code-quality/no-secrets.md).
 - If your extension needs a key that each user provides, store it with Paratext 10's settings system.
 - If it needs a shared key, the same for every user, talk to your support engineer before you build it. How shared keys are handled is not decided yet.
-- In `paranext-core`, never skip pre-commit hooks (`--no-verify`); they run the secret checks. Your extension repository has no such hook, so checking for secrets before you commit is up to you.
+- In `paranext-core`, never skip pre-commit hooks (`--no-verify`); they run the secret checks. As of December 2026, your extension repository has no such hook, so run the same check yourself on your staged changes before each commit: `gitleaks git --pre-commit --staged --no-banner`. To install `gitleaks`, follow the "Install `gitleaks`" step in the setup list of [`paranext-core`'s README](README.md).
 
 ## Where your code goes, and how it ships
 
@@ -104,7 +104,7 @@ These standards are yours to meet, and your support engineer helps.
 - Pull requests to `paranext-core` follow its [Code Review Guide](.context/standards/Code-Review-Guide.md) and [Git Guide](.context/standards/Git-Guide.md).
 - In your own extension repository, follow the flow below for your group.
 - Before you ask for review, run `review-paratext` on your changes: see [Working with Claude](#working-with-claude) for how.
-- APMs who code: a developer from our team reviews your pull requests. Reviewers come from our wider pool of developers, not only your support engineer. As of December 2026, request a review in the [#reviews](https://discord.com/channels/1064938364597436416/1369016160485511222) channel on the Paratext Collaboration Discord server ([join it here](https://discord.gg/tzw22PUEAY)). A bot to help with review requests is planned. Once your review is approved, you merge.
+- APMs who code: a developer from our team reviews your pull requests. Reviewers come from our wider pool of developers, not only your support engineer. As of December 2026, request a review in the [#reviews](https://discord.com/channels/1064938364597436416/1369016160485511222) channel on the Paratext Collaboration Discord server ([join it here](https://discord.gg/tzw22PUEAY)). A bot to help with review requests is planned. Once your review is approved, you merge pull requests in your own extension repository. Pull requests to `paranext-core` are merged by us once approved.
 - Partner teams: you review and merge in your own extension repository; pull requests to `paranext-core` are reviewed by our team, and merged by us once approved.
 - You're responsible for the code you submit, whoever wrote it. Read and understand every change before asking for review, and be ready to explain it.
 - Keep pull requests small enough to review in one sitting. Split big work into steps.
@@ -119,7 +119,12 @@ These standards are yours to meet, and your support engineer helps.
   - then the release.
 - Releases come about every two months, at the start of a month. Some cycles therefore have a third cool-down week, and some releases land a few days after the cycle ends. The dates below are the ones to plan by; they are US dates.
 - Cycle 1: building from Monday 4 January, code freeze Friday 12 February, release candidates until Friday 26 February, release Monday 1 March 2027.
-- Later releases: Monday 3 May, Monday 5 July, Wednesday 1 September, Monday 1 November 2027, and Monday 3 January 2028.
+- Later cycles, as of December 2026:
+  - Cycle 2: building from Monday 1 March, code freeze Friday 9 April, release Monday 3 May 2027.
+  - Cycle 3: building from Monday 3 May, code freeze Friday 11 June, release Monday 5 July 2027.
+  - Cycle 4: building from Monday 5 July, code freeze Friday 13 August, release Wednesday 1 September 2027.
+  - Cycle 5: building from Monday 30 August, code freeze Friday 8 October, release Monday 1 November 2027.
+  - Cycle 6: building from Monday 25 October, code freeze Friday 3 December 2027, release Monday 3 January 2028.
 - Work not accepted by the week-6 freeze doesn't ship in this release. For APMs who code, the circuit breaker applies (see How the cycle works): what's left is a fresh bet decided in cool-down. Partner work can be accepted in a later cycle.
 
 ## Getting help
