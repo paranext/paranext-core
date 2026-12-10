@@ -1,0 +1,81 @@
+import{r,j as a}from"./iframe-BqVhymvD.js";import{c as ne}from"./utils-Dvaozg0g.js";import{I as ae,a as te}from"./input-group-B6H0xCGE.js";import{C as se,I as re,c as oe,b as ie,d as ue,e as ce}from"./command-DLtW3WAC.js";import"./preload-helper-Dp1pzeXC.js";import"./index-83JzeEEy.js";import"./button-CJjE8xuV.js";import"./index-C2V3EPPW.js";import"./input-NM2UcMXl.js";import"./index-D267UgQS.js";import"./index-B9ibTAxE.js";import"./index-ZxI48_mX.js";import"./index-DyTyIAGl.js";import"./index-BB_oP_II.js";import"./index-C3urX8nI.js";import"./index-CGGfckMq.js";import"./index-Dt3LJWVH.js";import"./index-J0C2fMl-.js";import"./index-CQTiUAgD.js";import"./dialog-Cc4Tc8qo.js";import"./z-index-BnRf5LmQ.js";import"./createReactComponent-Df_jlw4U.js";import"./IconCheck-DfiPO2ml.js";function Z(t){return t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()}function le(t,n){if(!n)return t;const i=Z(n);return t.filter(({keywords:o})=>o.some(u=>u.includes(i)))}function me(t){return[...t].sort(([n,i],[o,u])=>n==="en"&&o!=="en"?-1:o==="en"&&n!=="en"?1:i.autonym.localeCompare(u.autonym))}function x({languages:t,value:n,onChange:i,localizedStrings:o,className:u,id:H}){const[b,J]=r.useState(""),[c,R]=r.useState(),_=r.useRef(null),v=r.useRef(null),L=r.useRef(new Map),[Q,W]=r.useState(),N=r.useMemo(()=>me(Object.entries(t)).map(([e,s])=>({tag:e,info:s,keywords:[s.autonym,...Object.values(s.uiNames??{}),...s.otherNames??[]].map(Z)})),[t]),p=r.useMemo(()=>le(N,b),[N,b]),h=r.useMemo(()=>{var s;const e=l=>!!l&&p.some(y=>y.tag===l);return e(c)?c:e(n)?n:((s=p[0])==null?void 0:s.tag)??""},[c,n,p]),E=N.length>1;r.useLayoutEffect(()=>{var e;W((e=v.current)==null?void 0:e.id)},[]),r.useLayoutEffect(()=>{const e=L.current.get(h),s=E?_.current:void 0;s&&(e?s.setAttribute("aria-activedescendant",e.id):s.removeAttribute("aria-activedescendant")),e&&h!==c&&e.scrollIntoView({block:"nearest"})},[h,c,E]);const A=o["%firstRun_language_search_placeholder%"]??"",X=o["%firstRun_language_noResults%"]??"",ee=o["%firstRun_language_selected%"]??"";return a.jsxs(se,{id:H,className:ne("pr-twp",u),shouldFilter:!1,value:h,onValueChange:R,children:[E&&a.jsx("div",{"data-slot":"command-input-wrapper",className:"tw:p-1 tw:pb-0",children:a.jsxs(ae,{className:"tw:h-8! tw:rounded-lg! tw:border-input/30 tw:bg-input/30 tw:shadow-none! tw:*:data-[slot=input-group-addon]:ps-2!",children:[a.jsx("input",{ref:_,"data-slot":"command-input",type:"text",role:"combobox","aria-expanded":!0,"aria-controls":Q,"aria-autocomplete":"list",placeholder:A,"aria-label":A,value:b,onChange:e=>{J(e.currentTarget.value),R(void 0)},className:"tw:w-full tw:text-sm tw:outline-hidden tw:disabled:cursor-not-allowed tw:disabled:opacity-50"}),a.jsx(te,{children:a.jsx(re,{className:"tw:size-4 tw:shrink-0 tw:opacity-50"})})]})}),a.jsxs(oe,{ref:v,children:[a.jsx(ie,{children:X}),a.jsx(ue,{children:p.map(({tag:e,info:s})=>{const l=e===n;return a.jsxs(ce,{ref:y=>{y?L.current.set(e,y):L.current.delete(e)},value:e,"data-checked":l,"aria-checked":void 0,onSelect:()=>i(e),children:[a.jsx("span",{dir:"auto",children:s.autonym}),l&&a.jsx("span",{className:"tw:sr-only",children:ee})]},e)})})]})]})}x.__docgenInfo={description:`Searchable, scrollable list for choosing the interface language. Each option is shown by its
+autonym (native script); search matches the autonym, names in other UI languages, and other known
+names (the latter for matching only — never displayed). Scales to hundreds of languages.
+
+@experimental`,methods:[],displayName:"InterfaceLanguagePicker",props:{languages:{required:!0,tsType:{name:"Record",elements:[{name:"string"},{name:"signature",type:"object",raw:`{
+  /** The name of the language to be displayed (in its native script) */
+  autonym: string;
+  /**
+   * The name of the language in other languages, so that the language can also be displayed in the
+   * current UI language, if known.
+   */
+  uiNames?: Record<string, string>;
+  /**
+   * Other known names of the language (for searching). This can include pejorative names and should
+   * never be displayed unless typed by the user.
+   */
+  otherNames?: string[];
+}`,signature:{properties:[{key:"autonym",value:{name:"string",required:!0},description:"The name of the language to be displayed (in its native script)"},{key:"uiNames",value:{name:"Record",elements:[{name:"string"},{name:"string"}],raw:"Record<string, string>",required:!1},description:`The name of the language in other languages, so that the language can also be displayed in the
+current UI language, if known.`},{key:"otherNames",value:{name:"Array",elements:[{name:"string"}],raw:"string[]",required:!1},description:`Other known names of the language (for searching). This can include pejorative names and should
+never be displayed unless typed by the user.`}]}}],raw:"Record<string, LanguageInfo>"},description:"Languages to offer, keyed by BCP-47 tag. Displayed by autonym (native script)."},value:{required:!0,tsType:{name:"string"},description:"Currently selected BCP-47 tag."},onChange:{required:!0,tsType:{name:"signature",type:"function",raw:"(tag: string) => void",signature:{arguments:[{type:{name:"string"},name:"tag"}],return:{name:"void"}}},description:"Called with the chosen BCP-47 tag."},localizedStrings:{required:!0,tsType:{name:"signature",type:"object",raw:`{
+  [K in (typeof INTERFACE_LANGUAGE_PICKER_STRING_KEYS)[number]]?: LocalizedStringValue;
+}`,signature:{properties:[{key:{name:"unknown[number]",raw:"(typeof INTERFACE_LANGUAGE_PICKER_STRING_KEYS)[number]",required:!1},value:{name:"LocalizedStringValue"}}]}},description:"Localized strings (search placeholder, no-results, selected label)."},className:{required:!1,tsType:{name:"string"},description:""},id:{required:!1,tsType:{name:"string"},description:""}}};const de={"%firstRun_language_search_placeholder%":"Search languages","%firstRun_language_noResults%":"No matching languages","%firstRun_language_selected%":"Selected"},ge={en:{autonym:"English"},es:{autonym:"Español",uiNames:{en:"Spanish"}},fr:{autonym:"Français",uiNames:{en:"French"}},"zh-hans":{autonym:"中文（简体）",uiNames:{en:"Chinese (Simplified)"}},tpi:{autonym:"Tok Pisin",otherNames:["Pidgin"]}},De={title:"Advanced/InterfaceLanguagePicker",component:x,tags:["autodocs","test"]};function g({languages:t,initialValue:n="en"}){const[i,o]=r.useState(n);return a.jsx(x,{languages:t,value:i,onChange:o,localizedStrings:de})}const f={render:()=>a.jsx(g,{languages:ge})},w={render:()=>a.jsx(g,{languages:{en:{autonym:"English"}}})},S={render:()=>{const t={en:{autonym:"English"}};for(let n=0;n<120;n++)t[`x${n}`]={autonym:`Language ${n}`,uiNames:{en:`Language ${n}`}};return a.jsx(g,{languages:t})}},m={render:()=>a.jsx(g,{initialValue:"zh-hans",languages:{en:{autonym:"English"},es:{autonym:"Español",uiNames:{en:"Spanish"}},"zh-hans":{autonym:"中文（简体）",uiNames:{en:"Chinese (Simplified)"}}}})},d={render:()=>a.jsx(g,{languages:{en:{autonym:"English"},ar:{autonym:"العربية",uiNames:{en:"Arabic"}},de:{autonym:"Deutsch (Schweizerdeutsch, sehr langer Beispielname zum Testen des Umbruchs)",uiNames:{en:"German (long example)"}}}})};var j,I,C;f.parameters={...f.parameters,docs:{...(j=f.parameters)==null?void 0:j.docs,source:{originalSource:`{
+  render: () => <Demo languages={SAMPLE_LANGUAGES} />
+}`,...(C=(I=f.parameters)==null?void 0:I.docs)==null?void 0:C.source}}};var T,k,G;w.parameters={...w.parameters,docs:{...(T=w.parameters)==null?void 0:T.docs,source:{originalSource:`{
+  render: () => <Demo languages={{
+    en: {
+      autonym: 'English'
+    }
+  }} />
+}`,...(G=(k=w.parameters)==null?void 0:k.docs)==null?void 0:G.source}}};var P,z,D;S.parameters={...S.parameters,docs:{...(P=S.parameters)==null?void 0:P.docs,source:{originalSource:`{
+  render: () => {
+    const many: Record<string, LanguageInfo> = {
+      en: {
+        autonym: 'English'
+      }
+    };
+    for (let i = 0; i < 120; i++) many[\`x\${i}\`] = {
+      autonym: \`Language \${i}\`,
+      uiNames: {
+        en: \`Language \${i}\`
+      }
+    };
+    return <Demo languages={many} />;
+  }
+}`,...(D=(z=S.parameters)==null?void 0:z.docs)==null?void 0:D.source}}};var M,q,F,U,O;m.parameters={...m.parameters,docs:{...(M=m.parameters)==null?void 0:M.docs,source:{originalSource:`{
+  render: () => <Demo initialValue="zh-hans" languages={{
+    en: {
+      autonym: 'English'
+    },
+    es: {
+      autonym: 'Español',
+      uiNames: {
+        en: 'Spanish'
+      }
+    },
+    'zh-hans': {
+      autonym: '中文（简体）',
+      uiNames: {
+        en: 'Chinese (Simplified)'
+      }
+    }
+  }} />
+}`,...(F=(q=m.parameters)==null?void 0:q.docs)==null?void 0:F.source},description:{story:'A non-first language is selected, so the check mark and "Selected" affordance show mid-list.',...(O=(U=m.parameters)==null?void 0:U.docs)==null?void 0:O.description}}};var V,$,B,K,Y;d.parameters={...d.parameters,docs:{...(V=d.parameters)==null?void 0:V.docs,source:{originalSource:`{
+  render: () => <Demo languages={{
+    en: {
+      autonym: 'English'
+    },
+    ar: {
+      autonym: 'العربية',
+      uiNames: {
+        en: 'Arabic'
+      }
+    },
+    de: {
+      autonym: 'Deutsch (Schweizerdeutsch, sehr langer Beispielname zum Testen des Umbruchs)',
+      uiNames: {
+        en: 'German (long example)'
+      }
+    }
+  }} />
+}`,...(B=($=d.parameters)==null?void 0:$.docs)==null?void 0:B.source},description:{story:"Exercises an RTL script (Arabic) and a deliberately long autonym for mirroring/overflow.",...(Y=(K=d.parameters)==null?void 0:K.docs)==null?void 0:Y.description}}};const Me=["FewLanguages","OneLanguage","ManyLanguages","SelectedMidList","RtlAndLongAutonyms"];export{f as FewLanguages,S as ManyLanguages,w as OneLanguage,d as RtlAndLongAutonyms,m as SelectedMidList,Me as __namedExportsOrder,De as default};
