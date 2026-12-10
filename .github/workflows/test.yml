@@ -452,6 +452,17 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.packaging.outcome == 'success' }}
         run: npm run assert:snap-metadata
 
+      # The step above reads what is IN the snap; this one installs and starts it, and fails unless
+      # the data provider comes up. The script says why that needs a check of its own; Package runs
+      # the same script after merge. Same run condition as the step above, so one failure does not
+      # hide the other. Unlike the sandbox check it carries `timeout-minutes`, because installing
+      # the snap downloads its base and GNOME platform snap from the snap store.
+      - name: Start the snap and wait for the data provider
+        id: snap-start
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.packaging.outcome == 'success' }}
+        timeout-minutes: 90
+        run: ./.erb/scripts/start-snap-and-wait-for-data-provider.sh
+
       # Best-effort housekeeping, one step for every leg so the failure policy cannot drift between
       # them: `continue-on-error` turns any list or delete failure into an annotation rather than a
       # failed build, and `shell: bash` (Git Bash on windows) runs with `-e` so a failed list call
@@ -553,16 +564,16 @@ jobs:
             echo "Renamed $file to $newName"
           done
 
-      # `!cancelled()` means this uploads snaps from a failed packaging step, sandbox check or
-      # metadata check as well as passing ones, so the name states which it is: `app-linux-test`
-      # passed, `app-linux-test-failed-check` did not. Download the plain name when you want a
+      # `!cancelled()` means this uploads snaps from a failed packaging step, sandbox check, metadata
+      # check or start check as well as passing ones, so the name states which it is:
+      # `app-linux-test` passed, `app-linux-test-failed-check` did not. Download the plain name when you want a
       # working snap, the suffixed one when you want to unsquash the build that failed.
       - name: Upload Linux artifacts
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 90
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}${{ (steps.packaging.outcome == 'failure' || steps.packaged-sandbox.outcome == 'failure' || steps.snap-metadata.outcome == 'failure') && '-failed-check' || '' }}
+          name: ${{ matrix.artifact_name }}${{ (steps.packaging.outcome == 'failure' || steps.packaged-sandbox.outcome == 'failure' || steps.snap-metadata.outcome == 'failure' || steps.snap-start.outcome == 'failure') && '-failed-check' || '' }}
           retention-days: 14
           path: |
             ./release/build/*.snap

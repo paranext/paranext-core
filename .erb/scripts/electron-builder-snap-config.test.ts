@@ -292,6 +292,38 @@ function readWorkflowSnapMetadataChecks(): { workflow: string; checks: boolean }
   });
 }
 
+/** The script that installs the built snap and waits for its data provider, as a step runs it. */
+const SNAP_START_SCRIPT = './.erb/scripts/start-snap-and-wait-for-data-provider.sh';
+
+/**
+ * Workflows that start the snap they built: the pull request checks and the post-merge Package run.
+ * `publish.yml` is deliberately absent -- its snap is not distributed, and Package already starts
+ * the snaps of the branches a release is cut from.
+ */
+const SNAP_START_CHECK_WORKFLOWS = ['test.yml', 'package-main.yml'];
+
+/**
+ * Whether one step runs the snap start check: a line of its `run:` script that is exactly the
+ * script's path. A substring match would also accept a comment or an `echo` that only names it.
+ */
+function stepRunsSnapStartCheck(step: WorkflowStep): boolean {
+  return (
+    typeof step.run === 'string' &&
+    step.run.split('\n').some((line) => line.trim() === SNAP_START_SCRIPT)
+  );
+}
+
+/** Whether each workflow that should start its snap has a step that does, named for failures. */
+function readWorkflowSnapStartChecks(): { workflow: string; starts: boolean }[] {
+  return SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({
+    workflow,
+    starts: readWorkflowJobs(workflow)
+      .flatMap((job) => (Array.isArray(job.steps) ? job.steps : []))
+      .filter(isRecord)
+      .some(stepRunsSnapStartCheck),
+  }));
+}
+
 describe('electron-builder snap configuration', () => {
   it('declares a snap base whose matching GNOME platform snap is known', () => {
     // Bumping `base` without teaching this map the new pairing should fail loudly rather than
@@ -396,6 +428,25 @@ describe('electron-builder snap configuration', () => {
 
     expect(workflowInvokesSnapMetadataCheck(buildsOnly)).toBe(false);
     expect(workflowInvokesSnapMetadataCheck(buildsAndChecks)).toBe(true);
+  });
+
+  it('starts the built snap in the pull request checks and in Package', () => {
+    // The only check that the data provider really comes up inside the snap, with its ICU from the
+    // GNOME platform snap. Without it in the pull request checks, a change that breaks that passes
+    // its own CI and first fails after merge.
+    expect(readWorkflowSnapStartChecks()).toEqual(
+      SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({ workflow, starts: true })),
+    );
+  });
+
+  it('can tell a step that runs the start check from one that only names it', () => {
+    // The reject side of the assertion above, which both real workflows satisfy.
+    expect(stepRunsSnapStartCheck({ run: SNAP_START_SCRIPT })).toBe(true);
+    expect(stepRunsSnapStartCheck({ run: `set -e\n  ${SNAP_START_SCRIPT}\n` })).toBe(true);
+    expect(stepRunsSnapStartCheck({ run: `# See ${SNAP_START_SCRIPT}\nnpm run package` })).toBe(
+      false,
+    );
+    expect(stepRunsSnapStartCheck({ uses: 'actions/upload-artifact@v4' })).toBe(false);
   });
 
   it('mounts exactly one GNOME platform plug, named for snap.base', () => {
