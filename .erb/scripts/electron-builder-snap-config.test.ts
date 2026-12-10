@@ -337,8 +337,10 @@ function continuesOnError(stepOrJob: Record<string, unknown>): boolean {
 }
 
 /**
- * Whether a job runs the snap start check in a way that fails the job when the check fails: a step
- * running the script, with neither it nor its job set to continue on error.
+ * Whether a job has a step running the snap start check with neither it nor its job set to continue
+ * on error. `if:` conditions are not read: the real steps are deliberately conditioned (the Linux
+ * leg, a successful packaging step), and telling a legitimate condition from one that never holds
+ * is beyond a test that reads YAML.
  */
 function jobBlocksOnSnapStartCheck(job: Record<string, unknown>): boolean {
   return (

@@ -358,13 +358,16 @@ describe('removeTemporaryDirectory', () => {
     // An unpacked snap can hold a directory without write permission, which rmSync cannot empty.
     // Thrown from a `finally`, that would replace the check's result or its own error.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const remove = vi.fn(() => {
-      throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
-    });
+    try {
+      const remove = vi.fn(() => {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      });
 
-    expect(() => removeTemporaryDirectory('/tmp/snap-contents-y', remove)).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('/tmp/snap-contents-y'));
-    warn.mockRestore();
+      expect(() => removeTemporaryDirectory('/tmp/snap-contents-y', remove)).not.toThrow();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('/tmp/snap-contents-y'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
