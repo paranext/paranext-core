@@ -2153,6 +2153,62 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   generated from the patched clone - see adr-notices-overlay-for-downstream-products.
 - **Source:** the multi-agent review of #2654, finding 1.
 
+## adr-core-release-builds-unsigned: `paranext-core`'s Publish workflow builds its installers unsigned and holds no signing secrets
+
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** `publish.yml` gave its Windows leg the code-signing certificate, its password and the
+  signing service's API key, and its macOS leg the Developer ID certificate (`CSC_LINK`), its
+  password and the Apple ID app-specific password used for notarization. The same job first runs
+  `npm ci` with install scripts enabled and `npm run build`, and the macOS leg signs from inside
+  `npx electron-builder`, whose `afterSign` hook (`.erb/scripts/notarize.js`) imports
+  `@electron/notarize` from that same `node_modules`. A compromised package anywhere in the tree
+  could therefore read the secrets from a later step's environment or from the runner, or change
+  the files that step signs, and sign malware as SIL. Confining each secret to one step does not
+  prevent any of that, because every step shares the runner and the workspace. Meanwhile nothing
+  consumed the signed output: `adr-core-does-not-distribute-a-binary` already attaches no binaries
+  to core's releases, the S3 upload behind `uploadReleaseAssets` was skipped on every Publish run
+  GitHub still held as of 2026-12-03 (nine runs, 2026-09-08 to 2026-11-05), and
+  `paratext-10-studio` builds Paratext 10 from core's *source* and signs its own installers.
+- **Decision:** Core does not sign. `publish.yml` keeps building the Windows, macOS and Linux
+  installers on every release, so the packaging path is still exercised from the release ref, but
+  unsigned: it passes no code-signing or notarization secret to any step, and the macOS leg sets
+  `CSC_IDENTITY_AUTO_DISCOVERY=false` so electron-builder cannot pick up an identity from the
+  runner's keychain. The optional S3 upload stays and uploads those unsigned installers.
+  **Invariant:** a job that holds a signing or release-publishing secret runs no npm/pnpm install
+  scripts and no code from a tree those scripts could have changed. Core satisfies it by holding no
+  signing secret at all.
+- **Alternatives:**
+  - *Split build and signing into two jobs* — build and package unsigned in a job with no secrets,
+    hand the output over as an artifact, and sign in a job that installs nothing with scripts.
+    Rejected for core: it is the right shape for a repository that distributes, but here it would
+    keep the keys in this repository for output nobody uses, and macOS makes it expensive.
+    electron-builder signs and notarizes while it packages, `notarize.js` re-signs the bundled
+    Python and Mercurial binaries before notarizing, and the `.dmg` is built after signing, so a
+    separate signing job would have to move the `.app` intact (as an archive, since artifact upload
+    drops symlinks and permissions), repeat that `codesign` sequence, run `notarytool` and `stapler`,
+    and rebuild the `.dmg` itself. Running `electron-builder --prepackaged` there instead would still
+    run npm code in the job holding the secrets.
+  - *Keep signing in the same job, with secrets confined to single steps* — the previous state;
+    rejected for the reason in Context.
+- **Consequences:** The repository secrets `WIN_CODE_SIGNING_CERT_HOST`,
+  `WIN_CODE_SIGNING_CERT_HOST_API_KEY`, `WIN_CODE_SIGNING_CLIENT_CERT`,
+  `WIN_CODE_SIGNING_CLIENT_CERT_PASSWORD`, `WIN_CODE_SIGNING_KEYPAIR_ALIAS`,
+  `WIN_CERTIFICATE_SHA1_HASH`, `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
+  `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` are unused by this repository and can be deleted
+  from it. They are copies: `paratext-10-studio` holds its own, so deleting core's revokes nothing.
+  `.erb/scripts/notarize.js` and electron-builder's signing configuration stay, because
+  `paratext-10-studio` packages this repository's `electron-builder.json5` and signs through them.
+  Installers uploaded to S3 are unsigned, so Windows shows a SmartScreen warning and macOS
+  Gatekeeper blocks the `.dmg` (`.erb/scripts/run-unsigned-build.macos.sh` installs one locally).
+  `paratext-10-studio` does distribute, so it cannot drop signing and takes the split described
+  under Alternatives instead, with no electron-builder in its signing job; the invariant above is
+  the rule both repositories follow. **Open:** the S3 upload still gives the AWS release keys to a
+  job that runs `npm ci`, and as of 2026-12-03 core's `AWS_S3_RELEASE_BUCKET_NAME` names the same
+  bucket `paratext-10-studio` uploads Paratext 10 to; since nothing was found that uses core's
+  uploads, removing the upload (or scoping core's key to its own prefix) is a candidate follow-up.
+  **Revisit** if this repository ever needs to distribute a signed build.
+
 ## adr-create-element-guard-trusts-call-sites: The renderer's `createElement` guard identifies the caller by V8 call-site file name, built only from references captured before any web view runs
 
 - **Date:** 2026-11-16
