@@ -73,12 +73,50 @@ This document describes the customizations to rc-dock, expected behaviors, and k
   indicator shows from the next move. In the window, the join/split decision is the target's CSS
   inset (the same constants as `getTabGroupDropRegion`) plus rc-dock's hit test;
   `getTabGroupDropRegion` (`tab-group-drop-region.util.ts`) is a pure function of the content rect
-  and the pointer, for a drop that rc-dock is not running (see its `TODO(PT-5132)`).
+  and the pointer, for a drop that rc-dock is not running (the cross-window drop target's).
 - rc-tabs' idle overflow box is removed from layout in both modes (the Simple-mode Resources column
   included).
 - In Power mode, rc-dock's edge-split drop layer (`.dock-drop-edge`) starts below the tab bar
   instead of overlapping its bottom strip, so a drop there joins the bar instead of splitting the
   layout.
+
+---
+
+## A tab dragged in from another window
+
+While a tab dragged from another window is over this one (Power mode), the main process calls this
+window's `tabDragOver`, `tabDragLeave` and `resolveTabDrop` (`tab-drop-target.service.ts`). No
+rc-dock drag runs in this window, so none of the drop targets above take part: the target works out
+the spot itself (`cross-window-drop-target.util.ts`) and draws rc-dock's own drop indicator through
+this window's dock (`getCrossWindowDock().setDropRect`), so it looks like a drag inside the window.
+
+- **Finding the spot:** `elementFromPoint`, as rc-dock's own drag does, so whatever is on top wins (a
+  floating tab group over a docked one; a dialog over the dock is no spot at all). A hidden document
+  (a minimized window), a tab pane hidden with `display: none`, or a box with no area gives no
+  placement, and the tab then opens where a move from the tab menu puts it.
+- **Mapping it:** a tab header joins before or after that tab by its hit area's midpoint; the rest of
+  a tab bar appends; a tab group's content goes through `getTabGroupDropRegion` (center joins, edge
+  bands split). A floating tab group has no split bands: its whole content joins. A maximized tab
+  group is no spot at all: the adopt finds the tab group it opens a dropped tab into by id among
+  docked and floating tab groups only, so the tab would not land where the indicator showed.
+- **Near an outer edge:** a split very close to an edge splits an enclosing box, as rc-dock's
+  in-window edge drop does (a full-width row along the bottom of the window, for example): the same
+  thresholds (`getRequestedSplitDepth`) and the same walk up the layout (`getActualSplitDepth`,
+  pinned against rc-dock's `DockDropEdge.getActualDepth`). The placement carries that `depth`, and
+  `placeTabInDock` walks that many boxes up from the tab group, stopping at the outermost docked
+  box; a tab group that is no longer docked (floated or maximized since the release) gets no split,
+  and the tab stays in the tab group it opened into.
+- **Where it differs from a drag inside the window:** over the last tab's trailing half the
+  indicator is rc-dock's 30px
+  `after-tab` one, not `TabBarDropZone`'s widened one, which only exists during a drag in its own
+  window; both append the tab. On a crowded tab bar, whose drop zone has no width, the rest of the
+  bar still appends, and the indicator covers the whole bar.
+- **At release** the placement is read again from the dock as it is then, never from the last hover.
+  The main process passes it to `adoptWebView`, which docks the tab with `dockMove`
+  (`placeTabInDock` in `cross-window-dock.util.ts`).
+
+Covered by `cross-window-drop-target.util.test.tsx` and
+`tab-drop-target.service.drop-indicator.test.ts`.
 
 ---
 
@@ -104,6 +142,29 @@ nowhere.
 
 `disableDock` only gates drag-and-drop; code that places tabs with `dockMove` is unaffected. Covered
 by `simple-mode-no-dock.test.tsx` and the `docking` e2e subset (`simple-mode-no-dock.spec.ts`).
+
+---
+
+## Power mode: dragging a tab out of its window
+
+A single web-view tab can be dragged out of its window: released outside every window of the app it
+opens in a new window there (tear-off); released over another window it moves into that window.
+rc-dock runs the drag as long as the pointer is inside the source window; the main process follows
+it from there (`src/main/services/tab-drag-session.util.ts`). The window's halves are:
+
+- `tab-drag-tracker.util.ts` (`installTabDragTracker`, installed by `PlatformDockLayout`) tells the
+  main process when a tab starts and stops being dragged, with its tab group's geometry, and
+  whether the release was inside this window's page viewport (the main process cannot tell that
+  from the pointer it reads later). DevTools docked in the window are outside that viewport, so a
+  release over them can tear the tab off; accepted, as DevTools are a developer tool. A whole tab
+  group, a floating group rc-dock drags as a group, and a tab that is not a web view are not
+  tracked.
+- `cross-window-dock.util.ts` holds this window's rc-dock instance. It docks a tab dropped from
+  another window (`placeTabInDock`, with the same `dockMove` an in-window drop makes), and the drop
+  target in `src/renderer/services/tab-drop-target.service.ts` reads it to show where a tab would
+  land (`setDropRect`). `PapiDockLayout` deliberately offers neither: it is public API.
+
+See `adr-cross-window-tab-drag-coordinated-by-main` in `.context/standards/Architecture-Decisions.md`.
 
 ---
 
@@ -162,7 +223,14 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `body > .dragging-layer`, `.dock-layout > .dock-drop-indicator`, `.dock-drop-edge` (and its
   z-index of 100, which `TabGroupJoinDropZone`'s frame must exceed),
   `.dock-drop-square`, `.dock-fbox` (the class the float selector relies on), and
-  `body.dock-dragging` (set for the length of every drag).
+  `body.dock-dragging` (set for the length of every drag). The cross-window
+  drop target also reads `.dock-fbox` (a floating tab group, which has no split bands) and
+  `.dock-mbox` (a maximized tab group, which it refuses as a target), and
+  relies on rc-tabs rendering a tab group's `.dock-tab` elements in `.dock-nav-list` in the order of
+  `PanelData.tabs`, and on rc-dock rendering each box (`.dock-box`, with its `data-dockid`) as the
+  direct parent element of its children, so a split's indicator is drawn `depth` `parentElement`
+  steps above the tab group, as `DockDropEdge` does (both pinned against a real rc-dock render by
+  `cross-window-drop-target.dom-contract.test.tsx`).
 - **APIs:** `DragDropDiv` (`getRef`, `onDragOverT`/`onDragLeaveT`/`onDropT`; `reject()` lets the
   hit-test walk keep going up, `accept('')` stops it); `DragState.getData('tab' | 'panel', dockId)`;
   `addDragStateListener`/`removeDragStateListener` (called with the drag's scope at start and `null`
@@ -171,14 +239,22 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   cleared before the `null` call, which `isTabOrTabGroupDragRunning` relies on);
   `DockContext.setDropRect(element, 'middle', source)` (sizes the
   indicator from `element.getBoundingClientRect()`; `'remove'` clears only a matching `source`);
-  `DockContext.dockMove(source, panel, 'middle')` (appends and selects the moved tab);
-  `DockContext.getRootElement()` (searched for `.dock-panel[data-dockid]`);
+  `DockContext.dockMove(source, panel, 'middle')` (appends and selects the moved tab), and
+  `dockMove(tab, panel, side)` / `dockMove(tab, tab, 'before-tab' | 'after-tab')` for a tab dropped
+  from another window;
+  `DockContext.getRootElement()` (searched for `.dock-panel[data-dockid]` by the join drop zone);
+  `DockLayout.getRootElement()` (the drag tracker, the cross-window drop target and
+  `PlatformDockLayout`);
+  `DockLayout.find(id, Filter.AnyTab)` (the drag tracker);
   `DockDropEdge.getDirection`'s split rule (a normalized distance under 0.3 of `min(side, 500)`,
   mirrored by `getTabGroupDropRegion` and pinned by its test against rc-dock's own code);
-  `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock` (read only by `DockDropLayer`
-  and `DockDropEdge`, keyed on the dragged item's group, and never by `dockMove`).
+  `TabGroup.panelExtra(panelData, context)`; `TabGroup.disableDock`, read by rc-dock's
+  `DockDropLayer` and `DockDropEdge` for the dragged item's group, and by `hitTestCrossWindowDock`
+  (through `DockLayout.getGroup`) for the group of the target tab group, the one under the pointer;
+  `dockMove` never reads it.
 - **Ordering and behavior:** `createDraggingElement` appends `.dragging-layer` (carrying the dragged
-  group's classes) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
+  group's classes, and a copy of the dragged tab's header, whose text the drag tracker reads as the
+  tab's title) to `<body>` _before_ it calls drag-state listeners, and `setData` runs before
   `startDrag`; `DragManager._onMove` hit-tests with `elementFromPoint` (which skips
   `pointer-events: none` elements) and walks up parents, first acceptor wins — so a target
   painted above `.dock-drop-edge` takes the drop there, and one that rejects never falls through
@@ -193,6 +269,20 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   lose its splits silently); a `.dock-panel` element is replaced only by remounting its `DockPanel`
   (`DockBox` keys it by panel id, and `DragDropDiv` keeps its element), which remounts the join
   zone too, so `TabGroupJoinDropZone` looks the element up once per drag.
+- **Values copied from rc-dock:** `getRequestedSplitDepth` in `cross-window-drop-target.util.ts`
+  repeats `DockDropEdge.getDirection`'s thresholds as `SPLIT_EDGE_MAX_MEASURED_LENGTH` (500 px),
+  `NEAR_EDGE_FRACTION` / `NEAR_EDGE_SPLIT_DEPTH` (within 0.075 asks for depth 3) and
+  `CLOSE_TO_EDGE_FRACTION` / `CLOSE_TO_EDGE_SPLIT_DEPTH` (within 0.15 asks for depth 1), and
+  `getActualSplitDepth` repeats `DockDropEdge.getActualDepth`. Keep them equal to rc-dock's, or a
+  tab dropped from another window splits a different box than a drag inside the window would.
+- **A release outside the window:** rc-dock keeps receiving the pointer while its button is held
+  outside the window, and ends its drag normally (drag-state listeners get `null`) on a release
+  there. The drag tracker relies on that to report the end of a drag that left the window.
+- **The release event:** `DragDropDiv` ends a drag from a capture `mouseup` listener on the
+  document (`touchend` for a touch drag), calling drag-state listeners synchronously from it. The
+  drag tracker reads the same event's `clientX`/`clientY` to tell the main process whether the
+  release was inside the page's viewport; it reads its answer only after that event, so the order of its
+  listener and rc-dock's does not matter.
 
 ---
 

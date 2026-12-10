@@ -202,7 +202,14 @@ import {
   trackDisplaySettle,
   type DisplaySettleState,
   ensureBoundsVisibleOnSomeDisplay,
+  getTearOffWindowBounds,
+  TEAR_OFF_MIN_HEIGHT_PX,
 } from '@main/window-bounds.util';
+import type { NewWindowPlacement } from '@shared/models/tab-drag.model';
+import {
+  handleTabDragWindowClosed,
+  startTabDragSessionService,
+} from '@main/services/tab-drag-session.service';
 import {
   decideRendererCrashReload,
   MAX_CONSECUTIVE_RENDERER_CRASH_RELOADS,
@@ -494,6 +501,7 @@ async function main() {
     { name: 'window service router', started: startWindowServiceRouter() },
     { name: 'scroll group service host', started: startScrollGroupServiceHost() },
     { name: 'theme service host', started: startThemeServiceHost() },
+    { name: 'tab drag session service', started: startTabDragSessionService() },
   ];
   const globalServiceOutcomes = await Promise.allSettled(
     globalServiceStarts.map(({ started }) => started),
@@ -826,7 +834,15 @@ async function main() {
   /** Sets up the electron BrowserWindow renderer process */
   const createWindow = async (
     restoreInfo: WindowRestoreInfo | undefined,
-    creationOptions: { isUserRequested: boolean; pendingContent?: boolean },
+    creationOptions: {
+      isUserRequested: boolean;
+      pendingContent?: boolean;
+      /**
+       * Where a window with no saved placement goes and how large it is (a tear-off's window).
+       * Already kept on a connected display by its caller
+       */
+      initialBounds?: WindowRectangle;
+    },
     // The platform id comes back alongside the window because this is the only place that has it:
     // it is minted here and is not readable from the BrowserWindow, so a caller that needs to name
     // the window afterwards would otherwise have to look it up by identity.
@@ -893,13 +909,15 @@ async function main() {
       restoreInfo?.kind === 'entry' || restoreInfo?.kind === 'preserved-entry'
         ? restoreInfo.entry
         : restoreInfo?.boundsState;
-    const boundsState = savedBoundsState
-      ? ensureBoundsVisibleOnSomeDisplay(
-          savedBoundsState,
-          screen.getAllDisplays(),
-          screen.getPrimaryDisplay(),
-        )
-      : undefined;
+    let boundsState: WindowBoundsState | undefined;
+    if (savedBoundsState)
+      boundsState = ensureBoundsVisibleOnSomeDisplay(
+        savedBoundsState,
+        screen.getAllDisplays(),
+        screen.getPrimaryDisplay(),
+      );
+    // A torn-off window's computed size gives way to --window-size below; only automation passes it
+    else if (creationOptions.initialBounds) boundsState = { bounds: creationOptions.initialBounds };
 
     // If --window-size (or --windowSize) is specified, use those dimensions instead of the saved
     // window state. Useful for automation/headless runs on Windows where xvfb is unavailable.
@@ -1751,6 +1769,8 @@ async function main() {
       // process.
       forgetWindowWithholding(windowId);
       forgetWindowBounce(windowId);
+      // A tab drag from this window, or over it, has nowhere left to go
+      handleTabDragWindowClosed(windowId);
 
       // After the announcement above, which is synchronous and must not wait on a disk write, and
       // before the unsubscribers below, which spend the network service's whole registration retry
@@ -2007,14 +2027,27 @@ async function main() {
     return { window: newWindow, windowId };
   };
 
+  /** Bounds for a torn-off tab's window, on the display the tab was dropped on */
+  const getTearOffWindowBoundsAt = (placement: NewWindowPlacement): WindowRectangle =>
+    getTearOffWindowBounds(placement, screen.getDisplayNearestPoint(placement.dropPoint).workArea, {
+      width: WINDOW_MIN_WIDTH_PX,
+      height: TEAR_OFF_MIN_HEIGHT_PX,
+    });
+
   // The router that serves `openWebView` starts before this closure exists, so it is handed the
   // window facilities once they are real. A caller that reaches the router first (e.g. an extension
   // opening a window from `activate()`) waits, bounded, for this call rather than failing outright —
   // so this must stay wired without first waiting for extension-host readiness: a wait here for an
   // extension-host ready signal would deadlock against that wait.
   setWebViewWindowCreator({
-    createPendingContentWindow: async (isUserRequested: boolean) =>
-      (await createWindow(undefined, { isUserRequested, pendingContent: true })).windowId,
+    createPendingContentWindow: async (isUserRequested: boolean, placement) =>
+      (
+        await createWindow(undefined, {
+          isUserRequested,
+          pendingContent: true,
+          initialBounds: placement ? getTearOffWindowBoundsAt(placement) : undefined,
+        })
+      ).windowId,
     closeWindow: (windowId) => {
       // Rolling back an open that never delivered must not put the close-all question on screen,
       // and it cannot: a window still waiting for its content never answers for the application, so

@@ -246,7 +246,13 @@
       "src/shared/data/window-layout-persistence.model.ts",
       "src/shared/services/window.service.ts",
       "src/main/services/web-view.service-router.ts",
-      "src/main/services/notification.service-router.ts"
+      "src/main/services/notification.service-router.ts",
+      "src/main/services/tab-drag-session.service.ts",
+      "src/main/services/tab-drag-session.util.ts",
+      "src/shared/models/tab-drag.model.ts",
+      "src/renderer/components/docking/tab-drag-tracker.util.ts",
+      "src/renderer/services/tab-drop-target.service.ts",
+      "src/renderer/services/tab-drag-request.service.ts"
     ],
     "incidental": [
       "src/renderer/components/docking/",

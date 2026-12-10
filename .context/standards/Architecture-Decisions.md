@@ -2293,6 +2293,112 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   accepted as a consequence of this decision, not a defect in it, until PT-4031 lands.
 - **Source:** external code review, finding 16.
 
+## adr-cross-window-tab-drag-coordinated-by-main: A tab drag that leaves its window is coordinated by the main process; each window computes its own placement
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** PT-5131 (tear-off: release a dragged tab outside every window to open it in a new
+  window) and PT-5132 (drop a dragged tab into another window, with that window's drop indicator)
+  need one tab drag to span several windows. rc-dock's drag runs inside one document: its drag
+  data is module-level per document, it hit-tests with `elementFromPoint`, and its drag image is
+  clipped at the window's edge. `adr-main-orchestrates-real-windows` already rejected rc-dock's own
+  windowbox route for dragging a tab out of a window. A spike (Electron 45.3.0, real OS input on
+  Windows 11 and X11) established what the platform gives: the source document keeps receiving
+  `mousemove` and `mouseup` while the button is held outside its window (rc-dock's own drag ends
+  normally on such a release); `screen.getCursorScreenPoint()` in main agrees with the renderer's
+  `screenX`/`screenY` to the pixel, across two displays at 100 % and 125 %; no other window of the
+  app gets a pointer event during the drag, and the window on top at the release point gets one
+  1–6 ms after it — none when another application's window covers that point; after Alt+Tab
+  mid-drag, Windows delivers the release to no window at all; and on native Wayland a window
+  cannot learn its own screen position. Electron has no API for the window at a screen point or for
+  window z-order.
+- **Decision:** One mechanism, owned by the main process (`tab-drag-session.util.ts`, wired in
+  `tab-drag-session.service.ts`). The source window's renderer tells main when a single web-view
+  tab starts and stops being dragged (`installTabDragTracker`; internal request types
+  `tabDrag:begin` / `tabDrag:end`, renderer-only callers). While the drag lasts main reads the
+  pointer itself, every 8 ms, so screen coordinates, display scaling and interface scaling are
+  never a renderer's to reconcile. It picks the window under the pointer (most recently focused
+  first, since z-order is unknowable), tells that window where the pointer is in its own document
+  coordinates, and shows a floating label (a focus-less, click-through window) outside the source
+  window. Whether the release was inside the source window's page viewport, the source window
+  says: its tracker reads the `mouseup` or `touchend` rc-dock ends the drag on and sends the answer
+  with the end request, since the pointer main reads when that request arrives can have crossed
+  the window's edge by then. A release inside the viewport is rc-dock's. For a release outside it
+  main reads the pointer (tearing off there should it be back over the source window), asks the
+  window under the pointer where the tab lands and whether an OS pointer event reached it since
+  the drag began; if one did, the tab moves there, otherwise (another application covers the
+  point, or no window of the app is there) it is torn off. Each window computes its own placement
+  from its own dock (`resolveTabDrop` on the internal `WebViewServiceShard`), expressed as a
+  `TabDropPlacement` that the target docks with the same rc-dock `dockMove` an in-window drop
+  makes. Both outcomes end in the existing `moveWebView`, extended with a placement; there is no
+  second move path. The drag ends without moving anything
+  on Escape, when the source window loses focus, closes, reloads or crashes, when the target window
+  closes, and after two minutes at most. All of it stays off `papi.d.ts`; the wire-visible request
+  types and shard methods carry `'x-experimental': true`.
+- **Alternatives:**
+  - The renderer tracks the pointer and reports screen points — rejected: its `screenX`/`screenY`
+    are in CSS px of a document that interface scaling zooms, and every window would need to agree
+    on display scaling that only main sees whole.
+  - Patch rc-dock to drag across documents — rejected by `adr-tab-bar-drop-zone-app-side-target`
+    (patch rc-dock for bugs, build features in the app), and its drag data is per document anyway.
+  - Express the placement with the public `Layout` model (`PanelLayout` with `left`/`right`/`top`/
+    `bottom`, `before-tab`/`after-tab`) — rejected: `PanelLayout`'s sides are in reading order, so
+    they are mirrored in a right-to-left interface, while a drop is physical; it adds the tab to a
+    neighbouring tab group on that side when one can take it, where a drop always opens a new one;
+    and it redirects a floating or maximized target to the dock's reading-end edge. Each makes a tab
+    dropped from another window land somewhere other than the same drop inside the window would.
+  - Main waits for the target to arm a listener before asking about the pointer — rejected: the OS
+    event can arrive before main's request does. Each window records its last pointer event
+    always, and main asks about events since the drag began, which no event during the drag can
+    satisfy.
+  - The source window sends the release point itself — rejected: a point outside the window,
+    converted from the source document's CSS px with that window's bounds and zoom, is wrong on a
+    display whose scale factor differs from the source window's, which is where a tear-off often
+    lands. The source window sends only whether the release was inside it, which needs no
+    conversion.
+  - Cancel only on Escape and a source-window close, relying on the release — rejected: Windows
+    never delivers the release after Alt+Tab, which would leave the pointer poll and the label
+    running.
+  - No feedback outside the source window, or rc-dock's own drag image — rejected: with no label
+    nothing shows that a drag outside the window is still going, and rc-dock's drag image is an
+    element of the source window's document, clipped at that window's edge, so it vanishes exactly
+    where the tear-off happens.
+- **Consequences:** Native Wayland is unverified. A Wayland client cannot read its own screen
+  position, so the drag is expected not to follow the pointer out of its window there, and what a
+  release then does has not been measured. Since Electron 38 an app started in a Wayland session
+  runs natively on Wayland unless it is launched with `--ozone-platform=x11`, and this app sets no
+  such flag, so a Wayland desktop takes that path; nothing refuses the drag there. That no pointer
+  event reaches another window during a drag was measured on Windows and X11 with a mouse; macOS,
+  pen and touch are unverified. A release where another application's
+  window covers one of this app's windows tears off rather than dropping into the covered window.
+  The begin request is renderer-only but names its source window itself (main's request handlers
+  cannot tell which window sent a request), so main accepts it only from the focused window; a
+  renderer naming the focused window as its source is trusted, and a new begin replaces a drag
+  still tracked. A release over another window counts its OS pointer event, so a synthetic
+  pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
+  stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
+  poll, and by releasing Playwright's mouse past the page's edge (the page still gets that
+  release, as it gets a real one outside the window); a cross-window drop is verified live.
+  DevTools docked in the source window lie outside its page's viewport, so a release over them
+  counts as outside the window and can tear the tab off; accepted, as DevTools are a developer
+  tool. A split near an outer edge reaches an enclosing box, as rc-dock's in-window "depth" split
+  does: the placement stays anchored on one tab group and carries how many boxes above it to split
+  (`depth`), so it still resolves after the adopt. The
+  floating label costs a window of its own: a new focus-less window for each drag, destroyed when
+  the drag ends rather than kept hidden for the next one, because a hidden window still counts as
+  open and would keep the app running after the user closed every other window. It is created with
+  DevTools disabled: a dev build opens DevTools for every new window, and that DevTools window would
+  take focus and end the drag as a blur of its source window. Revisit if Electron gains a way to
+  read z-order or the window at a point. A window's only tab tears off only from the primary window,
+  the rule the tab menu's "Move tab to new window" follows: any other window closes once emptied,
+  so a tear-off would only replace it. Main decides that itself (`isPrimaryWindow`); only the tab
+  count comes from the renderer. For such a tab the label shows only over another window of the
+  app, not over no window, where a release does nothing. It still shows where another
+  application's window covers one of the app's, though a release there is refused too: it counts
+  as a tear-off.
+- **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
+  its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
+
 ## adr-data-provider-waits-for-settings-service: The .NET data provider waits, bounded, for the settings service before reading persisted settings
 
 - **Date:** 2026-10-19

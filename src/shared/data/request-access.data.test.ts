@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { CommandNames, DataProviderNames, DataProviders } from 'papi-shared-types';
 import { REGISTRY_TOKEN_REQUEST_TYPE } from '@node/services/request-registry-tokens.service-model';
 import { dataProtectionServiceNetworkObjectName } from '@shared/models/data-protection.service-model';
+import {
+  TAB_DRAG_BEGIN_REQUEST_TYPE,
+  TAB_DRAG_END_REQUEST_TYPE,
+} from '@shared/models/tab-drag.model';
 import * as requestAccess from './request-access.data';
 import {
   getRequestAccessRule,
@@ -56,11 +60,19 @@ describe('request access table', () => {
     expect(isCallAllowed('command:platform.restartExtensionHost', 'dotnetDataProvider')).toBe(
       false,
     );
+    expect(isCallAllowed(TAB_DRAG_BEGIN_REQUEST_TYPE, 'renderer')).toBe(true);
+    expect(isCallAllowed(TAB_DRAG_BEGIN_REQUEST_TYPE, 'extensionHost')).toBe(false);
+    expect(isCallAllowed(TAB_DRAG_END_REQUEST_TYPE, 'renderer')).toBe(true);
+    expect(isCallAllowed(TAB_DRAG_END_REQUEST_TYPE, 'extensionHost')).toBe(false);
   });
 
   it('covers a new request type in a controlled category', () => {
     expect(isCallAllowed('requestRegistryTokens:somethingNew', 'renderer')).toBe(false);
     expect(isCallAllowed('requestRegistryTokens:somethingNew', 'extensionHost')).toBe(true);
+    expect(isCallAllowed('tabDrag:somethingNew', 'renderer')).toBe(true);
+    expect(isCallAllowed('tabDrag:somethingNew', 'extensionHost')).toBe(false);
+    expect(isRegistrationAllowed('tabDrag:somethingNew', 'main')).toBe(true);
+    expect(isRegistrationAllowed('tabDrag:somethingNew', 'extensionHost')).toBe(false);
   });
 
   it('does not treat a longer category name as the controlled one', () => {
@@ -161,6 +173,8 @@ describe('request access table', () => {
       getRequestAccessRule(`object:${internetSettingsProvider}-data.${internetSettingsSetter}`),
     ).toBeDefined();
     expect(getRequestAccessRule(REGISTRY_TOKEN_REQUEST_TYPE)).toBeDefined();
+    expect(getRequestAccessRule(TAB_DRAG_BEGIN_REQUEST_TYPE)).toBeDefined();
+    expect(getRequestAccessRule(TAB_DRAG_END_REQUEST_TYPE)).toBeDefined();
     expect(
       getRequestAccessRule(`object:${dataProtectionServiceNetworkObjectName}.encryptString`),
     ).toBeDefined();
