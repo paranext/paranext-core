@@ -11986,18 +11986,24 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `electron-builder.json5`). Inside the snap the data provider then loads ICU 70 from the GNOME
   platform snap the app already mounts (`gnome-42-2204` carries
   `usr/lib/x86_64-linux-gnu/libicuuc.so.70`, checked in revision 263) — the version the snap
-  shipped before, so collation and Unicode behaviour do not change. With no native library from
-  the build machine in the snap, the workflows pin one explicit runner, `ubuntu-26.04`, and
-  `snap.base` stays `core22`. Two checks hold it:
-  `.erb/scripts/electron-builder-snap-config.test.ts` asserts the filter and that all three
-  snap-building workflows use the same explicit `ubuntu-NN.NN` label, and
+  shipped before, so collation and Unicode behaviour do not change. Bundling ICU has not been needed
+  inside the snap since #2747 (PT-4496) mounted `gnome-42-2204`. With the build machine's ICU out
+  of the snap, the workflows pin one explicit runner, `ubuntu-26.04`, and `snap.base` stays
+  `core22`. Three checks hold it. `.erb/scripts/electron-builder-snap-config.test.ts` asserts the
+  filter and that all three snap-building workflows use the same explicit `ubuntu-NN.NN` label.
   `.erb/scripts/assert-generated-snap-metadata.ts` fails a build whose snap has `libicu*` in the
-  data provider's folder. `package-main.yml` also installs the snap it built and fails unless the
-  data provider logs that it is ready, which is the only check that the platform snap still
-  supplies a usable ICU.
+  data provider's folder, or any x86-64 native file that needs a newer `GLIBC_` or `GLIBCXX_`
+  version than the base provides (`SYSTEM_LIBRARY_LIMITS_BY_BASE` in
+  `.erb/scripts/snap-platform-pairing.ts`) — that keeps the coupling the runner-equals-base rule
+  used to prevent from coming back through any other native file, such as a native npm module
+  rebuilt on the runner. And `.erb/scripts/start-snap-and-wait-for-data-provider.sh`, run in
+  `test.yml` on every pull request and in `package-main.yml`, installs the built snap and fails
+  unless the data provider logs that it is ready, which is the only check that the platform snap
+  still supplies a usable ICU.
 - **Alternatives:** Remove the copy from the project — rejected, measured: the C# tests then fail
   at startup in `Icu.NativeMethods.u_init`, on Ubuntu 24.04 and 26.04 alike, and pass
-  again with the copy restored. Stage `libicu70` through
+  again with the copy restored. The cause was not found; the packaged data provider does not hit
+  it (below). Stage `libicu70` through
   `snap.stagePackages` — tried; the built snap contained no ICU files under either variant, and the
   app worked the same with and without it, so it added nothing. Move the base to `core24` and the
   runners to `ubuntu-24.04` — a larger change to what runs on users' machines (PT-4525), and it
@@ -12006,14 +12012,21 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   an operating system change breaks.
 - **Consequences:** The snap now depends on the GNOME platform snap for ICU. A base change
   (PT-4525) must confirm that the platform snap paired with the new base carries an ICU that
-  icu.net accepts, before relying on it. Retiring a runner image is a one-line change per workflow.
-  Anything else native that a future change copies from the build machine into the publish folder
-  reintroduces the coupling, and only the ICU case is checked.
+  icu.net accepts, before relying on it, and add the new base's row to
+  `SYSTEM_LIBRARY_LIMITS_BY_BASE`. Retiring a runner image is a one-line change per workflow. A
+  native file that a future change builds or copies on the runner and that needs a newer C or C++
+  library than the base fails the build rather than the app; one that needs a library the base
+  lacks altogether is caught only if it loads at start-up, by the start check.
   The filter applies to the unpacked build electron-builder makes the snap from
   (`release/build/linux-unpacked`) as well, since the snap is that folder. Started directly, outside
-  a snap, that build has no GNOME platform to supply ICU, so its data provider is not expected to
-  start (not run; inferred from the C# test result under Alternatives). Install the snap to run a
-  packaged Linux build.
+  a snap, that build's data provider loads the system's ICU: measured on Ubuntu 24.04 (2026-12-10),
+  it logged that it was ready with `/usr/lib/x86_64-linux-gnu/libicuuc.so.74` loaded. icu.net
+  accepts ICU 44 to 90 once `ICUDllLocator.Initialize` has run, so 26.04's ICU 78 is in range (not
+  measured there).
+  The snap's `LD_LIBRARY_PATH` no longer appends `.`: it existed so the packed ICU could load its
+  sibling libraries, and with ICU gone nothing in the data provider's folder needs it
+  (`libmscordbi.so`, the one library there that loads a sibling, finds it through its own `$ORIGIN`
+  run path), while it made every snap process search its current directory for libraries.
 - **Source:** PT-5148.
 
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config

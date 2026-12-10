@@ -432,7 +432,10 @@ jobs:
       # on every platform, macOS included: unlike the E2E step, it has not been flaky there. No
       # timeout-minutes: the script bounds itself (about 4 minutes at most), and step caps in the
       # snap-building workflows are pinned to one shared value by
-      # electron-builder-snap-config.test.ts.
+      # electron-builder-snap-config.test.ts. On Linux it runs release/build/linux-unpacked, which
+      # has no ICU of its own, so its data provider uses the runner's; the probes test the extension
+      # host, and a green result here does not show that the data provider started. The snap start
+      # check below is what shows that, for the snap users install.
       - name: check packaged extension sandbox
         id: packaged-sandbox
         shell: bash

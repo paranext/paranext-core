@@ -87,8 +87,8 @@
         // out is what lets the runner's Ubuntu version differ from `snap.base` below; inside the
         // snap the data provider loads the ICU that matches the base instead. See
         // adr-snap-excludes-build-machine-icu in .context/standards/Architecture-Decisions.md.
-        // The unpacked build under release/build/linux-unpacked loses the files too: run a packaged
-        // Linux build by installing the snap, not from that folder.
+        // The unpacked build under release/build/linux-unpacked loses the files too. Started
+        // directly, its data provider loads the system's ICU instead (measured on Ubuntu 24.04).
         filter: ['**/*', '!libicu*'],
       },
     ],
@@ -136,8 +136,10 @@
   },
   snap: {
     // The base is the Ubuntu release whose system libraries the app runs on. It does not have to
-    // match the Ubuntu runners in the GitHub Actions workflows: nothing native from the build
-    // machine goes into the snap (see the `linux.extraResources` filter above).
+    // match the Ubuntu runners in the GitHub Actions workflows: the build machine's ICU is kept out
+    // of the snap (see the `linux.extraResources` filter above), and
+    // .erb/scripts/assert-generated-snap-metadata.ts fails a snap with any native file that needs a
+    // newer C or C++ library than this base provides.
     //
     // It must align with the GNOME platform content snap mounted at $SNAP/gnome-platform,
     // which is NOT configurable here: electron-builder's snapcraft template hardcodes that plug
@@ -168,9 +170,6 @@
     base: 'core22',
     category: 'Development',
     environment: {
-      // Lets a native library beside the data provider load its dependencies from the directory
-      // the data provider runs in. No ICU is packed there (see `linux.extraResources` above).
-      LD_LIBRARY_PATH: '$LD_LIBRARY_PATH:.',
       // Workaround for .NET bug: https://github.com/dotnet/runtime/issues/57784
       DOTNET_LTTNG: '0',
       // Snap changes $HOME, but we want the original home directory for compatibility reasons
