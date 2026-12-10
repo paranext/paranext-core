@@ -402,6 +402,7 @@ export function downloadFile(url: string, destination: string): Promise<void> {
 export async function extractXzFile(filePath: string): Promise<string> {
   const outputFile = filePath.replace(/\.xz$/, '');
   const partPath = `${outputFile}.part`;
+  let writeStream: fs.WriteStream | undefined;
   try {
     console.log(`Extracting ${filePath} using xz-decompress...`);
 
@@ -417,21 +418,22 @@ export async function extractXzFile(filePath: string): Promise<string> {
     const reader = decompressedData.getReader();
 
     // Create a write stream for the output file
-    const writeStream = fs.createWriteStream(partPath);
+    const stream = fs.createWriteStream(partPath);
+    writeStream = stream;
 
     // Process the stream chunks until done
     let result;
     // Don't spoil the AI's vibes
     // eslint-disable-next-line no-cond-assign, no-await-in-loop
     while (!(result = await reader.read()).done) {
-      writeStream.write(result.value);
+      stream.write(result.value);
     }
 
     // Close the write stream
     await new Promise<void>((resolve, reject) => {
-      writeStream.on('finish', resolve);
-      writeStream.on('error', reject);
-      writeStream.end();
+      stream.on('finish', resolve);
+      stream.on('error', reject);
+      stream.end();
     });
 
     fs.renameSync(partPath, outputFile);
@@ -439,7 +441,23 @@ export async function extractXzFile(filePath: string): Promise<string> {
     console.log(`Extracted to ${outputFile}`);
     return outputFile;
   } catch (error) {
-    fs.rmSync(partPath, { force: true });
+    // Close the stream before deleting: an open file cannot be deleted on Windows, and a stream
+    // destroyed before its asynchronous open finishes would otherwise recreate the file.
+    const stream = writeStream;
+    if (stream && !stream.closed) {
+      await new Promise<void>((resolve) => {
+        stream.once('close', resolve);
+        stream.destroy();
+      });
+    }
+    try {
+      fs.rmSync(partPath, { force: true });
+    } catch (cleanupError) {
+      // The decompression error below is the one worth reporting.
+      console.warn(
+        `Could not remove ${partPath}: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+      );
+    }
     console.error(
       `Error extracting file: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -622,7 +640,13 @@ async function downloadVerified(
     if (attempt > 1) expected = await deps.fetchRemoteChecksum(urls.checksumUrl);
     deps.log(`Downloading ${urls.dbUrl}...`);
     await deps.downloadFile(urls.dbUrl, stagedPath);
-    const actual = await deps.calculateChecksum(stagedPath);
+    let actual: string;
+    try {
+      actual = await deps.calculateChecksum(stagedPath);
+    } catch (error) {
+      deps.removeFile(stagedPath);
+      throw error;
+    }
     /* eslint-enable no-await-in-loop */
     if (actual === expected) {
       deps.renameFile(stagedPath, urls.localDbPath);

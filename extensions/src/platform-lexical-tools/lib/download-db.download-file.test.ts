@@ -415,4 +415,24 @@ describe('extractXzFile', () => {
     expect(fs.readFileSync(dbPath, 'utf8')).toBe('previous good database');
     expect(fs.existsSync(`${dbPath}.part`)).toBe(false);
   });
+
+  it('reports the decompression error even when removing the .part fails', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    fs.writeFileSync(xzPath, 'this is not xz data');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(fs, 'rmSync').mockImplementation(() => {
+      throw new Error('EPERM: file is open');
+    });
+
+    const outcome = await extractXzFile(xzPath).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(outcome).toBeInstanceOf(Error);
+    expect(outcome instanceof Error ? outcome.message : '').not.toContain('EPERM');
+  });
 });

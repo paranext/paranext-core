@@ -308,6 +308,30 @@ describe('runDownload', () => {
     expect(deps.extractXzFile).not.toHaveBeenCalled();
   });
 
+  it('the staged download cannot be checksummed: propagates and removes it, leaving the rest alone', async () => {
+    const { files, deps: fileDeps } = makeFileDeps({
+      [XZ_PATH]: 'old xz',
+      [EXTRACTED_PATH]: 'old db',
+      [MARKER_PATH]: 'old-hash\n',
+    });
+    const deps = makeDeps({
+      ...fileDeps,
+      fetchRemoteChecksum: vi.fn(async () => 'remote-hash'),
+      calculateChecksum: vi.fn(async (p: string) => {
+        if (p === STAGED_PATH) throw new Error('EIO reading staged file');
+        return 'old-hash';
+      }),
+    });
+    await expect(
+      runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
+    ).rejects.toThrow('EIO reading staged file');
+    expect(files.has(STAGED_PATH)).toBe(false);
+    expect(files.get(XZ_PATH)).toBe('old xz');
+    expect(files.get(EXTRACTED_PATH)).toBe('old db');
+    expect(files.get(MARKER_PATH)).toBe('old-hash\n');
+    expect(deps.extractXzFile).not.toHaveBeenCalled();
+  });
+
   it('stuck install: matching .xz, lexical.db present, no marker: decompresses and writes the marker', async () => {
     const { files, deps: fileDeps } = makeFileDeps({ [XZ_PATH]: 'xz', [EXTRACTED_PATH]: 'db' });
     const deps = makeDeps(fileDeps);
