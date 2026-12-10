@@ -729,18 +729,22 @@ async function importHost() {
   return import('@renderer/services/web-view.service-shard');
 }
 
-/**
- * Call right after unregistering a dock layout. Unregistering leaves the shard waiting on a fresh
- * `AsyncVariable` for the next registration, and that variable rejects after its 10-second timeout
- * when nothing registers. No test registers again on the same module instance, so the rejection
- * would surface as an unhandled error in whichever test is running 10 seconds later, and fail the
- * run whenever the rest of the file takes longer than that. Handling it here keeps it quiet.
- */
-function handlePendingDockLayoutTimeout(host: Awaited<ReturnType<typeof importHost>>): void {
+// Every import of the shard after `vi.resetModules()` starts its own dock layout `AsyncVariable`,
+// and so does unregistering one. Each rejects after a 10-second timeout if no dock layout registers,
+// and most tests never register one (or unregister it and never register again). Nothing awaits
+// that rejection, so it would surface as an unhandled error in whichever test is running 10 seconds
+// later, failing the run whenever this file takes longer than that, as it does on slow CI runners.
+// Handling the variable of the instance the test ends with keeps it quiet. In a test that never
+// imported the shard, this import evaluates a fresh instance only so its timeout is handled as well.
+// This reaches only the instance in the module registry when the test ends: a test that calls
+// `vi.resetModules()` partway through must register a dock layout on each earlier instance, or
+// catch that instance's `getDockLayout()` itself.
+afterEach(async () => {
+  const host = await importHost();
   host.getDockLayout().catch(() => {
-    // The rejection only reports that no dock layout registered again, which is expected here.
+    // The rejection only reports that no dock layout registered, which is expected in a test.
   });
-}
+});
 
 // File-wide, not per-describe: several describes register a dock layout (which subscribes to
 // webview open/update events for the last-opened-project cache), and few of them ever call the
@@ -2022,7 +2026,6 @@ describe('Scripture Editor tab events keep last-opened-project-cache current', (
     const unregister = host.registerDockLayout(fakeDockLayout);
     const editorTabId = await mintEditorTabId(fakeDockLayout);
     unregister();
-    handlePendingDockLayoutTimeout(host);
     const { getLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
 
     emitNetworkEvent(EVENT_NAME_ON_DID_OPEN_WEB_VIEW, {
@@ -3442,7 +3445,6 @@ describe('registerDockLayout unregister', () => {
     await Promise.resolve();
 
     unregister();
-    handlePendingDockLayoutTimeout(host);
 
     await vi.waitFor(() => expect(rejectingUnsub).toHaveBeenCalled());
     expect(logger.warn).toHaveBeenCalledWith(
