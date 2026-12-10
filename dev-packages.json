@@ -18,5 +18,8 @@
         }
       ]
     }
-  ]
+  ],
+  "fileRepos": {
+    "dependencies": { "revision": "bf358021c8dc2a60ecebc846dbeaccf9f89e831e" }
+  }
 }

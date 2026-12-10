@@ -268,3 +268,37 @@ export function formatRescuedCommitsBanner(rescues: RescuedCommit[]): string {
   lines.push(rule, '');
   return lines.join('\n');
 }
+
+/** A full git commit hash, as `git rev-parse` prints it. */
+const COMMIT_HASH_PATTERN = /^[0-9a-f]{40}$/;
+
+/**
+ * Reads the commit hash pinned for `repoName` under `fileRepos` in a parsed `dev-packages.json`.
+ *
+ * `fileRepos` names repositories that individual files are downloaded from at install time and that
+ * are never cloned. The revision must be a full commit hash, so a branch or release always
+ * downloads the files it was tested with; anything else is rejected rather than followed.
+ *
+ * @param config The parsed contents of `dev-packages.json`
+ * @param repoName The repository's name, a key of `fileRepos`
+ * @returns The 40-character commit hash
+ * @throws If the entry is missing or the revision is not a full commit hash
+ */
+export function getFileRepoRevision(config: unknown, repoName: string): string {
+  const fileRepos =
+    typeof config === 'object' && config && 'fileRepos' in config ? config.fileRepos : undefined;
+  const entry =
+    typeof fileRepos === 'object' && fileRepos && repoName in fileRepos
+      ? Object.getOwnPropertyDescriptor(fileRepos, repoName)?.value
+      : undefined;
+  if (typeof entry !== 'object' || !entry)
+    throw new Error(
+      `dev-packages.json has no "fileRepos.${repoName}" entry. Add one naming the commit of the ${repoName} repository to download from: "fileRepos": { "${repoName}": { "revision": "<commit hash>" } }`,
+    );
+  const revision = 'revision' in entry ? entry.revision : undefined;
+  if (typeof revision !== 'string' || !COMMIT_HASH_PATTERN.test(revision))
+    throw new Error(
+      `dev-packages.json "fileRepos.${repoName}.revision" must be a full commit hash (40 lowercase hexadecimal characters), but it is ${JSON.stringify(revision)}. A branch or tag is not accepted, because it can move; use the commit it points at (\`git rev-parse <branch>\`).`,
+    );
+  return revision;
+}
