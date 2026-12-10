@@ -18,7 +18,10 @@ function makeDeps(overrides: Partial<Deps> = {}): Deps {
   };
 }
 
+const REVISION = 'bf358021c8dc2a60ecebc846dbeaccf9f89e831e';
+
 const baseOpts = {
+  revision: REVISION,
   localDbDir: '/tmp/lexical-db',
   localDbPath: '/tmp/lexical-db/lexical.db.xz',
   dbFilename: 'lexical.db.xz',
@@ -26,8 +29,7 @@ const baseOpts = {
   noticeFilenames: ['LICENSE.md', 'SOURCE.md'],
 };
 
-const RAW_BASE =
-  'https://raw.githubusercontent.com/paranext/dependencies/pt-5085-rebuild-lexical-db/lexical-db';
+const RAW_BASE = `https://raw.githubusercontent.com/paranext/dependencies/${REVISION}/lexical-db`;
 
 /** Every URL `downloadFile` was asked for, in call order. */
 function downloadedUrls(deps: Deps): string[] {
@@ -53,9 +55,26 @@ describe('runDownload', () => {
     expect(deps.warn).not.toHaveBeenCalled();
   });
 
+  it('downloads the checksum, DB and notices at the revision, never at a branch', async () => {
+    const deps = makeDeps();
+    await runDownload(
+      { ...baseOpts, detection: { org: 'paranext' } satisfies OrgDetectionResult },
+      deps,
+    );
+    const urls = [
+      ...vi.mocked(deps.fetchRemoteChecksum).mock.calls.map(([url]) => url),
+      ...downloadedUrls(deps),
+    ];
+    expect(urls).toHaveLength(4);
+    urls.forEach((url) => {
+      expect(url).toContain(`/dependencies/${REVISION}/lexical-db/`);
+      expect(url).not.toContain('pt-5085');
+    });
+    expect(vi.mocked(deps.log).mock.calls.flat().join('\n')).toContain(REVISION);
+  });
+
   it('strict + 404 on checksum: rethrows FileNotFoundError', async () => {
-    const fetchUrl =
-      'https://raw.githubusercontent.com/paranext/dependencies/pt-5085-rebuild-lexical-db/lexical-db/lexical.db.xz.sha256';
+    const fetchUrl = `https://raw.githubusercontent.com/paranext/dependencies/${REVISION}/lexical-db/lexical.db.xz.sha256`;
     const deps = makeDeps({
       fetchRemoteChecksum: vi.fn(async () => {
         throw new FileNotFoundError(fetchUrl);
@@ -68,8 +87,7 @@ describe('runDownload', () => {
   });
 
   it('lenient + 404 on checksum: logs and returns cleanly', async () => {
-    const fetchUrl =
-      'https://raw.githubusercontent.com/tjcouch-sil/dependencies/pt-5085-rebuild-lexical-db/lexical-db/lexical.db.xz.sha256';
+    const fetchUrl = `https://raw.githubusercontent.com/tjcouch-sil/dependencies/${REVISION}/lexical-db/lexical.db.xz.sha256`;
     const log = vi.fn();
     const deps = makeDeps({
       fetchRemoteChecksum: vi.fn(async () => {
@@ -85,8 +103,7 @@ describe('runDownload', () => {
   });
 
   it('lenient + 404 on DB download: logs and returns cleanly', async () => {
-    const dbUrl =
-      'https://media.githubusercontent.com/media/tjcouch-sil/dependencies/pt-5085-rebuild-lexical-db/lexical-db/lexical.db.xz';
+    const dbUrl = `https://media.githubusercontent.com/media/tjcouch-sil/dependencies/${REVISION}/lexical-db/lexical.db.xz`;
     const log = vi.fn();
     const deps = makeDeps({
       downloadFile: vi.fn(async () => {
@@ -303,8 +320,7 @@ describe('runDownload', () => {
   });
 
   it('lenient + 404 on a notice: warns about the obligation but still prepares the DB', async () => {
-    const noticeUrl =
-      'https://raw.githubusercontent.com/tjcouch-sil/dependencies/pt-5085-rebuild-lexical-db/lexical-db/LICENSE.md';
+    const noticeUrl = `https://raw.githubusercontent.com/tjcouch-sil/dependencies/${REVISION}/lexical-db/LICENSE.md`;
     const warn = vi.fn();
     const deps = makeDeps({
       downloadFile: vi.fn(async (url: string) => {

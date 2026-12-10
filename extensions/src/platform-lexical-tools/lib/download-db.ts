@@ -4,6 +4,7 @@ import https from 'https';
 import { execSync } from 'child_process';
 import crypto from 'crypto';
 import { XzReadableStream } from 'xz-decompress';
+import { getFileRepoRevision } from '../../../../.erb/scripts/stage-dev-packages.util';
 
 // Configuration
 // GitHub repository: https://github.com/paranext/dependencies (or any fork's equivalent)
@@ -21,13 +22,8 @@ const STRICT_ORG = 'paranext';
 /** Name of the repository under `<org>` where the lexical DB lives. */
 const DEPENDENCIES_REPO = 'dependencies';
 
-/**
- * Branch within {@link DEPENDENCIES_REPO} the DB is fetched from. For now it is the branch of
- * paranext/dependencies#15, which holds the rebuilt (lexical senses only) database. That pull
- * request cannot merge until 0.6.1 is released, because 0.6.1's builds download from `main`. Set
- * this back to `'main'` just before it merges, since merging deletes the branch.
- */
-const DEPENDENCIES_BRANCH = 'pt-5085-rebuild-lexical-db';
+/** Core's `dev-packages.json`, which pins the {@link DEPENDENCIES_REPO} commit to download from. */
+const DEV_PACKAGES_JSON_PATH = path.join(__dirname, '..', '..', '..', '..', 'dev-packages.json');
 
 /** Subdirectory within {@link DEPENDENCIES_REPO} that holds the DB and checksum files. */
 const DEPENDENCIES_SUBDIR = 'lexical-db';
@@ -550,6 +546,8 @@ export interface DownloadDeps {
 
 export interface RunDownloadOptions {
   detection: OrgDetectionResult;
+  /** Commit of {@link DEPENDENCIES_REPO} to download from; see `getFileRepoRevision`. */
+  revision: string;
   localDbDir: string;
   localDbPath: string;
   dbFilename: string;
@@ -568,8 +566,15 @@ export interface RunDownloadOptions {
  * database downloads (forks)" for the contract.
  */
 export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps): Promise<void> {
-  const { detection, localDbDir, localDbPath, dbFilename, checksumFilename, noticeFilenames } =
-    opts;
+  const {
+    detection,
+    revision,
+    localDbDir,
+    localDbPath,
+    dbFilename,
+    checksumFilename,
+    noticeFilenames,
+  } = opts;
 
   if (detection.org === undefined) {
     throw new Error(
@@ -588,7 +593,9 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     );
   }
 
-  const repoPath = `${detection.org}/${DEPENDENCIES_REPO}/${DEPENDENCIES_BRANCH}/${DEPENDENCIES_SUBDIR}`;
+  deps.log(`Downloading from ${detection.org}/${DEPENDENCIES_REPO} at ${revision}`);
+
+  const repoPath = `${detection.org}/${DEPENDENCIES_REPO}/${revision}/${DEPENDENCIES_SUBDIR}`;
   const rawBaseUrl = `https://raw.githubusercontent.com/${repoPath}`;
   const mediaBaseUrl = `https://media.githubusercontent.com/media/${repoPath}`;
 
@@ -722,9 +729,17 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
 /** Main function to handle the download and extraction process */
 async function main(): Promise<void> {
   try {
+    // Read here, not at module load, so importing this module never touches disk. A missing or
+    // malformed file is a broken checkout rather than an unpublished fork, so it throws in both
+    // strict and lenient mode.
+    const revision = getFileRepoRevision(
+      JSON.parse(fs.readFileSync(DEV_PACKAGES_JSON_PATH, 'utf8')),
+      DEPENDENCIES_REPO,
+    );
     await runDownload(
       {
         detection: detectGitHubOrg(),
+        revision,
         localDbDir: LOCAL_DB_DIR,
         localDbPath: LOCAL_DB_PATH,
         dbFilename: DB_FILENAME,
