@@ -1,7 +1,7 @@
 {
   "licenseeVersion": "10.1.0",
   "corpusVersion": "6.12.0",
-  "documentSha256": "e769f1fc14aa9e964eec349459366ea8aca9c18821019b3ad36aa640fbff9c07",
+  "documentSha256": "819defc5e204182bd2fa0b605fe530513ce5892c9d0759480a383a0ae29e8085",
   "packages": [
     {
       "ecosystem": "npm",
@@ -1879,14 +1879,14 @@
     {
       "ecosystem": "nuget",
       "name": "MessagePack",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "MessagePack.Annotations",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2264,7 +2264,7 @@
     {
       "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Pkcs",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2278,7 +2278,7 @@
     {
       "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Xml",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
