@@ -23,7 +23,7 @@ function dockedAreaShowsTab(dockLayout: Pick<DockLayout, 'find'>): boolean {
 /**
  * Whether a layout change leaves this window's docked area empty in a way that must be handled:
  * Home fills the docked area, or a window with no tab left anywhere is reported to the main process
- * (see `handleDockEmptiedByRemoval`).
+ * (see `handleDockedAreaEmptied`).
  *
  * That is any change that takes the docked area from showing a tab to showing none, whatever kind
  * of change it is: floating or closing a tab, dropping a tab or a whole tab group onto a floating

@@ -26,12 +26,12 @@ vi.mock('@renderer/components/docking/platform-dock-layout-middle-click-handlers
 
 // What the component hands the service once its docked area has emptied is what these tests check
 const mocks = vi.hoisted(() => ({
-  handleDockEmptiedByRemoval: vi.fn<(layout: unknown) => Promise<void>>(),
+  handleDockedAreaEmptied: vi.fn<(layout: unknown) => Promise<void>>(),
 }));
 vi.mock('@renderer/services/web-view.service-shard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@renderer/services/web-view.service-shard')>()),
   registerDockLayout: () => () => true,
-  handleDockEmptiedByRemoval: mocks.handleDockEmptiedByRemoval,
+  handleDockedAreaEmptied: mocks.handleDockedAreaEmptied,
 }));
 
 type OnLayoutChange = (
@@ -73,8 +73,8 @@ function layoutWithDockedTabs(dockedTabIds: string[]): LayoutBase {
 
 describe('PlatformDockLayout hands an emptied docked area to the web view service', () => {
   beforeEach(() => {
-    mocks.handleDockEmptiedByRemoval.mockReset();
-    mocks.handleDockEmptiedByRemoval.mockResolvedValue(undefined);
+    mocks.handleDockedAreaEmptied.mockReset();
+    mocks.handleDockedAreaEmptied.mockResolvedValue(undefined);
     reportLayoutChange = undefined;
     const localMockDockLayout = mock(DockLayout);
     // Mounting reads the layout to name the window; an empty one is all that read needs. `find`
@@ -105,11 +105,11 @@ describe('PlatformDockLayout hands an emptied docked area to the web view servic
   it('reports the layout changed to when closing a tab leaves the docked area empty', async () => {
     const layout = layoutWithDockedTabs([]);
     await changeLayout(layout, 'remove');
-    expect(mocks.handleDockEmptiedByRemoval).toHaveBeenCalledExactlyOnceWith(layout);
+    expect(mocks.handleDockedAreaEmptied).toHaveBeenCalledExactlyOnceWith(layout);
   });
 
   it('reports nothing when closing a tab leaves another tab docked', async () => {
     await changeLayout(layoutWithDockedTabs(['still-docked']), 'remove');
-    expect(mocks.handleDockEmptiedByRemoval).not.toHaveBeenCalled();
+    expect(mocks.handleDockedAreaEmptied).not.toHaveBeenCalled();
   });
 });

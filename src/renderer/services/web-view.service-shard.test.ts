@@ -2485,7 +2485,7 @@ describe('loadLayout reports a dock that landed empty', () => {
     test('a tab floated out of the dock keeps the window: Home fills the dock, nothing is reported', async () => {
       const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
 
-      await module.handleDockEmptiedByRemoval(layoutWithOnlyAFloatingTab());
+      await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
 
       // Reporting here would have the main process close a window whose floating tab (or open
       // dialog, which is also a float) is very much still there
@@ -2502,7 +2502,7 @@ describe('loadLayout reports a dock that landed empty', () => {
     test('the last tab in the window leaving reports the dock emptied', async () => {
       const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
 
-      await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+      await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
       expect(mocks.networkRequest).toHaveBeenCalledWith(
         'windowLayout:emptied',
@@ -2607,7 +2607,7 @@ describe('loadLayout reports a dock that landed empty', () => {
       // That content goes away again and the window reports the dock emptied. Deliberately not
       // awaited: the report is what this test reads the flag underneath, so it has to still be in
       // flight — the same fire-and-forget shape the dock layout's change handler uses.
-      module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+      module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
       await vi.waitFor(() => expect(releaseEmptiedReport).toBeDefined());
 
       // Nothing has arrived since THAT report went out, whatever this window held before it
@@ -2874,7 +2874,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     vi.useRealTimers();
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
-    await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+    await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
     // Same guard as born-empty: reporting would have main close this window and rewrite the
     // persisted structure without it — deleting the saved entry the held pushes exist to protect
@@ -2902,7 +2902,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     vi.useRealTimers();
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
-    await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+    await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
     expect(addWebViewToDockCalls).toEqual([
       expect.objectContaining({ webViewType: 'platformGetResources.home' }),
@@ -2928,7 +2928,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
     await expect(
-      module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere()),
+      module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere()),
     ).resolves.toBeUndefined();
   });
 });

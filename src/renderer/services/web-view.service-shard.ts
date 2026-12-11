@@ -3783,7 +3783,9 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
 }
 
 /**
- * Act on this window's dock having just lost its last docked tab.
+ * Act on this window's docked area being empty after a layout change. Any change that leaves it
+ * with no tab reaches here — a close, a float, a drop onto a float, a move to another window; see
+ * `shouldHandleEmptyDockedArea`.
  *
  * Only a window with no tab left ANYWHERE is empty, and that is what gets reported (see
  * {@link reportDockEmptied}) — the main process then decides whether it closes or docks Home. A tab
@@ -3796,7 +3798,7 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
  *
  * @param layout The layout the dock is changing to
  */
-export async function handleDockEmptiedByRemoval(layout: LayoutInfo): Promise<void> {
+export async function handleDockedAreaEmptied(layout: LayoutInfo): Promise<void> {
   // A fallback dock is deliberately NOT the user's layout (see isRunningOnFallbackLayout), so its
   // emptiness says nothing about what the user has — the same guard the born-empty report applies.
   // Reporting would let main close this window and rewrite the persisted structure without it,

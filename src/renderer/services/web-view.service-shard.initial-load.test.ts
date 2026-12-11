@@ -588,7 +588,7 @@ describe('a mid-session layout load racing content arriving', () => {
        */
       emptyTheDockAndBeToldItIsClosing: async () => {
         emptiedResponse = { action: 'closing' };
-        await module.handleDockEmptiedByRemoval(EMPTY_LAYOUT);
+        await module.handleDockedAreaEmptied(EMPTY_LAYOUT);
       },
     };
   }
@@ -815,7 +815,7 @@ describe('content admitted to the dock after the entry point had its say', () =>
        */
       emptyTheDockAndBeToldItIsClosing: async () => {
         emptiedResponse = { action: 'closing' };
-        await module.handleDockEmptiedByRemoval(EMPTY_LAYOUT);
+        await module.handleDockedAreaEmptied(EMPTY_LAYOUT);
       },
     };
   }
