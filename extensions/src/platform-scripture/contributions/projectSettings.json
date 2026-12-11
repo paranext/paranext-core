@@ -176,6 +176,22 @@
         "default": { "kind": "none" },
         "isHidden": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
+      "platformScripture.paratextProjectType": {
+        "label": "%project_settings_platformScripture_paratextProjectType_label%",
+        "description": "%project_settings_platformScripture_paratextProjectType_description%",
+        "default": "Standard",
+        "isHidden": true,
+        "isReadOnly": true,
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
+      "platformScripture.baseProjectId": {
+        "label": "%project_settings_platformScripture_baseProjectId_label%",
+        "description": "%project_settings_platformScripture_baseProjectId_description%",
+        "default": "",
+        "isHidden": true,
+        "isReadOnly": true,
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
       }
     }
   }

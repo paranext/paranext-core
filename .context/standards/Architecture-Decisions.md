@@ -9748,6 +9748,42 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Source:** PT-4286 "Window-close rule — team decision 2026-08-26"; design note in the PRD
   folder (`2026-08-27-pt-4286-window-close-rule-design.md`); PR #2702 review findings B2 and H2.
 
+## adr-project-derivation-as-settings: A project's type and base project are read-only computed project settings
+
+- **Date:** 2026-12-08
+- **Status:** Accepted
+- **Context:** The Interlinearizer's export picker lists the back translations and daughters of a
+  source project, as Paratext 9 does. Extensions had no way to learn a project's type or which
+  project it is based on. Settings.xml stores both in one `TranslationInfo` value, so no Paratext
+  setting name maps to either alone.
+- **Decision:** The Paratext project data provider computes two hidden, read-only project
+  settings from `TranslationInfo`: `platformScripture.paratextProjectType` (the type's internal
+  value, with ParatextData's `Resource` reported as `Standard`, since `platform.isPublished` marks
+  published projects and "Resource" is too imprecise for the API) and
+  `platformScripture.baseProjectId` (`BaseProjectGuid`, uppercase like PAPI ids, `""` when there is
+  none). The type's key names Paratext because platform-scripture otherwise serves
+  Scripture-generic APIs. Both are marked `@experimental`. `SetProjectSetting` rejects both, like
+  the other computed settings. The id is the stored GUID alone; it does not apply ParatextData's
+  `IsDerivedFrom`, which also matches the stored base short name.
+- **Alternatives:**
+  - A call that lists a project's derived projects with their types: one request instead of a read
+    per project, but a new API for core to own. Worth adding if the per-project reads prove slow.
+  - Both the settings and that call: the largest change; can follow if needed.
+  - Reusing `platformScripture.manageBooks`'s `FilterProjects`: it returns each project's type but
+    not its base, and it is that dialog's own service, not an extension API.
+  - Fields on `ProjectMetadata`, next to `UnsupportedReason`: a picker would filter from one
+    `getMetadataForAllProjects` call. Not chosen because `ProjectMetadata` is the platform-wide type
+    every project data provider factory fills, and type and base project are Paratext concepts.
+  - Applying `IsDerivedFrom` in the getter: the setting would then depend on another project's
+    presence and name, and nothing signals a change to this project's settings when those change.
+- **Consequences:** A picker pays a provider lookup and two setting reads per candidate project
+  (`adr-provider-lookup-is-a-fan-out`): acceptable for a one-shot read when it opens, not for a
+  reactive consumer. A consumer cannot reproduce Paratext 9's exact list from these settings, because
+  the stored base short name is not exposed; a project whose stored name no longer matches its base
+  is listed where Paratext 9 would leave it out.
+  Once an extension reads the keys, renaming them is a breaking change.
+- **Source:** sillsdev/interlinearizer-extension#871; paranext-core PR #3094.
+
 ## adr-project-name-short-name-first: Project names lead with the short name, through one shared helper
 
 - **Date:** 2026-09-14

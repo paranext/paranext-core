@@ -3737,6 +3737,33 @@ declare module 'papi-shared-types' {
      * settings surface.
      */
     'platformScripture.copyrightNotice': CopyrightNotice;
+
+    /**
+     * The project's Paratext project type, from the `TranslationInfo` field of `Settings.xml`: e.g.
+     * `Standard`, `BackTranslation`, `Daughter`, `Transliteration` (a manual transliteration),
+     * `TransliterationWithEncoder`, `StudyBibleAdditions`, or `Auxiliary`. A published project
+     * reports its underlying type (usually `Standard`); use `platform.isPublished` to tell
+     * published projects apart. Read-only through the settings surface.
+     *
+     * @experimental
+     */
+    'platformScripture.paratextProjectType': string;
+
+    /**
+     * The project ID of the project this project is based on (e.g. the project a back translation
+     * or daughter translates), as named in the `TranslationInfo` field of `Settings.xml`. Empty
+     * string when the project has no base project or `TranslationInfo` names the base only by its
+     * short name. The base project might not be available on this machine. Read-only through the
+     * settings surface.
+     *
+     * This is the GUID alone. ParatextData's own "derived from" test (`IsDerivedFrom`, which
+     * Paratext 9's interlinear setup uses) also requires the short name `TranslationInfo` stores to
+     * match the base project's, so this setting can name a base project that Paratext 9 would not
+     * count.
+     *
+     * @experimental
+     */
+    'platformScripture.baseProjectId': string;
   }
 
   export interface NetworkEvents {
