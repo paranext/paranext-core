@@ -1093,9 +1093,8 @@ declare module 'papi-shared-types' {
      * (re)start; no replay, so a consumer seeds from
      * `paratextBibleSendReceive.getUnsyncedChanges`.
      *
-     * `toReceive` is refreshed periodically, so a change on the server reaches subscribers some
-     * time after it is pushed, not the moment it is. In public Platform.Bible both lists are always
-     * empty.
+     * `toReceive` can lag the server: a change on the server reaches subscribers some time after it
+     * is pushed, not the moment it is. In public Platform.Bible both lists are always empty.
      *
      * @experimental This event is unstable and may change or disappear without notice
      */

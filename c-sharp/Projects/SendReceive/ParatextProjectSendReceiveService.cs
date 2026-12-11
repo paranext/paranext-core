@@ -153,8 +153,8 @@ internal class ParatextProjectSendReceiveService(
     /// <para>
     /// Events raised during startup — a write, a sync starting or ending — happen before this
     /// runs, so subscriptions to them must be made earlier, before the barrier; this hook is for
-    /// deferred work such as a first scan or a timer. An override must return promptly and must not
-    /// throw; it starts any long-running work on its own task.
+    /// work that must wait until startup has finished. An override must return promptly and must
+    /// not throw; it starts any long-running work on its own task.
     /// </para>
     /// <para>
     /// Does nothing here: public Platform.Bible has no Send/Receive background work. Do not remove:
