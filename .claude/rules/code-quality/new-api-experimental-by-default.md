@@ -11,10 +11,12 @@ exported type, function, component or hook, and a new member or parameter on an 
 declaration — is marked experimental:
 
 - `@experimental` in its TSDoc, plus the wire marker where its surface has one
-  (`'x-experimental': true`, the C# experimental documentation, a menu's `"isExperimental"`), or
+  (`'x-experimental': true`, the C# experimental documentation, a menu's `"isExperimental"`) —
+  except a new parameter on a stable method, which is marked in its `@param` text and wire
+  `summary`, never with a method-wide flag; or
 - in `platform-bible-react` and `platform-bible-utils`, an export from `src/experimental.ts` rather
-  than `src/index.ts` (unless a stable export references it; then `src/index.ts` with
-  `@experimental`).
+  than `src/index.ts` (unless only a new experimental member of a stable export uses it; then
+  `src/index.ts` with `@experimental`).
 
 Leave the marker off only when you are **very confident** the contract is solid, general-purpose
 and will hold, and say why in the PR description. "It seems fine" is not that bar.

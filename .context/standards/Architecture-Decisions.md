@@ -7529,8 +7529,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Decision:** Every new public API is experimental by default: `@experimental` plus
   `'x-experimental': true` on its registration, or an export from the `./experimental` entry point
   in `platform-bible-react` and `platform-bible-utils` (or `@experimental` on an `index.ts` export
-  when a stable export references it). That covers a new member or parameter on an existing stable
-  declaration, too. An author leaves the marker off only when very confident the
+  used only by a new experimental member of a stable export). That covers a new member or parameter
+  on an existing stable declaration, too; a new parameter is marked in its own `@param` text and
+  wire `summary`, because a method-wide marker would mark the stable method experimental. An author leaves the marker off only when very confident the
   contract will hold, and says why in the PR description. Reviewers (`pr-reviewer-contracts`,
   `review-analyzer`) flag an unmarked addition with no stated reason.
 - **Alternatives:** **Keep the criteria-based rule** — rejected: it relies on every author judging
@@ -9972,8 +9973,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-project-selector-stays-experimental: ProjectSelector keeps its experimental entry point while its shape is still moving
 
 - **Date:** 2026-09-10
-- **Status:** Accepted, amended 2026-12-11 — the bundle reason for rejecting the deprecated
-  re-export no longer holds; the decision itself stands
+- **Status:** Accepted, amended 2026-12-11 — the rejected deprecated re-export is now the
+  graduation path; keeping `ProjectSelector` on `experimental` stands
 - **Context:** `ProjectSelector` is the platform's shared project/resource picker, and the picker
   lane adds capabilities to it across several consecutive work items — a row type indicator and
   per-bucket row order here, an "All projects…" footer affordance and further consumers after. The
@@ -9994,11 +9995,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - **Promote with the experimental barrel kept as a deprecated re-export.** Rejected: that entry
     point's own header declares no stability guarantee and promises no deprecation cycle, so the
     shim would buy nothing while putting the component in two bundles.
-- **Amended 2026-12-11:** the bundle reason above does not hold: the library build puts a module
-  both entry points use in a shared chunk, so only the `.d.ts` declaration is repeated. Graduation
-  now keeps the `/experimental` export for a transition (see `adr-new-api-experimental-by-default`),
-  so when `ProjectSelector` is promoted it is exported from both entry points for at least a release.
-  Keeping it on `experimental` until its shape settles is unchanged.
+- **Amended 2026-12-11 (`adr-new-api-experimental-by-default`):** the second rejected alternative
+  is now the graduation path, and neither of its rejection reasons holds. The kept `/experimental`
+  export buys importers in other repos a release to move instead of breaking on the day the API is
+  declared stable. The library build puts a module both entry points use in a shared chunk, so the
+  runtime code is not duplicated; only its `.d.ts` declaration is repeated. When `ProjectSelector`
+  is promoted, it is exported from both entry points for at least a release. Keeping it on
+  `experimental` until its shape settles is unchanged.
 - **Consequences:** Consumers import from `platform-bible-react/experimental` and accept the
   no-guarantee contract, which is what they already did. Renames and prop reshapes stay free until
   promotion. Promotion becomes its own work item, whose entry criterion is that a consumer can be
