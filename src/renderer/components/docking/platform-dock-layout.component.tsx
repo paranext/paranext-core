@@ -22,7 +22,7 @@ import { testLayout } from '@renderer/testing/test-layout.data';
 import { simpleLayout } from '@renderer/components/docking/simple-layout.data';
 import {
   closeTab,
-  handleDockEmptiedByRemoval,
+  handleDockedAreaEmptied,
   registerDockLayout,
 } from '@renderer/services/web-view.service-shard';
 import { hasDialogRequest, resolveDialogRequest } from '@renderer/services/dialog.service-shard';
@@ -347,7 +347,7 @@ export function PlatformDockLayout() {
             // `layout` is rc-dock's `LayoutBase`, the layout the dock is changing to. Cross to the
             // opaque `LayoutInfo` here, as elsewhere in this file.
             // eslint-disable-next-line no-type-assertion/no-type-assertion
-            await handleDockEmptiedByRemoval(layout as unknown as LayoutInfo);
+            await handleDockedAreaEmptied(layout as unknown as LayoutInfo);
         })();
 
         // What this window is called follows what it is showing, so it is recomputed whenever the
