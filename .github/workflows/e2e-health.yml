@@ -254,6 +254,12 @@ jobs:
       - name: Open, update and close issues
         if: ${{ env.APPLY == 'true' && hashFiles('out/issue-plan.json') != '' }}
         run: |
+          # The labels the issues carry; `--force` leaves an existing label as it is apart from
+          # its colour and description, so this is safe to repeat every run
+          gh label create e2e-failing --force --color B60205 \
+            --description 'End-to-end tests failing in the nightly run (filed by E2E health)'
+          gh label create e2e-flaky --force --color D93F0B \
+            --description 'End-to-end test that gives different results for the same code (filed by E2E health)'
           count=$(jq 'length' out/issue-plan.json)
           for index in $(seq 0 $((count - 1))); do
             action() { jq -r ".[$index]$1" out/issue-plan.json; }

@@ -66,9 +66,11 @@ between: the issue says so and suggests treating the tests as flaky.
 
 ## Switching the issues on
 
-The workflow shows the issue plan in the Analyse job's summary. To have it carried out, create the
-labels `e2e-failing` and `e2e-flaky`, then set the repository variable `E2E_HEALTH_APPLY` to
-`true`.
+The workflow shows the issue plan in the Analyse job's summary. To have it carried out, set the
+repository variable `E2E_HEALTH_APPLY` to `true` (repository settings, Secrets and variables,
+Actions; it needs admin rights). The workflow creates the labels `e2e-failing` and `e2e-flaky`
+itself. To switch the issues off again, delete the variable: open issues stay, and no new ones
+are filed.
 
 - An issue is found again by a hidden marker in its body, so its title can be edited and a second
   run never files a duplicate.
