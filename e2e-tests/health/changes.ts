@@ -86,6 +86,9 @@ const readString = (value: unknown, ...keys: string[]): string | undefined => {
   return typeof found === 'string' ? found : undefined;
 };
 
+/** How many pull request lookups run at the same time. */
+const LOOKUPS_AT_ONCE = 10;
+
 /**
  * Adds to each change the pull request that merged it and its author's login. A change the API
  * cannot place keeps what its commit title says.
@@ -97,21 +100,28 @@ export async function withPullRequests(
   warn: (message: string) => void = (message) => process.stderr.write(`${message}\n`),
 ): Promise<Change[]> {
   let lookupFailed = false;
-  const placed = await Promise.all(
-    changes.map(async (change) => {
-      const pulls = await get(`repos/${repository}/commits/${change.sha}/pulls`);
-      // No answer at all (a refused request, a missing permission) is not "no pull request"
-      if (pulls === undefined) lookupFailed = true;
-      const pull = Array.isArray(pulls) ? pulls.find(isRecord) : undefined;
-      if (!pull) return change;
-      const authorLogin = readString(pull, 'user', 'login');
-      return {
-        ...change,
-        ...(typeof pull.number === 'number' ? { pullRequest: pull.number } : {}),
-        ...(authorLogin ? { authorLogin } : {}),
-      };
-    }),
-  );
+  const placeOne = async (change: Change): Promise<Change> => {
+    const pulls = await get(`repos/${repository}/commits/${change.sha}/pulls`);
+    // No answer at all (a refused request, a missing permission) is not "no pull request"
+    if (pulls === undefined) lookupFailed = true;
+    const pull = Array.isArray(pulls) ? pulls.find(isRecord) : undefined;
+    if (!pull) return change;
+    const authorLogin = readString(pull, 'user', 'login');
+    return {
+      ...change,
+      ...(typeof pull.number === 'number' ? { pullRequest: pull.number } : {}),
+      ...(authorLogin ? { authorLogin } : {}),
+    };
+  };
+  // A wide range would otherwise fire one request per change at once and trip GitHub's rate limit
+  const placed: Change[] = [];
+  for (let start = 0; start < changes.length; start += LOOKUPS_AT_ONCE) {
+    // Batches run one after the other on purpose
+    // eslint-disable-next-line no-await-in-loop
+    placed.push(
+      ...(await Promise.all(changes.slice(start, start + LOOKUPS_AT_ONCE).map(placeOne))),
+    );
+  }
   if (lookupFailed) {
     warn(
       `could not look up pull requests of ${repository}: GitHub did not answer for at least one commit (a missing permission shows up this way); authors will not be mentioned`,
@@ -130,6 +140,7 @@ export interface MovingDependency {
   branch: string;
 }
 
+const DEPENDENCY_COMMITS_PER_PAGE = 100;
 const GITHUB_CLONE_URL = /github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
@@ -155,10 +166,22 @@ export async function readDependencyChanges(
   since: string,
   until: string,
   get: GitHubGet,
+  warn: (message: string) => void = (message) => process.stderr.write(`${message}\n`),
 ): Promise<Change[]> {
-  const query = new URLSearchParams({ sha: dependency.branch, since, until, per_page: '100' });
+  const query = new URLSearchParams({
+    sha: dependency.branch,
+    since,
+    until,
+    per_page: String(DEPENDENCY_COMMITS_PER_PAGE),
+  });
   const commits = await get(`repos/${dependency.repository}/commits?${query.toString()}`);
   if (!Array.isArray(commits)) return [];
+  // The request reads one page and never asks for the next
+  if (commits.length >= DEPENDENCY_COMMITS_PER_PAGE) {
+    warn(
+      `the list of changes in ${dependency.repository} may be cut short: GitHub returned ${DEPENDENCY_COMMITS_PER_PAGE} commits, the most one page holds`,
+    );
+  }
   return commits.filter(isRecord).flatMap((commit) => {
     const sha = readString(commit, 'sha');
     if (!sha) return [];

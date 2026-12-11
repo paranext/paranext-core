@@ -143,6 +143,30 @@ describe('withPullRequests', () => {
     expect(warnings[0]).toContain('authors will not be mentioned');
   });
 
+  it('looks up at most 10 pull requests at once and keeps the order of the changes', async () => {
+    let inFlight = 0;
+    let mostInFlight = 0;
+    const get: GitHubGet = async (apiPath) => {
+      inFlight += 1;
+      mostInFlight = Math.max(mostInFlight, inFlight);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1);
+      });
+      inFlight -= 1;
+      return [{ number: Number(/commits\/sha(\d+)\//.exec(apiPath)?.[1]) }];
+    };
+    const input = Array.from({ length: 25 }, (_, index) => ({
+      sha: `sha${index}`,
+      title: `Change ${index}`,
+      files: [],
+    }));
+    const changes = await withPullRequests(input, 'o/r', get, () => {});
+    expect(mostInFlight).toBeGreaterThan(1);
+    expect(mostInFlight).toBeLessThanOrEqual(10);
+    expect(changes.map((change) => change.sha)).toEqual(input.map((change) => change.sha));
+    expect(changes.map((change) => change.pullRequest)).toEqual(input.map((_, index) => index));
+  });
+
   it('does not warn when every lookup is answered, even with no pull request', async () => {
     const warnings: string[] = [];
     await withPullRequests(
@@ -216,6 +240,32 @@ describe('readDependencyChanges', () => {
         authorName: 'Ira',
       },
     ]);
+  });
+
+  it('warns when a full page came back, since the list may be cut short', async () => {
+    const commit = (index: number) => ({
+      sha: `e${index}`,
+      commit: { message: `Change ${index}` },
+    });
+    const warnings: string[] = [];
+    const dependency = { repository: 'o/r', branch: 'b' };
+    const full = await readDependencyChanges(
+      dependency,
+      'x',
+      'y',
+      async () => Array.from({ length: 100 }, (_, index) => commit(index)),
+      (message) => warnings.push(message),
+    );
+    expect(full).toHaveLength(100);
+    expect(warnings).toEqual([expect.stringContaining('o/r may be cut short')]);
+    await readDependencyChanges(
+      dependency,
+      'x',
+      'y',
+      async () => [commit(1)],
+      (message) => warnings.push(message),
+    );
+    expect(warnings).toHaveLength(1);
   });
 
   it('reads nothing when the request fails', async () => {

@@ -185,7 +185,7 @@ async function report(options: Options): Promise<void> {
       );
       const fromDependencies = await Promise.all(
         dependencies.map((dependency) =>
-          readDependencyChanges(dependency, before.startedAt, after.startedAt, get),
+          readDependencyChanges(dependency, before.startedAt, after.startedAt, get, warnOnce),
         ),
       );
       return [...own, ...fromDependencies.flat()];

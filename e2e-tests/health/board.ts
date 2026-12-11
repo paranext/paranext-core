@@ -149,7 +149,8 @@ export function renderBoardMarkdown(data: BoardData): string {
           ...folded(foldedParts.join(' and '), [
             ...(moreSuspects.length > 0 ? [...suspectTable(moreSuspects), ''] : []),
             ...errors.map(
-              (test) => `- ${cellCode(titleOfKey(test.key))}: ${cellCode(test.error ?? '')}`,
+              (test) =>
+                `- ${cellCode(specFileOfKey(test.key))} ${cellCode(titleOfKey(test.key))}: ${cellCode(test.error ?? '')}`,
             ),
           ]),
         );

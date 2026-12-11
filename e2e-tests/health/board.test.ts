@@ -71,7 +71,9 @@ describe('renderBoardMarkdown', () => {
     expect(markdown).toContain('- 🟩🟩🟥 `find/find.spec.ts` `replaces in all books`');
     // Five suspects in the table, the other two folded away with the errors
     expect(markdown).toContain('<summary>Errors and 2 more suspects</summary>');
-    expect(markdown).toContain('`Timeout 5000ms exceeded`');
+    expect(markdown).toContain(
+      '- `find/find.spec.ts` `replaces in all books`: `Timeout 5000ms exceeded`',
+    );
   });
 
   it('says why a range could not be read', async () => {
@@ -118,8 +120,14 @@ describe('renderBoardMarkdown', () => {
 
   it('leaves a blank line after every </summary> and before every </details>', async () => {
     const { markdown } = await render(history(), changes(7));
-    expect(markdown).not.toMatch(/<\/summary>\n[^\n]/);
-    expect(markdown).not.toMatch(/[^\n]\n<\/details>/);
+    // Test titles and errors are code spans and may hold anything: only the tags outside count
+    const outside = markdown.replace(/`[^`]*`/g, '');
+    expect(outside).not.toMatch(/<\/summary>\n[^\n]/);
+    expect(outside).not.toMatch(/[^\n]\n<\/details>/);
+    // The per-area blocks inside "Every test" are nested folds with the same blank lines
+    expect(markdown).toMatch(
+      /<details>\n<summary>find \(2\)<\/summary>\n\n- [^\n]*\n- [^\n]*\n\n<\/details>/,
+    );
     expect(tagsOutsideCode(markdown, '<details>')).toBeGreaterThan(2);
     expect(tagsOutsideCode(markdown, '<details>')).toBe(tagsOutsideCode(markdown, '</details>'));
   });
