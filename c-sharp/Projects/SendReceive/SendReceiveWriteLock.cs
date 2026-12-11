@@ -5,8 +5,8 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 
 /// <summary>
 /// Process-wide coordination between ordinary project writes and an automatic (scheduled)
-/// Send/Receive, so an editor change can never race the sync's on-disk file replacement (Mercurial
-/// merge) and corrupt the project.
+/// Send/Receive, so an editor change can never race the sync's on-disk file replacement and corrupt
+/// the project.
 /// </summary>
 /// <remarks>
 /// <para>

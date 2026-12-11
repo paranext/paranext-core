@@ -5139,7 +5139,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     in-process to `ParatextProjectSendReceiveService.SyncActivityChanged`. On a snapshot that has
     stopped syncing with `SyncOutcome.Succeeded` (the PT-4570 rule: every covered project succeeded,
     and a run with nothing to sync counts), it writes `'synced'` unless the state already reads
-    `'synced'`. The event is raised from the sync worker's `finally` and
+    `'synced'`. The event may be raised from a run's cleanup path and
     `SettingsService.SetSetting` blocks on a PAPI round trip, so the read and write run on a
     background task; a failed write, including one lost at shutdown, is logged and retried on the
     next success. Any successful sync counts, Power mode included: the state is only read in Simple
@@ -5189,7 +5189,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   main already owns, which would keep settings logic in a TypeScript host as the logic-placement
   guidance prefers — rejected: main has no subscription to that event today, and a network
   subscriber misses any run that ends while it is not yet subscribed or its connection is down,
-  whereas the in-process `SyncActivityChanged` event is raised synchronously from the sync worker
+  whereas the in-process `SyncActivityChanged` event is raised synchronously by the implementation
   for every run. The recorder also sits beside the event's other in-process consumers. The cost is
   one setting written from C#.
 - **Consequences:** Builds without Send/Receive behave exactly as before, CI e2e included. A user
@@ -5207,8 +5207,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   success — rare, and the cost is one extra sync. Writing `'pending'` and the consent gate's
   `notYetSynced` (`adr-first-run-sync-consent`) together mean a never-synced user gets no automatic
   sync; the switch-to-Power sync is the exception. An implementation must override
-  `IsSendReceiveAvailable`, or this feature stays off. When the wizard opens straight at the Sync
-  step instead of step 1 is `adr-first-run-existing-registration-is-prefill` (amended 2026-10-29).
+  `IsSendReceiveAvailable`, or this feature stays off. The case where the wizard opens straight at
+  the Sync step instead of step 1 is covered by `adr-first-run-existing-registration-is-prefill`
+  (amended 2026-10-29).
   Offering the sample project to never-synced users (PT-4333) builds on this state.
 - **Source:** PT-4327 (sub-task of PT-4323); design reviewed with the developer 2026-10-28.
 
@@ -12346,13 +12347,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   unreadable setting lets the sync go ahead. Whether the machine is online cannot be known without
   trying, so being offline is left to the sync's own failure notification.
 
-  `waitForUnsentChanges` is the shared check. One read of the signal is not enough: the backend
-  checks a project a debounce after its last write, and the editor's save of the last keystrokes is
-  itself asynchronous, so "type, then switch" routinely reads a snapshot from before the edit. It
+  `waitForUnsentChanges` is the shared check. One read of the signal is not enough: the snapshot
+  lists a project a short while after its last write, and the editor's save of the last keystrokes
+  is itself asynchronous, so "type, then switch" routinely reads a snapshot from before the edit. It
   subscribes to `paratextBibleSendReceive.onUnsyncedChangesChanged`, then seeds from
-  `getUnsyncedChanges`, and ignores the list while a snapshot says `isRechecking`: during a sync the
-  backend parks its checks, so the list still names projects that sync is sending, and the sync's
-  own result is authoritative once it ends (the write gate blocks edits to a project being synced).
+  `getUnsyncedChanges`, and ignores the list while a snapshot says `isRechecking`: while a sync runs
+  the list may predate it and still name projects that sync is sending, and the sync's own result
+  is authoritative once it ends (the write gate blocks edits to a project being synced).
   With no sync running, it answers `true` as soon as a snapshot lists the project, or `false` after a
   grace window (`UNSENT_CHANGES_GRACE_MS`). A second switch of the same project while the first is
   still deciding joins it rather than deciding, and syncing, separately.
@@ -12392,13 +12393,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   changes stay unsent until that project's next sync. They are committed locally, not lost. Covering
   every project shown since Simple mode was entered would need this command to take a list and send
   them in one `sendReceiveProjects`, because the backend refuses overlapping syncs — accepted for
-  now. Right after launch the backend checks every project once, one at a time, and `isRechecking`
-  does not cover that scan, so a project it has not reached yet reads as having nothing to send: a
-  switch within seconds of launch can miss changes left from an earlier session if nothing was typed
-  this session. They go with the project's next sync. Widening `isRechecking` to the scan would
-  change a flag the sync status indicator also reads, so it is left alone. Whether the sync locks
-  the editor, and what the user sees offline, are decided by the Send/Receive implementation, not by
-  this trigger; as of 2026-10-23 both are verified only by hand in a Paratext 10 build.
+  now. Right after launch an implementation may not yet list a project that has changes to send, so
+  a switch within seconds of launch can miss changes left from an earlier session if nothing was
+  typed this session. They go with the project's next sync. Whether the sync locks the editor, and
+  what the user sees offline, are decided by the Send/Receive implementation, not by this trigger;
+  as of 2026-10-23 both are verified only by hand in a Paratext 10 build.
 - **Source:** PT-4826.
 - **Amended 2026-10-29 (PT-4327, first successful sync):** the gate gained a withheld answer,
   `notYetSynced`, for a Simple-mode user whose first Send/Receive has not succeeded

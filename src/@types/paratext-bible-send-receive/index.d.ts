@@ -14,7 +14,7 @@
 // here because a shipped Paratext 10 build answers without it; making it required turns each
 // consumer's `?? fallback` into a lint-flagged unnecessary coalesce, and removing that coalesce
 // crashes an older Paratext 10 build on the missing value:
-//   * `SyncState.syncingProjectIds` — required in the upstream file above.
+//   * `SyncState.syncingProjectIds` — required upstream.
 //   * `SyncActivitySnapshot.projectIds` and `SyncActivitySnapshot.outcome` — no upstream declaration
 //     to diverge from yet; core registers `getSyncActivity` and `onSyncActivityChanged` in every
 //     build, but the shape may lag an implementation that reports real activity, and an older
@@ -602,7 +602,8 @@ declare module 'papi-shared-types' {
   export interface SettingTypes {
     /** Selected project ids in the send receive dialog */
     'paratextBibleSendReceive.selectedProjectIds': string[];
-    // This is here because having it in `papi-shared-types` was causing too many conflicts in P10S.
+    // This is here because having it in `papi-shared-types` was causing too many conflicts in
+    // downstream builds.
     // The namespace is still `platform` because `derivesFrom` is not implemented yet. We need to
     // implement `derivesFrom` to change the namespace to `paratextBibleSendReceive`.
     /**
@@ -969,7 +970,8 @@ declare module 'papi-shared-types' {
     /**
      * Breaks (releases) the Send/Receive server lock for each given project and reports per-project
      * success. Recovery for a project whose lock is held by the current user THEMSELVES (this same
-     * person on another computer, or a previous interrupted sync).
+     * person on another computer, or a previous interrupted sync). It never releases a lock held by
+     * another user.
      *
      * This is the **server-side repository lock** held on the S/R server — unrelated to the local
      * in-process sync write gate reported by the neighboring
