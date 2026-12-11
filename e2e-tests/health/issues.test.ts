@@ -374,7 +374,7 @@ describe('the digest and the board', () => {
     const built = await report(history, [FIND_CHANGE]);
     const markdown = renderBoardMarkdown({ generatedAt: NOW, suites: [built] });
     expect(markdown).toContain('### 1 failing since 2026-01-02');
-    expect(markdown).toContain('🟩🟥 `isolated/find/find.spec.ts` Find › finds');
+    expect(markdown).toContain('🟩🟥 `isolated/find/find.spec.ts` `Find › finds`');
     expect(markdown).toContain('| **no ticket** |');
   });
 });

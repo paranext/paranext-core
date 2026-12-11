@@ -18,7 +18,7 @@ the tooling with a token that can only read:
 | ------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Record | `cli.ts record` | Reduces the run's Playwright JSON reports to one small **run record**                                                           |
 | Report | `cli.ts report` | Works out each test's state from the history, groups failing tests that broke together, and ranks the changes merged in between |
-| Board  | `cli.ts board`  | Writes the board as `README.md`                                                                                                 |
+| Board  | `cli.ts board`  | Writes the board as `README.md`, described below                                                                                |
 | Digest | `cli.ts digest` | Writes the short chat summary                                                                                                   |
 | Issues | `cli.ts issues` | Plans the issues the report calls for                                                                                           |
 
@@ -40,6 +40,23 @@ run count as one run; a test that failed in one attempt and passed in another co
 The window is the newest 14 runs: flakiness is judged on it, and the board draws it. A failure is
 traced back through the whole history, so a test broken for longer than the window still names the
 run it broke in.
+
+## The board
+
+The board is the `README.md` of the `e2e-health-data` branch, plain Markdown. For the suite it
+shows the counts and a strip with one link per run of the window: 🟩 for a run in which nothing
+failed, 🟥 and a number for the tests that failed, ❔ for a run in which a machine did not report.
+Under it:
+
+- Each group of failing tests: since when, the range of changes between the last passing and the
+  first failing commit with a compare link, the five closest suspects and the tests with a mark per
+  run. A folded block holds the first line of each test's error and any further suspects.
+- The flaky tests, each with the evidence behind it.
+- The parked tests, with ticket, reason and how long they have been parked.
+- A folded list of every test, by area, with its mark in each run.
+
+Test titles, errors and commit titles are shown in code spans, so they cannot change the layout or
+notify anyone.
 
 ## How suspects are ranked
 
@@ -95,5 +112,5 @@ existed yet.
 
 - A run older than the history. A test that failed in every run on record has no range to name.
 - A part of the run that failed before its specs started. Its tests are absent from that run; the
-  board shows the run with a `?`.
+  board shows the run with a ❔.
 - Why a test failed. The ranking reads which files a change touched, not what the change did.
