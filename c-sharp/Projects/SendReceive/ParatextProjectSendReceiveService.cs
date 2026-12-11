@@ -93,9 +93,9 @@ internal class ParatextProjectSendReceiveService(
     /// PAPI by <see cref="UnsyncedChangesNotifierService"/>, which re-reads
     /// <see cref="GetUnsyncedChanges"/> on every raise, so the event carries no payload.
     /// <para>
-    /// Contract for an implementation that runs syncs: raise this through <see
-    /// cref="RaiseUnsyncedChangesChanged"/> whenever either list or <see
-    /// cref="UnsyncedChangesState.IsRechecking"/> changes. Public Platform.Bible runs no
+    /// Contract for an implementation that runs syncs: raise this through
+    /// <see cref="RaiseUnsyncedChangesChanged"/> whenever either list or
+    /// <see cref="UnsyncedChangesState.IsRechecking"/> changes. Public Platform.Bible runs no
     /// Send/Receive, so nothing raises it here. Do not remove — the Paratext 10 patch depends on
     /// it.
     /// </para>
@@ -114,10 +114,10 @@ internal class ParatextProjectSendReceiveService(
     /// Paratext 10 patch depends on it.
     /// </para>
     /// <para>
-    /// What callers rely on: ids and the projects that may be listed follow <see
-    /// cref="UnsyncedChangesState"/>, and a project with unsent local changes is listed promptly
-    /// after its last write. The switch-to-Power sync waits only a short grace period for a project
-    /// to be listed before it skips sending.
+    /// What callers rely on: ids and the projects that may be listed follow
+    /// <see cref="UnsyncedChangesState"/>, and a project with unsent local changes is listed
+    /// promptly after its last write. The switch-to-Power sync waits only a short grace period for
+    /// a project to be listed before it skips sending.
     /// </para>
     /// </summary>
     public virtual UnsyncedChangesState GetUnsyncedChanges() => UnsyncedChangesState.Empty;

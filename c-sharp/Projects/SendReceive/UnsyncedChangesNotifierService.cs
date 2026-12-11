@@ -24,8 +24,8 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// </list>
 /// Both read <see cref="ParatextProjectSendReceiveService.GetUnsyncedChanges"/>, which is always
 /// empty in public Platform.Bible. The registration, baseline-emit, and forwarding mechanics all
-/// live in <see cref="SendReceiveSnapshotNotifierService{TSnapshot}"/>, which this shares with <see
-/// cref="SyncActivityNotifierService"/>.
+/// live in <see cref="SendReceiveSnapshotNotifierService{TSnapshot}"/>, which this shares with
+/// <see cref="SyncActivityNotifierService"/>.
 /// </para>
 /// </summary>
 internal class UnsyncedChangesNotifierService(
