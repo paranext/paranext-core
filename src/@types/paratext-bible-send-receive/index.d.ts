@@ -553,36 +553,32 @@ declare module 'paratext-bible-send-receive' {
    * `paratextBibleSendReceive.getUnsyncedChanges` command return. A project can appear in both
    * lists.
    *
-   * Emitted by core's own `UnsyncedChangesNotifierService`, so every build serves it; only a
-   * Paratext 10 build can also detect "committed but unsent" (it alone records the last-synced
-   * tip), public Platform.Bible reports uncommitted edits only.
+   * Every build serves it. A build that does not implement Send/Receive, such as public
+   * Platform.Bible, always reports both lists empty.
    *
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type UnsyncedChangesSnapshot = {
     /**
      * Projects with local changes this user's next sync would send (⬆️). Normalized (upper-case)
-     * ids of the projects whose local repository holds uncommitted edits or local commits made
-     * since the last successful sync, and whose current user has a role that may change the
-     * project; never a project where the user is an Observer or not a member. Empty when none.
+     * ids; never a project where the user is an Observer or not a member. Empty when none.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */
     toSend: string[];
     /**
      * Projects for which the server holds changes not yet received (⬇️). Always empty in public
-     * Platform.Bible. Normalized (upper-case) ids. Read from the server periodically rather than
-     * live, so it can lag the server: an empty list is not a claim that the server holds nothing
-     * new.
+     * Platform.Bible. Normalized (upper-case) ids. Refreshed periodically rather than live, so it
+     * can lag the server: an empty list is not a claim that the server holds nothing new.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */
     toReceive: string[];
     /**
-     * True from the start of a sync until the local recheck and the server lookup that follow its
-     * end have both finished. While true, `toSend` and `toReceive` can still describe the moment
-     * before the sync. The snapshot that clears it is pushed even when neither list changed. Absent
-     * from builds that predate the field; treat absent as `false`.
+     * True from the start of a sync until the snapshot after it has been refreshed. While true,
+     * `toSend` and `toReceive` can still describe the moment before the sync. The snapshot that
+     * clears it is pushed even when neither list changed. Absent from builds that predate the
+     * field; treat absent as `false`.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */
@@ -1023,13 +1019,11 @@ declare module 'papi-shared-types' {
     /**
      * Returns the current {@link UnsyncedChangesSnapshot} so a consumer can seed on mount rather
      * than waiting for the next `paratextBibleSendReceive.onUnsyncedChangesChanged` event. Served
-     * from the dotnet process (registered by core's `UnsyncedChangesNotifierService`); a cold-start
-     * rejection must be retried, not read as "nothing is unsynced".
+     * from the dotnet process in every build; a cold-start rejection must be retried, not read as
+     * "nothing is unsynced".
      *
-     * `toReceive` is filled only by builds that implement the server lookup (e.g., Paratext 10),
-     * which refresh it every few minutes and after each sync, so it can lag the server, and by
-     * longer than that while the server cannot be reached. In public Platform.Bible it is always
-     * empty.
+     * `toReceive` can lag the server, and by longer while the server cannot be reached. In public
+     * Platform.Bible both lists are always empty.
      *
      * @returns The current {@link UnsyncedChangesSnapshot}
      * @experimental This command is unstable and may change or disappear without notice
@@ -1096,15 +1090,14 @@ declare module 'papi-shared-types' {
      */
     'paratextBibleSendReceive.onSyncQueueChanged': SyncQueueSnapshot;
     /**
-     * Emitted by the dotnet process whenever either list of out-of-step projects changes, carrying
+     * Emitted by the dotnet process whenever the snapshot of out-of-step projects changes, carrying
      * the full current {@link UnsyncedChangesSnapshot}. Also emitted once as a baseline per backend
      * (re)start; no replay, so a consumer seeds from
      * `paratextBibleSendReceive.getUnsyncedChanges`.
      *
-     * `toReceive` is filled only by builds that implement the server lookup (e.g., Paratext 10),
-     * which refresh it every few minutes and after each sync; a change on the server therefore
-     * reaches subscribers on that cadence rather than the moment it is pushed. In public
-     * Platform.Bible it is always empty.
+     * `toReceive` is refreshed periodically, so a change on the server reaches subscribers some
+     * time after it is pushed, not the moment it is. In public Platform.Bible both lists are always
+     * empty.
      *
      * @experimental This event is unstable and may change or disappear without notice
      */

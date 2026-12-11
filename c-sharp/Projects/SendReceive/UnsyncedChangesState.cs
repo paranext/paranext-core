@@ -9,9 +9,8 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// project the user is an Observer on or not a member of. Normalized (upper-cased) by whoever
 /// publishes it.</param>
 /// <param name="ToReceive">The projects with server changes not yet received. Normalized
-/// (upper-cased) by whoever publishes it; always empty where the server cannot be queried. Only a
-/// build that fills <c>ParatextProjectSendReceiveService.GetServerTipIds</c> (Paratext 10 Studio)
-/// can populate it; public Platform.Bible never reports a project here.</param>
+/// (upper-cased) by whoever publishes it. Only a build that implements Send/Receive can populate
+/// it; public Platform.Bible never reports a project here.</param>
 /// <remarks>
 /// Serializes to <c>{ toSend, toReceive }</c> via the shared PAPI camelCase JSON options
 /// (<c>PropertyNamingPolicy = CamelCase</c>, configured on the JSON-RPC formatter in
