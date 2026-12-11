@@ -12013,8 +12013,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Consequences:** The snap now depends on the GNOME platform snap for ICU. A base change
   (PT-4525) must confirm that the platform snap paired with the new base carries an ICU that
   icu.net accepts, before relying on it, and add the new base's row to
-  `SYSTEM_LIBRARY_LIMITS_BY_BASE`. Retiring a runner image is a one-line change per workflow. A
-  native file that a future change builds or copies on the runner and that needs a newer glibc,
+  `SYSTEM_LIBRARY_LIMITS_BY_BASE`. Retiring a runner image is a one-line change per workflow, plus
+  a ruleset change: the job name carries the runner label, so a repository admin must rename the
+  `Build on <ubuntu version>` check that the `main-requirements` and `ai-main` rulesets require, at
+  merge time. A native file that a future change builds or copies on the runner and that needs a newer glibc,
   libstdc++ or C++ ABI version than the base fails the build rather than the app. One that needs a
   newer version of another library (libgcc_s's `GCC_*` versions are not checked) or a library the
   base lacks altogether is caught only if it loads at start-up, by the start check.

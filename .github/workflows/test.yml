@@ -50,7 +50,9 @@ jobs:
             # macOS build.
             artifact_name: app-macos-test${{ inputs.macos_runner && format('-{0}', inputs.macos_runner) || '' }}
           # One explicit Ubuntu version for every Linux job. It need not match `snap.base` in
-          # electron-builder.json5: nothing native from the runner goes into the snap.
+          # electron-builder.json5: the runner's ICU is kept out of the snap, and the snap check
+          # (assert:snap-metadata) fails any native file that needs a newer glibc, libstdc++ or
+          # C++ ABI version than the base.
           - os: ubuntu-26.04
             artifact_name: app-linux-test
 
