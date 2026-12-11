@@ -13870,8 +13870,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   TypeScript callers still detect the sentinel, which also identifies this refusal among other
   `FAILED_PRECONDITION` failures.
 
-## adr-unsynced-changes-come-from-the-send-receive-service: The unsynced-changes snapshot comes from
-the Send/Receive service; core publishes it
+## adr-unsynced-changes-come-from-the-send-receive-service: The unsynced-changes snapshot comes from the Send/Receive service; core publishes it
 
 - **Date:** 2026-12-11
 - **Status:** Accepted
