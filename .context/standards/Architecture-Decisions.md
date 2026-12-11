@@ -3054,10 +3054,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   ranked as suspects by what they touched, using `tests/isolated/subset-sources.json`
   (`adr-e2e-recommendations-source-map`), and commits on a dependency built from a moving branch
   are listed with them. (4) It plans one GitHub issue per group and one per flaky test, found again
-  by a hidden marker in the body, and writes a board (`README.md` on the data branch) and a short
-  chat summary. The workflow is two jobs: the one that runs the tooling can only read; the one
-  that pushes the data branch and changes issues runs only git, gh and jq. Issues are planned but
-  not sent until the repository variable `E2E_HEALTH_APPLY` is `true`.
+  by a hidden marker in the body, and writes a board (the `README.md` on the data branch, which is
+  the only board) and a short chat summary. The workflow is two jobs: the one that runs the tooling can only read; the one
+  that pushes the data branch runs only git, curl and jq. Issues are planned and shown in the job
+  summary and the run's artifact, but nothing carries them out yet: that is left to later work.
 - **Alternatives:** A hosted test-analytics service (Currents, Trunk, Codecov Test Analytics) —
   deferred: one suite of about 160 tests on one platform does not need one yet, and two of them
   are free for public repositories if this tooling becomes a burden. One issue per failing test, as

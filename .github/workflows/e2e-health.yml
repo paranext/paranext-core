@@ -5,15 +5,15 @@ name: E2E health
 # e2e-tests/health/README.md.
 #
 # Two jobs, split by what they may do. "Analyze" runs the tooling (and so downloads tsx from npm)
-# with a token that can only read. "Publish" holds the write access and runs nothing but git, gh
+# with a token that can only read. "Publish" holds the write access and runs nothing but git, curl
 # and jq on what the first job produced.
 #
 # The history and the board live on the `e2e-health-data` branch, which holds nothing else: one
 # small file per run under history/, and the board as README.md.
 #
-# Issues are only planned (see the job summary) until the repository variable E2E_HEALTH_APPLY is
-# `true`; then they are opened, updated and closed for real. The chat summary is posted only when
-# the secret E2E_HEALTH_DISCORD_WEBHOOK is set.
+# Issues are only planned: the plan is in the Analyze job's summary and in `issue-plan.json` in the
+# `e2e-health` artifact, and nothing carries it out. The chat summary is posted only when the
+# secret E2E_HEALTH_DISCORD_WEBHOOK is set.
 
 on:
   workflow_run:
@@ -53,6 +53,8 @@ jobs:
       actions: read
       # Reads the issues already filed, to plan against them
       issues: read
+      # Looks up the pull request that merged each change
+      pull-requests: read
 
     env:
       NIGHTLY_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
@@ -230,13 +232,10 @@ jobs:
     permissions:
       # Pushes the history and the board to the data branch
       contents: write
-      # Opens, updates and closes the issues
-      issues: write
 
     env:
-      GH_TOKEN: ${{ github.token }}
-      APPLY: ${{ vars.E2E_HEALTH_APPLY }}
-      DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
+      # The secret itself is set only on the step that posts it
+      HAS_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK != '' }}
       NIGHTLY_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
 
     steps:
@@ -285,42 +284,10 @@ jobs:
             commit --quiet --message "E2E health after run ${NIGHTLY_RUN_ID:-none}"
           git push origin "HEAD:refs/heads/$DATA_BRANCH"
 
-      # Every value goes from the plan into a file or a quoted variable, never into the script text.
-      - name: Open, update and close issues
-        if: ${{ env.APPLY == 'true' && hashFiles('out/issue-plan.json') != '' }}
-        run: |
-          # The labels the issues carry; `--force` leaves an existing label as it is apart from
-          # its color and description, so this is safe to repeat every run
-          gh label create e2e-failing --force --color B60205 \
-            --description 'End-to-end tests failing in the nightly run (filed by E2E health)'
-          gh label create e2e-flaky --force --color D93F0B \
-            --description 'End-to-end test that gives different results for the same code (filed by E2E health)'
-          count=$(jq 'length' out/issue-plan.json)
-          for index in $(seq 0 $((count - 1))); do
-            action() { jq -r ".[$index]$1" out/issue-plan.json; }
-            kind=$(action '.kind')
-            case "$kind" in
-              create)
-                action '.body' > issue-body.md
-                gh issue create --title "$(action '.title')" --body-file issue-body.md \
-                  --label "$(action '.labels | join(",")')"
-                ;;
-              update)
-                action '.body' > issue-body.md
-                gh issue edit "$(action '.number')" --body-file issue-body.md
-                ;;
-              close)
-                gh issue close "$(action '.number')" --reason completed --comment "$(action '.comment')"
-                ;;
-              *)
-                echo "::error title=Unknown issue action::$kind"
-                exit 1
-                ;;
-            esac
-          done
-
       - name: Post the summary to Discord
-        if: ${{ env.DISCORD_WEBHOOK != '' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
+        if: ${{ env.HAS_WEBHOOK == 'true' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
         run: |
           # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
           jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \

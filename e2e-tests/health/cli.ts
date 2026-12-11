@@ -1,9 +1,9 @@
 /**
  * Command line of the e2e health tooling. Each command reads files and writes files, so a workflow
  * can chain them and a developer can run any of them on downloaded data. No command changes
- * anything on GitHub: `issues` writes a plan, which the workflow's publishing job carries out.
+ * anything on GitHub: `issues` only writes a plan of the issue changes the report calls for.
  *
- *     tsx e2e-tests/health/cli.ts record --reports <dir> --out <history dir> [--shards <n>]
+ *     tsx e2e-tests/health/cli.ts record --reports <dir> --out <history dir>
  *     tsx e2e-tests/health/cli.ts report --history <dir> --out <report.json> [--branch <name>]
  *         [--window <runs>] [--now <ISO time>] [--repository-root <dir>]
  *     tsx e2e-tests/health/cli.ts issues --report <report.json> [--out <plan.json>]
@@ -83,21 +83,18 @@ function record(options: Options): void {
   const repository = process.env.HEALTH_REPOSITORY ?? requiredEnvironment('GITHUB_REPOSITORY');
   const runId = Number(process.env.HEALTH_RUN_ID ?? requiredEnvironment('GITHUB_RUN_ID'));
   const runAttempt = Number(process.env.HEALTH_RUN_ATTEMPT ?? process.env.GITHUB_RUN_ATTEMPT ?? 1);
-  const run = toRunRecord(
-    reports,
-    {
-      suite: SUITE,
-      repository,
-      runId,
-      runAttempt,
-      runUrl: `https://github.com/${repository}/actions/runs/${runId}`,
-      event: process.env.HEALTH_EVENT ?? requiredEnvironment('GITHUB_EVENT_NAME'),
-      branch: process.env.HEALTH_BRANCH ?? requiredEnvironment('GITHUB_REF_NAME'),
-      sha: process.env.HEALTH_SHA ?? requiredEnvironment('GITHUB_SHA'),
-      startedAt: process.env.HEALTH_STARTED_AT ?? new Date().toISOString(),
-    },
-    Number(options.shards ?? 1),
-  );
+  // The number of parts comes from the reports themselves (Playwright writes each part's total)
+  const run = toRunRecord(reports, {
+    suite: SUITE,
+    repository,
+    runId,
+    runAttempt,
+    runUrl: `https://github.com/${repository}/actions/runs/${runId}`,
+    event: process.env.HEALTH_EVENT ?? requiredEnvironment('GITHUB_EVENT_NAME'),
+    branch: process.env.HEALTH_BRANCH ?? requiredEnvironment('GITHUB_REF_NAME'),
+    sha: process.env.HEALTH_SHA ?? requiredEnvironment('GITHUB_SHA'),
+    startedAt: process.env.HEALTH_STARTED_AT ?? new Date().toISOString(),
+  });
   const outDirectory = required(options, 'out');
   fs.mkdirSync(outDirectory, { recursive: true });
   const file = path.join(outDirectory, `${run.suite}-${run.runId}-${run.runAttempt}.json`);

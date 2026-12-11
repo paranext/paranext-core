@@ -22,9 +22,8 @@ the tooling with a token that can only read:
 | Digest | `cli.ts digest` | Writes the short chat summary                                                                                                   |
 | Issues | `cli.ts issues` | Plans the issues the report calls for                                                                                           |
 
-**Publish** holds the write access and runs only git, gh and jq: it adds the run record and the
-board's `README.md` to the `e2e-health-data` branch and, when switched on, carries out the issue
-plan.
+**Publish** holds the write access and runs only git, curl and jq: it adds the run record and the
+board's `README.md` to the `e2e-health-data` branch and posts the chat summary.
 
 Only a nightly run that tested a commit of the default branch is recorded. Several attempts of one
 run count as one run; a test that failed in one attempt and passed in another counts as flaky.
@@ -64,21 +63,12 @@ range, or a change ranked high or highest. A ranking is where to look first, nev
 When the last passing run and the first failing run tested the same commit, nothing was merged in
 between: the issue says so and suggests treating the tests as flaky.
 
-## Switching the issues on
+## Issues
 
-The workflow shows the issue plan in the Analyze job's summary. To have it carried out, set the
-repository variable `E2E_HEALTH_APPLY` to `true` (repository settings, Secrets and variables,
-Actions; it needs admin rights). The workflow creates the labels `e2e-failing` and `e2e-flaky`
-itself. To switch the issues off again, delete the variable: open issues stay, and no new ones
-are filed.
-
-- An issue is found again by a hidden marker in its body, so its title can be edited and a second
-  run never files a duplicate.
-- An open issue is updated after every run, and closed with a comment once it no longer applies.
-- Closing an issue by hand is respected: an issue for a group of failures is never opened again,
-  and one for a flaky test is not opened again after being closed as "not planned".
-- Text taken from commits, test titles and errors is put in code spans, so that an `@name` or `#12`
-  in it notifies and links nothing.
+The report also plans the GitHub issues it calls for: one for each group of failing tests and one
+for each flaky test. The plan is in the Analyze job's summary and in `issue-plan.json` in the run's
+`e2e-health` artifact. Carrying it out is not part of this version: no issue is opened, updated or
+closed.
 
 To post the digest to a Discord channel, add the channel's webhook address as the secret
 `E2E_HEALTH_DISCORD_WEBHOOK`.
@@ -92,7 +82,7 @@ at them:
 gh run download <run id> --dir reports --pattern 'playwright-results-e2e-nightly-*-results'
 HEALTH_REPOSITORY=paranext/paranext-core HEALTH_RUN_ID=<run id> HEALTH_EVENT=schedule \
   HEALTH_BRANCH=main HEALTH_SHA=<commit of the run> HEALTH_STARTED_AT=<ISO start time> \
-  npx tsx e2e-tests/health/cli.ts record --reports reports --shards 8 --out history
+  npx tsx e2e-tests/health/cli.ts record --reports reports --out history
 GITHUB_TOKEN=$(gh auth token) npx tsx e2e-tests/health/cli.ts report --history history --out report.json
 npx tsx e2e-tests/health/cli.ts issues --report report.json
 npx tsx e2e-tests/health/cli.ts board --report report.json --out board

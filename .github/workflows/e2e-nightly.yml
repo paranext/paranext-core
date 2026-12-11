@@ -36,6 +36,5 @@ jobs:
       fail_on_flaky: true
       timeout_minutes: 90
       artifact_name: playwright-results-e2e-nightly-${{ matrix.shard }}
-      # e2e-health.yml reads these after the run, and expects 8 parts: keep its `--shards` equal to
-      # the matrix above
+      # e2e-health.yml reads these after the run
       keep_results: true

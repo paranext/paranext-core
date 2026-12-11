@@ -10,7 +10,7 @@ import { type RunRecord } from './run-record';
  * an error, so a misspelling cannot be silently ignored.
  */
 const COMMAND_OPTIONS: Record<string, string[]> = {
-  record: ['reports', 'out', 'shards'],
+  record: ['reports', 'out'],
   report: ['history', 'out', 'branch', 'window', 'now', 'repository-root'],
   issues: ['report', 'out'],
   board: ['report', 'out'],

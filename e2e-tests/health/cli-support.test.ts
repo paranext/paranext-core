@@ -28,6 +28,12 @@ describe('parseCommandLine', () => {
     expect(() => parseCommandLine(['issues', '--history', 'x'])).toThrow(/history/);
   });
 
+  it('takes the shard count from the reports, so record has no option for it', () => {
+    expect(() =>
+      parseCommandLine(['record', '--reports', 'r', '--out', 'o', '--shards', '8']),
+    ).toThrow(/shards/);
+  });
+
   it('rejects an option with no value', () => {
     expect(() => parseCommandLine(['issues', '--report'])).toThrow(/report/);
   });
