@@ -133,7 +133,8 @@ export type ILocalizationService = {
      * - If the short name cannot be read, the title is the `savedWebView` title when there is one for
      *   this project, and otherwise the project id is shown in the name's place.
      * - If the short name is blank, the project id is shown in its place.
-     * - If the format lookup fails, the title is just the project's name (or id).
+     * - If the format lookup fails, the title is just the project's name (or id). A matching
+     *   `savedWebView` title still comes first when the name cannot be read either.
      *
      * Both failures are logged as warnings. A key with no localization is not a failure: as with
      * `getLocalizedString`, the title is the key itself, so the missing string is noticed.

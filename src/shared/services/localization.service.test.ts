@@ -128,16 +128,22 @@ describe('getLocalizedProjectTitle', () => {
       ).resolves.toBe('Character Inventory: WEB2');
     });
 
-    it('shows the project id for a blank name rather than the saved title', async () => {
-      getSetting.mockResolvedValue('');
-      await expect(
-        localizationService.getLocalizedProjectTitle({
-          localizeKey: '%webView_characterInventory_title%',
-          projectId: 'abc123',
-          savedWebView: { projectId: 'abc123', title: 'Character Inventory: WEB' },
-        }),
-      ).resolves.toBe('Character Inventory: abc123');
-    });
+    it.each([
+      ['blank', ''],
+      ['missing', undefined],
+    ])(
+      'shows the project id for a %s name rather than the saved title',
+      async (_description, projectName) => {
+        getSetting.mockResolvedValue(projectName);
+        await expect(
+          localizationService.getLocalizedProjectTitle({
+            localizeKey: '%webView_characterInventory_title%',
+            projectId: 'abc123',
+            savedWebView: { projectId: 'abc123', title: 'Character Inventory: WEB' },
+          }),
+        ).resolves.toBe('Character Inventory: abc123');
+      },
+    );
 
     it.each([
       ['was saved for another project', { projectId: 'def456', title: 'Character Inventory: OLD' }],
