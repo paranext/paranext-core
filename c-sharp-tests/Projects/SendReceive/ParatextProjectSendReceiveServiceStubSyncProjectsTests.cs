@@ -9,9 +9,9 @@ namespace TestParanextDataProvider.Projects.SendReceive
     /// <summary>
     /// The <c>syncProjects</c> wire contract of the open-source
     /// <see cref="Paranext.DataProvider.Projects.SendReceive.ParatextProjectSendReceiveService"/>
-    /// stub: the optional <c>suppressProgressNotification</c> argument callers pass. An implementation
-    /// replaces the stub's body but must keep this signature, so these tests are the tripwire
-    /// for it.
+    /// stub: the optional <c>suppressProgressNotification</c> argument callers pass. An
+    /// implementation replaces the stub's body but must keep this signature, so these tests are the
+    /// tripwire for it.
     /// </summary>
     [TestFixture]
     [ExcludeFromCodeCoverage]

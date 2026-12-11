@@ -111,16 +111,17 @@ internal class ResourceProjectStreamManager : IProjectStreamManager
         var entryName = GetEntryNameFromStreamName(streamName);
 
         // The file manager locks its archive before opening an entry and never unlocks it if
-        // opening fails, which would block every later read of the resource from other threads.
-        // So the entry is read here first, on an archive with no lock, using the password
-        // provider the file manager was given and the rule it applies, and the file manager is
-        // handed only an entry whose data reads back intact. Its read then happens inside a
-        // using, so data found corrupt partway through still releases the lock. The entry is
-        // therefore decrypted and inflated twice; the returned bytes still come from the file
-        // manager's read so its decryption rule stays the only one applied to them.
-        // TODO(PT-4388): once we consume a ParatextData fix that releases
-        // the archive lock when an entry fails to open, read through the file manager first and CRC-check the bytes it returns, so
-        // each entry is decrypted once. The CRC check itself stays: nothing else makes it. See
+        // opening fails, which would block every later read of the resource from other threads. So
+        // the entry is read here first, on an archive with no lock, using the password provider the
+        // file manager was given and the rule it applies, and the file manager is handed only an
+        // entry whose data reads back intact. Its read then happens inside a using, so data found
+        // corrupt partway through still releases the lock. The entry is therefore decrypted and
+        // inflated twice; the returned bytes still come from the file manager's read so its
+        // decryption rule stays the only one applied to them.
+        // TODO(PT-4388): once we consume a ParatextData fix that releases the archive lock when an
+        // entry fails to open, read through the file manager first and CRC-check the bytes it
+        // returns, so each entry is decrypted once. The CRC check itself stays: nothing else makes
+        // it. See
         // ResourceProjectStreamManagerTests.ParatextDataUpgrade_ReadEachEntryOnceIfTheLockFixShipped
         using (ZipFile archive = OpenArchive())
         {

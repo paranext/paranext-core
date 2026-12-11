@@ -723,7 +723,7 @@ declare module 'papi-shared-types' {
     'paratextBibleSendReceive.getSyncActivity': () => Promise<SyncActivitySnapshot>;
 
     /**
-     * Whether this build can run Send/Receive. Core's own implementation answers `false`, and the a
+     * Whether this build can run Send/Receive. Core's own implementation answers `false`, and a
      * Paratext 10 build answers `true`. Like `getSyncActivity`, it is registered by core's own
      * service, so plain Platform.Bible answers it too.
      *

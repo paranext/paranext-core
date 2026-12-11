@@ -404,8 +404,9 @@ namespace TestParanextDataProvider.Projects.SendReceive
         /// <summary>
         /// Raises <see cref="ParatextProjectSendReceiveService.SyncActivityChanged"/> with
         /// <paramref name="state"/> through the service's own protected
-        /// <c>RaiseSyncActivityChanged</c> — the scaffolding entry point an implementation calls at every transition. Reflection because that
-        /// member is deliberately protected: only the service itself may announce activity.
+        /// <c>RaiseSyncActivityChanged</c> — the scaffolding entry point an implementation calls at
+        /// every transition. Reflection because that member is deliberately protected: only the
+        /// service itself may announce activity.
         /// </summary>
         private static void RaiseSyncActivity(
             ParatextProjectSendReceiveService service,
