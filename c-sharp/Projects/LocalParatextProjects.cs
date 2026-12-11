@@ -600,8 +600,8 @@ internal class LocalParatextProjects : IDisposable
     public IEnumerable<ProjectDetails> GetAvailableUnpublishedProjectDetails()
     {
         // The factories already scan before they register (StartFactoryAsync). This covers callers
-        // that read project details without one: UnsyncedChangesTracker, RemoteChangesPoller and
-        // InventoryDataProvider (through GetAllProjectDetails).
+        // that read project details without one, such as InventoryDataProvider (through
+        // GetAllProjectDetails).
         Initialize();
         // IsResourceProject is true for ResourceScrText and JoinedScrText (PT9's read-only
         // resource-backed project shapes); everything else is unpublished.

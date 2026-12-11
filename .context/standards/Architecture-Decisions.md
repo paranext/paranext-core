@@ -5151,8 +5151,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `first-run-store.ts`); the developer reset `platform.resetFirstRun` writes `'pending'` too.
   - **The backend records `'synced'`.** `FirstSyncRecorder`
     (`c-sharp/Projects/SendReceive/FirstSyncRecorder.cs`, started in `Program.cs`) subscribes
-    in-process to `ParatextProjectSendReceiveService.SyncActivityChanged`, as
-    `UnsyncedChangesTracker` and `RemoteChangesPoller` do. On a snapshot that has stopped syncing
+    in-process to `ParatextProjectSendReceiveService.SyncActivityChanged`. On a snapshot that has
+    stopped syncing
     with `SyncOutcome.Succeeded` (the PT-4570 rule: every covered project succeeded, and a run with
     nothing to sync counts), it writes `'synced'` unless the state already reads `'synced'`. The
     event is raised from the sync worker's `finally` and `SettingsService.SetSetting` blocks on a
@@ -5205,8 +5205,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   guidance prefers — rejected: main has no subscription to that event today, and a network
   subscriber misses any run that ends while it is not yet subscribed or its connection is down,
   whereas the in-process `SyncActivityChanged` event is raised synchronously from the sync worker
-  for every run. The recorder also sits beside the event's other in-process consumers
-  (`UnsyncedChangesTracker`, `RemoteChangesPoller`). The cost is one setting written from C#.
+  for every run. The recorder also sits beside the event's other in-process consumers. The cost is
+  one setting written from C#.
 - **Consequences:** Builds without Send/Receive behave exactly as before, CI e2e included. A user
   who finished setup but cannot sync right now (internet off, a registration that has become
   invalid) gets the app, not the wizard; the Sync step comes back on a later launch when a sync can
@@ -5224,7 +5224,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   sync; the switch-to-Power sync is the exception. The Studio patch must override
   `IsSendReceiveAvailable` and re-apply over `ParatextProjectSendReceiveService.cs`, where
   `isAvailable` joins the `RegisterRequestHandlerAsync` list and `IsSendReceiveAvailable` sits next
-  to Studio's `LastSyncedTipRecord`; a resolution that drops the override silently leaves this
+  to code the patch also changes; a resolution that drops the override silently leaves this
   feature off. Core's PR must merge first. When the wizard opens straight at the Sync step instead of step 1 is
   `adr-first-run-existing-registration-is-prefill` (amended 2026-10-29). Offering the sample project
   to never-synced users (PT-4333) builds on this state.
@@ -12405,16 +12405,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   window's project twice. **A new C# "check this project now" command** — rejected: it still could
   not see a save that has not reached the backend yet (the editor's save and the check travel
   different connections), so it would need the grace window anyway, and it needed a per-project
-  completion signal threaded through `UnsyncedChangesTracker`'s claim and park model. **Read the
+  completion signal from the unsynced-changes detection. **Read the
   snapshot once** — rejected for the freshness reason above. **`syncProjects` instead of
   `sendReceiveProjects`** — rejected: the point is to send local edits, as the outgoing half of a
   project switch and the window-close sync do; the deep sync's connected resources and partners are
   not this switch's job. **The strict consent gate** — rejected for the Power-native user above.
 - **Consequences:** A switch with nothing to send settles after the grace window, which nobody waits
-  for. Committed-but-unsent work is visible to the signal only when the Paratext 10 last-synced-tip
-  record covers the project (`adr-unsynced-changes-signal-is-backend-read`), so an edit the editor's
-  daily commit already committed, on a project with no record yet (an upgraded installation before
-  that project's first successful sync), starts no sync — accepted. A sync that another trigger
+  for. The switch sends only what the unsynced-changes signal reports
+  (`adr-unsynced-changes-come-from-the-send-receive-service`); work the signal does not report starts no sync —
+  accepted. A sync that another trigger
   starts between the check and this one makes the backend refuse this one; that is logged and not
   retried. Only the project the Simple editor shows at the switch is considered: if the user
   switched projects inside Simple mode first, and that switch's own sync was skipped (consent not
@@ -13462,7 +13461,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
      new semantics a background sync raises the interactive "Apply now" prompt to someone who took no
      action. This decision establishes the contradiction rather than causing it. Owner: core.
 - **Follow-up resolved (2026-10-01):** the deferred "Unsynced changes" state is now derived from a
-  backend signal; see `adr-unsynced-changes-signal-is-backend-read`.
+  backend signal; see `adr-unsynced-changes-come-from-the-send-receive-service`.
 - **Source:** PT-4348, under PT-4336 NN-4; `sync-state.ts` in `paratext-bible-internal-extensions` for
   the `lastRequestedProjectIds` and `syncingProjectIds` contracts.
 
@@ -13926,133 +13925,57 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   TypeScript callers still detect the sentinel, which also identifies this refusal among other
   `FAILED_PRECONDITION` failures.
 
-## adr-unsynced-changes-signal-is-backend-read: "Unsynced changes" is read from the project's local Mercurial state in the backend and pushed as a snapshot
+## adr-unsynced-changes-come-from-the-send-receive-service: The unsynced-changes snapshot comes from the Send/Receive service; core publishes it
 
-- **Date:** 2026-10-01 (⬆️ half); 2026-10-02 (⬇️ half)
+- **Date:** 2026-12-11
 - **Status:** Accepted
-- **Context:** PT-4694. `adr-toolbar-sync-status-is-local` deferred the toolbar's "Unsynced changes"
-  state because nothing Send/Receive emits says that a project holds local work that was never sent.
-  Home's edited dot cannot stand in for it: `SharedProjectInfo.editedStatus` comes from a server round
-  trip inside `getSharedProjects` and is refreshed only after a sync completes, so a local edit never
-  updates it. The truth is "the working directory differs from the last synced state", which has two
-  halves: uncommitted changes (`HasUncommittedChanges`, an `hg status`) and changes already committed
-  locally but never sent (the editor commits daily on project open and Find/Replace commits on
-  demand), visible as a tip id that differs from the tip id recorded at the project's last successful
-  Send/Receive. Uncommitted-only detection would go dark after the first local commit. Product and UX
-  want a three-state indicator: ⬆️ local changes not yet sent, ⬇️ the server holds changes this
-  installation has not received, and ↕️ both. Paratext 9 answers ⬇️ with a periodic batched server
-  lookup that compares each project's server tip id with the tip id recorded at the last successful
-  sync.
-- **Decision:** The backend owns the answer. A write-gate exit
-  (`SendReceiveWriteLock.WriteScopeExited`) triggers a debounced local Mercurial check for that
-  project, except while the project is already marked and no check of it is running: a write cannot
-  add unsent work to a project that already has some. The end of a sync rechecks the projects that
-  sync announced (the ids carried by its sync-activity and write-gate signals), every marked
-  project, and every check parked during the sync; a sync that announced no ids rechecks every
-  tracked project. Checks are deferred while a sync is in flight so `hg status` never runs against a
-  repository a sync is replacing. A baseline scan after
-  the startup barrier covers edits made in a previous session. `UnsyncedChangesTracker` holds the set
-  and `UnsyncedChangesNotifierService` publishes it as a full snapshot on
-  `SendReceiveSnapshotNotifierService<T>` (event `paratextBibleSendReceive.onUnsyncedChangesChanged`,
-  seed command `getUnsyncedChanges`), the same pattern as sync activity. The renderer's
-  `useSyncStatus` gains `'unsynced'` with the precedence syncing, then failed, then unsynced, then
-  synced, then idle or unknown: a failed last sync already implies unsent work and is the more
-  actionable fact. Home's dot and Sync button read the same event. The tracker's signal is strictly
-  "local changes not yet sent". A check that cannot reach an answer (no Mercurial, a broken
-  repository) leaves the project as it was, marked or not, rather than guess; the failure is logged
-  once per project until a check of that project succeeds again.
-
-  The ⬇️ half is a separate `RemoteChangesPoller` beside the tracker, not folded into it. It makes
-  one batched server-tip lookup covering all local shared projects, first about 10 seconds after
-  startup, then every 5 minutes, plus once after each sync end. A tick is skipped, not
-  deferred, while a sync is active, while internet use is disabled, or while a poll is already in
-  flight; the sync-end poll covers the skipped tick. A sync that ends during a lookup discards that
-  lookup's result and triggers one follow-up poll, because the result may predate the sync. A failed
-  lookup keeps the previous ⬇️ set and warns once until the next success. A project is ⬇️ when both
-  its server tip id and its last-synced tip id are known and differ. The notifier merges both
-  sources into one `{ toSend, toReceive }` snapshot on the same event and command, and a project in
-  both sets is ↕️. The server-tip lookup is a patch-filled seam (`GetServerTipIds`), so public
-  Platform.Bible never reports ⬇️; only Paratext 10 Studio does. The cadence is not
-  user-configurable.
-
-  Both sources report `isRechecking`: true from a sync's start until the post-sync local recheck and
-  server lookup finish, and the snapshot that clears it is pushed even when no list changed. The
-  toolbar leaves the projects the sync reported as succeeded out of the unsynced count until that
-  snapshot (capped at 60 s), so 'Synced' is not preceded by a stale 'Unsynced changes'. Home does not
+- **Context:** PT-4694. Simple mode's toolbar Sync button and Home show, per project, whether there
+  are local changes not yet sent (⬆️), server changes not yet received (⬇️), or both (↕️) — the
+  "Unsynced changes" state `adr-toolbar-sync-status-is-local` deferred. Home's edited dot cannot
+  stand in for it: `SharedProjectInfo.editedStatus` comes from `getSharedProjects` and is refreshed
+  only after a sync. Deciding which projects have changes waiting is Send/Receive behaviour, and
+  this repository holds the Send/Receive contract and its stubs, not an implementation: public
+  Platform.Bible runs no Send/Receive.
+- **Decision:** The Send/Receive implementation decides; core publishes.
+  `ParatextProjectSendReceiveService` carries the seam, in the same scaffolding style as
+  `GetSyncActivity` and `SyncActivityChanged`: `GetUnsyncedChanges()` answers
+  `UnsyncedChangesState.Empty` here, the payload-less `UnsyncedChangesChanged` event is raised
+  through `RaiseUnsyncedChangesChanged()`, and `StartAfterStartupBarrier()` (a no-op here) is where
+  an implementation starts background work that must not delay startup; `Program` calls it once,
+  right after the startup barrier. `UnsyncedChangesNotifierService` publishes the snapshot on
+  `SendReceiveSnapshotNotifierService<T>` as the event
+  `paratextBibleSendReceive.onUnsyncedChangesChanged` and the seed command `getUnsyncedChanges`,
+  re-reading `GetUnsyncedChanges()` on every raise. The renderer's `useSyncStatus` gains
+  `'unsynced'` with the precedence syncing, then failed, then unsynced, then synced, then idle or
+  unknown: a failed last sync already implies unsent work and is the more actionable fact.
+  `isRechecking` is true while a sync runs and until the snapshot after it has been refreshed; the
+  toolbar leaves the projects the sync reported as succeeded out of the unsynced count until it
+  clears (capped at 60 s), so 'Synced' is not preceded by a stale 'Unsynced changes'. Home does not
   hold; its dot can linger for the length of the recheck.
-- **Alternatives:** **An in-memory dirty flag set on writes and cleared on sync** — rejected: it is
-  wrong after a restart, when the unsent edits are still on disk, and it reports false positives for
-  writes that change nothing (a no-op `PutText`, a settings save of an equal value). The Mercurial
-  state is the thing being asked about, so read it. **Polling `getSharedProjects`** — rejected: every
-  poll is a server round trip, the call is serialized against syncs so it stalls exactly when the
-  answer is most interesting, and its edited status measures "modified by anyone against the server
-  tip", not "modified here since the last sync". **Uncommitted-only detection** — rejected: it goes
-  dark after a local commit that was never sent. **Extending the tracker to poll the server too** —
-  rejected: it would mix a local-truth signal with a network-truth signal that has a different
-  cadence, different failure modes (a local failure belongs to one project and tends to last; a
-  network failure hits every project at once and tends to pass), and different gating (a sync defers
-  the local check but only skips the server tick). **Querying the server on every write-gate exit or on demand** — rejected:
-  it costs one network round trip per edit burst, and Paratext 9 parity is the fixed cadence.
-  **A server push** — not available: no such channel exists. **Reading the Send/Receive memento's
-  `LastTipId`** — rejected: ParatextData rewrites it with the current local tip on every
-  shared-project list fetch and after a failed sync, so it means "local tip at the last list
-  fetch"; reading it showed committed-but-unsent work as changes to receive instead of changes to
-  send. **A timer-only hold in the renderer** — rejected: it hides a persistent state for the whole
-  window, and the indicator flickers back when the lookup is slower than the timer. **Holding the
-  whole status instead of the just-synced projects** — rejected: it would hide other projects that
-  really have changes waiting. **Hiding the covered projects in the backend during the sync** —
-  rejected: it cannot cover syncs the renderer cannot see. **One unconditional end-of-recheck
-  event** — rejected: there are two sources, and the renderer would depend on which arrives first.
-- **Consequences:** One `hg status` runs per debounced write burst for a project that is not yet
-  marked, one per announced or marked project at each sync end, and one per shared project during
-  the startup baseline scan, which is why the scan runs after the startup barrier rather than on it.
-  A marked project is not rechecked on writes, so a project whose every change was reverted by hand
-  stays marked until the next sync ends. A change that reaches a repository without passing the
-  write gate (an edit made outside the app, or a write a Send/Receive implementation makes outside
-  the gate) shows once that project is next written through the gate, included in a sync, or
-  scanned at the next startup. The last-synced tip id is owned by the Paratext 10 Studio patch: public core declares
-  `GetLastSyncedTipId` as a stub returning `null`, and the patch fills it from its own record of
-  each project's local tip at the end of its last successful Send/Receive, keyed by project id and
-  written only by a successful sync. A project the record does not cover — every project on an
-  installation upgraded from a build without the record, until that project's first successful
-  sync — reads as unknown: no committed-but-unsent changes to send and no changes to receive. Public
-  core has no Mercurial, so a shared project's local check cannot run there: it reads as unknown, is
-  logged once per project, and never shows changes to send. Both halves switch on in a Studio
-  build, and a missing tip id means "unknown", never "synced". The contract
-  is declared in core's `.d.ts` only, as with the other C#-served Send/Receive seams, so the
-  extension repository registers nothing for it. Because every emit is a full snapshot, a lost event
-  self-heals on the next write or sync end. The tracker consumes the Send/Receive write gate's disarm
-  (`SendReceiveWriteLock.BlockStateChanged`) as a sync-end signal alongside `SyncActivityChanged`,
-  because as of 2026-10-01 the Paratext 10 patch raises no sync activity signal; once it does, a
-  sync can trigger the recheck twice, and the tracker's per-project claim coalesces the second pass
-  into at most one extra check per project. Both signals' announced ids go into one set that resets
-  when the next sync begins, so the second pass rechecks the same projects as the first.
-
-  The poller adds one server request per 5 minutes per installation plus one per sync, and ⬇️ can
-  lag the server by up to the poll interval. The lookup runs unattended, so it must not write
-  project data. In Studio it therefore lists the server's repositories using the licenses already on
-  disk instead of asking the Paratext registry: the registry's license pass (used by the
-  user-opened shared-project list and by every sync) rewrites a project's license file and reloads
-  the project whenever the license on disk is revoked or cannot be verified, which on a 5-minute
-  timer would repeat for such a project all day. The cost is that a project whose license was
-  granted after its last license fetch is left out of the lookup — never ⬇️ — until Home or a sync
-  fetches it.
-  ⬇️ compares tip ids only, so a project restored from
-  a backup that carries a stale last-synced tip reads as ⬇️ until its next sync, and a project
-  with no last-synced tip at all is never ⬇️. Public core carries an always-empty `toReceive`, and
-  the Studio patch must keep the exact `GetServerTipIds` signature so the seam keeps binding.
-- **Amended 2026-10-20 (PT-4694 follow-up):** ⬆️ means "local changes this user's sync will send",
-  so a project whose current user cannot change it (an Observer, or not a member) is never ⬆️:
-  ParatextData's Send/Receive neither commits nor pushes for such a user
-  (`VersionedText.ShareChanges` gates both on `PermissionManager.HaveRoleNotObserver`), so files an
-  extension writes into the project's `shared` folder stayed ⬆️ through every successful sync.
-  `ParatextProjectSendReceiveService.HasUnsyncedLocalChanges` applies the rule before reading the
-  repository, using the project's local user list (`ProjectUserAccess.xml`). Send/Receive instead
-  decides from the member list the server reports, and nothing copies that list into the local
-  file, so after a role change made only on the server a promoted user sees no ⬆️ for changes
-  their next sync does send, and a demoted user sees ⬆️ for changes the sync discards. ⬇️ is not
-  affected by this rule.
+- **Alternatives:** **A dirty flag in the renderer, set on edits and cleared on a sync** — rejected:
+  it is wrong after a restart, when the unsent edits are still on disk, and it reports writes that
+  change nothing. **Polling `getSharedProjects`** — rejected: every call is a server round trip,
+  it is serialized against syncs, and its edited status is refreshed only after a sync. **The
+  detection in core** — rejected: it is Send/Receive behaviour, which belongs with the Send/Receive
+  implementation, and core's docs for such a contract describe only what a caller may rely on
+  (`adr-closed-source-command-doc-altitude`).
+- **Consequences:** Public Platform.Bible serves an always-empty snapshot, so its toolbar never
+  shows "Unsynced changes". Every emit is a full snapshot, so a lost event self-heals on the next
+  raise; a consumer seeds from the command and then follows the event, and retries a cold-start
+  rejection instead of reading it as "nothing is unsynced". `toReceive` can lag the server.
+  `SendReceiveWriteLock.WriteScopeExited` stays a generic "a project was written" event that an
+  implementation may use. The seam's docs, the notifier's OpenRPC summaries and the `.d.ts` state
+  caller-visible guarantees only, never how an implementation decides.
 - **Source:** PT-4694; the follow-up of `adr-toolbar-sync-status-is-local`.
+
+## adr-unsynced-changes-signal-is-backend-read: Withdrawn
+
+- **Status:** Withdrawn. The slug is retired with the entry and will not be reused.
+- **Why the entry is not here:** it described how a Send/Receive implementation outside this
+  repository detects unsynced changes. This log records what this repository decides, and how an
+  implementation of a closed-source-backed contract works is not something it documents
+  (`adr-closed-source-command-doc-altitude`).
+- **What covers this ground instead:** `adr-unsynced-changes-come-from-the-send-receive-service`.
 
 ## adr-usersnap-lives-in-product-patch: Usersnap keys and Help items live in the product's repo patch; core ships empty constants
 

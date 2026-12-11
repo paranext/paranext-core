@@ -1,9 +1,4 @@
-using System.Collections.Concurrent;
 using Paranext.DataProvider.Services;
-using Paranext.DataProvider.Users;
-using Paratext.Data;
-using Paratext.Data.Repository;
-using Paratext.Data.Users;
 using static Paranext.DataProvider.NetworkObjects.Documentation.ExperimentalMethodDocumentation;
 
 namespace Paranext.DataProvider.Projects.SendReceive;
@@ -71,74 +66,6 @@ internal class ParatextProjectSendReceiveService(
     public SyncActivityState GetSyncActivity() => new(false, Array.Empty<string>());
 
     /// <summary>
-    /// Whether <paramref name="scrText"/> holds local changes this user's Send/Receive would send —
-    /// see <see cref="UnsyncedChangesRule"/>. Local repository reads only (an <c>hg status</c> and a
-    /// tip lookup); never contacts the server. Read by <see cref="UnsyncedChangesTracker"/>.
-    /// </summary>
-    /// <returns>
-    /// <see langword="true"/> when the project has uncommitted changes, or local commits made since
-    /// the last successful sync. <see langword="false"/> when it has none, when it is not shared, or
-    /// when the current user has no role that may change the project (see remarks).
-    /// <see langword="null"/> when the repository cannot be read (no Mercurial, a broken
-    /// repository), so the caller can keep its previous answer; the failure is logged once per
-    /// project until a later check of that project succeeds.
-    /// </returns>
-    /// <remarks>
-    /// Always <see langword="false"/> when the current user's role cannot change the project (an
-    /// Observer, or not a member): Send/Receive neither commits nor sends for such a user
-    /// (ParatextData's <c>VersionedText.ShareChanges</c> gates both on
-    /// <see cref="PermissionManager.HaveRoleNotObserver"/>), so anything waiting locally, such as
-    /// extension data written into the project's <c>shared</c> folder, could never be sent. The
-    /// role is read from the project's local user list, while Send/Receive decides from the member
-    /// list the server reports; the two can disagree after a role change made only on the server
-    /// (see the unsynced-changes ADR).
-    /// </remarks>
-    public bool? HasUnsyncedLocalChanges(ScrText scrText)
-    {
-        try
-        {
-            if (!scrText.IsProjectShared || !scrText.Permissions.HaveRoleNotObserver)
-                return false;
-            bool hasUnsyncedChanges = ReadUnsyncedLocalChanges(scrText);
-            _unsyncedCheckWarned.TryRemove(scrText.Guid.ToString(), out _);
-            return hasUnsyncedChanges;
-        }
-        catch (Exception ex)
-        {
-            if (_unsyncedCheckWarned.TryAdd(scrText.Guid.ToString(), true))
-                Console.Error.WriteLine(
-                    $"Could not determine unsynced changes for project {scrText.Name}: {ex.Message}"
-                );
-            return null;
-        }
-    }
-
-    private bool ReadUnsyncedLocalChanges(ScrText scrText)
-    {
-        if (VersioningManager.Get(scrText).HasUncommittedChanges())
-            return true;
-        string? lastSynced = GetLastSyncedTipId(scrText);
-        if (string.IsNullOrEmpty(lastSynced))
-            return false;
-        return UnsyncedChangesRule.Evaluate(
-            true,
-            false,
-            Hg.Default.GetTipId(scrText.Directory),
-            lastSynced
-        );
-    }
-
-    /// <summary>
-    /// Projects whose check failure has been logged and whose checks have not succeeded since.
-    /// </summary>
-    private readonly ConcurrentDictionary<string, bool> _unsyncedCheckWarned = new();
-
-    /// <summary>
-    /// 1 while a server tip lookup failure has been logged and no later lookup has succeeded.
-    /// </summary>
-    private int _serverTipLookupWarned;
-
-    /// <summary>
     /// Raises <see cref="SyncActivityChanged"/> with <paramref name="snapshot"/>, invoking each
     /// subscriber under its own try/catch.
     /// <para>
@@ -166,6 +93,68 @@ internal class ParatextProjectSendReceiveService(
             }
         }
     }
+
+    /// <summary>
+    /// Raised whenever <see cref="GetUnsyncedChanges"/> may answer differently. Forwarded to the
+    /// PAPI by <see cref="UnsyncedChangesNotifierService"/>, which re-reads
+    /// <see cref="GetUnsyncedChanges"/> on every raise, so the event carries no payload.
+    /// <para>
+    /// Contract for an implementation that runs syncs: raise this through
+    /// <see cref="RaiseUnsyncedChangesChanged"/> whenever either list or
+    /// <see cref="UnsyncedChangesState.IsRechecking"/> changes. Public Platform.Bible runs no
+    /// Send/Receive, so nothing raises it here. Do not remove — the Paratext 10 patch depends on it.
+    /// </para>
+    /// </summary>
+    public event Action? UnsyncedChangesChanged;
+
+    /// <summary>
+    /// The projects with changes waiting in each sync direction. Bound as the
+    /// <c>getUnsyncedChanges</c> command handler and re-read on every
+    /// <see cref="UnsyncedChangesChanged"/>, so both surfaces report present state.
+    /// <para>
+    /// Always <see cref="UnsyncedChangesState.Empty"/> here: public Platform.Bible runs no
+    /// Send/Receive, so no project has changes waiting in either direction. An implementation that
+    /// runs syncs overrides it. It is called on any thread, concurrently with raises, so an override
+    /// must answer from present state without waiting for a sync. Do not remove — the Paratext 10
+    /// patch depends on it.
+    /// </para>
+    /// </summary>
+    public virtual UnsyncedChangesState GetUnsyncedChanges() => UnsyncedChangesState.Empty;
+
+    /// <summary>
+    /// Raises <see cref="UnsyncedChangesChanged"/>, invoking each subscriber under its own
+    /// try/catch so a failing subscriber cannot break the caller, for the same reason as
+    /// <see cref="RaiseSyncActivityChanged"/>. Call it outside any lock the caller holds, since
+    /// subscribers do papi sends.
+    /// </summary>
+    protected void RaiseUnsyncedChangesChanged()
+    {
+        Action? handlers = UnsyncedChangesChanged;
+        if (handlers is null)
+            return;
+        foreach (Delegate handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action)handler)();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"A {nameof(UnsyncedChangesChanged)} handler threw: {ex}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts background work that must not delay startup. <c>Program</c> calls it once, right
+    /// after the startup barrier, when the project data providers and every Send/Receive command
+    /// are registered.
+    /// <para>
+    /// Does nothing here: public Platform.Bible has no Send/Receive background work. Do not remove
+    /// — the Paratext 10 patch depends on it.
+    /// </para>
+    /// </summary>
+    public virtual void StartAfterStartupBarrier() { }
 
     public async Task InitializeAsync()
     {
@@ -260,108 +249,6 @@ internal class ParatextProjectSendReceiveService(
     /// </para>
     /// </summary>
     protected internal virtual Task ReshowSyncNotification() => Task.CompletedTask;
-
-    /// <summary>
-    /// The local Mercurial tip id recorded after this project's last successful Send/Receive, or
-    /// <see langword="null"/> when unknown.
-    /// <para>
-    /// Scaffolding: public Platform.Bible runs no Send/Receive, so this is always unknown here. The
-    /// Paratext 10 patch replaces the body with a lookup in its own record of the local tip at each
-    /// project's last successful Send/Receive. Called on background threads while a sync may be
-    /// running; an implementation must be safe for that and must not contact the network or run
-    /// Mercurial. Do not remove — removing it breaks the patch.
-    /// </para>
-    /// </summary>
-    protected internal virtual string? GetLastSyncedTipId(ScrText scrText) => null;
-
-    /// <summary>
-    /// The Send/Receive server's current tip id for each of <paramref name="projects"/>, keyed by
-    /// upper-cased project id; a <see langword="null"/> value means the server reported no tip.
-    /// <paramref name="projects"/> is never empty and holds only shared projects
-    /// (<see cref="ScrText.IsProjectShared"/>).
-    /// One batched request. Callers do not start a lookup while a sync is known to be active, but a
-    /// sync may start while a lookup runs: the lookup must tolerate that, and a result that
-    /// overlapped a sync is superseded by a lookup after that sync ends. It runs unattended on a
-    /// timer, so it must not write project data (no project file, setting or license update).
-    /// <para>
-    /// Scaffolding: public Platform.Bible cannot reach the Send/Receive server, so this returns no
-    /// entries here. The Paratext 10 patch replaces the body with the repository source's batched
-    /// lookup. Do not remove — removing it breaks the patch.
-    /// </para>
-    /// </summary>
-    protected internal virtual IReadOnlyDictionary<string, string?> GetServerTipIds(
-        IReadOnlyCollection<ScrText> projects
-    ) => new Dictionary<string, string?>();
-
-    /// <summary>
-    /// Whether the Paratext internet setting allows contacting the Send/Receive server — see
-    /// <see cref="AllowsServerLookup"/>.
-    /// </summary>
-    protected internal virtual bool IsInternetUseEnabled() =>
-        AllowsServerLookup(InternetAccess.Status, InternetAccess.RawStatus);
-
-    /// <summary>
-    /// Whether internet use resolves to enabled (<paramref name="effectiveInternetUse"/>, ParatextData's
-    /// <c>InternetAccess.Status</c>) and the saved setting (<paramref name="savedInternetUse"/>,
-    /// <c>InternetAccess.RawStatus</c>) does not turn off Send/Receive. Both are needed:
-    /// ParatextData resolves a saved <see cref="InternetUse.VpnRequired"/> to enabled outside
-    /// sensitive locations, but <see cref="InternetServicesGate"/> refuses Send/Receive for it.
-    /// </summary>
-    internal static bool AllowsServerLookup(
-        InternetUse effectiveInternetUse,
-        InternetUse savedInternetUse
-    ) =>
-        effectiveInternetUse == InternetUse.Enabled
-        && !InternetServicesGate.IsBlocked(savedInternetUse);
-
-    /// <summary>
-    /// The projects among <paramref name="projects"/> for which the server holds changes not yet
-    /// received here — see <see cref="UnreceivedChangesRule"/>. Returns <see langword="null"/> when
-    /// the server lookup failed, so a caller can keep its previous answer; logs that failure once
-    /// until a later lookup succeeds. Only shared projects are looked up: an unshared project is
-    /// never reported, and with none shared no lookup is made and the result is empty.
-    /// </summary>
-    public IReadOnlyCollection<string>? GetProjectsWithUnreceivedChanges(
-        IReadOnlyCollection<ScrText> projects
-    )
-    {
-        ScrText[] sharedProjects = [.. projects.Where(scrText => scrText.IsProjectShared)];
-        if (sharedProjects.Length == 0)
-            return Array.Empty<string>();
-
-        IReadOnlyDictionary<string, string?> serverTips;
-        try
-        {
-            serverTips = GetServerTipIds(sharedProjects);
-        }
-        catch (Exception ex)
-        {
-            if (Interlocked.Exchange(ref _serverTipLookupWarned, 1) == 0)
-            {
-                Console.Error.WriteLine(
-                    $"Could not read server tip ids for the sync-direction indicator: {ex.GetType().Name}: {ex.Message}"
-                );
-            }
-            return null;
-        }
-        Interlocked.Exchange(ref _serverTipLookupWarned, 0);
-
-        // The implementer chooses the dictionary's comparer; a case-insensitive view keeps a key
-        // spelled in another case from silently reading as "no tip".
-        var tipsById = new Dictionary<string, string?>(
-            serverTips,
-            StringComparer.OrdinalIgnoreCase
-        );
-        var result = new List<string>();
-        foreach (ScrText scrText in sharedProjects)
-        {
-            string id = scrText.Guid.ToString().ToUpperInvariant();
-            tipsById.TryGetValue(id, out string? serverTip);
-            if (UnreceivedChangesRule.Evaluate(serverTip, GetLastSyncedTipId(scrText)))
-                result.Add(id);
-        }
-        return result;
-    }
 
     // The three properties below are read only by the closed-source Paratext 10 patch,
     // which replaces this class's stub bodies with real implementations. Do not remove them —
