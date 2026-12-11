@@ -44,7 +44,7 @@ jobs:
   analyze:
     name: Analyze
     outputs:
-      record: ${{ steps.nightly.outputs.record }}
+      recorded: ${{ steps.record.outputs.recorded }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     permissions:
@@ -86,39 +86,59 @@ jobs:
 
       - name: Read the history so far
         run: |
+          set -o pipefail
           mkdir -p history out/history
-          if git fetch origin "$DATA_BRANCH"; then
-            # Only the records: nothing else on the data branch is read
-            git archive FETCH_HEAD history 2>/dev/null | tar -x || echo "The data branch has no history yet"
-          else
+          # Three answers: the branch is there (0), it is not (2), or git could not tell. Only the
+          # second may start a new history; a failed read must not be taken for it.
+          status=0
+          git ls-remote --exit-code --heads origin "$DATA_BRANCH" > /dev/null || status=$?
+          if [ "$status" -eq 2 ]; then
             echo "No $DATA_BRANCH branch yet: this run starts the history"
+          elif [ "$status" -eq 0 ]; then
+            git fetch origin "$DATA_BRANCH"
+            # Only the records: nothing else on the data branch is read
+            if [ -n "$(git ls-tree -d FETCH_HEAD history)" ]; then
+              git archive FETCH_HEAD history | tar -x
+            else
+              echo "The data branch has no history yet"
+            fi
+          else
+            echo "::error title=Data branch unreadable::git ls-remote failed with status $status, so the history cannot be read"
+            exit 1
           fi
 
-      # Only a run that tested a commit of the default branch, in this repository, speaks for the
-      # repository. A nightly started by hand on a feature branch is that branch owner's business
-      # (see e2e-tests/CLAUDE.md) and is not recorded.
+      # Only a scheduled or hand-started run of the default branch, in this repository, speaks for
+      # the repository. A nightly started by hand on a feature branch is that branch owner's
+      # business (see e2e-tests/CLAUDE.md) and is not recorded.
       - name: Read the nightly run
         id: nightly
         if: ${{ env.NIGHTLY_RUN_ID != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if ! [[ "$NIGHTLY_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error title=Not a run id::The run id must be digits only"
+            exit 1
+          fi
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$NIGHTLY_RUN_ID" > nightly-run.json
           if [ "$(jq -r '.path' nightly-run.json)" != ".github/workflows/e2e-nightly.yml" ]; then
             echo "::error title=Not a nightly run::Run $NIGHTLY_RUN_ID is not a run of e2e-nightly.yml"
             exit 1
           fi
           head_sha=$(jq -r '.head_sha' nightly-run.json)
+          event=$(jq -r '.event' nightly-run.json)
           if [ "$(jq -r '.head_repository.full_name' nightly-run.json)" != "$GITHUB_REPOSITORY" ] \
+            || { [ "$event" != "schedule" ] && [ "$event" != "workflow_dispatch" ]; } \
+            || [ "$(jq -r '.head_branch' nightly-run.json)" != "$DEFAULT_BRANCH" ] \
             || ! git merge-base --is-ancestor "$head_sha" "origin/$DEFAULT_BRANCH"; then
-            echo "::notice title=Run not recorded::Run $NIGHTLY_RUN_ID did not test a commit of $DEFAULT_BRANCH, so it is not part of the history."
+            echo "::notice title=Run not recorded::Run $NIGHTLY_RUN_ID was not a scheduled or hand-started run of a commit of $DEFAULT_BRANCH, so it is not part of the history."
             echo "record=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           {
             echo "record=true"
             echo "attempt=$(jq -r '.run_attempt' nightly-run.json)"
-            echo "event=$(jq -r '.event' nightly-run.json)"
+            echo "event=$event"
             echo "sha=$head_sha"
             # When the run was created: `run_started_at` moves to the newest attempt on a re-run
             echo "started_at=$(jq -r '.created_at' nightly-run.json)"
@@ -135,8 +155,10 @@ jobs:
           gh run download "$NIGHTLY_RUN_ID" --dir reports --pattern 'playwright-results-e2e-nightly-*-results' \
             || echo "::warning title=No per-test results::Run $NIGHTLY_RUN_ID has no per-test results to download"
 
-      # `--shards` is the number of parts e2e-nightly.yml splits the suite into: keep the two equal.
+      # `recorded` is true only when a record file was written: a run with no per-test results
+      # leaves nothing to report or announce
       - name: Record the run
+        id: record
         if: ${{ steps.nightly.outputs.record == 'true' }}
         env:
           TSX_VERSION: ${{ steps.tsx.outputs.version }}
@@ -148,13 +170,19 @@ jobs:
           HEALTH_BRANCH: ${{ env.DEFAULT_BRANCH }}
         run: |
           npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts record \
-            --reports reports --shards 8 --out out/history
-          cp out/history/*.json history/ 2>/dev/null || true
+            --reports reports --out out/history
+          if ls out/history/*.json > /dev/null 2>&1; then
+            cp out/history/*.json history/
+            echo "recorded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "recorded=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # Not for a run that was left unrecorded: nothing changed, and reporting again would
-      # announce the same failures a second time
+      # announce the same failures a second time. With no run id (a rebuild by hand) the report is
+      # built from the history as it is.
       - name: Build the report, the board and the issue plan
-        if: ${{ steps.nightly.outputs.record != 'false' }}
+        if: ${{ steps.record.outputs.recorded == 'true' || env.NIGHTLY_RUN_ID == '' }}
         env:
           TSX_VERSION: ${{ steps.tsx.outputs.version }}
           # Read-only: looks up pull requests and the issues already filed
@@ -226,10 +254,17 @@ jobs:
       - name: Publish the history and the board
         if: ${{ steps.download.outcome == 'success' }}
         run: |
-          if git fetch origin "$DATA_BRANCH"; then
+          # Same three answers as in Analyze: only "no such branch" may start a new one
+          status=0
+          git ls-remote --exit-code --heads origin "$DATA_BRANCH" > /dev/null || status=$?
+          if [ "$status" -eq 2 ]; then
+            git worktree add --orphan -b "$DATA_BRANCH" ../health-data
+          elif [ "$status" -eq 0 ]; then
+            git fetch origin "$DATA_BRANCH"
             git worktree add ../health-data FETCH_HEAD
           else
-            git worktree add --orphan -b "$DATA_BRANCH" ../health-data
+            echo "::error title=Data branch unreadable::git ls-remote failed with status $status, so nothing is published"
+            exit 1
           fi
           mkdir -p ../health-data/history
           cp out/history/*.json ../health-data/history/ 2>/dev/null || true
@@ -285,7 +320,7 @@ jobs:
           done
 
       - name: Post the summary to Discord
-        if: ${{ env.DISCORD_WEBHOOK != '' && needs.analyze.outputs.record == 'true' && hashFiles('out/digest.md') != '' }}
+        if: ${{ env.DISCORD_WEBHOOK != '' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
         run: |
           # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
           jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \
