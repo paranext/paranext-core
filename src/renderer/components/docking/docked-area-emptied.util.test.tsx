@@ -6,6 +6,7 @@ import { Filter } from 'rc-dock/lib/Algorithm';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { LayoutInfo } from '@shared/models/docking-framework.model';
 import { shouldHandleEmptyDockedArea } from './docked-area-emptied.util';
 
 const GROUP = 'group-a';
@@ -45,6 +46,13 @@ function createLayout(dockedTabIds: string[]): LayoutData {
   };
 }
 
+/** The layout rc-dock reports, as the opaque `LayoutInfo` the service takes outside rc-dock */
+function layoutAsInfo(layout: LayoutBase): LayoutInfo {
+  // `LayoutInfo` stands for rc-dock's saved layout outside rc-dock
+  // eslint-disable-next-line no-type-assertion/no-type-assertion
+  return layout as unknown as LayoutInfo;
+}
+
 /**
  * Render a real dock that asks `shouldHandleEmptyDockedArea` about each layout change from
  * `onLayoutChange`, as the app asks it, and collects the answers.
@@ -62,7 +70,9 @@ function renderDock(dockedTabIdsOrLayout: string[] | LayoutData) {
     direction?: DropDirection,
   ) => {
     if (!ref.current) throw new Error('DockLayout not mounted');
-    pendingAnswers.push(shouldHandleEmptyDockedArea(ref.current, nextLayout, direction));
+    pendingAnswers.push(
+      shouldHandleEmptyDockedArea(ref.current, layoutAsInfo(nextLayout), direction),
+    );
   };
   render(
     <DockLayout

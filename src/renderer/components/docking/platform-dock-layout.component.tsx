@@ -286,6 +286,10 @@ export function PlatformDockLayout() {
        * I tried using CSS padding and margin for this, but both causes overflows. */
       style={getDockLayoutOuterInset(isPowerMode)}
       onLayoutChange={(layout, currentTabId, direction) => {
+        // `layout` is rc-dock's `LayoutBase`, the layout the dock is changing to. Everything below
+        // takes the opaque `LayoutInfo`, so cross the boundary once, here at the rc-dock edge.
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        const layoutInfo = layout as unknown as LayoutInfo;
         let webViewDefinition: WebViewDefinition | undefined;
         const didCloseWebView = direction === 'remove';
 
@@ -343,11 +347,16 @@ export function PlatformDockLayout() {
         // Otherwise Home fills the docked area behind the tabs that are still there. The answer
         // comes once the dock has adopted `layout`, a microtask from now.
         (async () => {
-          if (await shouldHandleEmptyDockedArea(dockLayoutRef.current, layout, direction))
-            // `layout` is rc-dock's `LayoutBase`, the layout the dock is changing to. Cross to the
-            // opaque `LayoutInfo` here, as elsewhere in this file.
-            // eslint-disable-next-line no-type-assertion/no-type-assertion
-            await handleDockedAreaEmptied(layout as unknown as LayoutInfo);
+          try {
+            if (await shouldHandleEmptyDockedArea(dockLayoutRef.current, layoutInfo, direction))
+              await handleDockedAreaEmptied(layoutInfo);
+          } catch (e) {
+            // Logged rather than rethrown: nothing awaits this, so a throw would only be an
+            // unhandled rejection that the renderer's global handler logs without its cause
+            logger.error(
+              `platform-dock-layout.component error: Failed to hand off an emptied docked area! currentTabId: ${currentTabId}, direction: ${direction}, error: ${e}`,
+            );
+          }
         })();
 
         // What this window is called follows what it is showing, so it is recomputed whenever the
@@ -369,14 +378,7 @@ export function PlatformDockLayout() {
           if (onLayoutChangeRef.current) {
             const changeInfo: LayoutChangeInfo = { didCloseWebView, webViewDefinition };
             try {
-              await onLayoutChangeRef.current(
-                // `layout` is rc-dock's `LayoutBase`. The shared model's `OnLayoutChange` accepts
-                // the opaque `LayoutInfo`; cross the boundary with one cast at the rc-dock edge.
-                // eslint-disable-next-line no-type-assertion/no-type-assertion
-                layout as unknown as LayoutInfo,
-                currentTabId,
-                changeInfo,
-              );
+              await onLayoutChangeRef.current(layoutInfo, currentTabId, changeInfo);
             } catch (e) {
               throw new Error(
                 `platform-dock-layout.component error: Failed to run onLayoutChangeRef.current! currentTabId: ${currentTabId}, direction: ${direction}, error: ${e}`,
