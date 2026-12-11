@@ -1821,7 +1821,7 @@ const FLOAT_TAB_LAYOUT: FloatLayout = {
  * Where the floating tab groups in the dock sit now, leaving out the one floating `tabId` would
  * remove: a group whose only tab it is
  */
-function floatSpotsOtherThan(
+function takenFloatSpotsIgnoringTabsOwnFloat(
   dockLayout: DockLayout,
   tabId: string,
 ): { left: number; top: number }[] {
@@ -1835,7 +1835,7 @@ function floatSpotsOtherThan(
  * Floats the tab with the specified ID.
  *
  * The float opens centered and as large as the docked area allows, up to 800 x 600. When a floating
- * tab group already sits exactly there, as after "Float tab" on another tab, it opens a cascade
+ * tab group already sits at or near there, as after "Float tab" on another tab, it opens a cascade
  * step down and to the right instead (further while that spot is taken too), so it does not cover
  * that group's tab header. Where the floats sit is read from the layout as it is now, so a group
  * the user has moved away no longer counts. It does not change where the next cascaded float
@@ -1853,14 +1853,12 @@ export function floatTabById(tabId: string, dockLayout: DockLayout): void {
     throw new Error(`floatTabById: Tab with id '${tabId}' not found`);
   }
 
-  // Centered, positioned and limited in size the way any other float opens, so a docked area
-  // shorter or narrower than the requested size still gets a float whose tab header is in reach.
-  // A centered float ignores the previous float's position, and opening it does not move where
-  // the next cascaded float goes.
+  // A centered float ignores `previousFloatPosition`, and opening it does not move where the next
+  // cascaded float goes.
   const layoutSize = dockLayout.getLayoutSize();
   const floatPosition = stepOffTakenFloatSpots(
     getFloatPosition(FLOAT_TAB_LAYOUT, previousFloatPosition, layoutSize),
-    floatSpotsOtherThan(dockLayout, tabId),
+    takenFloatSpotsIgnoringTabsOwnFloat(dockLayout, tabId),
     layoutSize,
   );
 
