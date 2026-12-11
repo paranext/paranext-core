@@ -2610,6 +2610,34 @@ describe('loadLayout reports a dock that landed empty', () => {
         ]);
       });
 
+      test('a request waiting on a Home open that fails opens Home itself', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        getWebViewProviderMock.mockClear();
+        let failFirst: ((error: Error) => void) | undefined;
+        getWebViewProviderMock.mockImplementation(async () => {
+          if (!failFirst)
+            await new Promise<void>((_resolve, reject) => {
+              failFirst = reject;
+            });
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(failFirst).toBeDefined());
+        const joiner = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        failFirst?.(new Error('provider is not ready'));
+        await Promise.all([first, joiner]);
+
+        // The dock the joiner asked about is still empty, so it does not inherit the failure
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+
       test('Home docked locally before main answers open-home is not docked a second time', async () => {
         const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
         let answerReport: ((response: unknown) => void) | undefined;
