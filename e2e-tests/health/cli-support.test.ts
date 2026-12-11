@@ -154,6 +154,34 @@ describe('readReports', () => {
     expect(warnings[0]).toMatch(/^::warning title=E2E report unreadable::b\/broken\.json /);
   });
 
+  it('leaves out a file that parses to something other than an object', () => {
+    const warnings: string[] = [];
+    const parsed: Record<string, unknown> = { 'empty.json': JSON.parse('null'), 'n.json': 3 };
+    expect(
+      readReports(
+        ['a/good.json', 'empty.json', 'n.json'],
+        (file) => (file in parsed ? parsed[file] : { file }),
+        (m) => warnings.push(m),
+      ),
+    ).toEqual([{ file: 'a/good.json' }]);
+    expect(warnings).toHaveLength(2);
+  });
+
+  it('keeps the warning on one line, whatever the error message holds', () => {
+    const warnings: string[] = [];
+    readReports(
+      ['a/good.json', 'b.json'],
+      (file) => {
+        if (file === 'b.json')
+          throw new SyntaxError('Unexpected token "x\n::error::injected" 100%');
+        return {};
+      },
+      (m) => warnings.push(m),
+    );
+    expect(warnings[0]).not.toMatch(/[\r\n]/);
+    expect(warnings[0]).toContain('100%25');
+  });
+
   it('throws when no report could be read', () => {
     const warnings: string[] = [];
     expect(() =>

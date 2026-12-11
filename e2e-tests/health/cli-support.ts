@@ -131,15 +131,25 @@ export function readReports(
   readJson: (file: string) => unknown,
   warn: (message: string) => void,
 ): unknown[] {
+  // A workflow command ends at the first line break, so the message is escaped the way Actions
+  // expects: a parse error quotes part of the file, which can hold anything
+  const leaveOut = (file: string, reason: string) => {
+    const escaped = reason.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    warn(`::warning title=E2E report unreadable::${file} was left out: ${escaped}`);
+  };
   const reports = files.flatMap((file) => {
+    let parsed: unknown;
     try {
-      return [readJson(file)];
+      parsed = readJson(file);
     } catch (error) {
-      warn(
-        `::warning title=E2E report unreadable::${file} could not be read and was left out: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      leaveOut(file, error instanceof Error ? error.message : String(error));
       return [];
     }
+    if (!isRecord(parsed)) {
+      leaveOut(file, 'it is not a Playwright JSON report');
+      return [];
+    }
+    return [parsed];
   });
   if (reports.length === 0) throw new Error(`None of the ${files.length} report(s) could be read`);
   return reports;
