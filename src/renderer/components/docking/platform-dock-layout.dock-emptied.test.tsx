@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import DockLayout, { DropDirection, LayoutBase } from 'rc-dock';
 import { instance, mock, when } from 'ts-mockito';
+import { logger } from '@shared/services/logger.service';
 
 // The same file-level stubs `platform-dock-layout.component.test.tsx` needs to import the component
 vi.mock('@shared/services/logger.service');
@@ -73,6 +74,7 @@ function layoutWithDockedTabs(dockedTabIds: string[]): LayoutBase {
 
 describe('PlatformDockLayout hands an emptied docked area to the web view service', () => {
   beforeEach(() => {
+    vi.spyOn(logger, 'error');
     mocks.handleDockedAreaEmptied.mockReset();
     mocks.handleDockedAreaEmptied.mockResolvedValue(undefined);
     reportLayoutChange = undefined;
@@ -89,6 +91,7 @@ describe('PlatformDockLayout hands an emptied docked area to the web view servic
   });
 
   afterEach(() => {
+    vi.mocked(logger.error).mockRestore();
     cleanup();
   });
 
@@ -111,5 +114,15 @@ describe('PlatformDockLayout hands an emptied docked area to the web view servic
   it('reports nothing when closing a tab leaves another tab docked', async () => {
     await changeLayout(layoutWithDockedTabs(['still-docked']), 'remove');
     expect(mocks.handleDockedAreaEmptied).not.toHaveBeenCalled();
+  });
+
+  it('logs a failed handoff with the change that caused it, rather than leaving it unhandled', async () => {
+    mocks.handleDockedAreaEmptied.mockRejectedValue(new Error('no Home today'));
+
+    await changeLayout(layoutWithDockedTabs([]), 'remove');
+
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/closed-tab.*remove.*no Home today/s),
+    );
   });
 });

@@ -105,7 +105,8 @@
     "main": [
       "src/renderer/components/docking/",
       "src/renderer/components/tab-panel.component.tsx",
-      "patches/rc-dock+3.3.2.patch"
+      "patches/rc-dock+3.3.2.patch",
+      "src/shared/utils/saved-layout-reconciliation.util.ts"
     ],
     "incidental": []
   },
@@ -227,6 +228,7 @@
   },
   "multi-window": {
     "main": [
+      "src/shared/utils/saved-layout-reconciliation.util.ts",
       "src/main/services/window.service-router.ts",
       "src/main/services/window-state.service.ts",
       "src/main/services/window-layout-persistence.service.ts",

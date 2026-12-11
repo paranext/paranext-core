@@ -1,4 +1,4 @@
-import type { DockLayout, DropDirection, LayoutBase } from 'rc-dock';
+import type { DockLayout, DropDirection } from 'rc-dock';
 import { Filter } from 'rc-dock/lib/Algorithm';
 import type { LayoutInfo } from '@shared/models/docking-framework.model';
 import { savedLayoutDockedAreaHasTabs } from '@shared/utils/saved-layout-reconciliation.util';
@@ -56,14 +56,12 @@ function dockedAreaShowsTab(dockLayout: Pick<DockLayout, 'find'>): boolean {
  */
 export async function shouldHandleEmptyDockedArea(
   dockLayout: Pick<DockLayout, 'find'>,
-  nextLayout: LayoutBase,
+  nextLayout: LayoutInfo,
   direction: DropDirection | undefined,
 ): Promise<boolean> {
   // Checked first because it is the cheap answer on almost every change: a saved tab in the docked
   // area is a shown one, and the walk stops at the first it finds.
-  // `LayoutBase` is rc-dock's saved layout, which the opaque `LayoutInfo` stands for outside rc-dock
-  // eslint-disable-next-line no-type-assertion/no-type-assertion
-  if (savedLayoutDockedAreaHasTabs(nextLayout as unknown as LayoutInfo)) return false;
+  if (savedLayoutDockedAreaHasTabs(nextLayout)) return false;
 
   const dockedAreaShowedTab = dockedAreaShowsTab(dockLayout);
   await Promise.resolve();
