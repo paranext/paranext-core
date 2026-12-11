@@ -9,7 +9,9 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// reopening its Sync step.
 /// <para>
 /// Any run that ends <see cref="SyncOutcome.Succeeded"/> counts, however it was started, including
-/// a run that found nothing to sync. A run that ends in any other outcome does not count.
+/// a run that found nothing to sync. A run that ends in any other outcome does not count. A run
+/// ends Succeeded only when every project it covered succeeded, so a project that keeps failing
+/// keeps the first sync unrecorded.
 /// </para>
 /// <para>
 /// This writes a user setting, not project data, so it does not take the Send/Receive write gate.

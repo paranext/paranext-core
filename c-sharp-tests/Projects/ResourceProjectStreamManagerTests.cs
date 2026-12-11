@@ -342,8 +342,8 @@ namespace TestParanextDataProvider.Projects
         /// <summary>
         /// Upgrade tripwire. GetDataStream decrypts each entry twice only because this
         /// ParatextData's file manager never releases its archive lock when an entry fails to open.
-        /// A later ParatextData fix addresses that; it was not in 9.5.0.24. Fails on any
-        /// ParatextData upgrade so the order is revisited.
+        /// A ParatextData that releases the archive lock when an entry fails to open removes that
+        /// need; 9.5.0.24 does not. Fails on any ParatextData upgrade so the order is revisited.
         /// </summary>
         [Test]
         public void ParatextDataUpgrade_ReadEachEntryOnceIfTheLockFixShipped()

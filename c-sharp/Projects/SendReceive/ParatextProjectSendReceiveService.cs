@@ -36,8 +36,8 @@ internal class ParatextProjectSendReceiveService(
     /// <see cref="RaiseSyncActivityChanged"/> at each transition of every run, including runs whose
     /// caller passed <c>suppressProgressNotification</c> — for those that raise no Send/Receive claim
     /// of their own, this is the only signal the toolbar indicator gets. This class's stub sync
-    /// bodies run no sync, so on their own they never raise it; the Paratext 10 patch replaces those
-    /// bodies and raises it. Do not remove — the patch depends on it.
+    /// bodies run no sync, so on their own they never raise it; an implementation outside this
+    /// repository replaces those bodies and raises it. Do not remove.
     /// </para>
     /// <para>
     /// Deliberately derived from the run marker rather than from
@@ -96,8 +96,8 @@ internal class ParatextProjectSendReceiveService(
     /// Contract for an implementation that runs syncs: raise this through
     /// <see cref="RaiseUnsyncedChangesChanged"/> whenever either list or
     /// <see cref="UnsyncedChangesState.IsRechecking"/> changes. Public Platform.Bible runs no
-    /// Send/Receive, so nothing raises it here. Do not remove — the Paratext 10 patch depends on
-    /// it.
+    /// Send/Receive, so nothing raises it here. Do not remove: an implementation outside this
+    /// repository depends on it.
     /// </para>
     /// </summary>
     public event Action? UnsyncedChangesChanged;
@@ -110,14 +110,14 @@ internal class ParatextProjectSendReceiveService(
     /// Always <see cref="UnsyncedChangesState.Empty"/> here: public Platform.Bible runs no
     /// Send/Receive, so no project has changes waiting in either direction. An implementation that
     /// runs syncs overrides it. It is called on any thread, concurrently with raises, so an
-    /// override must answer from present state without waiting for a sync. Do not remove — the
-    /// Paratext 10 patch depends on it.
+    /// override must answer from present state without waiting for a sync. Do not remove: an
+    /// implementation outside this repository depends on it.
     /// </para>
     /// <para>
     /// What callers rely on: ids and the projects that may be listed follow
-    /// <see cref="UnsyncedChangesState"/>, and a project with unsent local changes is listed
-    /// promptly after its last write. The switch-to-Power sync waits only a short grace period for
-    /// a project to be listed before it skips sending.
+    /// <see cref="UnsyncedChangesState"/>, and a project with unsent local changes is listed within
+    /// the window the switch-to-Power sync waits (<c>UNSENT_CHANGES_GRACE_MS</c> in
+    /// <c>platform-scripture-editor</c>); a project listed later is skipped by that sync.
     /// </para>
     /// </summary>
     public virtual UnsyncedChangesState GetUnsyncedChanges() => UnsyncedChangesState.Empty;
@@ -153,11 +153,12 @@ internal class ParatextProjectSendReceiveService(
     /// <para>
     /// Events raised during startup — a write, a sync starting or ending — happen before this
     /// runs, so subscriptions to them must be made earlier, before the barrier; this hook is for
-    /// deferred work such as a first scan or a timer.
+    /// deferred work such as a first scan or a timer. An override must return promptly and must not
+    /// throw; it starts any long-running work on its own task.
     /// </para>
     /// <para>
-    /// Does nothing here: public Platform.Bible has no Send/Receive background work. Do not remove
-    /// — the Paratext 10 patch depends on it.
+    /// Does nothing here: public Platform.Bible has no Send/Receive background work. Do not remove:
+    /// an implementation outside this repository depends on it.
     /// </para>
     /// </summary>
     public virtual void StartAfterStartupBarrier() { }
@@ -200,7 +201,8 @@ internal class ParatextProjectSendReceiveService(
                 s_sendReceiveTimeout,
                 documentation: Create(
                     "Breaks (releases) the Send/Receive server-side repository lock for each given "
-                        + "project and reports per-project success. Unrelated to the local "
+                        + "project and reports per-project success. It never releases a lock held "
+                        + "by another user. Unrelated to the local "
                         + "in-process sync write gate reported by onSyncWriteLockChanged / "
                         + "getAutoSyncBlocking. Only implemented in Paratext 10; throws "
                         + "PlatformUnimplementedException elsewhere.",
@@ -241,8 +243,8 @@ internal class ParatextProjectSendReceiveService(
     /// Whether this build can run Send/Receive.
     /// <para>
     /// Scaffolding: public Platform.Bible runs no Send/Receive, so this stub answers
-    /// <see langword="false"/> in Platform.Bible. The Paratext 10 patch replaces the body to answer
-    /// <see langword="true"/>. Do not remove — removing it breaks the patch.
+    /// <see langword="false"/> in Platform.Bible. An implementation outside this repository
+    /// replaces the body to answer <see langword="true"/>. Do not remove.
     /// </para>
     /// </summary>
     protected internal virtual bool IsSendReceiveAvailable() => false;
@@ -251,14 +253,13 @@ internal class ParatextProjectSendReceiveService(
     /// Shows the current Send/Receive progress notification again.
     /// <para>
     /// Scaffolding: public Platform.Bible shows no sync notification, so this stub does nothing.
-    /// The Paratext 10 patch replaces the body. Do not remove — removing it breaks the patch.
+    /// An implementation outside this repository replaces the body. Do not remove.
     /// </para>
     /// </summary>
     protected internal virtual Task ReshowSyncNotification() => Task.CompletedTask;
 
-    // The three properties below are read only by the closed-source Paratext 10 patch,
-    // which replaces this class's stub bodies with real implementations. Do not remove them —
-    // removing them breaks the patch.
+    // The three properties below are read only by an implementation outside this repository,
+    // which replaces this class's stub bodies. Do not remove them.
     protected ParatextProjectDataProviderFactory PdpFactory { get; } = pdpFactory;
 
     protected AppInfo AppInfo { get; } = appInfo;
@@ -343,7 +344,8 @@ internal class ParatextProjectSendReceiveService(
     protected void SyncProjects(String[]? projectIds, bool suppressProgressNotification = false)
     {
 #if DEBUG
-        // Dev-only placeholder: paranext-core has no S/R impl. PT10 patches the whole method.
+        // Dev-only placeholder: paranext-core has no S/R implementation; an implementation outside
+        // this repository replaces the whole method.
         NotificationService.Send(
             PapiClient,
             new("Syncing projects… (dev placeholder)", NotificationSeverity.Info)
