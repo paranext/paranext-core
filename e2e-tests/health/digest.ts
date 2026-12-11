@@ -5,6 +5,7 @@
 import { MS_PER_DAY, day, daysBetween, shortSha, specName as specNameOf } from './format';
 import { type HealthReport, PARKED_TOO_LONG_DAYS, needsTicket } from './report';
 import { specFileOfKey } from './run-record';
+import { isCloseSuspect } from './suspects';
 
 const MAX_LISTED = 5;
 const specName = (key: string) => specNameOf(specFileOfKey(key));
@@ -27,16 +28,27 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
     lines.push('', '**New since the last run**');
     fresh.forEach((incident) => {
       const specs = [...new Set(incident.tests.map((test) => specName(test.key)))];
-      const suspects = incident.suspects
-        .filter((suspect) => !suspect.change.repository)
-        .slice(0, 3)
-        .map((suspect) =>
-          suspect.change.pullRequest
-            ? `#${suspect.change.pullRequest}`
-            : shortSha(suspect.change.sha),
-        );
+      const own = incident.suspects.filter((suspect) => !suspect.change.repository);
+      // Only a ranking that says something earns "look first"; otherwise the digest only counts
+      let named = own.filter(isCloseSuspect);
+      if (incident.confidence === 'single') named = own;
+      const lookFirst =
+        (incident.confidence === 'single' || incident.confidence === 'ranked') && named.length > 0;
+      let pointer = '';
+      if (lookFirst) {
+        const names = named
+          .slice(0, 3)
+          .map((suspect) =>
+            suspect.change.pullRequest
+              ? `#${suspect.change.pullRequest}`
+              : shortSha(suspect.change.sha),
+          );
+        pointer = `; look first at ${names.join(', ')}`;
+      } else if (own.length > 0) {
+        pointer = `; ${own.length} change(s) in range`;
+      }
       lines.push(
-        `- ${incident.tests.length} test(s) in ${specs.slice(0, 3).join(', ')}${specs.length > 3 ? ', …' : ''}${suspects.length > 0 ? `; look first at ${suspects.join(', ')}` : ''}`,
+        `- ${incident.tests.length} test(s) in ${specs.slice(0, 3).join(', ')}${specs.length > 3 ? ', …' : ''}${pointer}`,
       );
     });
   }
@@ -49,7 +61,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
       const days = daysBetween(incident.failingSince.startedAt, report.generatedAt);
       const specs = [...new Set(incident.tests.map((test) => specName(test.key)))];
       lines.push(
-        `- ${days} ${days === 1 ? 'day' : 'days'}:${incident.tests.length} test(s) in ${specs.slice(0, 3).join(', ')}${specs.length > 3 ? ', …' : ''}`,
+        `- ${days} ${days === 1 ? 'day' : 'days'}: ${incident.tests.length} test(s) in ${specs.slice(0, 3).join(', ')}${specs.length > 3 ? ', …' : ''}`,
       );
     });
     if (older.length > MAX_LISTED) lines.push(`- and ${older.length - MAX_LISTED} more groups`);

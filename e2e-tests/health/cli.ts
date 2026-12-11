@@ -29,7 +29,7 @@ import {
   readMovingDependencies,
   withPullRequests,
 } from './changes';
-import { parseCommandLine, readLabeledIssues, selectHistory } from './cli-support';
+import { parseCommandLine, readLabeledIssues, readReports, selectHistory } from './cli-support';
 import { renderDigest } from './digest';
 import { type PlaywrightReport, toRunRecord } from './ingest';
 import { type IssueAction, planIssues } from './issues';
@@ -77,9 +77,12 @@ function record(options: Options): void {
     process.stdout.write('No per-test results found: nothing recorded\n');
     return;
   }
+  const readable = readReports(reportFiles, readJson, (message) =>
+    process.stdout.write(`${message}\n`),
+  );
   // The reports are Playwright's own output; only the fields `ingest.ts` reads are relied on
   // eslint-disable-next-line no-type-assertion/no-type-assertion
-  const reports = reportFiles.map((file) => readJson(file) as PlaywrightReport);
+  const reports = readable as PlaywrightReport[];
   const repository = process.env.HEALTH_REPOSITORY ?? requiredEnvironment('GITHUB_REPOSITORY');
   const runId = Number(process.env.HEALTH_RUN_ID ?? requiredEnvironment('GITHUB_RUN_ID'));
   const runAttempt = Number(process.env.HEALTH_RUN_ATTEMPT ?? process.env.GITHUB_RUN_ATTEMPT ?? 1);

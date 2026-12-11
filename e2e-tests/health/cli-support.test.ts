@@ -3,6 +3,7 @@ import { type GitHubGet } from './changes';
 import {
   parseCommandLine,
   readLabeledIssues,
+  readReports,
   selectHistory,
   toExistingIssues,
 } from './cli-support';
@@ -133,5 +134,29 @@ describe('readLabeledIssues', () => {
   it('throws, naming the label, when GitHub does not answer with a list', async () => {
     const { get } = listing({ 'e2e-failing:1': [], 'e2e-flaky:1': undefined });
     await expect(readLabeledIssues('o/r', get)).rejects.toThrow(/e2e-flaky/);
+  });
+});
+
+describe('readReports', () => {
+  const readJson = (file: string): unknown => {
+    if (file.includes('broken')) throw new SyntaxError('Unexpected end of JSON input');
+    return { file };
+  };
+
+  it('leaves out a report it cannot read, with a warning naming the file', () => {
+    const warnings: string[] = [];
+    expect(
+      readReports(['a/good.json', 'b/broken.json'], readJson, (m) => warnings.push(m)),
+    ).toEqual([{ file: 'a/good.json' }]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^::warning title=E2E report unreadable::b\/broken\.json /);
+  });
+
+  it('throws when no report could be read', () => {
+    const warnings: string[] = [];
+    expect(() =>
+      readReports(['broken-1.json', 'broken-2.json'], readJson, (m) => warnings.push(m)),
+    ).toThrow(/None of the 2 report/);
+    expect(warnings).toHaveLength(2);
   });
 });

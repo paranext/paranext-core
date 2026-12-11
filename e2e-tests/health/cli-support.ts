@@ -118,3 +118,29 @@ export async function readLabeledIssues(
   }
   return found;
 }
+
+/**
+ * The parsed content of each report file that can be read. A file that cannot be read (truncated by
+ * a killed job, say) is reported through `warn` and left out: its part then shows as one that did
+ * not report, and the other parts still count.
+ *
+ * @throws When no file could be read, since a run with no readable report says nothing.
+ */
+export function readReports(
+  files: string[],
+  readJson: (file: string) => unknown,
+  warn: (message: string) => void,
+): unknown[] {
+  const reports = files.flatMap((file) => {
+    try {
+      return [readJson(file)];
+    } catch (error) {
+      warn(
+        `::warning title=E2E report unreadable::${file} could not be read and was left out: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return [];
+    }
+  });
+  if (reports.length === 0) throw new Error(`None of the ${files.length} report(s) could be read`);
+  return reports;
+}
