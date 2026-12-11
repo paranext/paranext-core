@@ -46,8 +46,11 @@ jobs:
           # Move with the `||` defaults in test.yml and package-main.yml. Pinned because newer macOS
           # images are often slow to get a runner.
           - macos-15
-          # The Ubuntu version must align with the "core" version in electron-builder.json5
-          - ubuntu-22.04
+          # One explicit Ubuntu version for every Linux job. It need not match `snap.base` in
+          # electron-builder.json5: the runner's ICU is kept out of the snap, and the snap check
+          # (assert:snap-metadata) fails any native file that needs a newer glibc, libstdc++ or
+          # C++ ABI version than the base.
+          - ubuntu-26.04
 
     steps:
       - name: Output Workflow Dispatch Inputs

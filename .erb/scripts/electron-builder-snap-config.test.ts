@@ -9,23 +9,25 @@ import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
 import JSON5 from 'json5';
 import { parse as parseYaml } from 'yaml';
-import { GNOME_PLATFORM_BY_BASE, GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
+import {
+  GNOME_PLATFORM_BY_BASE,
+  GNOME_PLATFORM_TARGET,
+  SYSTEM_LIBRARY_LIMITS_BY_BASE,
+} from './snap-platform-pairing';
 
 /**
- * The Ubuntu runner each snap base is built on.
- *
- * Parts of the snap are assembled in the host OS and parts in the snap environment, so a base that
- * disagrees with the runner mixes libraries from two Ubuntu releases into one snap.
- *
- * The `core18` and `core20` rows are historical: GitHub Actions has retired both of those runner
- * images, so those pairings document what was true rather than something reachable today.
+ * The folder `dotnet publish` writes the Linux data provider to, as `linux.extraResources` in
+ * `electron-builder.json5` names it. `ParanextDataProvider.csproj` copies the build machine's ICU
+ * into it, which the filter on that entry keeps out of the snap. It is not the only way a native
+ * file from the build machine can reach the snap -- a native npm module that `electron-rebuild`
+ * compiles under `release/app` would land under `app/` -- which is why
+ * `assert-generated-snap-metadata` also checks what every native file in the built snap needs from
+ * the base's system libraries.
  */
-const UBUNTU_RUNNER_BY_BASE: Readonly<Record<string, string>> = {
-  core18: 'ubuntu-18.04',
-  core20: 'ubuntu-20.04',
-  core22: 'ubuntu-22.04',
-  core24: 'ubuntu-24.04',
-};
+const LINUX_PUBLISH_FOLDER = './c-sharp/bin/Release/net10.0/publish/linux-x64/';
+
+/** A runner label that names one Ubuntu release, as opposed to the moving `ubuntu-latest`. */
+const EXPLICIT_UBUNTU_RUNNER = /^ubuntu-\d+\.\d+$/;
 
 /** Workflows that pin the Linux runner the snap is built on, in their job's `strategy.matrix`. */
 const LINUX_RUNNER_WORKFLOWS = ['test.yml', 'package-main.yml', 'publish.yml'];
@@ -100,6 +102,30 @@ function readSnapBase(): string {
         'test and the GNOME platform pairing it guards both need revisiting.',
     );
   return base;
+}
+
+/**
+ * The `filter` of the `linux.extraResources` entry that packs the data provider's publish folder.
+ *
+ * Validated rather than narrowed, like `readSnapBase`: if the entry is gone or reshaped, the check
+ * on it below should say so instead of passing for want of anything to read.
+ */
+function readLinuxPublishFolderFilter(): string[] {
+  const config = readConfig();
+  const linux = isRecord(config) ? config.linux : undefined;
+  const extraResources: unknown = isRecord(linux) ? linux.extraResources : undefined;
+  const entry = (Array.isArray(extraResources) ? extraResources : [])
+    .filter(isRecord)
+    .find((candidate) => candidate.from === LINUX_PUBLISH_FOLDER);
+  if (!entry)
+    throw new Error(
+      `electron-builder.json5 has no \`linux.extraResources\` entry from ${LINUX_PUBLISH_FOLDER}. ` +
+        'If the data provider is packed some other way now, the ICU exclusion this test guards ' +
+        'has to move with it.',
+    );
+  return Array.isArray(entry.filter)
+    ? entry.filter.filter((pattern): pattern is string => typeof pattern === 'string')
+    : [];
 }
 
 /**
@@ -266,13 +292,106 @@ function readWorkflowSnapMetadataChecks(): { workflow: string; checks: boolean }
   });
 }
 
+/** The script that installs the built snap and waits for its data provider, as a step runs it. */
+const SNAP_START_SCRIPT = './.erb/scripts/start-snap-and-wait-for-data-provider.sh';
+
+/**
+ * Workflows that start the snap they built: the pull request checks and the post-merge Package run.
+ * `publish.yml` is deliberately absent -- its snap is not distributed, and Package already starts
+ * the snaps of the branches a release is cut from.
+ */
+const SNAP_START_CHECK_WORKFLOWS = ['test.yml', 'package-main.yml'];
+
+/**
+ * Whether one step runs the snap start check: a line of its `run:` script that is exactly the
+ * script's path. A substring match would also accept a comment or an `echo` that only names it.
+ */
+function stepRunsSnapStartCheck(step: WorkflowStep): boolean {
+  return (
+    typeof step.run === 'string' &&
+    step.run.split('\n').some((line) => line.trim() === SNAP_START_SCRIPT)
+  );
+}
+
+/**
+ * The `retry` shell function defined in a script, its lines trimmed so indentation does not count,
+ * or `undefined` when the script defines none. From its `retry() {` line to the first line that is
+ * only `}`.
+ */
+function extractRetryFunction(script: string): string[] | undefined {
+  const lines = script.split('\n').map((line) => line.trim());
+  const start = lines.indexOf('retry() {');
+  if (start < 0) return undefined;
+  const end = lines.indexOf('}', start);
+  return end < 0 ? undefined : lines.slice(start, end + 1);
+}
+
+/**
+ * Whether a step or job is set to carry on past a failure. Anything but an absent or `false`
+ * `continue-on-error` counts, since an expression such as `${{ matrix.experimental }}` can make it
+ * true at run time.
+ */
+function continuesOnError(stepOrJob: Record<string, unknown>): boolean {
+  const value = stepOrJob['continue-on-error'];
+  return value !== undefined && value !== false;
+}
+
+/**
+ * Whether a job has a step running the snap start check with neither it nor its job set to continue
+ * on error. `if:` conditions are not read: the real steps are deliberately conditioned (the Linux
+ * leg, a successful packaging step), and telling a legitimate condition from one that never holds
+ * is beyond a test that reads YAML.
+ */
+function jobBlocksOnSnapStartCheck(job: Record<string, unknown>): boolean {
+  return (
+    !continuesOnError(job) &&
+    (Array.isArray(job.steps) ? job.steps : [])
+      .filter(isRecord)
+      .some((step) => stepRunsSnapStartCheck(step) && !continuesOnError(step))
+  );
+}
+
+/**
+ * Every distinct pinned Ubuntu version label (`ubuntu-NN.NN`) in a workflow's text, wherever it
+ * appears: `runs-on`, a matrix, a job name, or an artifact path built from the label. Reading the
+ * text rather than the parsed jobs is what catches the last two. `ubuntu-latest` is not a pinned
+ * version and does not match.
+ */
+function findPinnedUbuntuLabels(text: string): string[] {
+  return [...new Set(text.match(/\bubuntu-\d+\.\d+\b/g) ?? [])];
+}
+
+/** The pinned Ubuntu labels of every workflow under `.github/workflows`, named per file. */
+function readAllWorkflowPinnedUbuntuLabels(): { workflow: string; labels: string[] }[] {
+  const workflowsDir = path.join(REPO_ROOT, '.github', 'workflows');
+  return readdirSync(workflowsDir)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()
+    .map((workflow) => ({
+      workflow,
+      labels: findPinnedUbuntuLabels(readFileSync(path.join(workflowsDir, workflow), 'utf8')),
+    }));
+}
+
+/** Whether each workflow that should start its snap has a job that does, named for failures. */
+function readWorkflowSnapStartChecks(): { workflow: string; starts: boolean }[] {
+  return SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({
+    workflow,
+    starts: readWorkflowJobs(workflow).some(jobBlocksOnSnapStartCheck),
+  }));
+}
+
 describe('electron-builder snap configuration', () => {
-  it('declares a snap base whose matching GNOME platform snap and runner are known', () => {
-    // Bumping `base` without teaching these maps the new pairings should fail loudly rather than
-    // silently leaving the previous release's platform snap or runner in place.
-    const base = readSnapBase();
-    expect(Object.keys(GNOME_PLATFORM_BY_BASE)).toContain(base);
-    expect(Object.keys(UBUNTU_RUNNER_BY_BASE)).toContain(base);
+  it('declares a snap base whose matching GNOME platform snap is known', () => {
+    // Bumping `base` without teaching this map the new pairing should fail loudly rather than
+    // silently leaving the previous release's platform snap in place.
+    expect(Object.keys(GNOME_PLATFORM_BY_BASE)).toContain(readSnapBase());
+  });
+
+  it('declares a snap base whose system library versions are known', () => {
+    // The built-snap check compares every native file's needs against this row and fails a base
+    // without one, so bumping `base` without it would first fail on the Linux packaging leg.
+    expect(Object.keys(SYSTEM_LIBRARY_LIMITS_BY_BASE)).toContain(readSnapBase());
   });
 
   it('keeps a confinement that ships plugs at all', () => {
@@ -286,15 +405,61 @@ describe('electron-builder snap configuration', () => {
     expect(confinement).not.toBe('classic');
   });
 
-  it('builds the snap on the Ubuntu runner matching snap.base', () => {
-    // `base` is coupled to three things: the GNOME platform snap (asserted below), and the runner
-    // pinned by every workflow that builds a snap. That second coupling was comment-only until
-    // now, so a `base` bump could leave the runners behind and mix two Ubuntu releases into one
-    // snap -- the same class of mismatch this whole guard exists to prevent.
-    const expected = UBUNTU_RUNNER_BY_BASE[readSnapBase()];
-    expect(readWorkflowLinuxRunners()).toEqual(
-      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, runners: [expected] })),
+  it("keeps the build machine's ICU out of the snap", () => {
+    // The runner may be a newer Ubuntu than `base`, and then the ICU that
+    // `ParanextDataProvider.csproj` copies into the publish folder cannot load inside the snap:
+    // the build stays green and the data provider exits at startup. Excluding those files is what
+    // makes the runner's version free to differ from `base`.
+    //
+    // electron-builder applies the patterns in order and a later one overrides an earlier one, so
+    // the exclusion has to come after any pattern that would include the files again.
+    const filter = readLinuxPublishFolderFilter();
+    const exclusion = filter.lastIndexOf('!libicu*');
+
+    expect(exclusion).toBeGreaterThanOrEqual(0);
+    expect(filter.slice(exclusion + 1).filter((pattern) => !pattern.startsWith('!'))).toEqual([]);
+  });
+
+  it('builds the snap on one explicit Ubuntu runner in every snap-building workflow', () => {
+    // Three workflows build the same snap. A release built on a different Ubuntu than the one pull
+    // requests are tested on would be the first build of its kind, at the worst moment to find
+    // out. And `ubuntu-latest` would move all three to the next release with no commit here.
+    const runners = readWorkflowLinuxRunners();
+    const [reference] = runners[0].runners;
+
+    expect(reference).toMatch(EXPLICIT_UBUNTU_RUNNER);
+    expect(runners).toEqual(
+      LINUX_RUNNER_WORKFLOWS.map((workflow) => ({ workflow, runners: [reference] })),
     );
+  });
+
+  it('pins the same Ubuntu version everywhere a workflow names one', () => {
+    // Retiring a runner image means moving every pinned label at once; one left behind keeps a job
+    // on an image GitHub is removing. Jobs on `ubuntu-latest` are left to move on their own.
+    const [reference] = readWorkflowLinuxRunners()[0].runners;
+    const pinned = readAllWorkflowPinnedUbuntuLabels().filter(({ labels }) => labels.length > 0);
+
+    // Guards against a scan that finds nothing, which would make the comparison below vacuous.
+    expect(pinned.map(({ workflow }) => workflow)).toEqual(
+      expect.arrayContaining(LINUX_RUNNER_WORKFLOWS),
+    );
+    expect(pinned).toEqual(pinned.map(({ workflow }) => ({ workflow, labels: [reference] })));
+  });
+
+  it('finds pinned Ubuntu labels however a workflow writes them, and only those', () => {
+    // The reject side of the assertion above: a label left behind must be seen, in every form.
+    const workflow = [
+      'runs-on: ubuntu-26.04',
+      '    os: [windows-latest, ubuntu-22.04]',
+      '      diff -r built/dist-ubuntu-24.04 built/dist-macos-15',
+      '    runs-on: ubuntu-latest',
+    ].join('\n');
+
+    expect(findPinnedUbuntuLabels(workflow)).toEqual([
+      'ubuntu-26.04',
+      'ubuntu-22.04',
+      'ubuntu-24.04',
+    ]);
   });
 
   it('installs the snap toolchain identically in every snap-building workflow', () => {
@@ -349,6 +514,64 @@ describe('electron-builder snap configuration', () => {
 
     expect(workflowInvokesSnapMetadataCheck(buildsOnly)).toBe(false);
     expect(workflowInvokesSnapMetadataCheck(buildsAndChecks)).toBe(true);
+  });
+
+  it('starts the built snap in the pull request checks and in Package', () => {
+    // The only check that the data provider really comes up inside the snap, with its ICU from the
+    // GNOME platform snap. Without it in the pull request checks, a change that breaks that passes
+    // its own CI and first fails after merge.
+    expect(readWorkflowSnapStartChecks()).toEqual(
+      SNAP_START_CHECK_WORKFLOWS.map((workflow) => ({ workflow, starts: true })),
+    );
+  });
+
+  it("keeps the start script's store retry identical to the snap-tools step's", () => {
+    // The script carries its own copy because the snap-tools step runs before checkout and cannot
+    // source it. Both guard the same snap store, so a fix to one copy belongs in the other.
+    const script = readFileSync(path.join(REPO_ROOT, SNAP_START_SCRIPT), 'utf8');
+    const scriptRetry = extractRetryFunction(script);
+    expect(scriptRetry).toBeDefined();
+
+    // Per workflow, so a failure names the one that drifted.
+    const steps = readSnapToolsSteps();
+    expect(
+      steps.map(({ workflow, step }) => ({
+        workflow,
+        retry: extractRetryFunction(typeof step?.run === 'string' ? step.run : ''),
+      })),
+    ).toEqual(steps.map(({ workflow }) => ({ workflow, retry: scriptRetry })));
+  });
+
+  it('counts the start check only where its failure fails the job', () => {
+    // The check is meant to block: a step or job set to continue on error would leave the pull
+    // request green with the data provider dead in the snap.
+    const runs = { run: SNAP_START_SCRIPT };
+
+    expect(jobBlocksOnSnapStartCheck({ steps: [runs] })).toBe(true);
+    expect(jobBlocksOnSnapStartCheck({ steps: [{ ...runs, 'continue-on-error': false }] })).toBe(
+      true,
+    );
+    expect(jobBlocksOnSnapStartCheck({ steps: [{ ...runs, 'continue-on-error': true }] })).toBe(
+      false,
+    );
+    expect(
+      jobBlocksOnSnapStartCheck({
+        // A GitHub Actions expression, as a workflow file holds it, not a misquoted JS template.
+        // eslint-disable-next-line no-template-curly-in-string
+        steps: [{ ...runs, 'continue-on-error': '${{ matrix.experimental }}' }],
+      }),
+    ).toBe(false);
+    expect(jobBlocksOnSnapStartCheck({ 'continue-on-error': true, steps: [runs] })).toBe(false);
+  });
+
+  it('can tell a step that runs the start check from one that only names it', () => {
+    // The reject side of the assertion above, which both real workflows satisfy.
+    expect(stepRunsSnapStartCheck({ run: SNAP_START_SCRIPT })).toBe(true);
+    expect(stepRunsSnapStartCheck({ run: `set -e\n  ${SNAP_START_SCRIPT}\n` })).toBe(true);
+    expect(stepRunsSnapStartCheck({ run: `# See ${SNAP_START_SCRIPT}\nnpm run package` })).toBe(
+      false,
+    );
+    expect(stepRunsSnapStartCheck({ uses: 'actions/upload-artifact@v4' })).toBe(false);
   });
 
   it('mounts exactly one GNOME platform plug, named for snap.base', () => {

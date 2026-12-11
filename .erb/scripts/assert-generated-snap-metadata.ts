@@ -1,6 +1,10 @@
 /**
- * Asserts that the snap electron-builder actually generated mounts exactly one GNOME platform plug,
- * named and provided for the platform snap that pairs with its own `base`.
+ * Asserts three things about the snap electron-builder actually generated: that it mounts exactly
+ * one GNOME platform plug, named and provided for the platform snap that pairs with its own `base`;
+ * that it carries none of the build machine's ICU libraries; and that none of its native files
+ * needs a newer glibc, libstdc++ or C++ ABI version than that `base` provides (the build machine
+ * may be a newer Ubuntu than the base, and a file built there can fail to load in the snap). Other
+ * libraries' versions, libgcc_s's among them, are not checked.
  *
  * Run after a packaging run that built a snap. Its companion,
  * `electron-builder-snap-config.test.ts`, checks the same pairing from the inputs -- this repo's
@@ -14,6 +18,11 @@ import path from 'path';
 import JSON5 from 'json5';
 import {
   checkGeneratedSnapMetadata,
+  checkNoBuildMachineIcu,
+  checkSystemLibraryVersions,
+  listSnapFiles,
+  readGeneratedSnapBase,
+  readSnapElfVersionNeeds,
   readSnapMetadata,
   resolveSnapArtifact,
 } from './assert-generated-snap-metadata.util';
@@ -50,7 +59,16 @@ function readOutDir(): string {
 
 function main(): void {
   const snapPath = resolveSnapArtifact(readOutDir());
-  const problems = checkGeneratedSnapMetadata(readSnapMetadata(snapPath));
+  const metadata = readSnapMetadata(snapPath);
+  // An unreadable base is already one of the metadata check's problems.
+  const base = readGeneratedSnapBase(metadata);
+  const problems = [
+    ...checkGeneratedSnapMetadata(metadata),
+    ...checkNoBuildMachineIcu(listSnapFiles(snapPath)),
+    ...(base === undefined
+      ? []
+      : checkSystemLibraryVersions(readSnapElfVersionNeeds(snapPath), base)),
+  ];
 
   if (problems.length > 0) {
     console.error(`The snap this build produced is wrong (${snapPath}):\n`);
@@ -58,7 +76,10 @@ function main(): void {
     process.exit(1);
   }
 
-  console.log(`Snap mounts the correct GNOME platform plug (${snapPath}).`);
+  console.log(
+    'Snap mounts the correct GNOME platform plug, carries no build-machine ICU, and needs no ' +
+      `newer glibc, libstdc++ or C++ ABI version than its base provides (${snapPath}).`,
+  );
 }
 
 try {

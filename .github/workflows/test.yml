@@ -49,8 +49,11 @@ jobs:
             # A trial image gets its own artifact name, so it never replaces the branch's real
             # macOS build.
             artifact_name: app-macos-test${{ inputs.macos_runner && format('-{0}', inputs.macos_runner) || '' }}
-          # The Ubuntu version must align with the "core" version in electron-builder.json5
-          - os: ubuntu-22.04
+          # One explicit Ubuntu version for every Linux job. It need not match `snap.base` in
+          # electron-builder.json5: the runner's ICU is kept out of the snap, and the snap check
+          # (assert:snap-metadata) fails any native file that needs a newer glibc, libstdc++ or
+          # C++ ABI version than the base.
+          - os: ubuntu-26.04
             artifact_name: app-linux-test
 
     steps:
@@ -431,7 +434,10 @@ jobs:
       # on every platform, macOS included: unlike the E2E step, it has not been flaky there. No
       # timeout-minutes: the script bounds itself (about 4 minutes at most), and step caps in the
       # snap-building workflows are pinned to one shared value by
-      # electron-builder-snap-config.test.ts.
+      # electron-builder-snap-config.test.ts. On Linux it runs release/build/linux-unpacked, which
+      # has no ICU of its own, so its data provider uses the runner's; the probes test the extension
+      # host, and a green result here does not show that the data provider started. The snap start
+      # check below is what shows that, for the snap users install.
       - name: check packaged extension sandbox
         id: packaged-sandbox
         shell: bash
@@ -450,6 +456,17 @@ jobs:
         id: snap-metadata
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.packaging.outcome == 'success' }}
         run: npm run assert:snap-metadata
+
+      # The step above reads what is IN the snap; this one installs and starts it, and fails unless
+      # the data provider comes up. The script says why that needs a check of its own; Package runs
+      # the same script after merge. Same run condition as the step above, so one failure does not
+      # hide the other. Unlike the sandbox check it carries `timeout-minutes`, because installing
+      # the snap downloads its base and GNOME platform snap from the snap store.
+      - name: Start the snap and wait for the data provider
+        id: snap-start
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.packaging.outcome == 'success' }}
+        timeout-minutes: 90
+        run: ./.erb/scripts/start-snap-and-wait-for-data-provider.sh
 
       # Best-effort housekeeping, one step for every leg so the failure policy cannot drift between
       # them: `continue-on-error` turns any list or delete failure into an annotation rather than a
@@ -552,16 +569,16 @@ jobs:
             echo "Renamed $file to $newName"
           done
 
-      # `!cancelled()` means this uploads snaps from a failed packaging step, sandbox check or
-      # metadata check as well as passing ones, so the name states which it is: `app-linux-test`
-      # passed, `app-linux-test-failed-check` did not. Download the plain name when you want a
-      # working snap, the suffixed one when you want to unsquash the build that failed.
+      # `!cancelled()` means this uploads snaps from a failed packaging step, sandbox check, metadata
+      # check or start check as well as passing ones, so the name states which it is:
+      # `app-linux-test` passed, `app-linux-test-failed-check` did not. Download the plain name when
+      # you want a working snap, the suffixed one when you want to unsquash the build that failed.
       - name: Upload Linux artifacts
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 90
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}${{ (steps.packaging.outcome == 'failure' || steps.packaged-sandbox.outcome == 'failure' || steps.snap-metadata.outcome == 'failure') && '-failed-check' || '' }}
+          name: ${{ matrix.artifact_name }}${{ (steps.packaging.outcome == 'failure' || steps.packaged-sandbox.outcome == 'failure' || steps.snap-metadata.outcome == 'failure' || steps.snap-start.outcome == 'failure') && '-failed-check' || '' }}
           retention-days: 14
           path: |
             ./release/build/*.snap
@@ -605,7 +622,7 @@ jobs:
   # what it saves through), and on every run that is not a pull request.
   e2e-core-selection:
     name: E2E core, pick the spec lists
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 180
     # Reads the pull request's changed files and nothing else; it does not check out the repository.
     permissions:

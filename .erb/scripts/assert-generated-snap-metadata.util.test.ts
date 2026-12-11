@@ -3,8 +3,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
+import { vi } from 'vitest';
 import {
   checkGeneratedSnapMetadata,
+  checkNoBuildMachineIcu,
+  checkSystemLibraryVersions,
+  isAmd64Elf,
+  parseVersionNeeds,
+  parseSnapListing,
+  readGeneratedSnapBase,
+  removeTemporaryDirectory,
   resolveSnapArtifact,
 } from './assert-generated-snap-metadata.util';
 import { GNOME_PLATFORM_TARGET } from './snap-platform-pairing';
@@ -267,5 +275,313 @@ describe('resolveSnapArtifact', () => {
     // whose name merely starts that way is rejected by the extension test and proves nothing.
     mkdirSync(path.join(outDir, 'staging.snap'));
     expect(() => resolveSnapArtifact(outDir)).toThrow(/No snap artifact found/);
+  });
+});
+
+describe('parseSnapListing', () => {
+  it('returns the paths inside the snap, without the listing header or the root prefix', () => {
+    const listing = [
+      'Parallel unsquashfs: Using 4 processors',
+      '8399 inodes (8510 blocks) to write',
+      '',
+      'squashfs-root',
+      'squashfs-root/meta',
+      'squashfs-root/meta/snap.yaml',
+      'squashfs-root/app/resources/dotnet/ParanextDataProvider',
+    ].join('\n');
+
+    expect(parseSnapListing(listing)).toEqual([
+      'meta',
+      'meta/snap.yaml',
+      'app/resources/dotnet/ParanextDataProvider',
+    ]);
+  });
+});
+
+describe('checkNoBuildMachineIcu', () => {
+  /** Files every packaged data provider carries, none of them ICU's native libraries. */
+  const DATA_PROVIDER_FILES = [
+    'app/resources/dotnet/ParanextDataProvider',
+    'app/resources/dotnet/libcoreclr.so',
+    // The managed wrapper and its config are named for ICU and are not the native libraries.
+    'app/resources/dotnet/icu.net.dll',
+    'app/resources/dotnet/icu.net.dll.config',
+  ];
+
+  it('accepts a snap whose data provider folder holds no ICU libraries', () => {
+    expect(checkNoBuildMachineIcu(DATA_PROVIDER_FILES)).toEqual([]);
+  });
+
+  it('rejects ICU libraries next to the data provider, naming each one', () => {
+    // What the publish folder holds on any Linux build machine: that machine's own ICU, which
+    // loads only on a base with the same or a newer system library.
+    const problems = checkNoBuildMachineIcu([
+      ...DATA_PROVIDER_FILES,
+      'app/resources/dotnet/libicuuc.so.78',
+      'app/resources/dotnet/libicudata.so.78',
+    ]);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('libicuuc.so.78');
+    expect(problems[0]).toContain('libicudata.so.78');
+  });
+
+  it('leaves alone ICU that the snap stages from its own base', () => {
+    // Staged packages land under the snap's `usr/lib` and come from the base's archive, so they
+    // match the base by construction.
+    expect(
+      checkNoBuildMachineIcu([
+        ...DATA_PROVIDER_FILES,
+        'usr/lib/x86_64-linux-gnu/libicuuc.so.70',
+        'usr/lib/x86_64-linux-gnu/libicuuc.so.70.1',
+      ]),
+    ).toEqual([]);
+  });
+
+  it('refuses a listing that shows no data provider at all', () => {
+    // An empty or misparsed listing would otherwise pass for want of anything to object to.
+    const problems = checkNoBuildMachineIcu(['meta/snap.yaml']);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('app/resources/dotnet/');
+  });
+});
+
+describe('removeTemporaryDirectory', () => {
+  it('removes the directory it is given', () => {
+    const remove = vi.fn();
+    removeTemporaryDirectory('/tmp/snap-contents-x', remove);
+    expect(remove).toHaveBeenCalledWith('/tmp/snap-contents-x', { recursive: true, force: true });
+  });
+
+  it('warns instead of throwing when the directory cannot be removed', () => {
+    // An unpacked snap can hold a directory without write permission, which rmSync cannot empty.
+    // Thrown from a `finally`, that would replace the check's result or its own error.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const remove = vi.fn(() => {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      });
+
+      expect(() => removeTemporaryDirectory('/tmp/snap-contents-y', remove)).not.toThrow();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('/tmp/snap-contents-y'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('readGeneratedSnapBase', () => {
+  it('reads the base the generated metadata declares', () => {
+    expect(readGeneratedSnapBase(metadata('core22', CORRECT_CORE22_PLUG))).toBe('core22');
+  });
+
+  it('returns undefined for metadata without a base or that does not parse', () => {
+    expect(readGeneratedSnapBase('name: platform-bible\n')).toBeUndefined();
+    expect(readGeneratedSnapBase('plugs:\n\tgnome-42-2204: {}\n')).toBeUndefined();
+  });
+});
+
+describe('parseVersionNeeds', () => {
+  /**
+   * Shortened `LC_ALL=C readelf -V -W` output of Ubuntu 24.04's own libstdc++. It has all three
+   * sections: the symbol table and the definitions name versions this library PROVIDES, and only
+   * the last one lists what it needs from other libraries.
+   */
+  const LIBSTDCXX_READELF = [
+    "Version symbols section '.gnu.version' contains 6288 entries:",
+    ' Addr: 0x0000000000079466  Offset: 0x00079466  Link: 5 (.dynsym)',
+    '  000:   0 (*local*)       1 (*global*)     36 (GLIBC_2.2.5)   2 (GLIBCXX_3.4)   ',
+    '',
+    "Version definition section '.gnu.version_d' contains 53 entries:",
+    ' Addr: 0x000000000007c588  Offset: 0x0007c588  Link: 6 (.dynstr)',
+    '  000000: Rev: 1  Flags: BASE  Index: 1  Cnt: 1  Name: libstdc++.so.6',
+    '  0x001c: Rev: 1  Flags: none  Index: 2  Cnt: 1  Name: GLIBCXX_3.4',
+    '  0x0038: Rev: 1  Flags: none  Index: 3  Cnt: 2  Name: GLIBCXX_3.4.33',
+    '  0x0054: Parent 1: GLIBCXX_3.4',
+    '',
+    "Version needs section '.gnu.version_r' contains 3 entries:",
+    ' Addr: 0x000000000007ccd8  Offset: 0x0007ccd8  Link: 6 (.dynstr)',
+    '  000000: Version: 1  File: libm.so.6  Cnt: 1',
+    '  0x0010:   Name: GLIBC_2.2.5  Flags: none  Version: 71',
+    '  0x0040: Version: 1  File: libgcc_s.so.1  Cnt: 1',
+    '  0x0050:   Name: GCC_4.2.0  Flags: none  Version: 74',
+    '  0x0090: Version: 1  File: libc.so.6  Cnt: 2',
+    '  0x00b0:   Name: GLIBC_2.38  Flags: none  Version: 75',
+    '  0x0110:   Name: GLIBC_2.4  Flags: none  Version: 65',
+    '',
+  ].join('\n');
+
+  it('returns only the versions the file needs, not the ones it defines', () => {
+    // A bundled libstdc++ defines GLIBCXX_3.4.33; reading the definitions as needs would fail the
+    // build over a version the file itself supplies.
+    expect(parseVersionNeeds(LIBSTDCXX_READELF)).toEqual([
+      'GLIBC_2.2.5',
+      'GCC_4.2.0',
+      'GLIBC_2.38',
+      'GLIBC_2.4',
+    ]);
+  });
+
+  it('returns nothing for a file with no version needs section', () => {
+    // A statically linked or version-less file: nothing to check, rather than an error.
+    expect(parseVersionNeeds('No version information found in this file.\n')).toEqual([]);
+  });
+});
+
+describe('isAmd64Elf', () => {
+  /** The first 20 bytes of an ELF header: magic, class, data, version, padding, type, machine. */
+  function elfHeader(elfClass: number, machine: number): Buffer {
+    const header = Buffer.alloc(20);
+    Buffer.from([0x7f, 0x45, 0x4c, 0x46]).copy(header);
+    header[4] = elfClass;
+    header[5] = 1; // little-endian
+    header.writeUInt16LE(machine, 18);
+    return header;
+  }
+
+  it('accepts a 64-bit x86-64 ELF file', () => {
+    expect(isAmd64Elf(elfHeader(2, 0x3e))).toBe(true);
+  });
+
+  it('rejects an ELF file for another processor, which the snap never loads', () => {
+    // An npm prebuild can carry arm64 binaries beside the x86-64 one.
+    expect(isAmd64Elf(elfHeader(2, 0xb7))).toBe(false);
+  });
+
+  it('rejects a 32-bit ELF file and a file that is not ELF at all', () => {
+    expect(isAmd64Elf(elfHeader(1, 0x3e))).toBe(false);
+    expect(isAmd64Elf(Buffer.from('#!/bin/sh\necho not an ELF file\n'))).toBe(false);
+    expect(isAmd64Elf(Buffer.from([0x7f, 0x45]))).toBe(false);
+  });
+});
+
+describe('checkSystemLibraryVersions', () => {
+  /** The highest needs measured across every native file of a correct snap built on 26.04. */
+  const TODAYS_SNAP = [
+    { file: 'app/resources/dotnet/libcoreclr.so', versions: ['GLIBC_2.2.5', 'GLIBC_2.34'] },
+    {
+      file: 'usr/lib/x86_64-linux-gnu/libLLVM-15.so.1',
+      versions: ['GLIBC_2.33', 'GLIBCXX_3.4.30', 'CXXABI_1.3.13', 'GCC_3.0'],
+    },
+  ];
+
+  it('accepts a snap whose files need no more than its base provides', () => {
+    // The positive control, at today's real values.
+    expect(checkSystemLibraryVersions(TODAYS_SNAP, 'core22')).toEqual([]);
+  });
+
+  it("accepts needs exactly at the base's limits", () => {
+    expect(
+      checkSystemLibraryVersions(
+        [{ file: 'app/a.so', versions: ['GLIBC_2.35', 'GLIBCXX_3.4.30'] }],
+        'core22',
+      ),
+    ).toEqual([]);
+  });
+
+  it('compares versions by number, not as text', () => {
+    // As text, "2.4" sorts after "2.35" and "3.4.4" after "3.4.30".
+    expect(
+      checkSystemLibraryVersions(
+        [{ file: 'app/old.so', versions: ['GLIBC_2.4', 'GLIBC_2.2.5', 'GLIBCXX_3.4.4'] }],
+        'core22',
+      ),
+    ).toEqual([]);
+  });
+
+  it('rejects a file that needs a newer glibc than the base, naming the file and both versions', () => {
+    // A native module compiled on an Ubuntu 26.04 runner: green build, refuses to load on core22.
+    const problems = checkSystemLibraryVersions(
+      [...TODAYS_SNAP, { file: 'app/node_modules/x/build/x.node', versions: ['GLIBC_2.38'] }],
+      'core22',
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('app/node_modules/x/build/x.node');
+    expect(problems[0]).toContain('GLIBC_2.38');
+    expect(problems[0]).toContain('2.35');
+  });
+
+  it('rejects a file that needs a newer C++ library than the base', () => {
+    const problems = checkSystemLibraryVersions(
+      [{ file: 'app/y.so', versions: ['GLIBC_2.17', 'GLIBCXX_3.4.32'] }],
+      'core22',
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('GLIBCXX_3.4.32');
+    expect(problems[0]).toContain('3.4.30');
+  });
+
+  it('rejects a file that needs a newer C++ ABI version than the base', () => {
+    // GCC 13 and later can raise CXXABI_ without a GLIBCXX_ need that gives it away.
+    const problems = checkSystemLibraryVersions(
+      [...TODAYS_SNAP, { file: 'app/w.node', versions: ['GLIBC_2.17', 'CXXABI_1.3.14'] }],
+      'core22',
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('CXXABI_1.3.14');
+    expect(problems[0]).toContain('1.3.13');
+  });
+
+  it('refuses a scan in which no file needs any glibc version', () => {
+    // Every dynamically linked file needs libc, so this means readelf's output was misread, and
+    // passing it would pass every file unchecked.
+    const problems = checkSystemLibraryVersions(
+      [
+        { file: 'app/a.so', versions: [] },
+        { file: 'app/b.so', versions: [] },
+      ],
+      'core22',
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('not understood');
+  });
+
+  it("rejects a named glibc requirement the base's glibc does not know", () => {
+    // Linkers on newer Ubuntu releases can add GLIBC_ABI_DT_RELR, which glibc 2.35 cannot satisfy.
+    // A pattern matching only numbered versions would let it through.
+    const problems = checkSystemLibraryVersions(
+      [{ file: 'app/z.so', versions: ['GLIBC_2.34', 'GLIBC_ABI_DT_RELR'] }],
+      'core22',
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('GLIBC_ABI_DT_RELR');
+  });
+
+  it('accepts that named requirement on a base whose glibc provides it', () => {
+    expect(
+      checkSystemLibraryVersions(
+        [{ file: 'app/z.so', versions: ['GLIBC_2.39', 'GLIBC_ABI_DT_RELR'] }],
+        'core24',
+      ),
+    ).toEqual([]);
+  });
+
+  it("ignores glibc's private version, which only glibc's own libraries use", () => {
+    expect(
+      checkSystemLibraryVersions([{ file: 'usr/lib/a.so', versions: ['GLIBC_PRIVATE'] }], 'core22'),
+    ).toEqual([]);
+  });
+
+  it('reports a base it has no limits for rather than passing', () => {
+    const problems = checkSystemLibraryVersions(TODAYS_SNAP, 'core99');
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('core99');
+    expect(problems[0]).toContain('SYSTEM_LIBRARY_LIMITS_BY_BASE');
+  });
+
+  it('refuses a snap with no native files to check', () => {
+    // Every snap of this app carries Electron and the data provider, so finding none means the
+    // extraction or the scan failed, which must not read as success.
+    const problems = checkSystemLibraryVersions([], 'core22');
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('no native files');
   });
 });
