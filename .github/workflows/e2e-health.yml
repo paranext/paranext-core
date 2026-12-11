@@ -1,0 +1,305 @@
+name: E2E health
+
+# After every "E2E nightly" run: records what each test did, works out which tests are failing,
+# flaky or parked and which changes could have broken them, and publishes that as a board. See
+# e2e-tests/health/README.md.
+#
+# Two jobs, split by what they may do. "Analyze" runs the tooling (and so downloads tsx from npm)
+# with a token that can only read. "Publish" holds the write access and runs nothing but git, curl
+# and jq on what the first job produced.
+#
+# The history and the board live on the `e2e-health-data` branch, which holds nothing else: one
+# small file per run under history/, and the board as README.md.
+#
+# Issues are only planned: the plan is in the Analyze job's summary and in `issue-plan.json` in the
+# `e2e-health` artifact, and nothing carries it out. The chat summary is posted only when the
+# secret E2E_HEALTH_DISCORD_WEBHOOK is set.
+
+on:
+  workflow_run:
+    workflows: ['E2E nightly']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description:
+          'Id of an "E2E nightly" run to record. Empty rebuilds the report from the history as it
+          is.'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# One at a time: two runs would both push to the data branch
+concurrency:
+  group: e2e-health
+  cancel-in-progress: false
+
+env:
+  DATA_BRANCH: e2e-health-data
+
+jobs:
+  analyze:
+    name: Analyze
+    outputs:
+      recorded: ${{ steps.record.outputs.recorded }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Downloads the nightly run's results
+      actions: read
+      # Reads the issues already filed, to plan against them
+      issues: read
+      # Looks up the pull request that merged each change
+      pull-requests: read
+
+    env:
+      NIGHTLY_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+    steps:
+      # The whole history of the default branch: the suspects are read from `git log` between two
+      # commits that can be weeks apart. This is the default branch's own code, whatever branch the
+      # nightly run was started on.
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the Node.js version from package.json
+        id: package_json
+        run: echo "node=$(jq -r '.volta.node' package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.package_json.outputs.node }}
+
+      # The tooling needs only Node.js and tsx, so it skips the full install. The version is the one
+      # package-lock.json resolves, so this runs what a developer runs.
+      - name: Read the tsx version from package-lock.json
+        id: tsx
+        run: echo "version=$(jq -r '.packages["node_modules/tsx"].version' package-lock.json)" >>
+          "$GITHUB_OUTPUT"
+
+      - name: Read the history so far
+        run: |
+          set -o pipefail
+          mkdir -p history out/history
+          # Three answers: the branch is there (0), it is not (2), or git could not tell. Only the
+          # second may start a new history; a failed read must not be taken for it.
+          status=0
+          git ls-remote --exit-code origin "refs/heads/$DATA_BRANCH" > /dev/null || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "No $DATA_BRANCH branch yet: this run starts the history"
+          elif [ "$status" -eq 0 ]; then
+            git fetch origin "$DATA_BRANCH"
+            # Only the records: nothing else on the data branch is read
+            if [ -n "$(git ls-tree -d FETCH_HEAD history)" ]; then
+              git archive FETCH_HEAD history | tar -x
+            else
+              echo "The data branch has no history yet"
+            fi
+          else
+            echo "::error title=Data branch unreadable::git ls-remote failed with status $status, so the history cannot be read"
+            exit 1
+          fi
+
+      # Only a scheduled or hand-started run of the default branch, in this repository, speaks for
+      # the repository. A nightly started by hand on a feature branch is that branch owner's
+      # business (see e2e-tests/CLAUDE.md) and is not recorded.
+      - name: Read the nightly run
+        id: nightly
+        if: ${{ env.NIGHTLY_RUN_ID != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$NIGHTLY_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error title=Not a run id::The run id must be digits only"
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$NIGHTLY_RUN_ID" > nightly-run.json
+          if [ "$(jq -r '.path' nightly-run.json)" != ".github/workflows/e2e-nightly.yml" ]; then
+            echo "::error title=Not a nightly run::Run $NIGHTLY_RUN_ID is not a run of e2e-nightly.yml"
+            exit 1
+          fi
+          head_sha=$(jq -r '.head_sha' nightly-run.json)
+          event=$(jq -r '.event' nightly-run.json)
+          if [ "$(jq -r '.head_repository.full_name' nightly-run.json)" != "$GITHUB_REPOSITORY" ] \
+            || { [ "$event" != "schedule" ] && [ "$event" != "workflow_dispatch" ]; } \
+            || [ "$(jq -r '.head_branch' nightly-run.json)" != "$DEFAULT_BRANCH" ] \
+            || ! git merge-base --is-ancestor "$head_sha" "origin/$DEFAULT_BRANCH"; then
+            echo "::notice title=Run not recorded::Run $NIGHTLY_RUN_ID was not a scheduled or hand-started run of a commit of $DEFAULT_BRANCH, so it is not part of the history."
+            echo "record=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "record=true"
+            echo "attempt=$(jq -r '.run_attempt' nightly-run.json)"
+            echo "event=$event"
+            echo "sha=$head_sha"
+            # When the run was created: `run_started_at` moves to the newest attempt on a re-run
+            echo "started_at=$(jq -r '.created_at' nightly-run.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      # A part that failed before the specs ran uploaded nothing; the record then says that part
+      # did not report. A run with no results at all is not recorded.
+      - name: Download the per-test results
+        if: ${{ steps.nightly.outputs.record == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p reports
+          gh run download "$NIGHTLY_RUN_ID" --dir reports --pattern 'playwright-results-e2e-nightly-*-results' \
+            || echo "::warning title=No per-test results::Run $NIGHTLY_RUN_ID has no per-test results to download"
+
+      # `recorded` is true only when a record file was written: a run with no per-test results
+      # leaves nothing to report or announce
+      - name: Record the run
+        id: record
+        if: ${{ steps.nightly.outputs.record == 'true' }}
+        env:
+          TSX_VERSION: ${{ steps.tsx.outputs.version }}
+          HEALTH_RUN_ID: ${{ env.NIGHTLY_RUN_ID }}
+          HEALTH_RUN_ATTEMPT: ${{ steps.nightly.outputs.attempt }}
+          HEALTH_EVENT: ${{ steps.nightly.outputs.event }}
+          HEALTH_SHA: ${{ steps.nightly.outputs.sha }}
+          HEALTH_STARTED_AT: ${{ steps.nightly.outputs.started_at }}
+          HEALTH_BRANCH: ${{ env.DEFAULT_BRANCH }}
+        run: |
+          npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts record \
+            --reports reports --out out/history
+          if ls out/history/*.json > /dev/null 2>&1; then
+            # A run dispatched again by hand writes the same file names: it is already recorded, and
+            # reporting it again would post the same failures to Discord twice
+            new_records=0
+            for record in out/history/*.json; do
+              [ -e "history/$(basename "$record")" ] || new_records=$((new_records + 1))
+            done
+            if [ "$new_records" -eq 0 ]; then
+              echo "::notice title=Run already recorded::This run is already in the history, so the report is not rebuilt."
+              echo "recorded=false" >> "$GITHUB_OUTPUT"
+            else
+              cp out/history/*.json history/
+              echo "recorded=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "recorded=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Not for a run that was left unrecorded: nothing changed, and reporting again would
+      # announce the same failures a second time. With no run id (a rebuild by hand) the report is
+      # built from the history as it is.
+      - name: Build the report, the board and the issue plan
+        if: ${{ steps.record.outputs.recorded == 'true' || env.NIGHTLY_RUN_ID == '' }}
+        env:
+          TSX_VERSION: ${{ steps.tsx.outputs.version }}
+          # Read-only: looks up pull requests and the issues already filed
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if ! ls history/*.json > /dev/null 2>&1; then
+            echo "::notice title=No history yet::Nothing has been recorded, so there is nothing to report."
+            exit 0
+          fi
+          health() { npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts "$@"; }
+          health report --history history --branch "$DEFAULT_BRANCH" --out out/health-report.json
+          health board --report out/health-report.json --out out
+          health digest --report out/health-report.json \
+            --board-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$DATA_BRANCH#readme" > out/digest.md
+          health issues --report out/health-report.json --out out/issue-plan.json > issue-plan.txt
+          {
+            cat out/digest.md
+            echo
+            echo '<details><summary>Issue plan</summary>'
+            echo
+            echo '````text'
+            cat issue-plan.txt
+            echo '````'
+            echo
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Also after a failed report: the run's record must not be lost with it
+      - name: Upload the results of the analysis
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-health
+          retention-days: 30
+          path: out/
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish
+    needs: analyze
+    # Also when the analysis failed part-way: whatever it recorded is still published
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      # Pushes the history and the board to the data branch
+      contents: write
+
+    env:
+      # The secret itself is set only on the step that posts it
+      HAS_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK != '' }}
+      NIGHTLY_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+
+      - name: Download the results of the analysis
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-health
+          path: out
+
+      - name: Publish the history and the board
+        if: ${{ steps.download.outcome == 'success' }}
+        run: |
+          # Same three answers as in Analyze: only "no such branch" may start a new one
+          status=0
+          git ls-remote --exit-code origin "refs/heads/$DATA_BRANCH" > /dev/null || status=$?
+          if [ "$status" -eq 2 ]; then
+            git worktree add --orphan -b "$DATA_BRANCH" ../health-data
+          elif [ "$status" -eq 0 ]; then
+            git fetch origin "$DATA_BRANCH"
+            git worktree add ../health-data FETCH_HEAD
+          else
+            echo "::error title=Data branch unreadable::git ls-remote failed with status $status, so nothing is published"
+            exit 1
+          fi
+          mkdir -p ../health-data/history
+          cp out/history/*.json ../health-data/history/ 2>/dev/null || true
+          if [ -f out/README.md ]; then
+            cp out/README.md ../health-data/README.md
+          fi
+          cd ../health-data
+          git add --all history
+          if [ -f README.md ]; then
+            git add README.md
+          fi
+          if git diff --cached --quiet; then
+            echo "Nothing changed"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "E2E health after run ${NIGHTLY_RUN_ID:-none}"
+          git push origin "HEAD:refs/heads/$DATA_BRANCH"
+
+      - name: Post the summary to Discord
+        if: ${{ env.HAS_WEBHOOK == 'true' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
+        run: |
+          # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
+          jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \
+            | curl --fail --silent --show-error -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK"

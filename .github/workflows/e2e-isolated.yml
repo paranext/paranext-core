@@ -53,6 +53,11 @@ on:
         description: 'Name of the uploaded Playwright results; unique within the calling run.'
         type: string
         required: true
+      keep_results:
+        description: 'Also upload the per-test results alone, as "<artifact_name>-results", kept for 90 days.'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   run:
@@ -246,4 +251,15 @@ jobs:
             e2e-tests/test-results/
             e2e-tests/playwright-report/
             e2e-tests/e2e-results.json
+          if-no-files-found: ignore
+
+      # The per-test results alone, small enough to keep for months and to download without the
+      # traces: what e2e-health.yml builds each test's history from.
+      - name: Upload the per-test results
+        if: ${{ !cancelled() && inputs.keep_results }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}-results
+          retention-days: 90
+          path: e2e-tests/e2e-results.json
           if-no-files-found: ignore

@@ -3141,6 +3141,48 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   makes it a required check.
 - **Source:** PT-5015.
 
+## adr-e2e-health-follows-each-test: The health of the end-to-end suite is judged per test from a kept history, and failures are attributed to the changes merged in between
+
+- **Date:** 2026-12-09
+- **Status:** Proposed
+- **Context:** The nightly end-to-end run (`adr-e2e-core-set-per-pull-request`) failed every night
+  from its first run. A run that is already red cannot show which change broke which test, nobody
+  was told about a red run, and the per-test results expired with the run's artifacts after seven
+  days. Naming an owner for a red test by hand meant reading job logs night by night.
+- **Decision:** `.github/workflows/e2e-health.yml` runs after every nightly run. (1) It reduces the
+  run's Playwright JSON reports to one small run record and keeps it, as one file per run, on the
+  branch `e2e-health-data`; only runs that tested a commit of the default branch are recorded. (2)
+  From that history, `e2e-tests/health/` gives every test a state: passing, failing (since which
+  run, traced through the whole history), flaky (it passed only on a retry, differed on one commit,
+  or flipped three times in the newest 14 runs) or parked (`test.fixme`, `test.skip`, `test.fail`,
+  with the ticket its reason names). (3) Failing tests that share their last passing and first
+  failing run form one group; the changes on the main line between those two commits are ranked as
+  suspects by what they touched, using `tests/isolated/subset-sources.json`
+  (`adr-e2e-recommendations-source-map`), and commits on a dependency built from a moving branch are
+  listed with them. (4) It plans one GitHub issue per group and one per flaky test, found again by a
+  hidden marker in the body, and writes a board (the `README.md` on the data branch, which is the
+  only board) and a short chat summary. The workflow is two jobs: the one that runs the tooling can
+  only read; the one that pushes the data branch runs only git, curl and jq. Issues are planned and
+  shown in the job summary and the run's artifact, but nothing carries them out yet: that is left to
+  later work.
+- **Alternatives:** A hosted test-analytics service (Currents, Trunk, Codecov Test Analytics) —
+  deferred: one suite of about 160 tests on one platform does not need one yet, and two of them
+  are free for public repositories if this tooling becomes a burden. One issue per failing test, as
+  the large open-source projects do — rejected for now: one change here breaks many tests at once,
+  and one issue per group is what its author needs. Re-running the failing spec on every commit of
+  the range to prove the cause — deferred: ranges hold one to six changes and the ranking was right
+  on the history it was tried on. Keeping the history in workflow artifacts — rejected: artifacts
+  expire, and a history is only useful when it outlives the failure. A separate private repository
+  for the data — not needed for this repository, whose results are public anyway; a board that
+  also shows private repositories belongs in one.
+- **Consequences:** A red test gets a named place to look the morning after. The ranking reads
+  which files a change touched, never what the change did, so it is a place to start and not a
+  verdict; an issue mentions an author only when the change is the only one in the range or touched
+  what the failing tests are about. The suspect ranking is only as good as
+  `subset-sources.json`. The data branch grows by one small file a night. The tooling cannot read
+  Jira, so it cannot tell whether a parked test's ticket is being worked on.
+- **Source:** Pull request #3100.
+
 ## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
 
 - **Date:** 2026-11-19
