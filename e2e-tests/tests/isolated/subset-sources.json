@@ -108,7 +108,7 @@
       "patches/rc-dock+3.3.2.patch",
       "src/shared/utils/saved-layout-reconciliation.util.ts"
     ],
-    "incidental": []
+    "incidental": ["src/renderer/services/web-view.service-shard.ts"]
   },
   "dynamic-menus": {
     "main": [
