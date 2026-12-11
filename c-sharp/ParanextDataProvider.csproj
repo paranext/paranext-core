@@ -67,6 +67,16 @@
     <PackageReference Include="SIL.Scripture" Version="$(LibPalasoPackageVersion)" />
     <PackageReference Include="SIL.WritingSystems" Version="$(LibPalasoPackageVersion)" />
     <!--
+      Keeps TagLibSharp out of the build output. It is licensed LGPL-2.1-only, which the notices
+      policy treats as copyleft, and LICENSING.md records that we ship no LGPL-only components.
+      SIL.Core 18 depends on it only for SIL.Core.ClearShare.MetadataCore (image/media file
+      metadata), which nothing in this application calls, so the CLR never loads it. Do not call
+      MetadataCore or any other ClearShare metadata API: without this DLL it fails at runtime.
+      Remove this reference only if SIL.Core stops depending on TagLibSharp, or if shipping an
+      LGPL library is approved and recorded in LICENSING.md and the notices policy.
+    -->
+    <PackageReference Include="TagLibSharp" Version="2.3.0" ExcludeAssets="all" PrivateAssets="all" />
+    <!--
       No System.Net.Http or System.Net.WebSockets reference, on purpose: the .NET 10 SDK prunes
       SIL.Core's transitive System.Net.Http 4.3.4 because the shared framework supplies it. Both
       packages carry license terms with an unresolved AGPL question, so never reference either for
