@@ -318,10 +318,12 @@ jobs:
           omitPrereleaseDuringUpdate: true
           # make the new release a pre-release
           prerelease: true
-          # tag+commit creates a version tag for this release with the tag name at the commit ref
-          # so the GitHub Release doesn't have to create the tag and assume it is on `main`
+          # tag+commit creates a version tag for this release at the commit this run built, so
+          # the GitHub Release doesn't have to create the tag and assume it is on `main`. The SHA,
+          # not the ref's name: GitHub rejects a tag name as `target_commitish` (422) even when the
+          # tag already exists, so naming the ref would fail every run dispatched on a tag
           tag: v${{ inputs.version }}
-          commit: ${{ github.head_ref || github.ref_name }}
+          commit: ${{ github.sha }}
           # only update if the release is still a draft
           updateOnlyUnreleased: true
 
