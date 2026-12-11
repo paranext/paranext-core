@@ -281,6 +281,30 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
     // never started: a developer's own `npm start`, or a server another concurrent run still needs.
     clearInheritedPidFile(path.join(rootDir, 'e2e-tests', '.dev-server.pid'));
   } else {
+    // Build the bundled extensions once, and wait for it, before the dev server starts. The dev
+    // server starts an extension builder in watch mode alongside the first app launch; when the
+    // extension sources changed since `extensions/dist` was last built, that builder rewrites files
+    // there a few seconds into the launch. The app watches `extensions/dist` in development, so it
+    // then restarts every extension and reloads every open web view, tearing down the editor in the
+    // middle of the first test of the run. Building first leaves the watcher nothing to write:
+    // webpack does not rewrite an output whose content is unchanged. That holds only while both
+    // builds write the same bytes, so this one pins the NODE_ENV that `start:renderer` gives the
+    // watcher.
+    //
+    // It runs every time rather than only when `extensions/dist` looks stale: webpack leaves an
+    // unchanged output's timestamp alone, so a timestamp check would see a stale build after every
+    // edit that changes nothing, and its persistent cache makes an up-to-date build quick.
+    //
+    // Only when this run starts the server: a reused server's own builder keeps `extensions/dist`
+    // current, and a second webpack writing the same build cache alongside it is not safe. A failed
+    // build throws, so the run stops instead of testing extensions from an earlier build.
+    console.log('Building extensions...');
+    execSync('npm run build:extensions', {
+      cwd: rootDir,
+      stdio: 'inherit',
+      env: { ...process.env, NODE_ENV: 'development' },
+    });
+
     console.log('Starting renderer dev server...');
     // Log the dev server's output instead of discarding it. When this process dies mid-run, every
     // subsequent test fails with `Window URL: chrome-error://chromewebdata/` — the renderer cannot
