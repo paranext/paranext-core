@@ -2507,7 +2507,7 @@ from the build machine" above.
 | `GlyssenShared` | 6.2.1 | MIT | Copyright © 2014-2023 Faith Comes By Hearing and SIL International |
 | `Icu4c.Win.Min` | 59.1.7 | Unicode-DFS-2016 | Copyright (c) 2016-2017 SIL International |
 | `JetBrains.Annotations` | 2025.2.2 | MIT | Copyright (c) 2016-2025 JetBrains s.r.o. |
-| `Markdig.Signed` | 0.37.0 | BSD-2-Clause | Alexandre Mutel |
+| `Markdig.Signed` | 1.4.0 | BSD-2-Clause | Alexandre Mutel |
 | `MessagePack` | 2.5.192 | MIT | © Yoshifumi Kawai and contributors. All rights reserved. |
 | `MessagePack.Annotations` | 2.5.192 | MIT | © Yoshifumi Kawai and contributors. All rights reserved. |
 | `Microsoft.Bcl.AsyncInterfaces` | 5.0.0 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -2518,7 +2518,7 @@ from the build machine" above.
 | `Microsoft.Extensions.Configuration.FileExtensions` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.Configuration.Json` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.Configuration.UserSecrets` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.DependencyModel` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
+| `Microsoft.Extensions.DependencyModel` | 10.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.FileProviders.Abstractions` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.FileProviders.Physical` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.FileSystemGlobbing` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -2536,10 +2536,10 @@ from the build machine" above.
 | `ParatextChecks` | 9.5.0.24 | Proprietary — SIL Global / United Bible Societies |  |
 | `ParatextCorePluginInterfaces` | 2.0.100 | Proprietary — SIL Global / United Bible Societies | Ships CorePluginInterfaces.dll. First-party. Its nuspec declares no license and its copyright notice reserves all rights, but it is code of the same SIL Global / United Bible Societies team that owns Platform.Bible, published from a different product release. Listed here because it ships in the packaged application, not because it carries a third-party disclosure obligation. |
 | `ParatextData` | 9.5.0.24 | Proprietary — SIL Global / United Bible Societies | Ships Paratext.LexicalContracts.dll, Paratext.LexicalContractsV2.dll, PtxUtils.dll, PtxUtils.resources.dll. |
-| `SIL.Core` | 16.1.0 | MIT | Copyright © 2010-2025 SIL Global |
-| `SIL.DblBundle` | 16.0.0 | MIT | Copyright © 2010-2025 SIL Global |
-| `SIL.Scripture` | 16.1.0 | MIT | Copyright © 2010-2025 SIL Global |
-| `SIL.WritingSystems` | 16.1.0 | MIT | Copyright © 2010-2025 SIL Global |
+| `SIL.Core` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
+| `SIL.DblBundle` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
+| `SIL.Scripture` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
+| `SIL.WritingSystems` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
 | `SharpZipLib` | 1.4.2 | MIT | Ships ICSharpCode.SharpZipLib.dll. Copyright © 2000-2022 SharpZipLib Contributors |
 | `Spart` | 1.0.0 | Zlib | Copyright © Jonathan de Halleux 2003, portions Copyright © 2018 SIL International |
 | `StreamJsonRpc` | 2.22.11 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -2578,10 +2578,10 @@ from the build machine" above.
 | `System.Web.Services.Description` | 4.10.3 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Windows.Extensions` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
 | `UnicodeHelper` | 0.9.3 | MIT | © 2025 Tim Steenwyk |
-| `icu.net` | 3.0.1 | MIT | Copyright © 2007-2024 SIL International |
+| `icu.net` | 4.0.0 | MIT | Copyright © 2007-2026 SIL Global |
 
-26 of these packages bundle no license file, so nothing of theirs appears in the "License
-texts" section. For the 23 of them whose declared license is an SPDX identifier, the
+27 of these packages bundle no license file, so nothing of theirs appears in the "License
+texts" section. For the 24 of them whose declared license is an SPDX identifier, the
 canonical text of that identifier is reproduced under "Canonical license texts for declared
 identifiers" below — SPDX’s text, not the package’s.
 
@@ -8510,7 +8510,7 @@ Database section 7.
  #    future claims in that contribution or in the TZ Database.
 ```
 
-### 108. Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet), Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet), Microsoft.Extensions.Configuration@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet), Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet), Microsoft.Extensions.DependencyModel@9.0.9 (NuGet), Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet), Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet), Microsoft.Extensions.Primitives@9.0.1 (NuGet), Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet), Microsoft.Win32.SystemEvents@9.0.9 (NuGet), System.CodeDom@9.0.9 (NuGet), System.ComponentModel.Composition@9.0.9 (NuGet), System.ComponentModel.Composition.Registration@9.0.9 (NuGet), System.Configuration.ConfigurationManager@9.0.9 (NuGet), System.Data.Odbc@9.0.9 (NuGet), System.Data.OleDb@9.0.9 (NuGet), System.Diagnostics.EventLog@9.0.9 (NuGet), System.Diagnostics.PerformanceCounter@9.0.9 (NuGet), System.DirectoryServices@9.0.9 (NuGet), System.DirectoryServices.AccountManagement@9.0.9 (NuGet), System.DirectoryServices.Protocols@9.0.9 (NuGet), System.Drawing.Common@9.0.9 (NuGet), System.IO.FileSystem.AccessControl@5.0.0 (NuGet), System.IO.Packaging@9.0.9 (NuGet), System.IO.Ports@9.0.9 (NuGet), System.Management@9.0.9 (NuGet), System.Private.ServiceModel@4.10.3 (NuGet), System.Reflection.Context@9.0.9 (NuGet), System.Runtime.Caching@9.0.9 (NuGet), System.Security.Cryptography.Pkcs@9.0.9 (NuGet), System.Security.Cryptography.ProtectedData@9.0.9 (NuGet), System.Security.Cryptography.Xml@9.0.9 (NuGet), System.Security.Permissions@9.0.9 (NuGet), System.ServiceModel.Duplex@4.10.3 (NuGet), System.ServiceModel.Http@4.10.3 (NuGet), System.ServiceModel.NetTcp@4.10.3 (NuGet), System.ServiceModel.Primitives@4.10.3 (NuGet), System.ServiceModel.Security@4.10.3 (NuGet), System.ServiceModel.Syndication@9.0.9 (NuGet), System.ServiceProcess.ServiceController@9.0.9 (NuGet), System.Speech@9.0.9 (NuGet), System.Web.Services.Description@4.10.3 (NuGet), System.Windows.Extensions@9.0.9 (NuGet)
+### 108. Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet), Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet), Microsoft.Extensions.Configuration@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet), Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet), Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet), Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet), Microsoft.Extensions.Primitives@9.0.1 (NuGet), Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet), Microsoft.Win32.SystemEvents@9.0.9 (NuGet), System.CodeDom@9.0.9 (NuGet), System.ComponentModel.Composition@9.0.9 (NuGet), System.ComponentModel.Composition.Registration@9.0.9 (NuGet), System.Configuration.ConfigurationManager@9.0.9 (NuGet), System.Data.Odbc@9.0.9 (NuGet), System.Data.OleDb@9.0.9 (NuGet), System.Diagnostics.EventLog@9.0.9 (NuGet), System.Diagnostics.PerformanceCounter@9.0.9 (NuGet), System.DirectoryServices@9.0.9 (NuGet), System.DirectoryServices.AccountManagement@9.0.9 (NuGet), System.DirectoryServices.Protocols@9.0.9 (NuGet), System.Drawing.Common@9.0.9 (NuGet), System.IO.FileSystem.AccessControl@5.0.0 (NuGet), System.IO.Packaging@9.0.9 (NuGet), System.IO.Ports@9.0.9 (NuGet), System.Management@9.0.9 (NuGet), System.Private.ServiceModel@4.10.3 (NuGet), System.Reflection.Context@9.0.9 (NuGet), System.Runtime.Caching@9.0.9 (NuGet), System.Security.Cryptography.Pkcs@9.0.9 (NuGet), System.Security.Cryptography.ProtectedData@9.0.9 (NuGet), System.Security.Cryptography.Xml@9.0.9 (NuGet), System.Security.Permissions@9.0.9 (NuGet), System.ServiceModel.Duplex@4.10.3 (NuGet), System.ServiceModel.Http@4.10.3 (NuGet), System.ServiceModel.NetTcp@4.10.3 (NuGet), System.ServiceModel.Primitives@4.10.3 (NuGet), System.ServiceModel.Security@4.10.3 (NuGet), System.ServiceModel.Syndication@9.0.9 (NuGet), System.ServiceProcess.ServiceController@9.0.9 (NuGet), System.Speech@9.0.9 (NuGet), System.Web.Services.Description@4.10.3 (NuGet), System.Windows.Extensions@9.0.9 (NuGet)
 
 ```text
 The MIT License (MIT)
@@ -8697,7 +8697,7 @@ limitations under the License.
 
 ### BSD-2-Clause — canonical text, 1 package
 
-- `Markdig.Signed@0.37.0` (NuGet) — Alexandre Mutel
+- `Markdig.Signed@1.4.0` (NuGet) — Alexandre Mutel
 
 ```text
 Copyright (c) <year> <owner> 
@@ -8744,7 +8744,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL ISC BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### MIT — canonical text, 39 packages
+### MIT — canonical text, 40 packages
 
 - `@eten-tech-foundation/platform-editor@0.8.16` (npm) — Copyright © 2023-2025 ETEN Tech Foundation
 - `@eten-tech-foundation/scripture-utilities@0.1.6` (npm) — Copyright © 2023-2025 ETEN Tech Foundation
@@ -8772,19 +8772,20 @@ THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO
 - `MessagePack@2.5.192` (NuGet) — © Yoshifumi Kawai and contributors. All rights reserved.
 - `MessagePack.Annotations@2.5.192` (NuGet) — © Yoshifumi Kawai and contributors. All rights reserved.
 - `Microsoft.Bcl.HashCode@6.0.0` (NuGet) — © Microsoft Corporation. All rights reserved.
+- `Microsoft.Extensions.DependencyModel@10.0.9` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Microsoft.NET.StringTools@17.6.3` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Microsoft.VisualStudio.Threading.Only@17.13.61` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Microsoft.VisualStudio.Validation@17.8.8` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Mono.Unix@7.1.0-final.1.21458.1` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Nerdbank.Streams@2.12.87` (NuGet) — © Andrew Arnott. All rights reserved.
-- `SIL.Core@16.1.0` (NuGet) — Copyright © 2010-2025 SIL Global
-- `SIL.DblBundle@16.0.0` (NuGet) — Copyright © 2010-2025 SIL Global
-- `SIL.Scripture@16.1.0` (NuGet) — Copyright © 2010-2025 SIL Global
-- `SIL.WritingSystems@16.1.0` (NuGet) — Copyright © 2010-2025 SIL Global
+- `SIL.Core@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
+- `SIL.DblBundle@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
+- `SIL.Scripture@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
+- `SIL.WritingSystems@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
 - `SharpZipLib@1.4.2` (NuGet) — Copyright © 2000-2022 SharpZipLib Contributors
 - `StreamJsonRpc@2.22.11` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `System.Data.SqlClient@4.9.0` (NuGet) — © Microsoft Corporation. All rights reserved.
-- `icu.net@3.0.1` (NuGet) — Copyright © 2007-2024 SIL International
+- `icu.net@4.0.0` (NuGet) — Copyright © 2007-2026 SIL Global
 
 ```text
 MIT License
@@ -9243,5 +9244,5 @@ redistributed (MIT, BSD and ISC oblige only that the copyright and permission no
 with copies, which the license texts above do). Theirs are aggregate notices describing their
 own dependency closures rather than attributions for the package itself, and are recorded here
 rather than reproduced — read them in the package if you need them:
-`tslib@2.8.1 (npm)`, `Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet)`, `Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet)`, `Microsoft.Extensions.Configuration@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet)`, `Microsoft.Extensions.DependencyModel@9.0.9 (NuGet)`, `Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet)`, `Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet)`, `Microsoft.Extensions.Primitives@9.0.1 (NuGet)`, `Microsoft.VisualStudio.Threading.Only@17.13.61 (NuGet)`, `Microsoft.VisualStudio.Validation@17.8.8 (NuGet)`, `Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet)`, `Microsoft.Win32.SystemEvents@9.0.9 (NuGet)`, `Nerdbank.Streams@2.12.87 (NuGet)`, `StreamJsonRpc@2.22.11 (NuGet)`, `System.CodeDom@9.0.9 (NuGet)`, `System.ComponentModel.Composition@9.0.9 (NuGet)`, `System.ComponentModel.Composition.Registration@9.0.9 (NuGet)`, `System.Configuration.ConfigurationManager@9.0.9 (NuGet)`, `System.Data.Odbc@9.0.9 (NuGet)`, `System.Data.OleDb@9.0.9 (NuGet)`, `System.Diagnostics.EventLog@9.0.9 (NuGet)`, `System.Diagnostics.PerformanceCounter@9.0.9 (NuGet)`, `System.DirectoryServices@9.0.9 (NuGet)`, `System.DirectoryServices.AccountManagement@9.0.9 (NuGet)`, `System.DirectoryServices.Protocols@9.0.9 (NuGet)`, `System.Drawing.Common@9.0.9 (NuGet)`, `System.IO.FileSystem.AccessControl@5.0.0 (NuGet)`, `System.IO.Packaging@9.0.9 (NuGet)`, `System.IO.Ports@9.0.9 (NuGet)`, `System.Management@9.0.9 (NuGet)`, `System.Private.ServiceModel@4.10.3 (NuGet)`, `System.Reflection.Context@9.0.9 (NuGet)`, `System.Runtime.Caching@9.0.9 (NuGet)`, `System.Security.Cryptography.Pkcs@9.0.9 (NuGet)`, `System.Security.Cryptography.ProtectedData@9.0.9 (NuGet)`, `System.Security.Cryptography.Xml@9.0.9 (NuGet)`, `System.Security.Permissions@9.0.9 (NuGet)`, `System.ServiceModel.Duplex@4.10.3 (NuGet)`, `System.ServiceModel.Http@4.10.3 (NuGet)`, `System.ServiceModel.NetTcp@4.10.3 (NuGet)`, `System.ServiceModel.Primitives@4.10.3 (NuGet)`, `System.ServiceModel.Security@4.10.3 (NuGet)`, `System.ServiceModel.Syndication@9.0.9 (NuGet)`, `System.ServiceProcess.ServiceController@9.0.9 (NuGet)`, `System.Speech@9.0.9 (NuGet)`, `System.Web.Services.Description@4.10.3 (NuGet)`, `System.Windows.Extensions@9.0.9 (NuGet)`.
+`tslib@2.8.1 (npm)`, `Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet)`, `Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet)`, `Microsoft.Extensions.Configuration@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet)`, `Microsoft.Extensions.DependencyModel@10.0.9 (NuGet)`, `Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet)`, `Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet)`, `Microsoft.Extensions.Primitives@9.0.1 (NuGet)`, `Microsoft.VisualStudio.Threading.Only@17.13.61 (NuGet)`, `Microsoft.VisualStudio.Validation@17.8.8 (NuGet)`, `Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet)`, `Microsoft.Win32.SystemEvents@9.0.9 (NuGet)`, `Nerdbank.Streams@2.12.87 (NuGet)`, `StreamJsonRpc@2.22.11 (NuGet)`, `System.CodeDom@9.0.9 (NuGet)`, `System.ComponentModel.Composition@9.0.9 (NuGet)`, `System.ComponentModel.Composition.Registration@9.0.9 (NuGet)`, `System.Configuration.ConfigurationManager@9.0.9 (NuGet)`, `System.Data.Odbc@9.0.9 (NuGet)`, `System.Data.OleDb@9.0.9 (NuGet)`, `System.Diagnostics.EventLog@9.0.9 (NuGet)`, `System.Diagnostics.PerformanceCounter@9.0.9 (NuGet)`, `System.DirectoryServices@9.0.9 (NuGet)`, `System.DirectoryServices.AccountManagement@9.0.9 (NuGet)`, `System.DirectoryServices.Protocols@9.0.9 (NuGet)`, `System.Drawing.Common@9.0.9 (NuGet)`, `System.IO.FileSystem.AccessControl@5.0.0 (NuGet)`, `System.IO.Packaging@9.0.9 (NuGet)`, `System.IO.Ports@9.0.9 (NuGet)`, `System.Management@9.0.9 (NuGet)`, `System.Private.ServiceModel@4.10.3 (NuGet)`, `System.Reflection.Context@9.0.9 (NuGet)`, `System.Runtime.Caching@9.0.9 (NuGet)`, `System.Security.Cryptography.Pkcs@9.0.9 (NuGet)`, `System.Security.Cryptography.ProtectedData@9.0.9 (NuGet)`, `System.Security.Cryptography.Xml@9.0.9 (NuGet)`, `System.Security.Permissions@9.0.9 (NuGet)`, `System.ServiceModel.Duplex@4.10.3 (NuGet)`, `System.ServiceModel.Http@4.10.3 (NuGet)`, `System.ServiceModel.NetTcp@4.10.3 (NuGet)`, `System.ServiceModel.Primitives@4.10.3 (NuGet)`, `System.ServiceModel.Security@4.10.3 (NuGet)`, `System.ServiceModel.Syndication@9.0.9 (NuGet)`, `System.ServiceProcess.ServiceController@9.0.9 (NuGet)`, `System.Speech@9.0.9 (NuGet)`, `System.Web.Services.Description@4.10.3 (NuGet)`, `System.Windows.Extensions@9.0.9 (NuGet)`.
 
