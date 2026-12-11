@@ -257,11 +257,21 @@ export function reconcileSavedLayout(layout: LayoutInfo): LayoutInfo {
 }
 
 /**
- * Whether a saved layout holds, anywhere in its root boxes, at least one tab that `isCountedTab`
- * accepts. The one walker behind both exported has-tabs checks, which differ only in which tabs
- * count.
+ * The root boxes that make up a window's docked area: the docked tab groups, plus a tab group that
+ * is maximized over them, which rc-dock puts back among them when it is restored
  */
-function layoutHasTabs(layout: LayoutInfo, isCountedTab: (tab: unknown) => boolean): boolean {
+const DOCKED_AREA_BOX_KEYS = ['dockbox', 'maxbox'] as const;
+
+/**
+ * Whether a saved layout holds, in the root boxes `boxKeys`, at least one tab that `isCountedTab`
+ * accepts. The one walker behind every exported has-tabs check, which differ only in which tabs
+ * count and where they are looked for.
+ */
+function layoutHasTabs(
+  layout: LayoutInfo,
+  isCountedTab: (tab: unknown) => boolean,
+  boxKeys: readonly (typeof ROOT_BOX_KEYS)[number][] = ROOT_BOX_KEYS,
+): boolean {
   const nodeHasTabs = (value: unknown): boolean => {
     const node = asLayoutNode(value);
     if (!node) return false;
@@ -269,7 +279,7 @@ function layoutHasTabs(layout: LayoutInfo, isCountedTab: (tab: unknown) => boole
     if (Array.isArray(node.children)) return node.children.some(nodeHasTabs);
     return false;
   };
-  return ROOT_BOX_KEYS.some((key) => nodeHasTabs(layout[key]));
+  return boxKeys.some((key) => nodeHasTabs(layout[key]));
 }
 
 /**
@@ -291,4 +301,16 @@ export function savedLayoutHasViewableTabs(layout: LayoutInfo): boolean {
  */
 export function savedLayoutHasAnyTabs(layout: LayoutInfo): boolean {
   return layoutHasTabs(layout, () => true);
+}
+
+/**
+ * Whether a layout's docked area holds any tab: a docked tab group with a tab in it, or a tab group
+ * maximized over the docked area. Floating tabs and tabs in their own window do not count — a
+ * layout with only those leaves the docked area blank.
+ *
+ * Stops at the first tab it finds, so it stays cheap on the layout changes that leave docked tabs
+ * in place.
+ */
+export function savedLayoutDockedAreaHasTabs(layout: LayoutInfo): boolean {
+  return layoutHasTabs(layout, () => true, DOCKED_AREA_BOX_KEYS);
 }

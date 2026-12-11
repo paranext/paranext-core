@@ -35,7 +35,8 @@ const DEFAULT_FLOAT_SIZE: FloatSize = { width: 300, height: 150 };
 /** Default direction a tab will be placed from an existing tab if created as a panel */
 const DEFAULT_PANEL_DIRECTION: PanelDirection = 'right';
 
-const DOCK_FLOAT_OFFSET = 28;
+/** How far a cascaded float sits from the one before it, down and to the right, in CSS `px` */
+export const DOCK_FLOAT_OFFSET = 28;
 /**
  * Maximum fraction of the dock layout a newly created float window may occupy. Requested
  * `floatSize`s are an ideal for large screens; on smaller windows we clamp the initial size so the
@@ -222,6 +223,45 @@ export function getFloatPosition(
       break;
   }
   return { left, top, width, height };
+}
+
+/**
+ * Where a float that would open at `position` opens instead, so it does not land on a floating tab
+ * group already there and cover that group's tab header: one cascade step down and to the right,
+ * again while that spot is taken too, starting over at the first offset on an axis where a step
+ * would leave the docked area, as a cascade does. Stops when a step reaches a spot it has already
+ * stood on, which leaves it on a taken spot only when every spot the cascade visits is taken.
+ *
+ * A spot is taken when it is less than one cascade step away on both axes, not only when it is the
+ * same spot: a group the user nudged a few pixels still covers the header. A group exactly one step
+ * away is a cascade neighbour, whose header the cascade's own down-and-right overlap leaves visible
+ * on one side only, as it does for any cascaded float. One spot can take two consecutive steps.
+ *
+ * @param position Where the float would open
+ * @param takenSpots Where the floating tab groups already in the layout sit, as they sit now (a
+ *   group the user has moved is compared where it is, not where it opened)
+ * @param layoutSize Of the whole dock layout
+ * @returns `position`, or the first spot one or more cascade steps on from it that nothing sits at
+ */
+export function stepOffTakenFloatSpots(
+  position: FloatPosition,
+  takenSpots: readonly { left: number; top: number }[],
+  layoutSize: LayoutSize,
+): FloatPosition {
+  let { left, top } = position;
+  const isTaken = () =>
+    takenSpots.some(
+      (spot) =>
+        Math.abs(spot.left - left) < DOCK_FLOAT_OFFSET &&
+        Math.abs(spot.top - top) < DOCK_FLOAT_OFFSET,
+    );
+  const visited = new Set<string>();
+  while (isTaken() && !visited.has(`${left},${top}`)) {
+    visited.add(`${left},${top}`);
+    left = offsetOrOverflowAxis(left, position.width, layoutSize.width);
+    top = offsetOrOverflowAxis(top, position.height, layoutSize.height);
+  }
+  return { ...position, left, top };
 }
 
 /** Set up defaults for webview layout instructions */

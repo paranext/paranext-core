@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { LayoutInfo } from '@shared/models/docking-framework.model';
 import {
   reconcileSavedLayout,
+  savedLayoutDockedAreaHasTabs,
   savedLayoutHasAnyTabs,
   savedLayoutHasViewableTabs,
 } from '@shared/utils/saved-layout-reconciliation.util';
@@ -789,5 +790,71 @@ describe('savedLayoutHasAnyTabs', () => {
         floatbox: { mode: 'float', children: [{ tabs: [tab('floaty')] }] },
       }),
     ).toBe(true);
+  });
+});
+
+describe('savedLayoutDockedAreaHasTabs', () => {
+  const emptyDockbox = { mode: 'horizontal', children: [{ tabs: [] }] };
+
+  test.each<[string, LayoutInfo, boolean]>([
+    [
+      'docked tabs present',
+      { dockbox: { mode: 'horizontal', children: [{ tabs: [tab('docked')] }] } },
+      true,
+    ],
+    [
+      'a docked tab nested deep in boxes',
+      {
+        dockbox: {
+          mode: 'horizontal',
+          children: [
+            { tabs: [] },
+            { mode: 'vertical', children: [{ tabs: [] }, { tabs: [tab('deep')] }] },
+          ],
+        },
+      },
+      true,
+    ],
+    [
+      'only floating tabs, the docked area left an empty tab group',
+      {
+        dockbox: emptyDockbox,
+        floatbox: { mode: 'float', children: [{ tabs: [tab('floaty')] }] },
+      },
+      false,
+    ],
+    [
+      'only a tab in its own window',
+      {
+        dockbox: emptyDockbox,
+        windowbox: { mode: 'window', children: [{ tabs: [tab('windowed')] }] },
+      },
+      false,
+    ],
+    [
+      // A maximized tab group still belongs to the docked area: restoring it puts it back there
+      'only a maximized tab',
+      {
+        dockbox: { mode: 'horizontal', children: [{ tabs: [] }] },
+        maxbox: { mode: 'maximize', children: [{ tabs: [tab('maxed')] }] },
+      },
+      true,
+    ],
+    [
+      'nested empty boxes',
+      {
+        dockbox: {
+          mode: 'horizontal',
+          children: [
+            { mode: 'vertical', children: [{ tabs: [] }, { mode: 'horizontal', children: [] }] },
+          ],
+        },
+      },
+      false,
+    ],
+    ['completely empty', { dockbox: { mode: 'horizontal', children: [] } }, false],
+    ['no dockbox at all', {}, false],
+  ])('%s', (_label, layout, expected) => {
+    expect(savedLayoutDockedAreaHasTabs(layout)).toBe(expected);
   });
 });

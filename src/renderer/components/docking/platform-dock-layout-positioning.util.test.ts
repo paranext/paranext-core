@@ -6,11 +6,13 @@ import { FloatLayout, TabInfo, TAB_TYPE_WEBVIEW } from '@shared/models/docking-f
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE, WebViewDefinition } from '@shared/models/web-view.model';
 import { BELOW_TOOLBAR_STRIP_HEIGHT_CSS_VARIABLE } from '@renderer/components/toolbar-height.util';
 import {
+  DOCK_FLOAT_OFFSET,
   getFloatPosition,
   getGroups,
   getTabGroup,
   getDockLayoutOuterInset,
   HEADLESS_GROUP,
+  stepOffTakenFloatSpots,
   TAB_GROUP,
   TAB_GROUP_RESOURCES,
 } from './platform-dock-layout-positioning.util';
@@ -197,6 +199,77 @@ describe('Dock Layout Component', () => {
     });
   });
 
+  describe('stepOffTakenFloatSpots()', () => {
+    const layoutSize = { width: 1000, height: 1000 };
+    const position: FloatPosition = { left: 100, top: 100, width: 200, height: 100 };
+    const step = DOCK_FLOAT_OFFSET;
+
+    it('leaves the position alone when no spot is taken', () => {
+      expect(stepOffTakenFloatSpots(position, [], layoutSize)).toEqual(position);
+    });
+
+    it('steps once when a spot is exactly there', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 100, top: 100 }], layoutSize)).toEqual({
+        ...position,
+        left: 100 + step,
+        top: 100 + step,
+      });
+    });
+
+    it('steps once when a spot is a few pixels up and to the left', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 95, top: 95 }], layoutSize)).toEqual({
+        ...position,
+        left: 100 + step,
+        top: 100 + step,
+      });
+    });
+
+    it('leaves the position alone when the spot is exactly one cascade step away', () => {
+      expect(
+        stepOffTakenFloatSpots(position, [{ left: 100 + step, top: 100 + step }], layoutSize),
+      ).toEqual(position);
+    });
+
+    it('leaves the position alone when a spot is near on one axis only', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 105, top: 400 }], layoutSize)).toEqual(
+        position,
+      );
+      expect(stepOffTakenFloatSpots(position, [{ left: 400, top: 105 }], layoutSize)).toEqual(
+        position,
+      );
+    });
+
+    it('steps twice when one spot blocks two consecutive steps', () => {
+      expect(stepOffTakenFloatSpots(position, [{ left: 120, top: 120 }], layoutSize)).toEqual({
+        ...position,
+        left: 100 + 2 * step,
+        top: 100 + 2 * step,
+      });
+    });
+
+    it('starts over at the first offset where a step would leave the docked area', () => {
+      // 780 + 200 + step >= 1000 on the left axis, so the next step starts over at the offset
+      const edge: FloatPosition = { left: 780, top: 100, width: 200, height: 100 };
+      expect(stepOffTakenFloatSpots(edge, [{ left: 780, top: 100 }], layoutSize)).toEqual({
+        ...edge,
+        left: step,
+        top: 100 + step,
+      });
+    });
+
+    it('gives up on a taken spot when the cascade starts over onto spots already visited', () => {
+      // In a 300 x 300 docked area a 200 x 200 float cascades through 28, 56 and 84, then starts
+      // over at 28; with all three taken there is no free spot to find
+      const smallArea = { width: 300, height: 300 };
+      const start: FloatPosition = { left: 28, top: 28, width: 200, height: 200 };
+      const takenSpots = [28, 56, 84].map((offset) => ({ left: offset, top: offset }));
+
+      const result = stepOffTakenFloatSpots(start, takenSpots, smallArea);
+
+      expect(takenSpots).toContainEqual({ left: result.left, top: result.top });
+    });
+  });
+
   describe('getFloatPosition()', () => {
     it('should cascade from top-left of layout', () => {
       const layout: FloatLayout = { type: 'float', floatSize: { width: 20, height: 10 } };
@@ -205,8 +278,8 @@ describe('Dock Layout Component', () => {
       let nextPosition = getFloatPosition(layout, floatPosition, { width: 100, height: 100 });
 
       expect(nextPosition).toEqual({
-        left: 28,
-        top: 28,
+        left: DOCK_FLOAT_OFFSET,
+        top: DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });
@@ -214,8 +287,8 @@ describe('Dock Layout Component', () => {
       nextPosition = getFloatPosition(layout, nextPosition, { width: 100, height: 100 });
 
       expect(nextPosition).toEqual({
-        left: 2 * 28,
-        top: 2 * 28,
+        left: 2 * DOCK_FLOAT_OFFSET,
+        top: 2 * DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });
@@ -223,13 +296,18 @@ describe('Dock Layout Component', () => {
 
     it('should overflow right of layout', () => {
       const layout: FloatLayout = { type: 'float', floatSize: { width: 20, height: 10 } };
-      const floatPosition: FloatPosition = { left: 2 * 28, top: 2 * 28, width: 0, height: 0 };
-      // right = 2*28 + 20 + 28 = 104
-      // bottom = 2*28 + 10 + 28 = 94
+      const floatPosition: FloatPosition = {
+        left: 2 * DOCK_FLOAT_OFFSET,
+        top: 2 * DOCK_FLOAT_OFFSET,
+        width: 0,
+        height: 0,
+      };
+      // right = 2 * offset + 20 + offset = 104
+      // bottom = 2 * offset + 10 + offset = 94
 
       expect(getFloatPosition(layout, floatPosition, { width: 100, height: 100 })).toEqual({
-        left: 28,
-        top: 3 * 28,
+        left: DOCK_FLOAT_OFFSET,
+        top: 3 * DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });
@@ -237,13 +315,18 @@ describe('Dock Layout Component', () => {
 
     it('should overflow bottom of layout', () => {
       const layout: FloatLayout = { type: 'float', floatSize: { width: 20, height: 10 } };
-      const floatPosition: FloatPosition = { left: 2 * 28, top: 2 * 28, width: 0, height: 0 };
-      // right = 2*28 + 20 + 28 = 104
-      // bottom = 2*28 + 10 + 28 = 94
+      const floatPosition: FloatPosition = {
+        left: 2 * DOCK_FLOAT_OFFSET,
+        top: 2 * DOCK_FLOAT_OFFSET,
+        width: 0,
+        height: 0,
+      };
+      // right = 2 * offset + 20 + offset = 104
+      // bottom = 2 * offset + 10 + offset = 94
 
       expect(getFloatPosition(layout, floatPosition, { width: 120, height: 90 })).toEqual({
-        left: 3 * 28,
-        top: 28,
+        left: 3 * DOCK_FLOAT_OFFSET,
+        top: DOCK_FLOAT_OFFSET,
         width: 20,
         height: 10,
       });
