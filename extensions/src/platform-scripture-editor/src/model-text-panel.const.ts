@@ -89,3 +89,6 @@ export const MODEL_TEXT_PANEL_INSTALL_FAILURE_KEYS: InstallFailureMessageKeys<Mo
  * from.
  */
 export const MODEL_TEXT_ROOT_CLASS_NAME = 'model-text-root';
+
+/** The web view type of the Model text panel. */
+export const MODEL_TEXT_PANEL_WEBVIEW_TYPE = 'platformScriptureEditor.modelText';

@@ -9,8 +9,7 @@ import type { EnhancedResourceWebViewOptions } from 'platform-enhanced-resources
 import enhancedResourceWebViewReact from './web-views/enhanced-resource.web-view?inline';
 import tailwindCssStyles from './tailwind.css?inline';
 import enhancedResourceWebViewStyles from './enhanced-resource.web-view.scss?inline';
-
-const ENHANCED_RESOURCE_WEB_VIEW_TYPE = 'platformEnhancedResources.enhancedResource';
+import { ENHANCED_RESOURCE_WEB_VIEW_TYPE } from './enhanced-resource.const';
 
 // TODO(GAP-001): replace this default with a real Enhanced Resource picker UI.
 // Until the picker lands, ESV16UK+ is the sole resource we E2E test against because it is

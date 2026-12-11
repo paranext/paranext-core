@@ -14,6 +14,7 @@ export type {
   PopoverAction,
   PopoverContent,
   PopoverRequest,
+  ShowContextMenuOptions,
   TabMenuOverlayOptions,
   TabMenuTriggerRect,
 } from '@renderer/services/overlays/overlay.service-model';

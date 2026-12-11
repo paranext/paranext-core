@@ -78,3 +78,55 @@ const kitchenSinkItems: OverlayContextMenuItem[] = [
 export const KitchenSink: Story = {
   args: { items: kitchenSinkItems },
 };
+
+// The Scripture editor's main-text menu with nothing selected, so Cut and Copy are disabled. The
+// last submenu stands in for one another extension contributes; its trigger shows the icon spacer.
+const scriptureEditorItems: OverlayContextMenuItem[] = [
+  { type: 'item', id: 'cut', label: 'Cut', iconName: 'scissors', disabled: true },
+  { type: 'item', id: 'copy', label: 'Copy', iconName: 'clipboard-copy', disabled: true },
+  { type: 'item', id: 'paste', label: 'Paste', iconName: 'clipboard-paste' },
+  {
+    type: 'item',
+    id: 'pasteAsPlainText',
+    label: 'Paste as plain text',
+    iconName: 'clipboard-type',
+  },
+  { type: 'separator' },
+  { type: 'item', id: 'find', label: 'Find', iconName: 'search', shortcut: 'Ctrl+F' },
+  { type: 'separator' },
+  {
+    type: 'item',
+    id: 'insertComment',
+    label: 'Insert comment',
+    iconName: 'message-square-plus',
+    shortcut: 'Ctrl+Shift+N',
+  },
+  {
+    type: 'item',
+    id: 'insertFootnote',
+    label: 'Insert footnote',
+    iconName: 'square-function',
+    shortcut: 'Ctrl+T',
+  },
+  {
+    type: 'item',
+    id: 'insertCrossReference',
+    label: 'Insert cross-reference',
+    iconName: 'square-x',
+    shortcut: 'Ctrl+Shift+T',
+  },
+  { type: 'item', id: 'insertEndnote', label: 'Insert endnote', iconName: 'square-sigma' },
+  { type: 'separator' },
+  {
+    type: 'submenu',
+    label: 'More',
+    items: [
+      { type: 'item', id: 'more1', label: 'First contributed item' },
+      { type: 'item', id: 'more2', label: 'Second contributed item' },
+    ],
+  },
+];
+
+export const ScriptureEditorMainText: Story = {
+  args: { items: scriptureEditorItems },
+};
