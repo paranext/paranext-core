@@ -3694,8 +3694,9 @@ let homeDockingInFlight:
  * One Home at a time: every path that docks Home (a refill after a close, main's answer to a
  * report, a fallback layout) comes through here, and each is reached from changes that can follow
  * one another before the first Home has landed. A request made while one is on its way waits for it
- * instead. If that open docked nothing — a layout load replaced the dock while it was being created
- * — the waiting request opens Home itself, since the dock it asked about is still empty.
+ * instead. If that open docked nothing — it failed, or a layout load replaced the dock while it was
+ * being created — the waiting request opens Home itself, since the dock it asked about is still
+ * empty. The failure itself is the first request's to report.
  */
 async function dockHomeInThisWindow(): Promise<void> {
   for (;;) {
@@ -3703,7 +3704,8 @@ async function dockHomeInThisWindow(): Promise<void> {
     if (!inFlight || inFlight.generation !== layoutLoadGeneration) break;
     // One waiter at a time, each deciding from what the previous open left behind
     // eslint-disable-next-line no-await-in-loop
-    if ((await inFlight.promise) !== undefined) return;
+    const dockedId = await inFlight.promise.catch(() => undefined);
+    if (dockedId !== undefined) return;
   }
 
   const flight = {
@@ -3806,7 +3808,8 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
     );
   // Home or anything else may have landed while the report was out — a refill that was already on
   // its way is the usual case — and an answer that arrives after it describes a dock that is no
-  // longer empty. A float that arrived would start its own refill if it left again.
+  // longer empty. A float that arrived over the empty docked area started its own refill as it
+  // opened (see `shouldHandleEmptyDockedArea`), so skipping here leaves nothing unfilled.
   if (didContentArriveSinceEmptyReport) {
     logger.debug(
       `Window ${globalThis.windowId} has content in its dock since it reported being empty; not docking Home`,

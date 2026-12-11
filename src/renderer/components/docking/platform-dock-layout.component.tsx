@@ -354,7 +354,7 @@ export function PlatformDockLayout() {
             // Logged rather than rethrown: nothing awaits this, so a throw would only be an
             // unhandled rejection that the renderer's global handler logs without its cause
             logger.error(
-              `platform-dock-layout.component error: Failed to hand off an emptied docked area! currentTabId: ${currentTabId}, direction: ${direction}, error: ${e}`,
+              `platform-dock-layout.component error: Failed to check for or hand off an emptied docked area! currentTabId: ${currentTabId}, direction: ${direction}, error: ${getErrorMessage(e)}`,
             );
           }
         })();
