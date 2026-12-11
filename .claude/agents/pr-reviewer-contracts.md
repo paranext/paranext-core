@@ -48,6 +48,11 @@ For types used across more than one extension or process:
 - For each cross-boundary symbol (see "Undocumented Public API" above for what counts), verify the TSDoc / `///` XML doc satisfies the [API Surface TSDoc Requirements in Code-Style-Guide.md](../../.context/standards/Code-Style-Guide.md#api-surface-tsdoc-requirements) — purpose sentence, `@param` per parameter, `@returns` (including sentinels/edge cases), `@example` for non-trivial APIs, and documented preconditions/failure modes. The doc must stand on its own.
 - **Missing required TSDoc content on cross-boundary surface = warning**
 
+### Experimental by Default
+- Every public API the PR adds on the cross-boundary surface (see "Undocumented Public API" above) — including a new member or parameter on an existing stable declaration — is marked experimental per [Experimental APIs in Paranext-Core-Patterns.md](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis): `@experimental` TSDoc plus `'x-experimental': true` on its registration, or an export from `src/experimental.ts` in `platform-bible-react` / `platform-bible-utils`.
+- An unmarked addition is acceptable only when the PR description says why the author is very confident the contract will hold.
+- **New public API neither marked experimental nor justified in the PR description = warning**
+
 ### Cross-Language TS<->C# Consistency
 - C# data provider types match their TypeScript counterparts
 - Serialization names (`JsonPropertyName`) match the TS property names
@@ -71,6 +76,7 @@ Return findings as a JSON array. Each finding must use `"perspective": "contract
 | Shared type field mismatch across definitions | `blocking` |
 | Undocumented public API on cross-boundary surface | `blocking` |
 | Missing required TSDoc content on cross-boundary surface | `warning` |
+| New public API neither marked experimental nor justified in the PR description | `warning` |
 | Duplicated/divergent shared type | `warning` |
 | Undocumented public API on internal exports | `warning` |
 | Command naming convention deviation | `suggestion` |
