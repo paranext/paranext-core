@@ -118,6 +118,12 @@ internal class ParatextProjectSendReceiveService(
     /// must answer from present state without waiting for a sync. Do not remove — the Paratext 10
     /// patch depends on it.
     /// </para>
+    /// <para>
+    /// What callers rely on: ids and the projects that may be listed follow
+    /// <see cref="UnsyncedChangesState"/>, and a project with unsent local changes is listed
+    /// promptly after its last write. The switch-to-Power sync waits only a short grace period for a
+    /// project to be listed before it skips sending.
+    /// </para>
     /// </summary>
     public virtual UnsyncedChangesState GetUnsyncedChanges() => UnsyncedChangesState.Empty;
 
@@ -149,6 +155,11 @@ internal class ParatextProjectSendReceiveService(
     /// Starts background work that must not delay startup. <c>Program</c> calls it once, right
     /// after the startup barrier, when the project data providers and every Send/Receive command
     /// are registered.
+    /// <para>
+    /// Events raised during startup — a write, a sync starting or ending — happen before this
+    /// runs, so subscriptions to them must be made earlier, before the barrier; this hook is for
+    /// deferred work such as a first scan or a timer.
+    /// </para>
     /// <para>
     /// Does nothing here: public Platform.Bible has no Send/Receive background work. Do not remove
     /// — the Paratext 10 patch depends on it.

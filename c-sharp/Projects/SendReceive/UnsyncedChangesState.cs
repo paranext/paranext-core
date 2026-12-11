@@ -11,8 +11,11 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// <param name="ToReceive">The projects with server changes not yet received. Normalized
 /// (upper-cased) by whoever publishes it. Only a build that implements Send/Receive can populate
 /// it; public Platform.Bible never reports a project here.</param>
+/// <param name="IsRechecking">True from the start of a sync until the snapshot after it has been
+/// refreshed. While true, <paramref name="ToSend"/> and <paramref name="ToReceive"/> can still
+/// describe the moment before the sync.</param>
 /// <remarks>
-/// Serializes to <c>{ toSend, toReceive }</c> via the shared PAPI camelCase JSON options
+/// Serializes to <c>{ toSend, toReceive, isRechecking }</c> via the shared PAPI camelCase JSON options
 /// (<c>PropertyNamingPolicy = CamelCase</c>, configured on the JSON-RPC formatter in
 /// <c>SerializationOptions</c>), so no per-property attributes are needed. Carried identically by the
 /// <c>onUnsyncedChangesChanged</c> event and the <c>getUnsyncedChanges</c> command; the TS

@@ -229,7 +229,8 @@ internal static class SendReceiveWriteLock
     /// project id that scope was opened for (exactly as passed to <see cref="EnterWrite"/>). Fires
     /// AFTER the scope's in-flight count is released, on the disposing thread, and regardless of
     /// whether the mutation inside the scope succeeded — a subscriber that needs the truth (e.g. an
-    /// unsynced-changes tracker) re-reads the repository rather than trusting the signal. A throwing
+    /// implementation of <see cref="ParatextProjectSendReceiveService.GetUnsyncedChanges"/>) re-reads
+    /// the repository rather than trusting the signal. A throwing
     /// subscriber is logged and never propagates into the disposing data-provider write.
     /// </summary>
     public static event Action<string>? WriteScopeExited;
