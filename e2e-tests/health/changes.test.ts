@@ -4,6 +4,7 @@ import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   type GitHubGet,
+  gitIn,
   readChanges,
   readDependencyChanges,
   readMovingDependencies,
@@ -14,20 +15,58 @@ const FIELD = '\u001f';
 const RECORD = '\u001e';
 
 describe('readChanges', () => {
-  it('asks git for the main line only, with the files a merge brought', () => {
-    const calls: string[][] = [];
-    readChanges(
-      (...args) => {
-        calls.push(args);
-        return '';
-      },
-      'aaa',
-      'bbb',
-    );
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toEqual(
-      expect.arrayContaining(['--first-parent', '-m', '--name-only', 'aaa..bbb']),
-    );
+  let directory: string | undefined;
+  afterEach(() => {
+    if (directory) fs.rmSync(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  it('reads the main line of a real repository, a merge as one change with the files it brought', () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'health-git-'));
+    const root = directory;
+    const git = gitIn(root);
+    const run = (...args: string[]) =>
+      git(
+        '-c',
+        'user.name=Test Author',
+        '-c',
+        'user.email=author@example.com',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ).trim();
+    const commit = (file: string, title: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), `${title}\n`);
+      run('add', file);
+      run('commit', '-q', '-m', title);
+      return run('rev-parse', 'HEAD');
+    };
+
+    run('init', '-q', '-b', 'main');
+    const base = commit('base.txt', 'Start');
+    const first = commit('src/first.ts', 'First change (#1)');
+    run('checkout', '-q', '-b', 'template-update');
+    commit('extensions/a.json', 'Template: a');
+    commit('extensions/b.json', 'Template: b');
+    run('checkout', '-q', 'main');
+    run('merge', '-q', '--no-ff', '-m', 'Merge template updates (#2)', 'template-update');
+    const merge = run('rev-parse', 'HEAD');
+    const last = commit('src/last.ts', 'Last change');
+
+    const changes = readChanges(git, base, last);
+
+    expect(changes.map((change) => change.sha)).toEqual([last, merge, first]);
+    expect(changes.map((change) => change.title)).toEqual([
+      'Last change',
+      'Merge template updates (#2)',
+      'First change (#1)',
+    ]);
+    expect(changes.map((change) => change.pullRequest)).toEqual([undefined, 2, 1]);
+    expect(changes[0].files).toEqual(['src/last.ts']);
+    expect([...changes[1].files].sort()).toEqual(['extensions/a.json', 'extensions/b.json']);
+    expect(changes[2].files).toEqual(['src/first.ts']);
+    expect(changes[0].authorName).toBe('Test Author');
   });
 
   it('parses each change with its files and the pull request its title names', () => {
@@ -80,6 +119,7 @@ describe('withPullRequests', () => {
       ],
       'o/r',
       get,
+      () => {},
     );
     expect(changes).toEqual([
       { sha: 'sha1', title: 'One', files: [], pullRequest: 77, authorLogin: 'ann' },
