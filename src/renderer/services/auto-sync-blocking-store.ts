@@ -11,7 +11,7 @@
  * consult), not a local safety leash. Only the backend starts or ends a block; the two graces below
  * only shift when consumers see that, by a bounded amount.
  *
- * Visibility keeps a 200 ms show-grace matching PT9's automatic-sync surface: on the first project
+ * Visibility keeps a 200 ms show-grace, so a quick sync shows nothing: on the first project
  * becoming blocked (empty → non-empty) a grace timer is armed, and consumers only ever see a
  * non-empty visible set if blocking is still in flight when it fires. A sync that finishes within
  * the grace never shows anything. A project joining a visible set shows immediately, with no fresh
@@ -24,7 +24,7 @@ import { deepEqual } from 'platform-bible-utils';
 
 /**
  * How long blocking must persist before it becomes visible; a sync finishing inside this window
- * shows nothing (PT9 parity).
+ * shows nothing.
  */
 const SHOW_GRACE_MS = 200;
 

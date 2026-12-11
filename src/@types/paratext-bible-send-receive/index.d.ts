@@ -3,8 +3,7 @@
 // repository consumes — commands, network events, and the payload types they reference — so core
 // and its bundled extensions can talk to Send/Receive with real types.
 //
-// Derived from
-// https://github.com/paranext/paratext-bible-internal-extensions/blob/4421feebe3f4f88830d74c17bd8e51e602c954fe/src/paratext-bible-send-receive/src/types/paratext-bible-send-receive.d.ts
+// Derived from the upstream Send/Receive extension's type file.
 // When the Send/Receive contract changes, re-sync the parts declared here from that file.
 // NOTE: Preserve any types that exist here but not in the upstream file (structural refinements
 // added in core before the upstream adopts them). Do not replace the module block wholesale.
@@ -18,11 +17,11 @@
 //   * `SyncState.syncingProjectIds` — required in the upstream file above.
 //   * `SyncActivitySnapshot.projectIds` and `SyncActivitySnapshot.outcome` — no upstream declaration
 //     to diverge from yet; core registers `getSyncActivity` and `onSyncActivityChanged` in every
-//     build, but the shape may lag the Paratext 10 patch that reports real activity, and an older
+//     build, but the shape may lag an implementation that reports real activity, and an older
 //     Paratext 10 build may omit these two fields, the same way as for the write-gate seam
 //     (`getAutoSyncBlocking` / `onSyncWriteLockChanged`).
 // Also declared here with no upstream counterpart yet, though not a divergence in optionality:
-//   * `isAvailable` — ahead of the Paratext 10 patch that overrides core's answer to it.
+//   * `isAvailable` — ahead of an implementation that overrides core's answer to it.
 //
 // Why this lives in `src/@types` and not under an extension's `src/types`:
 //
@@ -30,13 +29,11 @@
 //   is ambient in all of this repo's TypeScript programs (see `src/@types/react-19-compat`, which
 //   uses the same mechanism). A copy under one extension's `src` is only in that extension's own
 //   program, which is how this repo previously ended up with two drifting copies.
-// - Extension repos developed against core (including `paratext-bible-internal-extensions` itself)
-//   list core's `extensions/src` — but not core's `src/@types` — in their `typeRoots`. Anything
-//   send-receive declared in a core extension's advertised types file (e.g.
-//   `platform-get-resources.d.ts`) therefore merges into the Send/Receive extension's own program,
-//   where it collides with the authoritative declarations (duplicate identifiers for the module's
-//   types, TS2717 for any command whose signature drifts). Declaring the seam here keeps it out of
-//   those programs entirely.
+// - Extension repos developed against core pick up core's `extensions/src` types but not core's
+//   `src/@types`. Anything send-receive declared in a core extension's advertised types file (e.g.
+//   `platform-get-resources.d.ts`) therefore collides with the authoritative declarations in the
+//   Send/Receive extension's own program (duplicate identifiers, TS2717 for any command whose
+//   signature drifts). Declaring the seam here keeps it out of those programs entirely.
 
 declare module 'paratext-bible-send-receive' {
   /**
@@ -250,13 +247,13 @@ declare module 'paratext-bible-send-receive' {
     /**
      * Non-fatal warnings from secondary operations (e.g. connected-resource scans, DBL installs)
      * that did not prevent the primary S/R from completing. Includes warning-level alerts captured
-     * from ParatextData during the sync.
+     * during the sync.
      */
     warnings?: string[];
     /**
      * Unexpected error conditions from secondary operations that likely indicate a program error
      * but did not prevent the primary S/R from completing. Includes error-level alerts captured
-     * from ParatextData during the sync.
+     * during the sync.
      */
     errors?: string[];
   };
@@ -708,7 +705,7 @@ declare module 'papi-shared-types' {
      * {@link CommandHandlers['paratextBibleSendReceive.getAutoSyncBlocking']} and unlike most
      * Send/Receive commands, it is registered by core's own `SyncActivityNotifierService` rather
      * than the extension, so it is answered on plain Platform.Bible too — always an idle snapshot
-     * there, since only the Paratext 10 patch carries the run bracket that reports activity.
+     * there, since only an implementation that runs syncs reports activity.
      *
      * An in-memory read; cheap enough to call on mount and on each state change. The realistic
      * failure mode is a cold-start race: if the dotnet process has not registered the command
@@ -726,8 +723,8 @@ declare module 'papi-shared-types' {
     'paratextBibleSendReceive.getSyncActivity': () => Promise<SyncActivitySnapshot>;
 
     /**
-     * Whether this build can run Send/Receive. Core's own implementation answers `false`, and the
-     * Paratext 10 patch answers `true`. Like `getSyncActivity`, it is registered by core's own
+     * Whether this build can run Send/Receive. Core's own implementation answers `false`, and the a
+     * Paratext 10 build answers `true`. Like `getSyncActivity`, it is registered by core's own
      * service, so plain Platform.Bible answers it too.
      *
      * A rejection means the answer is unknown (for example, the command is not registered yet on a
@@ -972,8 +969,7 @@ declare module 'papi-shared-types' {
     /**
      * Breaks (releases) the Send/Receive server lock for each given project and reports per-project
      * success. Recovery for a project whose lock is held by the current user THEMSELVES (this same
-     * person on another computer, or a previous interrupted sync). The server only permits breaking
-     * a lock you own, so this can never break another user's lock.
+     * person on another computer, or a previous interrupted sync).
      *
      * This is the **server-side repository lock** held on the S/R server — unrelated to the local
      * in-process sync write gate reported by the neighboring

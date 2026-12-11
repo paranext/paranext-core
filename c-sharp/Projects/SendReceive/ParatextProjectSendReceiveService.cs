@@ -17,16 +17,11 @@ internal class ParatextProjectSendReceiveService(
 
     /// <summary>
     /// Request timeout for the long-running Send/Receive commands, carried on both the syncProjects
-    /// and breakSyncLock registrations: a whole-project sync is a multi-minute server operation
-    /// (clone/pull/push round-trips per project), and a lock break makes one potentially ~100s
-    /// server call per project (N projects in sequence), so either can outlive the default 30s papi
-    /// request timeout — with that default the caller would give up while the operation is still
-    /// running (and succeeding) on the backend. 0 = deliberately unbounded: no finite budget fits
-    /// every project count/size, and the only request a timeout would rescue is a lost response on
-    /// an otherwise-live socket — a risk every S/R command shares. Inert in plain Platform.Bible
-    /// since the stub bodies below throw immediately, but the registrations already carry it so the
-    /// Paratext 10 patch (which fills in the real implementations) inherits the correct
-    /// timeout.
+    /// and breakSyncLock registrations: a sync or a lock break can outlive the default papi
+    /// request timeout, and with that default the caller would give up while the operation is still
+    /// running (and succeeding) on the backend. 0 = no timeout: no finite budget fits every project
+    /// count or size. Inert in plain Platform.Bible since the stub bodies below throw immediately,
+    /// but the registrations already carry it so an implementation inherits the correct timeout.
     /// </summary>
     internal static readonly TimeSpan s_sendReceiveTimeout = TimeSpan.FromSeconds(0); // 0 = no timeout
     #endregion
@@ -69,9 +64,8 @@ internal class ParatextProjectSendReceiveService(
     /// Raises <see cref="SyncActivityChanged"/> with <paramref name="snapshot"/>, invoking each
     /// subscriber under its own try/catch.
     /// <para>
-    /// The guard is not defensive nicety: the patch raises this from inside <c>finally</c> blocks on
-    /// the sync worker, where an exception escaping a subscriber would REPLACE the in-flight sync
-    /// failure with the subscriber's error — losing the real diagnosis. Callers are also expected to
+    /// The guard is not defensive nicety: an implementation may raise this from cleanup paths,
+    /// where an escaping exception would mask the run's real failure. Callers are also expected to
     /// snapshot their state under whatever lock guards it and then call this OUTSIDE that lock, since
     /// subscribers do papi sends.
     /// </para>
@@ -268,13 +262,9 @@ internal class ParatextProjectSendReceiveService(
 
     protected AppInfo AppInfo { get; } = appInfo;
 
-    // ParatextProjects in particular exists for the patch's shared sync wrapper (the single helper
-    // both the manual and the scheduled sync command paths funnel through): core's
-    // project-directory watcher is non-recursive and cannot see an in-place Settings.xml metadata
-    // rewrite (name/language/editable) landing during a receive, so after a sync that can change
-    // the project set or its display metadata the patch must call
-    // ParatextProjects.RefreshAndNotifyProjectsChanged() for Home / New Tab / the project picker
-    // to refresh (see that method's doc).
+    // An implementation that changes the project set or its display metadata must call
+    // ParatextProjects.RefreshAndNotifyProjectsChanged(), because core's project-directory watcher
+    // is non-recursive and cannot see an in-place Settings.xml rewrite (see that method's doc).
     protected LocalParatextProjects ParatextProjects { get; } = paratextProjects;
 
     #endregion

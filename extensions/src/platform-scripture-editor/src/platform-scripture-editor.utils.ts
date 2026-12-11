@@ -1830,7 +1830,7 @@ export async function openDefaultActiveProjectIfApplicable(
   try {
     sharedProjects = await papi.commands.sendCommand('paratextBibleSendReceive.getSharedProjects');
   } catch (e) {
-    // Expected steady state on Platform.Bible (S/R absent) and transient on paratext-10-studio
+    // Expected steady state on Platform.Bible (S/R absent) and transient on a Paratext 10
     // cold start. Debug-level — info would be noisy because this fires on every picker run on
     // Platform.Bible.
     papi.logger.debug(

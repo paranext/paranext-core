@@ -166,19 +166,16 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// <para>
 /// <b>Distinct from the Send/Receive server-side repository lock.</b> This class is an
 /// <i>in-process</i> gate between local editing and a local sync run. It is <b>not</b> the S/R
-/// server's repository lock (the <c>lockrepo</c>/<c>unlockrepo</c> REST calls the sync makes
-/// against the Send/Receive server to exclude <i>other clients</i> from pushing concurrently).
-/// Different mechanism, different scope (this process vs. all clients of a shared repo), different
+/// server's repository lock (between clients). Different mechanism, different scope (this process vs. all clients of a shared repo), different
 /// failure modes. Do not conflate the two.
 /// </para>
 /// <para>
 /// <b>Inert in open-source Platform.Bible.</b> Nothing in public core ever calls
 /// <see cref="SetSyncing"/>, so the gate is never armed, <see cref="IsBlocked"/> always returns
 /// <c>false</c>, every <see cref="EnterWrite"/> scope succeeds, and no write is ever rejected —
-/// public behavior is unchanged by this class. The Paratext 10 closed-source patch brackets
-/// each automatic sync with <see cref="SetSyncing"/> / <see cref="Clear(long)"/> (Jira PT-4210),
-/// which is what activates the gate. This class is the public seam; the activation lives in the
-/// patch.
+/// public behavior is unchanged by this class. An implementation that runs syncs brackets each
+/// automatic sync with <see cref="SetSyncing"/> / <see cref="Clear(long)"/>; public core never
+/// does.
 /// </para>
 /// </remarks>
 internal static class SendReceiveWriteLock

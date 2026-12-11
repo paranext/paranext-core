@@ -21,7 +21,7 @@ namespace TestParanextDataProvider.Projects.SendReceive
     /// so no live PAPI connection is needed.
     /// <para>
     /// Transitions are driven through the service's own <c>RaiseSyncActivityChanged</c> — the
-    /// scaffolding entry point the Paratext 10 patch's run bracket calls — so these tests pin
+    /// scaffolding entry point an implementation calls — so these tests pin
     /// the forwarding contract without depending on a sync implementation that does not exist in
     /// public core.
     /// </para>
@@ -123,9 +123,8 @@ namespace TestParanextDataProvider.Projects.SendReceive
         [Test]
         public void SyncActivityChanged_SubscriberThrows_DoesNotEscapeIntoTheRaise()
         {
-            // The patch raises this from inside the sync worker's `finally` blocks, where an escaping
-            // subscriber exception would REPLACE the in-flight sync failure and lose the real
-            // diagnosis.
+            // An implementation may raise this from cleanup paths, where an escaping subscriber
+            // exception would mask the run's real failure.
             _sendReceiveService.SyncActivityChanged += _ =>
                 throw new InvalidOperationException("bad subscriber");
 
@@ -144,7 +143,7 @@ namespace TestParanextDataProvider.Projects.SendReceive
         {
             // The handler is bound directly to GetSyncActivity (a live read), not to a cached copy of
             // the last-pushed event. In public core no sync can run, so the live read is always idle;
-            // the patch's own activity tests cover the active shape.
+            // an implementation's own tests cover the active shape.
             var snapshot = Client.InvokeRequestHandler(GetSyncActivityCommand);
 
             Assert.That(snapshot, Is.InstanceOf<SyncActivityState>());
@@ -370,7 +369,7 @@ namespace TestParanextDataProvider.Projects.SendReceive
         [Test]
         public void SyncActivityState_KeepsItsTwoValueConstructionAndDeconstruction()
         {
-            // The Paratext 10 Studio patch builds and reads these from outside this repository, so
+            // Implementations outside this repository build and read these, so
             // promoting a property to a positional parameter would break a build this repo cannot
             // see. Both halves below stop compiling if that ever happens, which is the alarm.
             var state = new SyncActivityState(true, new[] { "PROJ1" })
@@ -405,18 +404,17 @@ namespace TestParanextDataProvider.Projects.SendReceive
         /// <summary>
         /// Raises <see cref="ParatextProjectSendReceiveService.SyncActivityChanged"/> with
         /// <paramref name="state"/> through the service's own protected
-        /// <c>RaiseSyncActivityChanged</c> — the scaffolding entry point the Paratext 10
-        /// patch's run bracket calls at every transition. Reflection because that member is
-        /// deliberately protected: only the service's own run bracket may announce activity.
+        /// <c>RaiseSyncActivityChanged</c> — the scaffolding entry point an implementation calls at every transition. Reflection because that
+        /// member is deliberately protected: only the service itself may announce activity.
         /// </summary>
         private static void RaiseSyncActivity(
             ParatextProjectSendReceiveService service,
             SyncActivityState state
         )
         {
-            // Matched by parameter type, not by name alone: the Paratext 10 patch adds a
-            // parameterless overload for its own call sites, which makes a name-only lookup
-            // ambiguous once the patch is applied.
+            // Matched by parameter type, not by name alone: an implementation may add a
+            // parameterless overload for its own call sites, which would make a name-only lookup
+            // ambiguous.
             var info = typeof(ParatextProjectSendReceiveService).GetMethod(
                 "RaiseSyncActivityChanged",
                 BindingFlags.NonPublic | BindingFlags.Instance,
