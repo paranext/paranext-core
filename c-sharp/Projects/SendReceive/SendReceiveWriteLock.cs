@@ -166,8 +166,8 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// <para>
 /// <b>Distinct from the Send/Receive server-side repository lock.</b> This class is an
 /// <i>in-process</i> gate between local editing and a local sync run. It is <b>not</b> the S/R
-/// server's repository lock (between clients). Different mechanism, different scope (this process vs. all clients of a shared repo), different
-/// failure modes. Do not conflate the two.
+/// server's repository lock (between clients). Different mechanism, different scope (this process
+/// vs. all clients of a shared repo), different failure modes. Do not conflate the two.
 /// </para>
 /// <para>
 /// <b>Inert in open-source Platform.Bible.</b> Nothing in public core ever calls
@@ -226,9 +226,9 @@ internal static class SendReceiveWriteLock
     /// project id that scope was opened for (exactly as passed to <see cref="EnterWrite"/>). Fires
     /// AFTER the scope's in-flight count is released, on the disposing thread, and regardless of
     /// whether the mutation inside the scope succeeded — a subscriber that needs the truth (e.g. an
-    /// implementation of <see cref="ParatextProjectSendReceiveService.GetUnsyncedChanges"/>) re-reads
-    /// the repository rather than trusting the signal. A throwing
-    /// subscriber is logged and never propagates into the disposing data-provider write.
+    /// implementation of <see cref="ParatextProjectSendReceiveService.GetUnsyncedChanges"/>)
+    /// re-reads the repository rather than trusting the signal. A throwing subscriber is logged and
+    /// never propagates into the disposing data-provider write.
     /// </summary>
     public static event Action<string>? WriteScopeExited;
 

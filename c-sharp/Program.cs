@@ -28,7 +28,8 @@ public static class Program
         var listener = new ConsoleTraceListener
         {
             TraceOutputOptions = TraceOptions.DateTime,
-            // Ignore ParatextData's per-project 'CreateSharedProject' trace, which would otherwise flood the log.
+            // Ignore ParatextData's per-project 'CreateSharedProject' trace, which would otherwise
+            // flood the log.
             Filter = new TraceExclusionFilter("CreateSharedProject for {0} ({1})"),
         };
         // PNX001 bans `System.Diagnostics.Trace` for app logging (use `Console.WriteLine`),

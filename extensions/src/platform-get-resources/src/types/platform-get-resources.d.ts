@@ -236,10 +236,10 @@ declare module 'papi-shared-types' {
     ) => Promise<DblResourceData[]>;
 
     // `paratextBibleSendReceive.*` commands are deliberately NOT declared here. This file is
-    // auto-included into the TypeScript programs of extension repos developed against core,
-    // where duplicate or drifted declarations would collide with the authoritative ones. Core's copy of the Send/Receive
-    // seam lives in `src/@types/paratext-bible-send-receive/`, which external extension programs
-    // do not include.
+    // auto-included into the TypeScript programs of extension repos developed against core, where
+    // duplicate or drifted declarations would collide with the authoritative ones. Core's copy of
+    // the Send/Receive seam lives in `src/@types/paratext-bible-send-receive/`, which external
+    // extension programs do not include.
   }
 
   export interface SettingTypes {

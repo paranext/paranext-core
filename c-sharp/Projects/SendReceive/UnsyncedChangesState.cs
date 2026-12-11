@@ -15,10 +15,10 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// refreshed. While true, <paramref name="ToSend"/> and <paramref name="ToReceive"/> can still
 /// describe the moment before the sync.</param>
 /// <remarks>
-/// Serializes to <c>{ toSend, toReceive, isRechecking }</c> via the shared PAPI camelCase JSON options
-/// (<c>PropertyNamingPolicy = CamelCase</c>, configured on the JSON-RPC formatter in
-/// <c>SerializationOptions</c>), so no per-property attributes are needed. Carried identically by the
-/// <c>onUnsyncedChangesChanged</c> event and the <c>getUnsyncedChanges</c> command; the TS
+/// Serializes to <c>{ toSend, toReceive, isRechecking }</c> via the shared PAPI camelCase JSON
+/// options (<c>PropertyNamingPolicy = CamelCase</c>, configured on the JSON-RPC formatter in
+/// <c>SerializationOptions</c>), so no per-property attributes are needed. Carried identically by
+/// the <c>onUnsyncedChangesChanged</c> event and the <c>getUnsyncedChanges</c> command; the TS
 /// counterpart is <c>UnsyncedChangesSnapshot</c> in
 /// <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
 /// </remarks>

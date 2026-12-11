@@ -66,8 +66,8 @@ internal class ParatextProjectSendReceiveService(
     /// <para>
     /// The guard is not defensive nicety: an implementation may raise this from cleanup paths,
     /// where an escaping exception would mask the run's real failure. Callers are also expected to
-    /// snapshot their state under whatever lock guards it and then call this OUTSIDE that lock, since
-    /// subscribers do papi sends.
+    /// snapshot their state under whatever lock guards it and then call this OUTSIDE that lock,
+    /// since subscribers do papi sends.
     /// </para>
     /// </summary>
     protected void RaiseSyncActivityChanged(SyncActivityState snapshot)
@@ -93,10 +93,11 @@ internal class ParatextProjectSendReceiveService(
     /// PAPI by <see cref="UnsyncedChangesNotifierService"/>, which re-reads
     /// <see cref="GetUnsyncedChanges"/> on every raise, so the event carries no payload.
     /// <para>
-    /// Contract for an implementation that runs syncs: raise this through
-    /// <see cref="RaiseUnsyncedChangesChanged"/> whenever either list or
-    /// <see cref="UnsyncedChangesState.IsRechecking"/> changes. Public Platform.Bible runs no
-    /// Send/Receive, so nothing raises it here. Do not remove — the Paratext 10 patch depends on it.
+    /// Contract for an implementation that runs syncs: raise this through <see
+    /// cref="RaiseUnsyncedChangesChanged"/> whenever either list or <see
+    /// cref="UnsyncedChangesState.IsRechecking"/> changes. Public Platform.Bible runs no
+    /// Send/Receive, so nothing raises it here. Do not remove — the Paratext 10 patch depends on
+    /// it.
     /// </para>
     /// </summary>
     public event Action? UnsyncedChangesChanged;
@@ -108,15 +109,15 @@ internal class ParatextProjectSendReceiveService(
     /// <para>
     /// Always <see cref="UnsyncedChangesState.Empty"/> here: public Platform.Bible runs no
     /// Send/Receive, so no project has changes waiting in either direction. An implementation that
-    /// runs syncs overrides it. It is called on any thread, concurrently with raises, so an override
-    /// must answer from present state without waiting for a sync. Do not remove — the Paratext 10
-    /// patch depends on it.
+    /// runs syncs overrides it. It is called on any thread, concurrently with raises, so an
+    /// override must answer from present state without waiting for a sync. Do not remove — the
+    /// Paratext 10 patch depends on it.
     /// </para>
     /// <para>
-    /// What callers rely on: ids and the projects that may be listed follow
-    /// <see cref="UnsyncedChangesState"/>, and a project with unsent local changes is listed
-    /// promptly after its last write. The switch-to-Power sync waits only a short grace period for a
-    /// project to be listed before it skips sending.
+    /// What callers rely on: ids and the projects that may be listed follow <see
+    /// cref="UnsyncedChangesState"/>, and a project with unsent local changes is listed promptly
+    /// after its last write. The switch-to-Power sync waits only a short grace period for a project
+    /// to be listed before it skips sending.
     /// </para>
     /// </summary>
     public virtual UnsyncedChangesState GetUnsyncedChanges() => UnsyncedChangesState.Empty;

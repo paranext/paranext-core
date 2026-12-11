@@ -4,8 +4,8 @@ using static Paranext.DataProvider.NetworkObjects.Documentation.ExperimentalMeth
 namespace Paranext.DataProvider.Projects.SendReceive;
 
 /// <summary>
-/// Bridges <see cref="ParatextProjectSendReceiveService.UnsyncedChangesChanged"/> to the PAPI so the
-/// renderer can show, per project, which direction Send/Receive has work in: local changes this
+/// Bridges <see cref="ParatextProjectSendReceiveService.UnsyncedChangesChanged"/> to the PAPI so
+/// the renderer can show, per project, which direction Send/Receive has work in: local changes this
 /// user's next sync would send (<c>toSend</c>) and server changes not yet received
 /// (<c>toReceive</c>).
 /// <para>
@@ -23,9 +23,9 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// </description></item>
 /// </list>
 /// Both read <see cref="ParatextProjectSendReceiveService.GetUnsyncedChanges"/>, which is always
-/// empty in public Platform.Bible. The registration, baseline-emit, and forwarding mechanics all live
-/// in <see cref="SendReceiveSnapshotNotifierService{TSnapshot}"/>, which this shares with
-/// <see cref="SyncActivityNotifierService"/>.
+/// empty in public Platform.Bible. The registration, baseline-emit, and forwarding mechanics all
+/// live in <see cref="SendReceiveSnapshotNotifierService{TSnapshot}"/>, which this shares with <see
+/// cref="SyncActivityNotifierService"/>.
 /// </para>
 /// </summary>
 internal class UnsyncedChangesNotifierService(
