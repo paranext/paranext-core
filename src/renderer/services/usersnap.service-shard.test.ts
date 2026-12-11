@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   networkObjectSet: vi.fn(),
-  openUsersnapForm: vi.fn(async () => undefined),
-  closeOpenUsersnapForm: vi.fn(async () => undefined),
+  openReportIssueFlow: vi.fn(async () => undefined),
+  openSubmitIdeaFlow: vi.fn(async () => undefined),
+  closeOpenUsersnapForm: vi.fn(async (): Promise<boolean> => true),
   isUsersnapFormCurrentlyOpen: vi.fn(() => false),
+  loggerWarn: vi.fn(),
 }));
 
 vi.mock('@shared/services/network-object.service', () => ({
@@ -12,16 +14,14 @@ vi.mock('@shared/services/network-object.service', () => ({
   onDidCreateNetworkObject: vi.fn(() => vi.fn()),
   onDidDisposeNetworkObject: vi.fn(() => vi.fn()),
 }));
-// Core ships the project keys empty; give them distinct values so each form's key is observable
-vi.mock('@shared/data/platform.data', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@shared/data/platform.data')>()),
-  USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY: 'submit-idea-key',
-  USERSNAP_PROJECT_REPORT_ISSUE_API_KEY: 'report-issue-key',
-}));
 vi.mock('@renderer/services/usersnap.service', () => ({
-  openUsersnapForm: mocks.openUsersnapForm,
+  openReportIssueFlow: mocks.openReportIssueFlow,
+  openSubmitIdeaFlow: mocks.openSubmitIdeaFlow,
   closeOpenUsersnapForm: mocks.closeOpenUsersnapForm,
   isUsersnapFormCurrentlyOpen: mocks.isUsersnapFormCurrentlyOpen,
+}));
+vi.mock('@shared/services/logger.service', () => ({
+  logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: mocks.loggerWarn },
 }));
 
 /** The shard object the window registered, which is what the main process's router calls into */
@@ -56,15 +56,45 @@ describe('Usersnap service shard', () => {
     expect(mocks.networkObjectSet.mock.calls[0][0]).toBe('UsersnapService-1');
   });
 
-  test('opens each form with its own project key', async () => {
+  test('each command starts its own flow', async () => {
     const { startUsersnapServiceShard } = await import('@renderer/services/usersnap.service-shard');
     await startUsersnapServiceShard();
 
     await registeredShard().submitIdea();
-    await registeredShard().reportIssue();
+    expect(mocks.openSubmitIdeaFlow).toHaveBeenCalledTimes(1);
+    expect(mocks.openReportIssueFlow).not.toHaveBeenCalled();
 
-    expect(mocks.openUsersnapForm).toHaveBeenNthCalledWith(1, 'submit-idea-key');
-    expect(mocks.openUsersnapForm).toHaveBeenNthCalledWith(2, 'report-issue-key');
+    await registeredShard().reportIssue();
+    expect(mocks.openReportIssueFlow).toHaveBeenCalledTimes(1);
+  });
+
+  test('reportIssue resolves before the dialog answers', async () => {
+    // The flow waits on the user, which can outlast the router's request timeout
+    mocks.openReportIssueFlow.mockReturnValueOnce(new Promise(() => {}));
+    const { startUsersnapServiceShard } = await import('@renderer/services/usersnap.service-shard');
+    await startUsersnapServiceShard();
+
+    await expect(registeredShard().reportIssue()).resolves.toBeUndefined();
+    expect(mocks.openReportIssueFlow).toHaveBeenCalledTimes(1);
+  });
+
+  test('reportIssue logs a failed flow instead of rejecting', async () => {
+    mocks.openReportIssueFlow.mockRejectedValueOnce(new Error('flow failed'));
+    const { startUsersnapServiceShard } = await import('@renderer/services/usersnap.service-shard');
+    await startUsersnapServiceShard();
+
+    await expect(registeredShard().reportIssue()).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(mocks.loggerWarn).toHaveBeenCalled());
+  });
+
+  test('closeOpenForm resolves to nothing, whether or not the form closed', async () => {
+    // The command is typed to resolve to nothing; the service's success flag is for its own flows
+    mocks.closeOpenUsersnapForm.mockResolvedValueOnce(false);
+    const { startUsersnapServiceShard } = await import('@renderer/services/usersnap.service-shard');
+    await startUsersnapServiceShard();
+
+    await expect(registeredShard().closeOpenForm()).resolves.toBeUndefined();
+    expect(mocks.closeOpenUsersnapForm).toHaveBeenCalledTimes(1);
   });
 
   test('reports the open-form flag as a boolean', async () => {

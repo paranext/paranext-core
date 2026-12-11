@@ -5033,6 +5033,56 @@ declare module 'shared/models/extract-data-provider-data-types.model' {
               : never;
   export default ExtractDataProviderDataTypes;
 }
+declare module 'shared/models/feedback-report.model' {
+  /**
+   * Computer details sent with every feedback report. None of them identifies the user or the
+   * computer; the computer name comes from `platform.getFeedbackComputerName` instead.
+   *
+   * @experimental
+   */
+  export type FeedbackSystemDetails = {
+    /** Operating system platform, for example `win32`, `darwin` or `linux` */
+    osPlatform: string;
+    /** Operating system version */
+    osVersion: string;
+    /** CPU architecture, for example `x64` or `arm64` */
+    osArch: string;
+    /** Name of the active graphics device. Absent when it could not be determined in time. */
+    graphicsDevice?: string;
+    /** Version of the active graphics driver. Absent when it could not be determined in time. */
+    graphicsDriver?: string;
+    /** Scale factor of the primary display, for example `1.25`. Absent when unavailable. */
+    displayScale?: number;
+    /** Total physical memory in megabytes */
+    totalMemoryMb: number;
+    /** Memory in use by all of the app's processes in megabytes. Absent when unavailable. */
+    appMemoryMb?: number;
+  };
+  /**
+   * Recent log text attached to a feedback report. Personal: callers need the user's consent before
+   * reading this or sending it anywhere.
+   *
+   * @experimental
+   */
+  export type FeedbackLogs = {
+    /**
+     * The newest part of the current log file, at most 1 MB. A cut log starts with a note saying so.
+     * Absent when it could not be read in time.
+     */
+    log?: string;
+    /**
+     * The newest part of the previous log file, at most 1 MB. A cut log starts with a note saying so.
+     * Absent when there is none or it could not be read in time.
+     */
+    previousLog?: string;
+  };
+  /**
+   * Kind of feedback a user submits through Usersnap.
+   *
+   * @experimental
+   */
+  export type FeedbackType = 'BugReport' | 'Idea';
+}
 declare module 'shared/models/extension-host-lifecycle.model' {
   import type { Schema } from 'shared/models/openrpc.model';
   /**
@@ -6711,6 +6761,7 @@ declare module 'papi-shared-types' {
     ReferenceHistoryUpdateInfo,
     ScrollGroupUpdateInfo,
   } from 'shared/services/scroll-group.service-model';
+  import type { FeedbackLogs, FeedbackSystemDetails } from 'shared/models/feedback-report.model';
   import type { ExtensionHostStoppedEvent } from 'shared/models/extension-host-lifecycle.model';
   import type {
     AppWindowInputEvent,
@@ -6805,8 +6856,41 @@ declare module 'papi-shared-types' {
      * Get the current log file content for debugging purposes. Only the app's windows, including
      * any WebView in them, may call it; the extension host and other connections are refused with
      * `MethodNotFound`.
+     *
+     * @deprecated 2026-12-08. Nothing in the app calls it, and it will be removed in a later
+     *   version. Use `platform.getFeedbackLogs`, which returns the newest part of the current and
+     *   previous log files.
      */
     'platform.getLogFileContent': () => Promise<string>;
+    /**
+     * Get the computer details sent with every feedback report: operating system, graphics, display
+     * scale, and memory. None of them identifies the user or the computer. A source that fails or
+     * is too slow is left out. Only the app's windows, including any WebView in them, may call it;
+     * the extension host and other connections are refused with `MethodNotFound`.
+     *
+     * @experimental
+     */
+    'platform.getFeedbackSystemDetails': () => Promise<FeedbackSystemDetails>;
+    /**
+     * Get the computer's name for a feedback report. It is personal: callers need the user's
+     * consent before sending it anywhere. Only the app's windows, including any WebView in them,
+     * may call it; the extension host and other connections are refused with `MethodNotFound`. The
+     * access rule does not enforce consent: only the app's report flow asks for it.
+     *
+     * @experimental
+     */
+    'platform.getFeedbackComputerName': () => Promise<string>;
+    /**
+     * Get the newest part (at most 1 MB each) of the current and previous log files for a feedback
+     * report. Callers need the user's consent before sending the result anywhere, and should not
+     * call this before the user consents. A file that is missing, unreadable, or too slow is left
+     * out. Only the app's windows, including any WebView in them, may call it; the extension host
+     * and other connections are refused with `MethodNotFound`. The access rule does not enforce
+     * consent: only the app's report flow asks for it.
+     *
+     * @experimental
+     */
+    'platform.getFeedbackLogs': () => Promise<FeedbackLogs>;
     /** If the browser window is in full screen */
     'platform.isFullScreen': () => Promise<boolean>;
     /**
@@ -7021,9 +7105,17 @@ declare module 'papi-shared-types' {
     ) => Promise<WebViewId>;
     /** Open a dialog that displays essential information about the application */
     'platform.about': () => Promise<void>;
-    /** Open Usersnap feedback form to submit an idea */
+    /**
+     * Open Usersnap feedback form to submit an idea. The idea is sent with technical details about
+     * the app and this computer that do not identify the user; the app adds no personal details or
+     * logs.
+     */
     'platform.usersnapSubmitIdea': () => Promise<void>;
-    /** Open Usersnap feedback form to report an issue */
+    /**
+     * Start reporting an issue through Usersnap: asks the user whether to include their personal
+     * details, then opens the feedback form. Resolves as soon as the request starts, before the
+     * user answers or the form opens.
+     */
     'platform.usersnapReportIssue': () => Promise<void>;
     /** Check if a Usersnap form is currently open */
     'platform.isUsersnapFormCurrentlyOpen': () => Promise<boolean>;
@@ -7264,6 +7356,14 @@ declare module 'papi-shared-types' {
      * Treat anything other than `'pending'` as "has synced".
      */
     'platform.firstSyncState': FirstSyncState;
+    /**
+     * Organizational area the user last picked when reporting a problem. Hidden; remembered so the
+     * report-details dialog can pre-select it. `''` means none picked yet. Otherwise one of the
+     * fixed area names, which are not localized.
+     *
+     * @experimental
+     */
+    'platform.feedbackArea': string;
     /**
      * Whether to perform automatic startup sync. Hidden; not exposed in the settings UI. Read on
      * each launch by the Simple-mode startup sync only — Power mode never reads it. Absent or
@@ -9956,6 +10056,31 @@ declare module 'shared/models/dialog-options.model' {
     isDialog: true;
   };
 }
+declare module 'shared/data/feedback-areas.data' {
+  /** The {@link FEEDBACK_AREAS} entry that is sent as no area at all */
+  export const FEEDBACK_AREA_OTHER = 'Other';
+  /**
+   * Organizational areas a user can pick when reporting a problem, in Paratext 9's order. Values are
+   * sent to Usersnap verbatim, so they match Support's records; the dialog shows each one under a
+   * localized label instead.
+   */
+  export const FEEDBACK_AREAS: readonly [
+    'UBS Africa',
+    'UBS Americas',
+    'UBS Asia-Pacific',
+    'UBS Europe Middle-East',
+    'SIL Africa',
+    'SIL Americas',
+    'SIL Asia',
+    'SIL Pacific',
+    'SIL Eurasia',
+    'Other',
+  ];
+  /** One of the fixed {@link FEEDBACK_AREAS} */
+  export type FeedbackArea = (typeof FEEDBACK_AREAS)[number];
+  /** Whether `value` is one of the fixed {@link FEEDBACK_AREAS} */
+  export function isFeedbackArea(value: unknown): value is FeedbackArea;
+}
 declare module 'renderer/components/dialogs/dialog-base.data' {
   import { FloatSize, TabLoader, TabSaver } from 'shared/models/docking-framework.model';
   import { DialogData } from 'shared/models/dialog-options.model';
@@ -10084,6 +10209,7 @@ declare module 'renderer/components/dialogs/dialog-base.data' {
 }
 declare module 'renderer/components/dialogs/dialog-definition.model' {
   import { DialogOptions } from 'shared/models/dialog-options.model';
+  import type { FeedbackArea } from 'shared/data/feedback-areas.data';
   import { DialogDefinitionBase, DialogProps } from 'renderer/components/dialogs/dialog-base.data';
   import { ReactElement } from 'react';
   import { ProjectMetadataFilterOptions } from 'shared/models/project-data-provider-factory.interface';
@@ -10129,6 +10255,15 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
    * break saved layouts and translator catalogs for a cosmetic gain.
    */
   export const SHARE_LAYOUT_DIALOG_TYPE = 'platform.shareLayoutDialog';
+  /**
+   * The dialogType for the report-details consent dialog in `report-details-consent.dialog.tsx`.
+   * Shown before the problem-report form opens so the user can decide whether their personal details
+   * go with the report.
+   *
+   * @experimental This dialog was recently added, and its shape may change as we learn how it is used.
+   *   It is not yet a stable contract.
+   */
+  export const REPORT_DETAILS_CONSENT_DIALOG_TYPE = 'platform.reportDetailsConsent';
   type ProjectDialogOptionsBase = DialogOptions & ProjectMetadataFilterOptions;
   /**
    * Options to provide when showing the Select Project dialog. Projects that cannot be opened (see
@@ -10226,6 +10361,59 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
     /** The project whose layout is being shared */
     projectId: string;
   };
+  /**
+   * The personal details the report-details consent dialog lists. Never holds log content. Absent
+   * fields are not shown.
+   *
+   * @experimental
+   */
+  export type ReportDetailsForConsent = {
+    /** Name the user is registered under */
+    registeredUser?: string;
+    /**
+     * Email address the user registered with. The dialog offers it as the reply address rather than
+     * listing it, and it is never sent as a detail.
+     */
+    email?: string;
+    /** Name of the supporter (organization) the user is registered with */
+    supporter?: string;
+    /** Name of this computer */
+    computerName?: string;
+    /** Part of the app the user was working in when reporting */
+    component?: string;
+  };
+  /**
+   * The user's choices from the report-details consent dialog.
+   *
+   * @experimental
+   */
+  export type ReportDetailsChoice = {
+    /** Whether the user agreed to send the personal details and logs with this report */
+    includePersonalDetails: boolean;
+    /** Area the user picked. `Other` is sent as no area. */
+    area?: FeedbackArea;
+    /**
+     * The trimmed address the user chose to be replied to at, which goes in the report form's email
+     * field whether or not they included their details. Absent when they chose not to be replied to.
+     */
+    replyEmail?: string;
+  };
+  /**
+   * Options to provide when showing the report-details consent dialog.
+   *
+   * @experimental
+   */
+  export type ReportDetailsConsentDialogOptions = DialogOptions & {
+    /** The personal details the dialog lists. Absent fields are not shown. */
+    details: ReportDetailsForConsent;
+    /** Area to pre-select, typically the one the user picked last time */
+    initialArea?: string;
+    /**
+     * Pre-fills the reply address for a user with no registration email, typically the address they
+     * last typed on a feedback form themselves. Ignored when `details` has an email.
+     */
+    lastTypedEmail?: string;
+  };
   /** Options to provide when showing a confirm dialog */
   export type ConfirmDialogOptions = DialogOptions & {
     /** The message body displayed in the dialog. Required for confirm dialogs. */
@@ -10271,6 +10459,14 @@ declare module 'renderer/components/dialogs/dialog-definition.model' {
      */
     [PROJECT_PICKER_DIALOG_TYPE]: DialogDataTypes<ProjectPickerOptions, string>;
     [SHARE_LAYOUT_DIALOG_TYPE]: DialogDataTypes<ShareLayoutDialogOptions, boolean>;
+    /**
+     * @experimental This dialog was recently added, and its shape may change as we learn how it is
+     *   used. It is not yet a stable contract.
+     */
+    [REPORT_DETAILS_CONSENT_DIALOG_TYPE]: DialogDataTypes<
+      ReportDetailsConsentDialogOptions,
+      ReportDetailsChoice
+    >;
   }
   /** All dialog types that have DialogDefinition entries */
   export type DialogTabTypes = keyof DialogTypes;
@@ -14669,6 +14865,7 @@ declare module '@papi/core' {
     ExtensionHostStoppedEvent,
     ExtensionHostStopReason,
   } from 'shared/models/extension-host-lifecycle.model';
+  export type { FeedbackLogs, FeedbackSystemDetails } from 'shared/models/feedback-report.model';
   export type {
     HandleUri,
     RegisterUriHandler,

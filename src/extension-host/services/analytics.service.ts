@@ -18,7 +18,7 @@ import {
   getCommonProperties,
   mergeWithCommonProperties,
 } from '@extension-host/services/analytics-enrichment';
-import { raceWithTimeout } from '@extension-host/services/analytics-timeout';
+import { raceWithTimeout } from '@shared/utils/race-with-timeout.util';
 import { createCachedInitializer, getErrorMessage } from 'platform-bible-utils';
 
 /**

@@ -1,0 +1,17 @@
+// Shakes the reply choice when the user tries to continue without making one. The component plays
+// it only under `motion-safe:`, so users who ask for reduced motion never see it. Symmetric, so it
+// reads the same in right-to-left layouts.
+@keyframes report-details-consent-wiggle {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  25% {
+    transform: translateX(-4px);
+  }
+
+  75% {
+    transform: translateX(4px);
+  }
+}

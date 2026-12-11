@@ -28,6 +28,7 @@ declare module 'papi-shared-types' {
     ReferenceHistoryUpdateInfo,
     ScrollGroupUpdateInfo,
   } from '@shared/services/scroll-group.service-model';
+  import type { FeedbackLogs, FeedbackSystemDetails } from '@shared/models/feedback-report.model';
   import type { ExtensionHostStoppedEvent } from '@shared/models/extension-host-lifecycle.model';
   import type {
     AppWindowInputEvent,
@@ -136,8 +137,41 @@ declare module 'papi-shared-types' {
      * Get the current log file content for debugging purposes. Only the app's windows, including
      * any WebView in them, may call it; the extension host and other connections are refused with
      * `MethodNotFound`.
+     *
+     * @deprecated 2026-12-08. Nothing in the app calls it, and it will be removed in a later
+     *   version. Use `platform.getFeedbackLogs`, which returns the newest part of the current and
+     *   previous log files.
      */
     'platform.getLogFileContent': () => Promise<string>;
+    /**
+     * Get the computer details sent with every feedback report: operating system, graphics, display
+     * scale, and memory. None of them identifies the user or the computer. A source that fails or
+     * is too slow is left out. Only the app's windows, including any WebView in them, may call it;
+     * the extension host and other connections are refused with `MethodNotFound`.
+     *
+     * @experimental
+     */
+    'platform.getFeedbackSystemDetails': () => Promise<FeedbackSystemDetails>;
+    /**
+     * Get the computer's name for a feedback report. It is personal: callers need the user's
+     * consent before sending it anywhere. Only the app's windows, including any WebView in them,
+     * may call it; the extension host and other connections are refused with `MethodNotFound`. The
+     * access rule does not enforce consent: only the app's report flow asks for it.
+     *
+     * @experimental
+     */
+    'platform.getFeedbackComputerName': () => Promise<string>;
+    /**
+     * Get the newest part (at most 1 MB each) of the current and previous log files for a feedback
+     * report. Callers need the user's consent before sending the result anywhere, and should not
+     * call this before the user consents. A file that is missing, unreadable, or too slow is left
+     * out. Only the app's windows, including any WebView in them, may call it; the extension host
+     * and other connections are refused with `MethodNotFound`. The access rule does not enforce
+     * consent: only the app's report flow asks for it.
+     *
+     * @experimental
+     */
+    'platform.getFeedbackLogs': () => Promise<FeedbackLogs>;
     /** If the browser window is in full screen */
     'platform.isFullScreen': () => Promise<boolean>;
     /**
@@ -357,9 +391,17 @@ declare module 'papi-shared-types' {
 
     /** Open a dialog that displays essential information about the application */
     'platform.about': () => Promise<void>;
-    /** Open Usersnap feedback form to submit an idea */
+    /**
+     * Open Usersnap feedback form to submit an idea. The idea is sent with technical details about
+     * the app and this computer that do not identify the user; the app adds no personal details or
+     * logs.
+     */
     'platform.usersnapSubmitIdea': () => Promise<void>;
-    /** Open Usersnap feedback form to report an issue */
+    /**
+     * Start reporting an issue through Usersnap: asks the user whether to include their personal
+     * details, then opens the feedback form. Resolves as soon as the request starts, before the
+     * user answers or the form opens.
+     */
     'platform.usersnapReportIssue': () => Promise<void>;
     /** Check if a Usersnap form is currently open */
     'platform.isUsersnapFormCurrentlyOpen': () => Promise<boolean>;
@@ -610,6 +652,14 @@ declare module 'papi-shared-types' {
      * Treat anything other than `'pending'` as "has synced".
      */
     'platform.firstSyncState': FirstSyncState;
+    /**
+     * Organizational area the user last picked when reporting a problem. Hidden; remembered so the
+     * report-details dialog can pre-select it. `''` means none picked yet. Otherwise one of the
+     * fixed area names, which are not localized.
+     *
+     * @experimental
+     */
+    'platform.feedbackArea': string;
     /**
      * Whether to perform automatic startup sync. Hidden; not exposed in the settings UI. Read on
      * each launch by the Simple-mode startup sync only — Power mode never reads it. Absent or

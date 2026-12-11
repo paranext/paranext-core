@@ -73,6 +73,13 @@ const REQUEST_TYPE_RULES: ReadonlyMap<string, RequestAccessRule> = new Map([
   ['object:DataProtectionService.encryptString', rule(['extensionHost'], 'main')],
   ['object:DataProtectionService.decryptString', rule(['extensionHost'], 'main')],
   ['command:platform.getLogFileContent', rule(['renderer'], 'main')],
+  // Log text and the computer name are personal, so the extension host may not ask. Renderer callers
+  // include extension WebViews, so this rule does not enforce the user's consent: only the Usersnap
+  // report flow asks for it before reading them. TODO(PT-5147): refuse extension WebViews here
+  ['command:platform.getFeedbackComputerName', rule(['renderer'], 'main')],
+  ['command:platform.getFeedbackLogs', rule(['renderer'], 'main')],
+  // Not personal, but describes the user's computer: kept to the same callers as the rows above
+  ['command:platform.getFeedbackSystemDetails', rule(['renderer'], 'main')],
   // A restart drops every request type the extension host registered, leaving each one open to
   // whoever registers it first until the new host does
   ['command:platform.restartExtensionHost', rule(['renderer', 'extensionHost'], 'main')],

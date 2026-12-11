@@ -25,13 +25,17 @@ export const USERSNAP_SERVICE_SHARD_NETWORK_OBJECT_NAME = 'UsersnapService';
  */
 export interface IUsersnapServiceShard {
   /**
-   * Open the Usersnap "submit an idea" form in this window
+   * Open the Usersnap "submit an idea" form in this window. The idea is sent with technical details
+   * about the app and this computer that do not identify the user; the app adds no personal details
+   * or logs.
    *
    * @experimental
    */
   submitIdea(): Promise<void>;
   /**
-   * Open the Usersnap "report an issue" form in this window
+   * Start reporting an issue in this window: asks the user whether to include their personal
+   * details, then opens the Usersnap "report an issue" form. Resolves as soon as the request
+   * starts, before the user answers or the form opens.
    *
    * @experimental
    */

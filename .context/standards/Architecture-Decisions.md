@@ -14132,6 +14132,97 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   Paratext 10 patch.
 - **Source:** PT-4558 (PR #2855).
 
+## adr-usersnap-report-details-consent: "Report a problem" always sends non-identifying details, and sends personal details and logs only after a per-report consent dialog
+
+- **Date:** 2026-12-04
+- **Status:** Accepted
+- **Context:** Support triages Paratext 10 problem reports in the Helpdesk, which Usersnap feeds.
+  A report carried only the app name, the environment and `main.log`, and the user typed their
+  email by hand, so a typo left Support no way to reply. Paratext 9 reports carried who sent them,
+  their organization area, and the app and machine details. Product asked for transparency: say
+  what is sent, ask whether the user is OK sharing it, say the data may leave EU servers and that
+  deletion can be requested. Registration details, the computer name, the open project and the
+  logs (file paths, project names) identify a person, a machine or a project.
+- **Decision:** Details split into two groups, on the same line `analytics-enrichment.ts` draws for
+  analytics. **Always sent:** what identifies no person, machine, project or location (app and OS
+  versions, architecture, graphics, display scale, memory, UI language, selected Paratext server and
+  internet permission, feedback type, date). **Only with consent:** registration name and
+  supporter, computer name, current project and reference, and the logs (`main.log`,
+  `main.old-1.log`). The registration email is in neither group: it is never put in the hidden
+  data (see the reply email below).
+  - **Asked every time.** Before the form opens, a dialog shows the actual values and offers
+    Include details, Continue without details and Cancel. There is no "Don't ask again".
+  - **The reply email is its own required choice** (UX-approved). The dialog asks "How
+    can we reply to you?" with two options and nothing pre-selected: an editable address (the
+    registration email for a registered user, otherwise the address the user last typed on a form,
+    or empty) or "Don't reply to me". Either continue button with no choice shows an error instead
+    of submitting, and a chosen address must pass a basic shape check. The chosen address fills the
+    form's email field whether or not the user included their details; "Don't reply to me" leaves
+    it empty even when they did.
+  - **Area is asked, not derived.** The user picks it from PT9's fixed list in the same dialog;
+    each area is shown in the user's language but sent in English, so it matches Support's records.
+    The choice is remembered in a setting. Working it out from the Registry or the
+    organization id is not done.
+  - **The email is unverified and editable.** Usersnap has no read-only option, so a pre-filled
+    address can be changed.
+  - **The app sets Usersnap's email field on every form open, for both forms**, and never relies
+    on Usersnap's own memory of it (`useLocalStorage`). On a report it holds the reply address
+    chosen in the dialog, or is empty. On an idea, and on a report whose dialog could not be shown,
+    it holds the last address the user typed by hand (recorded from the `submit` event, only when it
+    differs from the registration email) or is empty, never the registration email. A user who
+    typed their registration email by hand on an idea has to type it again.
+  - **Logs are read only after consent, and sent as text** in hidden data: Usersnap's JavaScript
+    API has no file attachment. Each log is cut to its last 1 MB at a line start, so the two logs
+    add at most about 2 MB, less than the single whole `main.log` (up to 3 MB) reports carried
+    before.
+  - **One report flow at a time.** A second "Report a problem" while one is pending is ignored.
+    Pending hidden data is kept per form (by Usersnap project key) and cleared when that form
+    closes, so an idea and a report cannot pick up each other's data. "Submit an idea" sends only
+    the always-sent group.
+  - **The dialog shows in the widget's window,** through a window-local dialog call rather than the
+    routed dialog service, which can pick a different window. Cancel, dismissal, or the overlay
+    refusing or replacing the dialog count as Cancel and open nothing.
+  - **Main-process access is split by what each command returns.**
+    `platform.getFeedbackSystemDetails` returns only the always-sent system fields, so "Submit an
+    idea" never receives anything personal. `platform.getFeedbackComputerName` (for the consent
+    dialog) and `platform.getFeedbackLogs` (called only after consent) return the personal items.
+    All three are restricted to renderer callers in the request-access table. Renderer callers
+    include any WebView in the app's windows, so extension WebView code can call them: the same
+    exposure as `platform.getLogFileContent`, which is unchanged. **Consent is therefore enforced
+    by the Usersnap flow only, not by the command surface:** the access rule keeps out the extension
+    host, not extension WebViews. A real boundary needs the network layer to tell WebView callers
+    apart from the app's own renderer code, for these commands and `platform.getLogFileContent`
+    alike (open work: PT-5147).
+- **Alternatives:** **Consent checkbox and Area dropdown inside the Usersnap form** — rejected:
+  the wording is not ours to localize or control, the user cannot see what is sent, and whether
+  code can read those field values before submit is undocumented. **The generic confirm dialog
+  with a long prompt** — rejected: no Area dropdown, and only two outcomes, so "Continue without
+  details" is lost. **A one-time remembered consent** — rejected: the user is asked for each report
+  (a goal of this feature; product asked for a popup). **Relying on Usersnap's remembered email** — rejected: it remembers an address
+  whether the app or the user filled it, so a registration email from a consented report could
+  reappear on a report the user declined. **Tying the reply email to Include details** (sending the
+  registration email in the hidden data and filling the field only on a consented report) —
+  rejected: it mixes two questions, so a user who wants a reply but not to share their details has
+  to type their address, and one who shares their details cannot decline a reply. **Pre-selecting a
+  reply option** — rejected (author and UX): the user makes the reply choice themselves.
+  **Rejecting WebView callers of the personal commands** — not done here: the network layer cannot
+  yet tell a WebView from the app's own renderer code, and `platform.getLogFileContent` has the
+  same gap (see the access bullet above).
+- **Consequences:** Known limitations, none verified from code:
+  - Usersnap's widget adds its own metadata whatever the app puts in hidden data: the page address
+    (in the packaged app an install path that, for a per-user install, can include the Windows user
+    name), browser and client details, and console output if a Usersnap admin has console recording
+    on. The dialog says the feedback service also records where the app is installed instead of
+    claiming its list is complete.
+  - Whether Usersnap passes the hidden data on to the Helpdesk is unknown.
+  - Whether the Helpdesk keeps a field holding up to 1 MB of log text is unknown; PT-5136 checks
+    what reaches it.
+  - The widget behaviours the unit tests mock (`setValue('visitor', …)`, `open` firing on every
+    form) need a check in a real Paratext 10 build.
+
+  Revisit when the Registry can supply a verified email or Area.
+- **Source:** PT-4983.
+
 ## adr-usj-location-types-come-from-scripture-utilities: `platform-bible-utils` re-exports the USJ document-location types instead of declaring its own copy
 
 - **Date:** 2026-10-15

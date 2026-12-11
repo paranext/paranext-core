@@ -256,6 +256,11 @@ import { localizationService } from '@shared/services/localization.service';
 import { logger } from '@shared/services/logger.service';
 import { readFile } from 'fs/promises';
 import {
+  getFeedbackComputerName,
+  getFeedbackLogs,
+  getFeedbackSystemDetails,
+} from '@main/services/feedback-report-sources.util';
+import {
   networkObjectService,
   onDidCreateNetworkObject,
 } from '@shared/services/network-object.service';
@@ -2680,6 +2685,60 @@ async function main() {
         result: {
           name: 'return value',
           schema: { type: 'string' },
+        },
+      },
+    },
+  );
+
+  commandService.registerCommand('platform.getFeedbackSystemDetails', getFeedbackSystemDetails, {
+    method: {
+      'x-experimental': true,
+      summary:
+        'Get the computer details sent with every feedback report: operating system, graphics, ' +
+        'display scale, and memory. None of them identifies the user or the computer. A source ' +
+        'that fails or is too slow is left out',
+      params: [],
+      result: {
+        name: 'return value',
+        schema: { type: 'object' },
+      },
+    },
+  });
+
+  commandService.registerCommand(
+    'platform.getFeedbackComputerName',
+    async () => getFeedbackComputerName(),
+    {
+      method: {
+        'x-experimental': true,
+        summary:
+          "Get the computer's name for a feedback report. It is personal: callers need the " +
+          "user's consent before sending it anywhere",
+        params: [],
+        result: {
+          name: 'return value',
+          schema: { type: 'string' },
+        },
+      },
+    },
+  );
+
+  commandService.registerCommand(
+    'platform.getFeedbackLogs',
+    async () => getFeedbackLogs(logger.transports.file.getFile().toString()),
+    {
+      method: {
+        'x-experimental': true,
+        summary:
+          'Get the newest part (at most 1 MB each) of the current and previous log files for a ' +
+          'feedback report. Callers need the ' +
+          "user's consent before sending the result anywhere, and should not call this before " +
+          'the user consents. A file that is missing, unreadable, or too slow is left ' +
+          'out',
+        params: [],
+        result: {
+          name: 'return value',
+          schema: { type: 'object' },
         },
       },
     },

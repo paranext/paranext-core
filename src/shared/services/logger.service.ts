@@ -22,8 +22,9 @@ if (!isRenderer()) {
     // and main is where every web view's console calls land after being forwarded over IPC. The
     // extension host stays synchronous because it shuts down through `process.exit()`, which
     // discards anything still queued. See `adr-log-file-writes-queued`.
-    // TODO(PT-4523): queued lines are not on disk yet, so `platform.getLogFileContent` — and the
-    // Usersnap bug reports it feeds — can miss the newest lines. Drain the queue before reading.
+    // TODO(PT-4523): queued lines are not on disk yet, so anything that reads the log file —
+    // `platform.getLogFileContent`, and `platform.getFeedbackLogs`, which feeds Usersnap reports —
+    // can miss the newest lines. Drain the queue before reading.
     if (isServer()) log.transports.file.sync = false;
     // Point electron-log to the folder to put its logs in. This is default functionality; it just
     // doesn't get set properly on the extension host without this

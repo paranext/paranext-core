@@ -1,6 +1,6 @@
 import log, { LogFile } from 'electron-log';
-import path from 'path';
 import fs from 'fs';
+import { getArchivedLogFilePath } from '@node/utils/log-file-path.util';
 
 /** Max number of log files including the current one and archived old ones */
 const NUM_LOG_FILES = 5;
@@ -15,22 +15,12 @@ log.transports.file.maxSize = LOG_FILE_MAX_SIZE_BYTES;
 // https://github.com/megahertz/electron-log/blob/HEAD/docs/transports/file.md#archivelogfn-oldlogfile-logfile--void
 log.transports.file.archiveLogFn = (oldLogFile: LogFile) => {
   const oldFilePath = oldLogFile.toString();
-  const oldFilePathInfo = path.parse(oldFilePath);
 
   // Rename archive files oldest-to-newest
   // The original file is "0", so we don't need to loop on 0
   for (let i = NUM_LOG_FILES - 1; i > 0; i--) {
-    const existingFilePath =
-      i - 1 > 0
-        ? path.join(
-            oldFilePathInfo.dir,
-            `${oldFilePathInfo.name}.old-${i - 1}${oldFilePathInfo.ext}`,
-          )
-        : oldFilePath;
-    const newFilePath = path.join(
-      oldFilePathInfo.dir,
-      `${oldFilePathInfo.name}.old-${i}${oldFilePathInfo.ext}`,
-    );
+    const existingFilePath = i - 1 > 0 ? getArchivedLogFilePath(oldFilePath, i - 1) : oldFilePath;
+    const newFilePath = getArchivedLogFilePath(oldFilePath, i);
     try {
       fs.renameSync(existingFilePath, newFilePath);
     } catch (e) {

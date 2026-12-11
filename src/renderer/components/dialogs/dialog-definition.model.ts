@@ -1,4 +1,5 @@
 import { DialogOptions } from '@shared/models/dialog-options.model';
+import type { FeedbackArea } from '@shared/data/feedback-areas.data';
 import { DialogDefinitionBase, DialogProps } from '@renderer/components/dialogs/dialog-base.data';
 import { ReactElement } from 'react';
 import { ProjectMetadataFilterOptions } from '@shared/models/project-data-provider-factory.interface';
@@ -45,6 +46,16 @@ export const PROJECT_PICKER_DIALOG_TYPE = 'platform.projectPicker';
  * break saved layouts and translator catalogs for a cosmetic gain.
  */
 export const SHARE_LAYOUT_DIALOG_TYPE = 'platform.shareLayoutDialog';
+
+/**
+ * The dialogType for the report-details consent dialog in `report-details-consent.dialog.tsx`.
+ * Shown before the problem-report form opens so the user can decide whether their personal details
+ * go with the report.
+ *
+ * @experimental This dialog was recently added, and its shape may change as we learn how it is used.
+ *   It is not yet a stable contract.
+ */
+export const REPORT_DETAILS_CONSENT_DIALOG_TYPE = 'platform.reportDetailsConsent';
 
 type ProjectDialogOptionsBase = DialogOptions & ProjectMetadataFilterOptions;
 
@@ -152,6 +163,62 @@ export type ShareLayoutDialogOptions = DialogOptions & {
   projectId: string;
 };
 
+/**
+ * The personal details the report-details consent dialog lists. Never holds log content. Absent
+ * fields are not shown.
+ *
+ * @experimental
+ */
+export type ReportDetailsForConsent = {
+  /** Name the user is registered under */
+  registeredUser?: string;
+  /**
+   * Email address the user registered with. The dialog offers it as the reply address rather than
+   * listing it, and it is never sent as a detail.
+   */
+  email?: string;
+  /** Name of the supporter (organization) the user is registered with */
+  supporter?: string;
+  /** Name of this computer */
+  computerName?: string;
+  /** Part of the app the user was working in when reporting */
+  component?: string;
+};
+
+/**
+ * The user's choices from the report-details consent dialog.
+ *
+ * @experimental
+ */
+export type ReportDetailsChoice = {
+  /** Whether the user agreed to send the personal details and logs with this report */
+  includePersonalDetails: boolean;
+  /** Area the user picked. `Other` is sent as no area. */
+  area?: FeedbackArea;
+  /**
+   * The trimmed address the user chose to be replied to at, which goes in the report form's email
+   * field whether or not they included their details. Absent when they chose not to be replied to.
+   */
+  replyEmail?: string;
+};
+
+/**
+ * Options to provide when showing the report-details consent dialog.
+ *
+ * @experimental
+ */
+export type ReportDetailsConsentDialogOptions = DialogOptions & {
+  /** The personal details the dialog lists. Absent fields are not shown. */
+  details: ReportDetailsForConsent;
+  /** Area to pre-select, typically the one the user picked last time */
+  initialArea?: string;
+  /**
+   * Pre-fills the reply address for a user with no registration email, typically the address they
+   * last typed on a feedback form themselves. Ignored when `details` has an email.
+   */
+  lastTypedEmail?: string;
+};
+
 /** Options to provide when showing a confirm dialog */
 export type ConfirmDialogOptions = DialogOptions & {
   /** The message body displayed in the dialog. Required for confirm dialogs. */
@@ -198,6 +265,14 @@ export interface DialogTypes {
    */
   [PROJECT_PICKER_DIALOG_TYPE]: DialogDataTypes<ProjectPickerOptions, string>;
   [SHARE_LAYOUT_DIALOG_TYPE]: DialogDataTypes<ShareLayoutDialogOptions, boolean>;
+  /**
+   * @experimental This dialog was recently added, and its shape may change as we learn how it is
+   *   used. It is not yet a stable contract.
+   */
+  [REPORT_DETAILS_CONSENT_DIALOG_TYPE]: DialogDataTypes<
+    ReportDetailsConsentDialogOptions,
+    ReportDetailsChoice
+  >;
 }
 
 /** All dialog types that have DialogDefinition entries */

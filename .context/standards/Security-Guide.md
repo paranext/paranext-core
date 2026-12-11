@@ -253,6 +253,7 @@ WebSocket, and developers test PAPI calls from browsers and tools. The table in
 | `command:platform.resetFirstRun` | `renderer` | `main` |
 | `object:DataProtectionService.encryptString` / `.decryptString` | `extensionHost` | `main` |
 | `command:platform.getLogFileContent` | `renderer` | `main` |
+| `command:platform.getFeedbackLogs` / `.getFeedbackComputerName` / `.getFeedbackSystemDetails` | `renderer` | `main` |
 | `command:platform.restartExtensionHost` | `renderer`, `extensionHost` | `main` |
 
 Main is always allowed to call. A request type with no row can be registered by anyone, and the
@@ -310,7 +311,8 @@ malicious extension can still send it directly (see
   the allowlists stop honest mistakes, not this. The real boundary is which extensions get
   installed, until extensions run in separate processes.
 - **A bad extension's WebView** for rows that allow `renderer`: a WebView can drive its window's PAPI
-  connection, and reach other renderer internals through `window.top` (open work: PT-5065).
+  connection, so it can call any request type restricted to `renderer` (open work: PT-5147), and
+  reach other renderer internals through `window.top` (open work: PT-5065).
 - **Malware running as the same user.** It can read process memory and, on Linux, a process's
   initial environment (where the development .NET secret travels).
 - **Anything not on the restricted list.** A browser page can still call every other request type,

@@ -1,14 +1,33 @@
+import { REPORT_DETAILS_CONSENT_DIALOG_TYPE } from '@renderer/components/dialogs/dialog-definition.model';
+import { showDialogInThisWindow } from '@renderer/services/dialog.service-shard';
+import {
+  buildCustomData,
+  chooseVisitorValue,
+  emailToRecordAfterSubmit,
+  gatherAlwaysSentDetails,
+  gatherDetailsForConsent,
+  runSource,
+} from '@renderer/services/usersnap-report-details.util';
 import {
   USERSNAP_PROJECT_REPORT_ISSUE_API_KEY,
   USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY,
   USERSNAP_SPACE_API_KEY,
 } from '@shared/data/platform.data';
-import { appService } from '@shared/services/app.service';
+import { FEEDBACK_COMMAND_TIME_LIMIT_MS } from '@shared/data/feedback-report.data';
+import type { ReportDetailsChoice } from '@renderer/components/dialogs/dialog-definition.model';
 import { sendCommand } from '@shared/services/command.service';
 import { logger } from '@shared/services/logger.service';
 import { notificationService } from '@shared/services/notification.service';
+import { settingsService } from '@shared/services/settings.service';
 import { loadSpace, type InitOptions, type SpaceApi } from '@usersnap/browser';
-import { AsyncVariable, getErrorMessage, type LocalizeKey } from 'platform-bible-utils';
+import {
+  ABORTED,
+  AsyncVariable,
+  getErrorMessage,
+  isPlatformError,
+  RESOURCE_EXHAUSTED,
+  type LocalizeKey,
+} from 'platform-bible-utils';
 
 /**
  * Milliseconds to wait for Usersnap's `loadSpace` + `init` to finish before giving up.
@@ -33,6 +52,63 @@ let isUsersnapFormOpen = false;
 let apiKeyOfOpenForm: string | undefined;
 let shadowRootWaitInterval: ReturnType<typeof setInterval> | undefined;
 let shadowRootObserver: MutationObserver | undefined;
+
+/** What to put on one form when Usersnap opens and submits it */
+type PendingFormData = {
+  /** Hidden data set on the form before it is submitted */
+  customData: Record<string, string>;
+  /** Value set on the form's email field when it opens */
+  visitor: string;
+  /** The user's registration email, so a submitted email that matches it is not recorded */
+  registrationEmail?: string;
+};
+
+/**
+ * Data for each form, keyed by its Usersnap project key (the `apiKey` the space's events carry).
+ * Kept per form so an idea and a report can never pick up each other's data; an entry is removed
+ * only when its own form closes.
+ */
+const pendingByApiKey = new Map<string, PendingFormData>();
+
+/** Whether a "Report a problem" flow is between its start and the form opening */
+let isReportFlowPending = false;
+
+/**
+ * The last registration email any flow read. A form's pending entry is removed when it closes, and
+ * Usersnap may fire `close` before `submit`, so the submit handler falls back to this to keep the
+ * registration email from being recorded as one the user typed. Never logged.
+ */
+let lastKnownRegistrationEmail: string | undefined;
+
+function rememberRegistrationEmail(email: string | undefined): void {
+  if (email) lastKnownRegistrationEmail = email;
+}
+
+/**
+ * `localStorage` key holding the last email the user typed on a form themselves. Never holds the
+ * registration email, because this value fills the idea form and pre-fills the reply address of a
+ * user with no registration email, and the registration email is filled only when the user picks
+ * it.
+ */
+const LAST_TYPED_EMAIL_STORAGE_KEY = 'platform-bible.usersnapLastTypedEmail';
+
+function readLastTypedEmail(): string | undefined {
+  try {
+    return localStorage.getItem(LAST_TYPED_EMAIL_STORAGE_KEY) ?? undefined;
+  } catch (error) {
+    logger.warn(`Could not read the last typed feedback email: ${getErrorMessage(error)}`);
+    return undefined;
+  }
+}
+
+function recordLastTypedEmail(email: string | undefined): void {
+  try {
+    if (email) localStorage.setItem(LAST_TYPED_EMAIL_STORAGE_KEY, email);
+    else localStorage.removeItem(LAST_TYPED_EMAIL_STORAGE_KEY);
+  } catch (error) {
+    logger.warn(`Could not record the last typed feedback email: ${getErrorMessage(error)}`);
+  }
+}
 
 /**
  * Applies custom styles to the open form's buttons in the Usersnap widget's shadow root. Runs on
@@ -201,47 +277,31 @@ export async function initializeUsersnapApi() {
     const endTime = performance.now();
     logger.info(`UserSnap initialized successfully in ${endTime - startTime}ms`);
 
-    let customData = {};
-
-    const setCustomData = async (shouldIncludeLog: boolean) => {
-      try {
-        const appName = (await appService.getAppInfo()).name;
-        let logContent: string = '';
-        if (shouldIncludeLog) {
-          try {
-            logContent = await sendCommand('platform.getLogFileContent');
-          } catch (logError) {
-            logger.warn('Failed to retrieve log content for Usersnap form:', logError);
-          }
-        }
-        customData = {
-          App: appName,
-          Environment: globalThis.isPackaged ? 'Production' : 'Development',
-        };
-        if (logContent) customData = { Log: logContent, ...customData };
-      } catch (error) {
-        logger.warn('Failed to set custom data for Usersnap form:', error);
-        // Provide fallback data
-        customData = {
-          App: 'Unknown',
-          Environment: globalThis.isPackaged ? 'Production' : 'Development',
-        };
-      }
-    };
-
     api.on('open', (event) => {
-      const shouldIncludeLog = event.apiKey === USERSNAP_PROJECT_REPORT_ISSUE_API_KEY;
-      setCustomData(shouldIncludeLog);
+      // Usersnap remembers the email field between forms; set it every time so the registration
+      // email appears only on a report where the user chose it as the reply address.
+      event.api.setValue('visitor', pendingByApiKey.get(event.apiKey)?.visitor ?? '');
 
       isUsersnapFormOpen = true;
       apiKeyOfOpenForm = event.apiKey;
 
       startShadowRootStyling();
     });
-    api.on('beforeSubmit', async (event) => {
-      event.api.setValue('custom', customData);
+    api.on('beforeSubmit', (event) => {
+      // Always set, so a form opened without a flow never sends another form's data
+      event.api.setValue('custom', pendingByApiKey.get(event.apiKey)?.customData ?? {});
     });
-    api.on('close', () => {
+    api.on('submit', (event) => {
+      recordLastTypedEmail(
+        emailToRecordAfterSubmit(
+          event.values.visitor,
+          pendingByApiKey.get(event.apiKey)?.registrationEmail ?? lastKnownRegistrationEmail,
+        ),
+      );
+    });
+    api.on('close', (event) => {
+      pendingByApiKey.delete(event.apiKey);
+
       isUsersnapFormOpen = false;
       apiKeyOfOpenForm = undefined;
 
@@ -255,7 +315,12 @@ export async function initializeUsersnapApi() {
   }
 }
 
-export async function openUsersnapForm(apiKey: string) {
+/**
+ * Checks that the form for `apiKey` can be opened, telling the user why not if it cannot.
+ *
+ * @returns The loaded space when the form can be opened, otherwise `undefined`
+ */
+async function getSpaceApiOrWarn(apiKey: string): Promise<SpaceApi | undefined> {
   if (!USERSNAP_SPACE_API_KEY || !apiKey) {
     logger.info(
       `Cannot open Usersnap form: this build has no Usersnap ${USERSNAP_SPACE_API_KEY ? 'project' : 'space'} key`,
@@ -264,7 +329,7 @@ export async function openUsersnapForm(apiKey: string) {
       message: FEEDBACK_NOT_CONFIGURED_MESSAGE_KEY,
       severity: 'warning',
     });
-    return;
+    return undefined;
   }
 
   if (!globalUsersnapApi) {
@@ -273,14 +338,22 @@ export async function openUsersnapForm(apiKey: string) {
       message: FEEDBACK_UNAVAILABLE_MESSAGE_KEY,
       severity: 'warning',
     });
-
-    return;
+    return undefined;
   }
 
+  return globalUsersnapApi;
+}
+
+export async function openUsersnapForm(apiKey: string) {
+  const spaceApi = await getSpaceApiOrWarn(apiKey);
+  if (!spaceApi) return;
+
   try {
-    const widgetApi = await globalUsersnapApi.show(apiKey);
+    const widgetApi = await spaceApi.show(apiKey);
     await widgetApi.open();
   } catch (error) {
+    // The form never opened, so no `close` event will clear what was set for it
+    pendingByApiKey.delete(apiKey);
     logger.warn(`Failed to open Usersnap widget: ${error}`);
     await notificationService.send({
       message: FEEDBACK_FAILED_TO_OPEN_MESSAGE_KEY,
@@ -289,24 +362,151 @@ export async function openUsersnapForm(apiKey: string) {
   }
 }
 
-/** Closes open UserSnap form */
-export async function closeOpenUsersnapForm() {
+/** Whether the overlay refused or replaced a modal dialog, which counts as the user canceling */
+function isDialogRefusedByOverlay(error: unknown): boolean {
+  return isPlatformError(error) && (error.code === ABORTED || error.code === RESOURCE_EXHAUSTED);
+}
+
+/**
+ * Opens the "Report a problem" form after asking the user, in this window, whether to send their
+ * personal details with the report and how to reply to them. Personal details and logs are put on
+ * the form only when the user consents, and the logs are not even read before then. The form's
+ * email field holds the reply address the user chose, whether or not they consented. Canceling the
+ * dialog opens nothing.
+ *
+ * Only one report flow runs at a time; a request while one is pending is ignored.
+ */
+export async function openReportIssueFlow(): Promise<void> {
+  const apiKey = USERSNAP_PROJECT_REPORT_ISSUE_API_KEY;
+  if (!(await getSpaceApiOrWarn(apiKey))) return;
+
+  if (isReportFlowPending) {
+    logger.info('Ignoring "Report a problem": a report is already being prepared');
+    return;
+  }
+  isReportFlowPending = true;
+
+  try {
+    if (isUsersnapFormOpen && !(await closeOpenUsersnapForm())) {
+      logger.warn('Not opening "Report a problem": the open feedback form could not be closed');
+      return;
+    }
+    // A report form whose `close` never fired leaves its entry behind. Nothing from an earlier
+    // report may reach this report's form, even when this flow is canceled.
+    pendingByApiKey.delete(apiKey);
+
+    // Never rejects, so it can wait unawaited while the user reads the dialog
+    const alwaysSentPromise = gatherAlwaysSentDetails('BugReport');
+    const details = await gatherDetailsForConsent();
+    rememberRegistrationEmail(details.email);
+    const savedArea = await runSource('saved Area', () =>
+      settingsService.get('platform.feedbackArea'),
+    );
+
+    const lastTypedEmail = readLastTypedEmail();
+    let choice: ReportDetailsChoice | undefined;
+    try {
+      choice = await showDialogInThisWindow(REPORT_DETAILS_CONSENT_DIALOG_TYPE, {
+        isModal: true,
+        details,
+        initialArea: savedArea || undefined,
+        lastTypedEmail,
+      });
+      if (!choice) return;
+    } catch (error) {
+      if (isDialogRefusedByOverlay(error)) {
+        logger.info(
+          `Report details dialog was not shown; treating it as canceled: ${getErrorMessage(error)}`,
+        );
+        return;
+      }
+      logger.warn(
+        `Could not show the report details dialog; opening the form with technical details only: ${getErrorMessage(error)}`,
+      );
+    }
+
+    if (choice)
+      settingsService.set('platform.feedbackArea', choice.area ?? '').catch((error) => {
+        logger.warn(`Could not save the feedback Area: ${getErrorMessage(error)}`);
+      });
+
+    const consented = !!choice?.includePersonalDetails;
+    // Read only after consent: the logs never leave the machine without it
+    const logs = consented
+      ? await runSource(
+          'logs',
+          () => sendCommand('platform.getFeedbackLogs'),
+          FEEDBACK_COMMAND_TIME_LIMIT_MS,
+        )
+      : undefined;
+
+    pendingByApiKey.set(apiKey, {
+      customData: buildCustomData(
+        { alwaysSent: await alwaysSentPromise, personal: { ...details, ...logs } },
+        choice,
+      ),
+      visitor: chooseVisitorValue({ choice, registrationEmail: details.email, lastTypedEmail }),
+      registrationEmail: details.email,
+    });
+    await openUsersnapForm(apiKey);
+  } finally {
+    isReportFlowPending = false;
+  }
+}
+
+/**
+ * Opens the "Submit an idea" form with the always-sent details only. The registration email is read
+ * only so that it is kept out of the form's email field.
+ */
+export async function openSubmitIdeaFlow(): Promise<void> {
+  const apiKey = USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY;
+  if (!(await getSpaceApiOrWarn(apiKey))) return;
+
+  const [alwaysSent, registration] = await Promise.all([
+    gatherAlwaysSentDetails('Idea'),
+    runSource('registration email', () =>
+      sendCommand('paratextRegistration.getParatextRegistrationData'),
+    ),
+  ]);
+  const registrationEmail = registration?.email;
+  rememberRegistrationEmail(registrationEmail);
+
+  pendingByApiKey.set(apiKey, {
+    customData: buildCustomData({ alwaysSent, personal: {} }, undefined),
+    visitor: chooseVisitorValue({
+      choice: undefined,
+      registrationEmail,
+      lastTypedEmail: readLastTypedEmail(),
+    }),
+    registrationEmail,
+  });
+  await openUsersnapForm(apiKey);
+}
+
+/**
+ * Closes the open UserSnap form, if there is one
+ *
+ * @returns `false` if a form was open and could not be closed, otherwise `true`
+ */
+export async function closeOpenUsersnapForm(): Promise<boolean> {
   if (!globalUsersnapApi) {
     logger.debug('Cannot close Usersnap form: UserSnap API is not initialized');
-    return;
+    return true;
   }
 
   if (!apiKeyOfOpenForm) {
     logger.debug('No Usersnap form is currently open');
-    return;
+    return true;
   }
 
   try {
     // We need to call the 'show' function to get the widgetApi
     const widgetApi = await globalUsersnapApi.show(apiKeyOfOpenForm);
-    widgetApi.close();
+    await widgetApi.close();
+    return true;
   } catch (error) {
     logger.warn(`Failed to close Usersnap forms: ${error}`);
+    return false;
   }
 }
 
