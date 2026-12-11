@@ -2636,6 +2636,16 @@ describe('loadLayout reports a dock that landed empty', () => {
         expect(addWebViewToDockCalls).toEqual([
           expect.objectContaining({ webViewType: 'platformGetResources.home' }),
         ]);
+        // ...which is reported once, by the request whose open failed
+        const { logger } = await import('@shared/services/logger.service');
+        const failureWarnings = vi
+          .mocked(logger.warn)
+          .mock.calls.filter(
+            ([message]) =>
+              String(message).includes('Could not dock Home') &&
+              String(message).includes('provider is not ready'),
+          );
+        expect(failureWarnings).toHaveLength(1);
       });
 
       test('Home docked locally before main answers open-home is not docked a second time', async () => {

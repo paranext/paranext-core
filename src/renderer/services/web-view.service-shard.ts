@@ -3706,6 +3706,9 @@ async function dockHomeInThisWindow(): Promise<void> {
     // eslint-disable-next-line no-await-in-loop
     const dockedId = await inFlight.promise.catch(() => undefined);
     if (dockedId !== undefined) return;
+    // A settled open is no longer on its way, whoever clears it first, so this loop never waits on
+    // the same one twice
+    if (homeDockingInFlight === inFlight) homeDockingInFlight = undefined;
   }
 
   const flight = {
