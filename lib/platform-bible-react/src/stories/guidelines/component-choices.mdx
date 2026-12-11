@@ -29,10 +29,20 @@ Lists may be styled like a single column table **or** as a list of Card-like ite
 
 List entries and table rows may use context menus and [Ellipsis](https://lucide.dev/icons/ellipsis) button to display more options in context of the item under the cursor.
 
-There is a consistent selection and hover style for all lists, that is
+There are consistent selection and hover styles for all lists, that is
 
-- hover: `tw:bg-muted`
-- selected: `tw:bg-muted/50`
+- Single-line list entries and table rows
+  - hover: `tw:bg-muted`
+  - selected: `tw:bg-muted/50`
+- Items larger than a row (cards, comment threads, result cards, multi-line entries)
+  - do not fill the background when selected: on a large area a grey fill reads as disabled
+  - selected: a 3 px bar on the [start side](?path=/docs/guides-direction--docs) - a logical border, so it flips in right-to-left layouts
+    - every item: `tw:border-s-3 tw:border-transparent`, which reserves the bar's width so selecting does not shift the content
+    - selected item: `tw:border-foreground`
+  - use `foreground` for the bar, not `primary`: `primary` falls below the 3:1 non-text contrast minimum in the Paratext dark theme
+  - hover: `tw:bg-muted`, and keep the bar while hovered
+
+Selection must not rely on color alone: mark the selected item with `aria-selected` (or `aria-current` where the list is navigation).
 
 There are consistent interaction patterns for lists, see [Interactions/Scripture editor ↔ Lists](https://github.com/paranext/paranext-core/blob/main/lib/platform-bible-react/src/stories/guidelines/application-interactions.mdx#scripture-editor--lists)
 
