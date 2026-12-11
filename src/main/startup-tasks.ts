@@ -399,10 +399,9 @@ async function evaluateSimpleModeSyncGates(): Promise<SimpleModeSyncGateResult> 
 
 /**
  * Power mode: triggers the S/R extension's session-boundary sync for the projects scheduled "On
- * startup/shutdown". The extension owns everything else — reading its schedule store for the
- * `onStartupShutdown` subset, running the sync, raising/clearing the editing-block for its
- * duration, stamping `lastRunAt`, and opening the results view on conflicts/errors. Core only
- * triggers it and logs the reported outcome; startup is never blocked or failed by it.
+ * startup/shutdown". The extension decides which projects that covers and owns everything else
+ * about running the sync. Core only triggers it and logs the reported outcome; startup is never
+ * blocked or failed by it.
  *
  * Goes through `requestSessionSyncWithBootRetry` (raw `networkService.requestNoRetry` under its own
  * boot-race budget) rather than the typed `commandService.sendCommand`. The reason is retry
