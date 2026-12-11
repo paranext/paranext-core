@@ -39,12 +39,15 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// <b>Contract for a caller that runs syncs</b> (nothing in open-source Platform.Bible runs a sync,
 /// so no run is ever registered and every <see cref="EnterResourceWrite"/> returns at once):
 /// <list type="bullet">
-/// <item><description> Call <see cref="RegisterRunSkippingOpenWrites"/> with the DBL entry uids of
-/// the resources the run would update, before updating any of them, and dispose the returned run
-/// when the run ends, however it ends. Update only the registered uids. </description></item>
-/// <item><description> A run's own resource updates must NOT go through <see
-/// cref="EnterResourceWrite"/> (or through the DBL provider's install command, which uses it): the
-/// run holds those uids, so its own writes would wait for the run itself, until the timeout.
+/// <item><description>
+/// Call <see cref="RegisterRunSkippingOpenWrites"/> with the DBL entry uids of the resources the
+/// run would update, before updating any of them, and dispose the returned run when the run ends,
+/// however it ends. Update only the registered uids.
+/// </description></item>
+/// <item><description>
+/// A run's own resource updates must NOT go through <see cref="EnterResourceWrite"/> (or through
+/// the DBL provider's install command, which uses it): the run holds those uids, so its own writes
+/// would wait for the run itself, until the timeout.
 /// </description></item>
 /// </list>
 /// </para>
@@ -82,8 +85,8 @@ internal static class SyncRunResourceGuard
     private static long s_waitTimeoutTicks = s_defaultWaitTimeout.Ticks;
 
     /// <summary>
-    /// How long a write waits for one run before logging a warning and proceeding. Bounded so a run
-    /// handle that is never disposed cannot block writes for the rest of the session. Generous
+    /// How long a write waits for one run before logging a warning and proceeding. Bounded so a
+    /// run handle that is never disposed cannot block writes for the rest of the session. Generous
     /// because a write may wait out a whole run, and a sync that downloads its connected resources
     /// over a slow link can legitimately take many minutes — giving up while it is still writing
     /// would let the two writers race after all. Settable so tests can shorten it; each wait reads

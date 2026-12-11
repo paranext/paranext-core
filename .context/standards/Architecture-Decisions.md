@@ -3974,17 +3974,18 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   footnote popover can still overwrite a replacement: out of scope, tracked by PT-4970. So can
   typing after clicking back but before the replacement arrives, a visit shorter than the subject's
   250 ms debounce, and a visit to Find in another window, since neither of the last two names
-  another web view. PT-4970 covers these by ending the hold once the editor's own save has finished.
-  After visiting another tab and returning without typing, the editor has no claim until the next
-  keystroke, so an update arriving then moves the caret. A manual Send/Receive arms the same write
-  gate (as of the 2026-10-22 Paratext 10 build), so it should set `isSyncBlocked` and yield the same
-  way, but that has not been tested in the app. A merged chapter delivered more than `HIDE_GRACE_MS`
-  after the gate clears can still lose to a keystroke, and that grace is unmeasured because the gate
-  only arms in Paratext 10 builds. An open footnote popover survives a Send/Receive, so its session
-  still pushes the pre-merge text over the merge once writes are accepted again. Alt-tabbing away
-  mid-edit in the footnotes pane applies a delivery once the grace period ends, after flushing
-  pending saves, as the text editor does. Revisit the grace period if the window service's focus
-  debounce changes.
+  another web view. PT-4970 covers these by ending the hold once the editor's own save has
+  finished. After visiting another tab and returning without typing, the editor has no claim until
+  the next keystroke, so an update arriving then moves the caret.
+  A manual Send/Receive arms the same write gate (as of the 2026-10-22 Paratext 10 build), so it
+  should set `isSyncBlocked` and yield the same way, but that has not been tested in the app.
+  A merged chapter delivered more than `HIDE_GRACE_MS` after the gate clears can still lose to a
+  keystroke, and that grace is unmeasured because the gate only arms in Paratext 10 builds. An open
+  footnote popover survives a Send/Receive, so its session still pushes the pre-merge text over the
+  merge once writes are accepted again.
+  Alt-tabbing away mid-edit in the footnotes pane applies a delivery once the grace period ends,
+  after flushing pending saves, as the text editor does.
+  Revisit the grace period if the window service's focus debounce changes.
 - **Amended 2026-11-05:** the footnotes pane claims from the same last-edit stamp as the text
   (`lastLocalEditTimestamp`) rather than from a pane-only one. A pane row edit stamps it as a text
   edit does, so moving between the text and a row (inserting a footnote, clicking a row, clicking
@@ -5195,17 +5196,17 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   who finished setup but cannot sync right now (internet off, a registration that has become
   invalid) gets the app, not the wizard; the Sync step comes back on a later launch when a sync can
   run, and automatic syncs stay off until then. Only a run whose outcome is `Succeeded` counts, and
-  that outcome means every covered project succeeded, so a user with one project that keeps failing
-  (for example `NotUpgraded`, waiting on a teammate) never records the first sync even after others
-  synced: the Sync step's sync includes that project and fails again, and every automatic sync stays
-  off. A per-project Send/Receive from Home or the Send/Receive dialog is the way out. Recording the
-  first sync when at least one project succeeds needs per-project results or a partial outcome in
-  the sync-activity snapshot, which an implementation would have to report; that is follow-up work,
-  not part of this decision. The renderer's `'pending'` write is a read-then-write, so a sync that
-  finishes while the wizard is starting can be overwritten and the wizard reopens once more until
-  the next success — rare, and the cost is one extra sync. Writing `'pending'` and the consent
-  gate's `notYetSynced` (`adr-first-run-sync-consent`) together mean a never-synced user gets no
-  automatic sync; the switch-to-Power sync is the exception. An implementation must override
+  that outcome means every covered project succeeded, so a user with one project that keeps
+  failing (for example `NotUpgraded`, waiting on a teammate) never records the first sync even
+  after others synced: the Sync step's sync includes that project and fails again, and every
+  automatic sync stays off. A per-project Send/Receive from Home or the Send/Receive dialog is the
+  way out. Recording the first sync when at least one project succeeds needs per-project results
+  or a partial outcome in the sync-activity snapshot, which an implementation would have to report;
+  that is follow-up work, not part of this decision. The renderer's `'pending'` write is a read-then-write, so a sync that finishes while
+  the wizard is starting can be overwritten and the wizard reopens once more until the next
+  success — rare, and the cost is one extra sync. Writing `'pending'` and the consent gate's
+  `notYetSynced` (`adr-first-run-sync-consent`) together mean a never-synced user gets no automatic
+  sync; the switch-to-Power sync is the exception. An implementation must override
   `IsSendReceiveAvailable`, or this feature stays off. When the wizard opens straight at the Sync
   step instead of step 1 is `adr-first-run-existing-registration-is-prefill` (amended 2026-10-29).
   Offering the sample project to never-synced users (PT-4333) builds on this state.
@@ -7256,10 +7257,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Status:** Accepted
 - **Context:** The backend handler for `paratextBibleSendReceive.sendReceiveProjects` (implemented
   outside this repository) admits one run at a time and refuses a concurrent call, per the command's
-  contract. A window's close syncs the projects of the writable editors open in it, because nothing
-  else can report them once it is gone; a switch to simple mode closes N−1 windows at once. One
-  request per window meant the first ran and every sibling's was refused — each of those windows
-  already closed and unable to be asked again.
+  contract. A window's
+  close syncs the projects of the writable editors open in it, because nothing else can report them
+  once it is gone; a switch to simple mode closes N−1 windows at once. One request per window meant
+  the first ran and every sibling's was refused — each of those windows already closed and unable to
+  be asked again.
 - **Decision:** `closeSecondaryWindows` hands every window it is about to close to a single
   `startWindowCloseTasksWithoutWaiting` call, made before any of them is closed and while all can
   still be asked. That call reads each window's open definitions, unions the writable projects, and
@@ -11208,10 +11210,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - Block SBA in the C# sync entry points too — not chosen: it would also stop existing schedules,
     which the decision deliberately leaves running.
   - Block SBA in the manual-only commands instead of in each UI — the extension's `runManualSync`,
-    or the C# `sendReceiveProjects` handler that Home calls directly. Scheduled syncs do not go
-    through that handler, so this would leave schedules running. A check in the extension sees only
-    projects already on disk, so it cannot cover Get; the C# handler can tell an SBA project from
-    its project type without a local copy
+    or the C# `sendReceiveProjects` handler that Home calls directly. Scheduled syncs do not
+    go through that handler, so this would leave schedules running. A check in the extension sees
+    only projects already on disk, so it cannot cover Get; the C# handler can tell an SBA project
+    from its project type without a local copy
     (`ScrTextExtensions.GetOpenBlockedReason(Enum<ProjectType>)`), so a gate there could cover every
     manual caller. Not done: the Send/Receive service is implemented outside core, and these checks
     are temporary — they go once Platform.Bible can open SBA projects — so a gate would protect only
@@ -12092,13 +12094,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   entirely. Both patches then apply in sequence to the same template — verified with the studio's
   real patch body: the result carries the mercurial parts *and* `gnome-42-2204`. There is therefore
   **no collision, no forced merge order and no companion studio change**. The two hunks touch
-  disjoint regions (~line 21 vs ~line 130), so apply order does not matter. Two hazards come with
-  that. Regenerating this patch later with plain `npx patch-package app-builder-lib`, without
-  `--append`, collapses the sequence back into a single unsequenced `app-builder-lib+26.7.0.patch` —
-  reintroducing exactly the collision the sequenced name avoids; regenerate with `--append`, or
-  rename the output back. And a renamed plug is a new content tag from the snap store's perspective,
-  so store-granted auto-connection for it should be confirmed on a published build rather than
-  inferred from sideload testing, which bypasses store assertions.
+  disjoint regions (~line 21 vs ~line 130), so apply order does not matter.
+  Two hazards come with that. Regenerating this patch later with plain
+  `npx patch-package app-builder-lib`, without `--append`, collapses the sequence back into a single
+  unsequenced `app-builder-lib+26.7.0.patch` — reintroducing exactly the collision the sequenced
+  name avoids; regenerate with `--append`, or rename the output back. And a renamed plug is a new
+  content tag from the snap store's perspective, so store-granted auto-connection for it should be
+  confirmed on a published build rather than inferred from sideload testing, which bypasses store
+  assertions.
 - **Amended 2026-11-14 (PT-3111, Electron 45):** electron-builder is now pinned to 26.18.1, which
   pins `app-builder-lib` 26.18.1, so this patch is
   `app-builder-lib+26.18.1+002+rename-gnome-platform-plug.patch` and paratext-10-studio's is
@@ -12473,25 +12476,27 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   than an accuracy fix. **Syncing both projects of a switch in one call** — not taken: one run would
   report one verdict covering both, at the cost of a deep sync on the project being left.
 - **Consequences:** An activity-only sync now ends in `synced` or `failed` on a build that reports
-  the outcome, and still in `unknown` on one that does not. Ordering the two verdicts depends on an
-  implementation populating `completedAt` as well as `outcome`; a build reporting neither behaves as
-  it did before, with the claim's verdict standing. This does not close
+  the outcome, and still in `unknown` on one that does not. Ordering the two verdicts depends on
+  an implementation populating `completedAt` as well as `outcome`; a build reporting neither behaves
+  as it did before, with the claim's verdict standing. This does not close
   `adr-toolbar-sync-status-is-local` follow-up 1 (those paths still raise no claim) or the
   overlapping sync notifications recorded there, which still fall short of reporting sync status
-  once and truthfully. Open items, unfiled unless a ticket is named: 1. *A watchdog re-query in
-  flight when the closing snapshot arrives* re-applies the older "still syncing" answer and drops
-  the outcome until the next tick. Pre-existing, and `completedAt` does not help: the stale answer
-  is a live read of whether a sync is running, not a verdict to order. It does keep the verdict
-  right once the run closes again: the replayed run looks like one the claim never saw, but its
-  outcome ties the claim's results, so the claim's verdict and details link stand. 2. *A project
-  switch still runs two backend runs*, so the indicator reports the incoming project's sync only; a
-  failure flushing the project being left reaches the user through its own failure toast. Reporting
-  both needs one run covering both projects, which an optional flush-first parameter on
-  `syncProjects` would give without a deep sync of the project being left (PT-4902). 3.
-  *`first-run/steps/sync-progress.component.tsx`* could read the outcome rather than rely on its
-  recovery timeout alone, but still needs the timeout for a build that cannot say. 4. *"Has this
-  user ever synced"* (PT-4327) — the outcome lasts one backend process, so answering that across
-  restarts still needs persistence.
+  once and truthfully. Open items, unfiled unless a ticket is named:
+  1. *A watchdog re-query in flight when the closing snapshot arrives* re-applies the older "still
+     syncing" answer and drops the outcome until the next tick. Pre-existing, and `completedAt` does
+     not help: the stale answer is a live read of whether a sync is running, not a verdict to order.
+     It does keep the verdict right once the run closes again: the replayed run looks like one the
+     claim never saw, but its outcome ties the claim's results, so the claim's verdict and details
+     link stand.
+  2. *A project switch still runs two backend runs*, so the indicator reports the incoming project's
+     sync only; a failure flushing the project being left reaches the user through its own failure
+     toast. Reporting both needs one run covering both projects, which an optional flush-first
+     parameter on `syncProjects` would give without a deep sync of the project being left
+     (PT-4902).
+  3. *`first-run/steps/sync-progress.component.tsx`* could read the outcome rather than rely on its
+     recovery timeout alone, but still needs the timeout for a build that cannot say.
+  4. *"Has this user ever synced"* (PT-4327) — the outcome lasts one backend process, so answering
+     that across restarts still needs persistence.
 
 ## adr-sync-queue-one-run-at-a-time: Sync requests from the Send/Receive extension queue and run one run at a time; nothing is disabled because another sync is running
 
@@ -12590,16 +12595,16 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - Revisit if a core-authoritative "a sync is running" signal (PT-4214) lands — the 30 s recheck
     could then be dropped.
 - **Amended 2026-11-03:** busy refusals carry a ` (SYNC_BUSY)` message marker and the queue retries
-  only on it (backoff; while the activity signal reports no sync, after about 2 minutes of retrying
-  the waiting requests reject with the last error; `INTERNAL` is never retried); a sync skips a
-  resource with an open user install or removal instead of waiting, so only a user write waits, and
-  that wait is bounded and cannot be cancelled; quit drops the waiting requests first, and on macOS
-  closing the last window pauses the queue until a window opens again; the fallbacks for a missing
-  command are gone, so both sides must ship together; the snapshot carries `sendingProjectIds`
-  (sent, not yet accepted; a busy refusal moves them back to waiting and fires; a run retried during
-  a busy streak stays waiting until accepted) and `runningProjectIds`, and a run is announced only
-  once the backend accepted it; consent applies to automatic callers except the Simple to Power
-  switch.
+  only on it (backoff; while the activity signal reports no sync, after about 2 minutes of
+  retrying the waiting requests reject with the last error; `INTERNAL` is never retried); a sync
+  skips a resource with an open user install or removal instead of waiting, so only a user write
+  waits, and that wait is bounded and cannot be cancelled; quit drops the waiting requests first,
+  and on macOS closing the last window pauses the queue until a window opens again; the fallbacks
+  for a missing command are gone, so both sides must ship together; the snapshot carries
+  `sendingProjectIds` (sent, not yet accepted; a busy refusal moves them back to waiting and fires;
+  a run retried during a busy streak stays waiting until accepted) and `runningProjectIds`, and a
+  run is announced only once the backend accepted it; consent applies to automatic callers except
+  the Simple to Power switch.
 
 ## adr-sync-surface-per-interface-mode: Each sync gets one persistent progress surface per interface mode, chosen by its caller
 
@@ -12629,8 +12634,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   shapes. Core today: `main/startup-tasks.ts` passes `true`; `syncOnProjectSwitch` passes `true`
   only for a known `'simple'` and omits it otherwise; the first-run consent step omits it (the
   wizard covers the indicator). Callers that run only in Power mode omit it. Core's Power-mode
-  startup trigger of the session sync re-reads the mode before each boot-race retry and skips unless
-  it is still `'power'`. An implementation must not honor the flag without also raising the
+  startup trigger of the session sync re-reads the mode before each boot-race retry and skips
+  unless it is still `'power'`. An implementation must not honor the flag without also raising the
   sync-activity signal for the run.
 - **Alternatives:** **Track the mode in the dotnet process** — rejected for the reasons above. **A
   core hook an implementation overrides** — rejected: a per-call flag needs no per-run state on the
@@ -13373,34 +13378,36 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   monotonic sync-episode identifier in `SyncState`, which is an upstream contract change.
 
 - **Follow-up (needs tickets under PT-4336, none filed as of this entry):** the items above are
-  deliberately out of this decision's scope and will not happen on their own. 1. *Close the
-  Simple-mode startup-sync blind spot* — route `main/startup-tasks.ts` and the picker's
-  `syncOnProjectSwitch` through a claiming wrapper, or land upstream PT-4214. Owner: core. 2.
-  *Achieve NN-4's "single, truthful notification"* — suppress the implementation's toast on the
-  paths this button covers. Needs a suppression parameter on `syncProjects` (an implementation
-  change), plus the matching contract addition in BOTH copies of the Send/Receive declaration.
-  Owner: whoever owns the implementation — this cannot be done from core. 3. *Reconcile the two
-  in-core cancel surfaces* — share one piece of cancel-requested state between this popover and
-  `sync-blocked-banner.component.tsx`. Owner: core. 4. *Make a new sync episode provable* — add a
-  monotonic episode id to `SyncState` so a pending Cancel can be settled positively rather than
-  waited out. Owner: upstream Send/Receive, then core. Unblocks the "dim Cancelling…" cost recorded
-  above. 5. *Validate the snapshot field-by-field rather than all-or-nothing* — `isValidSyncState`
-  rejects a whole snapshot for an unrecognised historical `resultStatus`, discarding live,
-  well-formed `isSyncing`/`syncingProjectIds` with it. Answer the completed-sync question with
-  `unknown` and keep the live fields. Owner: core. 6. *Close the remaining sync-status timing holes*
-  — a newer sync starting before a finished sync's follow-up read returns swallows that sync's
-  `failed`; the first event ends the seed's retry budget without the event path having a retry of
-  its own; a cancel rejected just as the sync ends can toast beside a popover that says it finished;
-  a cancel accepted but not acted on leaves the button wedged. All need a specific timing collision.
-  Owner: core. 7. *Debounce the syncing-project metadata lookup* — it calls the retrying
-  `getMetadataForAllProjects` on every id-set change, including the transient blank each event
-  produces, and this component is mounted in every window's toolbar.
-  `use-project-picker-data.hook.ts` debounces the identical call. Owner: core. 8. *Resolve the
-  shared-layout contradiction* — `shared-layout-receiver.model.ts` rests on "`onSyncStateChanged`
-  only fires for manual Send/Receives", while this work's declaration says the state controller also
-  covers `runScheduledSessionSync` and the auto-sync engine. Under the new semantics a background
-  sync raises the interactive "Apply now" prompt to someone who took no action. This decision
-  establishes the contradiction rather than causing it. Owner: core.
+  deliberately out of this decision's scope and will not happen on their own.
+  1. *Close the Simple-mode startup-sync blind spot* — route `main/startup-tasks.ts` and the picker's
+     `syncOnProjectSwitch` through a claiming wrapper, or land upstream PT-4214. Owner: core.
+  2. *Achieve NN-4's "single, truthful notification"* — suppress the implementation's toast on the
+     paths this button covers. Needs a suppression parameter on `syncProjects` (an implementation
+     change), plus the matching contract addition in BOTH copies of the Send/Receive declaration.
+     Owner: whoever owns the implementation — this cannot be done from core.
+  3. *Reconcile the two in-core cancel surfaces* — share one piece of cancel-requested state between
+     this popover and `sync-blocked-banner.component.tsx`. Owner: core.
+  4. *Make a new sync episode provable* — add a monotonic episode id to `SyncState` so a pending
+     Cancel can be settled positively rather than waited out. Owner: upstream Send/Receive, then
+     core. Unblocks the "dim Cancelling…" cost recorded above.
+  5. *Validate the snapshot field-by-field rather than all-or-nothing* — `isValidSyncState` rejects a
+     whole snapshot for an unrecognised historical `resultStatus`, discarding live, well-formed
+     `isSyncing`/`syncingProjectIds` with it. Answer the completed-sync question with `unknown` and
+     keep the live fields. Owner: core.
+  6. *Close the remaining sync-status timing holes* — a newer sync starting before a finished sync's
+     follow-up read returns swallows that sync's `failed`; the first event ends the seed's retry
+     budget without the event path having a retry of its own; a cancel rejected just as the sync ends
+     can toast beside a popover that says it finished; a cancel accepted but not acted on leaves the
+     button wedged. All need a specific timing collision. Owner: core.
+  7. *Debounce the syncing-project metadata lookup* — it calls the retrying
+     `getMetadataForAllProjects` on every id-set change, including the transient blank each event
+     produces, and this component is mounted in every window's toolbar.
+     `use-project-picker-data.hook.ts` debounces the identical call. Owner: core.
+  8. *Resolve the shared-layout contradiction* — `shared-layout-receiver.model.ts` rests on
+     "`onSyncStateChanged` only fires for manual Send/Receives", while this work's declaration says
+     the state controller also covers `runScheduledSessionSync` and the auto-sync engine. Under the
+     new semantics a background sync raises the interactive "Apply now" prompt to someone who took no
+     action. This decision establishes the contradiction rather than causing it. Owner: core.
 - **Follow-up resolved (2026-10-01):** the deferred "Unsynced changes" state is now derived from a
   backend signal; see `adr-unsynced-changes-come-from-the-send-receive-service`.
 - **Source:** PT-4348, under PT-4336 NN-4; `sync-state.ts` in `paratext-bible-internal-extensions` for
@@ -13863,7 +13870,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   TypeScript callers still detect the sentinel, which also identifies this refusal among other
   `FAILED_PRECONDITION` failures.
 
-## adr-unsynced-changes-come-from-the-send-receive-service: The unsynced-changes snapshot comes from the Send/Receive service; core publishes it
+## adr-unsynced-changes-come-from-the-send-receive-service: The unsynced-changes snapshot comes from
+the Send/Receive service; core publishes it
 
 - **Date:** 2026-12-11
 - **Status:** Accepted
@@ -13877,20 +13885,20 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Decision:** The Send/Receive implementation decides; core publishes.
   `ParatextProjectSendReceiveService` carries the seam, with its event modelled on
   `SyncActivityChanged`: `GetUnsyncedChanges()` answers `UnsyncedChangesState.Empty` here, the
-  payload-less `UnsyncedChangesChanged` event is raised through `RaiseUnsyncedChangesChanged()`, and
-  `StartAfterStartupBarrier()` (a no-op here) is where an implementation starts deferred background
-  work; `Program` calls it once, right after the startup barrier. Both methods are virtual, so an
-  implementation overrides them, unlike `GetSyncActivity`, whose body an implementation replaces.
-  Subscriptions to write and sync events belong before the barrier. `UnsyncedChangesNotifierService`
-  publishes the snapshot on `SendReceiveSnapshotNotifierService<T>` as the event
-  `paratextBibleSendReceive.onUnsyncedChangesChanged` and the seed command `getUnsyncedChanges`,
-  re-reading `GetUnsyncedChanges()` on every raise. The renderer's `useSyncStatus` gains
-  `'unsynced'` with the precedence syncing, then failed, then unsynced, then synced, then idle or
-  unknown: a failed last sync already implies unsent work and is the more actionable fact.
-  `isRechecking` is true while a sync runs and until the snapshot after it has been refreshed; the
-  toolbar leaves the projects the sync reported as succeeded out of the unsynced count until it
-  clears (capped at 60 s), so 'Synced' is not preceded by a stale 'Unsynced changes'. Home does not
-  hold; its dot can linger for the length of the recheck.
+  payload-less `UnsyncedChangesChanged` event is raised through `RaiseUnsyncedChangesChanged()`,
+  and `StartAfterStartupBarrier()` (a no-op here) is where an implementation starts deferred
+  background work; `Program` calls it once, right after the startup barrier. Both methods are
+  virtual, so an implementation overrides them, unlike `GetSyncActivity`, whose body an
+  implementation replaces. Subscriptions to write and sync events belong before the barrier.
+  `UnsyncedChangesNotifierService` publishes the snapshot on `SendReceiveSnapshotNotifierService<T>`
+  as the event `paratextBibleSendReceive.onUnsyncedChangesChanged` and the seed command
+  `getUnsyncedChanges`, re-reading `GetUnsyncedChanges()` on every raise. The renderer's
+  `useSyncStatus` gains `'unsynced'` with the precedence syncing, then failed, then unsynced, then
+  synced, then idle or unknown: a failed last sync already implies unsent work and is the more
+  actionable fact. `isRechecking` is true while a sync runs and until the snapshot after it has been
+  refreshed; the toolbar leaves the projects the sync reported as succeeded out of the unsynced
+  count until it clears (capped at 60 s), so 'Synced' is not preceded by a stale 'Unsynced changes'.
+  Home does not hold; its dot can linger for the length of the recheck.
 - **Alternatives:** **A dirty flag in the renderer, set on edits and cleared on a sync** — rejected:
   it is wrong after a restart, when the unsent edits are still on disk, and it reports writes that
   change nothing. **Polling `getSharedProjects`** — rejected: every call is a server round trip,
