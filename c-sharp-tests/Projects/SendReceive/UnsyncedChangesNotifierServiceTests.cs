@@ -151,16 +151,20 @@ namespace TestParanextDataProvider.Projects.SendReceive
         }
 
         [Test]
-        public void Changed_AThrowingSubscriberDoesNotStopTheForward()
+        public async Task Changed_AThrowingSubscriberDoesNotStopTheForward()
         {
-            // Subscribed after the notifier, so this checks the raise isolates each subscriber
-            // rather than relying on subscription order.
-            _service.UnsyncedChangesChanged += () =>
+            using var client = new DummyPapiClient();
+            var service = CreateScriptedService(client);
+            // The throwing subscriber runs before the notifier's, so the event only arrives if
+            // each subscriber is isolated.
+            service.UnsyncedChangesChanged += () =>
                 throw new InvalidOperationException("subscriber failure");
-            _service.State = new UnsyncedChangesState(["A"], []);
+            await new UnsyncedChangesNotifierService(client, service).InitializeAsync();
+            _ = client.NextSentEvent; // drop the baseline emit
+            service.State = new UnsyncedChangesState(["A"], []);
 
-            Assert.DoesNotThrow(_service.Raise);
-            Assert.That(Client.SentEventCount, Is.EqualTo(1));
+            Assert.DoesNotThrow(service.Raise);
+            Assert.That(client.SentEventCount, Is.EqualTo(1));
         }
 
         /// <summary>

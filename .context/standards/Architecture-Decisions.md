@@ -5152,14 +5152,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - **The backend records `'synced'`.** `FirstSyncRecorder`
     (`c-sharp/Projects/SendReceive/FirstSyncRecorder.cs`, started in `Program.cs`) subscribes
     in-process to `ParatextProjectSendReceiveService.SyncActivityChanged`. On a snapshot that has
-    stopped syncing
-    with `SyncOutcome.Succeeded` (the PT-4570 rule: every covered project succeeded, and a run with
-    nothing to sync counts), it writes `'synced'` unless the state already reads `'synced'`. The
-    event is raised from the sync worker's `finally` and `SettingsService.SetSetting` blocks on a
-    PAPI round trip, so the read and write run on a background task; a failed write, including one
-    lost at shutdown, is logged and retried on the next success. Any successful sync counts,
-    Power mode included: the state is only read in Simple mode, and "synced once" means synced once.
-    It is a user setting, not project data, so the Send/Receive write gate does not apply.
+    stopped syncing with `SyncOutcome.Succeeded` (the PT-4570 rule: every covered project succeeded,
+    and a run with nothing to sync counts), it writes `'synced'` unless the state already reads
+    `'synced'`. The event is raised from the sync worker's `finally` and
+    `SettingsService.SetSetting` blocks on a PAPI round trip, so the read and write run on a
+    background task; a failed write, including one lost at shutdown, is logged and retried on the
+    next success. Any successful sync counts, Power mode included: the state is only read in Simple
+    mode, and "synced once" means synced once. It is a user setting, not project data, so the
+    Send/Receive write gate does not apply.
   - **A backend answer to "is Send/Receive available?"**: the `paratextBibleSendReceive.isAvailable`
     command, registered next to the other Send/Receive commands. Core's stub service answers
     `false`; the Paratext 10 Studio patch makes it answer `true`. A rejection means the answer is
@@ -12412,22 +12412,21 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   not this switch's job. **The strict consent gate** — rejected for the Power-native user above.
 - **Consequences:** A switch with nothing to send settles after the grace window, which nobody waits
   for. The switch sends only what the unsynced-changes signal reports
-  (`adr-unsynced-changes-come-from-the-send-receive-service`); work the signal does not report starts no sync —
-  accepted. A sync that another trigger
-  starts between the check and this one makes the backend refuse this one; that is logged and not
-  retried. Only the project the Simple editor shows at the switch is considered: if the user
-  switched projects inside Simple mode first, and that switch's own sync was skipped (consent not
-  `granted`) or failed, the earlier project's changes stay unsent until that project's next sync.
-  They are committed locally, not lost. Covering every project shown since Simple mode was entered
-  would need this command to take a list and send them in one `sendReceiveProjects`, because the
-  backend refuses overlapping syncs — accepted for now. Right after launch the backend checks every
-  project once, one at a time, and `isRechecking` does not cover that scan, so a project it has not
-  reached yet reads as having nothing to send: a switch within seconds of launch can miss changes
-  left from an earlier session if nothing was typed this session. They go with the project's next
-  sync. Widening `isRechecking` to the scan would change a flag the sync status indicator also
-  reads, so it is left alone. Whether the sync locks the editor, and what the user sees offline, are
-  decided by the Send/Receive implementation, not by this trigger; as of 2026-10-23 both are
-  verified only by hand in a Paratext 10 build.
+  (`adr-unsynced-changes-come-from-the-send-receive-service`); work the signal does not report
+  starts no sync — accepted. A sync that another trigger starts between the check and this one makes
+  the backend refuse this one; that is logged and not retried. Only the project the Simple editor
+  shows at the switch is considered: if the user switched projects inside Simple mode first, and
+  that switch's own sync was skipped (consent not `granted`) or failed, the earlier project's
+  changes stay unsent until that project's next sync. They are committed locally, not lost. Covering
+  every project shown since Simple mode was entered would need this command to take a list and send
+  them in one `sendReceiveProjects`, because the backend refuses overlapping syncs — accepted for
+  now. Right after launch the backend checks every project once, one at a time, and `isRechecking`
+  does not cover that scan, so a project it has not reached yet reads as having nothing to send: a
+  switch within seconds of launch can miss changes left from an earlier session if nothing was typed
+  this session. They go with the project's next sync. Widening `isRechecking` to the scan would
+  change a flag the sync status indicator also reads, so it is left alone. Whether the sync locks
+  the editor, and what the user sees offline, are decided by the Send/Receive implementation, not by
+  this trigger; as of 2026-10-23 both are verified only by hand in a Paratext 10 build.
 - **Source:** PT-4826.
 - **Amended 2026-10-29 (PT-4327, first successful sync):** the gate gained a withheld answer,
   `notYetSynced`, for a Simple-mode user whose first Send/Receive has not succeeded
@@ -13937,12 +13936,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   this repository holds the Send/Receive contract and its stubs, not an implementation: public
   Platform.Bible runs no Send/Receive.
 - **Decision:** The Send/Receive implementation decides; core publishes.
-  `ParatextProjectSendReceiveService` carries the seam, in the same scaffolding style as
-  `GetSyncActivity` and `SyncActivityChanged`: `GetUnsyncedChanges()` answers
-  `UnsyncedChangesState.Empty` here, the payload-less `UnsyncedChangesChanged` event is raised
-  through `RaiseUnsyncedChangesChanged()`, and `StartAfterStartupBarrier()` (a no-op here) is where
-  an implementation starts background work that must not delay startup; `Program` calls it once,
-  right after the startup barrier. `UnsyncedChangesNotifierService` publishes the snapshot on
+  `ParatextProjectSendReceiveService` carries the seam, with its event modelled on
+  `SyncActivityChanged`: `GetUnsyncedChanges()` answers `UnsyncedChangesState.Empty` here, the
+  payload-less `UnsyncedChangesChanged` event is raised through `RaiseUnsyncedChangesChanged()`,
+  and `StartAfterStartupBarrier()` (a no-op here) is where an implementation starts deferred
+  background work; `Program` calls it once, right after the startup barrier. Both methods are
+  virtual, so an implementation overrides them, unlike `GetSyncActivity`, whose body an
+  implementation replaces. Subscriptions to write and sync events belong before the barrier. `UnsyncedChangesNotifierService` publishes the snapshot on
   `SendReceiveSnapshotNotifierService<T>` as the event
   `paratextBibleSendReceive.onUnsyncedChangesChanged` and the seed command `getUnsyncedChanges`,
   re-reading `GetUnsyncedChanges()` on every raise. The renderer's `useSyncStatus` gains
