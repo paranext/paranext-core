@@ -3045,19 +3045,20 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   days. Naming an owner for a red test by hand meant reading job logs night by night.
 - **Decision:** `.github/workflows/e2e-health.yml` runs after every nightly run. (1) It reduces the
   run's Playwright JSON reports to one small run record and keeps it, as one file per run, on the
-  branch `e2e-health-data`; only runs that tested a commit of the default branch are recorded.
-  (2) From that history, `e2e-tests/health/` gives every test a state: passing, failing (since
-  which run, traced through the whole history), flaky (it passed only on a retry, differed on one
-  commit, or flipped three times in the newest 14 runs) or parked (`test.fixme`, `test.skip`,
-  `test.fail`, with the ticket its reason names). (3) Failing tests that share their last passing
-  and first failing run form one group; the changes on the main line between those two commits are
-  ranked as suspects by what they touched, using `tests/isolated/subset-sources.json`
-  (`adr-e2e-recommendations-source-map`), and commits on a dependency built from a moving branch
-  are listed with them. (4) It plans one GitHub issue per group and one per flaky test, found again
-  by a hidden marker in the body, and writes a board (the `README.md` on the data branch, which is
-  the only board) and a short chat summary. The workflow is two jobs: the one that runs the tooling can only read; the one
-  that pushes the data branch runs only git, curl and jq. Issues are planned and shown in the job
-  summary and the run's artifact, but nothing carries them out yet: that is left to later work.
+  branch `e2e-health-data`; only runs that tested a commit of the default branch are recorded. (2)
+  From that history, `e2e-tests/health/` gives every test a state: passing, failing (since which
+  run, traced through the whole history), flaky (it passed only on a retry, differed on one commit,
+  or flipped three times in the newest 14 runs) or parked (`test.fixme`, `test.skip`, `test.fail`,
+  with the ticket its reason names). (3) Failing tests that share their last passing and first
+  failing run form one group; the changes on the main line between those two commits are ranked as
+  suspects by what they touched, using `tests/isolated/subset-sources.json`
+  (`adr-e2e-recommendations-source-map`), and commits on a dependency built from a moving branch are
+  listed with them. (4) It plans one GitHub issue per group and one per flaky test, found again by a
+  hidden marker in the body, and writes a board (the `README.md` on the data branch, which is the
+  only board) and a short chat summary. The workflow is two jobs: the one that runs the tooling can
+  only read; the one that pushes the data branch runs only git, curl and jq. Issues are planned and
+  shown in the job summary and the run's artifact, but nothing carries them out yet: that is left to
+  later work.
 - **Alternatives:** A hosted test-analytics service (Currents, Trunk, Codecov Test Analytics) —
   deferred: one suite of about 160 tests on one platform does not need one yet, and two of them
   are free for public repositories if this tooling becomes a burden. One issue per failing test, as

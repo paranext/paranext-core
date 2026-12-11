@@ -222,9 +222,10 @@ function describe(action: IssueAction): string {
 }
 
 /**
- * Prints the issue changes the report calls for and, with `--out`, writes them as JSON for the
- * workflow to carry out. Without `GITHUB_TOKEN` it plans as if no issue existed yet, which is what
- * a look at the tooling's output on a developer machine wants.
+ * Prints the issue changes the report calls for and, with `--out`, writes them as JSON for
+ * inspection (the workflow keeps the file in the run's `e2e-health` artifact and shows the plan in
+ * the job summary). Nothing carries the plan out. Without `GITHUB_TOKEN` it plans as if no issue
+ * existed yet, which is what a look at the tooling's output on a developer machine wants.
  */
 async function issues(options: Options): Promise<void> {
   const built = readReport(options);

@@ -93,7 +93,7 @@ jobs:
           # Three answers: the branch is there (0), it is not (2), or git could not tell. Only the
           # second may start a new history; a failed read must not be taken for it.
           status=0
-          git ls-remote --exit-code --heads origin "$DATA_BRANCH" > /dev/null || status=$?
+          git ls-remote --exit-code origin "refs/heads/$DATA_BRANCH" > /dev/null || status=$?
           if [ "$status" -eq 2 ]; then
             echo "No $DATA_BRANCH branch yet: this run starts the history"
           elif [ "$status" -eq 0 ]; then
@@ -174,8 +174,19 @@ jobs:
           npx --yes "tsx@$TSX_VERSION" e2e-tests/health/cli.ts record \
             --reports reports --out out/history
           if ls out/history/*.json > /dev/null 2>&1; then
-            cp out/history/*.json history/
-            echo "recorded=true" >> "$GITHUB_OUTPUT"
+            # A run dispatched again by hand writes the same file names: it is already recorded, and
+            # reporting it again would post the same failures to Discord twice
+            new_records=0
+            for record in out/history/*.json; do
+              [ -e "history/$(basename "$record")" ] || new_records=$((new_records + 1))
+            done
+            if [ "$new_records" -eq 0 ]; then
+              echo "::notice title=Run already recorded::This run is already in the history, so the report is not rebuilt."
+              echo "recorded=false" >> "$GITHUB_OUTPUT"
+            else
+              cp out/history/*.json history/
+              echo "recorded=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "recorded=false" >> "$GITHUB_OUTPUT"
           fi
@@ -255,7 +266,7 @@ jobs:
         run: |
           # Same three answers as in Analyze: only "no such branch" may start a new one
           status=0
-          git ls-remote --exit-code --heads origin "$DATA_BRANCH" > /dev/null || status=$?
+          git ls-remote --exit-code origin "refs/heads/$DATA_BRANCH" > /dev/null || status=$?
           if [ "$status" -eq 2 ]; then
             git worktree add --orphan -b "$DATA_BRANCH" ../health-data
           elif [ "$status" -eq 0 ]; then

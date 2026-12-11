@@ -113,4 +113,8 @@ existed yet.
 - A run older than the history. A test that failed in every run on record has no range to name.
 - A part of the run that failed before its specs started. Its tests are absent from that run; the
   board shows the run with a ❔.
+- A night that was never recorded. Only one health run waits behind a running one; when several
+  arrive together, GitHub cancels the older waiting ones, so a night can be missing from the
+  history. Record it again by starting the workflow by hand with that nightly's run id (the
+  `run_id` input) while its results are still kept (90 days).
 - Why a test failed. The ranking reads which files a change touched, not what the change did.

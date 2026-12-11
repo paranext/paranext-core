@@ -232,7 +232,7 @@ export function flakyBody(test: TestHealth, report: HealthReport): string {
     '',
     `A flaky test is a defect, in the test or in the product. Find which: run it repeatedly (${code(`${isolatedCommand(`e2e-tests/tests/${specFileOfKey(test.key)}`)} -- --repeat-each=20`)}). As a last resort, switch the test off with \`test.fixme\` and create a Jira ticket to get it fixed; name the ticket in the call.`,
     '',
-    'This issue is updated after every run and closes by itself once the test has passed every run in the window without a retry. Closed by hand as "not planned", it is not opened again.',
+    'This issue is updated after every run and closes by itself once the recent runs no longer show the test misbehaving: it has not passed only on a retry, has not passed and failed on the same commit, and has not flipped between passing and failing three or more times. Closed by hand as "not planned", it is not opened again.',
     '',
     REWRITTEN_NOTE,
   ].join('\n');
