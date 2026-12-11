@@ -45,12 +45,14 @@ export const localizationService = createSyncProxyForAsyncObject<ILocalizationSe
       projectId,
       replacements,
       locales,
+      savedWebView,
     }: LocalizedProjectTitleOptions): Promise<string> {
-      const [projectName, titleFormat] = await Promise.all([
+      // `nameLookup` is `undefined` only when the name could not be read
+      const [nameLookup, titleFormat] = await Promise.all([
         (async () => {
           try {
             const pdp = await getProjectDataProvider('platform.base', projectId);
-            return await pdp.getSetting('platform.name');
+            return { projectName: await pdp.getSetting('platform.name') };
           } catch (e) {
             logger.warn(`Could not read the name of project ${projectId}: ${getErrorMessage(e)}`);
             return undefined;
@@ -66,7 +68,11 @@ export const localizationService = createSyncProxyForAsyncObject<ILocalizationSe
         })(),
       ]);
 
-      return formatProjectTitle(titleFormat, projectId, projectName, replacements);
+      // A blank name is the project's own answer, so only a failed read falls back to the saved title
+      if (!nameLookup && savedWebView?.projectId === projectId && savedWebView.title?.trim())
+        return savedWebView.title;
+
+      return formatProjectTitle(titleFormat, projectId, nameLookup?.projectName, replacements);
     },
   },
 );

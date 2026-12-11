@@ -48,6 +48,7 @@ export class ChecklistWebViewProvider implements IWebViewProvider {
       ? await papi.localization.getLocalizedProjectTitle({
           localizeKey: '%markersChecklist_windowTitle%',
           projectId,
+          savedWebView,
         })
       : formatReplacementString(
           await papi.localization.getLocalizedString({

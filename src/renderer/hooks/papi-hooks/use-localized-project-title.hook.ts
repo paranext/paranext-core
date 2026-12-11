@@ -13,7 +13,8 @@ import { useMemo } from 'react';
  *
  * This is the WebView counterpart of `papi.localization.getLocalizedProjectTitle`, which a WebView
  * provider uses to give the tab its title on open. It takes the same options, except `locales` (the
- * title follows the interface languages) and a `projectId` that may be `undefined`. When their
+ * title follows the interface languages), `savedWebView` (a WebView reads its project's name live,
+ * so it has no use for a saved title), and a `projectId` that may be `undefined`. When their
  * lookups succeed, both produce the same title, so the tab does not change when the WebView takes
  * over.
  *
@@ -40,7 +41,7 @@ export function useLocalizedProjectTitle({
   localizeKey,
   projectId,
   replacements,
-}: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales'> & {
+}: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales' | 'savedWebView'> & {
   projectId: string | undefined;
 }): string | undefined {
   // `useProjectSetting(projectId, ...)` alone would answer a project switch with the previous

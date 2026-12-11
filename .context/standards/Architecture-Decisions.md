@@ -10007,6 +10007,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   caller-supplied titles, as its options document. **Revisit** if a title ever needs the full name
   (`platform.fullName`) rather than the short name, together with the tab-title carve-out in
   `adr-project-name-short-name-first`.
+- **Amended 2026-12-11 (restored tabs keep their saved title):** At startup a restored tab's
+  provider can ask for the project's name before the project's data provider is up, and the lookup
+  fails. Only the active tab's WebView is mounted to correct its title, so a tab restored in the
+  background showed the id until it was activated. Providers now pass the `savedWebView` they
+  received to `getLocalizedProjectTitle`, which falls back to its saved `title`, if it was saved
+  for the same project, before the id. The saved title can be out of date (a renamed project, a
+  changed interface language, a project removed while the app was closed) until the WebView mounts
+  and sets its own; that is accepted, since it is usually the name and the id never is. A blank
+  short name still shows the id, because that is the project's own answer, not a failed lookup.
 
 ## adr-provider-lookup-is-a-fan-out: A project data provider lookup is a cross-process fan-out; reactive consumers diff and cache, they never look up per item per change
 
