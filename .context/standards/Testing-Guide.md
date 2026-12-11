@@ -1228,6 +1228,9 @@ The rules that go with it:
   the product is broken, and their reason names a Jira ticket. `test.skip` means the test cannot
   run here, and needs a reason. Switched-off tests are triaged periodically.
 - **A bug fix comes with the lowest-level test that reproduces the bug.**
+- **E2E tests are part of a feature's scope.** When time runs short in a build cycle, cut scope
+  rather than leave the tests for cooldown, the period between two build cycles.
+- **Cooldown is when failing, flaky and switched-off tests get fixed and triaged.**
 - **When no change stands out as the cause of a failure**, the owner of the test area decides who
   looks (`owner` in `e2e-tests/tests/isolated/subset-sources.json`; see "Area owners" in
   `e2e-tests/health/README.md`). The author of a suspect change always comes first.
