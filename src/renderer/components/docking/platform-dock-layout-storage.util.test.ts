@@ -23,7 +23,7 @@ import {
   loadLayout,
   loadTab,
 } from './platform-dock-layout-storage.util';
-import { getFloatPosition } from './platform-dock-layout-positioning.util';
+import { DOCK_FLOAT_OFFSET, getFloatPosition } from './platform-dock-layout-positioning.util';
 
 vi.mock('../../../shared/services/logger.service');
 vi.mock('@renderer/services/theme.service', () => ({
@@ -508,11 +508,11 @@ describe('where a float opens', () => {
     describe('when a float already opens where it would put the tab', () => {
       const size = { width: 1264, height: 740 };
       const CENTERED = { left: 232, top: 70, width: 800, height: 600 };
-      /** `CENTERED` moved `steps` cascade steps (28px each) down and to the right */
+      /** `CENTERED` moved `steps` cascade steps down and to the right */
       const stepsOn = (steps: number) => ({
         ...CENTERED,
-        left: CENTERED.left + 28 * steps,
-        top: CENTERED.top + 28 * steps,
+        left: CENTERED.left + DOCK_FLOAT_OFFSET * steps,
+        top: CENTERED.top + DOCK_FLOAT_OFFSET * steps,
       });
 
       it('opens one cascade step down and to the right of it', () => {
@@ -530,8 +530,15 @@ describe('where a float opens', () => {
         expect(floatedAt()).toEqual(stepsOn(2));
       });
 
+      it('opens one cascade step on from a float a few pixels off where it would open', () => {
+        const nearby = { ...CENTERED, left: CENTERED.left - 5, top: CENTERED.top - 5 };
+        const { dock, floatedAt } = dockOfSize(size, [floatAt(nearby, 'first')]);
+        floatTabById('tab-to-float', dock);
+        expect(floatedAt()).toEqual(stepsOn(1));
+      });
+
       it('opens centered when that float has since been moved', () => {
-        const moved = { ...CENTERED, left: CENTERED.left + 5 };
+        const moved = { ...CENTERED, left: CENTERED.left + 3 * DOCK_FLOAT_OFFSET };
         const { dock, floatedAt } = dockOfSize(size, [floatAt(moved, 'first')]);
         floatTabById('tab-to-float', dock);
         expect(floatedAt()).toEqual(CENTERED);
