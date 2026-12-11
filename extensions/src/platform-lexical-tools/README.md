@@ -7,8 +7,8 @@ Lexical tools integration with Platform.Bible
 ## Lexical database downloads (forks)
 
 At `npm install` time, this extension's `postinstall` script downloads a prebuilt lexical
-database from `https://github.com/<your-org>/dependencies` (branch `main`, subdirectory
-`lexical-db/`). The download is:
+database from `https://github.com/<your-org>/dependencies` (subdirectory `lexical-db/`), at the
+commit pinned in core's `dev-packages.json` under `fileRepos.dependencies.revision`. The download is:
 
 - **Strict** when the detected GitHub org is `paranext`. Missing files (HTTP 404) fail
   `npm install` — the canonical org is expected to publish the DB.
@@ -24,8 +24,34 @@ unrecognized remote URL, etc.), the download aborts with an error rather than ru
 leniently — a silent skip from an unexpected git/origin problem would be worse than a
 loud failure.
 
-To publish your own DB for a fork, create a `dependencies` repo in your org with
-`lexical-db/lexical.db.xz` and `lexical-db/lexical.db.xz.sha256` on the `main` branch.
+### Which database a build uses, and how to update it
+
+The pinned revision is a full commit hash, never a branch or tag, so a given commit of this
+repository always downloads the same database. To update the database, merge the change into
+`paranext/dependencies`, then change `fileRepos.dependencies.revision` in `dev-packages.json` to the
+new commit hash (`git rev-parse <branch>` in a clone of `dependencies` prints it) in the same PR as
+any code that needs the new database. Each branch keeps its own pin, so a database update on `main`
+does not change a release branch.
+
+If your fork keeps its own `dependencies` repo, either push paranext's pinned commit to it, or
+publish your own `lexical-db/lexical.db.xz` and `lexical-db/lexical.db.xz.sha256` and change the
+revision in your fork's `dev-packages.json` to a commit of yours. A fork whose repo does not have
+the pinned commit gets a 404, which lenient mode skips.
+
+### Recovering from a failed or partial download
+
+A downloaded `.xz` replaces the existing one only after it matches its published checksum. A
+mismatch is retried once with a freshly fetched checksum and database; if they still disagree, the
+install fails and the existing `lexical.db.xz` and `lexical.db` are left in place. Files at a pinned
+commit do not change, so this usually means a corrupted or interrupted transfer: run `npm install`
+again, and if it keeps failing the files published at that commit of the `dependencies` repository
+may be bad.
+
+The `.xz` is decompressed through `lexical.db.part`, then renamed to `lexical.db`. Beside it,
+`lexical.db.source` records the checksum of the `.xz` the database was decompressed from. The
+database is decompressed again whenever `lexical.db` or that marker is missing or the marker differs
+from the current `.xz` checksum. To force a re-decompress, delete `lexical.db.source` and run
+`npm install` again.
 
 ### The notice files travel with the DB
 

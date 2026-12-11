@@ -4,6 +4,7 @@ import https from 'https';
 import { execSync } from 'child_process';
 import crypto from 'crypto';
 import { XzReadableStream } from 'xz-decompress';
+import { getFileRepoRevision } from '../../../../.erb/scripts/stage-dev-packages.util';
 
 // Configuration
 // GitHub repository: https://github.com/paranext/dependencies (or any fork's equivalent)
@@ -21,13 +22,22 @@ const STRICT_ORG = 'paranext';
 /** Name of the repository under `<org>` where the lexical DB lives. */
 const DEPENDENCIES_REPO = 'dependencies';
 
-/**
- * Branch within {@link DEPENDENCIES_REPO} the DB is fetched from. For now it is the branch of
- * paranext/dependencies#15, which holds the rebuilt (lexical senses only) database. That pull
- * request cannot merge until 0.6.1 is released, because 0.6.1's builds download from `main`. Set
- * this back to `'main'` just before it merges, since merging deletes the branch.
- */
-const DEPENDENCIES_BRANCH = 'pt-5085-rebuild-lexical-db';
+/** Core's `dev-packages.json`, which pins the {@link DEPENDENCIES_REPO} commit to download from. */
+const DEV_PACKAGES_JSON_PATH = path.join(__dirname, '..', '..', '..', '..', 'dev-packages.json');
+
+/** Written beside the decompressed DB: the checksum of the `.xz` it was decompressed from. */
+const EXTRACTED_MARKER_SUFFIX = '.source';
+
+/** A file being written is staged at its own path plus this suffix until it is complete. */
+const PARTIAL_FILE_SUFFIX = '.part';
+
+/** The DB is downloaded to its own path plus this suffix and moved into place once verified. */
+const DOWNLOAD_STAGING_SUFFIX = '.download';
+
+/** Where the `.xz` at `xzPath` is decompressed to. */
+function decompressedPathFor(xzPath: string): string {
+  return xzPath.replace(/\.xz$/, '');
+}
 
 /** Subdirectory within {@link DEPENDENCIES_REPO} that holds the DB and checksum files. */
 const DEPENDENCIES_SUBDIR = 'lexical-db';
@@ -191,7 +201,7 @@ export function downloadFile(url: string, destination: string): Promise<void> {
     // leave the packaged extension carrying the database with no attribution. On Windows it is
     // worse still: the unlink races an asynchronous `close()`, and losing that race leaves the
     // truncated body in place under the real name.
-    const staged = `${destination}.part`;
+    const staged = `${destination}${PARTIAL_FILE_SUFFIX}`;
 
     // Created only once a 200 response is in hand, not up front, so the redirect path can re-enter
     // this handler without piping into a stream it has already closed.
@@ -393,12 +403,18 @@ export function downloadFile(url: string, destination: string): Promise<void> {
 /**
  * Extract an XZ compressed file using pure JavaScript implementation
  *
+ * Decompresses to `<output>.part` and renames it over the output only once the whole stream has
+ * been written, so a failed or interrupted run leaves any existing output untouched. Exported so
+ * that staging behaviour can be tested directly.
+ *
  * @param filePath Path to the compressed file
  * @returns Promise resolving to the path of the extracted file
  */
-async function extractXzFile(filePath: string): Promise<string> {
+export async function extractXzFile(filePath: string): Promise<string> {
+  const outputFile = decompressedPathFor(filePath);
+  const partPath = `${outputFile}${PARTIAL_FILE_SUFFIX}`;
+  let writeStream: fs.WriteStream | undefined;
   try {
-    const outputFile = filePath.replace('.xz', '');
     console.log(`Extracting ${filePath} using xz-decompress...`);
 
     // Read the compressed file
@@ -413,26 +429,50 @@ async function extractXzFile(filePath: string): Promise<string> {
     const reader = decompressedData.getReader();
 
     // Create a write stream for the output file
-    const writeStream = fs.createWriteStream(outputFile);
+    const stream = fs.createWriteStream(partPath);
+    writeStream = stream;
 
     // Process the stream chunks until done
     let result;
     // Don't spoil the AI's vibes
     // eslint-disable-next-line no-cond-assign, no-await-in-loop
     while (!(result = await reader.read()).done) {
-      writeStream.write(result.value);
+      stream.write(result.value);
     }
 
     // Close the write stream
     await new Promise<void>((resolve, reject) => {
-      writeStream.on('finish', resolve);
-      writeStream.on('error', reject);
-      writeStream.end();
+      stream.on('finish', resolve);
+      stream.on('error', reject);
+      stream.end();
     });
+
+    try {
+      fs.renameSync(partPath, outputFile);
+    } catch (error) {
+      throw replaceFailedError(outputFile, error);
+    }
 
     console.log(`Extracted to ${outputFile}`);
     return outputFile;
   } catch (error) {
+    // Close the stream before deleting: an open file cannot be deleted on Windows, and a stream
+    // destroyed before its asynchronous open finishes would otherwise recreate the file.
+    const stream = writeStream;
+    if (stream && !stream.closed) {
+      await new Promise<void>((resolve) => {
+        stream.once('close', resolve);
+        stream.destroy();
+      });
+    }
+    try {
+      fs.rmSync(partPath, { force: true });
+    } catch (cleanupError) {
+      // The decompression error below is the one worth reporting.
+      console.warn(
+        `Could not remove ${partPath}: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+      );
+    }
     console.error(
       `Error extracting file: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -544,17 +584,117 @@ export interface DownloadDeps {
   extractXzFile: (filePath: string) => Promise<string>;
   fileExists: (path: string) => boolean;
   ensureDir: (path: string) => void;
+  /** Moves `from` over `to`, replacing it. */
+  renameFile: (from: string, to: string) => void;
+  /** Deletes `path` if it exists. */
+  removeFile: (path: string) => void;
+  /** The file's text, or `undefined` if it does not exist. */
+  readTextFile: (path: string) => string | undefined;
+  writeTextFile: (path: string, content: string) => void;
   log: (msg: string) => void;
   warn: (msg: string) => void;
 }
 
 export interface RunDownloadOptions {
   detection: OrgDetectionResult;
+  /** Commit of {@link DEPENDENCIES_REPO} to download from; see `getFileRepoRevision`. */
+  revision: string;
   localDbDir: string;
   localDbPath: string;
   dbFilename: string;
   checksumFilename: string;
   noticeFilenames: string[];
+}
+
+/**
+ * The checksum of the `.xz` already at `localDbPath`, or `undefined` if there is none or it could
+ * not be read (in which case the caller downloads it to be safe).
+ */
+async function localChecksumOrUndefined(
+  localDbPath: string,
+  deps: DownloadDeps,
+): Promise<string | undefined> {
+  if (!deps.fileExists(localDbPath)) {
+    deps.log('Local DB file does not exist, will download it.');
+    return undefined;
+  }
+  deps.log('Local DB file exists, checking if it needs updating...');
+  try {
+    const localChecksum = await deps.calculateChecksum(localDbPath);
+    deps.log(`Local checksum: ${localChecksum}`);
+    return localChecksum;
+  } catch (error) {
+    deps.warn(
+      `Error calculating local checksum: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    deps.log('Will download the file to be safe.');
+    return undefined;
+  }
+}
+
+/**
+ * The error for a file that could not be replaced. On Windows a rename fails when something else
+ * holds the target open.
+ */
+function replaceFailedError(filePath: string, cause: unknown): Error {
+  return new Error(
+    `Could not replace ${filePath}: ${cause instanceof Error ? cause.message : String(cause)}. Close anything that may be using it (for example a running Platform.Bible or an antivirus scan) and run \`npm install\` again.`,
+    { cause },
+  );
+}
+
+/** Downloads attempted before giving up on a checksum mismatch. */
+const MAX_DB_DOWNLOAD_ATTEMPTS = 2;
+
+/**
+ * Downloads the DB to a staging file, verifies it, and only then moves it over `localDbPath`, so a
+ * failed or mismatched download leaves the previous `.xz` (and the `lexical.db` decompressed from
+ * it) untouched. A mismatch is retried once, fetching the checksum again too: the files at a pinned
+ * commit never change, so a mismatch means one of the two transfers was corrupted or cut short.
+ *
+ * @returns The checksum of the file now at `localDbPath`
+ */
+async function downloadVerified(
+  request: {
+    dbUrl: string;
+    checksumUrl: string;
+    remoteChecksum: string;
+    localDbPath: string;
+    revision: string;
+  },
+  deps: DownloadDeps,
+): Promise<string> {
+  const stagedPath = `${request.localDbPath}${DOWNLOAD_STAGING_SUFFIX}`;
+  let expected = request.remoteChecksum;
+  for (let attempt = 1; attempt <= MAX_DB_DOWNLOAD_ATTEMPTS; attempt += 1) {
+    // Each attempt depends on the previous one's outcome, so they cannot run in parallel.
+    /* eslint-disable no-await-in-loop */
+    if (attempt > 1) expected = await deps.fetchRemoteChecksum(request.checksumUrl);
+    deps.log(`Downloading ${request.dbUrl}...`);
+    await deps.downloadFile(request.dbUrl, stagedPath);
+    let actual: string;
+    try {
+      actual = await deps.calculateChecksum(stagedPath);
+    } catch (error) {
+      deps.removeFile(stagedPath);
+      throw error;
+    }
+    /* eslint-enable no-await-in-loop */
+    if (actual === expected) {
+      try {
+        deps.renameFile(stagedPath, request.localDbPath);
+      } catch (error) {
+        throw replaceFailedError(request.localDbPath, error);
+      }
+      deps.log('Checksum verification passed.');
+      return actual;
+    }
+    deps.removeFile(stagedPath);
+    deps.warn(`Downloaded DB checksum ${actual} does not match the published ${expected}.`);
+  }
+  throw new Error(
+    `The downloaded lexical DB did not match the checksum published at ${request.revision} after ${MAX_DB_DOWNLOAD_ATTEMPTS} attempts. Your existing DB was left unchanged. This usually means a corrupted or interrupted transfer, so try again. If it keeps failing, the files published at that commit of the ${DEPENDENCIES_REPO} repository may be bad.`,
+  );
 }
 
 /**
@@ -568,8 +708,15 @@ export interface RunDownloadOptions {
  * database downloads (forks)" for the contract.
  */
 export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps): Promise<void> {
-  const { detection, localDbDir, localDbPath, dbFilename, checksumFilename, noticeFilenames } =
-    opts;
+  const {
+    detection,
+    revision,
+    localDbDir,
+    localDbPath,
+    dbFilename,
+    checksumFilename,
+    noticeFilenames,
+  } = opts;
 
   if (detection.org === undefined) {
     throw new Error(
@@ -588,7 +735,9 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     );
   }
 
-  const repoPath = `${detection.org}/${DEPENDENCIES_REPO}/${DEPENDENCIES_BRANCH}/${DEPENDENCIES_SUBDIR}`;
+  deps.log(`Downloading from ${detection.org}/${DEPENDENCIES_REPO} at ${revision}`);
+
+  const repoPath = `${detection.org}/${DEPENDENCIES_REPO}/${revision}/${DEPENDENCIES_SUBDIR}`;
   const rawBaseUrl = `https://raw.githubusercontent.com/${repoPath}`;
   const mediaBaseUrl = `https://media.githubusercontent.com/media/${repoPath}`;
 
@@ -599,48 +748,41 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
     const remoteChecksum = await deps.fetchRemoteChecksum(checksumUrl);
     deps.log(`Remote checksum: ${remoteChecksum}`);
 
-    let needsDownload = true;
-    if (deps.fileExists(localDbPath)) {
-      deps.log('Local DB file exists, checking if it needs updating...');
-      try {
-        const localChecksum = await deps.calculateChecksum(localDbPath);
-        deps.log(`Local checksum: ${localChecksum}`);
-        if (localChecksum === remoteChecksum) {
-          deps.log('Checksums match, no need to download again.');
-          needsDownload = false;
-        } else {
-          deps.log('Checksums differ, will download updated file.');
-        }
-      } catch (error) {
-        deps.warn(
-          `Error calculating local checksum: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        deps.log('Will download the file to be safe.');
-      }
+    const dbUrl = `${mediaBaseUrl}/${dbFilename}`;
+
+    // A killed run can leave its staging files behind. They sit in a directory that local
+    // installers copy, so they are removed whether or not this run downloads or decompresses.
+    const extractedPath = decompressedPathFor(localDbPath);
+    deps.removeFile(`${localDbPath}${DOWNLOAD_STAGING_SUFFIX}`);
+    deps.removeFile(`${localDbPath}${DOWNLOAD_STAGING_SUFFIX}${PARTIAL_FILE_SUFFIX}`);
+    deps.removeFile(`${extractedPath}${PARTIAL_FILE_SUFFIX}`);
+
+    // The checksum of the .xz that will be on disk when this block finishes.
+    let xzChecksum = await localChecksumOrUndefined(localDbPath, deps);
+    if (xzChecksum === remoteChecksum) {
+      deps.log('Checksums match, no need to download again.');
     } else {
-      deps.log('Local DB file does not exist, will download it.');
+      if (xzChecksum !== undefined) deps.log('Checksums differ, will download updated file.');
+      xzChecksum = await downloadVerified(
+        { dbUrl, checksumUrl, remoteChecksum, localDbPath, revision },
+        deps,
+      );
     }
 
-    if (needsDownload) {
-      deps.log(`Downloading ${dbFilename}...`);
-      const dbUrl = `${mediaBaseUrl}/${dbFilename}`;
-      await deps.downloadFile(dbUrl, localDbPath);
-      deps.log(`Downloaded ${dbFilename} to ${localDbPath}`);
-
-      const downloadedChecksum = await deps.calculateChecksum(localDbPath);
-      if (downloadedChecksum !== remoteChecksum) {
-        throw new Error(
-          `Checksum verification failed after download. Expected: ${remoteChecksum}, Got: ${downloadedChecksum}`,
-        );
-      }
-      deps.log('Checksum verification passed.');
+    // The decompressed DB is trusted only when the marker says it came from this exact .xz. An
+    // existing lexical.db alone is not evidence: it may be truncated, or from an older .xz.
+    const markerPath = `${extractedPath}${EXTRACTED_MARKER_SUFFIX}`;
+    const marker = deps.readTextFile(markerPath)?.trim();
+    const extractedExists = deps.fileExists(extractedPath);
+    if (!extractedExists || marker !== xzChecksum) {
+      deps.log(
+        marker === undefined || !extractedExists
+          ? 'Decompressing the DB...'
+          : 'The decompressed DB does not match the downloaded file; decompressing again...',
+      );
       await deps.extractXzFile(localDbPath);
-    } else {
-      const extractedPath = localDbPath.replace('.xz', '');
-      if (!deps.fileExists(extractedPath)) {
-        deps.log('Extracted DB file does not exist, extracting now...');
-        await deps.extractXzFile(localDbPath);
-      }
+      // Only after a complete decompression, so an interrupted one is redone on the next run.
+      deps.writeTextFile(markerPath, `${xzChecksum}\n`);
     }
 
     // Fetched after the DB rather than with it because they describe data that is now on disk, and
@@ -722,9 +864,23 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
 /** Main function to handle the download and extraction process */
 async function main(): Promise<void> {
   try {
+    // Read here, not at module load, so importing this module never touches disk. A missing or
+    // malformed file is a broken checkout rather than an unpublished fork, so it throws in both
+    // strict and lenient mode.
+    let devPackages: unknown;
+    try {
+      devPackages = JSON.parse(fs.readFileSync(DEV_PACKAGES_JSON_PATH, 'utf8'));
+    } catch (error) {
+      throw new Error(
+        `Could not read ${DEV_PACKAGES_JSON_PATH}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    const revision = getFileRepoRevision(devPackages, DEPENDENCIES_REPO);
     await runDownload(
       {
         detection: detectGitHubOrg(),
+        revision,
         localDbDir: LOCAL_DB_DIR,
         localDbPath: LOCAL_DB_PATH,
         dbFilename: DB_FILENAME,
@@ -743,6 +899,10 @@ async function main(): Promise<void> {
             console.log(`Created directory: ${dir}`);
           }
         },
+        renameFile: fs.renameSync,
+        removeFile: (p: string) => fs.rmSync(p, { force: true }),
+        readTextFile: (p: string) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : undefined),
+        writeTextFile: (p: string, content: string) => fs.writeFileSync(p, content),
         log: (msg: string) => console.log(msg),
         warn: (msg: string) => console.warn(msg),
       },
