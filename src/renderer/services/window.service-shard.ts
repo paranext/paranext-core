@@ -34,6 +34,7 @@ import {
 import { DataProviderEngine, IDataProviderEngine } from '@shared/models/data-provider-engine.model';
 import { DataProviderUpdateInstructions } from '@shared/models/data-provider.model';
 import {
+  createCachedInitializer,
   createSyncProxyForAsyncObject,
   Unsubscriber,
   deepEqual,
@@ -844,53 +845,53 @@ async function detectFocus(): Promise<FocusSubject | FocusSubjectElement | undef
   return { focusType: 'element', element: activeElement };
 }
 
-let initializationPromise: Promise<void>;
 /** Need to run initialize before using this */
 let dataProvider: IWindowService;
-export async function initialize(): Promise<void> {
-  if (!initializationPromise) {
-    initializationPromise = new Promise<void>((resolve, reject) => {
-      const executor = async () => {
-        try {
-          const { windowId } = globalThis;
-          if (windowId === undefined)
-            throw new Error('Cannot start the window service: windowId is not set');
-          // What a usable window id is gets decided in exactly one place. Building the scoped name
-          // below from an id the router would then reject as an attribute would register a shard
-          // under a name nothing looks for, so the check that decides that runs first.
-          const shardAttributes = getServiceShardAttributes(windowId);
+/** Registers this window's shard. Runs once, retrying on the next call if it fails */
+export const initialize = createCachedInitializer(async () => {
+  const { windowId } = globalThis;
+  if (windowId === undefined)
+    throw new Error('Cannot start the window service: windowId is not set');
+  // What a usable window id is gets decided in exactly one place. Building the scoped name
+  // below from an id the router would then reject as an attribute would register a shard
+  // under a name nothing looks for, so the check that decides that runs first.
+  const shardAttributes = getServiceShardAttributes(windowId);
 
-          // Register this window's shard under a window-scoped name (e.g.
-          // "platform.windowServiceDataProvider-f81d4fae-7dec-11d0-a765-00a0c91e6bf6") so multiple
-          // renderers can coexist. The main process's window service router registers the generic
-          // name and relays from whichever window is the current routing target.
-          //
-          // The object type and window id are how the router finds this shard, so the
-          // window-scoped name stays an internal detail of the registration.
-          dataProvider = await dataProviderService.registerEngine(
-            // Only the name needs asserting — it is built at runtime, but registerEngine expects
-            // the literal provider name and infers the right provider type from it, the same way
-            // window.service.ts resolves it on the consuming side
-            // eslint-disable-next-line no-type-assertion/no-type-assertion
-            `${windowServiceProviderName}-${windowId}` as typeof windowServiceProviderName,
-            new WindowDataProviderEngine(),
-            WINDOW_SERVICE_SHARD_OBJECT_TYPE,
-            shardAttributes,
-            // Experimental at the object level, which fans out over the provider's methods and its
-            // update notification: this is a window-scoped name only the main process's router is
-            // meant to resolve.
-            { 'x-experimental': true },
-          );
-          resolve();
-        } catch (error) {
-          reject(error);
-        }
-      };
-      executor();
-    });
+  const engine = new WindowDataProviderEngine();
+  // Register this window's shard under a window-scoped name (e.g.
+  // "platform.windowServiceDataProvider-f81d4fae-7dec-11d0-a765-00a0c91e6bf6") so multiple
+  // renderers can coexist. The main process's window service router registers the generic
+  // name and relays from whichever window is the current routing target.
+  //
+  // The object type and window id are how the router finds this shard, so the
+  // window-scoped name stays an internal detail of the registration.
+  try {
+    dataProvider = await dataProviderService.registerEngine(
+      // Only the name needs asserting — it is built at runtime, but registerEngine expects
+      // the literal provider name and infers the right provider type from it, the same way
+      // window.service.ts resolves it on the consuming side
+      // eslint-disable-next-line no-type-assertion/no-type-assertion
+      `${windowServiceProviderName}-${windowId}` as typeof windowServiceProviderName,
+      engine,
+      WINDOW_SERVICE_SHARD_OBJECT_TYPE,
+      shardAttributes,
+      // Experimental at the object level, which fans out over the provider's methods and its
+      // update notification: this is a window-scoped name only the main process's router is
+      // meant to resolve.
+      { 'x-experimental': true },
+    );
+  } catch (error) {
+    // Dispose so a retry doesn't leave this attempt's window focus listeners behind
+    await engine
+      .dispose()
+      .catch((e) =>
+        logger.warn(
+          `Failed to dispose WindowDataProviderEngine after failed init: ${getErrorMessage(e)}`,
+        ),
+      );
+    throw error;
   }
-  return initializationPromise;
-}
+});
 
 /** This is an internal-only export for testing purposes and should not be used in development */
 export const testingWindowService = {
