@@ -556,6 +556,8 @@ describe('electron-builder snap configuration', () => {
     );
     expect(
       jobBlocksOnSnapStartCheck({
+        // A GitHub Actions expression, as a workflow file holds it, not a misquoted JS template.
+        // eslint-disable-next-line no-template-curly-in-string
         steps: [{ ...runs, 'continue-on-error': '${{ matrix.experimental }}' }],
       }),
     ).toBe(false);
