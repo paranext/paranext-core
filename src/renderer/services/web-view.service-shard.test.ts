@@ -2512,6 +2512,163 @@ describe('loadLayout reports a dock that landed empty', () => {
       // Main answered `closing`, so nothing is docked into a window on its way out
       expect(addWebViewToDockCalls).toEqual([]);
     });
+
+    describe('Home is docked once however many requests ask for it', () => {
+      const homeWebViewDefinition = (saved: { id: string; webViewType: string }) => ({
+        id: saved.id,
+        webViewType: saved.webViewType,
+        contentType: 'html',
+        content: '<p>Home</p>',
+        state: {},
+      });
+
+      /**
+       * Hold every web view provider lookup until the test lets it go, so a Home open stays pending
+       * for as long as the test needs. `lookups` counts the opens that reached the provider.
+       */
+      function holdHomeOpens() {
+        const waiting: (() => void)[] = [];
+        let isOpen = false;
+        getWebViewProviderMock.mockImplementation(async () => {
+          if (!isOpen)
+            await new Promise<void>((resolve) => {
+              waiting.push(resolve);
+            });
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+        return {
+          lookups: () => getWebViewProviderMock.mock.calls.length,
+          /** Let the opens waiting now continue, and any later one pass straight through */
+          releaseAndStayOpen: () => {
+            isOpen = true;
+            waiting.splice(0).forEach((resolve) => resolve());
+          },
+          /** Let the opens waiting now continue; a later one waits again */
+          releaseWaiting: () => {
+            waiting.splice(0).forEach((resolve) => resolve());
+          },
+        };
+      }
+
+      async function letPendingWorkRun() {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+
+      test('two emptyings while the first Home is on its way open one Home', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        const second = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        expect(home.lookups()).toBe(1);
+
+        home.releaseAndStayOpen();
+        await Promise.all([first, second]);
+
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+
+      test('an emptying after the first Home landed opens a fresh Home', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        const home = holdHomeOpens();
+        home.releaseAndStayOpen();
+
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+
+        expect(addWebViewToDockCalls).toHaveLength(2);
+      });
+
+      test('a Home open that failed does not block the next request', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        let attempts = 0;
+        getWebViewProviderMock.mockImplementation(async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error('provider is not ready');
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        expect(addWebViewToDockCalls).toEqual([]);
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+
+      test('Home docked locally before main answers open-home is not docked a second time', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        let answerReport: ((response: unknown) => void) | undefined;
+        mocks.networkRequest.mockImplementation(async (requestType: string) => {
+          if (requestType !== 'windowLayout:emptied') return undefined;
+          return new Promise((resolve) => {
+            answerReport = resolve;
+          });
+        });
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        // A float closes over an empty docked area: Home is on its way
+        const localRefill = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        // The last float closes and the window reports itself empty while Home is still on its way
+        const report = module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
+        await vi.waitFor(() => expect(answerReport).toBeDefined());
+        // Home lands, then main's answer to the now out-of-date report arrives
+        home.releaseAndStayOpen();
+        await localRefill;
+        answerReport?.({ action: 'open-home' });
+        await report;
+
+        expect(addWebViewToDockCalls).toHaveLength(1);
+      });
+
+      test('a Home open that docked nothing is opened again by the request that was waiting on it', async () => {
+        respondToGetLayoutAndEmptied(
+          { kind: 'entry', layout: layoutWithTab('t1') },
+          { action: 'closing' },
+        );
+        const module = await primeWebViewOpenPath();
+        const original = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+        const unregisterOriginal = module.registerDockLayout(original.dockLayout);
+        await vi.waitFor(() => expect(original.loadedLayouts.length).toBeGreaterThan(0));
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        const joiner = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        // A layout load replaces the dock while the first Home is being created, so that open
+        // drops its web view instead of docking it
+        unregisterOriginal();
+        const replacement = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+        module.registerDockLayout(replacement.dockLayout);
+        await vi.waitFor(() => expect(replacement.loadedLayouts.length).toBeGreaterThan(0));
+        home.releaseAndStayOpen();
+        await Promise.all([first, joiner]);
+
+        // The request that waited on the dropped open opened Home itself, in the dock that is there
+        expect(original.addWebViewToDockCalls).toEqual([]);
+        expect(replacement.addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+    });
   });
 
   describe('the arrival flag the main process re-checks a report against', () => {

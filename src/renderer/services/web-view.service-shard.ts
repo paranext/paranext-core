@@ -3677,17 +3677,48 @@ export const openWebView = async (
 };
 
 /**
+ * The Home open on its way into this window's dock, so a second request for Home joins it instead
+ * of docking another. `generation` is the {@link layoutLoadGeneration} the open began under: a
+ * layout load replaces the dock, so an open from before one is not on its way into the dock that is
+ * there now.
+ */
+let homeDockingInFlight:
+  | { promise: Promise<WebViewId | undefined>; generation: number }
+  | undefined;
+
+/**
  * Put Home in this window's dock, deciding nothing with the main process. A dock with no tab in it
  * gives the user no way to open anything, so this is what fills one whenever closing the window is
  * not the answer.
+ *
+ * One Home at a time: every path that docks Home (a refill after a close, main's answer to a
+ * report, a fallback layout) comes through here, and each is reached from changes that can follow
+ * one another before the first Home has landed. A request made while one is on its way waits for it
+ * instead. If that open docked nothing — a layout load replaced the dock while it was being created
+ * — the waiting request opens Home itself, since the dock it asked about is still empty.
  */
 async function dockHomeInThisWindow(): Promise<void> {
+  for (;;) {
+    const inFlight = homeDockingInFlight;
+    if (!inFlight || inFlight.generation !== layoutLoadGeneration) break;
+    // One waiter at a time, each deciding from what the previous open left behind
+    // eslint-disable-next-line no-await-in-loop
+    if ((await inFlight.promise) !== undefined) return;
+  }
+
+  const flight = {
+    generation: layoutLoadGeneration,
+    promise: openWebView('platformGetResources.home', { type: 'tab' }),
+  };
+  homeDockingInFlight = flight;
   try {
-    await openWebView('platformGetResources.home', { type: 'tab' });
+    await flight.promise;
   } catch (e) {
     throw new Error(`web-view.service-shard error: Opening Home web view failed! ${e}`, {
       cause: e,
     });
+  } finally {
+    if (homeDockingInFlight === flight) homeDockingInFlight = undefined;
   }
 }
 
@@ -3773,6 +3804,15 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
     logger.warn(
       `An empty dock went unanswered after ${REPORT_DOCK_EMPTIED_ATTEMPTS} attempts; docking Home here rather than leaving the window blank`,
     );
+  // Home or anything else may have landed while the report was out — a refill that was already on
+  // its way is the usual case — and an answer that arrives after it describes a dock that is no
+  // longer empty. A float that arrived would start its own refill if it left again.
+  if (didContentArriveSinceEmptyReport) {
+    logger.debug(
+      `Window ${globalThis.windowId} has content in its dock since it reported being empty; not docking Home`,
+    );
+    return;
+  }
   try {
     await dockHomeInThisWindow();
   } catch (e) {
