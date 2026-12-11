@@ -94,8 +94,8 @@ internal static class ScrTextExtensions
     /// project that exists only on the Send/Receive server.
     /// </summary>
     /// <remarks>
-    /// Called by <see cref="GetOpenBlockedReason(ScrText)"/>; also meant for the Send/Receive service
-    /// in the paratext-10-studio repo, to fill <c>SharedProjectInfo.unsupportedReason</c>.
+    /// Called by <see cref="GetOpenBlockedReason(ScrText)"/>; also meant for the Send/Receive
+    /// implementation, to fill <c>SharedProjectInfo.unsupportedReason</c>.
     /// </remarks>
     internal static string? GetOpenBlockedReason(Enum<ProjectType> projectType) =>
         projectType == ProjectType.StudyBibleAdditions

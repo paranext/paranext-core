@@ -2310,8 +2310,6 @@ export declare const offsetChapter: (scrRef: SerializedVerseRef, offset: number)
  */
 export declare const offsetVerse: (scrRef: SerializedVerseRef, offset: number) => SerializedVerseRef;
 /**
- * https://github.com/ubsicap/Paratext/blob/master/ParatextData/SILScriptureExtensions.cs#L72
- *
  * Convert book number to a localized Id (a short description of the book). This should be used
  * whenever a book ID (short code) is shown to the user. It is primarily needed for people who do
  * not read Roman script well and need to have books identified in a alternate script (e.g. Chinese

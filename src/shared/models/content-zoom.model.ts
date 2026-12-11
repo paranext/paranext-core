@@ -169,8 +169,8 @@ export type ContentZoomDeclaration = {
  * source. This follows the same pattern as `SCRIPTURE_EDITOR_WEBVIEW_TYPE` and
  * `EDIT_BLOCKABLE_WEB_VIEW_TYPES`, and it may list types from other repositories too. A type is
  * listed only once its view marks its text: Word List (paratext-bible-extensions) and Send/Receive
- * Compare Versions (paratext-bible-internal-extensions) join this map, each with its own kind, when
- * their markers land in those repositories.
+ * Compare Versions join this map, each with its own kind, when their markers land in those
+ * repositories.
  *
  * Invariant, not checked at runtime: every listed type runs scripts. A declared pane opened with
  * `allowScripts: false` would offer zoom items that can only write a variable nothing in the pane

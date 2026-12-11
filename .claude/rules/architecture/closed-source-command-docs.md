@@ -7,8 +7,8 @@ paths:
 # Doc Altitude for Closed-Source-Backed Commands
 
 Some PAPI commands are declared in this repo (a C# stub, a `.d.ts` augmentation) but only really
-implemented by a closed-source consumer — e.g., Paratext 10, via its private
-`repo-patches/paranext-core.patch`. A command in this position is identifiable by its own doc: its
+implemented by a closed-source consumer — e.g., Paratext 10, via a private
+patch. A command in this position is identifiable by its own doc: its
 `@throws` documents a `PlatformUnimplementedException` for builds that don't implement it, naming
 the current implementer only as an example — not as the contract. Don't quote that example string
 verbatim elsewhere as a selector since it is not a stable identifier and can drift.

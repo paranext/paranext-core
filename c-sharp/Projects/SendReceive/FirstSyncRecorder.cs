@@ -9,23 +9,14 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// reopening its Sync step.
 /// <para>
 /// Any run that ends <see cref="SyncOutcome.Succeeded"/> counts, however it was started, including
-/// a run that found nothing to sync. The consent gate keeps automatic runs from starting while the
-/// state is <c>pending</c>, but an automatic trigger that skips the gate
-/// (<c>paratextBibleSendReceive.syncOpenProjects</c>, TODO(PT-4605)) can record the first sync
-/// without any project having synced.
-/// </para>
-/// <para>
-/// A run in which any project fails ends <see cref="SyncOutcome.Failed"/> and does not count, even
-/// when other projects synced. So a project that keeps failing (for example one that is not
-/// upgraded yet) keeps the first sync unrecorded until a run without it succeeds, such as a
-/// single-project Send/Receive from Home.
+/// a run that found nothing to sync. A run that ends in any other outcome does not count.
 /// </para>
 /// <para>
 /// This writes a user setting, not project data, so it does not take the Send/Receive write gate.
 /// </para>
 /// <para>
-/// The write runs on a background task. The sync activity event is raised from the sync worker's
-/// <c>finally</c> block, and <see cref="SettingsService.SetSetting"/> blocks on a PAPI round trip,
+/// The write runs on a background task. The sync activity event may be raised from a run's
+/// cleanup path, and <see cref="SettingsService.SetSetting"/> blocks on a PAPI round trip,
 /// which would stall the end of the sync. The background action re-reads the state before writing and
 /// logs a failed write instead of throwing; the next successful sync tries again.
 /// </para>

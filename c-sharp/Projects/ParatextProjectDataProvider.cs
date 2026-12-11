@@ -2009,7 +2009,6 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         // ScrText always prioritizes the folder name over the Name setting as the "name" even when
         // accessing scrText.Settings.Name. So we're copying Paratext's functionality here and using
         // the folder name instead of Settings.Name.
-        // https://github.com/ubsicap/Paratext/blob/aaadecd828a9b02e6f55d18e4c5dda8703ce2429/ParatextData/ProjectSettingsAccess/ProjectSettings.cs#L1438
         if (paratextSettingName == ProjectSettingsNames.PT_NAME)
             return scrText.Name;
 
@@ -2250,13 +2249,11 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         // ScrText always prioritizes the folder name over the Name setting as the "name" even when
         // accessing scrText.Settings.Name. So we're copying Paratext's functionality here and using
         // the folder name instead of Settings.Name.
-        // https://github.com/ubsicap/Paratext/blob/aaadecd828a9b02e6f55d18e4c5dda8703ce2429/ParatextData/ScrText.cs#L259
         if (paratextSettingName == ProjectSettingsNames.PT_NAME)
         {
             // Lock the whole project because this is literally moving the whole folder (chances
             // this will actually succeed are very slim as the project must only have Settings.xml
             // and the ldml file for this not to instantly throw)
-            // https://github.com/ubsicap/Paratext/blob/aaadecd828a9b02e6f55d18e4c5dda8703ce2429/ParatextData/ScrText.cs#L1793
             RunWithinLock(
                 WriteScope.EntireProject(scrText),
                 _ =>

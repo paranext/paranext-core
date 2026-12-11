@@ -269,7 +269,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   picker's list is built entirely from local metadata — `use-project-picker-data.hook.ts` never calls
   `getSharedProjects` — so the affordance existed but could not reach the server. Making the picker
   itself server-aware was constrained by two facts: `paratextBibleSendReceive.getSharedProjects` is
-  registered only through Paratext 10 Studio's patch layer, so calling it from core would throw in
+  registered only by a Send/Receive implementation, so calling it from core would throw in
   plain Platform.Bible; and there is no app-wide offline signal (three identical
   `// TODO: Hook into something that checks for whether the platform is in offline mode` sit in the
   socket and XHR services). Meanwhile Home — `extensions/src/platform-get-resources/` — already
@@ -300,7 +300,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the dialog type is part of the public `DialogTypes` surface an extension can still open, so
   retiring it is a breaking change that belongs to its own decision, not a side effect of this one.
   Revisit if
-  `getSharedProjects` moves out of the Studio patch layer into core, or if an app-wide offline signal
+  `getSharedProjects` moves into core, or if an app-wide offline signal
   lands — either would make an inline, server-aware picker cheap enough to reconsider. The affordance
   needs no build-flavour gate, but it does inherit a data-driven one: the picker renders its dropdown
   only when it has items (`hasProjectPickerItems`), so a user with no local project metadata — including
@@ -1203,19 +1203,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Status:** Accepted
 - **Context:** PR #2771 (PT-4483) fixed `paratextBibleSendReceive.syncProjects`'s doc comments (the
   C# stub's XML doc and `src/@types/paratext-bible-send-receive/index.d.ts`'s TSDoc), which had
-  drifted from the real Paratext 10 Studio implementation — a closed-source patch
-  (`paratext-10-studio` `repo-patches/paranext-core.patch`, `SyncProjectsCore`). A first draft of the
-  fix encoded Studio's specific first-sync mechanism directly (an initial batch of 5 projects, then
-  one at a time, stopping once a non-Observer role is found), verified against the actual patch
-  source. Code review (Reviewable, `katherinejensen00`, with direct access to that patch) found the
-  new text itself over-generalized: for accounts with five or fewer shared projects, or accounts
-  where the user has no editable role on any of them, the described "stops early, rather than
-  syncing the whole account" claim doesn't hold — the whole account downloads regardless, just via a
-  different path through the same mechanism. Fixing that specific overgeneralization in place would
-  still have left the doc asserting Studio's tunable constants (batch size, the role check) as part
-  of the command's contract — constants this repo cannot verify, cannot test against (the stub
-  throws/no-ops; no core test exercises the real logic), and has no way to detect drifting the next
-  time Studio's patch is regenerated (`save-repo-patches`).
+  drifted from what the real, closed-source implementation does. A first draft of the fix encoded
+  that implementation's own batching and role-check details directly. Code review judged this the
+  wrong altitude: the text over-generalized for some accounts, and even a corrected version would
+  have asserted the implementer's tunable constants as part of the command's contract — constants
+  this repo cannot verify, cannot test against (the stub throws/no-ops; no core test exercises the
+  real logic), and has no way to detect drifting when the implementation changes.
 - **Decision:** Doc comments for a command whose real implementation is closed-source or otherwise
   swappable (today: anything backed by `paratext-bible-send-receive`, i.e. any command whose
   `@throws` documents a `PlatformUnimplementedException` for builds that don't implement it, naming
@@ -1238,19 +1231,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - **Leave the pre-PR wording**, which understated the behavior — rejected: it was the original bug
     this PR fixed (claimed the no-ID form only ever syncs already-local projects, when a true first
     sync can and should also acquire the account's first project).
-- **Consequences:** This doc can no longer be invalidated by a Studio-side regeneration of
-  `repo-patches/paranext-core.patch` that changes a tuning constant, since it no longer asserts one.
-  The tradeoff is genuinely less specific information in-repo for someone who wants to reason
-  precisely about first-sync latency or batching — that detail now only exists in the Studio patch
-  itself, which the rule file points to. If a future need arises to expose implementation-specific
-  timing/behavior to core (e.g. for a startup-performance budget), it should be surfaced through an
-  explicit signal (a return value, an event) rather than encoded into a doc comment describing a
-  different implementation's internals. Upstreamed 2026-09-18 via
-  `paratext-bible-internal-extensions#200` (merged), closing the drift-on-re-sync risk this decision
-  flagged. That review round also surfaced a real (if narrow) bug in the underlying implementation —
-  `seenConnectedIds` not seeded before the connected-resource scan, causing a double-sync when a
-  primary project is also connected to another primary in the same call — tracked separately as
-  PT-4602 (open as of 2026-09-21), since it's a code fix in the Studio patch, not a doc fix.
+- **Consequences:** This doc can no longer be invalidated by an implementation change to a tuning
+  constant, since it no longer asserts one. The tradeoff is genuinely less specific information
+  in-repo for someone who wants to reason precisely about first-sync latency or batching. If a
+  future need arises to expose implementation-specific timing/behavior to core (e.g. for a
+  startup-performance budget), it should be surfaced through an explicit signal (a return value, an
+  event) rather than encoded into a doc comment describing a different implementation's internals.
 - **Source:** PT-4483, review of #2771.
 
 ## adr-collab-ot-two-coordinate-systems: The editor keeps two named OT coordinate systems rather than unifying them
@@ -2039,7 +2025,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     and blocks the Select All shortcut while a limit is set;
   - an unknown limit — still loading, or the request failed — blocks copying for every text.
 
-  The Paratext 10 Studio patch supplies the actual rule by replacing the public "no limit" answer.
+  A Paratext 10 build supplies the actual rule by replacing the public "no limit" answer.
 - **Alternatives:**
   - **A private extension implementing the whole feature** — rejected: it cannot tell "no
     provider is installed" apart from "the answer just hasn't arrived yet."
@@ -3991,8 +3977,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   another web view. PT-4970 covers these by ending the hold once the editor's own save has
   finished. After visiting another tab and returning without typing, the editor has no claim until
   the next keystroke, so an update arriving then moves the caret.
-  A manual Send/Receive arms the same write gate (as of the 2026-10-22 Studio build,
-  `ParatextProjectSendReceiveService.cs`), so it should set `isSyncBlocked` and yield the same way,
+  A manual Send/Receive arms the same write gate (as of the 2026-10-22 Paratext 10 build), so it should set `isSyncBlocked` and yield the same way,
   but that has not been tested in the app.
   A merged chapter delivered more than `HIDE_GRACE_MS` after the gate clears can still lose to a
   keystroke, and that grace is unmeasured because the gate only arms in Paratext 10 builds. An open
@@ -5162,7 +5147,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     Send/Receive write gate does not apply.
   - **A backend answer to "is Send/Receive available?"**: the `paratextBibleSendReceive.isAvailable`
     command, registered next to the other Send/Receive commands. Core's stub service answers
-    `false`; the Paratext 10 Studio patch makes it answer `true`. A rejection means the answer is
+    `false`; a Send/Receive implementation makes it answer `true`. A rejection means the answer is
     unknown, not `false`: on a cold start the command may not be registered yet, so callers ask
     again or stay conservative (below). Only when it still cannot be answered once the backend is
     up does it count as unavailable, which fails toward today's behavior rather than toward
@@ -5216,16 +5201,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   after others synced: the Sync step's sync includes that project and fails again, and every
   automatic sync stays off. A per-project Send/Receive from Home or the Send/Receive dialog is the
   way out. Recording the first sync when at least one project succeeds needs per-project results
-  or a partial outcome in the sync-activity snapshot, which the Studio patch would have to report;
+  or a partial outcome in the sync-activity snapshot, which an implementation would have to report;
   that is follow-up work, not part of this decision. The renderer's `'pending'` write is a read-then-write, so a sync that finishes while
   the wizard is starting can be overwritten and the wizard reopens once more until the next
   success — rare, and the cost is one extra sync. Writing `'pending'` and the consent gate's
   `notYetSynced` (`adr-first-run-sync-consent`) together mean a never-synced user gets no automatic
-  sync; the switch-to-Power sync is the exception. The Studio patch must override
-  `IsSendReceiveAvailable` and re-apply over `ParatextProjectSendReceiveService.cs`, where
-  `isAvailable` joins the `RegisterRequestHandlerAsync` list and `IsSendReceiveAvailable` sits next
-  to code the patch also changes; a resolution that drops the override silently leaves this
-  feature off. Core's PR must merge first. When the wizard opens straight at the Sync step instead of step 1 is
+  sync; the switch-to-Power sync is the exception. An implementation must override
+  `IsSendReceiveAvailable`, or this feature stays off. When the wizard opens straight at the Sync step instead of step 1 is
   `adr-first-run-existing-registration-is-prefill` (amended 2026-10-29). Offering the sample project
   to never-synced users (PT-4333) builds on this state.
 - **Source:** PT-4327 (sub-task of PT-4323); design reviewed with the developer 2026-10-28.
@@ -6027,9 +6009,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the saved value (`InternetAccess.RawStatus`) and refuses when it is `VpnRequired` or `Disabled`.
   Every C# entry point that reaches Send/Receive or the DBL calls `ThrowIfBlocked` first. In core
   that is the DBL catalog fetch and install in `DblResourcesDataProvider`. Send/Receive is
-  implemented only in the Paratext 10 Studio patch (core's `ParatextProjectSendReceiveService`
-  commands are stubs that throw `PlatformUnimplementedException`), so the patch calls the gate in
-  each of its Send/Receive entry points. Registry traffic happens inside those two services, so it is
+  implemented outside core (core's `ParatextProjectSendReceiveService` commands are stubs that
+  throw `PlatformUnimplementedException`), so an implementation calls the gate in each of its
+  Send/Receive entry points. Registry traffic happens inside those two services, so it is
   covered by the same calls. `ThrowIfBlocked` localizes its message with a blocking papi round trip,
   so callers invoke it from their `Task.Run` worker, never on the JSON-RPC dispatch thread. The
   rejection is a localized message ending in the `(INTERNET_SERVICES_BLOCKED)` sentinel (the
@@ -6042,12 +6024,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   option** — rejected: a co-installed Paratext 9 reads the same file and would switch to "Disable
   ALL Internet use", and the option would then block ParatextData's other internet uses too, not
   just these services. **Wrap core's `syncProjects` / `breakSyncLock` registrations in the gate** —
-  rejected: the Studio patch replaces the whole registration block as well as the method bodies, so
-  the wrapper broke the patch without gating anything, and core's stubs reach no server.
+  rejected: an implementation replaces those stubs, so a wrapper in core would gate nothing, and
+  core's stubs reach no server.
 - **Consequences:** PT10 and a co-installed Paratext 9 now treat `VpnRequired` differently: PT10
   blocks these services everywhere, while PT9 keeps its location-dependent behavior. Send/Receive is
-  blocked only once the Studio patch calls the gate in `syncProjects`, `sendReceiveProjects`,
-  `getSharedProjects`, `breakSyncLock`, and its scheduled session sync; core cannot enforce it. A DBL
+  blocked only once an implementation calls the gate in each of its Send/Receive entry points; core
+  cannot enforce it. A DBL
   resource cannot be removed while the setting is on unless the catalog already loaded this session,
   because removal looks the resource up in the catalog — the same limitation as being offline. The
   setting governs ParatextData-backed services only — network use by the Node and Chromium
@@ -7273,9 +7255,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 
 - **Date:** 2026-09-17
 - **Status:** Accepted
-- **Context:** The backend handler for `paratextBibleSendReceive.sendReceiveProjects` (the Paratext
-  10 Studio overlay, outside this repository) runs one send/receive at a time and rejects a
-  concurrent call with a `FAILED_PRECONDITION` platform error before doing any work. A window's
+- **Context:** The backend handler for `paratextBibleSendReceive.sendReceiveProjects` (implemented outside
+  this repository) admits one run at a time and refuses a concurrent call, per the command's
+  contract. A window's
   close syncs the projects of the writable editors open in it, because nothing else can report them
   once it is gone; a switch to simple mode closes N−1 windows at once. One request per window meant
   the first ran and every sibling's was refused — each of those windows already closed and unable to
@@ -11228,13 +11210,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - Block SBA in the C# sync entry points too — not chosen: it would also stop existing schedules,
     which the decision deliberately leaves running.
   - Block SBA in the manual-only commands instead of in each UI — the extension's `runManualSync`,
-    or the C# `sendReceiveProjects` handler that Home calls directly. Scheduled syncs reach
-    `SendReceiveProjectsCore` through `SyncProjectsCore`, not through that handler, so this would
-    leave schedules running. A check in the extension sees only projects already on disk, so it
+    or the C# `sendReceiveProjects` handler that Home calls directly. Scheduled syncs do not
+    go through that handler, so this would leave schedules running. A check in the extension sees only projects already on disk, so it
     cannot cover Get; the C# handler can tell an SBA project from its project type without a local
     copy (`ScrTextExtensions.GetOpenBlockedReason(Enum<ProjectType>)`), so a gate there could cover
-    every manual caller. Not done: the Send/Receive service is patched in from the
-    paratext-10-studio repo, and these checks are temporary — they go once Platform.Bible can open
+    every manual caller. Not done: the Send/Receive service is implemented outside core, and these checks are temporary — they go once Platform.Bible can open
     SBA projects — so a gate would protect only surfaces added before then.
 - **Consequences:**
   - Until SBA projects are supported, a surface that offers to sync a project from a list or from
@@ -11248,8 +11228,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     for a placeholder tab.
   - `ScrTextExtensions.GetOpenBlockedReason` still never blocks `GetParatextProject`, so a schedule
     or a direct command can still sync an SBA project.
-- **Source:** PT-4704, Definition of Done item 11; design in
-  `.context/designs/2026-10-27-sync-consistency-design.md`.
+- **Source:** PT-4704, Definition of Done item 11.
 
 ## adr-scroll-group-hosted-in-main: The scroll group service is hosted in main, and each renderer keeps a predicting cache
 
@@ -12105,11 +12084,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   ships a permanent vestigial plug and relies on snapd tolerating a stale connection to a bogus
   target. A `post-refresh` hook that disconnects the stale plug — rejected: strict confinement has
   no `snapd-control`.
-- **Consequences:** paratext-10-studio *creates* `patches/app-builder-lib+26.7.0.patch` in this repo
-  from its own `repo-patches/paranext-core.patch`, to add mercurial snap parts to the same template.
-  A second core-owned patch at that same path would collide — the studio applies repo patches with
-  `git apply --3way`, which turns an add/add case into conflict markers written *into the patch
-  file*, leaving patch-package unable to parse it. **patch-package supports sequenced patches**
+- **Consequences:** A downstream product build creates `patches/app-builder-lib+26.7.0.patch` in
+  this repo to add its own snap parts to the same template. A second core-owned patch at that same
+  path would collide, leaving patch-package unable to parse the result. **patch-package supports sequenced patches**
   (`<pkg>+<version>+<NNN>+<description>.patch`), so this patch is named
   `app-builder-lib+26.7.0+002+rename-gnome-platform-plug.patch` and occupies a different path
   entirely. Both patches then apply in sequence to the same template — verified with the studio's
@@ -12240,9 +12217,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Status:** Accepted
 - **Context:** In Simple mode, `performStartupTasks` fired `paratextBibleSendReceive.syncProjects`
   ("sync every locally-known shared project") as soon as its settings gates passed
-  (`src/main/startup-tasks.ts`). In Paratext 10 Studio that command is served by the .NET data
-  provider; its Mercurial and DBL work saturates that process before the scripture PDP factories
-  finish initializing. Because extensions activate strictly sequentially (the awaited loop inside
+  (`src/main/startup-tasks.ts`). That command is served by the .NET data provider, and an
+  implementation's heavy backend work at activation can delay the scripture PDP factories finishing
+  initialization. Because extensions activate strictly sequentially (the awaited loop inside
   `activateExtensions` in `src/extension-host/services/extension.service.ts`), any extension awaiting
   the busy provider stalls `platform-scripture` behind it — and `platform-scripture` registers the Scripture
   Extender layering PDPF, the only factory advertising `platformScripture.USJ_Chapter`, which the
@@ -12259,14 +12236,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   own TSDoc) — rejected: sequential activation gives no guarantee that
   `paratextBibleSendReceive` activates *after* `platform-scripture`, so if it goes first its
   self-trigger starves the same factory — the identical bug, relocated into a repo core cannot test.
-  Paratext 10 Studio also *removed* its own `Task.Run(SyncProjects)` self-trigger precisely so core
-  would be the single trigger owner; self-triggering would undo that. The evidence is in the
-  `paranext/paratext-10-studio` repo at `repo-patches/paranext-core.patch` (lines 5334–5336 as of
-  commit `f779810`), in the hunk that patches
-  `c-sharp/Projects/SendReceive/ParatextProjectSendReceiveService.cs`: *"NOTE: startup auto-sync is
-  triggered by paranext-core itself (src/main/startup-tasks.ts, "Conditional autosync on startup"),
-  which calls the syncProjects papi command — so the patch no longer kicks off its own
-  Task.Run(SyncProjects) here (that would double-sync)."* **Defer until an existing
+  Core must also stay the single trigger owner, since a second trigger would double-sync.
+  **Defer until an existing
   "workspace ready" signal** — rejected: none exists. `all-extensions-activated` is a performance
   mark emitted only under `PT_STARTUP_MARKS`, at the end of `activateExtensions` in
   `src/extension-host/services/extension.service.ts`, not a network event.
@@ -12287,8 +12258,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   written this way so the guarantee does not silently depend on that arrangement holding.
 - **Consequences:** Core is the single owner of startup-sync ordering, and the gate is
   mechanism-agnostic — it holds regardless of which contention inside the .NET provider is
-  responsible, which matters because that contention is not fully pinned down (the obvious
-  read-loop-blocking explanation was real but was already fixed in Studio, verified 2026-08-16). The
+  responsible, which matters because that contention is not fully pinned down. The
   startup sync can now be delayed by up to 120 s on a pathological boot. **Power mode is knowingly
   left ungated** and retains the same latent race: its freshness window is anchored to
   window-interactive time, so charging a readiness wait against it could silently *drop* a legitimate
@@ -12449,8 +12419,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   directly — but carried only `{ isSyncing, projectIds }`. Those paths therefore completed with no
   observable outcome, and `useSyncStatus` could only report `unknown` when one ended.
   `adr-toolbar-sync-status-is-local` names this gap and calls a semaphore-derived signal "the proper
-  general fix"; that signal exists, and PT-4569 adds the missing verdict to it (the companion
-  Paratext 10 Studio sub-task, PT-4570, populates it).
+  general fix"; that signal exists, and PT-4569 adds the missing verdict to it (a Paratext 10 build
+  populates it).
 - **Decision:** Add an optional coarse `outcome` — `'succeeded' | 'failed'` — to the activity
   snapshot (C# `SyncOutcome?` on `SyncActivityState`; TS `SyncActivitySnapshot.outcome`). It
   describes the most recently completed run in the backend process: absent while a run is in
@@ -12458,7 +12428,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `getSyncActivity` read until the next run opens. A cancelled run reports `failed`. Absent means
   "this build cannot say" — a build predating the field, no run completed yet, or a run in flight —
   and no consumer may read it as either verdict. The field is optional in core's seam declaration,
-  as `SyncState.syncingProjectIds` was, so core merges ahead of the Studio build that populates it.
+  as `SyncState.syncingProjectIds` was, so core merges ahead of the build that populates it.
   In the renderer, `readSyncActivitySnapshot` (`sync-activity-service.ts`) reads it field by field —
   an unrecognized value is logged and dropped while `isSyncing` and `projectIds` still apply — the
   store drops it whenever `isSyncing` is true. Where both signals carry a verdict, `useSyncStatus`
@@ -12492,7 +12462,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   rejected: a consumer that seeds after the run ended (a renderer reload) would never learn it.
   **Keeping the outcome across later runs** — rejected: it would sit beside `isSyncing: true`
   describing a different run. **A third positional record parameter** — rejected: it changes the
-  constructor and generated `Deconstruct` that the out-of-repo Studio patch compiles against, where
+  constructor and generated `Deconstruct` that an out-of-repo implementation compiles against, where
   an `init` property does not. **Rejecting a snapshot whose outcome is unrecognized** — rejected: it
   would discard a live `isSyncing` with it, the all-or-nothing defect
   `adr-toolbar-sync-status-is-local` follow-up 5 records against `isValidSyncState`. **Latching
@@ -12505,7 +12475,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   report one verdict covering both, at the cost of a deep sync on the project being left.
 - **Consequences:** An activity-only sync now ends in `synced` or `failed` on a build that reports
   the outcome, and still in `unknown` on one that does not. Ordering the two verdicts depends on the
-  Studio build populating `completedAt` as well as `outcome`; a build reporting neither behaves as it
+  an implementation populating `completedAt` as well as `outcome`; a build reporting neither behaves as it
   did before, with the claim's verdict standing. This does not close
   `adr-toolbar-sync-status-is-local` follow-up 1 (those paths still raise no claim) or the
   overlapping sync notifications recorded there, which still fall short of reporting sync status
@@ -12575,9 +12545,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     extension's session-boundary syncs call the C# commands without the queue. The queue waits for
     them through the activity signal and also re-reads `getSyncActivity` every 30 s while anything is
     waiting, so a missed idle edge delays the next run by at most 30 s and cannot hang it.
-  - **Busy refusals are retried on a marker.** The C# semaphore is also held briefly with the
-    activity already idle (the shared-project list fetch, a run's closing project-list refresh).
-    The backend's two busy refusals keep their codes (`FAILED_PRECONDITION` / `UNAVAILABLE`) and end
+  - **Busy refusals are retried on a marker.** The backend can refuse while its activity signal
+    already reads idle. The backend's two busy refusals keep their codes (`FAILED_PRECONDITION` / `UNAVAILABLE`) and end
     their message with ` (SYNC_BUSY)`. The queue retries only on that marker, with backoff; while
     the activity signal reports no sync, after about 2 minutes of retrying (the retry delays
     count toward it) it rejects the waiting requests with the last error. A busy refusal is never
@@ -12592,17 +12561,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     still waits for the sync's update, bounded by a timeout that restarts for each run that holds
     the resource; that wait cannot be cancelled, and the sync side never waits at all. An install
     waits only for the running run, never a waiting one.
-  - **The queue is in memory** and is dropped at quit; rows are plain again on restart. The
-    extension host is killed in `will-quit` without deactivating, so core's shutdown tasks drop the
-    queue's waiting requests first (`paratextBibleSendReceive.dropSyncQueue`, bounded), before
-    cancelling the running sync — a queued run must not start and make the shutdown sync fail as
-    busy. Closing the last window on macOS runs the shutdown tasks while the app stays resident:
-    core drops the waiting requests and pauses the queue, and when a window opens again in the same
-    process core sends `resumeSyncQueue`.
+  - **The queue is in memory** and is dropped at quit; rows are plain again on restart. Core's
+    shutdown tasks drop the queue's waiting requests before cancelling the running sync — a queued
+    run must not start and make the shutdown sync fail as busy. Closing the last window on macOS
+    pauses the queue until a window opens again.
   - **No fallbacks for a missing command.** Callers do not fall back when a sync command is
-    absent, so the three pull requests (core, Studio, internal extensions) must ship together. As of
-    2026-11-03, planned: merge them on the same day, in the order core, Studio,
-    internal-extensions.
+    absent, so the core and implementation sides must ship together.
 - **Alternatives:**
   - *Queue in C#.* Would make it authoritative for every path, but puts UI-shaped policy (source
     kinds, per-project result routing, the Cancel question) in the backend and needs a Studio build
@@ -12633,9 +12597,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   retrying the waiting requests reject with the last error; `INTERNAL` is never retried); a sync
   skips a resource with an open user install or removal instead of waiting, so only a user write
   waits, and that wait is bounded and cannot be cancelled; quit drops the waiting requests first,
-  the extension host is killed in `will-quit`, and on macOS closing the last window pauses the
-  queue until a window opens again (`resumeSyncQueue`); the fallbacks for a missing command are
-  gone, so the three pull requests must ship together; the snapshot carries `sendingProjectIds`
+  and on macOS closing the last window pauses the queue until a window opens again; the fallbacks
+  for a missing command are gone, so both sides must ship together; the snapshot carries `sendingProjectIds`
   (sent, not yet accepted; a busy refusal moves them back to waiting and fires; a run retried during
   a busy streak stays waiting until accepted) and `runningProjectIds`, and a run is announced only
   once the backend accepted it; consent applies to automatic callers except the Simple to Power
@@ -12646,16 +12609,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Date:** 2026-10-13
 - **Status:** Accepted
 - **Context:** A sync can surface in two persistent places: core's toolbar sync indicator (Simple
-  mode only; fed by the dotnet sync-activity signal) and the dotnet process's in-progress toast
-  with Cancel (owned by the Paratext 10 patch). In Simple mode both appeared for the same sync —
-  two cancellable surfaces that do not know about each other. A first attempt suppressed the toast
-  inside the patch by caching `platform.interfaceMode` in the dotnet process. Review rejected it:
-  the callers already know the mode, and the cache added its own state machine (seed and refresh
-  loops, a coalescing gate, read tickets, a settings-change subscription, a mid-sync reconcile)
-  whose races were most of that review's blockers — a reconcile that double-created toasts, a
-  cancelled sync resurrecting its toast, a mode sampled outside the lock — plus an unknown-mode
-  default opposite to the renderer's and a test-fixture subscription leak. It was also a standing
-  conflict against a public file, carried in a private patch.
+  mode only; fed by the dotnet sync-activity signal) and an in-progress toast with Cancel owned by
+  the Send/Receive implementation. In Simple mode both appeared for the same sync — two
+  cancellable surfaces that do not know about each other. Having the backend track the interface
+  mode itself was rejected: the callers already know the mode, and tracking it in the backend
+  would add its own state and race surface.
 - **Decision:** One persistent surface per mode: the indicator in Simple mode, the toast in Power
   mode. The caller decides, per call, through `syncProjects`' optional
   `suppressProgressNotification` (default `false`). It hides only the persistent in-progress toast;
@@ -12673,36 +12631,30 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   rejected shapes do not compile, and the C# stub tests pin both the accepted and the rejected wire
   shapes. Core today: `main/startup-tasks.ts` passes `true`; `syncOnProjectSwitch` passes `true`
   only for a known `'simple'` and omits it otherwise; the first-run consent step omits it (the
-  wizard covers the indicator). The Send/Receive extension, as of 2026-10-20 only in
-  paranext/paratext-bible-internal-extensions#206 (open, unmerged), sends every call through
-  `sendSyncProjects`: `syncOpenProjects` passes `true` only for a known `'simple'`;
-  `syncScheduledProjects` (the interval engine and the session syncs) omits it, since those run only
-  in Power mode, and the engine re-checks the mode at fire time. Core's Power-mode startup trigger
-  of the session sync likewise re-reads the mode before each boot-race retry and skips unless it is
-  still `'power'`. An implementation must not honor the flag without also raising the sync-activity
+  wizard covers the indicator). Callers that run only in Power mode omit it. Core's Power-mode
+  startup trigger of the session sync re-reads the mode before each boot-race retry and skips
+  unless it is still `'power'`. An implementation must not honor the flag without also raising the sync-activity
   signal for the run.
-- **Alternatives:** **Cache the mode in the dotnet process** — rejected for the reasons above. **A
-  core `protected virtual` hook the patch overrides** (`ShouldShowPersistentSyncToast`) — removed:
-  nothing overrode it, and a per-call flag needs no per-run state on the class. **Reuse
+- **Alternatives:** **Track the mode in the dotnet process** — rejected for the reasons above. **A
+  core hook an implementation overrides** — rejected: a per-call flag needs no per-run state on the
+  class. **Reuse
   `suppressNotification` on `syncProjects`** — rejected: it would also hide the failure toasts.
   **Treat an unknown mode as Simple** (as `useIsPowerMode()` does) — rejected for this decision:
   the toolbar indicator falls back to the last known mode, not to Simple, so it can be absent.
-- **Consequences:** This change and the patch that implements the flag must merge together: Studio
-  builds core `main` unpinned, and a one-parameter `SyncProjects` rejects the two-argument
-  Simple-mode calls. Accepted costs: a mode change mid-sync is not reconciled (Simple→Power leaves
+- **Consequences:** This change and an implementation of the flag must land together: a
+  one-parameter `SyncProjects` rejects the two-argument Simple-mode calls. Accepted costs: a mode change mid-sync is not reconciled (Simple→Power leaves
   that sync with no persistent surface; Power→Simple shows both); the outgoing `sendReceiveProjects`
   half of a project switch, and Home's per-project Sync/Get (`sendReceiveProjects`, reachable in
   Simple mode from the toolbar picker's "More projects…"), still show both in Simple mode; the
-  first-run consent sync keeps the toast. Until #206 merges, the extension's `syncOpenProjects`
-  also shows both in Simple mode. A flagged `syncOpenProjects` that fails shows its failure twice:
-  its claim turns the indicator to "Sync failed" and the dotnet failure toast still shows. The
+  first-run consent sync keeps the toast. A flagged sync that fails shows its failure twice: its
+  claim turns the indicator to "Sync failed" and the dotnet failure toast still shows. The
   extension host and the renderer read the mode independently, and the renderer's
   `useInterfaceMode` reports its last known mode as known after a failed read (so that simple-only
   UI is not hidden for the session); if that read fails with a stale `'power'` while the setting is
   `'simple'`, the indicator is not mounted but a host-side caller passes `true`, and the sync has no
   progress surface. That needs two independent read failures in a set order, so it is accepted
   rather than closed by an "unknown" state in the hook.
-- **Source:** PT-4398; paranext/paratext-10-studio#177 and its review.
+- **Source:** PT-4398 and its review.
 
 ## adr-tab-bar-drop-zone-app-side-target: The whole tab bar accepts tab drops through an app-registered rc-dock drop target, not a patched or stretched rc-dock tab
 
@@ -13311,7 +13263,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Status:** Accepted
 - **Amended 2026-10-13:** Follow-up 2 is decided in `adr-sync-surface-per-interface-mode`: the
   parameter is `suppressProgressNotification` on `syncProjects`, declared in core and implemented by
-  the Paratext 10 patch, not added by the patch alone. The overlap table and the paragraph saying
+  a Send/Receive implementation, not added by the implementation alone. The overlap table and the paragraph saying
   `syncProjects` has no such parameter describe the state before that decision.
 - **Context:** PT-4336 NN-4 asks for a single truthful sync status with a one-click cancel. Two
   obstacles surfaced while implementing PT-4348. First, the existing toolbar button's only action was
@@ -13364,22 +13316,17 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   failure (per-project conflicts, `failureMessage`, warnings) lives only in the sync status web view,
   so the popover keeps a link to it via `paratextBibleSendReceive.openSyncStatus` — this decision
   removes that command from the button's CLICK, not from the product. **A second sync surface exists outside core's tree, and it overlaps this one on most
-  syncs.** As of 2026-08-18, Paratext 10 Studio carries (in its unmerged `repo-patches/paranext-core.patch`)
-  a C#-side sync toast in `ParatextProjectSendReceiveService`, tracked by `_syncNotificationId` and
-  created by `RunWithSyncNotification`. Traced through that patch: `RunWithSyncNotification` defaults
-  `showNotification` to `true`; `SyncProjects` omits the argument entirely, so the `syncProjects` path
-  always toasts; and `SendReceiveProjects` derives it from a `suppressNotification` parameter that
-  defaults to `false`. Only the open S/R dialog opts out. The toast is `Duration = 0` (persistent) with
-  `ClickCommand = "paratextBibleSendReceive.cancelSync"`, i.e. the same cancel affordance this popover
-  offers. The resulting overlap in Simple mode:
+  syncs.** A second persistent progress surface, owned by the Send/Receive implementation, can
+  appear for the same sync, with the same cancel affordance this popover offers. The resulting
+  overlap in Simple mode:
 
-  | Sync | C# toast | This button | Result |
+  | Sync | Implementation's progress surface | This button | Result |
   | --- | --- | --- | --- |
-  | Simple-mode startup (`startup-tasks.ts` → `syncProjects`) | yes | no claim | toast only |
-  | Picker `syncOnProjectSwitch` (direct dotnet) | yes | no claim | toast only |
+  | Simple-mode startup (`startup-tasks.ts` → `syncProjects`) | yes | no claim | surface only |
+  | Picker `syncOnProjectSwitch` (direct dotnet) | yes | no claim | surface only |
   | Scheduled / auto-sync engine (`runSync` → `syncProjects`) | yes | claims | **both** |
   | Manual hamburger / background (`sendReceiveProjects`) | yes | claims | **both** |
-  | Open S/R dialog (`suppressNotification: true`) | no | claims | button only |
+  | Open S/R dialog (suppressed) | no | claims | button only |
 
   **A second cancel surface also exists INSIDE core.**
   `extensions/src/platform-scripture-editor/src/sync-blocked-banner.component.tsx` renders its own
@@ -13394,15 +13341,15 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   defect (a spent cancel still reading as armed in the other surface) is what a follow-up should fix,
   by having both read one piece of cancel-requested state.
 
-  Two consequences worth carrying forward. First, the C# service is *broader* coverage than this
-  button, not narrower: it sits where every sync converges on the `_sendReceiveSemaphore`, so it sees
-  the direct-command syncs this button is blind to — which is the same reason a semaphore-derived
-  signal is the proper general fix. Second, each surface is individually sound; Power mode does not
-  render this button at all, so the toast is its sole truthful indicator there. The defect is
-  specifically the **Simple-mode overlap**, not the toast's existence. Note also that suppressing the
-  toast is only wired for `sendReceiveProjects`; `syncProjects` has no such parameter, so quieting the
-  scheduled path needs a C# change in Studio's patch plus a contract addition in both copies of the
-  Send/Receive declaration. NN-4's "a single, truthful notification" is therefore not achieved in the
+  Two consequences worth carrying forward. First, the implementation's surface is *broader*
+  coverage than this button, not narrower: it sits where every sync converges, so it sees the
+  direct-command syncs this button is blind to — which is the same reason a backend-derived signal
+  is the proper general fix. Second, each surface is individually sound; Power mode does not render
+  this button at all, so the implementation's surface is its sole truthful indicator there. The
+  defect is specifically the **Simple-mode overlap**, not that surface's existence. Note also that
+  suppression was wired only for `sendReceiveProjects` at the time; quieting the scheduled path
+  needs an implementation change plus a contract addition in both copies of the Send/Receive
+  declaration. NN-4's "a single, truthful notification" is therefore not achieved in the
   shipped product by this decision alone, and the remaining work is cross-repo rather than a change to
   this component.
   One more consequence of the status resting on `resultStatus`: the green check is decided by the
@@ -13418,7 +13365,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   re-synced, which is the failure direction this whole entry chooses everywhere else.
 
   **A pending Cancel cannot be settled by the project ids.** Upstream derives `syncingProjectIds`
-  from live, ref-counted per-project claims (`sync-state.ts` `initSyncState`), and a single
+  from live, ref-counted per-project claims (in the Send/Receive extension's types), and a single
   continuous `isSyncing: true` window spans however many overlapping claims the sync paths take out.
   A project can therefore release and re-claim without a new sync having started, so "an id this
   cancel did not cover" is not evidence of a different sync and cannot re-arm Cancel. The button
@@ -13432,10 +13379,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   deliberately out of this decision's scope and will not happen on their own.
   1. *Close the Simple-mode startup-sync blind spot* — route `main/startup-tasks.ts` and the picker's
      `syncOnProjectSwitch` through a claiming wrapper, or land upstream PT-4214. Owner: core.
-  2. *Achieve NN-4's "single, truthful notification"* — suppress the C# toast on the paths this
-     button covers. Needs a `suppressNotification` parameter on `syncProjects` in Studio's
-     `repo-patches/paranext-core.patch`, plus the matching contract addition in BOTH copies of the
-     Send/Receive declaration. Owner: whoever owns Studio's patch — this cannot be done from core.
+  2. *Achieve NN-4's "single, truthful notification"* — suppress the implementation's toast on the paths this
+     button covers. Needs a suppression parameter on `syncProjects` (an implementation change),
+     plus the matching contract addition in BOTH copies of the Send/Receive declaration. Owner:
+     whoever owns the implementation — this cannot be done from core.
   3. *Reconcile the two in-core cancel surfaces* — share one piece of cancel-requested state between
      this popover and `sync-blocked-banner.component.tsx`. Owner: core.
   4. *Make a new sync episode provable* — add a monotonic episode id to `SyncState` so a pending
@@ -13889,13 +13836,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `adr-sba-not-syncable-from-dialog-or-home`). The rule is in `Paranext-Core-Patterns.md`
     ("Projects that cannot be opened").
   - While an SBA is being synced, a write to it reports `SR_EDIT_BLOCKED` before the reason.
-  - **Pending in other repos (as of 2026-09-29):** Studio's Send/Receive service does not yet fill
-    `SharedProjectInfo.unsupportedReason` (the `Enum<ProjectType>` overload is for it), so a
-    server-only SBA shows no reason until it is downloaded. Studio's Compare-versions revision reads
-    (`CompareVersionsMethods.GetBaseVersionText` and `GetTextForRevision`, which Studio's core patch
-    adds and its `ParatextProjectSendReceiveService` calls on the `ScrText` directly) bypass the C#
-    guards, and the compare view in `paratext-bible-internal-extensions` does not yet turn the
-    sentinel into the reason. All three are for the Studio and internal-extensions PRs.
+  - **Implementation obligations (as of 2026-09-29):** a Send/Receive implementation is expected to
+    fill `SharedProjectInfo.unsupportedReason` (the `Enum<ProjectType>` overload is for it), or a
+    server-only SBA shows no reason until it is downloaded; and any read path it adds that bypasses
+    the C# guards must apply the same gate and turn the sentinel into the reason.
   - **Known gaps:**
     - A command invoked with an unsupported project id opens the placeholder, and in Simple mode
       Column 3 follows it until the user switches projects.
@@ -13985,16 +13929,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   product decided that the live Usersnap integration is Paratext 10 only (PT-4530, question 13).
   Usersnap's space and project keys are write-only client keys, so they are not secrets, but they
   identify one product's Usersnap space and do not belong in a public repo that other products build
-  on. Paratext 10 already carries its product-specific changes to core as a repo patch.
+  on. Paratext 10 carries its product-specific changes to core separately.
 - **Decision:** Core keeps the Usersnap service and commands (`initializeUsersnapApi` and
   `openUsersnapForm` in `src/renderer/services/usersnap.service.ts`) but ships the
   `USERSNAP_SPACE_API_KEY`, `USERSNAP_PROJECT_REPORT_ISSUE_API_KEY` and
   `USERSNAP_PROJECT_SUBMIT_IDEA_API_KEY` constants in `src/shared/data/platform.data.ts` empty, and
   no items in the `platform.helpFeedback` menu group (`src/extension-host/data/menu.data.json`).
-  Paratext 10's `repo-patches/paranext-core.patch` (in the `paratext-10-studio` repo) sets the keys
-  and re-adds the two items, `platform.usersnapSubmitIdea` and `platform.usersnapReportIssue`; as of
-  2026-09-24 that patch change is paratext-10-studio PR #194, open and stacked on paranext-core
-  PR #2855. The
+  The product supplies the keys and the Help items. The
   main-process display-media handler that serves the widget's native screenshot is registered only
   when the space key is set (`registerDisplayMediaRequestHandler` in
   `src/main/services/display-media-request.util.ts`), and it serves only the window's top frame
@@ -14011,10 +13952,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   The exact-equality main-menu pins in
   `src/extension-host/services/menu-data.service-host.contributions.test.ts` expect the two
   feedback items exactly when `USERSNAP_SPACE_API_KEY` is set, so they hold in core and in a
-  patched build alike; the empty `platform.helpFeedback` group and the
+  product build alike; the empty `platform.helpFeedback` group and the
   `%mainMenu_feedbackForm_screenshot%` / `%mainMenu_feedbackForm_textArea%` labels stay in core as
-  anchors for the patch. Any core change touching a file the patch edits requires regenerating the
-  Paratext 10 patch.
+  anchors for the product's items.
 - **Source:** PT-4558 (PR #2855).
 
 ## adr-usj-location-types-come-from-scripture-utilities: `platform-bible-utils` re-exports the USJ document-location types instead of declaring its own copy
