@@ -45,6 +45,7 @@ export const localizationService = createSyncProxyForAsyncObject<ILocalizationSe
       projectId,
       replacements,
       locales,
+      savedWebView,
     }: LocalizedProjectTitleOptions): Promise<string> {
       const [projectName, titleFormat] = await Promise.all([
         (async () => {
@@ -65,6 +66,14 @@ export const localizationService = createSyncProxyForAsyncObject<ILocalizationSe
           }
         })(),
       ]);
+
+      // `undefined` means the name could not be read; a blank name is the project's own answer
+      if (
+        projectName === undefined &&
+        savedWebView?.projectId === projectId &&
+        savedWebView.title?.trim()
+      )
+        return savedWebView.title;
 
       return formatProjectTitle(titleFormat, projectId, projectName, replacements);
     },

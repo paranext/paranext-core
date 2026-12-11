@@ -32,7 +32,11 @@ export class InventoryWebViewProvider implements IWebViewProvider {
     const projectId = getWebViewOptions.projectId || savedWebView.projectId || undefined;
 
     const title = projectId
-      ? await papi.localization.getLocalizedProjectTitle({ localizeKey: this.titleKey, projectId })
+      ? await papi.localization.getLocalizedProjectTitle({
+          localizeKey: this.titleKey,
+          projectId,
+          savedWebView,
+        })
       : formatReplacementString(
           await papi.localization.getLocalizedString({ localizeKey: this.titleKey }),
           { projectName: '' },

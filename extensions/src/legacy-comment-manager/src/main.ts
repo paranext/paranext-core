@@ -77,6 +77,7 @@ class CommentListWebViewFactory extends WebViewFactory<typeof commentListWebView
           localizeKey: '%webView_legacyCommentManager_commentList_titleWithProject%',
           projectId,
           replacements: { commentListTitle: baseTitle },
+          savedWebView,
         })
       : baseTitle;
 

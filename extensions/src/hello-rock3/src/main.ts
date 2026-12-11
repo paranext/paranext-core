@@ -121,6 +121,7 @@ class HelloRock3ProjectWebViewFactory extends WebViewFactory<
         ? await papi.localization.getLocalizedProjectTitle({
             localizeKey: '%helloRock3_project_titleWithProject%',
             projectId,
+            savedWebView,
           })
         : 'Hello Third Rock Project',
       ...savedWebView,
@@ -220,6 +221,7 @@ const helloRock3ProjectViewerProvider: IWebViewProviderWithType = {
         ? await papi.localization.getLocalizedProjectTitle({
             localizeKey: '%helloRock3_projectViewer_titleWithProject%',
             projectId,
+            savedWebView,
           })
         : 'Hello Third Rock Project Viewer',
       ...savedWebView,
