@@ -144,3 +144,28 @@ export function readReports(
   if (reports.length === 0) throw new Error(`None of the ${files.length} report(s) could be read`);
   return reports;
 }
+
+/**
+ * The number of runs `--window` asks for.
+ *
+ * @throws When it is not a positive whole number.
+ */
+export function parseWindow(value: string): number {
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new Error(`--window must be a positive whole number of runs, not "${value}"`);
+  }
+  return Number(value);
+}
+
+/**
+ * The time `--now` names, as an ISO string.
+ *
+ * @throws When it is not a date.
+ */
+export function parseNow(value: string): string {
+  const time = Date.parse(value);
+  if (!/^\d{4}-\d{2}-\d{2}/.test(value) || Number.isNaN(time)) {
+    throw new Error(`--now must be an ISO date such as 2026-01-05T08:00:00Z, not "${value}"`);
+  }
+  return new Date(time).toISOString();
+}

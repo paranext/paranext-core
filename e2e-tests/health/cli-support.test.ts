@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { type GitHubGet } from './changes';
 import {
   parseCommandLine,
+  parseNow,
+  parseWindow,
   readLabeledIssues,
   readReports,
   selectHistory,
@@ -158,5 +160,25 @@ describe('readReports', () => {
       readReports(['broken-1.json', 'broken-2.json'], readJson, (m) => warnings.push(m)),
     ).toThrow(/None of the 2 report/);
     expect(warnings).toHaveLength(2);
+  });
+});
+
+describe('parseWindow', () => {
+  it('accepts a positive whole number', () => {
+    expect(parseWindow('14')).toBe(14);
+  });
+
+  it.each(['7d', '0', '-1', 'abc', '', '1.5'])('rejects "%s", naming the option', (value) => {
+    expect(() => parseWindow(value)).toThrow(/--window/);
+  });
+});
+
+describe('parseNow', () => {
+  it('accepts an ISO date', () => {
+    expect(parseNow('2026-01-05T08:00:00Z')).toBe('2026-01-05T08:00:00.000Z');
+  });
+
+  it.each(['nonsense', '', '2026-13-45'])('rejects "%s", naming the option', (value) => {
+    expect(() => parseNow(value)).toThrow(/--now/);
   });
 });

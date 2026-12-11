@@ -29,7 +29,14 @@ import {
   readMovingDependencies,
   withPullRequests,
 } from './changes';
-import { parseCommandLine, readLabeledIssues, readReports, selectHistory } from './cli-support';
+import {
+  parseCommandLine,
+  parseNow,
+  parseWindow,
+  readLabeledIssues,
+  readReports,
+  selectHistory,
+} from './cli-support';
 import { renderDigest } from './digest';
 import { type PlaywrightReport, toRunRecord } from './ingest';
 import { type IssueAction, planIssues } from './issues';
@@ -122,6 +129,7 @@ function readMovingDependenciesSafely(): MovingDependency[] {
 async function report(options: Options): Promise<void> {
   const suite = SUITE;
   const historyDirectory = required(options, 'history');
+  const branch = options.branch ?? 'main';
   const history = selectHistory(
     fs
       .readdirSync(historyDirectory)
@@ -138,11 +146,18 @@ async function report(options: Options): Promise<void> {
         }
       }),
     suite,
-    options.branch ?? 'main',
+    branch,
     process.env.GITHUB_REPOSITORY,
   );
-  if (history.length === 0) throw new Error(`No ${suite} runs in ${historyDirectory}`);
-  const health = analyzeSuite(history, options.window ? { window: Number(options.window) } : {});
+  if (history.length === 0) {
+    throw new Error(
+      `No ${suite} runs of ${process.env.GITHUB_REPOSITORY ?? 'any repository'} on branch ${branch} in ${historyDirectory}`,
+    );
+  }
+  const health = analyzeSuite(
+    history,
+    options.window ? { window: parseWindow(options.window) } : {},
+  );
   // The map is checked against its type by `e2e-recommendations.test.ts`
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   const sources = readJson(
@@ -175,7 +190,7 @@ async function report(options: Options): Promise<void> {
       );
       return [...own, ...fromDependencies.flat()];
     },
-    options.now ?? new Date().toISOString(),
+    options.now ? parseNow(options.now) : new Date().toISOString(),
   );
   fs.writeFileSync(required(options, 'out'), `${JSON.stringify(built, undefined, 2)}\n`);
   built.incidents
@@ -251,9 +266,11 @@ async function main(argv: string[]): Promise<void> {
     case 'board':
       board(options);
       break;
-    default:
+    case 'digest':
       process.stdout.write(`${renderDigest(readReport(options), options['board-url'])}\n`);
       break;
+    default:
+      throw new Error(`Unknown command "${command}"`);
   }
 }
 
