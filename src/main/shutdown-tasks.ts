@@ -688,10 +688,10 @@ async function performSimpleModeShutdownSync(): Promise<void> {
 
 /**
  * Power mode: triggers the S/R extension's session-boundary sync for the projects scheduled "On
- * startup/shutdown". The extension owns selecting that subset (from its schedule store), running
- * the sync, and — deliberately — NOT surfacing conflicts, since the app is closing and there's no
- * UI left to show them in (PT9 parity). Core only triggers it and bounds the wait with the same
- * scaffold Simple mode uses, logging the reported outcome.
+ * startup/shutdown". The extension decides which projects that covers and runs the sync, and —
+ * deliberately — does NOT surface conflicts, since the app is closing and there's no UI left to
+ * show them in (PT9 parity). Core only triggers it and bounds the wait with the same scaffold
+ * Simple mode uses, logging the reported outcome.
  *
  * There is deliberately no boot-race retry here, unlike startup
  * (`requestSessionSyncWithBootRetry`). A shutdown boot race is near-impossible: this only runs when
