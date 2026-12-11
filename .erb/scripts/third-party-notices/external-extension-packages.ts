@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { compareByNameThenVersion, compareStrings } from './compare';
+import { compareByNameThenVersion, compareStrings, npmKey } from './compare';
 import type { ItemizedCheckout } from './external-extensions';
 import { platformProvidedPackages } from './platform-provided';
 import { messageOf } from './read-json';
@@ -259,11 +259,11 @@ export function mergeCheckoutPackages(
   corePackages: ShippedPackage[],
   collected: CheckoutPackages[],
 ): ShippedPackage[] {
-  const seen = new Set(corePackages.map((pkg) => `${pkg.name}@${pkg.version}`));
+  const seen = new Set(corePackages.map(npmKey));
   const added = collected
     .flatMap((entry) => entry.packages)
     .filter((pkg) => {
-      const id = `${pkg.name}@${pkg.version}`;
+      const id = npmKey(pkg);
       if (seen.has(id)) return false;
       seen.add(id);
       return true;

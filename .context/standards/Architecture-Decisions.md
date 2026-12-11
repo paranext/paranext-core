@@ -11610,6 +11610,44 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
 
+## adr-shipped-audit-queries-bulk-advisory-endpoint: `audit:shipped` sends every shipped row to npm's bulk advisory endpoint in one query, not through `npm audit`
+
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** `npm run audit:shipped` (`.erb/scripts/audit-shipped.util.ts`) checks the npm
+  packages the installers ship: the notices lock's npm rows plus Electron. Core's check ran
+  `npm audit` on core's lockfile and kept the advisories on shipped rows. The check was extended to
+  the extension zips paratext-10-studio packs from other repositories, whose packages exist here
+  only as `name@version` lists in Studio's rendered notices, with no lockfile for `npm audit` to
+  read. `npm audit` itself sends a lockfile's packages to the registry's bulk advisory endpoint
+  (`/-/npm/v1/security/advisories/bulk`), which takes `{ name: [versions] }`.
+- **Decision:** One direct POST to that endpoint covers core's rows and every zip's rows, and each
+  target reports the advisories on its own rows. An empty answer must not read as clean, so the
+  query is guarded by:
+  - a canary row (`minimist@1.2.5`) whose long-published advisory must come back;
+  - a 60 s timeout;
+  - strict parsing of the answer, so any other shape fails the run.
+- **Alternatives:** **Keep `npm audit` for core and query directly only for the zips** — two code
+  paths with different failure modes feeding one report; one query gives the check one way of
+  failing. **Build a synthetic lockfile so `npm audit` can read the zips' lists** — built first and
+  then replaced: a lockfile holds one version of a name per folder, so a second version needed a
+  placeholder holder package and reserved names, all to reach the endpoint the script can query
+  directly.
+- **Consequences:**
+  - npm's registry, proxy and certificate settings don't apply to the query. Behind a proxy, set
+    `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`.
+  - The run exits 2 whenever the check can't be completed or trusted, which the direct query
+    gives new ways to happen: for example, the canary's advisory doesn't come back, the query
+    times out, or the endpoint can't be reached or answers with an error or an unexpected shape.
+    It also exits 2 when something is not covered.
+  - A prerelease, or a version `semver.valid` rejects, is listed as not audited and doesn't change
+    the exit code: the endpoint leaves prereleases outside ordinary advisory ranges and can answer a
+    version it can't parse with nothing. Other versions are sent as `semver.valid` writes them.
+  - The scripture-editors packages core links are checked by name and version like any other row;
+    `npm audit` on core's lockfile skipped them as links.
+  - **Revisit** if npm changes or retires the bulk advisory endpoint, or withdraws or re-keys the
+    canary's advisory (then pick another long-published advisory and update `CANARY`).
+
 ## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
 
 - **Date:** 2026-11-18

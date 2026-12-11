@@ -1,8 +1,8 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import { compareStrings, compareVersions } from './compare';
+import { compareStrings, compareVersions, npmKey } from './compare';
 import { readJsonFile } from './read-json';
-import type { Lock, ReportRow } from './types';
+import type { Lock, NpmRow, ReportRow } from './types';
 
 /**
  * Builds the committed lock sidecar.
@@ -208,11 +208,7 @@ export function diffLock(expected: Lock, actual: Lock): string[] {
  *
  * @returns Human-readable drift descriptions, naming the package(s); empty means no drift
  */
-export function diffShippingSet(
-  lock: Lock,
-  currentNpmPackages: { name: string; version: string }[],
-): string[] {
-  const npmKey = (p: { name: string; version: string }) => `${p.name}@${p.version}`;
+export function diffShippingSet(lock: Lock, currentNpmPackages: NpmRow[]): string[] {
   const lockedNpm = lock.packages.filter((p) => p.ecosystem === 'npm');
   const before = new Set(lockedNpm.map(npmKey));
   const after = new Set(currentNpmPackages.map(npmKey));

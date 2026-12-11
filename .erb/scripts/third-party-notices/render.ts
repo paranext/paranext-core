@@ -8,7 +8,7 @@
  */
 
 import * as crypto from 'crypto';
-import { compareByNameThenVersion, compareStrings } from './compare';
+import { compareByNameThenVersion, compareStrings, npmKey } from './compare';
 import { canonicalText } from './corpus';
 import { parseDeclared } from './declared';
 import { normalizeText } from './package-files';
@@ -20,6 +20,7 @@ import type {
   ExternalExtension,
   ExternalExtensionListing,
   NamedText,
+  NpmRow,
   ProductBlock,
   Report,
   ReportRow,
@@ -1070,13 +1071,38 @@ function addSeparateProgramTexts(
 }
 
 /** `a`, `a and b`, `a, b and c`. */
-function joinNames(names: string[]): string {
+export function joinNames(names: string[]): string {
   if (names.length < 2) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/**
+ * The heading of the section that lists the extensions packed from other repositories.
+ *
+ * The section's wording is shared with `read-external-listings.ts`, which reads it back for the
+ * `audit:shipped` script, so a change to it here changes what that reader accepts.
+ */
+export const EXTERNAL_EXTENSIONS_HEADING = '## Extensions packed from other repositories';
+
+/** The sentence that opens the paragraph under a not-itemized extension's heading. */
+export const NOT_ITEMIZED_SENTENCE =
+  'Its bundled dependencies are **not itemized** in this document.';
+
+/** The heading over one checkout's listing, naming its extensions and the checkout. */
+export function externalListingHeading(extensions: string[], checkoutName: string): string {
+  return `### ${joinNames(extensions.map(inlineText))} (built in ${inlineText(checkoutName)})`;
+}
+
+/** The paragraph under a listing's heading that names the packages the listing includes. */
+export function externalListingRowsParagraph(extensionCount: number, packages: NpmRow[]): string {
+  return (
+    `${extensionCount === 1 ? 'Its' : 'Their'} bundled npm packages, listed under ` +
+    `"npm production dependencies" below, include ${packageNames(packages)}.`
+  );
+}
+
 /** Extensions packed from other repositories - see `external-extensions.ts`. */
-function pushExternalExtensionsSection(
+export function pushExternalExtensionsSection(
   out: string[],
   externalExtensions: Record<string, ExternalExtension>,
   listings: ExternalExtensionListing[],
@@ -1090,7 +1116,7 @@ function pushExternalExtensionsSection(
     compareStrings(first.checkoutName, second.checkoutName),
   );
   if (!entries.length && !sortedListings.length) return;
-  out.push('## Extensions packed from other repositories', '');
+  out.push(EXTERNAL_EXTENSIONS_HEADING, '');
   out.push(
     'The installer also carries these extensions, built in other repositories and packed as zips',
     'beside the ones built here. Each bundles every dependency outside the extension host’s',
@@ -1104,12 +1130,9 @@ function pushExternalExtensionsSection(
     // leaves of a linked library are not collected for the checkout, so this list can be short of
     // everything the zips carry even though each of those packages has a row of its own.
     out.push(
-      `### ${joinNames(listing.extensions.map(inlineText))} (built in ${inlineText(listing.checkoutName)})`,
+      externalListingHeading(listing.extensions, listing.checkoutName),
       '',
-      `${listing.extensions.length === 1 ? 'Its' : 'Their'} bundled npm packages, listed under ` +
-        `"npm production dependencies" below, include ${listing.packages
-          .map((pkg) => `\`${pkg.name}@${pkg.version}\``)
-          .join(', ')}.`,
+      externalListingRowsParagraph(listing.extensions.length, listing.packages),
       '',
     );
     // Every entry's reason is required, itemized or not, and it is where a caveat about what the
@@ -1122,12 +1145,7 @@ function pushExternalExtensionsSection(
     });
   });
   entries.forEach(([name, entry]) => {
-    out.push(
-      `### ${name}`,
-      '',
-      `Its bundled dependencies are **not itemized** in this document. ${entry.reason}`,
-      '',
-    );
+    out.push(`### ${name}`, '', `${NOT_ITEMIZED_SENTENCE} ${entry.reason}`, '');
   });
 }
 
@@ -1443,7 +1461,6 @@ function assertNpmRowsAccountedFor(
   }: NpmAccount,
   canonical: CollectedTexts,
 ): void {
-  const rowKey = (row: { name: string; version: string }) => `${row.name}@${row.version}`;
   const named = new Set(
     [
       ...noTextCanonical,
@@ -1452,18 +1469,18 @@ function assertNpmRowsAccountedFor(
       ...unreadNoCanonical,
       ...platformOnly,
       ...platformOnlyNoCanonical,
-    ].map(rowKey),
+    ].map(npmKey),
   );
   // "Fully reproduced" is its own file AND, for a conjunction, the canonical texts of the operands
   // it does not carry. Anything else owes the reader a sentence saying so.
   const unaccounted = npmDescribed.filter(
-    (row) => !(row.hasText && (!row.compound || row.hasCanonicalText)) && !named.has(rowKey(row)),
+    (row) => !(row.hasText && (!row.compound || row.hasCanonicalText)) && !named.has(npmKey(row)),
   );
   if (unaccounted.length)
     throw new Error(
       `${unaccounted.length} npm package(s) have no license text reproduced in full and are named ` +
         'in none of the paragraphs that account for that: ' +
-        `${unaccounted.map((row) => `${row.name}@${row.version}`).join(', ')}. ` +
+        `${unaccounted.map(npmKey).join(', ')}. ` +
         'Every such package must appear in one of them - the document otherwise omits, silently, ' +
         'the fact that nothing of theirs is reproduced.',
     );
@@ -1481,7 +1498,7 @@ function assertNpmRowsAccountedFor(
     throw new Error(
       `${overclaimed.length} npm package(s) are named in a paragraph stating their canonical ` +
         'license text is reproduced, but no canonical text was reproduced for them: ' +
-        `${overclaimed.map((row) => `${row.name}@${row.version}`).join(', ')}.`,
+        `${overclaimed.map(npmKey).join(', ')}.`,
     );
 }
 
