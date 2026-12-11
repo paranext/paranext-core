@@ -3,6 +3,7 @@ import { parseArgs } from 'util';
 import { type GitHubGet } from './changes';
 import { isRecord } from './format';
 import { type ExistingIssue, FLAKY_LABEL, INCIDENT_LABEL } from './issues';
+import { type HealthReport } from './report';
 import { type RunRecord } from './run-record';
 
 /**
@@ -178,4 +179,19 @@ export function parseNow(value: string): string {
     throw new Error(`--now must be an ISO date such as 2026-01-05T08:00:00Z, not "${value}"`);
   }
   return new Date(time).toISOString();
+}
+
+/**
+ * A saved report with the owner fields present. A report written before area owners existed has
+ * neither, and the board and the issue plan read both without checking.
+ */
+export function withOwnerDefaults(saved: HealthReport): HealthReport {
+  return {
+    ...saved,
+    flakyOwners: saved.flakyOwners ?? {},
+    incidents: saved.incidents.map((incident) => ({
+      ...incident,
+      areaOwners: incident.areaOwners ?? [],
+    })),
+  };
 }

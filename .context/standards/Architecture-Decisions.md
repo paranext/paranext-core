@@ -3058,7 +3058,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   only board) and a short chat summary. The workflow is two jobs: the one that runs the tooling can
   only read; the one that pushes the data branch runs only git, curl and jq. Issues are planned and
   shown in the job summary and the run's artifact, but nothing carries them out yet: that is left to
-  later work.
+  later work. (5) An entry of `subset-sources.json` may name an `owner`, asked in an issue only when
+  no author is; once one area names an owner, every area must.
 - **Alternatives:** A hosted test-analytics service (Currents, Trunk, Codecov Test Analytics) —
   deferred: one suite of about 160 tests on one platform does not need one yet, and two of them
   are free for public repositories if this tooling becomes a burden. One issue per failing test, as

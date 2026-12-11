@@ -110,7 +110,7 @@ function suspectsSection(incident: IncidentReport, repository: string): string[]
   const lead: Record<IncidentReport['confidence'], string> = {
     single: `One change was merged between the last passing run and the first failing one (${range}), so it is the place to start.`,
     ranked: `${incident.suspects.length} changes were merged between the last passing run and the first failing one (${range}). Those listed first touch what the failing tests are about.`,
-    unranked: `${incident.suspects.length} changes were merged between the last passing run and the first failing one (${range}). None stands out, so this needs someone to look before it has an owner.`,
+    unranked: `${incident.suspects.length} changes were merged between the last passing run and the first failing one (${range}). None stands out, so nobody can be asked by name and someone has to look before it has an author.`,
     none: `No change to this repository was merged between the last passing run and the first failing one (${range}); only the dependency changes below.`,
   };
   const mentions = mentionable(incident).map((suspect) => `@${suspect.change.authorLogin}`);
@@ -131,6 +131,19 @@ function suspectsSection(incident: IncidentReport, repository: string): string[]
           `${mentions.join(' ')}: could you take a look? If it is yours, please fix it; if it is not, say so here so that someone else picks it up.`,
         ]
       : []),
+  ];
+}
+
+/**
+ * The fallback when the ranking stands behind no author: the owners of the failing tests' areas are
+ * asked to decide who looks. Never both: an author who was asked comes first.
+ */
+function ownerAsk(incident: IncidentReport): string[] {
+  if (mentionable(incident).length > 0 || incident.areaOwners.length === 0) return [];
+  const owners = incident.areaOwners.map((owner) => `@${owner}`).join(' ');
+  return [
+    '',
+    `${owners}: no change stands out as the cause, so this comes to you as owner of the area. Could you decide who looks?`,
   ];
 }
 
@@ -172,6 +185,7 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
     ...testLines(incident.tests),
     '',
     ...suspectsSection(incident, repository),
+    ...ownerAsk(incident),
     '',
     '### Reproduce',
     '',
@@ -202,6 +216,7 @@ function flakyTitle(test: TestHealth): string {
 export function flakyBody(test: TestHealth, report: HealthReport): string {
   const { suite } = report.health;
   const { flake } = test;
+  const owner = report.flakyOwners[test.key];
   const evidence = [
     flake.passedOnRetry > 0
       ? `- failed and then passed on its retry in ${flake.passedOnRetry} of ${flake.runs} runs`
@@ -221,6 +236,9 @@ export function flakyBody(test: TestHealth, report: HealthReport): string {
     '',
     ...evidence,
     ...(test.error ? ['', `Newest error: ${code(test.error)}`] : []),
+    ...(owner
+      ? ['', `@${owner}: this comes to you as owner of the area. Could you decide who looks?`]
+      : []),
     ...(test.newestFailure
       ? [
           '',

@@ -1202,6 +1202,39 @@ End-to-end testing verifies complete user workflows across all processes (Electr
 - **Cross-process integration** — verify all processes communicate correctly.
 - **Smoke tests** — quick verification that the app starts and basic features work.
 
+### Working with E2E tests: who does what, when
+
+E2E tests are part of building a feature, not a separate activity. Four moments, each with an
+owner for a red result:
+
+| When | What | Who starts it | Owner of a red result |
+| --- | --- | --- | --- |
+| While building | A new feature comes with new E2E tests, if relevant. Variations belong in unit and component tests. | The developer | The developer |
+| Before opening a pull request | Run the E2E tests that cover the change, as part of checking your own work. `/review-paratext` lists them (it runs `e2e-tests/e2e-recommendations.ts`); `e2e-tests/CLAUDE.md` says how to run them. Say in the pull request description which ones you ran. | The developer | The developer |
+| On the pull request | CI runs the smoke tests and the core set ("E2E core"). The core set is a small selection: a green check does not mean the tests for your area pass. | CI | The pull request's author |
+| Every night | CI runs every isolated spec on `main`. `e2e-health.yml` then works out which tests are failing, flaky or switched off, and which changes could have broken them (`e2e-tests/health/README.md`). | CI | The author of the change that broke the test |
+
+The rules that go with it:
+
+- **You broke it, you fix it.** If fixing is not possible or feasible, you either change or revert
+  what broke it or, as a last resort, you switch the test off and create a Jira ticket to get it
+  fixed.
+- **A test fails because your change is intended:** update the test in the same pull request.
+- **A test fails and it is not yours:** check whether it also fails in the nightly run on `main`.
+  If it does, say so in your pull request and go ahead.
+- **A flaky test is a defect**, in the test or in the product, not something to re-run. Find the
+  cause, and never raise a retry count to hide it.
+- **A switched-off test says why and for how long.** `test.fixme` and `test.fail` mean the test or
+  the product is broken, and their reason names a Jira ticket. `test.skip` means the test cannot
+  run here, and needs a reason. Switched-off tests are triaged periodically.
+- **A bug fix comes with the lowest-level test that reproduces the bug.**
+- **E2E tests are part of a feature's scope.** When time runs short in a build cycle, cut scope
+  rather than leave the tests for cooldown, the period between two build cycles.
+- **Cooldown is when failing, flaky and switched-off tests get fixed and triaged.**
+- **When no change stands out as the cause of a failure**, the owner of the test area decides who
+  looks (`owner` in `e2e-tests/tests/isolated/subset-sources.json`; see "Area owners" in
+  `e2e-tests/health/README.md`). The author of a suspect change always comes first.
+
 ### UI-Only Interaction Rule
 
 E2E tests that verify user flows MUST interact through visible UI only:

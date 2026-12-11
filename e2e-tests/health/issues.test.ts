@@ -321,6 +321,100 @@ describe('planIssues over time', () => {
   });
 });
 
+describe('asking the owner of an area', () => {
+  const OWNED: SubsetSources = {
+    find: { ...SOURCES.find, owner: 'find-owner' },
+    docking: { ...SOURCES.docking, owner: 'dock-owner' },
+  };
+  const owned = (history: RunRecord[], changes: Change[] = []) =>
+    buildReport(analyzeSuite(history), OWNED, async () => changes, NOW);
+  const bodyOf = (actions: ReturnType<typeof planIssues>) => {
+    const [action] = actions;
+    if (action.kind !== 'create') throw new Error('expected a create');
+    return action.body;
+  };
+
+  it('asks the owner when no change stands out, and nobody else', async () => {
+    const other = { ...FIND_CHANGE, files: ['package.json'] };
+    const body = bodyOf(planIssues(await owned(BROKEN, [DOCS_CHANGE, other]), []));
+    expect(body).toContain('@find-owner: no change stands out');
+    expect(body).not.toContain('@find-author');
+    expect(body).not.toContain('@dock-owner');
+  });
+
+  it('asks the owner when the tests failed in every run on record', async () => {
+    const body = bodyOf(
+      planIssues(await owned([run(1, 'a'.repeat(40), { [FIND]: 'failed' })]), []),
+    );
+    expect(body).toContain('@find-owner: no change stands out');
+  });
+
+  it('leaves the owner out when an author is asked', async () => {
+    const body = bodyOf(planIssues(await owned(BROKEN, [DOCS_CHANGE, FIND_CHANGE]), []));
+    expect(body).toContain('@find-author: could you take a look?');
+    expect(body).not.toContain('@find-owner');
+  });
+
+  it('asks every owner once when the failing tests span areas', async () => {
+    const history = [
+      run(1, 'a'.repeat(40), { [FIND]: 'passed', [REPLACE]: 'passed', [DOCK]: 'passed' }),
+      run(2, 'b'.repeat(40), { [FIND]: 'failed', [REPLACE]: 'failed', [DOCK]: 'failed' }),
+    ];
+    const other = { ...FIND_CHANGE, files: ['package.json'] };
+    const body = bodyOf(planIssues(await owned(history, [DOCS_CHANGE, other]), []));
+    expect(body).toContain('@dock-owner @find-owner: no change stands out');
+    // Two failing Find tests, one owner mention
+    expect(body.split('@find-owner')).toHaveLength(2);
+  });
+
+  it('asks the owner when the range could not be read, and when nothing was merged in it', async () => {
+    const unreadable = await buildReport(
+      analyzeSuite(BROKEN),
+      OWNED,
+      async () => {
+        throw new Error('fatal: Invalid revision range');
+      },
+      NOW,
+    );
+    expect(bodyOf(planIssues(unreadable, []))).toContain('@find-owner: no change stands out');
+    expect(bodyOf(planIssues(await owned(BROKEN, []), []))).toContain(
+      '@find-owner: no change stands out',
+    );
+  });
+
+  it('shows the owner on the board', async () => {
+    const other = { ...FIND_CHANGE, files: ['package.json'] };
+    const built = await owned(BROKEN, [DOCS_CHANGE, other]);
+    const data = { generatedAt: NOW, suites: [built] };
+    // The board names the area's owner whoever the issue asks: it says who owns the area, and its
+    // label says when that person is asked
+    const withAuthor = {
+      generatedAt: NOW,
+      suites: [await owned(BROKEN, [DOCS_CHANGE, FIND_CHANGE])],
+    };
+    expect(renderBoardMarkdown(data)).toContain(
+      'Area owner: `find-owner` (asked when no author is)',
+    );
+    expect(renderBoardMarkdown(withAuthor)).toContain(
+      'Area owner: `find-owner` (asked when no author is)',
+    );
+    // And nothing where no owner is recorded
+    const plain = { generatedAt: NOW, suites: [await report(BROKEN, [DOCS_CHANGE, other])] };
+    expect(renderBoardMarkdown(plain)).not.toContain('Area owner');
+  });
+
+  it('asks the owner of a flaky test, and nobody where no owner is recorded', async () => {
+    const flaky = [
+      run(1, 'a'.repeat(40), { [FIND]: 'passed' }),
+      run(2, 'b'.repeat(40), { [FIND]: 'flaky' }),
+    ];
+    expect(bodyOf(planIssues(await owned(flaky), []))).toContain(
+      '@find-owner: this comes to you as owner of the area',
+    );
+    expect(bodyOf(planIssues(await report(flaky), []))).not.toMatch(/@[a-z]/);
+  });
+});
+
 describe('the digest and the board', () => {
   const parked = {
     outcome: 'parked' as const,

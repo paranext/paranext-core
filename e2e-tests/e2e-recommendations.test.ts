@@ -92,8 +92,12 @@ describe('subset-sources.json', () => {
     },
   );
 
-  it.each(keys)('%s has exactly the lists main and incidental', (key) => {
-    expect(Object.keys(mapping[key]).sort()).toEqual(['incidental', 'main']);
+  it.each(keys)('%s has the lists main and incidental, and nothing else but an owner', (key) => {
+    expect(
+      Object.keys(mapping[key])
+        .filter((field) => field !== 'owner')
+        .sort(),
+    ).toEqual(['incidental', 'main']);
     expect(Array.isArray(mapping[key].main)).toBe(true);
     expect(Array.isArray(mapping[key].incidental)).toBe(true);
   });

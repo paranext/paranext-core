@@ -8,7 +8,7 @@
  * `>` escaped.
  */
 import { type TestHealth } from './analyze';
-import { cellCode, day, daysBetween, shortSha } from './format';
+import { cellCode, code, day, daysBetween, shortSha } from './format';
 import { type HealthReport, needsTicket } from './report';
 import { type Outcome, specFileOfKey, titleOfKey } from './run-record';
 import { type SuspectReason } from './suspects';
@@ -135,6 +135,12 @@ export function renderBoardMarkdown(data: BoardData): string {
       ];
       if (incident.suspects.length > 0) {
         lines.push(...suspectTable(incident.suspects.slice(0, SUSPECTS_SHOWN)), '');
+      }
+      if (incident.areaOwners.length > 0) {
+        lines.push(
+          `${incident.areaOwners.length === 1 ? 'Area owner' : 'Area owners'}: ${incident.areaOwners.map((owner) => code(owner)).join(', ')} (asked when no author is)`,
+          '',
+        );
       }
       incident.tests.forEach((test) => lines.push(testLine(marks(test), test.key)));
       const moreSuspects = incident.suspects.slice(SUSPECTS_SHOWN);

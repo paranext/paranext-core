@@ -80,6 +80,21 @@ range, or a change ranked high or highest. A ranking is where to look first, nev
 When the last passing run and the first failing run tested the same commit, nothing was merged in
 between: the issue says so and suggests treating the tests as flaky.
 
+## Area owners
+
+An entry in `tests/isolated/subset-sources.json` may name an `owner`: the GitHub login, without the
+`@`, of the person who decides who looks at a failure in that area when no change stands out as its
+cause.
+
+- The author of a suspect change always comes first. An issue asks the area's owner whenever it
+  asks no author, whatever the reason: no change in the range touched the tested code, nothing was
+  merged in the range, the range could not be read, or the tests have failed in every run on
+  record. A flaky test's issue asks its area's owner.
+- An owner is the fallback, not the person who fixes everything in the area.
+- A spec or prefix key inside a subset may name its own owner; otherwise it has its subset's.
+- **Once one area names an owner, every area must**: `owners.test.ts` then fails for an area
+  without one. Until the first owner is recorded, none is required and nobody is asked.
+
 ## Issues
 
 The report also plans the GitHub issues it calls for: one for each group of failing tests and one
