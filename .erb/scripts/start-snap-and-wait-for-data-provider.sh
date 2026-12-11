@@ -70,10 +70,12 @@ trap 'kill -TERM -- "-$app_group" 2>/dev/null || true' EXIT
 app_exited=false
 for attempt in $(seq 1 60); do
   # Checked before reading the log, so an app that logs the line and then exits is still a pass.
+  # The leader, not the group: the group exists only once the child has called setsid(), which the
+  # first pass can beat by microseconds. The leader is xvfb-run, which lives as long as the app.
   app_alive=true
-  kill -0 -- "-$app_group" 2>/dev/null || app_alive=false
+  kill -0 "$app_group" 2>/dev/null || app_alive=false
   if grep -qF "Paranext data provider ready!" "$log" 2>/dev/null; then
-    echo "The data provider came up inside the snap (after about $((attempt * 5)) seconds)."
+    echo "The data provider came up inside the snap (after about $(((attempt - 1) * 5)) seconds)."
     exit 0
   fi
   # An app that already quit will never log the line; say so now rather than after five minutes.
