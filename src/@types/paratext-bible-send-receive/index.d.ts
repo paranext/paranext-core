@@ -565,8 +565,8 @@ declare module 'paratext-bible-send-receive' {
     toSend: string[];
     /**
      * Projects for which the server holds changes not yet received (⬇️). Always empty in public
-     * Platform.Bible. Normalized (upper-case) ids. Refreshed periodically rather than live, so it
-     * can lag the server: an empty list is not a claim that the server holds nothing new.
+     * Platform.Bible. Normalized (upper-case) ids. It can lag the server: an empty list is not a
+     * claim that the server holds nothing new.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */
