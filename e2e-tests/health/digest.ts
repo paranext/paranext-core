@@ -2,13 +2,12 @@
  * The short text summary of a health report, for a chat channel: what changed since the last run
  * first, then what still needs someone.
  */
-import { PARKED_TOO_LONG_DAYS, needsTicket } from './board';
-import { type HealthReport } from './report';
+import { MS_PER_DAY, day, daysBetween, shortSha, specName as specNameOf } from './format';
+import { type HealthReport, PARKED_TOO_LONG_DAYS, needsTicket } from './report';
 import { specFileOfKey } from './run-record';
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const MAX_LISTED = 5;
-const specName = (key: string) => specFileOfKey(key).split('/').pop() ?? key;
+const specName = (key: string) => specNameOf(specFileOfKey(key));
 
 /**
  * @param boardUrl Where the board is served, when it is.
@@ -19,7 +18,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
   const newest = health.runs[health.runs.length - 1];
   const total = totals.passing + totals.failing + totals.flaky + totals.parked;
   const lines = [
-    `**${health.suite}** ${newest ? newest.startedAt.slice(0, 10) : ''}: ${totals.passing} of ${total} passing, ${totals.failing} failing, ${totals.flaky} flaky, ${totals.parked} parked`,
+    `**${health.suite}** ${newest ? day(newest.startedAt) : ''}: ${totals.passing} of ${total} passing, ${totals.failing} failing, ${totals.flaky} flaky, ${totals.parked} parked`,
   ];
   const fresh = report.incidents.filter(
     (incident) => incident.failingSince.runId === newest?.runId,
@@ -34,7 +33,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
         .map((suspect) =>
           suspect.change.pullRequest
             ? `#${suspect.change.pullRequest}`
-            : suspect.change.sha.slice(0, 7),
+            : shortSha(suspect.change.sha),
         );
       lines.push(
         `- ${incident.tests.length} test(s) in ${specs.slice(0, 3).join(', ')}${specs.length > 3 ? ', …' : ''}${suspects.length > 0 ? `; look first at ${suspects.join(', ')}` : ''}`,
@@ -47,12 +46,10 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
   if (older.length > 0) {
     lines.push('', '**Still failing**');
     older.slice(0, MAX_LISTED).forEach((incident) => {
-      const days = Math.round(
-        (Date.parse(report.generatedAt) - Date.parse(incident.failingSince.startedAt)) / MS_PER_DAY,
-      );
+      const days = daysBetween(incident.failingSince.startedAt, report.generatedAt);
       const specs = [...new Set(incident.tests.map((test) => specName(test.key)))];
       lines.push(
-        `- ${days} d: ${incident.tests.length} test(s) in ${specs.slice(0, 3).join(', ')}${specs.length > 3 ? ', …' : ''}`,
+        `- ${days} ${days === 1 ? 'day' : 'days'}:${incident.tests.length} test(s) in ${specs.slice(0, 3).join(', ')}${specs.length > 3 ? ', …' : ''}`,
       );
     });
     if (older.length > MAX_LISTED) lines.push(`- and ${older.length - MAX_LISTED} more groups`);

@@ -68,7 +68,7 @@ export interface TestHealth {
   parking?: Parking & { since: RunReference };
 }
 
-export interface AnalyseOptions {
+export interface AnalyzeOptions {
   /** How many of the newest runs flakiness is judged on and the board draws. */
   window?: number;
   /** Flips at or above this count as evidence of flakiness on their own. */
@@ -192,10 +192,10 @@ function countFlakeEvidence(
   return evidence;
 }
 
-function analyseTest(
+function analyzeTest(
   key: string,
   all: { run: RunRecord; disagreed: Set<string> }[],
-  options: Required<AnalyseOptions>,
+  options: Required<AnalyzeOptions>,
 ): TestHealth {
   const window = all.slice(-options.window);
   const flake = countFlakeEvidence(key, window);
@@ -273,7 +273,7 @@ function analyseTest(
  * @param history Runs of ONE suite on ONE branch, in any order, as far back as they are kept.
  *   Several attempts of one run count as one run.
  */
-export function analyseSuite(history: RunRecord[], options: AnalyseOptions = {}): SuiteHealth {
+export function analyzeSuite(history: RunRecord[], options: AnalyzeOptions = {}): SuiteHealth {
   const settings = { ...DEFAULTS, ...options };
   const all = mergeAttempts(history);
   const runs = all.map(({ run }) => run);
@@ -282,7 +282,7 @@ export function analyseSuite(history: RunRecord[], options: AnalyseOptions = {})
   const tests = [...keys]
     .filter((key) => stillExists(key, runs))
     .sort()
-    .map((key) => analyseTest(key, all, settings));
+    .map((key) => analyzeTest(key, all, settings));
   const newest = runs[runs.length - 1];
   return {
     suite: newest?.suite ?? '',

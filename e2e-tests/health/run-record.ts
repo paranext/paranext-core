@@ -31,7 +31,7 @@ export interface TestResult {
   outcome: Outcome;
   /** Time spent on all attempts, in milliseconds. */
   durationMs: number;
-  /** First line of the last attempt's error, without colour codes. */
+  /** First line of the last attempt's error, without color codes. */
   error?: string;
   /** Present when `outcome` is `parked`. */
   parking?: Parking;

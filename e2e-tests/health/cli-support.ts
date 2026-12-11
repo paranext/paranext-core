@@ -1,4 +1,5 @@
 /** The parts of the command line that decide something, kept apart from the file and network access. */
+import { isRecord } from './format';
 import { type ExistingIssue } from './issues';
 import { type RunRecord } from './run-record';
 
@@ -21,9 +22,6 @@ export function readOptions(args: string[]): Record<string, string> {
   }
   return options;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && !!value;
 
 /**
  * The run records among `files` that belong to one suite on one branch. Anything else in the

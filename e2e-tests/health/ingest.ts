@@ -59,7 +59,7 @@ const isParkingKind = (type: string): type is Parking['kind'] =>
 
 const JIRA_KEY = /\b[A-Z][A-Z0-9]+-\d+\b/;
 // Built from a string so the source holds no literal control character
-const COLOUR_CODES = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+const COLOR_CODES = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 const MAX_ERROR_LENGTH = 300;
 
 /** The annotation that parks a test, preferring one that gives a reason. */
@@ -80,7 +80,7 @@ function firstErrorLine(attempts: ReportAttempt[]): string | undefined {
   const message = [...attempts].reverse().find((attempt) => attempt.error?.message)?.error?.message;
   if (!message) return undefined;
   const line = message
-    .replace(COLOUR_CODES, '')
+    .replace(COLOR_CODES, '')
     .split('\n')
     .map((text) => text.trim())
     .find((text) => text !== '');

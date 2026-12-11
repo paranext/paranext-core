@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type SubsetSources } from '../e2e-recommendations';
-import { type Change, confidenceOf, rankSuspects } from './suspects';
+import { type Change, confidenceOf, isCloseSuspect, rankSuspects } from './suspects';
 
 const SOURCES: SubsetSources = {
   find: {
@@ -93,7 +93,7 @@ describe('rankSuspects', () => {
         [FIND_TEST],
         [
           change('fixture', ['e2e-tests/fixtures/isolated.fixture.ts']),
-          change('health', ['e2e-tests/health/analyse.ts']),
+          change('health', ['e2e-tests/health/analyze.ts']),
           change('unit', ['e2e-tests/fixtures/helpers.test.ts']),
           change('docs', ['e2e-tests/CLAUDE.md']),
         ],
@@ -202,5 +202,21 @@ describe('confidenceOf', () => {
         change('b', ['src/renderer/components/platform-bible-toolbar.tsx']),
       ]),
     ).toBe('unranked');
+  });
+});
+
+describe('isCloseSuspect', () => {
+  const suspectFor = (files: string[]) =>
+    rankSuspects([FIND_TEST], [change('x', files), PADDING], SOURCES)[0];
+
+  it('is true for a change to code the spec is about', () => {
+    const suspect = suspectFor(['extensions/src/platform-scripture/src/find/find.web-view.tsx']);
+    expect(isCloseSuspect(suspect)).toBe(true);
+  });
+
+  it('is false for a change to shared e2e support code alone', () => {
+    const suspect = suspectFor(['e2e-tests/fixtures/helpers.ts']);
+    expect(suspect.reasons).toEqual(['changedTestSupport']);
+    expect(isCloseSuspect(suspect)).toBe(false);
   });
 });

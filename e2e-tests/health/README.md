@@ -11,20 +11,20 @@ breaks afterwards hides behind it. So this tooling follows each test on its own.
 
 ## How it works
 
-`.github/workflows/e2e-health.yml` runs when "E2E nightly" completes, in two jobs. **Analyse** runs
+`.github/workflows/e2e-health.yml` runs when "E2E nightly" completes, in two jobs. **Analyze** runs
 the tooling with a token that can only read:
 
 | Step   | Command         | What it does                                                                                                                    |
 | ------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Record | `cli.ts record` | Reduces the run's Playwright JSON reports to one small **run record**                                                           |
 | Report | `cli.ts report` | Works out each test's state from the history, groups failing tests that broke together, and ranks the changes merged in between |
-| Board  | `cli.ts board`  | Writes the board as `index.html` and `README.md`                                                                                |
+| Board  | `cli.ts board`  | Writes the board as `README.md`                                                                                                 |
 | Digest | `cli.ts digest` | Writes the short chat summary                                                                                                   |
 | Issues | `cli.ts issues` | Plans the issues the report calls for                                                                                           |
 
 **Publish** holds the write access and runs only git, gh and jq: it adds the run record and the
 board's `README.md` to the `e2e-health-data` branch and, when switched on, carries out the issue
-plan. The HTML board is in the workflow run's `e2e-health` artifact.
+plan.
 
 Only a nightly run that tested a commit of the default branch is recorded. Several attempts of one
 run count as one run; a test that failed in one attempt and passed in another counts as flaky.
@@ -66,7 +66,7 @@ between: the issue says so and suggests treating the tests as flaky.
 
 ## Switching the issues on
 
-The workflow shows the issue plan in the Analyse job's summary. To have it carried out, set the
+The workflow shows the issue plan in the Analyze job's summary. To have it carried out, set the
 repository variable `E2E_HEALTH_APPLY` to `true` (repository settings, Secrets and variables,
 Actions; it needs admin rights). The workflow creates the labels `e2e-failing` and `e2e-flaky`
 itself. To switch the issues off again, delete the variable: open issues stay, and no new ones

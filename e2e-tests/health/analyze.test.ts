@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { analyseSuite, groupIncidents } from './analyse';
+import { analyzeSuite, groupIncidents } from './analyze';
 import { historyOf, run } from './test-helpers';
 
 const KEY = 'isolated/find/find.spec.ts › Find › finds';
 const stateOf = (pattern: string, shas?: string[]) =>
-  analyseSuite(historyOf(KEY, pattern, shas)).tests[0];
+  analyzeSuite(historyOf(KEY, pattern, shas)).tests[0];
 
-describe('analyseSuite', () => {
+describe('analyzeSuite', () => {
   it('reports a test that always passed as passing, with no flake evidence', () => {
     const test = stateOf('PPPPP');
     expect(test.state).toBe('passing');
@@ -81,14 +81,14 @@ describe('analyseSuite', () => {
   it('reports a parked test as parked, since the first run of its parked streak', () => {
     const history = historyOf(KEY, 'PPSS');
     history[3].tests[KEY].parking = { kind: 'fixme', reason: 'PT-1: broken', ticket: 'PT-1' };
-    const test = analyseSuite(history).tests[0];
+    const test = analyzeSuite(history).tests[0];
     expect(test.state).toBe('parked');
     expect(test.parking).toMatchObject({ kind: 'fixme', ticket: 'PT-1', since: { runId: 3 } });
   });
 
   it('skips a run the test did not run in, on either side of a break', () => {
     const history = historyOf(KEY, 'P.F');
-    const test = analyseSuite(history).tests[0];
+    const test = analyzeSuite(history).tests[0];
     expect(test.lastPassed?.runId).toBe(1);
     expect(test.failingSince?.runId).toBe(3);
     expect(test.outcomes).toEqual(['passed', undefined, 'failed']);
@@ -99,7 +99,7 @@ describe('analyseSuite', () => {
       run(1, 'a', { [KEY]: 'failed' }),
       run(2, 'b', {}, { shardCount: 2, shardsReported: [1] }),
     ];
-    const health = analyseSuite(history);
+    const health = analyzeSuite(history);
     expect(health.tests.map((test) => test.key)).toEqual([KEY]);
     expect(health.tests[0].state).toBe('failing');
     expect(health.runs[1]).toMatchObject({ complete: false, shardsMissing: 1 });
@@ -107,17 +107,17 @@ describe('analyseSuite', () => {
 
   it('drops a test that a complete newest run no longer contains', () => {
     const history = [run(1, 'a', { [KEY]: 'failed' }), run(2, 'b', { other: 'passed' })];
-    expect(analyseSuite(history).tests.map((test) => test.key)).toEqual(['other']);
+    expect(analyzeSuite(history).tests.map((test) => test.key)).toEqual(['other']);
   });
 
   it('looks only at the newest runs of the window', () => {
-    const test = analyseSuite(historyOf(KEY, 'KPPP'), { window: 3 }).tests[0];
+    const test = analyzeSuite(historyOf(KEY, 'KPPP'), { window: 3 }).tests[0];
     expect(test.state).toBe('passing');
     expect(test.outcomes).toHaveLength(3);
   });
 
   it('traces a failure back past the window, to the run it broke in', () => {
-    const test = analyseSuite(historyOf(KEY, `PP${'F'.repeat(20)}`)).tests[0];
+    const test = analyzeSuite(historyOf(KEY, `PP${'F'.repeat(20)}`)).tests[0];
     expect(test.state).toBe('failing');
     expect(test.lastPassed?.runId).toBe(2);
     expect(test.failingSince?.runId).toBe(3);
@@ -132,7 +132,7 @@ describe('analyseSuite', () => {
       // A re-run of the failed part only: the steady test's part did not run again
       run(2, 'b', { [KEY]: 'passed' }, { runAttempt: 2 }),
     ];
-    const health = analyseSuite(history);
+    const health = analyzeSuite(history);
     expect(health.runs).toHaveLength(2);
     const [flaky, steady] = health.tests;
     expect(flaky).toMatchObject({ key: KEY, state: 'flaky', outcomes: ['passed', 'passed'] });
@@ -147,7 +147,7 @@ describe('analyseSuite', () => {
       // Run 1 again, after run 2: it still tested the older commit
       run(1, 'a', { [KEY]: 'failed' }, { runAttempt: 2, startedAt: '2026-01-09T10:00:00Z' }),
     ];
-    const health = analyseSuite(history);
+    const health = analyzeSuite(history);
     expect(health.runs.map((entry) => entry.runId)).toEqual([1, 2]);
     // Also when the earlier attempt is the one recorded with the later time
     const swapped = [
@@ -155,7 +155,7 @@ describe('analyseSuite', () => {
       run(1, 'a', { [KEY]: 'failed' }, { runAttempt: 2 }),
       run(2, 'b', { [KEY]: 'passed' }),
     ];
-    expect(analyseSuite(swapped).runs.map((entry) => entry.runId)).toEqual([1, 2]);
+    expect(analyzeSuite(swapped).runs.map((entry) => entry.runId)).toEqual([1, 2]);
     expect(health.tests[0]).toMatchObject({ state: 'passing', outcomes: ['failed', 'passed'] });
   });
 
@@ -164,7 +164,7 @@ describe('analyseSuite', () => {
       run(1, 'a', { [KEY]: 'failed' }),
       run(1, 'a', { [KEY]: 'notRun' }, { runAttempt: 2 }),
     ];
-    expect(analyseSuite(history).tests[0]).toMatchObject({
+    expect(analyzeSuite(history).tests[0]).toMatchObject({
       state: 'failing',
       outcomes: ['failed'],
     });
@@ -187,7 +187,7 @@ describe('analyseSuite', () => {
 
   it('orders runs by start time, whatever order they are given in', () => {
     const history = historyOf(KEY, 'PPF').reverse();
-    expect(analyseSuite(history).tests[0].failingSince?.runId).toBe(3);
+    expect(analyzeSuite(history).tests[0].failingSince?.runId).toBe(3);
   });
 });
 
@@ -198,7 +198,7 @@ describe('groupIncidents', () => {
       run(2, 'b', { one: 'failed', two: 'failed', three: 'passed' }),
       run(3, 'c', { one: 'failed', two: 'failed', three: 'failed' }),
     ];
-    const incidents = groupIncidents(analyseSuite(history));
+    const incidents = groupIncidents(analyzeSuite(history));
     expect(incidents.map((incident) => incident.tests.map((test) => test.key))).toEqual([
       ['three'],
       ['one', 'two'],
@@ -216,12 +216,12 @@ describe('groupIncidents', () => {
       run(1, 'a', { old: 'passed' }),
       run(2, 'b', { old: 'passed', added: 'failed' }),
     ];
-    const [incident] = groupIncidents(analyseSuite(history));
+    const [incident] = groupIncidents(analyzeSuite(history));
     expect(incident).toMatchObject({ id: '1-2', addedFailing: true, lastPassed: { sha: 'a' } });
   });
 
   it('gives tests that failed in every run on record a group without a range', () => {
-    const [incident] = groupIncidents(analyseSuite(historyOf(KEY, 'FF')));
+    const [incident] = groupIncidents(analyzeSuite(historyOf(KEY, 'FF')));
     expect(incident.id).toBe('start-1');
     expect(incident.lastPassed).toBeUndefined();
     expect(incident.addedFailing).toBe(false);
@@ -229,7 +229,7 @@ describe('groupIncidents', () => {
 
   it('keeps the id of a group while its range slides out of the window', () => {
     const idAfter = (failures: number) =>
-      groupIncidents(analyseSuite(historyOf(KEY, `PP${'F'.repeat(failures)}`)))[0].id;
+      groupIncidents(analyzeSuite(historyOf(KEY, `PP${'F'.repeat(failures)}`)))[0].id;
     expect(idAfter(1)).toBe('2-3');
     expect(idAfter(13)).toBe('2-3');
     expect(idAfter(30)).toBe('2-3');
@@ -240,6 +240,6 @@ describe('groupIncidents', () => {
       run(1, 'a', { flaky: 'passed', fine: 'passed' }),
       run(2, 'b', { flaky: 'flaky', fine: 'passed' }),
     ];
-    expect(groupIncidents(analyseSuite(history))).toEqual([]);
+    expect(groupIncidents(analyzeSuite(history))).toEqual([]);
   });
 });

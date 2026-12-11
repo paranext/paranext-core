@@ -166,6 +166,13 @@ export function rankSuspects(
     .map(({ suspect }) => suspect);
 }
 
+/**
+ * Whether a suspect touches what the failing tests are about: it scores at least as much as a
+ * change to the code the specs are about. This is the bar for being mentioned, for a report's
+ * "ranked" confidence and for the board's "strong" suspects.
+ */
+export const isCloseSuspect = (suspect: Suspect) => suspect.score >= POINTS.changedTestedCode;
+
 /** How much the ranking says, for the wording of a report. */
 export type Confidence = 'single' | 'ranked' | 'unranked' | 'none';
 
@@ -179,5 +186,5 @@ export function confidenceOf(suspects: Suspect[]): Confidence {
   const own = suspects.filter((suspect) => !suspect.change.repository);
   if (own.length === 0) return 'none';
   if (own.length === 1) return 'single';
-  return own.some((suspect) => suspect.score >= POINTS.changedTestedCode) ? 'ranked' : 'unranked';
+  return own.some(isCloseSuspect) ? 'ranked' : 'unranked';
 }

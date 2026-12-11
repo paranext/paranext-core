@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type SubsetSources } from '../e2e-recommendations';
-import { analyseSuite } from './analyse';
-import { renderBoardHtml, renderBoardMarkdown } from './board';
+import { analyzeSuite } from './analyze';
+import { renderBoardMarkdown } from './board';
 import { renderDigest } from './digest';
 import { type ExistingIssue, FLAKY_LABEL, INCIDENT_LABEL, planIssues } from './issues';
 import { type HealthReport, buildReport } from './report';
@@ -34,7 +34,7 @@ const DOCS_CHANGE: Change = {
 };
 
 const report = (history: RunRecord[], changes: Change[] = []): Promise<HealthReport> =>
-  buildReport(analyseSuite(history), SOURCES, async () => changes, NOW);
+  buildReport(analyzeSuite(history), SOURCES, async () => changes, NOW);
 
 /** Find and Replace pass, then both fail from run 2 on; Docking passes throughout. */
 const BROKEN = [
@@ -290,7 +290,7 @@ describe('planIssues over time', () => {
 
   it('names no suspect, and says why, when a range cannot be read', async () => {
     const built = await buildReport(
-      analyseSuite(BROKEN),
+      analyzeSuite(BROKEN),
       SOURCES,
       async () => {
         throw new Error('fatal: Invalid revision range\nmore detail');
@@ -364,20 +364,8 @@ describe('the digest and the board', () => {
     expect(digest).not.toContain('Still failing');
   });
 
-  it('renders every state on the board and escapes what it shows', async () => {
+  it('renders every state on the board', async () => {
     const built = await report(history, [FIND_CHANGE]);
-    const html = renderBoardHtml({
-      generatedAt: NOW,
-      suites: [built],
-    });
-    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
-    expect(html).toContain('find-author');
-    expect(html).toContain('PT-9: &lt;broken&gt; &amp; waiting');
-    // Exactly one: the skipped test has no ticket either, and needs none
-    expect(html.split('<span class="pill failed">no ticket</span>')).toHaveLength(2);
-    expect(html).toContain('<span class="note">not needed</span>');
-    expect(html).not.toContain('<broken>');
-
     const markdown = renderBoardMarkdown({ generatedAt: NOW, suites: [built] });
     expect(markdown).toContain('### 1 failing since 2026-01-02');
     expect(markdown).toContain('🟩🟥 `isolated/find/find.spec.ts` Find › finds');

@@ -5,11 +5,11 @@
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { PULL_REQUEST_IN_TITLE, isRecord } from './format';
 import { type Change } from './suspects';
 
 const FIELD = '\u001f';
 const RECORD = '\u001e';
-const PULL_REQUEST_IN_TITLE = /\(#(\d+)\)\s*$/;
 
 /** Runs git in `repositoryRoot` and returns its output. */
 export type Git = (...args: string[]) => string;
@@ -77,9 +77,6 @@ export const gitHubGetWith =
       return undefined;
     }
   };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && !!value;
 
 const readString = (value: unknown, ...keys: string[]): string | undefined => {
   const found = keys.reduce<unknown>(

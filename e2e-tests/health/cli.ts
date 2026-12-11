@@ -9,14 +9,14 @@
  *     tsx e2e-tests/health/cli.ts board  --report <report.json> --out <dir>
  *     tsx e2e-tests/health/cli.ts digest --report <report.json> [--board-url <url>]
  *
- * Every command takes `--suite <name>` (default `e2e-nightly`).
+ * The suite is always `e2e-nightly`.
  */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { type SubsetSources } from '../e2e-recommendations';
-import { analyseSuite } from './analyse';
-import { renderBoardHtml, renderBoardMarkdown } from './board';
+import { analyzeSuite } from './analyze';
+import { renderBoardMarkdown } from './board';
 import {
   type MovingDependency,
   gitHubGetWith,
@@ -39,7 +39,7 @@ import {
 import { type HealthReport, buildReport } from './report';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const DEFAULT_SUITE = 'e2e-nightly';
+const SUITE = 'e2e-nightly';
 const ISSUES_PER_PAGE = 100;
 
 function required(options: Record<string, string>, name: string): string {
@@ -88,7 +88,7 @@ function record(options: Record<string, string>): void {
   const run = toRunRecord(
     reports,
     {
-      suite: options.suite ?? DEFAULT_SUITE,
+      suite: SUITE,
       repository,
       runId,
       runAttempt,
@@ -122,7 +122,7 @@ function readMovingDependenciesSafely(): MovingDependency[] {
 }
 
 async function report(options: Record<string, string>): Promise<void> {
-  const suite = options.suite ?? DEFAULT_SUITE;
+  const suite = SUITE;
   const historyDirectory = required(options, 'history');
   const history = selectHistory(
     fs
@@ -143,7 +143,7 @@ async function report(options: Record<string, string>): Promise<void> {
     options.branch ?? 'main',
   );
   if (history.length === 0) throw new Error(`No ${suite} runs in ${historyDirectory}`);
-  const health = analyseSuite(history, options.window ? { window: Number(options.window) } : {});
+  const health = analyzeSuite(history, options.window ? { window: Number(options.window) } : {});
   // The map is checked against its type by `e2e-recommendations.test.ts`
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   const sources = readJson(
@@ -189,7 +189,7 @@ const readReport = (options: Record<string, string>) =>
   readJson(required(options, 'report')) as HealthReport;
 
 /** Every issue, open or closed, that carries one of the tooling's labels. */
-async function readLabelledIssues(repository: string, token: string): Promise<ExistingIssue[]> {
+async function readLabeledIssues(repository: string, token: string): Promise<ExistingIssue[]> {
   const get = gitHubGetWith(token);
   const found: ExistingIssue[] = [];
   // Two labels, so two listings: the API's `labels` filter means "all of", not "any of"
@@ -231,7 +231,7 @@ async function issues(options: Record<string, string>): Promise<void> {
   const built = readReport(options);
   const { repository } = built.health;
   const token = process.env.GITHUB_TOKEN;
-  const actions = planIssues(built, token ? await readLabelledIssues(repository, token) : []);
+  const actions = planIssues(built, token ? await readLabeledIssues(repository, token) : []);
   if (options.out) fs.writeFileSync(options.out, `${JSON.stringify(actions, undefined, 2)}\n`);
   const divider = `\n${'='.repeat(78)}\n`;
   process.stdout.write(
@@ -245,9 +245,8 @@ function board(options: Record<string, string>): void {
   const data = { generatedAt: built.generatedAt, suites: [built] };
   const outDirectory = required(options, 'out');
   fs.mkdirSync(outDirectory, { recursive: true });
-  fs.writeFileSync(path.join(outDirectory, 'index.html'), renderBoardHtml(data));
   fs.writeFileSync(path.join(outDirectory, 'README.md'), renderBoardMarkdown(data));
-  process.stdout.write(`Wrote index.html and README.md to ${outDirectory}\n`);
+  process.stdout.write(`Wrote README.md to ${outDirectory}\n`);
 }
 
 async function main(): Promise<void> {

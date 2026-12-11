@@ -4,7 +4,7 @@ name: E2E health
 # flaky or parked and which changes could have broken them, and publishes that as a board. See
 # e2e-tests/health/README.md.
 #
-# Two jobs, split by what they may do. "Analyse" runs the tooling (and so downloads tsx from npm)
+# Two jobs, split by what they may do. "Analyze" runs the tooling (and so downloads tsx from npm)
 # with a token that can only read. "Publish" holds the write access and runs nothing but git, gh
 # and jq on what the first job produced.
 #
@@ -41,8 +41,8 @@ env:
   DATA_BRANCH: e2e-health-data
 
 jobs:
-  analyse:
-    name: Analyse
+  analyze:
+    name: Analyze
     outputs:
       record: ${{ steps.nightly.outputs.record }}
     runs-on: ubuntu-22.04
@@ -194,7 +194,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: analyse
+    needs: analyze
     # Also when the analysis failed part-way: whatever it recorded is still published
     if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
@@ -255,7 +255,7 @@ jobs:
         if: ${{ env.APPLY == 'true' && hashFiles('out/issue-plan.json') != '' }}
         run: |
           # The labels the issues carry; `--force` leaves an existing label as it is apart from
-          # its colour and description, so this is safe to repeat every run
+          # its color and description, so this is safe to repeat every run
           gh label create e2e-failing --force --color B60205 \
             --description 'End-to-end tests failing in the nightly run (filed by E2E health)'
           gh label create e2e-flaky --force --color D93F0B \
@@ -285,7 +285,7 @@ jobs:
           done
 
       - name: Post the summary to Discord
-        if: ${{ env.DISCORD_WEBHOOK != '' && needs.analyse.outputs.record == 'true' && hashFiles('out/digest.md') != '' }}
+        if: ${{ env.DISCORD_WEBHOOK != '' && needs.analyze.outputs.record == 'true' && hashFiles('out/digest.md') != '' }}
         run: |
           # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
           jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \

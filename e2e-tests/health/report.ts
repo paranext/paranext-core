@@ -10,7 +10,7 @@ import {
   type SuiteHealth,
   type TestHealth,
   groupIncidents,
-} from './analyse';
+} from './analyze';
 import { specFileOfKey } from './run-record';
 import { type Change, type Confidence, type Suspect, confidenceOf, rankSuspects } from './suspects';
 
@@ -41,6 +41,17 @@ export interface HealthReport {
 
 /** Reads the changes of this repository and of its moving dependencies between two runs. */
 export type ReadChangesBetween = (before: RunReference, after: RunReference) => Promise<Change[]>;
+
+/** Days after which a parked test is called out: parking is meant to be short. */
+export const PARKED_TOO_LONG_DAYS = 14;
+
+/**
+ * Whether a parked test breaks the rule that parking names a ticket. `test.fixme` and `test.fail`
+ * say "this is broken", which is a ticket's business; `test.skip` says "this cannot run here" (no
+ * registration on the runner, a feature switched off), which needs a reason but no ticket.
+ */
+export const needsTicket = (test: TestHealth) =>
+  !!test.parking && test.parking.kind !== 'skip' && !test.parking.ticket;
 
 const MAX_REPRODUCE_COMMANDS = 6;
 

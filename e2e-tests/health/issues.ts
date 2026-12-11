@@ -5,10 +5,11 @@
  * An issue is found again through a hidden marker in its body, never through its title, so a title
  * can be edited by hand and a second run never files a duplicate.
  */
-import { type TestHealth } from './analyse';
+import { type TestHealth } from './analyze';
+import { cellCode, code, day, shortSha, specName } from './format';
 import { type HealthReport, type IncidentReport } from './report';
 import { KEY_SEPARATOR, specFileOfKey, titleOfKey } from './run-record';
-import { type Suspect, type SuspectReason } from './suspects';
+import { type Suspect, type SuspectReason, isCloseSuspect } from './suspects';
 
 /** An issue that carries one of this tooling's labels, as far as planning needs it. */
 export interface ExistingIssue {
@@ -38,26 +39,6 @@ const marker = (kind: 'incident' | 'flaky', suite: string, id: string) =>
 
 const MAX_MENTIONS = 3;
 const MAX_TITLE_SPECS = 2;
-/** A suspect at or above this score touches what the failing tests are about. */
-const CLOSE_SUSPECT_SCORE = 4;
-
-const shortSha = (sha: string) => sha.slice(0, 7);
-const day = (iso: string) => iso.slice(0, 10);
-const specName = (file: string) => file.split('/').pop() ?? file;
-
-/**
- * Text that came from a commit, a test title or an error, as a code span. GitHub reads `@name` as a
- * mention and `#12` as a reference anywhere else in an issue, and such text is full of both ("Bump
- *
- * @types/node", fixes #123 ); inside a code span it stays text.
- */
-const code = (text: string) => `\`${text.replace(/`/g, "'")}\``;
-
-/**
- * {@link code} for a table cell. A `|` would end the cell, and a table has no way to keep one inside
- * a code span that does not also change what a backslash means, so it is shown as `¦`.
- */
-const cellCode = (text: string) => code(text.replace(/\|/g, '¦'));
 
 const REASON_TEXT: Record<SuspectReason, string> = {
   onlyChange: 'the only change in the range',
@@ -76,9 +57,7 @@ function mentionable(incident: IncidentReport): Suspect[] {
   );
   if (incident.confidence === 'single') return withLogin.slice(0, 1);
   if (incident.confidence === 'ranked')
-    return withLogin
-      .filter((suspect) => suspect.score >= CLOSE_SUSPECT_SCORE)
-      .slice(0, MAX_MENTIONS);
+    return withLogin.filter(isCloseSuspect).slice(0, MAX_MENTIONS);
   return [];
 }
 

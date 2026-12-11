@@ -186,7 +186,7 @@ describe('toRunRecord', () => {
     expect(record.tests[`${FILE} › Find › slow`]).toEqual({ outcome: 'passed', durationMs: 10 });
   });
 
-  it('keeps the first line of the last error, without colour codes, and sums the attempts', () => {
+  it('keeps the first line of the last error, without color codes, and sums the attempts', () => {
     const escape = String.fromCharCode(27);
     const record = toRunRecord(
       [
