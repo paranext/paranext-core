@@ -52,8 +52,8 @@ internal class UnsyncedChangesNotifierService(
     private const string SnapshotDescription =
         "toSend lists the projects with local changes this user's next Send/Receive would send, "
         + "never a project the user is an Observer on or not a member of. toReceive lists the "
-        + "projects for which the server holds changes not yet received here; it is refreshed "
-        + "periodically, so it can lag the server. isRechecking is true while a sync runs and until "
+        + "projects for which the server holds changes not yet received here; it can lag the "
+        + "server. isRechecking is true while a sync runs and until "
         + "the snapshot after it has been refreshed; the snapshot that clears it is pushed even when "
         + "neither list changed. All are empty in a build that does not implement Send/Receive, "
         + "such as public Platform.Bible.";
