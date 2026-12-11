@@ -6393,6 +6393,70 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
   check on `main` is a repository-settings change outside the code.
 - **Source:** PT-2631
+- **Amended 2026-12-02 (PT-2631):** hot reload did not turn out to be a library `vite build
+  --watch`: Vite's watch mode could not produce output identical to a full build, so `npm start`
+  runs a fresh `vite build` per save instead. See `adr-library-hot-reload-watcher`.
+
+## adr-library-hot-reload-watcher: `npm start` rebuilds the in-repo libraries' dist/ with a fresh Vite build per save
+
+- **Date:** 2026-11-30
+- **Status:** Proposed (2026-11-30: on by default in the code; whether it stays on by default is
+  pending the developer's decision on the measurements below)
+- **Context:** Seeing a `platform-bible-react` or `platform-bible-utils` change in the running app
+  took a full `npm run build:pbr` or `build:pbu` and a restart. Reading the libraries' source
+  directly through webpack aliases was rejected in `adr-library-dist-merge-friendly`: development
+  would no longer run the Vite output consumers get.
+- **Decision:** (1) The renderer's dev DLL is left as it is. It bundles the root `dependencies`, the
+  libraries included, but as of 2026-11-30 the dev renderer resolves no module from it (its
+  `DllReferencePlugin` context does not match the manifest's paths, and the renderer bundle is
+  byte-identical with and without the plugin), so the renderer reads the libraries from the `dist/`
+  the watcher rebuilds. Whoever makes the DLL work, or deletes it, must keep the root `file:`
+  packages out of it: a DLL is built once, so the renderer would serve a frozen copy and hot reload
+  would silently stop reaching it. (2) `npm start` starts `npm run start:libraries`
+  (NODE_ENV=production): chokidar watches `lib/platform-bible-react/src` and
+  `lib/platform-bible-utils/src`, and each change (200 ms debounce, one build at a time) runs a
+  fresh `vite build --emptyOutDir false` with the library's own config, then deletes the files in
+  `dist/` that build did not write except the type bundles (the build lists what it wrote, through
+  a Vite plugin, rather than the watcher comparing modification times, which a coarse filesystem
+  can leave unchanged), so a settled `dist/` is what a full build writes; 2 s after the last
+  rebuild it runs `dts-bundle-generator` for the type bundle. At startup it does so only when a
+  file under `src/` is at least as new as the type bundle, so a start with nothing changed runs no
+  type rebuild. The two libraries' `vite build`s run one at a time from one queue, and a utils
+  rebuild that changes utils' JavaScript rebuilds `platform-bible-react`'s `dist/` too, because
+  react's build bundles utils' `experimental` entry (react's externals are exact package names,
+  which do not match a subpath). (3) On by default, opt-out `PT_NO_LIBRARY_WATCH=true`
+  (provisional, see Status); never under CI or E2E (whose setup sets `PT_NO_LIBRARY_WATCH`), which
+  test the committed `dist/`. (4) The watcher is not linked into `npm start`'s process lifecycle:
+  if it stops, the app keeps running. On POSIX it leads its own process group, which `npm start`
+  and the watcher itself end on exit or signal, without replacing webpack-dev-server's own
+  shutdown. `npm start` holds a pipe open on the watcher's stdin, and the watcher stops when that
+  pipe closes. The operating system closes it when `npm start` ends, however it ends, which covers
+  `npm start` being killed outright (polling the parent's process id was rejected, because Windows
+  reuses ids quickly). On Windows, which can only kill a process tree outright (`taskkill /f`),
+  `npm start` stops the watcher by closing the pipe, so the watcher can still say which builds it
+  cut short, and kills the tree only if the watcher is still running 5 s later.
+- **Alternatives:** Webpack aliases to library source (faster, about 1 s with state kept; rejected
+  for the reason above, to be revisited only if the watcher proves too slow). Vite's in-process
+  watch mode was tried and could not produce output identical to a full build: Tailwind scanned the
+  repository root, the watch cache dropped injected CSS, and a long-lived process kept classes whose
+  uses had been removed.
+- **Consequences:** Measured (one machine, Linux, under xvfb): a style edit reaches `dist/` in
+  about 2.3-2.6 s (the log's own timing, 2.0-3.4 s) and the renderer bundle about a second later;
+  extension web views reach the extension's `main.js` about 10.5 s after the save; the type bundle
+  follows about 49 s after the last rebuild (`dts-bundle-generator`'s own speed), so a new export
+  type-checks in extensions only then. `platform-bible-utils` rebuilds `dist/` in about 1 s (one
+  8 s outlier) and its type bundle in about 50-60 s; when that changes utils' type bundle,
+  `platform-bible-react`'s is rebuilt too (it is checked against utils' types), so a utils API
+  change reaches react's types about two minutes after the save. A utils change restarts the main
+  process through electronmon (webpack rebuild, then restart), and the restart brings up a fresh
+  extension host that loads the new utils; `nodemon.json` needed no change. Cold-cache time to first
+  paint 23.6 s and 25.2 s with the watcher against 19.6 s and 19.6 s without it; the watcher idles
+  at 0% CPU with about 198 MB resident across its four processes. Every test or story save rebuilds,
+  because Tailwind scans all of `src/`. Sibling extension repos get the watcher but their reload is
+  not covered. Every start still runs both libraries' `vite build` (about 1 s for utils and 2 s
+  for react, measured 2026-12-01) and the themes build, which writes `themes.data.json` only when it
+  changes; the type bundles (about 50 s of CPU each) run at startup only when `src/` is newer.
+- **Source:** PT-2631
 
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default
 

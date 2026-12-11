@@ -106,6 +106,7 @@
     "start:data": "cross-env PLATFORM_BIBLE_INSTALL_SAMPLE_PROJECT=true dotnet watch --project c-sharp/ParanextDataProvider.csproj",
     "start:extension-host": "cross-env NODE_ENV=development NODE_PATH=\"./release/app/node_modules\" nodemon ./src/extension-host/extension-host.ts",
     "start:extensions": "cd extensions && npm run watch",
+    "start:libraries": "cross-env NODE_ENV=production tsx ./.erb/scripts/library-watch/watch-libraries.ts",
     "start:main": "concurrently -k -P \"cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true webpack --watch --config ./.erb/configs/webpack.config.main.dev.ts\" \"electronmon . {@}\" --",
     "start:no-dotnet-watch": "cross-env PT_DOTNET_NO_WATCH=true npm start",
     "start:preload": "cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true webpack --watch --config ./.erb/configs/webpack.config.preload.dev.ts",

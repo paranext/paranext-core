@@ -55,7 +55,7 @@ If you want a quick build that doesn't lint, run the following:
 npm run build:basic
 ```
 
-Do not commit changes after running this basic build. Before committing, always run a full build.
+Do not commit changes after running only this basic build: a full build also lint-fixes the source and generates the docs. Before committing, always run a full build. The library watcher that `npm start` runs (see the root README's "Library hot reload") leaves the same `dist/` this basic build does, so its `dist/` changes are fine to commit once it has settled, but the full build's lint-fix still applies to your source.
 
 ### Using `platform-bible-react`
 

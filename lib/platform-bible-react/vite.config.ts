@@ -6,6 +6,7 @@ import tailwindcss from '@tailwindcss/postcss';
 import packageInfo from './package.json';
 import rootPackageInfo from '../../package.json';
 import { injectCss } from './scripts/inject-css.vite-plugin';
+import { recordWrittenFiles } from '../../.erb/scripts/library-watch/record-written-files.vite-plugin';
 
 // peerDependencies might not be in package.json, but that's fine. Just account for that
 const packageInfoFull: typeof packageInfo & {
@@ -24,6 +25,8 @@ const config = defineConfig({
     // tailwind classes from platform-bible-react override those from extensions for consistency, and
     // in import order, so the build is the same however loaded the machine is.
     injectCss(),
+    // Lists what each build wrote, for the library watcher that `npm start` runs; inert otherwise
+    recordWrittenFiles(),
   ],
   // `minify: false` below does not reach the CSS: `@tailwindcss/postcss` minifies by itself when
   // NODE_ENV is production, which would put the whole stylesheet on one line of every entry. Set
