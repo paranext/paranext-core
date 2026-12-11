@@ -168,8 +168,8 @@ export function rankSuspects(
 
 /**
  * Whether a suspect touches what the failing tests are about: it scores at least as much as a
- * change to the code the specs are about. This is the bar for being mentioned, for a report's
- * "ranked" confidence and for the board's "strong" suspects.
+ * change to the code the specs are about. This is the bar for being mentioned in an issue, for a
+ * report's "ranked" confidence and for the suspects the chat summary names.
  */
 export const isCloseSuspect = (suspect: Suspect) => suspect.score >= POINTS.changedTestedCode;
 

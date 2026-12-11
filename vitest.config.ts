@@ -37,8 +37,8 @@ const config = defineConfig(async () => {
         // `.erb/**`, not `.erb/scripts/**`: the webpack plugin under `.erb/configs` has tests too.
         '.erb/**/*.test.ts',
         // e2e HARNESS logic (fixtures, reporters, the health tooling in `health/`, and the top-level
-        // modules beside them) — never
-        // the specs themselves, which are Playwright's and live under e2e-tests/tests/.
+        // modules beside them) — never the specs themselves, which are Playwright's and live under
+        // e2e-tests/tests/.
         'e2e-tests/*.test.ts',
         'e2e-tests/{fixtures,reporters,health}/**/*.test.ts',
         // The extensions build library (template merge, folder formatting). Not `extensions/src`:
