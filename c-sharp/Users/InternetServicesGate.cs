@@ -15,8 +15,8 @@ namespace Paranext.DataProvider.Users;
 /// sensitive or cannot be determined, <see cref="InternetUse.Enabled"/> everywhere else. So this
 /// gate checks the saved value (<c>InternetAccess.RawStatus</c>) instead, and every entry point that
 /// reaches one of these services calls <see cref="ThrowIfBlocked"/> before doing so. In core that is
-/// the DBL catalog fetch and install; the Send/Receive entry points are implemented only in the
-/// Paratext 10 Studio patch, which calls the gate itself.
+/// the DBL catalog fetch and install; the Send/Receive entry points belong to the
+/// Send/Receive implementation, which calls the gate itself.
 /// <para>
 /// <see cref="InternetUse.VpnRequired"/> ("Block internet when in sensitive locations") is blocked
 /// because Platform.Bible does not implement that option yet (PT-4900), so it fails closed rather

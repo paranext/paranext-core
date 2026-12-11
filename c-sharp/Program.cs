@@ -28,7 +28,8 @@ public static class Program
         var listener = new ConsoleTraceListener
         {
             TraceOutputOptions = TraceOptions.DateTime,
-            // Ignore trace for every S/R-able project https://github.com/ubsicap/Paratext/blob/master/ParatextData/Repository/SharingLogic.cs#L450
+            // Ignore ParatextData's per-project 'CreateSharedProject' trace, which would otherwise
+            // flood the log.
             Filter = new TraceExclusionFilter("CreateSharedProject for {0} ({1})"),
         };
         // PNX001 bans `System.Diagnostics.Trace` for app logging (use `Console.WriteLine`),
@@ -210,24 +211,14 @@ public static class Program
                 paratextSendReceiveService
             );
 
-            // Track and announce the projects with changes waiting in each sync direction (event +
-            // getUnsyncedChanges).
-            var unsyncedChangesTracker = new UnsyncedChangesTracker(
-                paratextSendReceiveService,
-                paratextProjects
-            );
-            unsyncedChangesTracker.Start();
-
             // Record the first successful sync so the first-run wizard's Sync step stops coming back.
             new FirstSyncRecorder(papi, paratextSendReceiveService).Start();
-            var remoteChangesPoller = new RemoteChangesPoller(
-                paratextSendReceiveService,
-                paratextProjects
-            );
+
+            // Announce the projects with changes waiting in each sync direction (event +
+            // getUnsyncedChanges), as the Send/Receive service reports them.
             var unsyncedChangesNotifierService = new UnsyncedChangesNotifierService(
                 papi,
-                unsyncedChangesTracker,
-                remoteChangesPoller
+                paratextSendReceiveService
             );
 
             StartupTiming.Mark("init-barrier-start");
@@ -248,13 +239,8 @@ public static class Program
             );
             StartupTiming.Mark("init-barrier-end");
 
-            // Off the barrier: one `hg status` per local project, in the background; the result
-            // arrives as an onUnsyncedChangesChanged event when it differs from the empty baseline.
-            unsyncedChangesTracker.StartBaselineScan();
-
-            // Off the barrier: the first server lookup runs after a short delay, then every few
-            // minutes; its result arrives as an onUnsyncedChangesChanged event when toReceive changes.
-            remoteChangesPoller.Start();
+            // Off the barrier: Send/Receive background work that must not delay startup.
+            paratextSendReceiveService.StartAfterStartupBarrier();
 
             // Things that only run in our "noisy dev mode" go here
             var noisyDevModeEnvVar = Environment.GetEnvironmentVariable("DEV_NOISY");

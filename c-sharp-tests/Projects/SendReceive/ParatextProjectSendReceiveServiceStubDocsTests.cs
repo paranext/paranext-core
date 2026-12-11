@@ -102,8 +102,8 @@ namespace TestParanextDataProvider.Projects.SendReceive
             Assert.That(docs.Method.Params, Is.Empty, "takes no parameters");
         }
 
-        // Pins the seam, not the stub's body: the Paratext 10 patch replaces ReshowSyncNotification,
-        // so asserting the core no-op would fail in the patched suite. What both builds rely on is
+        // Pins the seam, not the stub's body: an implementation replaces ReshowSyncNotification,
+        // so asserting the core no-op would fail against it. What every build relies on is
         // that the command runs whatever that method does, once per call.
         [Test]
         public async Task ReshowSyncNotificationCommand_RunsReshowSyncNotificationOnce()
@@ -124,9 +124,9 @@ namespace TestParanextDataProvider.Projects.SendReceive
             Assert.That(service.ReshowCount, Is.EqualTo(1));
         }
 
-        // Pins the seam, not the stub's own answer: the Paratext 10 patch replaces
-        // IsSendReceiveAvailable's body, so asserting core's `false` here would fail in the patched
-        // suite. What both builds rely on is that the command answers whatever that method answers.
+        // Pins the seam, not the stub's own answer: an implementation replaces
+        // IsSendReceiveAvailable's body, so asserting core's `false` here would fail against it.
+        // What every build relies on is that the command answers whatever that method answers.
         [TestCase(true)]
         [TestCase(false)]
         public async Task IsAvailableCommand_AnswersWhatIsSendReceiveAvailableAnswers(

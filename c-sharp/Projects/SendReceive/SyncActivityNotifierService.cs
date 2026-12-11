@@ -27,11 +27,11 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// <see cref="SendReceiveBlockNotifierService"/>.
 /// </para>
 /// <para>
-/// <b>No sync ever runs in open-source Platform.Bible.</b> The run bracket that raises
-/// <see cref="ParatextProjectSendReceiveService.SyncActivityChanged"/> only exists in the Paratext 10
-/// patch, so in public core the event never fires and the command always returns an idle snapshot.
-/// Every build still emits the event exactly once per backend (re)start — the idle baseline
-/// at the end of <see cref="InitializeAsync"/> — exactly like
+/// <b>No sync ever runs in open-source Platform.Bible.</b> Nothing in public core raises
+/// <see cref="ParatextProjectSendReceiveService.SyncActivityChanged"/>; only an implementation that
+/// runs syncs does, so in public core the event never fires and the command always returns an idle
+/// snapshot. Every build still emits the event exactly once per backend (re)start — the idle
+/// baseline at the end of <see cref="InitializeAsync"/> — exactly like
 /// <see cref="SendReceiveBlockNotifierService"/>.
 /// </para>
 /// </summary>

@@ -18,10 +18,10 @@ export type UnsyncedChangeSets = {
   /** Projects for which the server holds changes not yet received. */
   toReceive: readonly string[];
   /**
-   * Whether the backend is still rechecking after a sync: true from a sync's start until the local
-   * recheck and the server lookup that follow its end have both finished. While true, the lists can
-   * still describe the moment before that sync. An absent or non-boolean value on the wire (a
-   * backend that predates the field) reads as `false`.
+   * Whether the backend is still rechecking after a sync: true from a sync's start until the
+   * snapshot after it has been refreshed. While true, the lists can still describe the moment
+   * before that sync. An absent or non-boolean value on the wire (a backend that predates the
+   * field) reads as `false`.
    */
   isRechecking: boolean;
 };

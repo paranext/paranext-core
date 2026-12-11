@@ -1830,7 +1830,7 @@ export async function openDefaultActiveProjectIfApplicable(
   try {
     sharedProjects = await papi.commands.sendCommand('paratextBibleSendReceive.getSharedProjects');
   } catch (e) {
-    // Expected steady state on Platform.Bible (S/R absent) and transient on paratext-10-studio
+    // Expected steady state on Platform.Bible (S/R absent) and transient on a Paratext 10
     // cold start. Debug-level — info would be noisy because this fires on every picker run on
     // Platform.Bible.
     papi.logger.debug(
@@ -2250,9 +2250,8 @@ export async function syncOnProjectSwitch(
 
 /**
  * How long {@link waitForUnsentChanges} keeps listening, once no sync is running, for a project to
- * be reported as holding changes to send. Well past the backend's debounce after a project's last
- * write plus its repository check, so an edit whose save was still on its way when the wait began
- * is still seen.
+ * be reported as holding changes to send. Long enough for the backend to report a project after its
+ * last write, so an edit whose save was still on its way when the wait began is still seen.
  */
 export const UNSENT_CHANGES_GRACE_MS = 10_000;
 
@@ -2280,7 +2279,7 @@ function isUnsyncedChangesSnapshot(value: unknown): value is UnsyncedChangesSnap
  * Whether a project holds local changes this user's next Send/Receive would send, read from the
  * backend's `paratextBibleSendReceive.onUnsyncedChangesChanged` signal.
  *
- * One read is not enough: the backend checks a project a short while after its last write, and
+ * One read is not enough: the backend reports a project a short while after its last write, and
  * while a sync is running (`isRechecking`) the list may predate it, still naming projects that sync
  * is sending. So this ignores the list while a sync is running; once none is, it answers `true` as
  * soon as a snapshot lists the project, or `false` after {@link UNSENT_CHANGES_GRACE_MS} without
