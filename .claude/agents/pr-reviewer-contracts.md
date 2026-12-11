@@ -49,7 +49,7 @@ For types used across more than one extension or process:
 - **Missing required TSDoc content on cross-boundary surface = warning**
 
 ### Experimental by Default
-- Every public API the PR adds on the cross-boundary surface (see "Undocumented Public API" above) — including a new member or parameter on an existing stable declaration — is marked experimental per [Experimental APIs in Paranext-Core-Patterns.md](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis): `@experimental` TSDoc plus `'x-experimental': true` on its registration, or an export from `src/experimental.ts` in `platform-bible-react` / `platform-bible-utils`.
+- Every public API the PR adds that code in another repo can import or call — the cross-boundary surface above (a `src/shared/` export counts only when it reaches a `@papi/` module) plus C#-registered network objects, data providers and request handlers — including a new member or parameter on an existing stable declaration, is marked experimental in the form its surface takes, per [Experimental APIs in Paranext-Core-Patterns.md](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis). Expect the wire marker only where the surface has one (settings have none, and a new parameter on a stable method is marked in TSDoc only).
 - An unmarked addition is acceptable only when the PR description says why the author is very confident the contract will hold.
 - **New public API neither marked experimental nor justified in the PR description = warning**
 

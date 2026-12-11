@@ -7017,12 +7017,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   which left unmarked as the default: an author who did not stop to weigh the criteria shipped a
   stable API. A stable API can only be removed or reshaped through a deprecation cycle, because
   extensions in other repos may depend on it. The Biblica model-text picker plumbing shows the cost:
-  it shipped unmarked in v0.6.0 (2026-11-05), PT-5108 stops using it (as of 2026-12-01, in review as
-  PR #3074), and removing it is now a breaking change.
+  it shipped unmarked in v0.6.0 (2026-11-05), and a month later PT-5108 (PR #3074, merged
+  2026-12-02) removed it as a deliberate breaking change with no deprecation period; see the
+  2026-12-01 amendment to `adr-biblica-license-notice-computed-setting`.
 - **Decision:** Every new public API is experimental by default: `@experimental` plus
   `'x-experimental': true` on its registration, or an export from the `./experimental` entry point
-  in `platform-bible-react` and `platform-bible-utils`. That covers a new member or parameter on an
-  existing stable declaration, too. An author leaves the marker off only when very confident the
+  in `platform-bible-react` and `platform-bible-utils` (or `@experimental` on an `index.ts` export
+  when a stable export references it). That covers a new member or parameter on an existing stable
+  declaration, too. An author leaves the marker off only when very confident the
   contract will hold, and says why in the PR description. Reviewers (`pr-reviewer-contracts`,
   `review-analyzer`) flag an unmarked addition with no stated reason.
 - **Alternatives:** **Keep the criteria-based rule** — rejected: it relies on every author judging
@@ -7031,7 +7033,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   who wrote it.
 - **Consequences:** More of the surface is experimental, so extension authors get fewer stability
   guarantees until APIs graduate. No regular review graduates APIs yet; each graduation is a
-  deliberate change of its own, made when the API has a settled shape, tests and real callers.
+  deliberate change of its own, made when the API has a settled shape, tests and real callers. A
+  `platform-bible-react` / `platform-bible-utils` symbol graduates by being exported from both entry
+  points for at least a release, so `/experimental` importers in other repos do not break on the
+  day it is declared stable. As of 2026-12, both libraries' TypeDoc sites document only
+  `src/index.ts`, so API on the `./experimental` entry point does not appear there until it
+  graduates.
   **Revisit** when there is a cadence for graduating APIs, or if extension authors report that too
   little is stable to build on.
 - **Source:** TJ Couch's direction to the team; PR #3074 review (PT-5108).
@@ -9366,7 +9373,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-project-selector-stays-experimental: ProjectSelector keeps its experimental entry point while its shape is still moving
 
 - **Date:** 2026-09-10
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-11 — the bundle reason for rejecting the deprecated
+  re-export no longer holds; the decision itself stands
 - **Context:** `ProjectSelector` is the platform's shared project/resource picker, and the picker
   lane adds capabilities to it across several consecutive work items — a row type indicator and
   per-bucket row order here, an "All projects…" footer affordance and further consumers after. The
@@ -9387,6 +9395,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - **Promote with the experimental barrel kept as a deprecated re-export.** Rejected: that entry
     point's own header declares no stability guarantee and promises no deprecation cycle, so the
     shim would buy nothing while putting the component in two bundles.
+- **Amended 2026-12-11:** the bundle reason above does not hold: the library build puts a module
+  both entry points use in a shared chunk, so only the `.d.ts` declaration is repeated. Graduation
+  now keeps the `/experimental` export for a transition (see `adr-new-api-experimental-by-default`),
+  so when `ProjectSelector` is promoted it is exported from both entry points for at least a release.
+  Keeping it on `experimental` until its shape settles is unchanged.
 - **Consequences:** Consumers import from `platform-bible-react/experimental` and accept the
   no-guarantee contract, which is what they already did. Renames and prop reshapes stay free until
   promotion. Promotion becomes its own work item, whose entry criterion is that a consumer can be

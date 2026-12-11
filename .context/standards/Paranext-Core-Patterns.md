@@ -1499,7 +1499,9 @@ The `@experimental` marker applies to any PAPI surface — whether built into th
 - APIs added to unblock a feature without long-term-suitability review.
 - APIs not yet covered by tests in a meaningful way.
 
-In `platform-bible-react` and `platform-bible-utils`, export a new symbol from the `./experimental` entry point (`src/experimental.ts`), not `src/index.ts`; that entry point is itself the marker. A new member or parameter on a symbol that is already stable gets an `@experimental` note naming it, for example `@experimental The \`catalogWaitMs\` parameter may change or disappear without notice.`
+In `platform-bible-react` and `platform-bible-utils`, export a new symbol from the `./experimental` entry point (`src/experimental.ts`), not `src/index.ts`; that entry point is itself the marker. The exception is a symbol that a stable export references — a type a stable type extends, or a type a stable component's prop uses: it must be reachable from the main entry point, so export it from `src/index.ts` and put `@experimental` on its declaration (the `PaletteItem` comment in `platform-bible-utils`'s `src/experimental.ts` explains the constraint).
+
+On every surface, a new member or parameter on a declaration that is already stable gets an `@experimental` note in that declaration's TSDoc naming it, for example `@experimental The \`catalogWaitMs\` parameter may change or disappear without notice.` The wire marker is per method, so `'x-experimental': true` would mark the whole stable method experimental: leave it off, and say the parameter is experimental in the parameter's `summary` instead. Set the method's flag only when the method itself is new.
 
 Everywhere else, two complementary places apply the marker. Use both when you can.
 
@@ -1524,6 +1526,7 @@ Pass `'x-experimental': true` in the registration's documentation object. The ma
 | Project data providers | `ProjectDataProviderInterfaces` entry; factory return envelope | `registerProjectDataProviderEngineFactory(..., undefined, { 'x-experimental': true })` |
 | Network events | `NetworkEvents` entry in `papi-shared-types` augmentation | `createNetworkEventEmitterAsync(name, { notification: { 'x-experimental': true } })` |
 | Menus (extension points) | (none — JSON contribution) | `"isExperimental": true` next to `"isExtensible": true` |
+| Settings / project settings | `SettingTypes` / `ProjectSettingTypes` entry in `papi-shared-types` augmentation | (none — settings contributions have no experimental field) |
 
 The wire-field column above shows the **TypeScript** registration functions. Network
 objects, data providers, and project data providers registered from the **.NET data
@@ -1603,7 +1606,11 @@ The `@experimental` marker is **informational only** — experimental APIs behav
 
 ### Graduating out of experimental
 
-Once an API has a settled shape, meaningful test coverage, and has been validated against real use cases, remove the `@experimental` TSDoc tag and the `'x-experimental': true` field from its registration (or, in `platform-bible-react` and `platform-bible-utils`, move its export from `src/experimental.ts` to `src/index.ts`). No other changes are required. There is no scheduled review that graduates APIs; graduate one deliberately, in its own change, when it meets that bar.
+Once an API has a settled shape, meaningful test coverage, and has been validated against real use cases, remove the `@experimental` TSDoc tag and the `'x-experimental': true` field from its registration. For a PAPI surface declared in `src/shared/`, regenerate `papi.d.ts` (`npm run build:types`).
+
+In `platform-bible-react` and `platform-bible-utils`, add the export to `src/index.ts` and **keep** it in `src/experimental.ts` for a transition, so code in other repos that imports it from `/experimental` keeps compiling until it moves. In the same change, move the in-repo importers to the main entry point and rebuild the committed `dist`. Comment the kept export with the release after which it goes, and remove it in a later change, at least one release on. Exporting from both entry points costs little: the library build puts a module both entry points use in a shared chunk, so only the declaration is repeated, once in each entry point's `.d.ts`. That repetition matters only for a class with private members, whose two declarations are not assignable to each other — keep the transition short for one of those.
+
+As of 2026-12, there is no scheduled review that graduates APIs; graduate one deliberately, in its own change, when it meets that bar.
 
 ### Deprecation note for events
 
