@@ -17,6 +17,7 @@ const FIND = 'isolated/find/find.spec.ts › Find › finds';
 const REPLACE = 'isolated/find/replace.spec.ts › Replace › replaces';
 const DOCK = 'isolated/docking/dock.spec.ts › Docking › docks';
 const NOW = '2026-01-05T08:00:00Z';
+const REWRITTEN_NOTE = 'This text is rewritten after every run: add notes as comments, not here.';
 
 const FIND_CHANGE: Change = {
   sha: 'b'.repeat(40),
@@ -68,6 +69,7 @@ describe('planIssues', () => {
       'E2E: 2 tests failing since 2026-01-02 (find.spec.ts, replace.spec.ts)',
     );
     expect(action.body).toContain('<!-- e2e-health incident e2e-nightly 1-2 -->');
+    expect(action.body.endsWith(REWRITTEN_NOTE)).toBe(true);
     expect(action.body).toContain('`isolated/find/find.spec.ts`: `Find › finds`');
     // Backticks in an error would end the code span
     expect(action.body).toContain("`Error: no 'results' list`");
@@ -170,7 +172,11 @@ describe('planIssues', () => {
     expect(action.labels).toEqual([FLAKY_LABEL]);
     expect(action.title).toBe('E2E flaky: find.spec.ts: finds');
     expect(action.body).toContain('failed and then passed on its retry in 1 of 2 runs');
-    expect(action.body).toContain('--repeat-each=20');
+    // The command comes from the one place that knows how to run a spec, shown as code
+    expect(action.body).toContain(
+      '`npm run test:e2e:isolated e2e-tests/tests/isolated/find/find.spec.ts -- --repeat-each=20`',
+    );
+    expect(action.body.endsWith(REWRITTEN_NOTE)).toBe(true);
 
     const calm = [run(3, 'c'.repeat(40), { [FIND]: 'passed', [DOCK]: 'passed' })];
     expect(planIssues(await report(calm), asExisting(actions))).toEqual([

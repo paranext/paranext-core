@@ -4,16 +4,19 @@
  * anything on GitHub: `issues` writes a plan, which the workflow's publishing job carries out.
  *
  *     tsx e2e-tests/health/cli.ts record --reports <dir> --out <history dir> [--shards <n>]
- *     tsx e2e-tests/health/cli.ts report --history <dir> --out <report.json>
+ *     tsx e2e-tests/health/cli.ts report --history <dir> --out <report.json> [--branch <name>]
+ *         [--window <runs>] [--now <ISO time>] [--repository-root <dir>]
  *     tsx e2e-tests/health/cli.ts issues --report <report.json> [--out <plan.json>]
  *     tsx e2e-tests/health/cli.ts board  --report <report.json> --out <dir>
  *     tsx e2e-tests/health/cli.ts digest --report <report.json> [--board-url <url>]
  *
- * The suite is always `e2e-nightly`.
+ * An option a command does not list is an error. The suite is always `e2e-nightly`. `report` and
+ * `issues` act on the repository named by `GITHUB_REPOSITORY` when it is set, else on the one the
+ * report or history records name.
  */
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { type SubsetSources } from '../e2e-recommendations';
 import { analyzeSuite } from './analyze';
 import { renderBoardMarkdown } from './board';
@@ -26,23 +29,18 @@ import {
   readMovingDependencies,
   withPullRequests,
 } from './changes';
-import { readOptions, selectHistory, toExistingIssues } from './cli-support';
+import { parseCommandLine, readLabeledIssues, selectHistory } from './cli-support';
 import { renderDigest } from './digest';
 import { type PlaywrightReport, toRunRecord } from './ingest';
-import {
-  type ExistingIssue,
-  FLAKY_LABEL,
-  INCIDENT_LABEL,
-  type IssueAction,
-  planIssues,
-} from './issues';
+import { type IssueAction, planIssues } from './issues';
 import { type HealthReport, buildReport } from './report';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SUITE = 'e2e-nightly';
-const ISSUES_PER_PAGE = 100;
 
-function required(options: Record<string, string>, name: string): string {
+type Options = Record<string, string | undefined>;
+
+function required(options: Options, name: string): string {
   const value = options[name];
   if (!value) throw new Error(`Missing --${name}`);
   return value;
@@ -73,7 +71,7 @@ function findReports(directory: string): string[] {
  * A run with no report at all (cancelled, or failed before any part ran its specs) is not recorded:
  * it says nothing about any test.
  */
-function record(options: Record<string, string>): void {
+function record(options: Options): void {
   const reportFiles = findReports(required(options, 'reports'));
   if (reportFiles.length === 0) {
     process.stdout.write('No per-test results found: nothing recorded\n');
@@ -121,7 +119,7 @@ function readMovingDependenciesSafely(): MovingDependency[] {
   }
 }
 
-async function report(options: Record<string, string>): Promise<void> {
+async function report(options: Options): Promise<void> {
   const suite = SUITE;
   const historyDirectory = required(options, 'history');
   const history = selectHistory(
@@ -141,6 +139,7 @@ async function report(options: Record<string, string>): Promise<void> {
       }),
     suite,
     options.branch ?? 'main',
+    process.env.GITHUB_REPOSITORY,
   );
   if (history.length === 0) throw new Error(`No ${suite} runs in ${historyDirectory}`);
   const health = analyzeSuite(history, options.window ? { window: Number(options.window) } : {});
@@ -152,6 +151,13 @@ async function report(options: Record<string, string>): Promise<void> {
   const git = gitIn(options['repository-root'] ?? REPOSITORY_ROOT);
   const get = gitHubGetWith(process.env.GITHUB_TOKEN);
   const dependencies = readMovingDependenciesSafely();
+  // One warning per run, not one per group of failing tests
+  const warned = new Set<string>();
+  const warnOnce = (message: string) => {
+    if (warned.has(message)) return;
+    warned.add(message);
+    process.stderr.write(`${message}\n`);
+  };
   const built = await buildReport(
     health,
     sources,
@@ -160,6 +166,7 @@ async function report(options: Record<string, string>): Promise<void> {
         readChanges(git, before.sha, after.sha),
         health.repository,
         get,
+        warnOnce,
       );
       const fromDependencies = await Promise.all(
         dependencies.map((dependency) =>
@@ -183,33 +190,10 @@ async function report(options: Record<string, string>): Promise<void> {
   );
 }
 
-const readReport = (options: Record<string, string>) =>
+const readReport = (options: Options) =>
   // A report file is this tooling's own output
   // eslint-disable-next-line no-type-assertion/no-type-assertion
   readJson(required(options, 'report')) as HealthReport;
-
-/** Every issue, open or closed, that carries one of the tooling's labels. */
-async function readLabeledIssues(repository: string, token: string): Promise<ExistingIssue[]> {
-  const get = gitHubGetWith(token);
-  const found: ExistingIssue[] = [];
-  // Two labels, so two listings: the API's `labels` filter means "all of", not "any of"
-  // eslint-disable-next-line no-restricted-syntax
-  for (const label of [INCIDENT_LABEL, FLAKY_LABEL]) {
-    for (let page = 1; ; page += 1) {
-      // Pages are read in order: the loop ends on the first short page
-      // eslint-disable-next-line no-await-in-loop
-      const listed = await get(
-        `repos/${repository}/issues?state=all&labels=${label}&per_page=${ISSUES_PER_PAGE}&page=${page}`,
-      );
-      // Planning without the existing issues would file every one of them again
-      if (!Array.isArray(listed))
-        throw new Error(`Could not list ${label} issues of ${repository}`);
-      found.push(...toExistingIssues(listed));
-      if (listed.length < ISSUES_PER_PAGE) break;
-    }
-  }
-  return found;
-}
 
 function describe(action: IssueAction): string {
   switch (action.kind) {
@@ -227,11 +211,14 @@ function describe(action: IssueAction): string {
  * workflow to carry out. Without `GITHUB_TOKEN` it plans as if no issue existed yet, which is what
  * a look at the tooling's output on a developer machine wants.
  */
-async function issues(options: Record<string, string>): Promise<void> {
+async function issues(options: Options): Promise<void> {
   const built = readReport(options);
-  const { repository } = built.health;
+  const repository = process.env.GITHUB_REPOSITORY ?? built.health.repository;
   const token = process.env.GITHUB_TOKEN;
-  const actions = planIssues(built, token ? await readLabeledIssues(repository, token) : []);
+  const actions = planIssues(
+    built,
+    token ? await readLabeledIssues(repository, gitHubGetWith(token)) : [],
+  );
   if (options.out) fs.writeFileSync(options.out, `${JSON.stringify(actions, undefined, 2)}\n`);
   const divider = `\n${'='.repeat(78)}\n`;
   process.stdout.write(
@@ -240,7 +227,7 @@ async function issues(options: Record<string, string>): Promise<void> {
   actions.forEach((action) => process.stdout.write(`${describe(action)}${divider}`));
 }
 
-function board(options: Record<string, string>): void {
+function board(options: Options): void {
   const built = readReport(options);
   const data = { generatedAt: built.generatedAt, suites: [built] };
   const outDirectory = required(options, 'out');
@@ -249,9 +236,8 @@ function board(options: Record<string, string>): void {
   process.stdout.write(`Wrote README.md to ${outDirectory}\n`);
 }
 
-async function main(): Promise<void> {
-  const [command, ...rest] = process.argv.slice(2);
-  const options = readOptions(rest);
+async function main(argv: string[]): Promise<void> {
+  const { command, options } = parseCommandLine(argv);
   switch (command) {
     case 'record':
       record(options);
@@ -265,15 +251,16 @@ async function main(): Promise<void> {
     case 'board':
       board(options);
       break;
-    case 'digest':
+    default:
       process.stdout.write(`${renderDigest(readReport(options), options['board-url'])}\n`);
       break;
-    default:
-      throw new Error(`Unknown command "${command ?? ''}"; see the top of e2e-tests/health/cli.ts`);
   }
 }
 
-main().catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-  process.exit(1);
-});
+// Only when run as a script: a test can import this module without starting a command
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  });
+}

@@ -86,6 +86,33 @@ describe('withPullRequests', () => {
       { sha: 'sha2', title: 'Two (#5)', files: [], pullRequest: 5 },
     ]);
   });
+
+  it('warns once, however many lookups fail, so a missing permission shows in the log', async () => {
+    const warnings: string[] = [];
+    const changes = await withPullRequests(
+      [
+        { sha: 'sha1', title: 'One', files: [] },
+        { sha: 'sha2', title: 'Two', files: [] },
+      ],
+      'o/r',
+      async () => undefined,
+      (message) => warnings.push(message),
+    );
+    expect(changes).toHaveLength(2);
+    expect(warnings).toEqual([expect.stringContaining('could not look up pull requests')]);
+    expect(warnings[0]).toContain('authors will not be mentioned');
+  });
+
+  it('does not warn when every lookup is answered, even with no pull request', async () => {
+    const warnings: string[] = [];
+    await withPullRequests(
+      [{ sha: 'sha1', title: 'One', files: [] }],
+      'o/r',
+      async () => [],
+      (message) => warnings.push(message),
+    );
+    expect(warnings).toEqual([]);
+  });
 });
 
 describe('readMovingDependencies', () => {

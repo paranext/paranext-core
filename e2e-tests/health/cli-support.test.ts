@@ -1,19 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { readOptions, selectHistory, toExistingIssues } from './cli-support';
+import { type GitHubGet } from './changes';
+import {
+  parseCommandLine,
+  readLabeledIssues,
+  selectHistory,
+  toExistingIssues,
+} from './cli-support';
 import { run } from './test-helpers';
 
-describe('readOptions', () => {
-  it('reads values, and a name without a value as a flag', () => {
-    expect(readOptions(['--report', 'r.json', '--verbose', '--out', 'plan.json'])).toEqual({
-      report: 'r.json',
-      verbose: 'true',
-      out: 'plan.json',
+describe('parseCommandLine', () => {
+  it('reads the command and the options its command allows', () => {
+    expect(parseCommandLine(['issues', '--report', 'r.json', '--out', 'plan.json'])).toEqual({
+      command: 'issues',
+      options: { report: 'r.json', out: 'plan.json' },
     });
-    expect(readOptions(['--last'])).toEqual({ last: 'true' });
+    expect(parseCommandLine(['digest', '--report', 'r.json', '--board-url', 'https://x'])).toEqual({
+      command: 'digest',
+      options: { report: 'r.json', 'board-url': 'https://x' },
+    });
   });
 
-  it('rejects an argument where an option name is expected', () => {
-    expect(() => readOptions(['report.json'])).toThrow('Unexpected argument: report.json');
+  it('rejects a misspelled option instead of ignoring it', () => {
+    expect(() => parseCommandLine(['report', '--histroy', 'x'])).toThrow(/histroy/);
+  });
+
+  it('rejects an option another command has but this one does not', () => {
+    expect(() => parseCommandLine(['issues', '--history', 'x'])).toThrow(/history/);
+  });
+
+  it('rejects an option with no value', () => {
+    expect(() => parseCommandLine(['issues', '--report'])).toThrow(/report/);
+  });
+
+  it('rejects an argument that is not an option', () => {
+    expect(() => parseCommandLine(['issues', 'report.json'])).toThrow(/report\.json/);
+  });
+
+  it('rejects an unknown command and a missing one', () => {
+    expect(() => parseCommandLine(['publish'])).toThrow('Unknown command "publish"');
+    expect(() => parseCommandLine([])).toThrow('Unknown command ""');
   });
 });
 
@@ -30,6 +55,13 @@ describe('selectHistory', () => {
       undefined,
     ];
     expect(selectHistory(files, 'e2e-nightly', 'main')).toEqual([wanted]);
+  });
+
+  it('leaves out the records of another repository when one is named', () => {
+    const ours = run(1, 'a', {}, { repository: 'a/b' });
+    const theirs = run(2, 'b', {}, { repository: 'c/d' });
+    expect(selectHistory([ours, theirs], 'e2e-nightly', 'main', 'a/b')).toEqual([ours]);
+    expect(selectHistory([ours, theirs], 'e2e-nightly', 'main')).toEqual([ours, theirs]);
   });
 });
 
@@ -49,5 +81,51 @@ describe('toExistingIssues', () => {
       { number: 2, body: 'closed one', state: 'closed', stateReason: 'not_planned' },
       { number: 4, body: '', state: 'open' },
     ]);
+  });
+});
+
+describe('readLabeledIssues', () => {
+  const issueNumbered = (number: number) => ({ number, body: `issue ${number}`, state: 'open' });
+
+  /** A GitHub API stand-in that answers each (label, page) from `pages` and records what was asked. */
+  const listing = (pages: Record<string, unknown>) => {
+    const asked: { label: string; page: number }[] = [];
+    const get: GitHubGet = async (apiPath) => {
+      const query = new URL(`https://api.github.com/${apiPath}`).searchParams;
+      const label = query.get('labels') ?? '';
+      const page = Number(query.get('page'));
+      asked.push({ label, page });
+      return pages[`${label}:${page}`];
+    };
+    return { get, asked };
+  };
+
+  it('reads every page of both labels, stopping each label at its first short page', async () => {
+    const full = Array.from({ length: 100 }, (_, index) => issueNumbered(index + 1));
+    const { get, asked } = listing({
+      'e2e-failing:1': full,
+      'e2e-failing:2': [issueNumbered(101), issueNumbered(102), issueNumbered(103)],
+      'e2e-flaky:1': [],
+    });
+    const issues = await readLabeledIssues('o/r', get);
+    expect(issues).toHaveLength(103);
+    expect(asked).toEqual([
+      { label: 'e2e-failing', page: 1 },
+      { label: 'e2e-failing', page: 2 },
+      { label: 'e2e-flaky', page: 1 },
+    ]);
+  });
+
+  it('leaves pull requests out of the listing', async () => {
+    const { get } = listing({
+      'e2e-failing:1': [issueNumbered(1), { ...issueNumbered(2), pull_request: {} }],
+      'e2e-flaky:1': [issueNumbered(3)],
+    });
+    expect((await readLabeledIssues('o/r', get)).map((issue) => issue.number)).toEqual([1, 3]);
+  });
+
+  it('throws, naming the label, when GitHub does not answer with a list', async () => {
+    const { get } = listing({ 'e2e-failing:1': [], 'e2e-flaky:1': undefined });
+    await expect(readLabeledIssues('o/r', get)).rejects.toThrow(/e2e-flaky/);
   });
 });

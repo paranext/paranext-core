@@ -5,6 +5,7 @@
  * An issue is found again through a hidden marker in its body, never through its title, so a title
  * can be edited by hand and a second run never files a duplicate.
  */
+import { isolatedCommand } from '../core-specs';
 import { type TestHealth } from './analyze';
 import { cellCode, code, day, shortSha, specName } from './format';
 import { type HealthReport, type IncidentReport } from './report';
@@ -36,6 +37,9 @@ const MARKER_END = ' -->';
  */
 const marker = (kind: 'incident' | 'flaky', suite: string, id: string) =>
   `<!-- e2e-health ${kind} ${suite} ${encodeURIComponent(id)}${MARKER_END}`;
+
+/** Closes every issue body: the text is replaced after each run, so a note typed into it is lost. */
+const REWRITTEN_NOTE = 'This text is rewritten after every run: add notes as comments, not here.';
 
 const MAX_MENTIONS = 3;
 const MAX_TITLE_SPECS = 2;
@@ -186,6 +190,8 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
     '- The fix goes in as a normal pull request. If fixing is not possible or feasible, change or revert what broke the test.',
     '- As a last resort, switch the test off with `test.fixme` and create a Jira ticket to get it fixed; name the ticket in the call. Never re-run to get green.',
     '- This issue is updated after every run and closes by itself once no test listed here is failing. Closing it by hand is respected: it is not opened again.',
+    '',
+    REWRITTEN_NOTE,
   ].join('\n');
 }
 
@@ -224,9 +230,11 @@ export function flakyBody(test: TestHealth, report: HealthReport): string {
     '',
     '### What happens next',
     '',
-    `A flaky test is a defect, in the test or in the product. Find which: run it repeatedly (\`npx playwright test --config e2e-tests/playwright.config.ts --project=isolated e2e-tests/tests/${specFileOfKey(test.key)} --repeat-each=20\`). As a last resort, switch the test off with \`test.fixme\` and create a Jira ticket to get it fixed; name the ticket in the call.`,
+    `A flaky test is a defect, in the test or in the product. Find which: run it repeatedly (${code(`${isolatedCommand(`e2e-tests/tests/${specFileOfKey(test.key)}`)} -- --repeat-each=20`)}). As a last resort, switch the test off with \`test.fixme\` and create a Jira ticket to get it fixed; name the ticket in the call.`,
     '',
     'This issue is updated after every run and closes by itself once the test has passed every run in the window without a retry. Closed by hand as "not planned", it is not opened again.',
+    '',
+    REWRITTEN_NOTE,
   ].join('\n');
 }
 

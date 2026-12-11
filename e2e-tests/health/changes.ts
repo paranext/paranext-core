@@ -94,10 +94,14 @@ export async function withPullRequests(
   changes: Change[],
   repository: string,
   get: GitHubGet,
+  warn: (message: string) => void = (message) => process.stderr.write(`${message}\n`),
 ): Promise<Change[]> {
-  return Promise.all(
+  let lookupFailed = false;
+  const placed = await Promise.all(
     changes.map(async (change) => {
       const pulls = await get(`repos/${repository}/commits/${change.sha}/pulls`);
+      // No answer at all (a refused request, a missing permission) is not "no pull request"
+      if (pulls === undefined) lookupFailed = true;
       const pull = Array.isArray(pulls) ? pulls.find(isRecord) : undefined;
       if (!pull) return change;
       const authorLogin = readString(pull, 'user', 'login');
@@ -108,6 +112,12 @@ export async function withPullRequests(
       };
     }),
   );
+  if (lookupFailed) {
+    warn(
+      `could not look up pull requests of ${repository}: GitHub did not answer for at least one commit (a missing permission shows up this way); authors will not be mentioned`,
+    );
+  }
+  return placed;
 }
 
 /**
