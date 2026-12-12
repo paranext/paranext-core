@@ -30,8 +30,11 @@ export type BetId =
 /** Inclusive verse range in the combined chapter. */
 export type VerseRange = { start: number; end: number };
 
-/** A run of words to mark in one verse: the first occurrence of `text` in that verse. */
-export type TextMark = { verse: number; text: string };
+/**
+ * A run of words to mark in one verse: `text` at character offset `start` in that verse, or its
+ * first occurrence when `start` is omitted.
+ */
+export type TextMark = { verse: number; text: string; start?: number };
 
 /** The project text stays, with everything outside {@link range} dimmed. */
 export type EditorFocus = {
@@ -123,8 +126,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     (owner: BetId) =>
       setLastCardIds((ids) => {
         if (!(owner in ids)) return ids;
-        const { [owner]: _forgotten, ...rest } = ids;
-        return rest;
+        return { ...ids, [owner]: undefined };
       }),
     [],
   );

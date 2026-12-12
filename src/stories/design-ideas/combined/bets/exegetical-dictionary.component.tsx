@@ -1,0 +1,222 @@
+/**
+ * Column 3's Dictionary tab in the Exegetical research bet: the entry of the word clicked in the
+ * Source Language Tools, with the senses this verse uses marked "This verse" and the others dimmed.
+ * Clicking a sense lists its occurrences in the project window; "All senses" lists every sense's
+ * occurrences, grouped by sense.
+ */
+import { Badge, Button, Separator } from 'platform-bible-react';
+import { ListTree } from 'lucide-react';
+import type { ReactNode } from 'react';
+import {
+  cardSelectionClassName,
+  useCardSelection,
+  useCombinedEditor,
+} from '../combined-editor.context';
+import { verseRef } from '../combined-text.data';
+import {
+  chapterOccurrences,
+  LEXICON,
+  SOURCE_VERSES,
+  wordAt,
+  type WordLocation,
+} from './exegetical-hebrew.data';
+import { occurrencesCardId, occurrencesTakeover } from './exegetical-occurrences.component';
+import { selectWord, useExegeticalState } from './exegetical-store';
+
+const STRINGS = {
+  wordsInVerse: (verse: number) => `Words in ${verseRef(verse)}`,
+  empty: 'Click a word in the Source Language Tools to see its entry.',
+  noEntry: (gloss: string) => `(“${gloss}”) is a small word with no dictionary entry.`,
+  senses: 'Senses',
+  allSenses: 'All senses',
+  allSensesTitle: 'List the occurrences of every sense in the project window',
+  thisVerse: 'This verse',
+  possibleHere: 'Possible here',
+  senseTitle: 'List this sense’s occurrences in the project window',
+  occurrenceCounts: (inChapter: number, elsewhere: number) =>
+    `${inChapter} in Genesis 1 · ${elsewhere} elsewhere`,
+  sampleNote: 'Sample entries, simplified for this design.',
+};
+
+/** The verse's words that have an entry, one per entry. */
+function VerseWords({ selected }: { selected: WordLocation }) {
+  const verse = SOURCE_VERSES.find((candidate) => candidate.verse === selected.verse);
+  if (!verse) return undefined;
+  const selectedLemmaId = verse.words[selected.index]?.lemmaId;
+  const seen = new Set<string>();
+  const firsts = verse.words.flatMap((word, index) => {
+    if (!word.lemmaId || seen.has(word.lemmaId)) return [];
+    seen.add(word.lemmaId);
+    return [{ lemmaId: word.lemmaId, index }];
+  });
+  return (
+    <div className="tw:shrink-0 tw:space-y-1.5 tw:border-b tw:px-3 tw:py-2">
+      <div className="tw:text-xs tw:text-muted-foreground">{STRINGS.wordsInVerse(verse.verse)}</div>
+      <div dir="rtl" className="tw:flex tw:flex-wrap tw:gap-1">
+        {firsts.map(({ lemmaId, index }) => (
+          <Button
+            key={lemmaId}
+            variant={lemmaId === selectedLemmaId ? 'secondary' : 'ghost'}
+            size="sm"
+            lang="he"
+            title={`${LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
+            aria-pressed={lemmaId === selectedLemmaId}
+            className="tw:h-7 tw:px-2 tw:font-serif tw:text-base"
+            onClick={() => selectWord({ verse: verse.verse, index })}
+          >
+            {LEXICON[lemmaId].lemma}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SenseCard({
+  lemmaId,
+  sense,
+  verse,
+  isNumbered,
+}: {
+  lemmaId: string;
+  sense: number;
+  verse: number;
+  isNumbered: boolean;
+}) {
+  const { takeover, showTakeover, showProjectText } = useCombinedEditor();
+  const cardId = occurrencesCardId(lemmaId, sense);
+  const selection = useCardSelection('exegetical', cardId);
+  const data = LEXICON[lemmaId].senses[sense - 1];
+  const isInVerse = chapterOccurrences(lemmaId, sense).some(
+    (occurrence) => occurrence.verse === verse,
+  );
+  const possibleHere = data.alsoReadIn?.verse === verse ? data.alsoReadIn.note : undefined;
+  const inChapterCount = chapterOccurrences(lemmaId, sense).length;
+  return (
+    <button
+      type="button"
+      title={STRINGS.senseTitle}
+      aria-pressed={selection === 'active'}
+      onClick={() => {
+        if (takeover?.owner === 'exegetical' && takeover.cardId === cardId) showProjectText();
+        else showTakeover(occurrencesTakeover(lemmaId, sense));
+      }}
+      className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
+    >
+      <div className={isInVerse || possibleHere ? '' : 'tw:opacity-60'}>
+        <div className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-2">
+          {isNumbered && <span className="tw:text-sm tw:text-muted-foreground">{sense}.</span>}
+          <span className="tw:font-semibold">{data.gloss}</span>
+          {isInVerse && <Badge>{STRINGS.thisVerse}</Badge>}
+          {possibleHere && <Badge variant="outline">{STRINGS.possibleHere}</Badge>}
+        </div>
+        {data.definition && <p className="tw:mt-1 tw:text-sm">{data.definition}</p>}
+        {possibleHere && (
+          <p className="tw:mt-1 tw:text-sm tw:text-muted-foreground tw:italic">{possibleHere}</p>
+        )}
+        <div className="tw:mt-2 tw:flex tw:flex-wrap tw:items-center tw:gap-1">
+          {data.domains?.map((domain) => (
+            <Badge key={domain} variant="muted">
+              {domain}
+            </Badge>
+          ))}
+          <span className="tw:ms-auto tw:text-xs tw:text-muted-foreground">
+            {STRINGS.occurrenceCounts(inChapterCount, data.elsewhere?.length ?? 0)}
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function AllSensesButton({ lemmaId }: { lemmaId: string }) {
+  const { takeover, showTakeover, showProjectText } = useCombinedEditor();
+  const cardId = occurrencesCardId(lemmaId, undefined);
+  const selection = useCardSelection('exegetical', cardId);
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      title={STRINGS.allSensesTitle}
+      aria-pressed={selection === 'active'}
+      className={`tw:h-7 ${cardSelectionClassName(selection)}`}
+      onClick={() => {
+        if (takeover?.owner === 'exegetical' && takeover.cardId === cardId) showProjectText();
+        else showTakeover(occurrencesTakeover(lemmaId, undefined));
+      }}
+    >
+      <ListTree className="tw:size-4" />
+      {STRINGS.allSenses}
+    </Button>
+  );
+}
+
+function Entry({ lemmaId, verse }: { lemmaId: string; verse: number }) {
+  const entry = LEXICON[lemmaId];
+  return (
+    <div className="tw:space-y-3">
+      <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-2">
+        <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-2">
+          <span dir="rtl" lang="he" className="tw:font-serif tw:text-2xl">
+            {entry.lemma}
+          </span>
+          <span className="tw:italic">{entry.transliteration}</span>
+          <span className="tw:text-muted-foreground">
+            {entry.senses.map((sense) => sense.gloss).join('; ')}
+          </span>
+        </span>
+        <Badge variant="secondary" className="tw:shrink-0">
+          {entry.strongs}
+        </Badge>
+      </div>
+      <div className="tw:text-xs tw:text-muted-foreground">{entry.partOfSpeech}</div>
+      <Separator />
+      <div className="tw:flex tw:items-center tw:justify-between tw:gap-2">
+        <h3 className="tw:font-semibold">{STRINGS.senses}</h3>
+        <AllSensesButton lemmaId={lemmaId} />
+      </div>
+      <div className="tw:space-y-2">
+        {entry.senses.map((sense, index) => (
+          <SenseCard
+            key={sense.gloss}
+            lemmaId={lemmaId}
+            sense={index + 1}
+            verse={verse}
+            isNumbered={entry.senses.length > 1}
+          />
+        ))}
+      </div>
+      <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote}</p>
+    </div>
+  );
+}
+
+function Message({ children }: { children: ReactNode }) {
+  return <p className="tw:py-8 tw:text-center tw:text-sm tw:text-muted-foreground">{children}</p>;
+}
+
+function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
+  const word = wordAt(selected);
+  if (!selected || !word) return <Message>{STRINGS.empty}</Message>;
+  if (word.lemmaId) return <Entry lemmaId={word.lemmaId} verse={selected.verse} />;
+  return (
+    <Message>
+      <span dir="rtl" lang="he" className="tw:font-serif tw:text-base tw:text-foreground">
+        {word.text}
+      </span>{' '}
+      {STRINGS.noEntry(word.gloss)}
+    </Message>
+  );
+}
+
+export function ExegeticalDictionaryPanel() {
+  const { selectedWord } = useExegeticalState();
+  return (
+    <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
+      {selectedWord && <VerseWords selected={selectedWord} />}
+      <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-3">
+        <SelectedWord selected={selectedWord} />
+      </div>
+    </div>
+  );
+}

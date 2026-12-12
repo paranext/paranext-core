@@ -1,0 +1,399 @@
+/**
+ * What the Version history bet shows in the project editor while a version is selected: the version
+ * line with big arrows to step to the older or newer version, the Restore… action, and the chapter
+ * at that version — read-only — under a switch for what to show (Current, Since this version, This
+ * version, This change).
+ */
+import {
+  Button,
+  Checkbox,
+  Label,
+  ToggleGroup,
+  ToggleGroupItem,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from 'platform-bible-react';
+import { ChevronLeft, ChevronRight, RotateCcw, Tag } from 'lucide-react';
+import { Fragment, type ReactNode, useCallback } from 'react';
+import { COMBINED_BOOK, COMBINED_BOOK_NAME, COMBINED_CHAPTER } from '../combined-text.data';
+import { useCombinedEditor } from '../combined-editor.context';
+import {
+  changedVerses,
+  changesOf,
+  editedRefs,
+  formatWhen,
+  inlineDiff,
+  PERSON_COLORS,
+  type Segment,
+  type Version,
+} from './version-history-data';
+import {
+  type HistoryState,
+  neighborVersion,
+  setHistoryState,
+  useHistoryState,
+  type ViewMode,
+} from './version-history-store';
+
+export const VERSION_HISTORY_STRINGS = {
+  previousVersion: 'Previous version',
+  nextVersion: 'Next version',
+  noEarlierVersion: 'No earlier version in the list',
+  noLaterVersion: 'No later version in the list',
+  currentVersion: 'Current version',
+  added: 'Added:',
+  edited: 'Edited:',
+  noChanges: 'No changes since the last version',
+  restore: 'Restore…',
+  nameThisVersion: 'Name this version',
+  whatTheEditorShows: 'What the editor shows',
+  hideUnchanged: 'Hide unchanged verses',
+  closeHistoryView: 'Close history view',
+  unchangedHidden: 'Unchanged verses hidden',
+  noChangedVerses: `No changed verses in ${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}.`,
+  modes: {
+    current: 'Current',
+    since: 'Since this version',
+    version: 'This version',
+    change: 'This change',
+  } satisfies Record<ViewMode, string>,
+};
+const STRINGS = VERSION_HISTORY_STRINGS;
+
+const MODES: readonly ViewMode[] = ['current', 'since', 'version', 'change'];
+
+const MARK_CLASS: Record<Segment['kind'], string> = {
+  same: '',
+  added: 'tw:rounded-sm tw:bg-green-100 tw:px-0.5 tw:text-inherit tw:dark:bg-green-900/50',
+  removed: 'tw:rounded-sm tw:bg-destructive/20 tw:px-0.5 tw:text-inherit tw:line-through',
+};
+
+export function findVersion(state: HistoryState, versionId: string | undefined) {
+  return state.versions.find((version) => version.id === versionId);
+}
+
+export function isLatestVersion(state: HistoryState, version: Version) {
+  return state.versions[state.versions.length - 1] === version;
+}
+
+/** Text runs, with removed and added words marked. */
+export function SegmentsText({ segments }: { segments: readonly Segment[] }) {
+  // Each run is keyed by where it starts in the verse.
+  let offset = 0;
+  return (
+    <>
+      {segments.map((segment) => {
+        const key = offset;
+        offset += segment.text.length;
+        return segment.kind === 'same' ? (
+          <Fragment key={key}>{segment.text}</Fragment>
+        ) : (
+          <mark key={key} className={MARK_CLASS[segment.kind]}>
+            {segment.text}
+          </mark>
+        );
+      })}
+    </>
+  );
+}
+
+/** A version's date, person, changes and name, as one row of the history list. */
+export function VersionSummary({ version }: { version: Version }) {
+  const history = useHistoryState();
+  const changes = changesOf(history.versions, version);
+  const isFirst = history.versions[0] === version;
+  let changeText: ReactNode;
+  if (isFirst)
+    changeText = (
+      <span className="tw:text-xs">
+        <span className="tw:text-muted-foreground">{STRINGS.added} </span>
+        <span className="tw:font-mono">
+          {COMBINED_BOOK} {COMBINED_CHAPTER}
+        </span>
+      </span>
+    );
+  else if (changes.length > 0)
+    changeText = (
+      <span className="tw:text-xs tw:break-words">
+        <span className="tw:text-muted-foreground">{STRINGS.edited} </span>
+        <span className="tw:font-mono">{editedRefs(changes)}</span>
+      </span>
+    );
+  else
+    changeText = <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.noChanges}</span>;
+
+  return (
+    <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-wrap tw:items-start tw:gap-x-2 tw:gap-y-0.5 tw:text-sm tw:font-normal tw:whitespace-normal">
+      {version.name && (
+        <span
+          className="tw:min-w-0 tw:basis-full tw:truncate tw:font-semibold"
+          title={version.name}
+        >
+          {version.name}
+        </span>
+      )}
+      <span className="tw:w-[8.5rem] tw:shrink-0 tw:whitespace-nowrap tw:tabular-nums">
+        {formatWhen(version.time)}
+      </span>
+      <span className="tw:flex tw:w-[7.5rem] tw:shrink-0 tw:items-center tw:gap-1.5 tw:font-medium">
+        <span
+          aria-hidden
+          className="tw:size-2 tw:shrink-0 tw:rounded-full"
+          style={{ backgroundColor: PERSON_COLORS[version.user] ?? '#64748b' }}
+        />
+        <span className="tw:truncate">{version.user}</span>
+      </span>
+      <span className="tw:flex tw:min-w-[10rem] tw:flex-1 tw:flex-wrap tw:items-start tw:gap-1.5">
+        {isLatestVersion(history, version) && (
+          <span className="tw:shrink-0 tw:rounded tw:bg-muted tw:px-1.5 tw:text-xs tw:text-muted-foreground">
+            {STRINGS.currentVersion}
+          </span>
+        )}
+        {changeText}
+      </span>
+    </div>
+  );
+}
+
+/** Selects a version: the editor shows it in place of the project text. */
+export function useSelectVersion() {
+  const { showTakeover } = useCombinedEditor();
+  return useCallback(
+    (versionId: string) =>
+      showTakeover({
+        owner: 'versionHistory',
+        cardId: versionId,
+        title: <VersionHeadline versionId={versionId} />,
+        actions: <VersionActions versionId={versionId} />,
+        content: <VersionText versionId={versionId} />,
+      }),
+    [showTakeover],
+  );
+}
+
+/**
+ * A big arrow beside a version line: left steps to the older version, right to the newer one, among
+ * the versions the list shows.
+ */
+export function StepVersionButton({
+  versionId,
+  direction,
+  onStep,
+}: {
+  versionId: string;
+  direction: -1 | 1;
+  onStep: (version: Version) => void;
+}) {
+  const history = useHistoryState();
+  const neighbor = neighborVersion(history, versionId, direction);
+  const label = direction < 0 ? STRINGS.previousVersion : STRINGS.nextVersion;
+  let tip = direction < 0 ? STRINGS.noEarlierVersion : STRINGS.noLaterVersion;
+  if (neighbor) tip = `${label}: ${formatWhen(neighbor.time)}`;
+  const Icon = direction < 0 ? ChevronLeft : ChevronRight;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {/* The span keeps the tooltip working while the button is disabled at either end. */}
+        <span className="tw:inline-flex tw:shrink-0 tw:self-center">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="tw:size-10"
+            aria-label={label}
+            disabled={!neighbor}
+            onClick={() => neighbor && onStep(neighbor)}
+          >
+            <Icon className="tw:size-6" />
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The takeover's heading: the selected version between the two big arrows. */
+function VersionHeadline({ versionId }: { versionId: string }) {
+  const history = useHistoryState();
+  const selectVersion = useSelectVersion();
+  const version = findVersion(history, versionId);
+  if (!version) return undefined;
+  return (
+    <div className="tw:flex tw:items-center tw:gap-2">
+      <StepVersionButton
+        versionId={versionId}
+        direction={-1}
+        onStep={(next) => selectVersion(next.id)}
+      />
+      <VersionSummary version={version} />
+      <StepVersionButton
+        versionId={versionId}
+        direction={1}
+        onStep={(next) => selectVersion(next.id)}
+      />
+    </div>
+  );
+}
+
+/** Restore… and, on an unnamed current version, Name this version. */
+export function VersionActions({ versionId }: { versionId: string }) {
+  const history = useHistoryState();
+  const version = findVersion(history, versionId);
+  if (!version) return undefined;
+  const canName = isLatestVersion(history, version) && !version.name;
+  return (
+    <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1">
+      <Button
+        size="sm"
+        className="tw:h-7 tw:gap-1 tw:px-2 tw:text-xs"
+        aria-haspopup="dialog"
+        onClick={() =>
+          setHistoryState(() => ({
+            dialog: { kind: 'restore', versionId, choice: undefined, isBookPicked: true },
+          }))
+        }
+      >
+        <RotateCcw className="tw:size-3.5" />
+        {STRINGS.restore}
+      </Button>
+      {canName && (
+        <Button
+          size="sm"
+          className="tw:h-7 tw:gap-1 tw:px-2 tw:text-xs"
+          aria-haspopup="dialog"
+          onClick={() => setHistoryState(() => ({ dialog: { kind: 'name', name: '' } }))}
+        >
+          <Tag className="tw:size-3.5" />
+          {STRINGS.nameThisVersion}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type VerseRow = { verse: number; segments: Segment[]; isChanged: boolean };
+
+function rowsFor(
+  mode: ViewMode,
+  version: Version,
+  previous: Version | undefined,
+  current: readonly string[],
+): VerseRow[] {
+  const differsFromNow = new Set(changedVerses(version.verses, current));
+  const plain = (texts: readonly string[]) =>
+    texts.map((text, index) => ({
+      verse: index + 1,
+      segments: [{ text, kind: 'same' as const }],
+      isChanged: differsFromNow.has(index + 1),
+    }));
+  const diff = (before: readonly string[], after: readonly string[]) =>
+    after.map((text, index) => {
+      const segments = inlineDiff(before[index] ?? '', text);
+      return {
+        verse: index + 1,
+        segments,
+        isChanged: segments.some((segment) => segment.kind !== 'same'),
+      };
+    });
+  if (mode === 'current') return plain(current);
+  if (mode === 'version') return plain(version.verses);
+  if (mode === 'since') return diff(version.verses, current);
+  return diff(previous?.verses ?? [], version.verses);
+}
+
+/** The chapter at the selected version, read-only, under the view switch. */
+function VersionText({ versionId }: { versionId: string }) {
+  const history = useHistoryState();
+  const { verses, showProjectText } = useCombinedEditor();
+  const version = findVersion(history, versionId);
+  if (!version) return undefined;
+  const previous = history.versions[history.versions.indexOf(version) - 1];
+  const { mode, isHidingUnchanged } = history;
+  const allRows = rowsFor(mode, version, previous, verses);
+  const rows = isHidingUnchanged ? allRows.filter((row) => row.isChanged) : allRows;
+  const lastVerse = allRows.length;
+
+  return (
+    <div className="tw:flex tw:min-h-full tw:flex-col">
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2 tw:border-b tw:px-4 tw:py-2">
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          aria-label={STRINGS.whatTheEditorShows}
+          value={mode}
+          onValueChange={(value) => {
+            const next = MODES.find((candidate) => candidate === value);
+            if (next) setHistoryState(() => ({ mode: next }));
+          }}
+          className="tw:flex-wrap"
+        >
+          {MODES.map((key) => (
+            <ToggleGroupItem key={key} value={key}>
+              {STRINGS.modes[key]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        {mode === 'current' ? (
+          <Button size="sm" onClick={showProjectText}>
+            {STRINGS.closeHistoryView}
+          </Button>
+        ) : (
+          <div className="tw:flex tw:items-center tw:gap-2">
+            <Checkbox
+              id="combined-version-history-hide-unchanged"
+              checked={isHidingUnchanged}
+              onCheckedChange={(checked) =>
+                setHistoryState(() => ({ isHidingUnchanged: checked === true }))
+              }
+            />
+            <Label htmlFor="combined-version-history-hide-unchanged" className="tw:font-normal">
+              {STRINGS.hideUnchanged}
+            </Label>
+          </div>
+        )}
+      </div>
+      <div className="tw:mx-auto tw:w-full tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7">
+        <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{COMBINED_BOOK_NAME}</h3>
+        {rows.length === 0 ? (
+          <p className="tw:p-6 tw:text-center tw:font-sans tw:text-sm tw:text-muted-foreground">
+            {STRINGS.noChangedVerses}
+          </p>
+        ) : (
+          <p className="tw:cursor-default">
+            <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
+              {COMBINED_CHAPTER}
+            </span>
+            {rows.map((row, index) => {
+              const previousShown = index > 0 ? rows[index - 1].verse : 0;
+              const hasGapBefore = isHidingUnchanged && row.verse !== previousShown + 1;
+              const hasGapAfter =
+                isHidingUnchanged && index === rows.length - 1 && row.verse !== lastVerse;
+              return (
+                <Fragment key={row.verse}>
+                  {hasGapBefore && <Gap />}
+                  <span>
+                    {/* Every verse shows its number, so the text reads the same with unchanged verses hidden. */}
+                    <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>
+                    <SegmentsText segments={row.segments} />{' '}
+                  </span>
+                  {hasGapAfter && <Gap />}
+                </Fragment>
+              );
+            })}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Gap() {
+  return (
+    <>
+      <span className="tw:mx-1 tw:text-muted-foreground" title={STRINGS.unchangedHidden}>
+        …
+      </span>{' '}
+    </>
+  );
+}

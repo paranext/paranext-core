@@ -65,5 +65,11 @@ html = html[:insert_at] + picker + html[insert_at:]
 html = html.replace('<title>Webpack App</title>', '<title>Combined Designs</title>')
 if '<title>' not in html[:8000]:
     html = html.replace('<head>', '<head><title>Combined Designs</title>', 1)
+SEARCH = ('A clickable Storybook prototype of the Paratext 10 Simple-mode window with several design '
+          'bets built in: Find, Checking Assistant, Biblical terms, Version history and exegetical '
+          'research in the source languages. Pick a story from the menu, click results and cards to see '
+          'the project text dim or show occurrences, or run the first-use wizard into the window.')
+html = html.replace('<title>Combined Designs</title>',
+                    f'<title>Combined Designs</title><meta name="claude:search" content="{SEARCH}">', 1)
 open(dest, 'w', encoding='utf8').write(html)
 print('bytes', len(html.encode()), 'stories', sum(len(g['stories']) for g in groups))

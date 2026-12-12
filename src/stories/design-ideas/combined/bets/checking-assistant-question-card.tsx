@@ -1,0 +1,364 @@
+/**
+ * A Checking Assistant result opened in the project editor: the question shown under its verse,
+ * with the answers, the fix the Assistant offers and a way on to the next result. It reads and
+ * writes the tab's store, so the list in the tab follows every answer given here.
+ *
+ * The editor renders the annotation inside its paragraph, so everything here is phrasing content
+ * (spans styled as blocks, buttons), never a `div` or `p`.
+ */
+import { Badge, Button } from 'platform-bible-react';
+import { ArrowRight, ChevronDown, ChevronRight, Sparkles, Undo2, X } from 'lucide-react';
+import { type ReactNode, useCallback, useState } from 'react';
+import { useCombinedEditor } from '../combined-editor.context';
+import { verseRef } from '../combined-text.data';
+import {
+  basicCheckName,
+  type CheckingResult,
+  resultById,
+  RULE_TOPICS,
+} from './checking-assistant-results.data';
+import {
+  type CheckingStore,
+  isOpenResult,
+  putBack,
+  type ResultAnswer,
+  useCheckingLists,
+  useCheckingState,
+  withChange,
+  withoutKey,
+} from './checking-assistant-store';
+
+const STRINGS = {
+  backToProjectText: 'Back to project text',
+  whyTheAssistantAsks: 'Why the Assistant asks',
+  setting: 'Setting:',
+  otherTranslations: 'Other translations:',
+  answers: [
+    ['notSure', 'Not sure'],
+    ['textIsCorrect', 'No, our text is correct'],
+    ['needsChanging', 'Yes, we need to change this'],
+  ] as const,
+  status: {
+    notSure: 'Not sure',
+    textIsCorrect: 'Text is correct',
+    needsChanging: 'Needs changing',
+  } satisfies Record<ResultAnswer, string>,
+  onlyHere: 'No, only here',
+  onlyHereDone: 'Only here. Your rules are unchanged.',
+  editAbove: 'Edit the verse above; this question stays answered.',
+  changed: 'Changed in your text.',
+  changedCleared: 'Changed in your text. This result is cleared.',
+  allowedCleared: 'Allowed everywhere. This result is cleared.',
+  gone: 'This result is no longer in the list: its check is switched off or waiting.',
+  undo: 'Undo',
+  putBack: 'Put back',
+  next: 'Next result',
+  more: (count: number) => (count === 1 ? '1 more to answer' : `${count} more to answer`),
+  noneLeft: 'Nothing else to answer',
+};
+
+/** The chip naming who found a result: the Basic check, or the Assistant's meaning lens. */
+export function ResultChip({ result }: { result: CheckingResult }) {
+  if (result.kind === 'basic')
+    return (
+      <Badge variant="outline" className="tw:font-normal">
+        {basicCheckName(result.check)}
+      </Badge>
+    );
+  return (
+    <Badge
+      variant="outline"
+      className="tw:gap-1 tw:border-violet-300 tw:font-normal tw:text-violet-700 tw:dark:border-violet-700 tw:dark:text-violet-300"
+    >
+      <Sparkles className="tw:size-3" />
+      {result.lens}
+    </Badge>
+  );
+}
+
+export function AnswerChip({ answer }: { answer: ResultAnswer | undefined }) {
+  if (!answer) return undefined;
+  return (
+    <Badge variant={answer === 'notSure' ? 'muted' : 'secondary'} className="tw:font-normal">
+      {STRINGS.status[answer]}
+    </Badge>
+  );
+}
+
+/** Opens a result in the project editor, or toggles it closed when it is already open. */
+export function useCheckingSelection(store: CheckingStore) {
+  const { focus, showFocus, showProjectText } = useCombinedEditor();
+  const open = useCallback(
+    (result: CheckingResult) =>
+      showFocus({
+        owner: 'checkingAssistant',
+        cardId: result.id,
+        range: { start: result.verse, end: result.verse },
+        marks: [{ verse: result.verse, text: result.mark }],
+        annotation: <CheckingQuestionCard store={store} resultId={result.id} />,
+        isUndimmedOnHover: true,
+        endsOnClick: 'outsideRange',
+      }),
+    [showFocus, store],
+  );
+  const toggle = useCallback(
+    (result: CheckingResult) => {
+      if (focus?.owner === 'checkingAssistant' && focus.cardId === result.id) showProjectText();
+      else open(result);
+    },
+    [focus, open, showProjectText],
+  );
+  return { open, toggle };
+}
+
+function Block({ children, className }: { children: ReactNode; className?: string }) {
+  return <span className={`tw:block ${className ?? ''}`}>{children}</span>;
+}
+
+function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resultId: string }) {
+  const { verses, setVerseText, showProjectText } = useCombinedEditor();
+  const state = useCheckingState(store);
+  const lists = useCheckingLists(store);
+  const { open } = useCheckingSelection(store);
+  const [isWhyOpen, setIsWhyOpen] = useState(false);
+  const result = resultById(resultId);
+  if (!result) return undefined;
+
+  const answer = state.answers[result.id];
+  const isListed = lists.all.some((listed) => listed.id === result.id);
+  const appliedFix = state.appliedFixes[result.id];
+  const verseText = verses[result.verse - 1] ?? '';
+  const fix = result.kind === 'basic' ? result.fix : result.suggestion;
+  const canApplyFix = !!fix && verseText.includes(fix.from);
+  const nextResults = lists.left.filter(
+    (candidate) => candidate.id !== result.id && isOpenResult(state, candidate.id),
+  );
+  const order = (candidate: CheckingResult) => lists.all.indexOf(candidate);
+  const next =
+    nextResults.find((candidate) => order(candidate) > lists.all.indexOf(result)) ?? nextResults[0];
+
+  const setAnswer = (value: ResultAnswer) =>
+    store.update((current) => {
+      const answers = withoutKey(current.answers, result.id);
+      return {
+        ...current,
+        onlyHere: withoutKey(current.onlyHere, result.id),
+        answers:
+          current.answers[result.id] === value ? answers : { ...answers, [result.id]: value },
+      };
+    });
+  const applyFix = () => {
+    if (!fix) return;
+    setVerseText(result.verse, verseText.replace(fix.from, fix.to));
+    store.update((current) => ({
+      ...current,
+      answers: { ...current.answers, [result.id]: 'needsChanging' },
+      appliedFixes: {
+        ...current.appliedFixes,
+        [result.id]: { verse: result.verse, before: verseText },
+      },
+    }));
+  };
+  const undoFix = () => {
+    if (!appliedFix) return;
+    setVerseText(appliedFix.verse, appliedFix.before);
+    store.update((current) => ({
+      ...current,
+      appliedFixes: withoutKey(current.appliedFixes, result.id),
+      answers: withoutKey(current.answers, result.id),
+    }));
+  };
+  const allowEverywhere = () => {
+    if (result.kind !== 'basic') return;
+    store.update((current) => ({
+      ...current,
+      allowed: [...current.allowed, result.allow.key],
+      answers: { ...current.answers, [result.id]: 'textIsCorrect' },
+      ...withChange(current, result.allow.change, { kind: 'allow', key: result.allow.key }),
+    }));
+  };
+  const putBackAllow = () =>
+    store.update((current) => {
+      const change = current.changes.find(
+        (entry) =>
+          !entry.isPutBack &&
+          entry.undo.kind === 'allow' &&
+          result.kind === 'basic' &&
+          entry.undo.key === result.allow.key,
+      );
+      return change ? putBack(current, change.id) : current;
+    });
+  const openSetting = () =>
+    result.kind === 'basic' &&
+    store.update((current) => ({
+      ...current,
+      configure: { isOpen: true, section: result.topic },
+    }));
+
+  let body: ReactNode;
+  if (!isListed) {
+    const isAllowed = result.kind === 'basic' && state.allowed.includes(result.allow.key);
+    let cleared = STRINGS.gone;
+    if (appliedFix) cleared = STRINGS.changedCleared;
+    else if (isAllowed) cleared = STRINGS.allowedCleared;
+    body = (
+      <Block className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-muted-foreground">
+        <span>{cleared}</span>
+        {appliedFix && (
+          <Button variant="outline" size="sm" onClick={undoFix}>
+            <Undo2 />
+            {STRINGS.undo}
+          </Button>
+        )}
+        {!appliedFix && isAllowed && (
+          <Button variant="outline" size="sm" onClick={putBackAllow}>
+            <Undo2 />
+            {STRINGS.putBack}
+          </Button>
+        )}
+      </Block>
+    );
+  } else {
+    body = (
+      <>
+        {result.kind === 'basic' ? (
+          <Block>
+            <button
+              type="button"
+              aria-expanded={isWhyOpen}
+              onClick={() => setIsWhyOpen(!isWhyOpen)}
+              className="tw:inline-flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground tw:hover:text-foreground"
+            >
+              {isWhyOpen ? (
+                <ChevronDown className="tw:size-3" />
+              ) : (
+                <ChevronRight className="tw:size-3" />
+              )}
+              {STRINGS.whyTheAssistantAsks}
+            </button>
+            {isWhyOpen && (
+              <Block className="tw:mt-1 tw:space-y-1 tw:ps-4 tw:text-xs">
+                <Block>{result.why}</Block>
+                <Block className="tw:text-muted-foreground">
+                  {STRINGS.setting}{' '}
+                  <Button
+                    variant="link"
+                    size="xs"
+                    className="tw:h-auto tw:p-0"
+                    onClick={openSetting}
+                  >
+                    {RULE_TOPICS.find((topic) => topic.id === result.topic)?.title}
+                  </Button>
+                </Block>
+              </Block>
+            )}
+          </Block>
+        ) : (
+          <Block className="tw:space-y-1 tw:text-xs">
+            <Block>{result.detail}</Block>
+            <Block className="tw:text-muted-foreground">
+              {STRINGS.otherTranslations} {result.others}
+            </Block>
+          </Block>
+        )}
+        <Block className="tw:flex tw:flex-wrap tw:gap-1.5">
+          {STRINGS.answers.map(([value, label]) => (
+            <Button
+              key={value}
+              size="sm"
+              variant={answer === value ? 'secondary' : 'outline'}
+              aria-pressed={answer === value}
+              className={answer === value ? 'tw:ring-1 tw:ring-ring' : ''}
+              onClick={() => setAnswer(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </Block>
+        {answer === 'needsChanging' && !appliedFix && (
+          <Block className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+            {canApplyFix && fix ? (
+              <Button size="sm" onClick={applyFix}>
+                {fix.label}
+              </Button>
+            ) : (
+              <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.editAbove}</span>
+            )}
+          </Block>
+        )}
+        {appliedFix && (
+          <Block className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-muted-foreground">
+            <span>{STRINGS.changed}</span>
+            <Button variant="outline" size="sm" onClick={undoFix}>
+              <Undo2 />
+              {STRINGS.undo}
+            </Button>
+          </Block>
+        )}
+        {answer === 'textIsCorrect' && result.kind === 'basic' && (
+          <Block className="tw:space-y-1.5 tw:rounded-lg tw:bg-muted/60 tw:p-2">
+            <Block className="tw:text-xs tw:font-medium">
+              {state.onlyHere[result.id] ? STRINGS.onlyHereDone : result.allow.ask}
+            </Block>
+            <Block className="tw:flex tw:flex-wrap tw:gap-1.5">
+              <Button
+                size="sm"
+                variant={state.onlyHere[result.id] ? 'secondary' : 'outline'}
+                aria-pressed={!!state.onlyHere[result.id]}
+                onClick={() =>
+                  store.update((current) => ({
+                    ...current,
+                    onlyHere: { ...current.onlyHere, [result.id]: !current.onlyHere[result.id] },
+                  }))
+                }
+              >
+                {STRINGS.onlyHere}
+              </Button>
+              <Button size="sm" variant="outline" onClick={allowEverywhere}>
+                {result.allow.label}
+              </Button>
+            </Block>
+          </Block>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <span className="tw:block tw:space-y-2 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
+      <Block className="tw:flex tw:items-center tw:gap-2">
+        <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+          {verseRef(result.verse)}
+        </span>
+        <ResultChip result={result} />
+        <span className="tw:flex-1" />
+        <AnswerChip answer={answer} />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={STRINGS.backToProjectText}
+          title={STRINGS.backToProjectText}
+          onClick={showProjectText}
+        >
+          <X />
+        </Button>
+      </Block>
+      <Block className="tw:font-medium">{result.question}</Block>
+      {body}
+      <Block className="tw:flex tw:items-center tw:justify-end tw:gap-2 tw:border-t tw:pt-2">
+        <span className="tw:text-xs tw:text-muted-foreground">
+          {next ? STRINGS.more(nextResults.length) : STRINGS.noneLeft}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!next}
+          onClick={() => (next ? open(next) : showProjectText())}
+        >
+          {STRINGS.next}
+          <ArrowRight />
+        </Button>
+      </Block>
+    </span>
+  );
+}

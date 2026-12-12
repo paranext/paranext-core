@@ -14,6 +14,7 @@ import {
   SIMPLE_PANEL_ID_PROJECT,
   SIMPLE_PANEL_ID_RESOURCES,
 } from '@renderer/components/docking/simple-layout.data';
+import { TooltipProvider } from 'platform-bible-react';
 import { type ComponentProps, useMemo } from 'react';
 import type {
   CurrentAppShellBox,
@@ -49,6 +50,8 @@ const PANEL_ID_BY_COLUMN: Record<SimpleColumn, string> = {
   resources: SIMPLE_PANEL_ID_RESOURCES,
 };
 
+const SIMPLE_COLUMNS: readonly SimpleColumn[] = ['modelText', 'project', 'resources'];
+
 const isPanel = (node: CurrentAppShellBox | CurrentAppShellPanel): node is CurrentAppShellPanel =>
   'tabs' in node;
 
@@ -61,7 +64,12 @@ function withBetTabs(
 ): CurrentAppShellPanel {
   let tabs = [...panel.tabs];
   betTabs.forEach(({ tab, replacesWebViewType, isFirst }) => {
-    const shellTab: CurrentAppShellTab = { isClosable: false, ...tab };
+    // Dock tabs have no tooltip provider of their own, and bets' tabs use tooltips.
+    const shellTab: CurrentAppShellTab = {
+      isClosable: false,
+      ...tab,
+      content: <TooltipProvider>{tab.content}</TooltipProvider>,
+    };
     const replaced = replacesWebViewType
       ? tabs.findIndex((existing) => webViewTypeOf(existing) === replacesWebViewType)
       : -1;
@@ -77,9 +85,7 @@ function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readon
     ...box,
     children: box.children.map((child) => {
       if (!isPanel(child)) return transform(child);
-      const column = (Object.keys(PANEL_ID_BY_COLUMN) as SimpleColumn[]).find(
-        (key) => PANEL_ID_BY_COLUMN[key] === child.id,
-      );
+      const column = SIMPLE_COLUMNS.find((key) => PANEL_ID_BY_COLUMN[key] === child.id);
       if (!column) return child;
       const panel = withBetTabs(
         child,
@@ -148,8 +154,18 @@ export default meta;
 
 type Story = StoryObj<typeof CombinedDesignsApp>;
 
-/** Every bet in one window. */
-export const Default: Story = {};
+/**
+ * Every bet in one window, opening on the Checking Assistant, with the source-language tools in the
+ * first column.
+ */
+export const Default: Story = {
+  args: {
+    activeTabIds: [
+      ...checkingAssistantBet.initialActiveTabIds,
+      ...exegeticalBet.initialActiveTabIds,
+    ],
+  },
+};
 
 /** The first-use wizard, opening into the combined window. */
 export const FirstUse: Story = {
@@ -159,7 +175,14 @@ export const FirstUse: Story = {
   render: () => (
     <FirstUseExperience
       renderApp={({ firstRun, startTour }) => (
-        <CombinedDesignsApp firstRun={firstRun} startTour={startTour} />
+        <CombinedDesignsApp
+          firstRun={firstRun}
+          startTour={startTour}
+          activeTabIds={[
+            ...checkingAssistantBet.initialActiveTabIds,
+            ...exegeticalBet.initialActiveTabIds,
+          ]}
+        />
       )}
     />
   ),
