@@ -1,0 +1,180 @@
+/*
+ * Design-ideas story: the Unified designs window (`unified-designs.stories.tsx`) with the current
+ * bets built into it. Default has every bet; each bet also has a story of its own, and "First use"
+ * runs the first-use wizard into the combined window.
+ *
+ * The bets share one mechanism (`combined/combined-editor.context.tsx`): clicking a card in a bet's
+ * tab either dims the project text around the card's verses or shows the bet's content in the
+ * project editor's place, and once the project text is back the card keeps a muted background as
+ * the last one selected.
+ */
+import type { Meta, StoryObj } from '@storybook/react-webpack5';
+import {
+  SIMPLE_PANEL_ID_MODEL_TEXT,
+  SIMPLE_PANEL_ID_PROJECT,
+  SIMPLE_PANEL_ID_RESOURCES,
+} from '@renderer/components/docking/simple-layout.data';
+import { type ComponentProps, useMemo } from 'react';
+import type {
+  CurrentAppShellBox,
+  CurrentAppShellPanel,
+  CurrentAppShellTab,
+} from '../platform/current-app-shell';
+import { UnifiedDesignsApp } from './unified-designs.stories';
+import {
+  FIRST_USE_DECORATORS,
+  FirstUseExperience,
+  firstUseBeforeEach,
+} from './first-use-experience.stories';
+import type { BetTab, CombinedBet, SimpleColumn } from './combined/combined-bet.model';
+import { CombinedEditorProvider } from './combined/combined-editor.context';
+import { CombinedProjectText } from './combined/combined-project-text.component';
+import { findBet } from './combined/bets/find.bet';
+import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
+import { exegeticalBet } from './combined/bets/exegetical.bet';
+import { biblicalTermsBet } from './combined/bets/biblical-terms.bet';
+import { versionHistoryBet } from './combined/bets/version-history.bet';
+
+const ALL_BETS: readonly CombinedBet[] = [
+  findBet,
+  checkingAssistantBet,
+  exegeticalBet,
+  biblicalTermsBet,
+  versionHistoryBet,
+];
+
+const PANEL_ID_BY_COLUMN: Record<SimpleColumn, string> = {
+  modelText: SIMPLE_PANEL_ID_MODEL_TEXT,
+  project: SIMPLE_PANEL_ID_PROJECT,
+  resources: SIMPLE_PANEL_ID_RESOURCES,
+};
+
+const isPanel = (node: CurrentAppShellBox | CurrentAppShellPanel): node is CurrentAppShellPanel =>
+  'tabs' in node;
+
+const webViewTypeOf = (tab: CurrentAppShellPanel['tabs'][number]) =>
+  'webViewType' in tab ? tab.webViewType : undefined;
+
+function withBetTabs(
+  panel: CurrentAppShellPanel,
+  betTabs: readonly BetTab[],
+): CurrentAppShellPanel {
+  let tabs = [...panel.tabs];
+  betTabs.forEach(({ tab, replacesWebViewType, isFirst }) => {
+    const shellTab: CurrentAppShellTab = { isClosable: false, ...tab };
+    const replaced = replacesWebViewType
+      ? tabs.findIndex((existing) => webViewTypeOf(existing) === replacesWebViewType)
+      : -1;
+    if (replaced >= 0) tabs[replaced] = shellTab;
+    else tabs = isFirst ? [shellTab, ...tabs] : [...tabs, shellTab];
+  });
+  return { ...panel, tabs };
+}
+
+/** Adds the bets' tabs to Simple's columns and opens the given tabs. */
+function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readonly string[]) {
+  const transform = (box: CurrentAppShellBox): CurrentAppShellBox => ({
+    ...box,
+    children: box.children.map((child) => {
+      if (!isPanel(child)) return transform(child);
+      const column = (Object.keys(PANEL_ID_BY_COLUMN) as SimpleColumn[]).find(
+        (key) => PANEL_ID_BY_COLUMN[key] === child.id,
+      );
+      if (!column) return child;
+      const panel = withBetTabs(
+        child,
+        bets.flatMap((bet) => bet.tabs.filter((betTab) => betTab.column === column)),
+      );
+      const activeId = panel.tabs.find((tab) => tab.id && activeTabIds.includes(tab.id))?.id;
+      return activeId ? { ...panel, activeId } : panel;
+    }),
+  });
+  return transform;
+}
+
+type CombinedDesignsAppProps = ComponentProps<typeof UnifiedDesignsApp> & {
+  /** The bets in the window. Defaults to all of them. */
+  bets?: readonly CombinedBet[];
+  /** Tabs to open on, by id. Defaults to the first bet's own. */
+  activeTabIds?: readonly string[];
+};
+
+/** The Unified designs window with the given bets built in. */
+export function CombinedDesignsApp({
+  bets = ALL_BETS,
+  activeTabIds,
+  ...unifiedProps
+}: CombinedDesignsAppProps) {
+  const opened = activeTabIds ?? bets[0]?.initialActiveTabIds ?? [];
+  const openedKey = opened.join('|');
+  const betKey = bets.map((bet) => bet.id).join('|');
+  const simpleLayoutTransform = useMemo(
+    () => buildLayoutTransform(bets, opened),
+    // The keys stand for the arrays, which stories pass as new literals on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [betKey, openedKey],
+  );
+  return (
+    <CombinedEditorProvider>
+      <UnifiedDesignsApp
+        {...unifiedProps}
+        simpleLayoutTransform={simpleLayoutTransform}
+        projectEditorBody={<CombinedProjectText />}
+      />
+    </CombinedEditorProvider>
+  );
+}
+
+const meta: Meta<typeof CombinedDesignsApp> = {
+  title: 'Design ideas/Combined designs',
+  component: CombinedDesignsApp,
+  excludeStories: ['CombinedDesignsApp'],
+  parameters: {
+    layout: 'fullscreen',
+    docs: {
+      description: {
+        component:
+          '⚠️ **Prototype only.** The Unified designs window with the current bets built in: Find, ' +
+          'Checking Assistant, Exegetical research in the source languages, Biblical terms and ' +
+          'Version history. Clicking a card in a bet’s tab dims the project text around it or ' +
+          'shows the bet’s content in the project editor; once the project text is back, the card ' +
+          'keeps a muted background as the last one selected.',
+      },
+    },
+  },
+  tags: ['!autodocs'],
+};
+export default meta;
+
+type Story = StoryObj<typeof CombinedDesignsApp>;
+
+/** Every bet in one window. */
+export const Default: Story = {};
+
+/** The first-use wizard, opening into the combined window. */
+export const FirstUse: Story = {
+  name: 'First use',
+  decorators: FIRST_USE_DECORATORS,
+  beforeEach: firstUseBeforeEach,
+  render: () => (
+    <FirstUseExperience
+      renderApp={({ firstRun, startTour }) => (
+        <CombinedDesignsApp firstRun={firstRun} startTour={startTour} />
+      )}
+    />
+  ),
+};
+
+function betStory(bet: CombinedBet): Story {
+  return {
+    name: bet.name,
+    args: { bets: [bet], activeTabIds: bet.initialActiveTabIds },
+    parameters: { docs: { description: { story: bet.description } } },
+  };
+}
+
+export const Find: Story = betStory(findBet);
+export const CheckingAssistant: Story = betStory(checkingAssistantBet);
+export const ExegeticalResearch: Story = betStory(exegeticalBet);
+export const BiblicalTerms: Story = betStory(biblicalTermsBet);
+export const VersionHistory: Story = betStory(versionHistoryBet);
