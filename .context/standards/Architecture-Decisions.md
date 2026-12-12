@@ -3302,7 +3302,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-editor-annotation-exact-locations: An annotation holds exactly the bytes its range names, and removal reporting follows whatever holds it now
 
 - **Date:** 2026-09-29
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-12 — the `zmsc` export the Alternatives and Consequences
+  mention no longer exists, and `CommentPlugin`, which Context names, is gone with it:
+  paranext/scripture-editors#66 removed comment marks with `<Marginal />`, so the exporter writes
+  no annotation into USJ and a mark nested inside a span exports as the span's plain text. Exact
+  coverage and removal reporting are unchanged.
 - **Context:** TJ's round-8 ask was that both directions of the annotation position model are
   exact: the bytes a `setAnnotation` range names must be exactly the bytes the editor holds the
   annotation on, and removal reporting must follow whatever currently holds the annotation rather
