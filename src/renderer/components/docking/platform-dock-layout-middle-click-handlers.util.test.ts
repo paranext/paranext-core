@@ -20,10 +20,11 @@ function buildDockLayoutTree() {
   const dockBar = document.createElement('div');
   dockBar.className = 'dock-bar';
 
-  function buildTabHeader(id: string) {
+  /** `insideTabNode`: rc-tabs' `.dock-tab` wrapper exists in the bar but not in the overflow list */
+  function buildTabHeader(id: string, insideTabNode = true) {
     const header = document.createElement('div');
     header.setAttribute('role', 'tab');
-    header.className = 'dock-tab';
+    if (insideTabNode) header.className = 'dock-tab';
     const title = document.createElement('div');
     title.className = 'platform-tab-title';
     title.dataset.tabHeaderId = id;
@@ -55,7 +56,7 @@ function buildDockLayoutTree() {
   // relationship `rc-trigger`'s default `document.body` portal has to the dock layout's own root.
   const dropdown = document.createElement('div');
   dropdown.className = 'dock-dropdown';
-  const dropdownTab = buildTabHeader('tab-3');
+  const dropdownTab = buildTabHeader('tab-3', false);
   dropdown.appendChild(dropdownTab.header);
   document.body.appendChild(dropdown);
 
@@ -240,6 +241,18 @@ describe('installTabBarPressHandlers', () => {
       expect(onBubble).toHaveBeenCalledTimes(1);
     });
 
+    it('leaves a right-button press on a close button alone', () => {
+      const tree = buildDockLayoutTree();
+      const onBubble = vi.fn();
+      tree.closableTab.header.addEventListener('mousedown', onBubble);
+      install();
+
+      const notPrevented = dispatchMouseDown(tree.closableTab.closeButton, 2);
+
+      expect(notPrevented).toBe(true);
+      expect(onBubble).toHaveBeenCalledTimes(1);
+    });
+
     it('leaves a primary press elsewhere on the tab alone', () => {
       const tree = buildDockLayoutTree();
       const onBubble = vi.fn();
@@ -255,7 +268,9 @@ describe('installTabBarPressHandlers', () => {
     it('stops guarding once the handlers are removed', () => {
       const tree = buildDockLayoutTree();
       const onBubble = vi.fn();
+      const onTouchBubble = vi.fn();
       tree.closableTab.header.addEventListener('mousedown', onBubble);
+      tree.closableTab.header.addEventListener('touchstart', onTouchBubble);
       const removeHandlers = install();
       removeHandlers();
 
@@ -263,6 +278,7 @@ describe('installTabBarPressHandlers', () => {
       dispatchTouchStart(tree.closableTab.closeButton);
 
       expect(onBubble).toHaveBeenCalledTimes(1);
+      expect(onTouchBubble).toHaveBeenCalledTimes(1);
     });
   });
 
