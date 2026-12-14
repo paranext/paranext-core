@@ -77,7 +77,7 @@ function withBetTabs(
   betTabs: readonly BetTab[],
 ): CurrentAppShellPanel {
   let tabs = [...panel.tabs];
-  betTabs.forEach(({ tab, replacesWebViewType, isFirst }) => {
+  betTabs.forEach(({ tab, replacesWebViewType, replacesContentOnly, isFirst }) => {
     // Dock tabs have no tooltip provider of their own, and bets' tabs use tooltips.
     const shellTab: CurrentAppShellTab = {
       isClosable: false,
@@ -87,8 +87,13 @@ function withBetTabs(
     const replaced = replacesWebViewType
       ? tabs.findIndex((existing) => webViewTypeOf(existing) === replacesWebViewType)
       : -1;
-    if (replaced >= 0) tabs[replaced] = shellTab;
-    else tabs = isFirst ? [shellTab, ...tabs] : [...tabs, shellTab];
+    if (replaced >= 0) {
+      const existing = tabs[replaced];
+      tabs[replaced] =
+        replacesContentOnly && 'webViewType' in existing
+          ? { ...existing, content: shellTab.content }
+          : shellTab;
+    } else tabs = isFirst ? [shellTab, ...tabs] : [...tabs, shellTab];
   });
   return { ...panel, tabs };
 }
@@ -112,32 +117,7 @@ function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readon
       const columnTabs = bets.flatMap((bet) =>
         bet.tabs.filter((betTab) => betTab.column === column),
       );
-      const panel = withActiveTab(
-        withBetTabs(
-          child,
-          columnTabs.filter((betTab) => !betTab.isInPanelAbove),
-        ),
-        activeTabIds,
-      );
-      const aboveTabs = columnTabs.filter((betTab) => betTab.isInPanelAbove);
-      if (aboveTabs.length === 0) return panel;
-      // The column becomes two panels, one above the other, with rc-dock's divider between them.
-      const { size, ...below } = panel;
-      const above = withActiveTab(
-        withBetTabs(
-          { ...below, id: `${child.id}-above`, tabs: [], activeId: undefined },
-          aboveTabs,
-        ),
-        activeTabIds,
-      );
-      return {
-        mode: 'vertical',
-        size,
-        children: [
-          { ...above, size: 60 },
-          { ...below, size: 40 },
-        ],
-      };
+      return withActiveTab(withBetTabs(child, columnTabs), activeTabIds);
     }),
   });
   return transform;

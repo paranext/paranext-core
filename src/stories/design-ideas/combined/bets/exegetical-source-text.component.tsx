@@ -25,7 +25,7 @@ import {
   ToggleGroupItem,
 } from 'platform-bible-react';
 import { ChevronDown, EllipsisVertical, X } from 'lucide-react';
-import { Fragment, type KeyboardEvent, useState } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode, useState } from 'react';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
   type Clause,
@@ -446,7 +446,8 @@ function CopyrightDialog({
   );
 }
 
-export function ExegeticalSourceTextPanel() {
+/** `columnViewItems`: entries at the top of ⋮ View options for what the column shows. */
+export function ExegeticalSourceTextPanel({ columnViewItems }: { columnViewItems?: ReactNode }) {
   const [shown, setShown] = useState<Shown>('both');
   const [layout, setLayout] = useState<Layout>('sideBySide');
   const [isColouredByRole, setIsColouredByRole] = useState(true);
@@ -522,6 +523,7 @@ export function ExegeticalSourceTextPanel() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {columnViewItems}
             <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={layout}

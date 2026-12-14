@@ -10,9 +10,10 @@
  * window, a dialog that also starts new comments.
  *
  * In the project text, each unresolved thread shows its icon before the words it is anchored to
- * (underlined, except a conflict's); clicking the icon opens the thread in the comment window.
- * Selecting a card dims the text around its verse and marks its anchored words, and a new comment
- * marks the words it will be anchored to while its window is open.
+ * (underlined, except a conflict's). Selecting a card, or clicking an icon, dims the text around
+ * the verse, marks the anchored words and shows the whole thread under the verse, where it can be
+ * answered, as the Checking Assistant shows its question. A new comment marks the words it will be
+ * anchored to while its window is open.
  */
 import {
   Button,
@@ -108,6 +109,8 @@ import {
   CommentWindow,
   type CommentWindowState,
 } from './comments-window';
+import { InTextThreadCard } from './comments-in-text';
+import { type CommentsActions, publishCommentsLive, type ReplyDraft } from './comments-live.store';
 
 const STRINGS = {
   tabTitle: '%webView_legacyCommentManager_commentList_title%',
@@ -151,8 +154,6 @@ const COMMENT_LIST_WEB_VIEW_TYPE = 'legacyCommentManager.commentListPanel';
 const NEW_COMMENT_CARD_ID = 'combined-comments-new-comment';
 /** Insert comment… on the words selected in the project text, as Paratext's editor binds it. */
 const INSERT_COMMENT_KEY = 'n';
-
-type ReplyDraft = { text: string; assign?: string };
 
 /** Which threads Expand all, or the user, expanded or collapsed. */
 type ExpandedIds = { expandAll: boolean; expanded: string[]; collapsed: string[] };
@@ -591,8 +592,11 @@ function CommentsPanel() {
       50,
     );
 
-  /** Selects a thread: in Genesis 1 the editor dims around its verse and marks its words. */
-  const select = (thread: Thread) => {
+  /**
+   * Selects a thread. In Genesis 1 the editor dims around its verse, marks its words and, unless
+   * the comment window shows it instead (`isInText` false), shows the thread under the verse.
+   */
+  const select = (thread: Thread, isInText = true) => {
     if (thread.chapter === 1) {
       setSelectedElsewhereId(undefined);
       const verseText = verses[thread.verse - 1] ?? '';
@@ -609,8 +613,10 @@ function CommentsPanel() {
               },
             ]
           : undefined,
+        annotation: isInText ? <InTextThreadCard threadId={thread.id} /> : undefined,
         isUndimmedOnHover: true,
-        endsOnClick: 'anywhere',
+        // Replying in the thread under the verse is work inside the range.
+        endsOnClick: isInText ? 'outsideRange' : 'anywhere',
       });
       return;
     }
@@ -657,21 +663,15 @@ function CommentsPanel() {
     else goTo({ book: COMBINED_BOOK, chapter, verse });
   };
 
-  /** A thread's icon in the text opens it in the comment window, and it counts as read. */
+  /** A thread's icon in the text shows the thread under its verse. */
   const openFromIcon = (threadId: string) => {
     const thread = threads.find((candidate) => candidate.id === threadId);
-    if (!thread) return;
-    setThreads((current) =>
-      current.map((candidate) =>
-        candidate.id === threadId ? { ...candidate, isRead: true } : candidate,
-      ),
-    );
-    goTo({ book: COMBINED_BOOK, chapter: thread.chapter, verse: thread.verse });
-    setCommentWindow({ kind: 'thread', threadId, key: Date.now() });
+    if (thread) select(thread);
   };
 
+  /** "Open": the thread in the comment window, still selected, no longer under its verse. */
   const openThread = (thread: Thread) => {
-    select(thread);
+    select(thread, false);
     setCommentWindow({ kind: 'thread', threadId: thread.id, key: Date.now() });
   };
 
@@ -846,10 +846,33 @@ function CommentsPanel() {
     }
     openNew(location.chapter, verse, anchorText, undefined, selection?.start ?? 0);
   };
-  const latest = useRef({ handleRequest, insertAtSelection, openFromIcon });
+  const inTextActions: CommentsActions = {
+    setDraft,
+    saveReply: saveListReply,
+    saveChoice,
+    reopen,
+    popOut: openThread,
+  };
+  const latest = useRef({ handleRequest, insertAtSelection, openFromIcon, inTextActions });
   useEffect(() => {
-    latest.current = { handleRequest, insertAtSelection, openFromIcon };
+    latest.current = { handleRequest, insertAtSelection, openFromIcon, inTextActions };
   });
+  // The thread card under a verse reads the threads and drafts from here; its actions always run
+  // against the latest state.
+  const liveActions = useMemo<CommentsActions>(
+    () => ({
+      setDraft: (...args) => latest.current.inTextActions.setDraft(...args),
+      saveReply: (...args) => latest.current.inTextActions.saveReply(...args),
+      saveChoice: (...args) => latest.current.inTextActions.saveChoice(...args),
+      reopen: (...args) => latest.current.inTextActions.reopen(...args),
+      popOut: (...args) => latest.current.inTextActions.popOut(...args),
+    }),
+    [],
+  );
+  useEffect(() => {
+    publishCommentsLive({ threads, drafts, actions: liveActions });
+  }, [threads, drafts, liveActions]);
+  useEffect(() => () => publishCommentsLive(undefined), []);
   useEffect(
     () => subscribeToCommentRequests((request) => latest.current.handleRequest(request)),
     [],
@@ -1143,11 +1166,11 @@ export const commentsBet: CombinedBet = {
   name: 'Comments',
   description:
     'The Comments tab as the Comments list: filters in its caption (‹ › steps back through them), ' +
-    'search, Expand all and ⋮. Click a comment to select and expand it — the text dims around its ' +
-    'verse and marks its words — then reply, assign or Save and resolve in place; click it again ' +
-    'to go back to the text. Try the conflict on 1:3 (choose A, B or Combine: the verse changes), ' +
-    '“Open” for the comment window, the “waiting for you in other chapters” link, and a new ' +
-    'comment: select a word in the text and press Ctrl+Shift+N.',
+    'search, Expand all and ⋮. Click a comment, or its icon in the text: the whole thread shows ' +
+    'under its verse, as a checking question does — reply, assign or Save and resolve there or in ' +
+    'the list; ✕ or clicking the card again goes back to the text. Try the conflict on 1:3 (choose ' +
+    'A, B or Combine: the verse changes), “Open” for the comment window, the “waiting for you in ' +
+    'other chapters” link, and a new comment: select a word in the text and press Ctrl+Shift+N.',
   tabs: [
     {
       column: 'resources',

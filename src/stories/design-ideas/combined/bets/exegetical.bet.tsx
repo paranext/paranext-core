@@ -7,7 +7,7 @@
  */
 import type { CombinedBet } from '../combined-bet.model';
 import { ExegeticalDictionaryPanel } from './exegetical-dictionary.component';
-import { ExegeticalSourceTextPanel } from './exegetical-source-text.component';
+import { ExegeticalModelTextColumn } from './exegetical-model-text-column';
 
 const STRINGS = {
   sourceTabTitle: 'Source Language Tools',
@@ -16,6 +16,7 @@ const STRINGS = {
 };
 
 const DICTIONARY_WEB_VIEW_TYPE = 'platformLexicalTools.dictionary';
+const MODEL_TEXT_WEB_VIEW_TYPE = 'platformScriptureEditor.modelText';
 const SOURCE_TAB_ID = 'combined-exegetical-source-tab';
 const DICTIONARY_TAB_ID = 'combined-exegetical-dictionary-tab';
 
@@ -25,7 +26,8 @@ export const exegeticalBet: CombinedBet = {
   description:
     'The Source Language Tools sit above Model text in the left column (drag the divider): the ' +
     'Hebrew beside the BSB clause by clause, coloured by role; ⋮ View options switches to the ' +
-    'inline view. Click a Hebrew word (or its English) there: its entry opens ' +
+    'inline view and shows or hides either half of the column, and Model text picks its text ' +
+    'from its dropdown. Click a Hebrew word (or its English) there: its entry opens ' +
     'in the Dictionary tab, with the senses this verse uses marked “This verse” (try רוּחַ in 1:2, ' +
     'or יוֹם in 1:5, which uses two senses). Click a sense to list its occurrences in the project ' +
     'window, or “All senses” to list every sense’s, grouped; switch to All books in the bar. Click ' +
@@ -34,11 +36,12 @@ export const exegeticalBet: CombinedBet = {
   tabs: [
     {
       column: 'modelText',
-      isInPanelAbove: true,
+      replacesWebViewType: MODEL_TEXT_WEB_VIEW_TYPE,
+      replacesContentOnly: true,
       tab: {
         id: SOURCE_TAB_ID,
         tabTitle: STRINGS.sourceTabTitle,
-        content: <ExegeticalSourceTextPanel />,
+        content: <ExegeticalModelTextColumn />,
       },
     },
     {
@@ -54,5 +57,5 @@ export const exegeticalBet: CombinedBet = {
       },
     },
   ],
-  initialActiveTabIds: [SOURCE_TAB_ID, DICTIONARY_TAB_ID],
+  initialActiveTabIds: [DICTIONARY_TAB_ID],
 };

@@ -15,11 +15,10 @@ export type BetTab = {
   /** Inserted before the first tab instead of after the last. */
   isFirst?: boolean;
   /**
-   * Put in a new panel above the column's panel, with a divider between them that resizes both, as
-   * a tool that takes the top of a column does. Tabs of the same column that set this share that
-   * panel.
+   * With `replacesWebViewType`: keep the replaced tab (its id, title and icon) and swap only its
+   * content.
    */
-  isInPanelAbove?: boolean;
+  replacesContentOnly?: boolean;
 };
 
 /** One bet's contribution to the combined window. */

@@ -927,7 +927,17 @@ function VerseText({ item }: { item: UnifiedItem }) {
  * picker, shown only for projects without one, has just "Resources" and "Projects" sections, no
  * "Team resources".
  */
-function ModelTextPanel() {
+/**
+ * Lets a design story that shows {@link ModelTextPanel} inside its own panel offer the picker even
+ * for a project with a team layout, and add controls at the end of the panel's top row.
+ */
+export const ModelTextPanelOptionsContext = createContext<{
+  isPickerAlwaysShown?: boolean;
+  rowEnd?: ReactNode;
+}>({});
+
+export function ModelTextPanel() {
+  const options = useContext(ModelTextPanelOptionsContext);
   const { catalog, downloadingIds, currentProject, modelTextId, setModelTextId, onMoreModelTexts } =
     useSelection();
   const name = useModelTextName();
@@ -946,7 +956,7 @@ function ModelTextPanel() {
       <PanelPickerRow>
         {/* A team layout fixes the model text, shown by name; until that text is on this computer
             (as right after setup) the picker stays, so there is a placeholder and a way to pick. */}
-        {currentProject?.hasTeamLayout && selected ? (
+        {currentProject?.hasTeamLayout && selected && !options.isPickerAlwaysShown ? (
           // Lines up with the ghost picker trigger's label in the other projects.
           <span className="tw:min-w-0 tw:truncate tw:px-2.5 tw:text-sm" dir="auto">
             {selected ? formatProjectName(selected) : undefined}
@@ -972,6 +982,7 @@ function ModelTextPanel() {
             {...recentPerProjectProps}
           />
         )}
+        {options.rowEnd && <div className="tw:ms-auto tw:shrink-0">{options.rowEnd}</div>}
       </PanelPickerRow>
       {isDownloading && selected && (
         <PanelDownloading label={STRINGS.downloadingText.replace('{name}', selected.shortName)} />
@@ -3693,7 +3704,7 @@ const meta: Meta<typeof UnifiedDesignsApp> = {
   title: 'Design ideas/Unified designs',
   component: UnifiedDesignsApp,
   // The first-use story opens into this window.
-  excludeStories: ['UnifiedDesignsApp'],
+  excludeStories: ['UnifiedDesignsApp', 'ModelTextPanel', 'ModelTextPanelOptionsContext'],
   parameters: {
     layout: 'fullscreen',
     docs: {
