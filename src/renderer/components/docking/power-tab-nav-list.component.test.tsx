@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DockContext, DockContextType } from 'rc-dock';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { PowerTabNavList, PowerTabNavListProps } from './power-tab-nav-list.component';
 import {
@@ -822,6 +822,7 @@ describe('PowerTabNavList', () => {
       const row = document.querySelector('.dock-dropdown li[data-tab-key="t6"]');
       if (!row) throw new Error('no row for t6');
       const frame = document.body.appendChild(document.createElement('iframe'));
+      onTestFinished(() => frame.remove());
       vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
       const focus = vi.spyOn(HTMLElement.prototype, 'focus');
 
@@ -838,7 +839,6 @@ describe('PowerTabNavList', () => {
           (element) => element instanceof Element && element.matches('.dock-tab-btn'),
         ),
       ).toEqual([]);
-      frame.remove();
     });
   });
 

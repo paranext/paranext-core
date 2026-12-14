@@ -231,7 +231,9 @@ tests don't see an `es/`-only hunk unless they import `rc-dock/es/...` directly
 
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
 `adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`). The
-`tabNavList` and `onDragStart` hunks are the recorded exception (`adr-power-tab-bar-never-scrolls`).
+`tabNavList` and `onDragStart` hunks are the recorded exception, agreed by Rolf Heij, as product
+owner, on 2026-12-07; the reasons, and why an app-only bar without a patch loses (rc-dock hands out
+each tab's header only through the tab-list component), are in `adr-power-tab-bar-never-scrolls`.
 
 A changed patch is not picked up by an existing install: reinstall rc-dock (for example move
 `node_modules/rc-dock` aside and run `npm install`, or `npx patch-package` on a clean copy) and
@@ -293,7 +295,8 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   11.16.1 passes its `TabNavList` (`id`, `activeKey`, `onTabClick`, `extra`, `panes` keyed by tab id
   with rc-dock's header as each pane's `tab`, `moreIcon`, `popupClassName`, `rtl`), which
   `PowerTabNavList` reads; `DockContext.find(tabId)` returning our tab data (its `tabTitle`);
-  `DockContext.navigateToPanel(bar, key)`; `TabGroup.disableDock`, read by rc-dock's
+  `DockContext.navigateToPanel(bar, key)` (called without rc-dock's own `!isMaximized` guard, which
+  is safe while Power groups set `maximizable: false`); `TabGroup.disableDock`, read by rc-dock's
   `DockDropLayer` and `DockDropEdge` for the dragged item's group, and by `hitTestCrossWindowDock`
   (through `DockLayout.getGroup`) for the group of the target tab group, the one under the pointer;
   `dockMove` never reads it.

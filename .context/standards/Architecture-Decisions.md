@@ -9698,8 +9698,19 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   patch anyway. (4) Keeping rc-tabs and hiding with CSS — tried and rejected (see Context). (5) A
   uniform floor for every tab instead of the measuring row — simpler, but a short title such as
   "Find" would reserve as much room as a long one and the bar would show one tab fewer than fits.
-- **Consequences:** The `tabNavList` hunk adds an extension point rather than fixing a bug, an
-  exception to the docking README's patch policy; it is pinned per build by
+  (6) An app-only bar with no patch at all: hide rc-tabs' strip and render our own through
+  `panelExtra` or a portal. It loses because rc-dock hands out each tab's header (its drag source,
+  drop target, hit area and close button, built by `TabCache`) only through the tab-list component,
+  so the app would copy about 120 lines of rc-dock's per-tab drag-and-drop code, which drifts
+  silently on an upgrade where a patch fails loudly, and every tab title would mount twice.
+- **Consequences:** Policy: rc-dock is patched only for bugs, because a feature patch has to be
+  carried across every upgrade (`adr-tab-bar-drop-zone-app-side-target`, PT-4701). PT-5133 applied
+  that rule to its points 1 and 2 (shortened titles; the overflow list's close button), both
+  delivered without a patch. The `tabNavList` and `onDragStart` hunks serve PT-3426's
+  never-scrolling bar and are a recorded exception to that policy, agreed by Rolf Heij, as product
+  owner, on 2026-12-07. The overflow list's always-visible close button is the product owner's
+  choice (2026-12-06), pending UX review. The `tabNavList` hunk adds an extension point rather than
+  fixing a bug; it is pinned per build by
   `rc-dock-tab-nav-list-patch.test.ts`. A second hunk follows from it: rc-dock starts a tab drag
   from the tab's header in the bar, which a tab shown only in the overflow list does not have, so
   `TabCache.onDragStart` falls back to the pressed header (`rc-dock-tab-drag-start-patch.test.ts`);
@@ -9712,6 +9723,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the run are in the DOM only while the overflow list is open, which e2e helpers must allow for.
   Revisit if Simple mode ever needs the same behaviour, or if rc-dock gains a supported way to
   replace the tab list.
+- **Source:** PT-5133, PT-3426.
 
 ## adr-prd-commands-serve-the-pod-kickoff: The PRD commands serve the pod at kickoff — scopes, grilling, and tickets in the shape the pod picks
 
