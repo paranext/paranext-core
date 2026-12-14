@@ -1,5 +1,5 @@
 ---
-description: Create PT tickets for a pod's scopes from its /investigate-prd kickoff file, in the shape the pod picks each run. Pass the kickoff file. e.g. /prd-to-jira ~/pod-notes/bet-12/2027-01-04-kickoff.md
+description: Create PT tickets for a pod's scopes from its /investigate-prd kickoff file, in the shape the pod picks each run. Pass the kickoff file. e.g. /prd-to-jira <notes folder>/2027-01-04-kickoff.md
 ---
 
 # PRD to Jira
