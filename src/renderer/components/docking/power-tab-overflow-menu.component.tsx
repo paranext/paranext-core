@@ -26,6 +26,8 @@ type PowerTabOverflowMenuProps = {
   countStyle: CSSProperties;
   /** Icon of the overflow button */
   moreIcon?: ReactNode;
+  /** Names this bar on its list, so the bar can tell its own list from another group's */
+  listOwnerId: string;
   /** The tab group's classes, put on the list so group-scoped styles reach it */
   popupClassName?: string;
   /** Called when a row is chosen */
@@ -45,6 +47,7 @@ export function PowerTabOverflowMenu({
   label,
   countStyle,
   moreIcon,
+  listOwnerId,
   popupClassName,
   onSelectTab,
   focusTab,
@@ -147,6 +150,7 @@ export function PowerTabOverflowMenu({
         <DropdownMenuContent
           className={`dock-dropdown dock-dropdown-menu power-tab-overflow-list ${popupClassName ?? ''}`.trim()}
           align="end"
+          data-power-tab-overflow-owner={listOwnerId}
           // The list's keys are its own, though React bubbles them to rc-dock's tab bar
           onKeyDown={stopArrowKeys}
           onCloseAutoFocus={onListCloseAutoFocus}

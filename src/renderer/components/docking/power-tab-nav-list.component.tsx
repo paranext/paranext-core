@@ -5,6 +5,7 @@ import {
   SyntheticEvent,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
 } from 'react';
@@ -167,14 +168,17 @@ export function PowerTabNavList({
     focusFrameRef.current = requestAnimationFrame(tryFocus);
   };
 
-  // Whether keyboard focus is inside the overflow list, tracked from focus events because the list
+  // Names this bar's overflow list among the groups', which all draw one in the page
+  const listOwnerId = useId();
+  // Whether keyboard focus is inside this bar's overflow list, tracked from focus events because the list
   // is gone by the time the bar stops overflowing. When the last listed tab closes, the overflow
   // menu unmounts with focus inside it and its own focus return never runs, so focus would fall to
   // the page; it goes to the bar's Tab stop instead.
   const isFocusInOverflowListRef = useRef(false);
   useEffect(() => {
     const isInList = (target: EventTarget | null) =>
-      target instanceof Element && !!target.closest('.power-tab-overflow-list');
+      target instanceof Element &&
+      !!target.closest(`[data-power-tab-overflow-owner="${listOwnerId}"]`);
     const onFocusIn = (event: FocusEvent) => {
       isFocusInOverflowListRef.current = isInList(event.target);
     };
@@ -195,7 +199,8 @@ export function PowerTabNavList({
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
     };
-  }, []);
+  }, [listOwnerId]);
+
   /** Activates the tab at `index` in the group's order and moves focus to it */
   const activateTabAt = (event: KeyboardEvent, index: number) => {
     const tab = tabs[index];
@@ -350,6 +355,7 @@ export function PowerTabNavList({
           label={overflowButtonLabel}
           countStyle={countStyle}
           moreIcon={moreIcon}
+          listOwnerId={listOwnerId}
           popupClassName={popupClassName}
           onSelectTab={onTabClick}
           focusTab={focusTabButton}

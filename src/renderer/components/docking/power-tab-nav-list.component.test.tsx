@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -29,6 +29,9 @@ vi.mock('rc-dock', async (importOriginal) => {
 vi.mock('@renderer/hooks/papi-hooks', () => ({ useLocalizedStrings: vi.fn() }));
 
 /** The localized strings the hook answers with, unless a test sets others */
+/** Frames the component's focus request keeps retrying after the first */
+const FOCUS_RETRY_FRAMES = 10;
+
 const LOCALIZED_STRINGS = { '%tab_overflowList_button_label%': 'More tabs: {count}' };
 
 /** Makes the localized-strings hook answer with `strings` from its next call on */
@@ -363,6 +366,17 @@ describe('PowerTabNavList', () => {
   });
 
   describe('focus when the last listed tab is closed from the open list', () => {
+    /** Lets `count` animation frames pass, so a focus request that retries per frame has finished */
+    async function waitFrames(count: number): Promise<void> {
+      if (count <= 0) return;
+      await act(async () => {
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
+      });
+      await waitFrames(count - 1);
+    }
+
     /** Five tabs where the bar draws t1–t3 and lists t4 and t5; the list is open on t5's row */
     async function openListFocusedOnLastRow() {
       navWidth = navWidthFor(4);
@@ -388,15 +402,15 @@ describe('PowerTabNavList', () => {
       const { rerenderWith } = await openListFocusedOnLastRow();
       const frame = document.body.appendChild(document.createElement('iframe'));
       onTestFinished(() => frame.remove());
-      vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
+      const activeElementSpy = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
       const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      onTestFinished(() => {
+        activeElementSpy.mockRestore();
+        focus.mockRestore();
+      });
 
       rerenderWith({ panes: panes(KEYS.slice(0, 4)) });
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 100);
-        });
-      });
+      await waitFrames(FOCUS_RETRY_FRAMES + 2);
 
       expect(
         focus.mock.contexts.filter(
@@ -414,13 +428,26 @@ describe('PowerTabNavList', () => {
       act(() => outside.focus());
 
       rerenderWith({ panes: panes(KEYS.slice(0, 4)) });
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 100);
-        });
-      });
+      await waitFrames(FOCUS_RETRY_FRAMES + 2);
 
       expect(document.activeElement).toBe(outside);
+    });
+
+    it("leaves focus in another group's open list when this group stops overflowing", async () => {
+      navWidth = navWidthFor(4);
+      const groupA = renderStrip({ keys: KEYS.slice(0, 5) });
+      const groupB = renderStrip({ keys: KEYS.slice(0, 5) });
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(within(groupB.container).getByRole('button', { name: /^More tabs/ }));
+      const row = document.querySelector<HTMLElement>('.dock-dropdown li[data-tab-key="t5"]');
+      if (!row) throw new Error('no row for t5 in the open list');
+      act(() => row.focus());
+      expect(document.activeElement).toBe(row);
+
+      groupA.rerenderWith({ panes: panes(KEYS.slice(0, 4)) });
+      await waitFrames(FOCUS_RETRY_FRAMES + 2);
+
+      expect(document.activeElement).toBe(row);
     });
   });
 
