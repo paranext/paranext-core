@@ -877,6 +877,29 @@ describe('PowerTabNavList', () => {
       expect(onTabClick).toHaveBeenLastCalledWith('t1', expect.anything());
     });
 
+    it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey'] as const)(
+      'leaves a key pressed with %s held alone: no tab changes and the event is not handled',
+      (modifier) => {
+        navWidth = 2000;
+        const { container, onTabClick, dockContext, keysReachingBar } = renderStrip({
+          activeKey: 't4',
+        });
+        const button = container.querySelector('.dock-tab-active > .dock-tab-btn');
+        if (!button) throw new Error('no active tab');
+
+        ['ArrowLeft', 'ArrowRight', 'Home', 'End'].forEach((key) => {
+          // fireEvent returns false when the event was default-prevented
+          const notPrevented = fireEvent.keyDown(button, { key, [modifier]: true });
+          expect(notPrevented, `${key} with ${modifier} was default-prevented`).toBe(true);
+        });
+
+        expect(onTabClick).not.toHaveBeenCalled();
+        expect(dockContext.navigateToPanel).not.toHaveBeenCalled();
+        // Not stopped either: all four reached the bar's own handler
+        expect(keysReachingBar).toEqual(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+      },
+    );
+
     it('leaves the group at its last tab, as rc-dock does', () => {
       navWidth = 2000;
       const { container, onTabClick, dockContext } = renderStrip({ activeKey: 't8' });
