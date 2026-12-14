@@ -9614,23 +9614,25 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Status:** Accepted
 - **Context:** From January 2027 the team builds in Shape Up cycles. PRDs are made as pages by the
   `paratext-bet-pitch` skill, which researches Paratext 9 and Paratext 10 from source; the Tech
-  Lead's technical review sizes them and lists rabbit holes; a pod of developers owns each approved
-  PRD — its scopes (vertical slices that work end to end), cuts, status and testing — and writes
-  "How you'd know it works" notes at kickoff (the Lead Engineer's Paratext 10 Build Cycles page).
-  Epic Leads and Product Owners became APMs; there is no Implementation Owner. `/refine-prd` coached
+  Lead's technical review checks each fits its appetite and lists rabbit holes. A pod of developers
+  owns each approved PRD — its scopes, cuts, status and testing (the Lead Engineer's Paratext 10
+  Build Cycles page) — slices it into scopes that each work end to end, and writes "How you'd know
+  it works" notes at kickoff. Epic Leads and Product Owners became APMs; there is no separate
+  Implementation Owner. `/refine-prd` coached
   an Epic Lead through a hand-written PRD, `/investigate-prd` split work along architectural seams
   for a product owner and an implementation owner, and `/prd-to-jira` made a new Combined parent
-  with a Sub-task per work item. None of that matched, and the cycle retrospective named "Jira
-  issues multiplying" as a problem.
+  with a Sub-task per work item. None of that matched, and the October 2026 retrospective named
+  "Jira issues multiplying" as a problem.
 - **Decision:** `/refine-prd` is retired. `/investigate-prd` becomes the pod's kickoff: it reads the
   approved PRD page and the Tech Lead's notes, checks only what they leave open (plus existing `PT`
   tickets), grills itself and then the pod in rounds on the engineering decisions (Matt Pocock's
   `grilling` method; terms that settle go into the bet's glossary, in the `domain-modeling` style),
   rules only what checked facts decide and has the pod sign off those rulings, slices scopes by
-  `to-tickets`' tracer-bullet rules, and writes everything to the pod's own notes folder,
+  `to-tickets`' tracer-bullet rules, records decisions in `to-spec`'s implementation and testing
+  form, and writes everything to the pod's own notes folder,
   including a questionnaire (`to-questionnaire` form) for the product decisions only the APM can
   make. `/prd-to-jira` makes one ticket per scope, under a parent the pod picks each run — the bet's
-  existing epic or ticket, or a new Combined — keeping the `jira-creation` rules.
+  existing epic or ticket, or a new Combined under an epic — keeping the `jira-creation` rules.
 - **Alternatives:** **Replace the commands with Matt Pocock's skill chain** (`grill-with-docs`,
   `to-spec`, `to-tickets`) — rejected: those skills can only be typed by a user, publish to
   GitHub, Linear or local files rather than Jira with our rules, and have no Paratext 9 or 10
