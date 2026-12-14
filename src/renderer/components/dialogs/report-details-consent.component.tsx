@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from 'platform-bible-react';
+import { resolveLocalizedString } from 'platform-bible-utils';
 import { isPlausibleEmailAddress } from '@renderer/components/dialogs/report-details-consent.utils';
 import { FEEDBACK_AREAS, FeedbackArea, isFeedbackArea } from '@shared/data/feedback-areas.data';
 import type {
@@ -291,7 +292,7 @@ export function ReportDetailsConsentDialogContent({
             <SelectContent>
               {FEEDBACK_AREAS.map((feedbackArea) => (
                 <SelectItem key={feedbackArea} value={feedbackArea}>
-                  {strings[AREA_LABEL_KEYS[feedbackArea]] ?? feedbackArea}
+                  {resolveLocalizedString(strings[AREA_LABEL_KEYS[feedbackArea]], feedbackArea)}
                 </SelectItem>
               ))}
             </SelectContent>

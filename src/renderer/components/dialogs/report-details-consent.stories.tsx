@@ -17,7 +17,7 @@ const meta: Meta<typeof ReportDetailsConsentDialogContent> = {
   decorators: [
     (Story) => (
       <Dialog open modal={false}>
-        <div className="tw:flex tw:w-[480px] tw:max-w-full tw:flex-col tw:gap-4 tw:rounded-xl tw:border tw:bg-popover tw:p-4 tw:shadow-xl">
+        <div className="tw:flex tw:w-[480px] tw:max-w-full tw:flex-col tw:gap-4 tw:rounded-xl tw:border tw:bg-popover tw:p-4">
           <Story />
         </div>
       </Dialog>
