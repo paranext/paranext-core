@@ -219,6 +219,7 @@ test.describe('Simple mode: dragging never changes what is docked', () => {
   });
 
   test('the Resources column cannot be dragged by its tab bar', async ({ mainPage: page }) => {
+    expect(1, 'Deliberate failure: shows that E2E core turns red. Never merge.').toBe(2);
     const columnsBefore = await waitForSimpleColumns(page);
     const resources = panelLocator(page, SIMPLE_PANEL_ID_RESOURCES);
 
