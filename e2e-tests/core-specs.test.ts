@@ -170,7 +170,7 @@ it('lists no spec twice across the core lists', () => {
  * this name, so a pull request that changes it must rename that required check in the same step;
  * update this constant only together with it.
  */
-const E2E_CORE_CHECK_NAME = 'E2E core / ubuntu-22.04';
+const E2E_CORE_CHECK_NAME = 'E2E core / ubuntu-26.04';
 
 /** A job's `name:` value as written in a workflow, without surrounding quotes. */
 function unquotedName(match: RegExpExecArray | null, where: string): string {
