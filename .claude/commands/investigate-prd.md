@@ -1,5 +1,5 @@
 ---
-description: Kick off a bet - turn a PRD into the pod's scopes, "How you'd know it works" notes, decisions and questions for the APM and others, grilling the pod on what the PRD leaves open. Pass the PRD (a claude.ai page link or a saved copy) and the pod's notes folder. e.g. /investigate-prd https://claude.ai/artifact/<id> ~/pod-notes/bet-12
+description: Kick off a bet - turn a PRD into the pod's scopes, "How you'd know it works" notes, decisions and questions for the APM and others, grilling the pod on what the PRD leaves open. Pass the PRD (a claude.ai page link or a saved copy) and the pod's notes folder. e.g. /investigate-prd https://claude.ai/artifact/<id> <the pod's notes folder for the bet>
 ---
 
 # Investigate PRD: kick off a bet
@@ -52,7 +52,9 @@ pin paths into the user's settings.
 ## Step 1: Prepare
 
 1. **The pod's notes folder.** Ask where the pod keeps its notes for this bet (the folder with its
-   glossary and spikes), unless the arguments name it. Everything this command writes for the pod
+   glossary and spikes), unless the arguments name it. If the pod has none yet, offer to create one
+   where the pod chooses (any folder the pod can share; not inside this repo) and start it with an
+   empty `GLOSSARY.md`. Everything this command writes for the pod
    goes there: the kickoff file, the glossary `<notes>/GLOSSARY.md`, and the questionnaire for the
    APM.
    - **The folder's own rules come first.** Look for a `CLAUDE.md` or README in the folder and in
