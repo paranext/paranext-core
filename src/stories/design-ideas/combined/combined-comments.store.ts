@@ -15,8 +15,14 @@ export type CommentThreadSummary = {
   isResolved: boolean;
 };
 
+/**
+ * The tab a request came from: the Comments tab offers a big Back button to it (labelled "Back to "
+ * and `label`, the tab's title) until the user moves on in the Comments list.
+ */
+export type CommentsReturnTo = { tabId: string; label: string };
+
 /** What a bet asks of the Comments tab. */
-export type CommentRequest =
+export type CommentRequest = (
   | {
       kind: 'new';
       chapter: number;
@@ -26,7 +32,8 @@ export type CommentRequest =
       /** Text to start the comment with, which the user can change before posting. */
       draft?: string;
     }
-  | { kind: 'show'; chapter: number; verse: number; threadId?: string };
+  | { kind: 'show'; chapter: number; verse: number; threadId?: string }
+) & { returnTo?: CommentsReturnTo };
 
 let summaries: readonly CommentThreadSummary[] = [];
 const summaryListeners = new Set<() => void>();

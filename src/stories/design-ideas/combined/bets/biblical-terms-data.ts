@@ -444,8 +444,20 @@ export function openVerseComments(
   const threads = threadsOnVerse(summaries, COMBINED_CHAPTER, verse);
   if (threads.length > 0) {
     const thread = threads.find((candidate) => !candidate.isResolved) ?? threads[0];
-    requestComments({ kind: 'show', chapter: COMBINED_CHAPTER, verse, threadId: thread.id });
+    requestComments({
+      kind: 'show',
+      chapter: COMBINED_CHAPTER,
+      verse,
+      threadId: thread.id,
+      returnTo: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
+    });
     return;
   }
-  requestComments({ kind: 'new', chapter: COMBINED_CHAPTER, verse, ...newComment });
+  requestComments({
+    kind: 'new',
+    chapter: COMBINED_CHAPTER,
+    verse,
+    ...newComment,
+    returnTo: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
+  });
 }

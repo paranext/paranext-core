@@ -28,6 +28,20 @@ export const TODAY = '2026-12-12';
 /** Genesis as a list of chapters, chapter 1 first; each chapter is its verses ('' = no text yet). */
 export type BookText = readonly (readonly string[])[];
 
+/** The project's books other than Genesis, by book code: chapter 1's verses. */
+export type OtherBooks = Readonly<Record<string, readonly string[]>>;
+
+/** Names of the other books the sample history has had. */
+export const OTHER_BOOK_NAMES: Record<string, string> = { RUT: 'Ruth' };
+
+const RUTH_1: readonly string[] = [
+  'In the days when the judges led Israel, there was no food in the land. A man from Bethlehem in Judah went to live in Moab with his wife and his two sons.',
+  'The man was Elimelech, his wife was Naomi, and his sons were Mahlon and Kilion.',
+  'Then Elimelech died, and Naomi was left with her two sons.',
+  'They married women from Moab, one named Orpah and the other Ruth.',
+  'After about ten years both sons died too, and Naomi was alone.',
+];
+
 /** A verse of Genesis. */
 export type VerseRef = { chapter: number; verse: number };
 
@@ -38,6 +52,11 @@ export type Version = {
   user: string;
   /** A name saved with the version, such as "Draft 1". */
   name?: string;
+  /**
+   * The project's other books at this version, by book code (chapter 1's verses); absent = not in
+   * the project.
+   */
+  otherBooks: OtherBooks;
   /** Genesis at this version. Only chapter 1 is drafted in full; a few later verses have text. */
   chapters: BookText;
 };
@@ -68,7 +87,12 @@ const now = (verse: number) => DRAFT_GENESIS_1[verse - 1];
  * Each version as the edits it made to the one before, by `chapter:verse`, oldest first. Chapter 1
  * ends as the current draft; the later chapters' verses are sample text the versions carry.
  */
-const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<string, string> })[] = [
+const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
+  edits: Record<string, string>;
+  /** Other books this version added (with their text) or deleted. */
+  addsBooks?: OtherBooks;
+  deletesBooks?: readonly string[];
+})[] = [
   { time: '2026-10-19 09:12', user: 'Donna', name: 'Genesis 1 first draft', edits: {} },
   {
     time: '2026-10-23 15:20',
@@ -88,6 +112,13 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<stri
       '1:26': now(26),
       '1:27': now(27),
     },
+  },
+  {
+    time: '2026-10-30 11:25',
+    user: 'Grace',
+    name: 'Ruth 1 drafted',
+    edits: {},
+    addsBooks: { RUT: RUTH_1 },
   },
   {
     time: '2026-11-03 10:05',
@@ -158,6 +189,13 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<stri
     },
   },
   {
+    time: '2026-12-07 16:05',
+    user: 'Samuel',
+    name: 'Ruth moved to its own project',
+    edits: {},
+    deletesBooks: ['RUT'],
+  },
+  {
     time: '2026-12-09 10:10',
     user: 'Donna',
     edits: {
@@ -176,11 +214,17 @@ export function buildHistory(): Version[] {
       ? DRAFT_GENESIS_1.map((text, index) => FIRST_DRAFT[index + 1] ?? text)
       : new Array<string>(count).fill(''),
   );
-  return HISTORY.map(({ edits, ...rest }, index) => {
+  let otherBooks: OtherBooks = {};
+  return HISTORY.map(({ edits, addsBooks, deletesBooks, ...rest }, index) => {
     chapters = chapters.map((verses, chapterIndex) =>
       verses.map((text, verseIndex) => edits[`${chapterIndex + 1}:${verseIndex + 1}`] ?? text),
     );
-    return { ...rest, id: `v${index + 1}`, chapters };
+    otherBooks = Object.fromEntries(
+      Object.entries({ ...otherBooks, ...addsBooks }).filter(
+        ([book]) => !deletesBooks?.includes(book),
+      ),
+    );
+    return { ...rest, id: `v${index + 1}`, chapters, otherBooks };
   });
 }
 
@@ -235,6 +279,28 @@ export function changedRefs(before: BookText, after: BookText): VerseRef[] {
 export function changesOf(versions: readonly Version[], version: Version): VerseRef[] {
   const index = versions.indexOf(version);
   return index > 0 ? changedRefs(versions[index - 1].chapters, version.chapters) : [];
+}
+
+export type BookChange = { book: string; kind: 'added' | 'edited' | 'deleted' };
+
+/** How the project's other books differ between two states, by book code. */
+export function otherBookChanges(before: OtherBooks, after: OtherBooks): BookChange[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .sort()
+    .flatMap((book): BookChange[] => {
+      const left = before[book];
+      const right = after[book];
+      if (!left && right) return [{ book, kind: 'added' }];
+      if (left && !right) return [{ book, kind: 'deleted' }];
+      if (left && right && left.join('\n') !== right.join('\n')) return [{ book, kind: 'edited' }];
+      return [];
+    });
+}
+
+/** The other books a version added, edited or deleted; the first version changed none. */
+export function bookChangesOf(versions: readonly Version[], version: Version): BookChange[] {
+  const index = versions.indexOf(version);
+  return index > 0 ? otherBookChanges(versions[index - 1].otherBooks, version.otherBooks) : [];
 }
 
 export function isSameRef(a: VerseRef, b: VerseRef) {

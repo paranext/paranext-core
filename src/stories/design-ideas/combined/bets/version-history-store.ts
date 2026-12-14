@@ -7,7 +7,9 @@ import { useSyncExternalStore } from 'react';
 import {
   addDays,
   type BookText,
+  type OtherBooks,
   buildHistory,
+  bookChangesOf,
   changesOf,
   ME,
   TODAY,
@@ -17,8 +19,11 @@ import {
 /** What the editor shows for the selected version. */
 export type ViewMode = 'current' | 'since' | 'version' | 'change';
 
-/** Whether the list and the editor cover the chapter the editor is in, or all of Genesis. */
-export type HistoryScope = 'chapter' | 'book';
+/**
+ * What the list covers: the chapter the editor is in, all of Genesis, or every book of the project
+ * (versions that only changed other books, such as deleting one, show only there).
+ */
+export type HistoryScope = 'chapter' | 'book' | 'project';
 
 export type WhoFilter = 'all' | 'me' | `user:${string}`;
 export type WhenFilter = 'any' | 'today' | '7' | '30';
@@ -27,7 +32,15 @@ export type WhenFilter = 'any' | 'today' | '7' | '30';
 export type RestoreChoice = 'restore' | 'undo';
 
 export type HistoryDialog =
-  | { kind: 'restore'; versionId: string; choice: RestoreChoice | undefined; isBookPicked: boolean }
+  | {
+      kind: 'restore';
+      versionId: string;
+      choice: RestoreChoice | undefined;
+      /** Whether Genesis is restored. */
+      isBookPicked: boolean;
+      /** Other books listed for restoring that the user unticked, by book code. */
+      unpickedBooks?: readonly string[];
+    }
   | { kind: 'name'; name: string };
 
 export type HistoryState = {
@@ -38,6 +51,8 @@ export type HistoryState = {
    * later chapters change only by restoring or undoing here.
    */
   laterChapters: BookText;
+  /** The project's other books now; they change only by restoring or undoing here. */
+  otherBooks: OtherBooks;
   scope: HistoryScope;
   who: WhoFilter;
   when: WhenFilter;
@@ -53,6 +68,7 @@ function initialState(): HistoryState {
   return {
     versions,
     laterChapters: versions[versions.length - 1].chapters.slice(1),
+    otherBooks: versions[versions.length - 1].otherBooks,
     scope: 'chapter',
     who: 'all',
     when: 'any',
@@ -100,18 +116,24 @@ function startOfWhen(when: WhenFilter): string {
 }
 
 /**
- * The versions the list shows, newest first. In chapter scope, a version that changed text shows
- * only if it changed the editor's chapter; a version that changed nothing (a named checkpoint)
- * shows in every chapter.
+ * The versions the list shows, newest first. In chapter scope a version shows if it changed the
+ * editor's chapter, in book scope if it changed Genesis, in project scope always; a version that
+ * changed nothing (a named checkpoint) shows in every scope.
  */
 export function listedVersions(current: HistoryState, chapter: number): Version[] {
   const from = startOfWhen(current.when);
   const query = current.query.trim().toLowerCase();
   return current.versions
     .filter((version, index) => {
-      if (current.scope === 'chapter' && index > 0) {
+      if (current.scope !== 'project' && index > 0) {
         const changes = changesOf(current.versions, version);
-        if (changes.length > 0 && !changes.some((ref) => ref.chapter === chapter)) return false;
+        const isCheckpoint =
+          changes.length === 0 && bookChangesOf(current.versions, version).length === 0;
+        const isInScope =
+          current.scope === 'book'
+            ? changes.length > 0
+            : changes.some((ref) => ref.chapter === chapter);
+        if (!isCheckpoint && !isInScope) return false;
       }
       if (current.scope === 'chapter' && index === 0 && chapter !== 1) return false;
       if (current.who === 'me' && version.user !== ME) return false;

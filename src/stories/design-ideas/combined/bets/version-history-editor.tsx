@@ -20,12 +20,16 @@ import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
 import { BarStepButton } from '../combined-project-text.component';
 import {
+  type BookChange,
+  bookChangesOf,
   type BookText,
   byChapter,
   changedRefs,
   changesOf,
   formatWhen,
   inlineDiff,
+  type OtherBooks,
+  OTHER_BOOK_NAMES,
   PERSON_COLORS,
   type Segment,
   type VerseRef,
@@ -49,6 +53,13 @@ export const VERSION_HISTORY_STRINGS = {
   noLaterVersion: 'No later version in the list',
   currentVersion: 'Current version',
   added: 'Added:',
+  deleted: 'Deleted:',
+  openBook: (book: string) => `Show this version's change to ${book}`,
+  bookDeletedHere: (book: string) =>
+    `${book} was deleted in this version. Its last text is shown as removed.`,
+  bookNotAtVersion: (book: string) => `${book} is not in the project at this version.`,
+  bookNotNow: (book: string) => `${book} is not in the project now.`,
+  bookNotThenOrNow: (book: string) => `${book} was not in the project then and is not now.`,
   edited: 'Edited:',
   noChanges: 'No changes since the last version',
   restore: 'Restore…',
@@ -116,18 +127,21 @@ export function SegmentsText({ segments }: { segments: readonly Segment[] }) {
 function ChapterRefs({
   text,
   target,
+  title,
   onOpenRef,
 }: {
   text: string;
-  target: VerseRef;
-  onOpenRef: ((ref: VerseRef) => void) | undefined;
+  /** The verse the link goes to; a link to another book only selects the version. */
+  target?: VerseRef;
+  title: string;
+  onOpenRef: ((ref?: VerseRef) => void) | undefined;
 }) {
   if (!onOpenRef) return <span className="tw:font-mono">{text}</span>;
   return (
     <button
       type="button"
       className="tw:cursor-pointer tw:font-mono tw:underline tw:decoration-current tw:underline-offset-2 tw:hover:text-primary"
-      title={STRINGS.openRef(`${COMBINED_BOOK_NAME} ${target.chapter}:${target.verse}`)}
+      title={title}
       onClick={(event: MouseEvent) => {
         // The link selects the version itself; the row's own click would toggle it.
         event.stopPropagation();
@@ -139,10 +153,41 @@ function ChapterRefs({
   );
 }
 
+type ChangeItem = { key: string; node: ReactNode };
+
 /**
- * What a version changed, by book and chapter only: "Added: GEN 1", "Edited: GEN 1, 2" or no
- * changes (in chapter scope, just the editor's chapter). A chapter's link goes to its first changed
- * verse.
+ * One "Added: …", "Edited: …" or "Deleted: …" part of a version's change, its items joined by
+ * commas.
+ */
+function ChangeGroup({
+  label,
+  items,
+  isDeleted = false,
+}: {
+  label: string;
+  items: readonly ChangeItem[];
+  isDeleted?: boolean;
+}) {
+  if (items.length === 0) return undefined;
+  return (
+    <span className="tw:me-2 tw:last:me-0">
+      <span className={isDeleted ? 'tw:text-destructive' : 'tw:text-muted-foreground'}>
+        {label}{' '}
+      </span>
+      {items.map((item, index) => (
+        <Fragment key={item.key}>
+          {index > 0 && ', '}
+          {item.node}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * What a version changed, by book and chapter only: "Added: GEN 1", "Edited: GEN 1, 2", "Deleted:
+ * RUT" or no changes. A chapter's link goes to its first changed verse; another book's link selects
+ * the version.
  */
 function ChangeText({
   version,
@@ -150,44 +195,68 @@ function ChangeText({
   className = '',
 }: {
   version: Version;
-  onOpenRef?: (ref: VerseRef) => void;
+  onOpenRef?: (ref?: VerseRef) => void;
   className?: string;
 }) {
   const history = useHistoryState();
-  const { location } = useCombinedEditor();
-  const allChanges = changesOf(history.versions, version);
-  // In chapter scope only the editor's chapter is named, as the list covers only that chapter.
-  const inChapter = allChanges.filter((ref) => ref.chapter === location.chapter);
-  const changes = history.scope === 'chapter' && inChapter.length > 0 ? inChapter : allChanges;
-  if (history.versions[0] === version)
+  // Always the version's whole change: the scope decides which versions are listed, not this.
+  const changes = changesOf(history.versions, version);
+  const bookChanges = bookChangesOf(history.versions, version);
+  const bookItems = (kind: BookChange['kind']): ChangeItem[] =>
+    bookChanges
+      .filter((change) => change.kind === kind)
+      .map((change) => ({
+        key: change.book,
+        node: (
+          <ChapterRefs
+            text={change.book}
+            title={STRINGS.openBook(OTHER_BOOK_NAMES[change.book] ?? change.book)}
+            onOpenRef={onOpenRef}
+          />
+        ),
+      }));
+  const genesisAdded: ChangeItem[] =
+    history.versions[0] === version
+      ? [
+          {
+            key: COMBINED_BOOK,
+            node: (
+              <ChapterRefs
+                text={`${COMBINED_BOOK} 1`}
+                target={{ chapter: 1, verse: 1 }}
+                title={STRINGS.openRef(`${COMBINED_BOOK_NAME} 1:1`)}
+                onOpenRef={onOpenRef}
+              />
+            ),
+          },
+        ]
+      : [];
+  const genesisEdited: ChangeItem[] = byChapter(changes).map((group, index) => ({
+    key: `${COMBINED_BOOK} ${group.chapter}`,
+    node: (
+      <ChapterRefs
+        text={`${index === 0 ? `${COMBINED_BOOK} ` : ''}${group.chapter}`}
+        target={{ chapter: group.chapter, verse: group.verses[0] }}
+        title={STRINGS.openRef(`${COMBINED_BOOK_NAME} ${group.chapter}:${group.verses[0]}`)}
+        onOpenRef={onOpenRef}
+      />
+    ),
+  }));
+  const added = [...genesisAdded, ...bookItems('added')];
+  const edited = [...genesisEdited, ...bookItems('edited')];
+  const deleted = bookItems('deleted');
+  if (added.length + edited.length + deleted.length === 0)
     return (
-      <span className={`tw:text-xs ${className}`}>
-        <span className="tw:text-muted-foreground">{STRINGS.added} </span>
-        <ChapterRefs
-          text={`${COMBINED_BOOK} 1`}
-          target={{ chapter: 1, verse: 1 }}
-          onOpenRef={onOpenRef}
-        />
-      </span>
-    );
-  if (changes.length > 0)
-    return (
-      <span className={`tw:text-xs tw:break-words ${className}`}>
-        <span className="tw:text-muted-foreground">{STRINGS.edited} </span>
-        {byChapter(changes).map((group, index) => (
-          <Fragment key={group.chapter}>
-            {index > 0 && ', '}
-            <ChapterRefs
-              text={`${index === 0 ? `${COMBINED_BOOK} ` : ''}${group.chapter}`}
-              target={{ chapter: group.chapter, verse: group.verses[0] }}
-              onOpenRef={onOpenRef}
-            />
-          </Fragment>
-        ))}
+      <span className={`tw:text-xs tw:text-muted-foreground ${className}`}>
+        {STRINGS.noChanges}
       </span>
     );
   return (
-    <span className={`tw:text-xs tw:text-muted-foreground ${className}`}>{STRINGS.noChanges}</span>
+    <span className={`tw:text-xs tw:break-words ${className}`}>
+      <ChangeGroup label={STRINGS.added} items={added} />
+      <ChangeGroup label={STRINGS.edited} items={edited} />
+      <ChangeGroup label={STRINGS.deleted} items={deleted} isDeleted />
+    </span>
   );
 }
 
@@ -218,7 +287,7 @@ export function VersionSummary({
   onOpenRef,
 }: {
   version: Version;
-  onOpenRef?: (ref: VerseRef) => void;
+  onOpenRef?: (ref?: VerseRef) => void;
 }) {
   const history = useHistoryState();
   return (
@@ -260,7 +329,13 @@ function HeadlineSummary({ version }: { version: Version }) {
         {version.name}
       </span>
       <span className="tw:@container tw:flex tw:min-w-0 tw:items-center tw:justify-center tw:gap-2 tw:whitespace-nowrap">
-        <span className="tw:shrink-0 tw:tabular-nums">{formatWhen(version.time)}</span>
+        {/* Below 14rem the user's name hides; below 10rem the time does too, leaving the date. */}
+        <span className="tw:shrink-0 tw:tabular-nums" title={formatWhen(version.time)}>
+          {formatWhen(version.time).split(', ')[0]}
+          <span className="tw:hidden tw:@min-[10rem]:inline">
+            , {formatWhen(version.time).split(', ')[1]}
+          </span>
+        </span>
         <span
           className="tw:flex tw:min-w-0 tw:items-center tw:gap-1.5 tw:font-medium"
           title={version.user}
@@ -530,7 +605,7 @@ function VersionText({ versionId }: { versionId: string }) {
   // Same as above: a DOM ref starts as null.
   // eslint-disable-next-line no-null/no-null
   const rootRef = useRef<HTMLDivElement>(null);
-  const isBook = history.scope === 'book';
+  const isBook = history.scope !== 'chapter';
 
   // Follow the editor's reference: bring its verse into view (a version link or the title bar).
   useEffect(() => {
@@ -560,6 +635,11 @@ function VersionText({ versionId }: { versionId: string }) {
       };
     })
     .filter((chapter) => chapter.rows.length > 0);
+  // A version that changed only another book (adding or deleting one) shows that book instead.
+  const otherBook =
+    changesOf(history.versions, version).length === 0
+      ? bookChangesOf(history.versions, version)[0]
+      : undefined;
 
   return (
     <div ref={rootRef} className="tw:flex tw:min-h-full tw:flex-col">
@@ -604,26 +684,113 @@ function VersionText({ versionId }: { versionId: string }) {
         ref={textRef}
         className="tw:mx-auto tw:w-full tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7"
       >
-        <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{COMBINED_BOOK_NAME}</h3>
-        {shown.length === 0 ? (
-          <p className="tw:p-6 tw:text-center tw:font-sans tw:text-sm tw:text-muted-foreground">
-            {STRINGS.noChangedVerses(
-              isBook ? COMBINED_BOOK_NAME : `${COMBINED_BOOK_NAME} ${location.chapter}`,
-            )}
-          </p>
+        {otherBook ? (
+          <OtherBookText
+            book={otherBook.book}
+            version={version}
+            previous={previous}
+            current={history.otherBooks}
+            mode={mode}
+            isHidingUnchanged={isHidingUnchanged}
+          />
         ) : (
-          shown.map((chapter) => (
-            <ChapterText
-              key={chapter.chapter}
-              chapter={chapter.chapter}
-              rows={chapter.rows}
-              verseCount={chapter.verseCount}
-              isHidingUnchanged={isHidingUnchanged}
-            />
-          ))
+          <>
+            <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">
+              {COMBINED_BOOK_NAME}
+            </h3>
+            {shown.length === 0 ? (
+              <p className="tw:p-6 tw:text-center tw:font-sans tw:text-sm tw:text-muted-foreground">
+                {STRINGS.noChangedVerses(
+                  isBook ? COMBINED_BOOK_NAME : `${COMBINED_BOOK_NAME} ${location.chapter}`,
+                )}
+              </p>
+            ) : (
+              shown.map((chapter) => (
+                <ChapterText
+                  key={chapter.chapter}
+                  chapter={chapter.chapter}
+                  rows={chapter.rows}
+                  verseCount={chapter.verseCount}
+                  isHidingUnchanged={isHidingUnchanged}
+                />
+              ))
+            )}
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Another book of the project at a version (chapter 1, the only one the sample has), with a note
+ * when the book is missing on the side the view shows — as for a version that deleted it.
+ */
+function OtherBookText({
+  book,
+  version,
+  previous,
+  current,
+  mode,
+  isHidingUnchanged,
+}: {
+  book: string;
+  version: Version;
+  previous: Version | undefined;
+  current: OtherBooks;
+  mode: ViewMode;
+  isHidingUnchanged: boolean;
+}) {
+  const name = OTHER_BOOK_NAMES[book] ?? book;
+  const atVersion = version.otherBooks[book];
+  const before: Record<ViewMode, readonly string[] | undefined> = {
+    current: current[book],
+    version: atVersion,
+    since: atVersion,
+    change: previous?.otherBooks[book],
+  };
+  const after: Record<ViewMode, readonly string[] | undefined> = {
+    current: current[book],
+    version: atVersion,
+    since: current[book],
+    change: atVersion,
+  };
+  let note = '';
+  if (mode === 'change' && before.change && !after.change) note = STRINGS.bookDeletedHere(name);
+  else if (mode === 'version' && !atVersion) note = STRINGS.bookNotAtVersion(name);
+  else if (mode === 'current' && !current[book]) note = STRINGS.bookNotNow(name);
+  else if (mode === 'since' && !atVersion && !current[book]) note = STRINGS.bookNotThenOrNow(name);
+  const left = before[mode] ?? [];
+  const right = after[mode] ?? [];
+  const all: VerseRow[] = Array.from(
+    { length: Math.max(left.length, right.length) },
+    (_, index) => {
+      const segments = inlineDiff(left[index] ?? '', right[index] ?? '');
+      return {
+        verse: index + 1,
+        segments,
+        isChanged: segments.some((segment) => segment.kind !== 'same'),
+      };
+    },
+  );
+  const rows = isHidingUnchanged ? all.filter((row) => row.isChanged) : all;
+  return (
+    <>
+      <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{name}</h3>
+      {note && (
+        <p className="tw:mb-3 tw:text-center tw:font-sans tw:text-sm tw:text-muted-foreground">
+          {note}
+        </p>
+      )}
+      {rows.length > 0 && (
+        <ChapterText
+          chapter={1}
+          rows={rows}
+          verseCount={all.length}
+          isHidingUnchanged={isHidingUnchanged}
+        />
+      )}
+    </>
   );
 }
 

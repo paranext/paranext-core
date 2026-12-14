@@ -347,6 +347,7 @@ export function BiblicalTermOccurrences({ termId }: { termId: string }) {
                             ? text.slice(renderingInVerse.start, renderingInVerse.end)
                             : undefined),
                         draft: fill(STRINGS.noteDraft, { gloss: term.gloss, lemma: term.lemma }),
+                        returnTo: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
                       })
                     }
                   >

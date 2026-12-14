@@ -351,7 +351,17 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => requestComments({ kind: 'show', chapter: 1, verse: result.verse })}
+                onClick={() =>
+                  requestComments({
+                    kind: 'show',
+                    chapter: 1,
+                    verse: result.verse,
+                    returnTo: {
+                      tabId: 'combined-checking-assistant-tab',
+                      label: 'Checking Assistant',
+                    },
+                  })
+                }
               >
                 <MessagesSquare />
                 {STRINGS.showComments}
@@ -367,6 +377,10 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
                     verse: result.verse,
                     anchorText: result.mark,
                     draft: result.question,
+                    returnTo: {
+                      tabId: 'combined-checking-assistant-tab',
+                      label: 'Checking Assistant',
+                    },
                   })
                 }
               >

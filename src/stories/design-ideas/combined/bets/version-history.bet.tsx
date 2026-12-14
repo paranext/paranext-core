@@ -28,7 +28,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
-import { TEAM, type VerseRef, type Version } from './version-history-data';
+import { PROJECT_SHORT_NAME, TEAM, type VerseRef, type Version } from './version-history-data';
 import { VersionHistoryDialogs } from './version-history-dialogs';
 import {
   findVersion,
@@ -82,9 +82,10 @@ const STRINGS = {
   scopeLabel: 'Show the versions of this chapter or this book',
   scopeChapter: (chapter: number) => `${COMBINED_BOOK_NAME} ${chapter}`,
   scopeBook: COMBINED_BOOK_NAME,
+  scopeProject: `All books (${PROJECT_SHORT_NAME})`,
 };
 
-const SCOPES: readonly HistoryScope[] = ['chapter', 'book'];
+const SCOPES: readonly HistoryScope[] = ['chapter', 'book', 'project'];
 
 const WHO_OPTIONS: readonly WhoFilter[] = [
   'me',
@@ -203,10 +204,13 @@ function VersionRow({ version, isTabStop }: { version: Version; isTabStop: boole
     event.preventDefault();
     toggle();
   };
-  /** A changed chapter's link: shows this version at that verse, as the sketch's links do. */
-  const openRef = (ref: VerseRef) => {
+  /**
+   * A changed chapter's link: shows this version at that verse, as the sketch's links do. Another
+   * book's link has no verse to go to and only shows the version.
+   */
+  const openRef = (ref?: VerseRef) => {
     selectVersion(version.id);
-    goTo({ book: COMBINED_BOOK, chapter: ref.chapter, verse: ref.verse });
+    if (ref) goTo({ book: COMBINED_BOOK, chapter: ref.chapter, verse: ref.verse });
   };
   return (
     <div className={`tw:border-b tw:px-3 tw:text-sm ${cardSelectionClassName(selection)}`}>
@@ -326,6 +330,7 @@ function VersionHistoryTab() {
           <SelectContent>
             <SelectItem value="chapter">{STRINGS.scopeChapter(location.chapter)}</SelectItem>
             <SelectItem value="book">{STRINGS.scopeBook}</SelectItem>
+            <SelectItem value="project">{STRINGS.scopeProject}</SelectItem>
           </SelectContent>
         </Select>
         <FiltersPopover />

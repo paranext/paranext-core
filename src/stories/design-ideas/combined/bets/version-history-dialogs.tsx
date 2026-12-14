@@ -23,7 +23,9 @@ import type { ReactNode } from 'react';
 import { COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
+  type BookChange,
   type BookText,
+  bookChangesOf,
   bookRef,
   changedRefs,
   changesOf,
@@ -31,6 +33,9 @@ import {
   formatWhen,
   formatWhenShort,
   ME,
+  type OtherBooks,
+  OTHER_BOOK_NAMES,
+  otherBookChanges,
   PERSON_COLORS,
   PROJECT_SHORT_NAME,
   type Segment,
@@ -77,6 +82,12 @@ const STRINGS = {
     `${PROJECT} goes back to how it was on ${when}. Only what has changed since then is listed.`,
   books: 'Books',
   bookGoesBack: (when: string) => ` goes back to how it was on ${when}.`,
+  bookComesBack: (when: string, who: string) =>
+    ` comes back as it was on ${when}. ${who} deleted it since.`,
+  bookIsRemoved: (when: string) => ` is removed: it was not in the project on ${when}.`,
+  bookComesBackUndo: ' comes back: this change deleted it.',
+  bookIsRemovedUndo: ' is removed again: this change added it.',
+  notInProject: '(not in the project)',
   youWillLose: (count: number, who: string) =>
     `You'll lose ${count} later change${count === 1 ? '' : 's'} by ${who}`,
   changesYouWillLose: `Changes you'll lose in ${COMBINED_BOOK_NAME}`,
@@ -118,7 +129,12 @@ const STRINGS = {
 type Choice = { key: RestoreChoice; label: string; icon: ReactNode; whyNot: string };
 
 /** The restore and undo choices for a version; a choice that can't be used says why. */
-function choicesFor(history: HistoryState, version: Version, current: BookText): Choice[] {
+function choicesFor(
+  history: HistoryState,
+  version: Version,
+  current: BookText,
+  currentOtherBooks: OtherBooks,
+): Choice[] {
   const choices: Choice[] = [];
   if (!isLatestVersion(history, version))
     choices.push({
@@ -126,7 +142,8 @@ function choicesFor(history: HistoryState, version: Version, current: BookText):
       label: STRINGS.restoreToThisVersion,
       icon: <RotateCcw className="tw:mt-0.5 tw:size-4" />,
       whyNot:
-        changedRefs(version.chapters, current).length === 0
+        changedRefs(version.chapters, current).length === 0 &&
+        otherBookChanges(currentOtherBooks, version.otherBooks).length === 0
           ? STRINGS.nothingSince.replace('this version', formatWhen(version.time))
           : '',
     });
@@ -135,7 +152,11 @@ function choicesFor(history: HistoryState, version: Version, current: BookText):
       key: 'undo',
       label: STRINGS.undoOnlyThisChange,
       icon: <Undo2 className="tw:mt-0.5 tw:size-4" />,
-      whyNot: changesOf(history.versions, version).length === 0 ? STRINGS.nothingChanged : '',
+      whyNot:
+        changesOf(history.versions, version).length === 0 &&
+        bookChangesOf(history.versions, version).length === 0
+          ? STRINGS.nothingChanged
+          : '',
     });
   return choices;
 }
@@ -189,16 +210,74 @@ function InfoLine({ children }: { children: ReactNode }) {
   );
 }
 
-type DiffRow = { ref: VerseRef; before: string; after: string; who?: string };
+/** A verse's row; `label` names a verse outside Genesis, such as "RUT 1:1". */
+type DiffRow = {
+  ref: VerseRef;
+  label?: string;
+  before: string;
+  after: string;
+  who?: string;
+  /** What an empty side says instead of "(no verse)". */
+  emptyText?: string;
+};
+
+/**
+ * Rows for another book that restoring or undoing adds back or removes; a side without the book
+ * reads "(not in the project)".
+ */
+function otherBookRows(book: string, before?: readonly string[], after?: readonly string[]) {
+  return Array.from(
+    { length: Math.max(before?.length ?? 0, after?.length ?? 0) },
+    (_, index): DiffRow => ({
+      ref: { chapter: 1, verse: index + 1 },
+      label: `${book} 1:${index + 1}`,
+      before: before?.[index] ?? '',
+      after: after?.[index] ?? '',
+      emptyText: before && after ? undefined : STRINGS.notInProject,
+    }),
+  );
+}
+
+/** A heading and side-by-side table for one book. */
+function BookTable({
+  name,
+  rows,
+  rightLabel,
+}: {
+  name: string;
+  rows: readonly DiffRow[];
+  rightLabel: string;
+}) {
+  return (
+    <div>
+      <p className="tw:mb-1 tw:text-sm tw:font-medium">{name}</p>
+      <SideBySide rows={rows} rightLabel={rightLabel} />
+    </div>
+  );
+}
+
+/** The later version that deleted a book, as "Samuel · 7 Dec, 16:05". */
+function deletedBy(history: HistoryState, version: Version, book: string): string {
+  const deleter = laterVersions(history, version).find((later) =>
+    bookChangesOf(history.versions, later).some(
+      (change) => change.book === book && change.kind === 'deleted',
+    ),
+  );
+  return deleter ? `${deleter.user} (${formatWhenShort(deleter.time)})` : 'Someone';
+}
+
+function bookName(book: string) {
+  return OTHER_BOOK_NAMES[book] ?? book;
+}
 
 /** Verses side by side: now on the left, after the action on the right. */
 function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel: string }) {
   const grid = 'tw:grid tw:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)] tw:gap-x-3';
-  const cell = (segments: Segment[]) =>
+  const cell = (segments: Segment[], emptyText = STRINGS.noVerse) =>
     segments.length ? (
       <SegmentsText segments={segments} />
     ) : (
-      <span className="tw:text-muted-foreground">{STRINGS.noVerse}</span>
+      <span className="tw:text-muted-foreground">{emptyText}</span>
     );
   return (
     <div className="tw:text-sm" role="table" aria-label={STRINGS.versesSideBySide}>
@@ -214,16 +293,17 @@ function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel
       <div className={`${grid} tw:mt-2 tw:gap-y-2`}>
         {rows.map((row) => {
           const diff = sideBySideDiff(row.before, row.after);
+          const label = row.label ?? bookRef(row.ref);
           return (
-            <div key={bookRef(row.ref)} className="tw:contents" role="row">
+            <div key={label} className="tw:contents" role="row">
               <span className="tw:text-xs tw:text-muted-foreground" role="rowheader">
-                {bookRef(row.ref)}
+                {label}
               </span>
               <div role="cell">
-                <p>{cell(diff.before)}</p>
+                <p>{cell(diff.before, row.emptyText)}</p>
                 {row.who && <p className="tw:text-xs tw:text-muted-foreground">{row.who}</p>}
               </div>
-              <p role="cell">{cell(diff.after)}</p>
+              <p role="cell">{cell(diff.after, row.emptyText)}</p>
             </div>
           );
         })}
@@ -244,10 +324,12 @@ function RestoreDialog({
   versionId,
   choice,
   isBookPicked,
+  unpickedBooks = [],
 }: {
   versionId: string;
   choice: RestoreChoice | undefined;
   isBookPicked: boolean;
+  unpickedBooks?: readonly string[];
 }) {
   const history = useHistoryState();
   const { setVerseText, showProjectText, location } = useCombinedEditor();
@@ -255,7 +337,7 @@ function RestoreDialog({
   const selectVersion = useSelectVersion();
   const version = findVersion(history, versionId);
   if (!version) return undefined;
-  const choices = choicesFor(history, version, current);
+  const choices = choicesFor(history, version, current, history.otherBooks);
   const chosen =
     choices.find((option) => option.key === choice && !option.whyNot) ??
     choices.find((option) => !option.whyNot);
@@ -268,17 +350,25 @@ function RestoreDialog({
       dialog: { kind: 'restore', versionId: next.id, choice: nextChoice, isBookPicked: true },
     }));
   };
-  /** Writes the new text of Genesis to the project and saves it as a version. */
-  const finish = (name: string, chapters: BookText, message: string) => {
+  /** Writes the new text of the project's books and saves it as a version. */
+  const finish = (name: string, chapters: BookText, otherBooks: OtherBooks, message: string) => {
     changedRefs(current, chapters)
       .filter((ref) => ref.chapter === 1)
       .forEach((ref) => setVerseText(ref.verse, textAt(chapters, ref)));
     setHistoryState((state) => ({
       versions: [
         ...state.versions,
-        { id: `v${state.versions.length + 1}`, time: stampNow(), user: ME, name, chapters },
+        {
+          id: `v${state.versions.length + 1}`,
+          time: stampNow(),
+          user: ME,
+          name,
+          chapters,
+          otherBooks,
+        },
       ],
       laterChapters: chapters.slice(1),
+      otherBooks,
       dialog: undefined,
     }));
     showProjectText();
@@ -299,6 +389,24 @@ function RestoreDialog({
     const when = formatWhen(version.time);
     const lost = lostChanges(history, version, current);
     const lostBy = joinAnd([...new Set(lost.map(({ later }) => later.user))]);
+    // From now to the version: "added" comes back, "deleted" is removed, "edited" goes back.
+    const bookChanges = otherBookChanges(history.otherBooks, version.otherBooks);
+    const isPicked = (change: BookChange) => !unpickedBooks.includes(change.book);
+    const restoredOtherBooks: OtherBooks = Object.fromEntries(
+      [...new Set([...Object.keys(history.otherBooks), ...Object.keys(version.otherBooks)])]
+        .map((book): [string, readonly string[] | undefined] => [
+          book,
+          unpickedBooks.includes(book) ? history.otherBooks[book] : version.otherBooks[book],
+        ])
+        .filter((entry): entry is [string, readonly string[]] => !!entry[1]),
+    );
+    const bookSentence = (change: BookChange) => {
+      if (change.kind === 'added')
+        return STRINGS.bookComesBack(when, deletedBy(history, version, change.book));
+      if (change.kind === 'deleted') return STRINGS.bookIsRemoved(when);
+      return STRINGS.bookGoesBack(when);
+    };
+    const isAnythingPicked = isBookPicked || bookChanges.some(isPicked);
     const rows: DiffRow[] = changedRefs(current, version.chapters).map((ref) => ({
       ref,
       before: textAt(current, ref),
@@ -340,6 +448,7 @@ function RestoreDialog({
                       versionId,
                       choice: 'restore',
                       isBookPicked: checked === true,
+                      unpickedBooks,
                     },
                   }))
                 }
@@ -389,13 +498,54 @@ function RestoreDialog({
                 )}
               </div>
             </div>
+            {bookChanges.map((change) => (
+              <div key={change.book} className="tw:flex tw:items-start tw:gap-2 tw:text-sm">
+                <Checkbox
+                  id={`combined-version-history-pick-${change.book}`}
+                  className="tw:mt-0.5"
+                  checked={isPicked(change)}
+                  onCheckedChange={(checked) =>
+                    setHistoryState(() => ({
+                      dialog: {
+                        kind: 'restore',
+                        versionId,
+                        choice: 'restore',
+                        isBookPicked,
+                        unpickedBooks:
+                          checked === true
+                            ? unpickedBooks.filter((book) => book !== change.book)
+                            : [...unpickedBooks, change.book],
+                      },
+                    }))
+                  }
+                />
+                <Label
+                  htmlFor={`combined-version-history-pick-${change.book}`}
+                  className="tw:font-normal"
+                >
+                  <span>
+                    <span className="tw:font-medium">{bookName(change.book)}</span>
+                    {bookSentence(change)}
+                  </span>
+                </Label>
+              </div>
+            ))}
           </fieldset>
           {isBookPicked && (
-            <div>
-              <p className="tw:mb-1 tw:text-sm tw:font-medium">{COMBINED_BOOK_NAME}</p>
-              <SideBySide rows={rows} rightLabel={STRINGS.afterRestoring} />
-            </div>
+            <BookTable name={COMBINED_BOOK_NAME} rows={rows} rightLabel={STRINGS.afterRestoring} />
           )}
+          {bookChanges.filter(isPicked).map((change) => (
+            <BookTable
+              key={change.book}
+              name={bookName(change.book)}
+              rows={otherBookRows(
+                change.book,
+                history.otherBooks[change.book],
+                version.otherBooks[change.book],
+              )}
+              rightLabel={STRINGS.afterRestoring}
+            />
+          ))}
           <InfoLine>{STRINGS.restoreInfo}</InfoLine>
         </>
       ),
@@ -403,11 +553,12 @@ function RestoreDialog({
         <>
           {cancelButton}
           <Button
-            disabled={!isBookPicked}
+            disabled={!isAnythingPicked}
             onClick={() => {
               finish(
                 STRINGS.restoredVersionName(when),
-                version.chapters,
+                isBookPicked ? version.chapters : current,
+                restoredOtherBooks,
                 STRINGS.restoredToast(when),
               );
             }}
@@ -446,47 +597,84 @@ function RestoreDialog({
       current,
       undoable.map((ref) => ({ ...ref, text: textAt(previous.chapters, ref) })),
     );
+    // A deleted book comes back if it is still gone; an added one goes if it is still as added.
+    const bookUndos = bookChangesOf(history.versions, version).filter((change) => {
+      if (change.kind === 'deleted') return !history.otherBooks[change.book];
+      if (change.kind === 'added')
+        return (
+          history.otherBooks[change.book]?.join('\n') ===
+          version.otherBooks[change.book]?.join('\n')
+        );
+      return false;
+    });
+    const undoneOtherBooks: OtherBooks = Object.fromEntries(
+      [...new Set([...Object.keys(history.otherBooks), ...bookUndos.map((change) => change.book)])]
+        .map((book): [string, readonly string[] | undefined] => [
+          book,
+          bookUndos.some((change) => change.book === book)
+            ? previous.otherBooks[book]
+            : history.otherBooks[book],
+        ])
+        .filter((entry): entry is [string, readonly string[]] => !!entry[1]),
+    );
+    const isNothingLeft = undoable.length === 0 && bookUndos.length === 0;
     content = {
       heading: STRINGS.undoHeading,
-      body:
-        undoable.length === 0 ? (
-          <div className="tw:space-y-3 tw:text-sm">
-            <p className="tw:font-medium">{STRINGS.nothingLeftHeading}</p>
-            <p>{STRINGS.nothingLeftBody}</p>
-            {againList}
-          </div>
-        ) : (
-          <>
-            <div>
-              <p className="tw:mb-1 tw:text-sm tw:font-medium">{COMBINED_BOOK_NAME}</p>
+      body: isNothingLeft ? (
+        <div className="tw:space-y-3 tw:text-sm">
+          <p className="tw:font-medium">{STRINGS.nothingLeftHeading}</p>
+          <p>{STRINGS.nothingLeftBody}</p>
+          {againList}
+        </div>
+      ) : (
+        <>
+          {undoable.length > 0 && (
+            <BookTable
+              name={COMBINED_BOOK_NAME}
+              rows={undoable.map((ref) => ({
+                ref,
+                before: textAt(current, ref),
+                after: textAt(previous.chapters, ref),
+              }))}
+              rightLabel={STRINGS.afterUndoing}
+            />
+          )}
+          {bookUndos.map((change) => (
+            <div key={change.book} className="tw:space-y-1">
+              <p className="tw:text-sm">
+                <span className="tw:font-medium">{bookName(change.book)}</span>
+                {change.kind === 'deleted' ? STRINGS.bookComesBackUndo : STRINGS.bookIsRemovedUndo}
+              </p>
               <SideBySide
-                rows={undoable.map((ref) => ({
-                  ref,
-                  before: textAt(current, ref),
-                  after: textAt(previous.chapters, ref),
-                }))}
+                rows={otherBookRows(
+                  change.book,
+                  history.otherBooks[change.book],
+                  previous.otherBooks[change.book],
+                )}
                 rightLabel={STRINGS.afterUndoing}
               />
             </div>
-            {editedAgain.length > 0 && (
-              <div className="tw:text-sm">
-                <p className="tw:font-medium">{STRINGS.changedAgain}</p>
-                {againList}
-              </div>
-            )}
-            <InfoLine>{STRINGS.undoInfo}</InfoLine>
-          </>
-        ),
+          ))}
+          {editedAgain.length > 0 && (
+            <div className="tw:text-sm">
+              <p className="tw:font-medium">{STRINGS.changedAgain}</p>
+              {againList}
+            </div>
+          )}
+          <InfoLine>{STRINGS.undoInfo}</InfoLine>
+        </>
+      ),
       footer: (
         <>
           {cancelButton}
           <Button
-            disabled={undoable.length === 0}
-            title={undoable.length === 0 ? STRINGS.nothingLeftReason : undefined}
+            disabled={isNothingLeft}
+            title={isNothingLeft ? STRINGS.nothingLeftReason : undefined}
             onClick={() => {
               finish(
                 STRINGS.undidVersionName(formatWhen(version.time)),
                 after,
+                undoneOtherBooks,
                 STRINGS.undoneToast,
               );
             }}
@@ -531,7 +719,13 @@ function RestoreDialog({
                   onClick={() =>
                     !option.whyNot &&
                     setHistoryState(() => ({
-                      dialog: { kind: 'restore', versionId, choice: option.key, isBookPicked },
+                      dialog: {
+                        kind: 'restore',
+                        versionId,
+                        choice: option.key,
+                        isBookPicked,
+                        unpickedBooks,
+                      },
                     }))
                   }
                   className={`tw:flex tw:w-full tw:items-start tw:gap-1.5 tw:rounded-md tw:px-1.5 tw:py-1 tw:text-start tw:text-sm ${
@@ -620,6 +814,7 @@ function NameDialog({ name }: { name: string }) {
                     user: ME,
                     name: name.trim() || undefined,
                     chapters: current,
+                    otherBooks: state.otherBooks,
                   },
                 ],
                 dialog: undefined,
@@ -646,6 +841,7 @@ export function VersionHistoryDialogs() {
       versionId={dialog.versionId}
       choice={dialog.choice}
       isBookPicked={dialog.isBookPicked}
+      unpickedBooks={dialog.unpickedBooks}
     />
   );
 }

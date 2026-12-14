@@ -1,13 +1,13 @@
 /**
  * The Comments bet: Simple's Comments tab rebuilt as the Comments list of the "Comments and
  * Conflict Notes" design sketch — Paratext 9's project notes, called comments. Its caption holds
- * the filters (verses, comments, with previous and next filter settings), then search and view
- * options; a link under it counts the comments waiting for the user in other chapters. Each thread
- * is a card that stays a summary: its tag icon, reference, author and assignee, the words it is
- * anchored to in context, and its last comment (a conflict's current verse). Replying, assigning,
- * resolving and a conflict's choice of which change to keep (which changes the project text) happen
- * in the thread shown in the text, or in a large modal dialog that "Open" opens it in. New comments
- * are written in a card under their verse, as a thread is shown.
+ * the filters (verses, comments; after a change, a row to go back to the previous filter), then
+ * search and view options; a link under it counts the comments waiting for the user in other
+ * chapters. Each thread is a card that stays a summary: its tag icon, reference, author and
+ * assignee, the words it is anchored to in context, and its last comment (a conflict's current
+ * verse). Replying, assigning, resolving and a conflict's choice of which change to keep (which
+ * changes the project text) happen in the thread shown in the text, or in a large modal dialog that
+ * "Open" opens it in. New comments are written in a card under their verse, as a thread is shown.
  *
  * In the project text, each unresolved thread shows its icon before the words it is anchored to
  * (underlined, except a conflict's). Selecting a card, or clicking an icon, dims the text around
@@ -35,11 +35,10 @@ import {
   TooltipTrigger,
 } from 'platform-bible-react';
 import {
+  ArrowLeft,
   ArrowUpDown,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   EllipsisVertical,
   Search,
   X,
@@ -48,6 +47,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import type { CombinedBet } from '../combined-bet.model';
 import {
   type CommentRequest,
+  type CommentsReturnTo,
   publishCommentSummaries,
   subscribeToCommentRequests,
 } from '../combined-comments.store';
@@ -114,8 +114,8 @@ const STRINGS = {
   tabTitle: '%webView_legacyCommentManager_commentList_title%',
   tabTooltip: 'Comments (formerly called Notes)',
   filters: 'Filters',
-  previousFilter: 'Previous filter settings',
-  nextFilter: 'Next filter settings',
+  backToPreviousFilter: 'Back to previous filter',
+  filterChanged: 'Filter changed',
   versesFilter: 'Verses filter',
   commentsFilter: 'Comments filter',
   listedCount: (count: number) => `${count} listed`,
@@ -136,6 +136,7 @@ const STRINGS = {
     'Show the unread or unresolved comments in other chapters that are assigned to you or are in discussions you started or replied to',
   open: 'Open',
   commentCount: 'Comments in this thread',
+  backTo: (label: string) => `Back to ${label}`,
 };
 
 const OWNER = 'comments';
@@ -350,9 +351,9 @@ function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen }: ListThrea
 /** What the Comments tab draws, and the handlers it calls, from {@link CommentsController}. */
 type ListView = {
   filter: ListFilter;
-  canStepBack: boolean;
-  canStepForward: boolean;
-  stepFilter: (by: 1 | -1) => void;
+  /** Whether a filter change can be undone ("Back to previous filter"). */
+  canRestoreFilter: boolean;
+  restoreFilter: () => void;
   applyFilter: (patch: Partial<ListFilter>) => void;
   sort: SortOrder;
   setSort: (sort: SortOrder) => void;
@@ -363,6 +364,9 @@ type ListView = {
   selectedThread: Thread | undefined;
   toggleSelect: (thread: Thread, isActive: boolean) => void;
   openThread: (thread: Thread) => void;
+  /** The tab another bet sent the user here from, for the Back button. */
+  returnTo: CommentsReturnTo | undefined;
+  goBack: () => void;
 };
 
 let listView: ListView | undefined;
@@ -416,8 +420,11 @@ function CommentsController() {
     setEditorActions,
   } = useCombinedEditor();
   const [threads, setThreads] = useState<Thread[]>(sampleThreads);
-  const [filterHistory, setFilterHistory] = useState({ list: [FIRST_FILTER], index: 0 });
-  const filter = filterHistory.list[filterHistory.index];
+  // The filter, and the one before its last change while that change can still be undone.
+  const [filters, setFilters] = useState<{ current: ListFilter; previous?: ListFilter }>({
+    current: FIRST_FILTER,
+  });
+  const filter = filters.current;
   const [sort, setSort] = useState<SortOrder>('verse');
   const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({});
   /** The thread "Open" shows in the thread dialog. */
@@ -425,6 +432,8 @@ function CommentsController() {
   const [newComment, setNewComment] = useState<NewCommentDraft>();
   const [lastTagId, setLastTagId] = useState(TAGS[0].id);
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
+  /** Where a request from another bet came from, until the user moves on in the list. */
+  const [returnTo, setReturnTo] = useState<CommentsReturnTo>();
 
   const draftIds = useMemo(() => new Set(Object.keys(drafts)), [drafts]);
   const listed = useMemo(
@@ -520,11 +529,16 @@ function CommentsController() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location]);
 
+  /**
+   * Changes the filter; the one before can be brought back once. Changing it back to that one by
+   * hand leaves nothing to go back to.
+   */
   const applyFilter = (patch: Partial<ListFilter>) =>
-    setFilterHistory(({ list, index }) => {
-      const next = { ...list[index], ...patch };
-      if (sameFilter(next, list[index])) return { list, index };
-      return { list: [...list.slice(0, index + 1), next], index: index + 1 };
+    setFilters(({ current, previous }) => {
+      const next = { ...current, ...patch };
+      if (sameFilter(next, current)) return { current, previous };
+      if (previous && sameFilter(next, previous)) return { current: next };
+      return { current: next, previous: current };
     });
   const setDraft = (threadId: string, draft: ReplyDraft | undefined) =>
     setDrafts((current) => {
@@ -822,6 +836,7 @@ function CommentsController() {
   // Requests from other bets, and Insert comment…'s shortcut, run against the current state. This
   // runs in the overlay, so it hears them whether or not the tab was ever shown.
   const handleRequest = (request: CommentRequest) => {
+    setReturnTo(request.returnTo);
     activateTab(COMMENTS_TAB_ID);
     if (request.kind === 'new')
       openNew(request.chapter, request.verse, request.anchorText, request.draft);
@@ -954,22 +969,36 @@ function CommentsController() {
     return () => setEditorActions(OWNER, []);
   }, [setEditorActions]);
 
+  /** Moving on in the list (filters, sort, another thread) drops the way back. */
+  const movingOn =
+    <Args extends unknown[]>(run: (...args: Args) => void) =>
+    (...args: Args) => {
+      setReturnTo(undefined);
+      run(...args);
+    };
   // The tab draws the list from this; its handlers run against the state of this render.
   const view: ListView = {
     filter,
-    canStepBack: filterHistory.index > 0,
-    canStepForward: filterHistory.index < filterHistory.list.length - 1,
-    stepFilter: (by) => setFilterHistory((history) => ({ ...history, index: history.index + by })),
-    applyFilter,
+    canRestoreFilter: !!filters.previous,
+    restoreFilter: movingOn(() =>
+      setFilters(({ current, previous }) => ({ current: previous ?? current })),
+    ),
+    applyFilter: movingOn(applyFilter),
     sort,
-    setSort,
+    setSort: movingOn(setSort),
     listed,
     waiting,
     selectedId,
     selectedElsewhereId,
     selectedThread,
-    toggleSelect,
-    openThread,
+    toggleSelect: movingOn(toggleSelect),
+    openThread: movingOn(openThread),
+    returnTo,
+    goBack: () => {
+      if (!returnTo) return;
+      setReturnTo(undefined);
+      activateTab(returnTo.tabId);
+    },
   };
   useEffect(() => publishListView(view));
   useEffect(() => () => publishListView(undefined), []);
@@ -1002,9 +1031,8 @@ function CommentsListPanel() {
   if (!view) return undefined;
   const {
     filter,
-    canStepBack,
-    canStepForward,
-    stepFilter,
+    canRestoreFilter,
+    restoreFilter,
     applyFilter,
     sort,
     setSort,
@@ -1014,6 +1042,8 @@ function CommentsListPanel() {
     selectedThread,
     toggleSelect,
     openThread,
+    returnTo,
+    goBack,
   } = view;
   const isNotesFilter = (notes: NotesFilter) => sameFilter({ ...filter, notes }, filter);
   const notesItem = (notes: NotesFilter, label: ReactNode, key: string) => (
@@ -1030,34 +1060,13 @@ function CommentsListPanel() {
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
-        {/* The caption: previous and next filter settings, the verses and comments filters as
-            dropdowns, and Clear filters while they differ from the start. Narrow, it takes a row
-            of its own. */}
+        {/* The caption: the verses and comments filters as dropdowns, and Clear filters while
+            they differ from the start. Narrow, it takes a row of its own. */}
         <div
           role="group"
           aria-label={STRINGS.filters}
           className="tw:flex tw:min-w-0 tw:items-center tw:gap-1"
         >
-          <div className="tw:flex tw:shrink-0">
-            <IconButton
-              label={STRINGS.previousFilter}
-              variant="outline"
-              className="tw:rounded-e-none"
-              disabled={!canStepBack}
-              onClick={() => stepFilter(-1)}
-            >
-              <ChevronLeft />
-            </IconButton>
-            <IconButton
-              label={STRINGS.nextFilter}
-              variant="outline"
-              className="tw:rounded-s-none tw:border-s-0"
-              disabled={!canStepForward}
-              onClick={() => stepFilter(1)}
-            >
-              <ChevronRight />
-            </IconButton>
-          </div>
           <span className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
             <DropdownMenu>
               <FilterChipTrigger name={STRINGS.versesFilter} value={versesLabel} />
@@ -1181,6 +1190,23 @@ function CommentsListPanel() {
           </DropdownMenu>
         </div>
       </div>
+      {/* After a filter change, a row like the waiting one below brings the filter back. */}
+      {canRestoreFilter && (
+        <div
+          role="status"
+          className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1 tw:text-xs"
+        >
+          <span className="tw:text-muted-foreground">{STRINGS.filterChanged}</span>
+          <Button
+            variant="link"
+            size="sm"
+            className="tw:h-auto tw:p-0 tw:text-xs"
+            onClick={restoreFilter}
+          >
+            {STRINGS.backToPreviousFilter}
+          </Button>
+        </div>
+      )}
       {waiting.length > 0 && filter.notes.kind !== 'waiting' && (
         <div className="tw:shrink-0 tw:border-b tw:px-3 tw:py-1">
           <Tooltip>
@@ -1219,6 +1245,14 @@ function CommentsListPanel() {
           <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noMatches}</p>
         )}
       </div>
+      {returnTo && (
+        <div className="tw:shrink-0 tw:border-t tw:p-2">
+          <Button size="lg" className="tw:h-14 tw:w-full tw:text-base" onClick={goBack}>
+            <ArrowLeft className="tw:size-5" />
+            {STRINGS.backTo(returnTo.label)}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1227,7 +1261,7 @@ export const commentsBet: CombinedBet = {
   id: 'comments',
   name: 'Comments',
   description:
-    'The Comments tab as the Comments list: filters in its caption (‹ › steps back through them), ' +
+    'The Comments tab as the Comments list: filters in its caption (after a change, “Back to previous filter” undoes it), ' +
     'search and ⋮. Click a comment, or its icon in the text: the whole thread shows under its ' +
     'verse, as a checking question does — reply, assign or Save and resolve there; ✕ or clicking ' +
     'the card again goes back to the text. Try the conflict on 1:3 (choose A, B or Combine: the ' +
