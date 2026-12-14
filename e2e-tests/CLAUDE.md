@@ -197,7 +197,8 @@ one of these.
   trace of the app, lost if the app had already died or the run ran out of time during that test.
   The specs stop on their own before the job's time limit, so the reports still upload; a warning
   says when they ran out of time. A spec failure in `e2e-core` fails its check, like a failing
-  unit test; a test that passed only on its retry stays a warning there.
+  unit test, and so does running out of time; a test that passed only on its retry stays a warning
+  there.
 
 ## Window size and DevTools
 

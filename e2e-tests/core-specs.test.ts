@@ -163,3 +163,28 @@ it('lists no spec twice across the core lists', () => {
   const all = SPEC_LISTS.flatMap((listName) => readSpecList(path.join(__dirname, listName)));
   expect(new Set(all).size).toBe(all.length);
 });
+
+/**
+ * The name GitHub gives the `e2e-core` job's check: the job's own name in test.yml, then the name
+ * of the job it calls in e2e-isolated.yml. A required status check on `main` refers to the check by
+ * this name, so a pull request that changes it must rename that required check in the same step;
+ * update this constant only together with it.
+ */
+const E2E_CORE_CHECK_NAME = 'E2E core / ubuntu-22.04';
+
+it(`keeps the e2e-core check named "${E2E_CORE_CHECK_NAME}"`, () => {
+  const callerName = /\n {2}e2e-core:\n {4}name: (.+)\n/.exec(readWorkflow(REPOSITORY_ROOT))?.[1];
+  const calledWorkflow = fs.readFileSync(
+    path.join(REPOSITORY_ROOT, '.github', 'workflows', 'e2e-isolated.yml'),
+    'utf8',
+  );
+  const calledName = /\njobs:\n {2}run:\n(?: {4}#.*\n)* {4}name: (.+)\n/.exec(calledWorkflow)?.[1];
+  // Compared as text, so that a failure prints the fix.
+  expect(
+    `${callerName} / ${calledName}` === E2E_CORE_CHECK_NAME
+      ? 'unchanged'
+      : `The e2e-core check is now named "${callerName} / ${calledName}", not "${E2E_CORE_CHECK_NAME}". ` +
+          'Rename it in the required status checks for main in the same step (a repository admin ' +
+          'can), then update E2E_CORE_CHECK_NAME in e2e-tests/core-specs.test.ts.',
+  ).toBe('unchanged');
+});

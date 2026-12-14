@@ -3105,8 +3105,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-e2e-core-set-per-pull-request: Pull requests run a small report-only set of isolated e2e specs; the full isolated suite runs nightly and fails on a flaky test
 
 - **Date:** 2026-11-17
-- **Status:** Accepted; amended 2026-12-14 — the `e2e-core` job is no longer report-only (see the
-  amendment at the end).
+- **Status:** Accepted; amended 2026-12-14 (see the amendment at the end). Part (1)'s report-only
+  clause in the Decision, and the report-only reasoning in Alternatives and Consequences, no longer
+  hold: a failing `e2e-core` spec now fails its check. The `TODO(PT-5088)` in Consequences is met
+  except for adding the check to the required status checks for `main`, an admin step.
 - **Context:** The isolated e2e suite (`e2e-tests/tests/isolated/`) took about an hour on a
   developer machine and ran in no CI job, so a break in a feature's end-to-end behavior was noticed
   only when someone ran it by hand. Each spec starts its own copy of the app, so adding specs to
@@ -3141,12 +3143,16 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   upkeep as the editor's dependencies move. Revisit once the job has proven stable: TODO(PT-5088)
   makes it a required check.
 - **Source:** PT-5015.
-- **Amended 2026-12-14:** The `e2e-core` job is no longer report-only: a failing spec fails its
-  check (`test.yml` no longer passes `report_only`; the input stays in `e2e-isolated.yml` as the
-  switch back). The bar for the switch was three days in a row on which no `e2e-core` run on a push
-  to `main` reported a failing spec, met 2026-12-09 to 2026-12-11. A test that passes only on its
-  retry still warns rather than fails on a pull request. Making the check block the merge is a
-  separate step: an admin adds it to the required status checks for `main`. Source: PT-5088.
+- **Amended 2026-12-14 (PT-5088):** The `e2e-core` job is no longer report-only: a failing spec
+  fails its check (`test.yml` no longer passes `report_only`; the input stays in `e2e-isolated.yml`
+  as the switch back). The bar for the switch was three days in a row on which no `e2e-core` run on
+  a push to `main` reported a failing spec, met 2026-12-09 to 2026-12-11. It replaced an earlier bar
+  of about two weeks without a pull request failing for a reason it did not cause: while the check
+  was optional, pull requests kept merging over a failing core set, so it never had a long clean
+  stretch to measure. A test that passes only on its retry still warns rather than fails on a pull
+  request. Making the check block the merge is a separate step, tracked on PT-5088: an admin adds
+  it to the required status checks for `main`. `core-specs.test.ts` pins the check's name, which
+  that required check refers to.
 
 ## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
 
