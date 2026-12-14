@@ -31,6 +31,7 @@ import {
 import type { BetTab, CombinedBet, SimpleColumn } from './combined/combined-bet.model';
 import {
   CombinedEditorProvider,
+  type EditorAction,
   type EditorActionTarget,
   type EditorLocation,
   useCombinedEditor,
@@ -207,25 +208,33 @@ function ConnectedUnifiedDesignsApp({
     [setLocationFromTitleBar],
   );
   const { mainMenuItemsByBet, editorActions, location } = useCombinedEditor();
+  const betKey = bets.map((bet) => bet.id).join('|');
   const projectEditorMenu = useMemo<ProjectEditorMenu>(() => {
     const actions = Object.values(editorActions).flat();
+    const commandOf = (action: EditorAction) =>
+      action.menuCommand ?? `${EDITOR_ACTION_COMMAND_PREFIX}${action.id}`;
     return {
-      items: actions.map((action, index) => ({
-        label: action.label,
-        localizeNotes: 'Project editor ☰ menu > Insert: an action a design bet adds',
-        group: EDITOR_ACTIONS_MENU_GROUP,
-        order: 100 + index,
-        command: `${EDITOR_ACTION_COMMAND_PREFIX}${action.id}`,
-      })),
+      items: [
+        ...bets.flatMap((bet) => bet.projectMenuItems ?? []),
+        ...actions
+          .filter((action) => !action.menuCommand)
+          .map((action, index) => ({
+            label: action.label,
+            localizeNotes: 'Project editor ☰ menu > Insert: an action a design bet adds',
+            group: EDITOR_ACTIONS_MENU_GROUP,
+            order: 100 + index,
+            command: commandOf(action),
+          })),
+      ],
       onSelect: (command) => {
-        const action = actions.find(
-          (candidate) => `${EDITOR_ACTION_COMMAND_PREFIX}${candidate.id}` === command,
-        );
-        action?.onSelect(selectionTarget(location));
+        const action = actions.find((candidate) => commandOf(candidate) === command);
+        if (action) action.onSelect(selectionTarget(location));
+        else dispatchMainMenuCommand(command);
       },
     };
-  }, [editorActions, location]);
-  const betKey = bets.map((bet) => bet.id).join('|');
+    // The key stands for the bets, which stories pass as a new array on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorActions, location, betKey, dispatchMainMenuCommand]);
   const mainMenuItems = useMemo(
     () => bets.flatMap((bet) => mainMenuItemsByBet[bet.id] ?? bet.mainMenuItems ?? []),
     // The key stands for the array, which stories pass as a new literal on every render.

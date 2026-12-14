@@ -44,7 +44,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import {
   type CommentRequest,
@@ -341,7 +341,60 @@ function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen }: ListThrea
   );
 }
 
-function CommentsPanel() {
+/** What the Comments tab draws, and the handlers it calls, from {@link CommentsController}. */
+type ListView = {
+  filter: ListFilter;
+  canStepBack: boolean;
+  canStepForward: boolean;
+  stepFilter: (by: 1 | -1) => void;
+  applyFilter: (patch: Partial<ListFilter>) => void;
+  sort: SortOrder;
+  setSort: (sort: SortOrder) => void;
+  listed: readonly Thread[];
+  waiting: readonly Thread[];
+  selectedId: string | undefined;
+  selectedElsewhereId: string | undefined;
+  selectedThread: Thread | undefined;
+  toggleSelect: (thread: Thread, isActive: boolean) => void;
+  openThread: (thread: Thread) => void;
+};
+
+let listView: ListView | undefined;
+const listViewListeners = new Set<() => void>();
+
+function publishListView(next: ListView | undefined) {
+  listView = next;
+  listViewListeners.forEach((listener) => listener());
+}
+
+function subscribeToListView(listener: () => void) {
+  listViewListeners.add(listener);
+  return () => {
+    listViewListeners.delete(listener);
+  };
+}
+
+function useListView() {
+  return useSyncExternalStore(subscribeToListView, () => listView);
+}
+
+/** The tab's list, once the tab has mounted, for scrolling a thread into view. */
+const listElement: { current: HTMLDivElement | undefined } = { current: undefined };
+
+function scrollListTo(threadId: string) {
+  listElement.current
+    ?.querySelector(`[data-comment-thread="${threadId}"]`)
+    ?.scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * Everything of the bet that must run whether or not the Comments tab was ever shown (rc-dock
+ * mounts a tab only once it is shown): the threads and the list's state, the summaries other bets
+ * read, the icons in the text, Insert comment…, the navigation lock, requests from other bets, the
+ * shortcut, the thread under a verse, the comment window and the thread dialog. Rendered once in
+ * the window as the bet's overlay; the tab only draws the list from {@link useListView}.
+ */
+function CommentsController() {
   const {
     verses,
     setVerseText,
@@ -364,9 +417,6 @@ function CommentsPanel() {
   const [commentWindow, setCommentWindow] = useState<CommentWindowState>();
   const [lastTagId, setLastTagId] = useState(TAGS[0].id);
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
-  // React refs passed to DOM elements must be initialized with null, not undefined.
-  // eslint-disable-next-line no-null/no-null
-  const listRef = useRef<HTMLDivElement>(null);
 
   const draftIds = useMemo(() => new Set(Object.keys(drafts)), [drafts]);
   const listed = useMemo(
@@ -449,7 +499,7 @@ function CommentsPanel() {
       (thread) => thread.chapter === location.chapter && thread.verse >= location.verse,
     );
     if (!first) return;
-    listRef.current
+    listElement.current
       ?.querySelector(`[data-comment-thread="${first.id}"]`)
       ?.scrollIntoView({ block: 'nearest' });
     // Only a move of the reference scrolls, not a change to the list.
@@ -470,14 +520,9 @@ function CommentsPanel() {
       return next;
     });
   const scrollToThread = (threadId: string) =>
-    // After the tab is brought forward and the list has the thread.
-    window.setTimeout(
-      () =>
-        listRef.current
-          ?.querySelector(`[data-comment-thread="${threadId}"]`)
-          ?.scrollIntoView({ block: 'nearest' }),
-      50,
-    );
+    // After the tab is brought forward and the list has the thread. A tab shown for the first time
+    // mounts later and scrolls to the selected thread itself.
+    window.setTimeout(() => scrollListTo(threadId), 50);
 
   /**
    * Selects a thread. In Genesis 1 the editor dims around its verse, marks its words and, unless
@@ -840,12 +885,88 @@ function CommentsPanel() {
       {
         id: 'combined-comments-insert-comment',
         label: STRINGS.insertComment,
+        // The editor's ☰ menu already has Insert comment; it runs this action.
+        menuCommand: 'platformScriptureEditor.insertCommentAtSelection',
         onSelect: (target) => latest.current.insertAt(target),
       },
     ]);
     return () => setEditorActions(OWNER, []);
   }, [setEditorActions]);
 
+  // The tab draws the list from this; its handlers run against the state of this render.
+  const view: ListView = {
+    filter,
+    canStepBack: filterHistory.index > 0,
+    canStepForward: filterHistory.index < filterHistory.list.length - 1,
+    stepFilter: (by) => setFilterHistory((history) => ({ ...history, index: history.index + by })),
+    applyFilter,
+    sort,
+    setSort,
+    listed,
+    waiting,
+    selectedId,
+    selectedElsewhereId,
+    selectedThread,
+    toggleSelect,
+    openThread,
+  };
+  useEffect(() => publishListView(view));
+  useEffect(() => () => publishListView(undefined), []);
+
+  return (
+    <>
+      {windowThread && (
+        <CommentThreadDialog
+          key={commentWindow?.key}
+          thread={windowThread}
+          draft={drafts[windowThread.id]}
+          onDraft={(draft) => setDraft(windowThread.id, draft)}
+          onSave={(resolve) => saveListReply(windowThread, resolve)}
+          onSaveChoice={(choice) => saveChoice(windowThread.id, choice)}
+          onReopen={() => reopen(windowThread.id)}
+          onClose={closeWindow}
+        />
+      )}
+      {commentWindow?.kind === 'new' && (
+        <CommentWindow
+          key={commentWindow.key}
+          window={commentWindow}
+          lastTagId={lastTagId}
+          onSaveNew={saveNew}
+          onClose={closeWindow}
+          onTypingChange={setIsWindowTyped}
+        />
+      )}
+    </>
+  );
+}
+
+/** The Comments tab: the list, drawn from the state {@link CommentsController} keeps. */
+function CommentsListPanel() {
+  const view = useListView();
+  // Opened by a "show" request, the tab mounts with a thread already selected: bring it into view.
+  useEffect(() => {
+    const selectedId = view?.selectedId;
+    if (selectedId) scrollListTo(selectedId);
+    // Only on mount; later selections scroll from where they are made.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!view) return undefined;
+  const {
+    filter,
+    canStepBack,
+    canStepForward,
+    stepFilter,
+    applyFilter,
+    sort,
+    setSort,
+    listed,
+    waiting,
+    selectedElsewhereId,
+    selectedThread,
+    toggleSelect,
+    openThread,
+  } = view;
   const isNotesFilter = (notes: NotesFilter) => sameFilter({ ...filter, notes }, filter);
   const notesItem = (notes: NotesFilter, label: ReactNode, key: string) => (
     <DropdownMenuItem key={key} onSelect={() => applyFilter({ notes })}>
@@ -874,8 +995,8 @@ function CommentsPanel() {
               label={STRINGS.previousFilter}
               variant="outline"
               className="tw:rounded-e-none"
-              disabled={filterHistory.index === 0}
-              onClick={() => setFilterHistory((h) => ({ ...h, index: h.index - 1 }))}
+              disabled={!canStepBack}
+              onClick={() => stepFilter(-1)}
             >
               <ChevronLeft />
             </IconButton>
@@ -883,8 +1004,8 @@ function CommentsPanel() {
               label={STRINGS.nextFilter}
               variant="outline"
               className="tw:rounded-s-none tw:border-s-0"
-              disabled={filterHistory.index >= filterHistory.list.length - 1}
-              onClick={() => setFilterHistory((h) => ({ ...h, index: h.index + 1 }))}
+              disabled={!canStepForward}
+              onClick={() => stepFilter(1)}
             >
               <ChevronRight />
             </IconButton>
@@ -1030,7 +1151,9 @@ function CommentsPanel() {
         </div>
       )}
       <div
-        ref={listRef}
+        ref={(element) => {
+          listElement.current = element ?? undefined;
+        }}
         role="listbox"
         aria-label={STRINGS.comments}
         className="tw:flex-1 tw:overflow-auto tw:[scrollbar-gutter:stable]"
@@ -1048,28 +1171,6 @@ function CommentsPanel() {
           <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noMatches}</p>
         )}
       </div>
-      {windowThread && (
-        <CommentThreadDialog
-          key={commentWindow?.key}
-          thread={windowThread}
-          draft={drafts[windowThread.id]}
-          onDraft={(draft) => setDraft(windowThread.id, draft)}
-          onSave={(resolve) => saveListReply(windowThread, resolve)}
-          onSaveChoice={(choice) => saveChoice(windowThread.id, choice)}
-          onReopen={() => reopen(windowThread.id)}
-          onClose={closeWindow}
-        />
-      )}
-      {commentWindow?.kind === 'new' && (
-        <CommentWindow
-          key={commentWindow.key}
-          window={commentWindow}
-          lastTagId={lastTagId}
-          onSaveNew={saveNew}
-          onClose={closeWindow}
-          onTypingChange={setIsWindowTyped}
-        />
-      )}
     </div>
   );
 }
@@ -1094,9 +1195,10 @@ export const commentsBet: CombinedBet = {
         tabIconName: 'message-square',
         tabTooltip: STRINGS.tabTooltip,
         webViewType: COMMENT_LIST_WEB_VIEW_TYPE,
-        content: <CommentsPanel />,
+        content: <CommentsListPanel />,
       },
     },
   ],
   initialActiveTabIds: [COMMENTS_TAB_ID],
+  overlay: <CommentsController />,
 };

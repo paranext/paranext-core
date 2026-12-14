@@ -113,6 +113,8 @@ export type EditorActionTarget = { chapter: number; verse: number; selectedText?
 export type EditorAction = {
   id: string;
   label: string;
+  /** The ☰ menu's own entry this action runs, if it has one, instead of adding an entry. */
+  menuCommand?: string;
   onSelect: (target: EditorActionTarget) => void;
 };
 

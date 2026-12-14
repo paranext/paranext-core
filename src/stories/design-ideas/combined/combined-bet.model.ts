@@ -38,6 +38,11 @@ export type CombinedBet = {
    */
   mainMenuItems?: readonly Localized<MenuItemContainingCommand>[];
   /**
+   * Entries the bet adds to the project editor's ☰ menu, in its existing groups. Their commands
+   * reach `useCombinedEditor().onMainMenuCommand` handlers too.
+   */
+  projectMenuItems?: readonly Localized<MenuItemContainingCommand>[];
+  /**
    * Dialogs, toasts and the like, rendered over the window. A function gets whether the story shows
    * this bet alone, for controls that only belong in the bet's own story.
    */
