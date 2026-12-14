@@ -643,6 +643,23 @@ function replaceFailedError(filePath: string, cause: unknown): Error {
   );
 }
 
+/**
+ * Removes `filePath`, warning rather than throwing when it cannot be removed. Every removal in this
+ * module is cleanup: on Windows a file another process holds open (an antivirus scan, for example)
+ * cannot be deleted, and that must neither replace the error the cleanup follows nor stop a run
+ * that can otherwise succeed. A file left behind is removed by the next run's start-of-run
+ * cleanup.
+ */
+function removeFileOrWarn(filePath: string, deps: DownloadDeps): void {
+  try {
+    deps.removeFile(filePath);
+  } catch (error) {
+    deps.warn(
+      `Could not remove ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 /** Downloads attempted before giving up on a checksum mismatch. */
 const MAX_DB_DOWNLOAD_ATTEMPTS = 2;
 
@@ -676,7 +693,7 @@ async function downloadVerified(
     try {
       actual = await deps.calculateChecksum(stagedPath);
     } catch (error) {
-      deps.removeFile(stagedPath);
+      removeFileOrWarn(stagedPath, deps);
       throw error;
     }
     /* eslint-enable no-await-in-loop */
@@ -684,12 +701,13 @@ async function downloadVerified(
       try {
         deps.renameFile(stagedPath, request.localDbPath);
       } catch (error) {
+        removeFileOrWarn(stagedPath, deps);
         throw replaceFailedError(request.localDbPath, error);
       }
       deps.log('Checksum verification passed.');
       return actual;
     }
-    deps.removeFile(stagedPath);
+    removeFileOrWarn(stagedPath, deps);
     deps.warn(`Downloaded DB checksum ${actual} does not match the published ${expected}.`);
   }
   throw new Error(
@@ -743,19 +761,28 @@ export async function runDownload(opts: RunDownloadOptions, deps: DownloadDeps):
 
   deps.ensureDir(localDbDir);
 
+  // A killed run can leave its staging files behind. They sit in a directory that local installers
+  // copy, so they are removed first, before anything that can end this run early (a failed or
+  // lenient-404 checksum fetch included). Nothing here writes `lexical.db.xz.part`, but older
+  // versions of this script downloaded straight to `localDbPath`, so a checkout interrupted in one
+  // of those downloads can still hold it.
+  const extractedPath = decompressedPathFor(localDbPath);
+  [
+    `${localDbPath}${DOWNLOAD_STAGING_SUFFIX}`,
+    `${localDbPath}${DOWNLOAD_STAGING_SUFFIX}${PARTIAL_FILE_SUFFIX}`,
+    `${localDbPath}${PARTIAL_FILE_SUFFIX}`,
+    `${extractedPath}${PARTIAL_FILE_SUFFIX}`,
+    ...noticeFilenames.map(
+      (noticeFilename) => `${path.join(localDbDir, noticeFilename)}${PARTIAL_FILE_SUFFIX}`,
+    ),
+  ].forEach((leftover) => removeFileOrWarn(leftover, deps));
+
   try {
     const checksumUrl = `${rawBaseUrl}/${checksumFilename}`;
     const remoteChecksum = await deps.fetchRemoteChecksum(checksumUrl);
     deps.log(`Remote checksum: ${remoteChecksum}`);
 
     const dbUrl = `${mediaBaseUrl}/${dbFilename}`;
-
-    // A killed run can leave its staging files behind. They sit in a directory that local
-    // installers copy, so they are removed whether or not this run downloads or decompresses.
-    const extractedPath = decompressedPathFor(localDbPath);
-    deps.removeFile(`${localDbPath}${DOWNLOAD_STAGING_SUFFIX}`);
-    deps.removeFile(`${localDbPath}${DOWNLOAD_STAGING_SUFFIX}${PARTIAL_FILE_SUFFIX}`);
-    deps.removeFile(`${extractedPath}${PARTIAL_FILE_SUFFIX}`);
 
     // The checksum of the .xz that will be on disk when this block finishes.
     let xzChecksum = await localChecksumOrUndefined(localDbPath, deps);

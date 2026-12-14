@@ -27,6 +27,16 @@ const STAGED_PATH = `${XZ_PATH}.download`;
 const EXTRACTED_PATH = '/tmp/lexical-db/lexical.db';
 const MARKER_PATH = '/tmp/lexical-db/lexical.db.source';
 
+/** Every staging file a killed run can leave in the DB directory. */
+const LEFTOVER_STAGING_PATHS = [
+  STAGED_PATH,
+  `${STAGED_PATH}.part`,
+  `${XZ_PATH}.part`,
+  `${EXTRACTED_PATH}.part`,
+  '/tmp/lexical-db/LICENSE.md.part',
+  '/tmp/lexical-db/SOURCE.md.part',
+];
+
 /**
  * Fake file operations over an in-memory map of path to text, so tests can state what is on disk
  * and read back what a run left there. `downloadFile` writes the staged file; `renameFile` moves
@@ -107,10 +117,7 @@ describe('runDownload', () => {
       ...downloadedUrls(deps),
     ];
     expect(urls).toHaveLength(4);
-    urls.forEach((url) => {
-      expect(url).toContain(`/dependencies/${REVISION}/lexical-db/`);
-      expect(url).not.toContain('pt-5085');
-    });
+    urls.forEach((url) => expect(url).toContain(`/dependencies/${REVISION}/lexical-db/`));
     expect(vi.mocked(deps.log).mock.calls.flat().join('\n')).toContain(REVISION);
   });
 
@@ -216,18 +223,51 @@ describe('runDownload', () => {
       [XZ_PATH]: 'xz',
       [EXTRACTED_PATH]: 'db',
       [MARKER_PATH]: 'abc123\n',
-      [STAGED_PATH]: 'partial',
-      [`${STAGED_PATH}.part`]: 'partial',
-      [`${EXTRACTED_PATH}.part`]: 'partial',
+      ...Object.fromEntries(LEFTOVER_STAGING_PATHS.map((leftover) => [leftover, 'partial'])),
     });
     const deps = makeDeps({ ...fileDeps, calculateChecksum: vi.fn(async () => 'abc123') });
     await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
     expect(downloadedUrls(deps).filter(isDbUrl)).toHaveLength(0);
-    expect(files.has(STAGED_PATH)).toBe(false);
-    expect(files.has(`${STAGED_PATH}.part`)).toBe(false);
-    expect(files.has(`${EXTRACTED_PATH}.part`)).toBe(false);
+    LEFTOVER_STAGING_PATHS.forEach((leftover) => expect(files.has(leftover)).toBe(false));
     expect(files.get(XZ_PATH)).toBe('xz');
     expect(files.get(EXTRACTED_PATH)).toBe('db');
+  });
+
+  it.each([
+    {
+      name: 'a fork whose checksum is not found',
+      org: 'tjcouch-sil',
+      checksumError: new FileNotFoundError(`${RAW_BASE}/lexical.db.xz.sha256`),
+    },
+    { name: 'a failed checksum fetch', org: 'paranext', checksumError: new Error('ENOTFOUND') },
+  ])(
+    'leftover staging files are removed even for $name, which ends the run early',
+    async ({ org, checksumError }) => {
+      const { files, deps: fileDeps } = makeFileDeps(
+        Object.fromEntries(LEFTOVER_STAGING_PATHS.map((leftover) => [leftover, 'partial'])),
+      );
+      const deps = makeDeps({
+        ...fileDeps,
+        fetchRemoteChecksum: vi.fn(async () => {
+          throw checksumError;
+        }),
+      });
+      // Settles either way: the fork's 404 resolves, the failed fetch rejects.
+      await runDownload({ ...baseOpts, detection: { org } }, deps).catch(() => {});
+      expect(deps.fetchRemoteChecksum).toHaveBeenCalledTimes(1);
+      LEFTOVER_STAGING_PATHS.forEach((leftover) => expect(files.has(leftover)).toBe(false));
+    },
+  );
+
+  it('a leftover that cannot be removed is warned about and the run carries on', async () => {
+    const deps = makeDeps({
+      removeFile: vi.fn((p: string) => {
+        if (p === STAGED_PATH) throw new Error('EBUSY: resource busy or locked');
+      }),
+    });
+    await runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps);
+    expect(vi.mocked(deps.warn).mock.calls.flat().join('\n')).toContain('EBUSY');
+    expect(deps.extractXzFile).toHaveBeenCalledTimes(1);
   });
 
   it('local file present + matching checksum + missing extracted file: extracts', async () => {
@@ -349,6 +389,85 @@ describe('runDownload', () => {
     expect(files.get(EXTRACTED_PATH)).toBe('old db');
     expect(files.get(MARKER_PATH)).toBe('old-hash\n');
     expect(deps.extractXzFile).not.toHaveBeenCalled();
+  });
+
+  it('a staged download that cannot be removed does not hide the checksum error', async () => {
+    const deps = makeDeps({
+      calculateChecksum: vi.fn(async () => {
+        throw new Error('EIO reading staged file');
+      }),
+      removeFile: vi.fn((p: string) => {
+        if (p === STAGED_PATH) throw new Error('EPERM: operation not permitted');
+      }),
+    });
+    await expect(
+      runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
+    ).rejects.toThrow('EIO reading staged file');
+    expect(vi.mocked(deps.warn).mock.calls.flat().join('\n')).toContain('EPERM');
+  });
+
+  it('the verified download cannot be moved into place: removes it and leaves the rest alone', async () => {
+    const { files, deps: fileDeps } = makeFileDeps({
+      [XZ_PATH]: 'old xz',
+      [EXTRACTED_PATH]: 'old db',
+      [MARKER_PATH]: 'old-hash\n',
+    });
+    const deps = makeDeps({
+      ...fileDeps,
+      fetchRemoteChecksum: vi.fn(async () => 'remote-hash'),
+      calculateChecksum: vi.fn(async (p: string) => (p === XZ_PATH ? 'old-hash' : 'remote-hash')),
+      renameFile: vi.fn(() => {
+        throw new Error('EBUSY: resource busy or locked');
+      }),
+    });
+    await expect(
+      runDownload({ ...baseOpts, detection: { org: 'paranext' } }, deps),
+    ).rejects.toThrow(`Could not replace ${XZ_PATH}: EBUSY`);
+    expect(deps.renameFile).toHaveBeenCalledWith(STAGED_PATH, XZ_PATH);
+    expect(files.has(STAGED_PATH)).toBe(false);
+    expect(files.get(XZ_PATH)).toBe('old xz');
+    expect(files.get(EXTRACTED_PATH)).toBe('old db');
+    expect(files.get(MARKER_PATH)).toBe('old-hash\n');
+    expect(deps.extractXzFile).not.toHaveBeenCalled();
+  });
+
+  it('a run that fails verification, then a run that downloads correctly: the second decompresses the new DB', async () => {
+    // Both runs share one set of files, as two `npm install`s in one checkout do. A file's checksum
+    // is derived from its content, so each run sees exactly what the previous one left on disk.
+    const { files, deps: fileDeps } = makeFileDeps({
+      [XZ_PATH]: 'old xz',
+      [EXTRACTED_PATH]: 'decompressed old xz',
+      [MARKER_PATH]: 'old xz-hash\n',
+    });
+    let servedBody = 'corrupt xz';
+    const deps = makeDeps({
+      ...fileDeps,
+      fetchRemoteChecksum: vi.fn(async () => 'new xz-hash'),
+      calculateChecksum: vi.fn(async (p: string) => `${files.get(p)}-hash`),
+      downloadFile: vi.fn(async (url: string, destination: string) => {
+        if (isDbUrl(url)) files.set(destination, servedBody);
+      }),
+      extractXzFile: vi.fn(async (p: string) => {
+        files.set(EXTRACTED_PATH, `decompressed ${files.get(p)}`);
+        return EXTRACTED_PATH;
+      }),
+    });
+    const opts = { ...baseOpts, detection: { org: 'paranext' } };
+
+    await expect(runDownload(opts, deps)).rejects.toThrow('try again');
+    expect(files.get(XZ_PATH)).toBe('old xz');
+    expect(files.get(EXTRACTED_PATH)).toBe('decompressed old xz');
+    expect(files.get(MARKER_PATH)).toBe('old xz-hash\n');
+    expect(files.has(STAGED_PATH)).toBe(false);
+    expect(deps.extractXzFile).not.toHaveBeenCalled();
+
+    servedBody = 'new xz';
+    await runDownload(opts, deps);
+    expect(deps.extractXzFile).toHaveBeenCalledTimes(1);
+    expect(deps.extractXzFile).toHaveBeenCalledWith(XZ_PATH);
+    expect(files.get(XZ_PATH)).toBe('new xz');
+    expect(files.get(EXTRACTED_PATH)).toBe('decompressed new xz');
+    expect(files.get(MARKER_PATH)).toBe('new xz-hash\n');
   });
 
   it('stuck install: matching .xz, lexical.db present, no marker: decompresses and writes the marker', async () => {

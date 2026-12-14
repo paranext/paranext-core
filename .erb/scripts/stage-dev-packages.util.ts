@@ -12,9 +12,10 @@
  * type stripping, so they reach it with `require('./stage-dev-packages.util.ts')` — the explicit
  * extension is required there. Also consumed by
  * `extensions/src/platform-lexical-tools/lib/download-db.ts`, which is loaded through ts-node from
- * that extension's postinstall, before the root preinstall runs. This module must therefore stay
- * free of imports, so it cannot reach the staged dev packages or anything else that is not
- * installed yet.
+ * that extension's postinstall, before the root preinstall runs. Every one of these loads it before
+ * the staged dev packages (and, for the root scripts, any devDependency) can be relied on, so this
+ * module may import nothing but Node's standard library. For the bare `node` consumers it must also
+ * use only TypeScript syntax that type stripping can erase.
  */
 
 /** The dependency sections npm records for a `file:` package and validates against the lockfile. */

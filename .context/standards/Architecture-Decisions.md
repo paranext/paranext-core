@@ -4320,9 +4320,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   full 40-character lowercase commit hash; `main` is no exception, and anything else is rejected with
   a message naming the fix. A pure reader, `getFileRepoRevision(config, repoName)` in
   `.erb/scripts/stage-dev-packages.util.ts`, validates and returns it; callers read and parse the
-  file themselves, matching that module's contract of pure helpers with file I/O in the callers. The
-  Studio build may override the revision from `productInfo.json`, copied into core's file by key,
-  the same way it overrides `repos`.
+  file themselves, matching that module's contract of pure helpers with file I/O in the callers. A
+  Studio build overrides the revision through an optional `build.fileRepos` in its
+  `productInfo.json`, which `editDevPackagesJson` copies into core's file by key, the same way it
+  overrides `repos`; that override is added by paranext/paratext-10-studio#269 (open as of
+  2026-12-14, to merge after this change).
 - **Alternatives:**
   - An entry in `repos`. Rejected: `stage-dev-packages.ts` clones every `repos` entry, and
     `dependencies` is a large Git LFS repository read one file at a time; Studio's
@@ -4334,14 +4336,21 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - Committed checksums in core. Rejected: a pinned commit already fixes the bytes, so a second copy
     of the checksum is one more value to keep in step with the first.
   - Locating and validating the revision inside `download-db.ts`. Rejected: the helper lives with the other
-    `dev-packages.json` helpers so bare `node` scripts can load it (standard library only,
-    loadable with type stripping), and the extension's `ts-node` loads it from `.erb/scripts/` at runtime.
+    `dev-packages.json` helpers so bare `node` scripts can load it, and the extension's `ts-node`
+    loads it from `.erb/scripts/` at runtime. Both load it before the staged dev packages exist, so
+    that module may import only Node's standard library and must be loadable with type stripping;
+    its header states the same rule.
 - **Consequences:** Every database update is a reviewed core PR that changes the hash, made in the
   same PR as any code that needs the new database. A release branch keeps its database until its own
   pin changes. Other downloads from the same repository reuse the `fileRepos` entry instead of
   adding their own. A fork whose `dependencies` repository lacks the commit gets a 404, which lenient
-  mode skips. A revision-only change does not reach a local Studio checkout that skips core's install
-  when core's lockfile is unchanged; CI builds never skip.
+  mode skips, unless that repository is a GitHub fork of `paranext/dependencies`: GitHub serves any
+  commit in a fork network from every repository in it, through both `raw.githubusercontent.com`
+  and the LFS host `media.githubusercontent.com`, so such a fork downloads paranext's database at
+  the pinned commit. A revision-only change does not reach a local Studio checkout that skips core's
+  install when core's lockfile is unchanged; CI builds never skip. Because `dev-packages.json` is a
+  trigger for the library-dist checks and the Scripture editor e2e list, a revision-only bump runs
+  both; that cost is accepted, since bumps are rare and the e2e job is report-only.
 
 ## adr-find-block-boundary-whitespace: Find tolerates a whitespace gap only at block boundaries, never mid-paragraph
 

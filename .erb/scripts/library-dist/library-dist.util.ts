@@ -42,7 +42,9 @@ const GENERATED_OUTSIDE_DIST = ['src/shared/data/themes.data.json'];
  *   one, their vite configs import the root package.json, and the lockfile pins the build tools.
  * - `dev-packages.json` and the scripts `npm ci` runs (`stage-dev-packages*.ts`, `postinstall.ts`):
  *   they decide which `@eten-tech-foundation/*` packages pbr builds against, and `patches/` changes
- *   the installed build tools.
+ *   the installed build tools. The file's `fileRepos` pins (the lexical DB revision, for one) never
+ *   reach either library's build, but a change to them runs the check all the same, because the
+ *   check is chosen per file.
  * - `.gitignore`, `.gitattributes`: they decide what the build comparison sees, and Tailwind's class
  *   scan honors `.gitignore`.
  * - `src/shared/data/themes.data.json`: pbr's build writes it (`build:themes`), so a hand edit must
