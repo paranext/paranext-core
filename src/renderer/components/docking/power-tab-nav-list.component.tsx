@@ -15,6 +15,7 @@ import {
   LocalizeKey,
   resolveLocalizedString,
 } from 'platform-bible-utils';
+import { isRunningInWebView, shouldSuppressFocusReturn } from 'platform-bible-react';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { PowerTabOverflowMenu } from './power-tab-overflow-menu.component';
 import { PaneTab } from './power-tab.types';
@@ -166,6 +167,35 @@ export function PowerTabNavList({
     focusFrameRef.current = requestAnimationFrame(tryFocus);
   };
 
+  // Whether keyboard focus is inside the overflow list, tracked from focus events because the list
+  // is gone by the time the bar stops overflowing. When the last listed tab closes, the overflow
+  // menu unmounts with focus inside it and its own focus return never runs, so focus would fall to
+  // the page; it goes to the bar's Tab stop instead.
+  const isFocusInOverflowListRef = useRef(false);
+  useEffect(() => {
+    const isInList = (target: EventTarget | null) =>
+      target instanceof Element && !!target.closest('.power-tab-overflow-list');
+    const onFocusIn = (event: FocusEvent) => {
+      isFocusInOverflowListRef.current = isInList(event.target);
+    };
+    // Focus leaving for nowhere while the row is still in the page is a real leave; the row being
+    // removed is not, and must still count as focus in the list
+    const onFocusOut = (event: FocusEvent) => {
+      if (
+        !event.relatedTarget &&
+        event.target instanceof Node &&
+        event.target.isConnected &&
+        isInList(event.target)
+      )
+        isFocusInOverflowListRef.current = false;
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
   /** Activates the tab at `index` in the group's order and moves focus to it */
   const activateTabAt = (event: KeyboardEvent, index: number) => {
     const tab = tabs[index];
@@ -216,6 +246,23 @@ export function PowerTabNavList({
   // The bar is one Tab stop: the active tab, or the first drawn tab when none of them is active.
   // Arrow keys, Home and End move between the tabs.
   const tabStopKey = shownTabs.some((tab) => tab.key === activeKey) ? activeKey : shownTabs[0]?.key;
+
+  // Runs after every render, but acts only on the render where overflowing turns false
+  const wasOverflowingRef = useRef(isOverflowing);
+  useEffect(() => {
+    const stoppedOverflowing = wasOverflowingRef.current && !isOverflowing;
+    wasOverflowingRef.current = isOverflowing;
+    if (!stoppedOverflowing) return;
+
+    const hadFocusInList = isFocusInOverflowListRef.current;
+    isFocusInOverflowListRef.current = false;
+    if (
+      hadFocusInList &&
+      tabStopKey !== undefined &&
+      !shouldSuppressFocusReturn(document, isRunningInWebView())
+    )
+      focusTabButton(tabStopKey);
+  });
 
   const renderTab = (tab: PaneTab) => {
     const isActive = tab.key === activeKey;

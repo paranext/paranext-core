@@ -362,6 +362,68 @@ describe('PowerTabNavList', () => {
     expect(document.querySelector('.dock-dropdown')).toBeNull();
   });
 
+  describe('focus when the last listed tab is closed from the open list', () => {
+    /** Five tabs where the bar draws t1–t3 and lists t4 and t5; the list is open on t5's row */
+    async function openListFocusedOnLastRow() {
+      navWidth = navWidthFor(4);
+      const strip = renderStrip({ keys: KEYS.slice(0, 5) });
+      await openOverflowList();
+      const row = document.querySelector<HTMLElement>('.dock-dropdown li[data-tab-key="t5"]');
+      if (!row) throw new Error('no row for t5');
+      act(() => row.focus());
+      expect(document.activeElement).toBe(row);
+      return strip;
+    }
+
+    it('moves focus to the tab stop in the bar instead of dropping it to the page', async () => {
+      const { rerenderWith } = await openListFocusedOnLastRow();
+
+      rerenderWith({ panes: panes(KEYS.slice(0, 4)) });
+      expect(document.querySelector('.dock-dropdown')).toBeNull();
+
+      await waitFor(() => expect(document.activeElement?.matches('.dock-tab-btn')).toBe(true));
+    });
+
+    it('does not take focus while another frame holds focus', async () => {
+      const { rerenderWith } = await openListFocusedOnLastRow();
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      onTestFinished(() => frame.remove());
+      vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+      rerenderWith({ panes: panes(KEYS.slice(0, 4)) });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100);
+        });
+      });
+
+      expect(
+        focus.mock.contexts.filter(
+          (element) => element instanceof Element && element.matches('.dock-tab-btn'),
+        ),
+      ).toEqual([]);
+    });
+
+    it('leaves focus alone when it was not in the list as the bar stopped overflowing', async () => {
+      navWidth = navWidthFor(4);
+      const { rerenderWith } = renderStrip({ keys: KEYS.slice(0, 5) });
+      await openOverflowList();
+      const outside = document.body.appendChild(document.createElement('button'));
+      onTestFinished(() => outside.remove());
+      act(() => outside.focus());
+
+      rerenderWith({ panes: panes(KEYS.slice(0, 4)) });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100);
+        });
+      });
+
+      expect(document.activeElement).toBe(outside);
+    });
+  });
+
   it('keeps the same overflow button when the tab count changes and tabs still overflow', () => {
     navWidth = navWidthFor(4);
     const { rerenderWith } = renderStrip();
@@ -887,11 +949,11 @@ describe('PowerTabNavList', () => {
         const button = container.querySelector('.dock-tab-active > .dock-tab-btn');
         if (!button) throw new Error('no active tab');
 
-        ['ArrowLeft', 'ArrowRight', 'Home', 'End'].forEach((key) => {
-          // fireEvent returns false when the event was default-prevented
-          const notPrevented = fireEvent.keyDown(button, { key, [modifier]: true });
-          expect(notPrevented, `${key} with ${modifier} was default-prevented`).toBe(true);
-        });
+        // fireEvent returns false when the event was default-prevented
+        const notPrevented = ['ArrowLeft', 'ArrowRight', 'Home', 'End'].map((key) =>
+          fireEvent.keyDown(button, { key, [modifier]: true }),
+        );
+        expect(notPrevented).toEqual([true, true, true, true]);
 
         expect(onTabClick).not.toHaveBeenCalled();
         expect(dockContext.navigateToPanel).not.toHaveBeenCalled();
