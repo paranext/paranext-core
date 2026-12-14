@@ -3105,7 +3105,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-e2e-core-set-per-pull-request: Pull requests run a small report-only set of isolated e2e specs; the full isolated suite runs nightly and fails on a flaky test
 
 - **Date:** 2026-11-17
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-12-14 — the `e2e-core` job is no longer report-only (see the
+  amendment at the end).
 - **Context:** The isolated e2e suite (`e2e-tests/tests/isolated/`) took about an hour on a
   developer machine and ran in no CI job, so a break in a feature's end-to-end behavior was noticed
   only when someone ran it by hand. Each spec starts its own copy of the app, so adding specs to

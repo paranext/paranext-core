@@ -56,6 +56,10 @@ on:
 
 jobs:
   run:
+    # A calling job's check is named "<caller's job name> / <this name>", e.g. "E2E core /
+    # ubuntu-26.04". A required status check on `main` names it that way, so renaming this (with a
+    # runner change) needs that required check renamed in the same step, or every pull request
+    # waits for a check that never reports.
     name: ubuntu-26.04
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ inputs.timeout_minutes }}

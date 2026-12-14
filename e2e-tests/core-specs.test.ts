@@ -4,7 +4,8 @@
  * The `e2e-core` job in `.github/workflows/test.yml` hands each listed path to Playwright as a
  * filter, and a filter that matches nothing is silently ignored while the other entries still run.
  * So a spec renamed or deleted without updating these lists would drop out of the job with no
- * error, and the job only reports. This test fails on the pull request that makes the list stale.
+ * error, and the job would stay green without it. This test fails on the pull request that makes
+ * the list stale.
  */
 import { execFileSync } from 'child_process';
 import fs from 'fs';
@@ -69,8 +70,8 @@ describe('the editor list trigger in test.yml', () => {
   });
 
   // An entry that matches no file silently stops triggering the editor list — after a rename, for
-  // instance — and the job only reports, so nothing else would notice. Each entry names one thing,
-  // so this checks every one of them.
+  // instance — and the job stays green without it, so nothing else would notice. Each entry names
+  // one thing, so this checks every one of them.
   it.each(entries)('%s matches a file in the repository', (entry) => {
     const entryPattern = new RegExp(`^(${entry})`);
     // Compared as text, so that a failure prints the fix.
