@@ -72,6 +72,33 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
 
   return (
     <div className="tw:space-y-3 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
+      {/* On top, so the buttons stay put while threads of different heights are stepped through. */}
+      <div className="tw:flex tw:items-center tw:gap-2 tw:border-b tw:pb-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isHeld || others.length === 0}
+          onClick={() => step(-1)}
+        >
+          <ArrowLeft />
+          {STRINGS.previous}
+        </Button>
+        <span className="tw:flex-1" />
+        {at >= 0 && (
+          <span className="tw:text-xs tw:text-muted-foreground">
+            {STRINGS.position(at + 1, listedIds.length)}
+          </span>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isHeld || others.length === 0}
+          onClick={() => step(1)}
+        >
+          {STRINGS.next}
+          <ArrowRight />
+        </Button>
+      </div>
       <ThreadHeader thread={thread} isContextShown={false}>
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1">
           <button
@@ -176,32 +203,6 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           </div>
         </div>
       )}
-      <div className="tw:flex tw:items-center tw:gap-2 tw:border-t tw:pt-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isHeld || others.length === 0}
-          onClick={() => step(-1)}
-        >
-          <ArrowLeft />
-          {STRINGS.previous}
-        </Button>
-        <span className="tw:flex-1" />
-        {at >= 0 && (
-          <span className="tw:text-xs tw:text-muted-foreground">
-            {STRINGS.position(at + 1, listedIds.length)}
-          </span>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isHeld || others.length === 0}
-          onClick={() => step(1)}
-        >
-          {STRINGS.next}
-          <ArrowRight />
-        </Button>
-      </div>
     </div>
   );
 }
