@@ -2356,7 +2356,7 @@ export type UseEditorContextMenuResult = {
 	dismiss: () => void;
 	/**
 	 * Whether a request is open: true from the right-click until the request settles, is dismissed or
-	 * dropped (the user clicks back into the frame), or the hook unmounts.
+	 * dropped (the user clicks back into the frame or types a key), or the hook unmounts.
 	 *
 	 * @experimental This property is unstable and may change shape or disappear without notice
 	 */
@@ -2377,7 +2377,13 @@ export type UseEditorContextMenuResult = {
  * claims). Not a `scroll` listener: opening the menu blurs the editor, which can scroll the frame
  * by itself and would close the menu the moment it opens.
  *
- * A pick that resolves after `dismiss()`, after the pointer-down drop, or after unmount is ignored.
+ * A key pressed in the frame while a request is still being prepared drops the request the same
+ * way, without preventing the key: the editor acts on the key, and the menu does not open after it.
+ * A modifier key alone (Shift, Control, Alt, AltGraph, Meta) and a repeat of the keys that raise
+ * the menu (the Menu key, Shift+F10) keep the request.
+ *
+ * A pick that resolves after `dismiss()`, after a pointer-down or key drop, or after unmount is
+ * ignored.
  *
  * One instance per editor.
  *
