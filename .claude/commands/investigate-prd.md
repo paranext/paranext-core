@@ -1,353 +1,248 @@
 ---
-description: Investigate a Shape-Up PRD (port PT9 feature(s) and/or net-new) and produce a short brief with proposed work items mapped to the PRD's non-negotiables; after team approval, optionally create the Jira epic + work items. Pass the PRD path. e.g. /investigate-prd docs/prds/sync-project.md
+description: Kick off a bet - turn an approved PRD into the pod's scopes, "How you'd know it works" notes, decisions and questions for the APM, grilling the pod on what the PRD leaves open. Pass the PRD (a claude.ai page link or a saved copy). e.g. /investigate-prd https://claude.ai/artifact/Wa9R4TNZqMNvkcSxkNMmMC
 ---
 
-# Investigate PRD
+# Investigate PRD: kick off a bet
 
-Investigate the PRD at **$ARGUMENTS** and produce a short investigation brief whose centerpiece
-is a **proposed work-item breakdown** mapped to the PRD's non-negotiables and nice-to-haves.
+Turn the approved PRD at **$ARGUMENTS** into what a pod needs to start building: **scopes**, the
+**"How you'd know it works" notes**, the **decisions** the PRD leaves to engineering, and the
+**questions only the APM can answer**. The heart of the run is a grilling: you grill yourself
+first, then the pod, a round at a time, on whatever the facts don't decide.
 
-## Overview
+## Who runs it, and when
 
-1. Parse the PRD into a normalized structure: numbered non-negotiables (`NN-1…`), nice-to-haves
-   (`NTH-1…`), no-gos, the PRD's claims about PT9 behavior (`PC-1…`), and the
-   port-PT9 / net-new breakdown.
-2. Investigate: map + read PT9 source for ported parts (verifying the PRD's PT9 claims); always
-   sweep the PT10 repos for what already exists, in every product mode, and the `PT` Jira
-   project for tickets that already cover it.
-3. Run a completeness check over the findings, then answer what can be answered and route the
-   rest: engineering questions to the user running the command, product questions to the brief.
-4. Write the brief: what the PRD asks for, what already exists, what would be new in Paratext 10,
-   proposed work items, requirement coverage, open questions by audience.
-5. **Checkpoint** — the product owner and implementation owner discuss the brief and revise the
-   PRD/brief until the non-negotiables fit the appetite. Iterate on their edits.
-6. Once the team is happy, offer to create the Jira epic + work items (`/prd-to-jira`).
+The pod that owns the bet, at or just after kickoff, both developers together where they can; an
+APM who codes runs it with their support engineer. The way of working this serves is the Shape Up
+build cycle, as the Lead Engineer's
+[Paratext 10 Build Cycles](https://claude.ai/artifact/SGEu3xtLb7HptatoawaD4x) page sets it out (a
+team page). The facts this command leans on, as of December 2026: a pod owns its PRD (its scopes, cuts, status and testing); a scope is a vertical slice that
+works end to end; the hard and unknown parts go first; only the APM removes a must-have or changes
+what one means; engineering doesn't estimate.
 
-The command stays thin: it dispatches agents, collates their structured outputs, runs the
-question routing + checkpoint, and hands off to Jira creation. It owns no investigation logic of
-its own.
+**What comes before it, and is not redone here.** The PRD page is made with the
+`paratext-bet-pitch` skill, which already researched Paratext 9 and Paratext 10 from source, and
+the Tech Lead's technical review sized it and listed rabbit holes. Read their results; check only
+what they leave open or what a scope depends on.
 
 **One team.** A single team works on all the repos involved (paranext-core, paratext-10-studio,
-paratext-bible-extensions, paratext-bible-internal-extensions, and PT9's Paratext). Place each
-work item in whatever repo is architecturally right and never treat repo boundaries as team
-boundaries — cross-repo work carries no coordination cost and is not a risk to flag.
+paratext-bible-extensions, paratext-bible-internal-extensions, and PT9's Paratext). Place work in
+whatever repo is architecturally right; cross-repo work is not a risk to flag.
 
 ## Repo access
 
-Investigations read sibling checkouts of this repo — `Paratext` (PT9) and the PT10 repos
-(`paranext-core`, `paratext-10-studio`, `paratext-bible-extensions`,
-`paratext-bible-internal-extensions`). **The repos root — written `{ROOT}` throughout this
-command and its agents — is the parent directory of this checkout** (`git rev-parse
---show-toplevel`, up one level), overridable by setting `PT_REPOS_ROOT` in the environment.
-This matches the repo's existing sibling-checkout convention (README.md's local-copy
-setup for `scripture-editors`, cloned as a sibling of this repo); machines differ in where that parent lives (`~/git/`, `~/`, …), which is
-why no absolute path is ever assumed. The siblings live **outside this working directory**;
-file tools (`Read`/`Glob`) reach them by absolute path in a default setup, and **Step 1
-preflights this empirically** — a repo whose files can't be listed is treated as unreachable
-and you'll be warned before investigating. If your setup restricts reads outside the repo,
-relaunch with `claude --add-dir {ROOT}`. If a repo becomes unreachable mid-run, the owning
-agent degrades and notes the gap. This is a **convention**, not a hard requirement — never pin
-paths into the user's settings for them.
+The checks read sibling checkouts of this repo — `Paratext` (PT9) and the PT10 repos. **The repos
+root, `{ROOT}`, is the parent directory of this checkout** (`git rev-parse --show-toplevel`, up one
+level), overridable with `PT_REPOS_ROOT`. Step 1 probes each with a `Glob`: zero entries or an
+error means unreachable. If any is unreachable, stop and say which, with the paths probed and the
+fix (`claude --add-dir {ROOT}`, or set `PT_REPOS_ROOT`), and ask whether to continue with the gaps
+flagged. Never pin paths into the user's settings.
 
-## Step 1: Prepare the run
+## Step 1: Prepare
 
-If `$ARGUMENTS` is empty, ask the user for the PRD path and stop until they provide it.
+1. **The PRD.** If `$ARGUMENTS` is empty, ask for it and stop. A claude.ai page link is read with
+   the artifacts tools (`read_artifact`). If that fails — a team-only page read from a personal
+   login — ask for a saved copy of the page (its HTML or text) and stop until given. A local file
+   is read directly.
+2. **The pod's notes folder.** Ask where the pod keeps its notes for this bet (the folder with its
+   glossary and spikes), unless the user named it; create nothing outside it except a decision-log
+   entry (Step 5). Everything this command writes goes there: the kickoff file
+   `<notes>/<YYYY-MM-DD>-kickoff.md`, the glossary `<notes>/GLOSSARY.md`, and the questionnaire
+   for the APM. If an earlier kickoff file exists, read it: `/prd-to-jira` may have recorded ticket
+   keys in it, and they carry over (Step 6).
+3. **What else the pod has.** Ask once, in one message, for what exists and is not yet in the
+   conversation: the Tech Lead's review notes (implementer notes, rabbit holes), the PRD's
+   `research.md`, the pod's spikes. Read what is given; work without what is not, and say so in
+   the kickoff file.
+4. **Repo access** — the probe above.
+5. **Standards freshness.** Report in one line the oldest `Verified against paranext-core` stamp
+   date and any unstamped surface, as [`/verify-standards`](verify-standards.md) describes; suggest
+   running it when the date is older than about 30 days or a surface is unstamped. Don't run it.
 
-Derive a slug from the PRD filename (lowercase; spaces and punctuation → hyphens; drop the
-extension). Briefs live in the **shared, tracked** research area
-`.context/research/investigations/<slug>/` so collaborators get them via git.
+## Step 2: Read the PRD
 
-```bash
-SLUG="<derived-slug>"
-mkdir -p ".context/research/investigations/$SLUG"
-```
+Dispatch `prd-interpreter` (`subagent_type: "prd-interpreter"`, `PRD_PATH:` the file or saved
+copy). You get the must-haves as `NN-n` and nice-to-haves as `NTH-n` (the IDs every later table
+uses), the no-gos, the aspect breakdown, the PRD's claims about Paratext 9 (`PC-n`), the decisions
+already made in its decision log (a later row overrides an earlier one), its open points and open
+technical questions, and `CLARIFICATION` items for gaps.
 
-Do **not** auto-commit the brief — the developer commits it as part of their normal flow.
+Sort everything still open into three piles, and keep them: **facts** (a true answer exists in
+some repo or in Jira), **engineering decisions** (the pod's to make), **product decisions** (what a
+must-have means, cutting one, anything a user would notice that the PRD doesn't settle — the
+APM's). The test: *could someone who doesn't read code answer this?* Then it's product.
 
-**Preflight — repo access.** Before going further, resolve `{ROOT}` (parent of this checkout,
-or `PT_REPOS_ROOT` if set) and probe each expected repo with a `Glob` (e.g.
-`{ROOT}/Paratext/*`, and one per PT10 repo). **Zero entries — or any error — means
-unreachable.** A `Glob` over a path that doesn't exist returns *empty*, not an error, so
-emptiness is the signal; don't wait for an access error that may never come. If any repo is
-unreachable, **stop and warn the user before investigating**:
+## Step 3: Check the facts
 
-> ⚠️ I can't list files in these repos: {list, with the paths probed}. Either they aren't
-> checked out as siblings of this repo (expected under {ROOT}), or your setup restricts file
-> reads outside the working directory (relaunch with `claude --add-dir {ROOT}`). If the
-> checkouts live somewhere else, set `PT_REPOS_ROOT` to that directory. Without them my
-> coverage shrinks — I'll fall back to the bundled inventory and flag the gaps. Continue
-> anyway, or fix and rerun?
+Investigate only what the PRD's own research and the Tech Lead's notes leave open, and what a
+scope will depend on.
 
-**Preflight — standards freshness.** The stamped docs this investigation leans on carry
-`Verified against paranext-core origin/main` stamps. Find the **oldest** stamp date (the weakest
-link is what governs risk) **and** the surfaces that carry no stamp at all:
+- **`pt10-reuse-scout`** always runs (`subagent_type: "pt10-reuse-scout"`): pass the PRD summary,
+  the `NN`/`NTH` tables and the aspect breakdown. It finds what Paratext 10 already has to build
+  on, and the existing `PT` Jira tickets for this bet.
+- **`feature-mapper` then `pt9-archaeologist`**, only for Paratext 9 behaviour a scope depends on
+  that the PRD's research did not verify — above all on a Replicate bet, where Paratext 9 is the
+  spec. Group by distinct Paratext 9 source and investigate each once; pass the archaeologist its
+  `PT9_MAP` and the `PC-n` claims that touch it.
+- **One completeness critic**: "Name related existing behaviour this investigation missed: other
+  product modes, startup and shutdown tasks, extension contributions (menus, settings, toolbars),
+  notifications, in-flight pull requests, recently merged work, existing `PT` tickets. Return
+  specific misses with evidence, or 'clean'." At most one follow-up dispatch for what it finds.
 
-```bash
-# Oldest stamp date across the surfaces that have stamps
-grep -rh "Verified against paranext-core" .context/standards/ .claude/skills/ .claude/rules/ .claude/agents/ .claude/commands/ CLAUDE.md 2>/dev/null | grep -oE '20[0-9]{2}-[0-9]{2}-[0-9]{2}' | sort | head -1
-# Surfaces with no stamp at all - they contribute no date, so the line above cannot reveal them.
-# The date anchor is deliberate: it ignores prose that merely quotes the stamp phrase (this file does).
-for d in .context/standards .claude/skills .claude/rules .claude/agents .claude/commands CLAUDE.md; do
-  grep -rqE "Verified against paranext-core.*20[0-9]{2}-[0-9]{2}-[0-9]{2}" "$d" 2>/dev/null || echo "UNSTAMPED: $d"
-done
-```
+Each prompt ends with "Follow the instructions in your agent definition exactly. Return output in
+the specified format." Every fact found moves from the facts pile into the answers; a fact nobody
+can verify is stated as unknown in the kickoff file, never asked as a question.
 
-Report **both** results in the same one-line message — an unstamped surface has never been
-verified, and averaging it away behind a fresh date is exactly the false confidence this probe
-exists to prevent: "standards last verified {date}; {list of UNSTAMPED surfaces} carry no stamps"
-(drop the second clause when nothing is unstamped). Add "consider running `/verify-standards`
-first" when the date is older than ~30 days **or** any surface is unstamped, then proceed. If the
-date grep returns **nothing**, that is a warning, not a pass: say "no verification stamps found;
-treat the standards as unverified and consider running `/verify-standards` first" — and proceed.
-Don't run the verification yourself; it's a separate, deliberate pass
-([`/verify-standards`](verify-standards.md)).
+## Step 4: Grill — yourself first, then the pod
 
-An unreachable **PT10** repo degrades `pt10-reuse-scout` (affects every PRD — it always runs);
-an unreachable **`{ROOT}/Paratext`** degrades `pt9-archaeologist` (only matters if the PRD ports
-PT9 features). Wait for the user. If they choose to proceed, continue and let the agents degrade
-per their own `## Degradation` rules.
+This is grilling's design-tree method (the `grilling` skill in the `mattpocock-skills` plugin, if
+installed; the method is all here). Its vocabulary half comes from the plugin's `domain-modeling`
+skill.
 
-## Step 2: Interpret the PRD
+**The tree.** For each must-have: which slice delivers it end to end, what is hard or unknown in
+it, what it must not break, and which engineering decisions it rests on. Plus the decisions
+between slices: what blocks what, what refactoring makes the rest easier. Work it in rounds: the
+frontier is every question whose prerequisites are settled.
 
-Dispatch the `prd-interpreter` agent with the Agent tool (`subagent_type: "prd-interpreter"`),
-passing `PRD_PATH: $ARGUMENTS`. Read its normalized output — the numbered `NN-n` / `NTH-n`
-tables and the aspect breakdown — and its status token.
+**Rule only what facts decide.** Answer a question yourself only when checked facts decide it —
+the code, the PRD's decision log, the Tech Lead's notes, a written standard, a convention you
+confirmed across the code — and record those facts with the answer. Alternatives the PRD or the
+Tech Lead left open are not decided by facts. Anything you are not sure of goes to the pod.
 
-## Step 3: Soundness gate (present, don't decide)
+**Grill the pod.** Ask the engineering decisions in rounds with `AskUserQuestion`: up to four
+self-contained questions per call, in plain words (no code identifiers standing in for an
+explanation), each with your recommended answer as the first option. A question that depends on
+an unanswered one waits for the next round. An answer that opens new questions grows the tree.
+The pod's answers are recorded verbatim.
 
-If `prd-interpreter` returned `DONE_WITH_CONCERNS` with `CLARIFICATION-{N}` items, **STOP** and
-present them to the user before investigating:
+**Product decisions are never ruled here** — not by you, not by the pod. They go to the APM
+(Step 6). If a product answer would change a scope, the scope says what it waits on.
 
-> The PRD has open questions that affect the investigation:
-> {list each CLARIFICATION-N with its suggested resolution}
-> Want me to proceed with my best assumptions, or would you like to clarify first?
+**Words as they settle.** When the pod and the PRD use a term two ways, or a vague one, propose
+one word and say what it replaces; once agreed, add it to `<notes>/GLOSSARY.md` right away: the
+term in bold, one or two sentences on what it means, and `_Avoid_:` the words it replaces. No
+implementation detail in the glossary; product terms follow the PRD.
 
-Wait for the user. Do not invent answers. The exception is a run where no user can respond (a
-headless or scripted invocation): there, proceed with each CLARIFICATION's suggested resolution
-and carry it into the brief — §6 for product-tagged, §7 for engineering-tagged — marked as an
-unconfirmed assumption.
+**Your own rulings, for sign-off.** Ask the pod last, in one question with the list inside it: one
+plain line per ruling with the facts it rests on (rulings on the same fact may share a line), sign
+off all or change the ones named. Silence is not sign-off; a ruling not signed off is a question
+again.
 
-Use each CLARIFICATION's `Audience` tag: engineering-tagged items are questions the user (usually
-the implementation owner) can often answer on the spot — ask them directly. For product-tagged
-items, offer the default of proceeding with the suggested assumption and carrying the question to
-brief §6 for the product owner.
+The exception is a run where no one can answer (headless or scripted): rule nothing new, carry
+every open question into the kickoff file marked unanswered, and say so at the top.
 
-## Step 4: Investigate (parallel fan-out)
+## Step 5: Slice the scopes
 
-Dispatch the investigation agents. `pt10-reuse-scout` **always** runs. For aspects tagged
-`PT9-port` or `hybrid`, run `feature-mapper` then `pt9-archaeologist` (the map feeds the
-archaeologist). A fully net-new PRD runs only the scout.
+Scopes follow the tracer-bullet rules of the plugin's `to-tickets` skill:
 
-**Dedupe to distinct PT9 sources first.** Multiple aspects commonly cite the **same** PT9 form /
-category (e.g. nine Send/Receive aspects that all derive from `SendReceiveProjectsForm`). Do **not**
-run one mapper/archaeologist per aspect — that re-investigates the same source N times. Group the
-`PT9-port`/`hybrid` aspects by their distinct `(PT9 form, category)` key and investigate **each
-distinct source once**, recording which aspects it covers. The unit of fan-out is the distinct PT9
-source, not the aspect.
+- **A scope is a narrow but complete path through every layer it needs** — data, backend, API, UI,
+  tests — never one layer of several features. A finished scope works and can be shown or tested
+  on its own.
+- **The hard and unknown parts first**, and any refactoring that makes the rest easier before the
+  scopes that need it. A spike the pod still needs is its own item, first.
+- **Blocking edges**: each scope names the scopes that must finish before it can start, or "none".
+- **Coverage is the contract**: every `NN` is delivered by at least one scope (a gap means the
+  slicing is wrong or the APM must be asked — say which); every `NTH` is inside a scope or listed
+  "cut first".
+- **An existing ticket is not a new scope.** One the scout found that already owns a scope's work
+  is named in that scope: `Existing ticket: PT-XXXX (duplicate|overlap)`.
+- **A wide mechanical change** (a rename across the code) is the exception: expand, migrate in
+  batches, then contract, each its own item.
+- **No time estimates**, anywhere.
 
-- **Wave A (single response, in parallel):** one `feature-mapper` (`subagent_type: "feature-mapper"`)
-  **per distinct PT9 source**, passing that source's `PT9_REFERENCES` and `ASPECTS:` (the list of
-  aspects it covers), **and** `pt10-reuse-scout` (`subagent_type: "pt10-reuse-scout"`, pass the PRD summary,
-  **the numbered NN/NTH tables**, and the full aspect breakdown — the scout sweeps the PT10 repos
-  by each distinct PT9 form/category and tags what it finds by the NN/NTH it covers). Dispatch all
-  of these in one message.
-- **Wave B (single response, in parallel):** for each `feature-mapper` that returned a map, one
-  `pt9-archaeologist` (`subagent_type: "pt9-archaeologist"`, pass that source's `PT9_MAP` **and
-  `PT9_CLAIMS:` — the interpreter's `PT9 claims to verify` rows that touch this source, all rows
-  if unsure** — the archaeologist returns a verdict per claim). Pair each
-  archaeologist with the `feature-mapper` output whose `## PT9 map: {feature}` heading matches that
-  source — keep the **distinct-PT9-source → mapper → archaeologist** correspondence strictly 1:1
-  (each may cover several aspects). **Exception:** if two mappers come back with maps of the
-  *same* PT9 feature (matching or overlapping `## PT9 map` headings — it happens when the PRD's
-  named systems turn out to share one implementation), merge those maps and run **one**
-  archaeologist over the combined map; two would deep-read the same files twice.
+Show the pod the slicing as a numbered list (title, blocked by, what a user can do once it's done)
+and ask: is the granularity right, are the blocking edges real, should any merge or split? Iterate
+until they approve it.
 
-Each agent prompt ends with: "Follow the instructions in your agent definition exactly. Return
-output in the specified format." Collect every agent's output and status token. If an agent
-reports `NEEDS_CONTEXT` (e.g. PT9 not checked out), capture what it asked for — you'll surface it
-at Step 6.
+**Decisions with reasons that will outlive the bet** — hard to reverse, surprising without
+context, a real trade-off — go in this repo's
+[Architecture-Decisions.md](../../.context/standards/Architecture-Decisions.md), as its own rules
+say. Everything else stays in the kickoff file.
 
-## Step 5: Completeness check
+## Step 6: Write the kickoff file and the APM questionnaire
 
-Dispatch one lightweight critic agent with the collected landscape and behavior digest:
-
-> Name related existing behavior this investigation missed. Check: other product modes
-> (Simple / Power), app lifecycle hooks (startup/shutdown tasks), extension contributions
-> (menus, settings, toolbars), notifications, sibling-PRD in-flight PRs, recently merged work,
-> existing `PT` Jira tickets (open or done) for this feature.
-> Return specific misses with evidence, or "clean".
-
-If it names something real, run at most **one** targeted follow-up dispatch to cover it; note
-misses and their resolution in the brief. Don't loop.
-
-## Step 6: Answer, then route, the open questions
-
-Gather every unresolved item: CLARIFICATIONs the user deferred, agent Review Flags and
-`NEEDS_CONTEXT` asks, and gaps the work-item draft (Step 7) exposes.
-
-1. **Self-answer pass.** Classify each item FACT (a true answer exists in some repo) or DECISION
-   (someone must choose). For facts, run one targeted follow-up dispatch (`pt9-archaeologist`
-   for PT9 facts, `pt10-reuse-scout` for PT10 facts) — at most one extra wave for the whole run.
-   A fact nobody can verify becomes a flagged unknown in §2/§3, not a question.
-2. **Route the decisions.** Product decisions (scope, intent, priority — answerable without
-   reading code) go to brief §6. Engineering decisions: ask the user running the command NOW,
-   as a short batch, each with a suggested answer (use the question tool if available). Whatever
-   they can't answer goes to brief §7.
-3. **No informational "questions".** A finding with no decision attached belongs in §2 or §3,
-   never in §6/§7.
-
-The routing test, applied to every question: *could someone who doesn't read code answer this?*
-
-## Step 7: Write the brief
-
-Write `.context/research/investigations/$SLUG/brief.md` (use `None.` for empty sections). If a
-brief already exists there, `/prd-to-jira` may have recorded Jira keys in it — a
-`Parent ticket:` line, keys in the §4 Ticket column, a `Tickets created earlier:` line, a
-`Run stopped` line. Carry every such key and line over, directly above the new §4 table, putting
-work-item keys on one `Tickets created earlier:` line rather than on the new rows (the work items
-may have changed); `/prd-to-jira`'s next run starts its search from them.
+Write `<notes>/<YYYY-MM-DD>-kickoff.md` (use `None.` for empty sections). Carry over from an
+earlier kickoff file every `Parent ticket:`, `Tickets created earlier:` and `Run stopped` line,
+directly above the new scope table, putting scope keys on one `Tickets created earlier:` line
+rather than on the new rows (the scopes may have changed); `/prd-to-jira`'s next run starts its
+search from them.
 
 ```markdown
-# {Feature name}: investigation
+# {Bet name}: kickoff
 
-## 1. What the PRD asks for
-*(for: everyone)*
-{Problem in one short paragraph. Appetite.}
+PRD: {link}  Notes: {what the Tech Lead's review, research and spikes contributed, or what was missing}
 
-| ID | Non-negotiable |
-| NN-1 | {PRD wording} |
-
+## 1. What the bet must do
+| ID | Must-have (PRD wording) |
+| NN-1 | … |
 | ID | Nice-to-have |
-| NTH-1 | {PRD wording} |
+| NTH-1 | … |
+No-gos: {…}
 
-No-gos: {list}
+## 2. Scopes
+| # | Scope | Covers | Blocked by | Ticket |
+| S-1 | {what a user can do once it's done, in plain words} | NN-1, NTH-2 | — | — |
 
-## 2. What already exists
-*(for: engineers — §3 carries the product-owner view of the same facts)*
-- **Paratext 9:** {where the feature lives (file:line) and the behaviors that matter}
-- **Paratext 10:** {what already works today, in which product mode, and where}
-- **Reusable as-is:** {…}  **Needs building:** {…}
-- **Jira:** {the scout's existing `PT` tickets that matter — key, status and resolution, the NN-n
-  it touches, and its relation to the work items in §4 (duplicate / overlap / related / prior
-  work), which you decide once §4 is drafted; or `None found.` with the phrases searched; or
-  `Not searched — no Atlassian tools.`}
+**S-1 — {title}.** What it delivers end to end; what is hard or unknown in it; where it likely
+lives (repo, area; file and symbol, not line numbers); existing code it builds on; what it leaves to
+other scopes. `Existing ticket: …` where the scout found one.
 
-## 3. New in Paratext 10 — confirm these are intentional
-*(for: product owner)*
-| PRD item | What Paratext 9 actually does | Intentional? |
-Product language only. Every PRD detail with no PT9 antecedent (refuted or unmatched `PC-n`
-claims, net-new details inside ported areas) — plus the mirror: PT9 capabilities in this
-feature's area the PRD doesn't mention (dropped deliberately?). `None.` for a fully net-new
-feature or a clean port.
+## 3. How you'd know it works
+For each must-have, short notes the pod tests a scope against. **For the pod only:** testers write
+their own acceptance criteria without seeing these, so never copy them into a ticket or a shared
+page.
 
-## 4. Proposed work items
-*(for: epic lead + engineers)*
-| # | Work item | Repo | Complexity | Depends on | Covers | Ticket |
-| WI-1 | {<Area>: what changes, in plain words} | {repo} | Simple/Moderate/Complex | — | NN-1, NTH-2 | — |
+## 4. Coverage
+| Requirement | Scope(s) | Notes |
 
-(`/prd-to-jira` fills the **Ticket** column and adds a `Parent ticket: PT-xxxx` line directly above
-this table as it creates the tickets — and a `Run stopped <date>` line if it stops partway. Leave
-the column empty here; keys carried over from an earlier brief go on the lines above the table,
-as described above.)
+## 5. Decisions
+- **Implementation decisions** — the pod's answers (verbatim, dated) and your signed-off rulings with
+  their facts: what gets built or changed, interfaces, data, contracts.
+- **Testing decisions** — where each scope is tested (the highest seam that exists, as few new seams
+  as possible), what prior tests to follow; per the
+  [Testing Guide](../../.context/standards/Testing-Guide.md).
 
-**WI-1 — {title}.** {What it does. What it produces and which sibling item consumes it. Files it
-likely touches. What it deliberately leaves to other items. Any spike to run before its design.}
+## 6. Questions for the APM
+One line each, pointing to the questionnaire.
 
-## 5. Requirement coverage
-*(for: everyone)*
-| Requirement | Work item(s) | Notes |
-| NN-1 {short name} | WI-2 | {how it's met} |
-| NTH-1 {short name} | WI-4 | included / cut first when time is tight |
-
-## 6. Questions for the product owner
-*(for: product owner)*
-Scope and intent decisions only, in product language — zero code references. Each with a
-suggested answer.
-
-## 7. Engineering decisions
-*(for: epic lead / implementation owner)*
-Technical calls investigation couldn't settle, each with a recommendation. `None.` if all
-settled.
+## 7. What already exists
+Paratext 10 code to build on; Paratext 9 behaviour verified here; existing `PT` tickets (key,
+status, what they cover) or "None found" with the phrases searched, or "Not searched — no
+Atlassian tools".
 ```
 
-**Work-item rules:**
+**The questionnaire for the APM**, when there are product questions:
+`<notes>/<YYYY-MM-DD>-questions-for-<apm>.md`, in the plugin's `to-questionnaire` form: a purpose
+line (what rides on the answers), From / To / how the answers will be used, one paragraph of
+context for someone who wasn't in the room, how to answer (partial answers welcome), then the
+questions, most important first, one idea each, a short "why this matters" only where a question
+could be misread, and an answer space under each. Product language only. It is the pod's to send
+(the PRD page's comments or the bet's thread); never post it.
 
-- **Split along architectural seams, not one item per requirement.** Separate the read path from
-  the write path, presentational components from data wiring, and end with an integration item
-  that consumes the others. A requirement may need several items; one item may serve several
-  requirements.
-- **Each item ≈ one PR on one branch.** Titles become the Jira ticket titles, so write them the
-  way the `jira-creation` skill's
-  [title rule](../skills/jira-creation/SKILL.md#writing-tickets-people-can-read) asks:
-  `<Area>: <what changes, in plain words>` ("Comments panel: show the number of merge conflicts
-  and open them with one click"), with no file names, PR numbers or requirement IDs. The layer and
-  files it touches go in the item's paragraph, not the title.
-- **Coverage is the contract:** every NN maps to at least one work item (a gap here means the
-  breakdown is wrong or the PRD needs renegotiating — say which); every NTH is either inside an
-  item or explicitly "cut first".
-- **An existing ticket is not a new work item.** The scout reports tickets by the requirement
-  they touch; once the work items exist, compare each open ticket against them. One that already
-  owns a work item's scope (a duplicate) or part of it (an overlap) is named in that item's
-  paragraph — `Existing ticket: PT-XXXX (duplicate|overlap)` — so `/prd-to-jira` proposes moving,
-  converting or linking it instead of creating a twin. A closed ticket follows the
-  `jira-creation` skill's
-  [Done is not proof the work shipped](../skills/jira-creation/SKILL.md#searching-for-existing-work)
-  rule, so it shrinks the breakdown only once the scout has confirmed the work in the code (a
-  `file:line`): say so in §5's Notes.
-- **Complexity** comes from the scout's per-unit tiers (Simple / Moderate / Complex).
-  **Never emit time estimates** — no hours, days, or weeks, anywhere.
-- Findings that contradict the PRD (feature mostly built already, appetite clearly mis-sized,
-  a "port" that never existed in PT9) go in §6 as questions with suggested answers — the PRD is
-  the product owner's to change, not yours.
+## Step 7: Checkpoint
 
-## Step 8: Checkpoint
+Present a short summary inline: the scope table, coverage, the decisions taken, the questions for
+the APM, and where the files are. Ask the pod to sign off the scopes; iterate on changes. Decide
+nothing on their behalf.
 
-Present a concise **inline** summary — the work-item table, the coverage table, the
-confirm-intent items (**New in Paratext 10**), and the open questions (**Questions for the
-product owner** / **Engineering decisions** — match sections by title; older briefs may number
-them differently) — and point to the full brief:
+## Step 8: Tickets (optional)
 
-> Brief written to `.context/research/investigations/$SLUG/brief.md`. Summary:
-> {work items; coverage; open questions}
-> This is meant to be discussed between the product owner and the implementation owner and
-> revised until the non-negotiables fit the appetite. Tell me what to change and I'll update it.
-
-Iterate on requested changes and re-present. Decide nothing on the user's behalf.
-
-## Step 9: Create the Jira epic + work items (optional, gated)
-
-When the user says the team is happy with the brief, offer to create the epic and work items in
-Jira. Follow `.claude/commands/prd-to-jira.md` — do not duplicate its steps here. It is also a
-standalone command, so this can happen days later in a fresh session:
-`/prd-to-jira .context/research/investigations/$SLUG/brief.md`.
-
-Per-work-item design and implementation planning (e.g. `superpowers:writing-plans`) happen
-**after** Jira creation, one work item at a time — not in this command. As each plan is executed,
-record deviations from the approved plan in the plan doc itself — it doubles as the
-implementation's deviation log.
+When the pod wants `PT` tickets for the scopes, run [`/prd-to-jira`](prd-to-jira.md) on the
+kickoff file — now or in a later session. Who turns scopes into tickets, and how cycles show on the
+Jira board, is not yet settled team-wide; the pod decides for its bet.
 
 ## Error handling
 
-- **No PRD path** → ask for it (Step 1).
-- **PRD references a PT9 feature not in the inventory** → `feature-mapper` notes the gap;
-  `pt9-archaeologist` searches PT9 directly from the PRD's named form.
-- **A PT10 repo / PT9 not checked out** → the owning agent degrades and reports what's
-  missing; the brief is still produced; surface the gap at Step 6 / the checkpoint.
-- **The PRD is part of an epic** (cites sibling PRDs as "separate PRD") → note the dependencies;
-  scope the investigation to this one PRD.
-- **Investigation contradicts the bundled inventory** (`.context/research/paratext-9-features/`)
-  → say so explicitly in the brief AND correct the inventory file in the same change — the
-  bundled reference is only useful while it's true (`/refine-prd` depends on it).
+- **No PRD** → ask (Step 1). **A PRD that isn't approved yet** → say so and ask whether to go on;
+  the kickoff then rests on a moving PRD.
+- **A Paratext 10 repo or Paratext 9 not checked out** → the owning agent degrades and reports what
+  is missing; the kickoff file says so.
+- **The investigation contradicts the bundled Paratext 9 inventory**
+  (`.context/research/paratext-9-features/`) → say so in the kickoff file and correct the inventory
+  in the same change.
 
 ## Agent status protocol
 
-The token sets differ by agent: `prd-interpreter` ends with `DONE` / `DONE_WITH_CONCERNS` /
-`BLOCKED`; the three investigation agents end with `DONE` / `DONE_WITH_CONCERNS` /
-`NEEDS_CONTEXT`. Handle by phase:
-- `prd-interpreter`'s `DONE_WITH_CONCERNS` → its `CLARIFICATION-{N}` items trigger the **Step 3
-  soundness gate** (stop and ask before investigating — or, when no user can respond, proceed
-  with the suggested resolutions per Step 3's headless exception); do **not** silently defer
-  these to Step 6.
-- an investigation agent's `DONE_WITH_CONCERNS` or `NEEDS_CONTEXT` → material for Step 6
-  (answer/route) and brief §6–§7; not a stop.
-- any `BLOCKED` → stop-and-ask.
+`prd-interpreter` ends with `DONE` / `DONE_WITH_CONCERNS` / `BLOCKED`; the investigation agents
+with `DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT`. A `CLARIFICATION` or `NEEDS_CONTEXT` is a
+fact to look up or a question for the grilling (Step 4), never a silent assumption. Any `BLOCKED`
+→ stop and ask.

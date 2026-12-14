@@ -225,8 +225,8 @@ child's create and its fill (see [Converting a duplicate](#converting-a-duplicat
 existing tickets — link, re-parent, conversion, description edit — are done and which are not. If
 a run stops partway, report both. There is no resume: a run started after a stop is an ordinary
 run, from step 1. Its search finds what the stopped run made, and every action goes through its
-approval step again. (`/prd-to-jira` also writes each created key into the brief, as a starting
-point for that search.)
+approval step again. (`/prd-to-jira` also writes each created key into the pod's kickoff file, as a
+starting point for that search.)
 
 ## Searching for existing work
 
@@ -305,7 +305,8 @@ the user approved. Look up link type names with `listJiraIssueLinkTypes` (throug
 `executeRead`) — as of 2026-10-12 they include `Relates`, `Blocks`, `Duplicate` and `Cloners`.
 
 The duplicate rows below assume a **new parent** — the Combined that a batch like `/prd-to-jira`
-creates for a feature. A one-off ticket usually has none, or its parent is an Epic, which can't
+creates for a bet (when the pod picks an Epic as the parent instead, `/prd-to-jira` step 2 says
+what changes). A one-off ticket usually has none, or its parent is an Epic, which can't
 hold a Sub-task. So for a one-off ticket, a clear duplicate means: create nothing, show the user
 the existing ticket, and ask what they want.
 

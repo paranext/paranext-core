@@ -1,5 +1,5 @@
 ---
-description: Mechanically verify the repo's Claude-facing docs (.context/standards, .claude rules/skills/agents/commands, CLAUDE.md) against the live code — cited paths, identifiers, npm scripts, dotnet test categories, playwright projects, localization keys, status claims. Read-only; prints a findings report. Run before each epic's investigation phase and on any PR that adds standards content.
+description: Mechanically verify the repo's Claude-facing docs (.context/standards, .claude rules/skills/agents/commands, CLAUDE.md) against the live code — cited paths, identifiers, npm scripts, dotnet test categories, playwright projects, localization keys, status claims. Read-only; prints a findings report. Run before each bet's kickoff (/investigate-prd) and on any PR that adds standards content.
 ---
 
 # Verify Standards
@@ -215,8 +215,8 @@ The sweep favors precision but still produces noise. For each candidate:
 
 ## Cadence (the generation-time gate)
 
-- Run this before each epic's investigation phase (`/investigate-prd` consumes these docs — stale
-  standards produce confidently wrong briefs).
+- Run this before each bet's kickoff (`/investigate-prd` consumes these docs — stale
+  standards produce confidently wrong kickoff files).
 - Run it on any PR that adds or edits standards/rules/skills content: **new claims must come out
   clean, or carry the aspirational marker**. Never-true claims are the one rot class no
   maintenance cadence can catch later.
