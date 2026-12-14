@@ -3140,6 +3140,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   upkeep as the editor's dependencies move. Revisit once the job has proven stable: TODO(PT-5088)
   makes it a required check.
 - **Source:** PT-5015.
+- **Amended 2026-12-14:** The `e2e-core` job is no longer report-only: a failing spec fails its
+  check (`test.yml` no longer passes `report_only`; the input stays in `e2e-isolated.yml` as the
+  switch back). The bar for the switch was three days in a row on which no `e2e-core` run on a push
+  to `main` reported a failing spec, met 2026-12-09 to 2026-12-11. A test that passes only on its
+  retry still warns rather than fails on a pull request. Making the check block the merge is a
+  separate step: an admin adds it to the required status checks for `main`. Source: PT-5088.
 
 ## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
 
