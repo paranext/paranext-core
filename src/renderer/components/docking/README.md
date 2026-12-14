@@ -240,8 +240,9 @@ A changed patch is not picked up by an existing install: reinstall rc-dock (for 
 rebuild the renderer library bundle (`npm run build:dll`) so the dev server does not serve the old
 build.
 
-`npm install` now fails when an installed package does not carry its patch, and names the package
-to move aside; `npm run verify:patches` runs the same check on an existing install.
+The install fails when an installed package does not carry its patch (the root `postinstall` runs the
+check right after `postinstall:build`) and names the package to move aside; `npm run verify:patches`
+runs the same check on an existing install.
 
 ---
 
@@ -271,9 +272,14 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `platform-dock-layout-middle-click-handlers.util.ts` relies on that: its document-capture
   listeners run before React's root listener, so a press on a tab's close "x" never reaches
   `DragDropDiv`. It is app-side rather than a patch hunk so an upgrade carries one hunk fewer and the
-  guard also works on an install whose patch is stale. (`.dock-tab .dock-tab-close-btn` and
+  guard also works on an install whose patch is stale. The guard stops the press at document capture,
+  so document- and window-level bubble listeners do not see a press on a tab's "x" either (for
+  example rc-trigger's outside-press handler of Simple mode's rc-tabs overflow dropdown; Power
+  mode's Radix list dismisses on `pointerdown` and is unaffected). (`.dock-tab .dock-tab-close-btn` and
   `.dock-dropdown .dock-tab-close-btn` are the selectors; the maximized panel's "close all" button
   shares the class and is left alone.)
+  Storybook's layout stories (`src/stories/platform/ten-layout-shared.tsx`) render the Power bar
+  without the press guard, so a press on a tab's "x" there can still arm a drag.
 - **APIs:** `DragDropDiv` (`getRef`, `onDragOverT`/`onDragLeaveT`/`onDropT`; `reject()` lets the
   hit-test walk keep going up, `accept('')` stops it); `DragState.getData('tab' | 'panel', dockId)`;
   `addDragStateListener`/`removeDragStateListener` (called with the drag's scope at start and `null`

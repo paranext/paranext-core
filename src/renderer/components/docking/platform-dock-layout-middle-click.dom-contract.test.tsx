@@ -285,6 +285,29 @@ describe('PlatformDockLayout tab DOM contract', () => {
       expect(dockLayout.find(CLOSABLE_TAB_ID)).toBeDefined();
     });
 
+    // A touch on the "x" arms the same drag through React's `onTouchStart`; the press guard stops it
+    // at document capture, and leaves the tap's click alone so the tab still closes.
+    function touchOn(target: Element) {
+      const event = new Event('touchstart', { bubbles: true, cancelable: true });
+      // jsdom's `TouchEvent` takes no touch list; rc-dock reads `touches.length` to tell one finger
+      // from two
+      Object.defineProperty(event, 'touches', { value: [{ clientX: 0, clientY: 0 }] });
+      return target.dispatchEvent(event);
+    }
+
+    it('arms a drag on a touch on a tab title, so the drag spy can see a touch drag', () => {
+      touchOn(titleOf(CLOSABLE_TAB_ID));
+
+      expect(dragStartSpy).toHaveBeenCalled();
+    });
+
+    it('arms no drag, and leaves the default alone, on a touch on the close button', () => {
+      const notPrevented = touchOn(partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn'));
+
+      expect(notPrevented).toBe(true);
+      expect(dragStartSpy).not.toHaveBeenCalled();
+    });
+
     // A press that focuses a tab makes rc-tabs scroll that tab into view. For a tab cut off at the
     // bar's edge that moves the "x" out from under the pointer before the release, so the click
     // never reaches it. The press guard cancels the press's default, which keeps focus put.

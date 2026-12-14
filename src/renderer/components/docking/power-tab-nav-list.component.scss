@@ -155,9 +155,8 @@ $overflow-button-gap: vars.$space--xxs;
 }
 
 .power-tab-floor-probe-title {
-  @include tab-bar-metrics.title-floor-from-data-title;
-
   overflow: hidden;
+  @include tab-bar-metrics.title-floor-from-data-title;
 }
 
 .power-tab-floor-probe-close {

@@ -58,9 +58,10 @@ export function PowerTabOverflowMenu({
   const isFocusReturningFromListRef = useRef(false);
   // The tab picked from the list being closed, if any; cleared whenever the list opens
   const pickedKeyRef = useRef<string | undefined>(undefined);
-  // Runs just before Radix moves focus back to the button, if it does (it does not after a press
-  // outside the list), and in the same task: the flag is cleared once that task's synchronous work
-  // is done, so a later focus or hover always shows the tooltip
+  // Runs just before Radix moves focus back to the button, which it does not after a press outside
+  // the list. A pick sends focus to the picked tab instead; any other close lets it return to the
+  // button, and the flag then marks that return for the rest of the task: it is cleared once the
+  // task's synchronous work is done, so a later focus or hover always shows the tooltip
   const onListCloseAutoFocus = (event: Event) => {
     const pickedKey = pickedKeyRef.current;
     if (pickedKey !== undefined) {

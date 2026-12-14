@@ -46,7 +46,7 @@ export function useTabRun({
     run = computeTabRun({
       tabs: tabs.map((tab, index) => ({ key: tab.key, floor: metrics.floors[index] })),
       activeKey: tabs[activeIndex]?.key,
-      // No room for a close button when no tab is active, as none shows one
+      // No room for a close button when the active tab is not found or cannot be closed, as none shows one
       activeFloor:
         (metrics.floors[activeIndex] ?? 0) + (reserveCloseRoom ? metrics.closeButtonRoomPx : 0),
       roomPx: metrics.roomPx,

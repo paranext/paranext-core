@@ -497,13 +497,12 @@ $power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
     display: block;
     grid-row: 1;
     grid-column: 2;
-    // The title, from an attribute rather than as text: see the tab title component
-    @include tab-bar-metrics.title-floor-from-data-title;
-
     height: 0;
     white-space: nowrap;
     visibility: hidden;
     pointer-events: none;
+    // The title, from an attribute rather than as text: see the tab title component
+    @include tab-bar-metrics.title-floor-from-data-title;
   }
 }
 
