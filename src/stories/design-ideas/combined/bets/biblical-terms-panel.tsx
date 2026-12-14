@@ -363,6 +363,8 @@ export function BiblicalTermsPanel() {
       cardId: termId,
       title: <OccurrencesTitle termId={termId} />,
       actions: <OccurrencesActions termId={termId} />,
+      closeLabel: 'Close occurrences',
+      isCloseLabelShown: true,
       content: <BiblicalTermOccurrences key={termId} termId={termId} />,
     });
 

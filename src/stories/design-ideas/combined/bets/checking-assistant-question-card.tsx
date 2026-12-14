@@ -8,8 +8,6 @@
  */
 import { Badge, Button } from 'platform-bible-react';
 import {
-  ArrowLeft,
-  ArrowRight,
   ChevronDown,
   ChevronRight,
   MessageSquarePlus,
@@ -37,6 +35,7 @@ import {
   withChange,
   withoutKey,
 } from './checking-assistant-store';
+import { BarStepButton } from '../combined-project-text.component';
 
 const STRINGS = {
   whyTheAssistantAsks: 'Why the Assistant asks',
@@ -109,6 +108,7 @@ export function useCheckingSelection(store: CheckingStore) {
         marks: [{ verse: result.verse, text: result.mark }],
         annotation: <CheckingQuestionCard store={store} resultId={result.id} />,
         toolbar: <CheckingResultToolbar store={store} result={result} />,
+        closeLabel: 'Close check result',
         isUndimmedOnHover: true,
         endsOnClick: 'outsideRange',
       }),
@@ -153,16 +153,12 @@ function CheckingResultToolbar({
   const source = result.kind === 'basic' ? basicCheckName(result.check) : result.lens;
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        className="tw:h-7"
-        disabled={!previous}
+      <BarStepButton
+        direction="previous"
+        label={STRINGS.previous}
+        isDisabled={!previous}
         onClick={() => previous && open(previous)}
-      >
-        <ArrowLeft />
-        {STRINGS.previous}
-      </Button>
+      />
       <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center">
         <span className="tw:text-sm tw:font-medium">
           {verseRef(result.verse)} · {source}
@@ -171,16 +167,12 @@ function CheckingResultToolbar({
           {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
         </span>
       </span>
-      <Button
-        variant="outline"
-        size="sm"
-        className="tw:h-7"
-        disabled={!next}
+      <BarStepButton
+        direction="next"
+        label={STRINGS.next}
+        isDisabled={!next}
         onClick={() => next && open(next)}
-      >
-        {STRINGS.next}
-        <ArrowRight />
-      </Button>
+      />
     </>
   );
 }

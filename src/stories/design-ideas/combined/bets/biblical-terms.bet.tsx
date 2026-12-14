@@ -13,7 +13,7 @@ export const biblicalTermsBet: CombinedBet = {
   description:
     'Biblical terms is the first tab of the right-hand column, listing the Major Biblical Terms of ' +
     'Genesis 1. Click a term (or use the arrow keys and Enter) to see its verses where the project ' +
-    'text was; click it again, press Escape or use Back to text to return. In the occurrences, ' +
+    'text was; click it again, press Escape or use Close occurrences to return. In the occurrences, ' +
     'select words in a verse and click Add rendering, click a red cross to deny that a verse needs ' +
     'the term (try “living creature” and “earth, land”), or click a reference to go to that verse. ' +
     'Widen the right-hand column past 560px to see the terms as a one-line-per-term table. The ' +

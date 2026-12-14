@@ -316,34 +316,44 @@ function CheckingAssistantPanel() {
     }));
 
   return (
-    <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
+    <div className="tw:@container tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <div className="tw:shrink-0 tw:space-y-2 tw:border-b tw:p-2">
-        <div className="tw:flex tw:items-center tw:gap-1">
-          <span className="tw:text-sm tw:text-muted-foreground">{STRINGS.checking}</span>
-          <Select
-            value={state.scope}
-            onValueChange={(scope) =>
-              store.update((current) => ({
-                ...current,
-                scope: scope === 'book' ? 'book' : 'chapter',
-              }))
-            }
-          >
-            <SelectTrigger
-              size="sm"
-              aria-label={STRINGS.scopeLabel}
-              title={STRINGS.scopeLabel}
-              className="tw:h-7 tw:w-auto tw:gap-1 tw:font-medium"
+        {/* One set of controls in two rows: when the tab is wide enough they reorder into one row,
+            with the AI checks between the scope and Feedback. */}
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-1.5 tw:gap-y-2">
+          <span className="tw:order-1 tw:flex tw:items-center tw:gap-1">
+            <span className="tw:text-sm tw:text-muted-foreground">{STRINGS.checking}</span>
+            <Select
+              value={state.scope}
+              onValueChange={(scope) =>
+                store.update((current) => ({
+                  ...current,
+                  scope: scope === 'book' ? 'book' : 'chapter',
+                }))
+              }
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="chapter">{STRINGS.scopeChapter}</SelectItem>
-              <SelectItem value="book">{STRINGS.scopeBook}</SelectItem>
-            </SelectContent>
-          </Select>
-          <span className="tw:flex-1" />
-          <Button variant="ghost" size="sm" aria-disabled title={STRINGS.feedbackTitle}>
+              <SelectTrigger
+                size="sm"
+                aria-label={STRINGS.scopeLabel}
+                title={STRINGS.scopeLabel}
+                className="tw:h-7 tw:w-auto tw:gap-1 tw:font-medium"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="chapter">{STRINGS.scopeChapter}</SelectItem>
+                <SelectItem value="book">{STRINGS.scopeBook}</SelectItem>
+              </SelectContent>
+            </Select>
+          </span>
+          <span className="tw:order-2 tw:flex-1 tw:@2xl:hidden" />
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-disabled
+            title={STRINGS.feedbackTitle}
+            className="tw:order-3 tw:@2xl:order-6"
+          >
             <MessageSquare />
             {STRINGS.feedback}
           </Button>
@@ -353,19 +363,31 @@ function CheckingAssistantPanel() {
             aria-disabled
             aria-label={STRINGS.more}
             title={STRINGS.notInSketch}
+            className="tw:order-4 tw:@2xl:order-7"
           >
             <Ellipsis />
           </Button>
-        </div>
-        <div className="tw:flex tw:items-center tw:gap-2">
-          <Button variant="outline" size="sm" aria-disabled title={STRINGS.runAiChecksTitle}>
+          <span className="tw:order-5 tw:basis-full tw:@2xl:hidden" />
+          <Button
+            variant="outline"
+            size="sm"
+            aria-disabled
+            title={STRINGS.runAiChecksTitle}
+            className="tw:order-6 tw:@2xl:order-2"
+          >
             <Play />
             {STRINGS.runAiChecks}
           </Button>
-          <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground">
+          <span className="tw:order-7 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground tw:@2xl:order-3">
             {state.scope === 'book' ? STRINGS.aiBookStatus : STRINGS.aiChapterStatus}
           </span>
-          <Button variant="ghost" size="sm" aria-disabled title={STRINGS.configureAiTitle}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-disabled
+            title={STRINGS.configureAiTitle}
+            className="tw:order-8 tw:@2xl:order-4"
+          >
             <Settings />
             {STRINGS.configureAi}
           </Button>

@@ -7,7 +7,6 @@
 import { Badge, Button, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
 import { ArrowLeft } from 'lucide-react';
 import { type EditorTakeover, useCombinedEditor } from '../combined-editor.context';
-import { CloseOccurrencesButton } from '../combined-project-text.component';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
   type ChapterOccurrence,
@@ -265,12 +264,9 @@ export function occurrencesTakeover(lemmaId: string, sense: number | undefined):
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
     title: STRINGS.title(LEXICON[lemmaId], sense),
-    actions: (
-      <>
-        <ScopeToggle />
-        <CloseOccurrencesButton />
-      </>
-    ),
+    actions: <ScopeToggle />,
+    closeLabel: 'Close occurrences',
+    isCloseLabelShown: true,
     content: <OccurrenceList lemmaId={lemmaId} sense={sense} />,
   };
 }

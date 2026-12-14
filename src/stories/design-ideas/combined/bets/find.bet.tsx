@@ -6,7 +6,7 @@
  */
 import { FIND_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import { Button, Checkbox, Input, Label } from 'platform-bible-react';
-import { ArrowLeft, ArrowRight, TextSearch, X } from 'lucide-react';
+import { TextSearch, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import {
@@ -16,6 +16,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import { BarStepButton } from '../combined-project-text.component';
 
 const STRINGS = {
   tabTitle: '%webView_find_title%',
@@ -234,19 +235,18 @@ function CombinedFindPanel() {
       endsOnClick: 'anywhere',
       toolbar: (
         <>
-          <Button variant="outline" size="sm" className="tw:h-7" onClick={() => step(-1)}>
-            <ArrowLeft />
-            {STRINGS.previousResult}
-          </Button>
-          <span className="tw:flex-1 tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+          <BarStepButton
+            direction="previous"
+            label={STRINGS.previousResult}
+            onClick={() => step(-1)}
+          />
+          <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
             {STRINGS.countOfTotal(index, matches.length)}
           </span>
-          <Button variant="outline" size="sm" className="tw:h-7" onClick={() => step(1)}>
-            {STRINGS.nextResult}
-            <ArrowRight />
-          </Button>
+          <BarStepButton direction="next" label={STRINGS.nextResult} onClick={() => step(1)} />
         </>
       ),
+      closeLabel: 'Close find result',
     });
   }
 

@@ -11,7 +11,7 @@ import {
   ContextMenuTrigger,
   TooltipProvider,
 } from 'platform-bible-react';
-import { X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useRef } from 'react';
 import {
   COMBINED_BOOK,
@@ -28,8 +28,7 @@ import {
 } from './combined-editor.context';
 
 const STRINGS = {
-  closeOccurrences: 'Close occurrences',
-  backToProjectText: 'Back to project text',
+  close: 'Close',
   onlyGenesis: 'This sample project has text only in Genesis.',
 };
 
@@ -296,43 +295,94 @@ export function CombinedProjectText() {
 }
 
 /**
- * A takeover bar's labelled way back to the project text, as its ✕ does; it hides when the bar is
- * narrow, leaving the ✕.
+ * Previous or Next in a bar at the top of the project editor: an outline button whose text hides
+ * when the bar is narrow, leaving the arrow.
  */
-export function CloseOccurrencesButton({ title }: { title?: string }) {
-  const { showProjectText } = useCombinedEditor();
+export function BarStepButton({
+  direction,
+  label,
+  isDisabled = false,
+  onClick,
+}: {
+  direction: 'previous' | 'next';
+  label: string;
+  isDisabled?: boolean;
+  onClick: () => void;
+}) {
+  const text = <span className="tw:hidden tw:@lg:inline">{label}</span>;
   return (
     <Button
       variant="outline"
       size="sm"
-      className="tw:hidden tw:h-7 tw:@xl:inline-flex"
-      title={title}
-      onClick={showProjectText}
+      className="tw:h-7 tw:shrink-0"
+      aria-label={label}
+      title={label}
+      disabled={isDisabled}
+      onClick={onClick}
     >
-      {STRINGS.closeOccurrences}
+      {direction === 'previous' ? (
+        <>
+          <ArrowLeft />
+          {text}
+        </>
+      ) : (
+        <>
+          {text}
+          <ArrowRight />
+        </>
+      )}
     </Button>
   );
 }
 
+/** The bar's way back to the project text: ✕, or "Close …" and ✕ when asked and wide enough. */
+function BarCloseButton({ label, isLabelShown }: { label?: string; isLabelShown?: boolean }) {
+  const { showProjectText } = useCombinedEditor();
+  const closeLabel = label ?? STRINGS.close;
+  const icon = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={`tw:size-7 tw:shrink-0 ${isLabelShown ? 'tw:@xl:hidden' : ''}`}
+      aria-label={closeLabel}
+      title={closeLabel}
+      onClick={showProjectText}
+    >
+      <X className="tw:size-4" />
+    </Button>
+  );
+  if (!isLabelShown) return icon;
+  return (
+    <>
+      {icon}
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:hidden tw:h-7 tw:shrink-0 tw:@xl:inline-flex"
+        title={closeLabel}
+        onClick={showProjectText}
+      >
+        {closeLabel}
+        <X />
+      </Button>
+    </>
+  );
+}
+
+/** The bar at the top of the project editor: as tall as the side columns' headers, or taller. */
+const BAR_CLASS_NAME =
+  'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5';
+
 function ProjectTextOrTakeover() {
-  const { takeover, focus, showProjectText } = useCombinedEditor();
+  const { takeover, focus } = useCombinedEditor();
   if (!takeover && focus?.toolbar)
     return (
       <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5">
+        <div className={BAR_CLASS_NAME}>
           <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
             {focus.toolbar}
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="tw:size-7"
-            aria-label={STRINGS.backToProjectText}
-            title={STRINGS.backToProjectText}
-            onClick={showProjectText}
-          >
-            <X className="tw:size-4" />
-          </Button>
+          <BarCloseButton label={focus.closeLabel} />
         </div>
         <ChapterWithFocus />
       </div>
@@ -340,19 +390,10 @@ function ProjectTextOrTakeover() {
   if (!takeover) return <ChapterWithFocus />;
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-      <div className="tw:@container tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5">
+      <div className={BAR_CLASS_NAME}>
         <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{takeover.title}</div>
         {takeover.actions}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="tw:size-7"
-          aria-label={STRINGS.backToProjectText}
-          title={STRINGS.backToProjectText}
-          onClick={showProjectText}
-        >
-          <X className="tw:size-4" />
-        </Button>
+        <BarCloseButton label={takeover.closeLabel} isLabelShown={takeover.isCloseLabelShown} />
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
     </div>

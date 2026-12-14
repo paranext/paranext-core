@@ -6,6 +6,7 @@
  * or shows its comments, in Comments.
  */
 import {
+  Badge,
   Button,
   ContextMenu,
   ContextMenuContent,
@@ -16,7 +17,6 @@ import {
 import { Ban, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
-import { CloseOccurrencesButton } from '../combined-project-text.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
@@ -38,7 +38,6 @@ const STRINGS = {
   missingCount: ' · {count} missing',
   renderingsLabel: ' · Renderings: ',
   noRenderingsYet: 'none yet',
-  backToTextTooltip: 'Back to the project text (Esc)',
   addRendering: 'Add rendering',
   addRenderingTooltip: 'Add “{text}” as a rendering',
   selectWordsFirst: 'Select words in a verse below first',
@@ -99,7 +98,7 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
   );
 }
 
-/** Close occurrences and Add rendering, at the end of the takeover bar. */
+/** Add rendering, at the end of the takeover bar before its close button. */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();
   const term = findTerm(termId);
@@ -117,7 +116,6 @@ export function OccurrencesActions({ termId }: { termId: string }) {
   };
   return (
     <>
-      <CloseOccurrencesButton title={STRINGS.backToTextTooltip} />
       {/* The span carries the tooltip while the button is disabled. */}
       <span
         className="tw:inline-flex"
@@ -238,21 +236,6 @@ export function BiblicalTermOccurrences({ termId }: { termId: string }) {
 
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:font-sans">
-      <div className="tw:shrink-0 tw:border-b tw:px-4 tw:py-2 tw:text-xs tw:text-muted-foreground">
-        {fill(STRINGS.summary, {
-          count: term.verses.length,
-          verses: term.verses.length === 1 ? STRINGS.verse : STRINGS.verses,
-          book: COMBINED_BOOK_NAME,
-          chapter: COMBINED_CHAPTER,
-          ok: counts.ok,
-        })}
-        {missingCount > 0 && fill(STRINGS.missingCount, { count: missingCount })}
-        {STRINGS.renderingsLabel}
-        {renderings.length ? renderings.join('; ') : STRINGS.noRenderingsYet}
-      </div>
-      <h2 className="tw:m-0 tw:shrink-0 tw:border-b tw:px-4 tw:pt-3 tw:pb-2 tw:text-base tw:font-semibold">
-        {STRINGS.occurrences}
-      </h2>
       <div
         ref={listRef}
         role="listbox"
@@ -260,114 +243,127 @@ export function BiblicalTermOccurrences({ termId }: { termId: string }) {
         aria-label={STRINGS.occurrences}
         aria-activedescendant={`biblical-terms-occurrence-${currentVerse}`}
         onKeyDown={handleKeyDown}
-        className="tw:group/occurrences tw:min-h-0 tw:flex-1 tw:overflow-auto tw:pb-3 tw:outline-none"
+        className="tw:group/occurrences tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
       >
-        {term.verses.map((verse) => {
-          const text = verses[verse - 1] ?? '';
-          const status = occurrenceStatus(snap, term.id, verse, text);
-          const isCurrent = verse === currentVerse;
-          const ref = verseRef(verse);
-          let statusIcon = <CircleCheck className="tw:size-4 tw:text-green-700" />;
-          if (status === 'missing')
-            statusIcon = <CircleX className="tw:size-4 tw:text-destructive" />;
-          if (status === 'denied')
-            statusIcon = <Ban className="tw:size-4 tw:text-muted-foreground" />;
-          const threadCount = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse).length;
-          const renderingInVerse = findRenderings(text, renderings)[0];
-          return (
-            <ContextMenu key={verse}>
-              <ContextMenuTrigger asChild>
-                {/* Keyboard selection is the listbox's (arrow keys); a click selects the verse too. */}
-                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
-                <div
-                  id={`biblical-terms-occurrence-${verse}`}
-                  data-occurrence={verse}
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={isCurrent}
-                  onClick={() => {
-                    if (!document.getSelection()?.isCollapsed) return;
-                    selectVerse(verse, false);
-                  }}
-                  onContextMenu={(event) => {
-                    const selection = document.getSelection();
-                    const isInThisVerse =
-                      !!selection?.anchorNode && event.currentTarget.contains(selection.anchorNode);
-                    setNoteAnchor(isInThisVerse ? selectedVerseWords() : '');
-                    setCurrentVerse(verse);
-                  }}
-                  className={`tw:grid tw:grid-cols-[2rem_minmax(0,1fr)] tw:gap-x-1.5 tw:border-s-[3px] tw:border-b tw:py-2.5 tw:ps-3 tw:pe-5 ${
-                    isCurrent
-                      ? 'tw:border-s-primary tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring/60 tw:group-focus-within/occurrences:ring-inset'
-                      : 'tw:border-s-transparent tw:hover:bg-muted/50'
-                  }`}
-                >
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="tw:size-7"
-                    aria-label={STRINGS[status]}
-                    title={STRINGS[status]}
-                    aria-disabled={status === 'found'}
+        <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-1 tw:px-3 tw:py-3">
+          <p className="tw:m-0 tw:px-3 tw:pb-2 tw:text-xs tw:text-muted-foreground">
+            {fill(STRINGS.summary, {
+              count: term.verses.length,
+              verses: term.verses.length === 1 ? STRINGS.verse : STRINGS.verses,
+              book: COMBINED_BOOK_NAME,
+              chapter: COMBINED_CHAPTER,
+              ok: counts.ok,
+            })}
+            {missingCount > 0 && fill(STRINGS.missingCount, { count: missingCount })}
+            {STRINGS.renderingsLabel}
+            {renderings.length ? renderings.join('; ') : STRINGS.noRenderingsYet}
+          </p>
+          {term.verses.map((verse) => {
+            const text = verses[verse - 1] ?? '';
+            const status = occurrenceStatus(snap, term.id, verse, text);
+            const isCurrent = verse === currentVerse;
+            const ref = verseRef(verse);
+            let statusIcon = <CircleCheck className="tw:size-4 tw:text-green-700" />;
+            if (status === 'missing')
+              statusIcon = <CircleX className="tw:size-4 tw:text-destructive" />;
+            if (status === 'denied')
+              statusIcon = <Ban className="tw:size-4 tw:text-muted-foreground" />;
+            const threadCount = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse).length;
+            const renderingInVerse = findRenderings(text, renderings)[0];
+            return (
+              <ContextMenu key={verse}>
+                <ContextMenuTrigger asChild>
+                  {/* Keyboard selection is the listbox's (arrow keys); a click selects the verse too. */}
+                  {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
+                  <div
+                    id={`biblical-terms-occurrence-${verse}`}
+                    data-occurrence={verse}
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={isCurrent}
                     onClick={() => {
-                      setCurrentVerse(verse);
-                      if (status !== 'found') toggleDenied(verse);
+                      if (!document.getSelection()?.isCollapsed) return;
+                      selectVerse(verse, false);
                     }}
+                    onContextMenu={(event) => {
+                      const selection = document.getSelection();
+                      const isInThisVerse =
+                        !!selection?.anchorNode &&
+                        event.currentTarget.contains(selection.anchorNode);
+                      setNoteAnchor(isInThisVerse ? selectedVerseWords() : '');
+                      setCurrentVerse(verse);
+                    }}
+                    className={`tw:flex tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 ${
+                      isCurrent
+                        ? 'tw:bg-muted tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring/60 tw:group-focus-within/occurrences:ring-inset'
+                        : 'tw:hover:bg-muted/60'
+                    }`}
                   >
-                    {statusIcon}
-                  </Button>
-                  <div>
-                    <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
-                      <button
-                        type="button"
-                        className="tw:rounded-sm tw:text-sm tw:font-semibold tw:text-primary tw:underline tw:underline-offset-2 tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none"
-                        title={fill(STRINGS.goToVerse, { ref })}
-                        onClick={() => goToVerse(verse)}
-                      >
-                        {ref}
-                      </button>
-                      {status === 'denied' && (
-                        <span className="tw:rounded-full tw:border tw:px-2 tw:text-[11px] tw:font-semibold tw:text-muted-foreground">
-                          {STRINGS.deniedTag}
-                        </span>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      className="tw:w-20 tw:shrink-0 tw:rounded-sm tw:pt-0.5 tw:text-start tw:text-xs tw:font-medium tw:text-muted-foreground tw:hover:text-foreground tw:hover:underline tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none"
+                      title={fill(STRINGS.goToVerse, { ref })}
+                      onClick={() => goToVerse(verse)}
+                    >
+                      {ref}
+                    </button>
                     <p
                       data-occurrence-text
-                      className="tw:mt-0.5 tw:mb-0 tw:cursor-text tw:font-serif tw:text-base tw:leading-relaxed tw:select-text"
+                      className="tw:m-0 tw:min-w-0 tw:flex-1 tw:cursor-text tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
                     >
                       <MarkedVerse text={text} renderings={renderings} />
+                      {status === 'denied' && (
+                        <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
+                          {STRINGS.deniedTag}
+                        </Badge>
+                      )}
                     </p>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="tw:-my-0.5 tw:size-7 tw:shrink-0"
+                      aria-label={STRINGS[status]}
+                      title={STRINGS[status]}
+                      aria-disabled={status === 'found'}
+                      onClick={() => {
+                        setCurrentVerse(verse);
+                        if (status !== 'found') toggleDenied(verse);
+                      }}
+                    >
+                      {statusIcon}
+                    </Button>
                   </div>
-                </div>
-              </ContextMenuTrigger>
-              <ContextMenuContent>
-                <ContextMenuItem
-                  onSelect={() =>
-                    requestComments({
-                      kind: 'new',
-                      chapter: COMBINED_CHAPTER,
-                      verse,
-                      anchorText:
-                        noteAnchor ||
-                        (renderingInVerse
-                          ? text.slice(renderingInVerse.start, renderingInVerse.end)
-                          : undefined),
-                      draft: fill(STRINGS.noteDraft, { gloss: term.gloss, lemma: term.lemma }),
-                    })
-                  }
-                >
-                  {STRINGS.insertNote}
-                </ContextMenuItem>
-                {threadCount > 0 && (
-                  <ContextMenuItem onSelect={() => openVerseComments(commentSummaries, verse, {})}>
-                    {fill(STRINGS.showComments, { count: threadCount })}
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem
+                    onSelect={() =>
+                      requestComments({
+                        kind: 'new',
+                        chapter: COMBINED_CHAPTER,
+                        verse,
+                        anchorText:
+                          noteAnchor ||
+                          (renderingInVerse
+                            ? text.slice(renderingInVerse.start, renderingInVerse.end)
+                            : undefined),
+                        draft: fill(STRINGS.noteDraft, { gloss: term.gloss, lemma: term.lemma }),
+                      })
+                    }
+                  >
+                    {STRINGS.insertNote}
                   </ContextMenuItem>
-                )}
-              </ContextMenuContent>
-            </ContextMenu>
-          );
-        })}
+                  {threadCount > 0 && (
+                    <ContextMenuItem
+                      onSelect={() => openVerseComments(commentSummaries, verse, {})}
+                    >
+                      {fill(STRINGS.showComments, { count: threadCount })}
+                    </ContextMenuItem>
+                  )}
+                </ContextMenuContent>
+              </ContextMenu>
+            );
+          })}
+        </div>
       </div>
       <div className="tw:shrink-0 tw:border-t tw:px-4 tw:py-1.5 tw:text-xs tw:text-muted-foreground">
         {STRINGS.help}

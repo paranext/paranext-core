@@ -18,6 +18,7 @@ import { ChevronLeft, ChevronRight, RotateCcw, Tag } from 'lucide-react';
 import { Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
+import { BarStepButton } from '../combined-project-text.component';
 import {
   type BookText,
   byChapter,
@@ -40,6 +41,9 @@ import {
 
 export const VERSION_HISTORY_STRINGS = {
   previousVersion: 'Previous version',
+  newerVersion: 'Newer version',
+  olderVersion: 'Older version',
+  closeVersionHistory: 'Close version history',
   nextVersion: 'Next version',
   noEarlierVersion: 'No earlier version in the list',
   noLaterVersion: 'No later version in the list',
@@ -251,11 +255,11 @@ export function VersionSummary({
 function HeadlineSummary({ version }: { version: Version }) {
   const history = useHistoryState();
   return (
-    <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:text-sm tw:font-normal">
+    <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:items-stretch tw:text-center tw:text-sm tw:font-normal">
       <span className="tw:min-h-5 tw:truncate tw:font-semibold" title={version.name}>
         {version.name}
       </span>
-      <span className="tw:@container tw:flex tw:min-w-0 tw:items-center tw:gap-2 tw:whitespace-nowrap">
+      <span className="tw:@container tw:flex tw:min-w-0 tw:items-center tw:justify-center tw:gap-2 tw:whitespace-nowrap">
         <span className="tw:shrink-0 tw:tabular-nums">{formatWhen(version.time)}</span>
         <span
           className="tw:flex tw:min-w-0 tw:items-center tw:gap-1.5 tw:font-medium"
@@ -265,7 +269,7 @@ function HeadlineSummary({ version }: { version: Version }) {
           <span className="tw:hidden tw:truncate tw:@min-[14rem]:inline">{version.user}</span>
         </span>
       </span>
-      <span className="tw:flex tw:min-w-0 tw:items-center tw:gap-1.5 tw:whitespace-nowrap">
+      <span className="tw:flex tw:min-w-0 tw:items-center tw:justify-center tw:gap-1.5 tw:whitespace-nowrap">
         <ChangeText version={version} className="tw:min-w-0 tw:truncate" />
         {isLatestVersion(history, version) && <CurrentVersionBadge />}
       </span>
@@ -283,6 +287,7 @@ export function useSelectVersion() {
         cardId: versionId,
         // The headline holds the version's actions itself, between the version and the right arrow.
         title: <VersionHeadline versionId={versionId} />,
+        closeLabel: STRINGS.closeVersionHistory,
         content: <VersionText versionId={versionId} />,
       }),
     [showTakeover],
@@ -335,22 +340,27 @@ export function StepVersionButton({
 /** The takeover's heading: the selected version between the two big arrows. */
 function VersionHeadline({ versionId }: { versionId: string }) {
   const history = useHistoryState();
+  const { location } = useCombinedEditor();
   const selectVersion = useSelectVersion();
   const version = findVersion(history, versionId);
   if (!version) return undefined;
+  const newer = neighborVersion(history, location.chapter, versionId, 1);
+  const older = neighborVersion(history, location.chapter, versionId, -1);
   return (
-    <div className="tw:flex tw:items-center tw:gap-2">
-      <StepVersionButton
-        versionId={versionId}
-        direction={1}
-        onStep={(next) => selectVersion(next.id)}
+    <div className="tw:flex tw:w-full tw:items-center tw:gap-2">
+      <BarStepButton
+        direction="previous"
+        label={STRINGS.newerVersion}
+        isDisabled={!newer}
+        onClick={() => newer && selectVersion(newer.id)}
       />
       <HeadlineSummary version={version} />
       <VersionActions versionId={versionId} isIconOnly />
-      <StepVersionButton
-        versionId={versionId}
-        direction={-1}
-        onStep={(next) => selectVersion(next.id)}
+      <BarStepButton
+        direction="next"
+        label={STRINGS.olderVersion}
+        isDisabled={!older}
+        onClick={() => older && selectVersion(older.id)}
       />
     </div>
   );

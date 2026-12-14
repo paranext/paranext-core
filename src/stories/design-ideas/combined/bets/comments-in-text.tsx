@@ -12,7 +12,6 @@
  * draws above the text while the focus shows ({@link ThreadStepper}, {@link NewCommentTitle}).
  */
 import { Button, Textarea } from 'platform-bible-react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
@@ -37,6 +36,7 @@ import {
   ThreadIcon,
   WARNING_BORDER,
 } from './comments-thread';
+import { BarStepButton } from '../combined-project-text.component';
 
 const STRINGS = {
   open: 'Open',
@@ -74,29 +74,21 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
   };
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        className="tw:h-7"
-        disabled={isDisabled}
+      <BarStepButton
+        direction="previous"
+        label={STRINGS.previous}
+        isDisabled={isDisabled}
         onClick={() => step(-1)}
-      >
-        <ArrowLeft />
-        {STRINGS.previous}
-      </Button>
+      />
       <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
         {at >= 0 && STRINGS.position(at + 1, listedIds.length)}
       </span>
-      <Button
-        variant="outline"
-        size="sm"
-        className="tw:h-7"
-        disabled={isDisabled}
+      <BarStepButton
+        direction="next"
+        label={STRINGS.next}
+        isDisabled={isDisabled}
         onClick={() => step(1)}
-      >
-        {STRINGS.next}
-        <ArrowRight />
-      </Button>
+      />
     </>
   );
 }

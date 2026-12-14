@@ -14,7 +14,7 @@ try{var rs=history.replaceState;history.replaceState=function(){try{return rs.ap
 // Theme: the same state and channel event the Storybook toolbar uses (platform-bible-react's
 // .storybook/theme-apply.ts), so the preview's theme decorator applies it.
 var THEME_KEY='platform-bible-storybook-theme',THEME_EVENT='platform-bible/storybook-theme-changed';
-function readTheme(){try{var v=JSON.parse(localStorage.getItem(THEME_KEY)||'null');if(v&&v.family&&v.colorScheme)return v}catch(e){}return {family:'platform',colorScheme:'light'}}
+function readTheme(){try{var v=JSON.parse(localStorage.getItem(THEME_KEY)||'null');if(v&&v.family&&v.colorScheme)return v}catch(e){}return {family:'paratext',colorScheme:'light'}}
 function applyTheme(state){
   try{localStorage.setItem(THEME_KEY,JSON.stringify(state))}catch(e){}
   var ch=window.__STORYBOOK_ADDONS_CHANNEL__;

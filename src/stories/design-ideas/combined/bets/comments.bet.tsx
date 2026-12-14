@@ -566,6 +566,7 @@ function CommentsController() {
           <InTextThreadCard key={`${thread.id}-${Date.now()}`} threadId={thread.id} />
         ) : undefined,
         toolbar: isInText ? <ThreadStepper threadId={thread.id} /> : undefined,
+        closeLabel: 'Close comment',
         isUndimmedOnHover: true,
         // Replying in the thread under the verse is work inside the range.
         endsOnClick: isInText ? 'outsideRange' : 'anywhere',
@@ -620,6 +621,7 @@ function CommentsController() {
       // A new key each time: the comment box takes the focus afresh.
       annotation: <InTextNewCommentCard key={Date.now()} />,
       toolbar: <NewCommentTitle chapter={chapter} verse={verse} />,
+      closeLabel: 'Close new comment',
       isOutsideDimmed: false,
       endsOnClick: 'outsideRange',
     });
