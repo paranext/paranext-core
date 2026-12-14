@@ -165,6 +165,12 @@ describe('computeTabRun', () => {
     expect(result).toEqual({ start: 2, end: 3, isOverflowing: true });
   });
 
+  it('reports no overflow when the only tab is wider than the room and so is the whole run', () => {
+    const result = computeTabRun(input({ tabs: tabs(1), activeKey: 't1', roomPx: 50 }));
+
+    expect(result).toEqual({ start: 0, end: 1, isOverflowing: false });
+  });
+
   it('fits more tabs when their floors are short', () => {
     const mixed = [
       { key: 't1', floor: FLOOR },

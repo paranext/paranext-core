@@ -104,5 +104,6 @@ export function computeTabRun({
     used += widthAt(start);
   }
 
-  return { start, end, isOverflowing: true };
+  // A run that still covers every tab (one tab wider than the room) leaves nothing to list.
+  return { start, end, isOverflowing: end - start < count };
 }
