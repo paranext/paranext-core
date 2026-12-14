@@ -34,6 +34,8 @@ Capture each section that is present:
   must-haves non-negotiables). The PRD does not number them: number them in PRD order — `NN-1…`
   for must-haves, `NTH-1…` for nice-to-haves — and keep the PRD's own wording. These IDs are
   load-bearing: the kickoff's scopes, its coverage table and the Jira tickets all reference them.
+  On a `paratext-bet-pitch` page a nice-to-have is marked `~`, and an item added during the build
+  carries the same mark.
 - **Replicate or Reimagine** — the page's label: Replicate keeps Paratext 9's design plus the
   changes it names, so Paratext 9 is the spec; Reimagine is a fresh design.
 - **What changes** — one row per change from Paratext 9, with its id (`C1…`) when the page has
@@ -122,6 +124,7 @@ Return one markdown block:
 
 ```
 ## Normalized PRD: {problem name}
+- Status: {as the page states it, or "not stated"}   APM: {name, or "not stated"}
 - Appetite: {time box}   Category: {category}   Complexity: {…}
 - Problem: {1-2 sentences}
 
