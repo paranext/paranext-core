@@ -54,7 +54,9 @@ readable top is in addition to the detail below, never a replacement for it.
   rewritten to that rule if it isn't already). Description: the Summary paragraph, then these
   sections in order:
   - **User Story** — persona-framed, naming in words the requirements it serves, with their IDs
-    in brackets: `…so the zoom level she set survives a restart (NN-3)`.
+    in brackets: `…so the zoom level she set survives a restart (NN-3)`. For a spike, refactor or
+    condition row, it names the must-have it serves instead of a persona ("So that NN-1 can ship,
+    …").
   - **Description** — what a user can do once it's done, what it delivers end to end, and what it
     leaves to other scopes.
   - **Implementation Ideas** — the concrete pointers from the kickoff file (file and function or
@@ -100,7 +102,7 @@ readable top is in addition to the detail below, never a replacement for it.
    type that already *is* this whole bet — an epic, or a ticket that stands for it, such as one the
    kickoff file's **What already exists** marks as a parent candidate — is a candidate parent; read each candidate through `executeRead` (`getJiraIssue`, `responseFields:
    ["fields.issuetype.name", "fields.issuetype.hierarchyLevel", "fields.status.statusCategory.name",
-   "fields.assignee", "fields.reporter"]`) and offer only those that can take children:
+   "fields.assignee", "fields.reporter", "fields.created"]`) and offer only those that can take children:
    `hierarchyLevel` `1` (Epic) takes Combined children, `0` (Combined, Dev Task, UX Task, Bug) takes
    Sub-tasks; Initiative, Sub-task and anything in the Done category cannot be the parent. Name the
    candidates in the question with their type and status; when none stands for the whole bet, say

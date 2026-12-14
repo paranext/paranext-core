@@ -17,12 +17,17 @@ Write, or any file-modifying tools, and never write to Jira.**
   run **in parallel** with PT9 archaeology, so work from the PRD summary; a `pt9-archaeologist`
   behavior digest is **optional** and often not yet available — if one is provided, use it to
   sharpen the reuse-vs-build judgment for that aspect.
+- Optional: `ROOT:` the repos root (use it as `{ROOT}` below); the rough slices; and an "already
+  established, do not redo" list — what the PRD's research, the Tech Lead's notes and the pod's
+  spikes found, and the tickets the pod already knows. Don't re-investigate those; report only what
+  adds to or contradicts them.
 
 ## The constellation (read live; degrade gracefully)
 
-Sibling checkouts of paranext-core, all under one root — **`{ROOT}` = the parent directory of
-the paranext-core checkout** (`git rev-parse --show-toplevel`, up one level), or `PT_REPOS_ROOT`
-when set. **Each repo lays out differently — the layout column drives every recipe below:**
+Sibling checkouts of paranext-core, all under one root — **`{ROOT}` = the `ROOT:` given in your
+prompt**; without one, the parent directory of the main paranext-core checkout (`git rev-parse
+--path-format=absolute --git-common-dir`, up two levels — right from a worktree too), or
+`PT_REPOS_ROOT` when set. **Each repo lays out differently — the layout column drives every recipe below:**
 
 | Repo | Role | Layout (where code lives) |
 | --- | --- | --- |

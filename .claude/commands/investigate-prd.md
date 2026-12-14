@@ -126,8 +126,9 @@ don't re-read the whole PRD's area: investigate the named questions the facts pi
   most one follow-up dispatch, for the misses a read can settle; a miss that needs a build or a
   live run goes to the kickoff file as an unknown.
 
-Each prompt ends with "Follow the instructions in your agent definition exactly. Return output in
-the specified format." **Spot-check every agent finding you rely on** — read the cited code, or
+Each prompt gives `ROOT: {ROOT}` as resolved under **Repo access**, and ends with "Follow the
+instructions in your agent definition exactly. Return output in the specified format."
+**Spot-check every agent finding you rely on** — read the cited code, or
 the release or ticket — before it enters the kickoff file; agents are confidently wrong at times.
 A fact nobody can settle by reading goes in the kickoff file's **Unknowns** with the measurement
 that would settle it, never as a question to the pod.
@@ -179,7 +180,9 @@ Silence is not sign-off; a ruling not signed off is a question again.
 **No one to answer** (headless or scripted): without the PRD and the notes folder in the
 arguments, stop. Otherwise ask nothing. Rulings from facts are still made, but recorded as
 "proposed, not signed off"; every question for the pod is recorded as "unanswered"; the scopes are
-a draft; and the kickoff file's `Status:` is `Draft — not signed off`.
+a draft; and the kickoff file's `Status:` is `Draft — not signed off`. An unreachable repo does
+not stop the run: go on degraded and name the gap. Write only the kickoff file and the
+questionnaire: no glossary entry, no Architecture-Decisions entry.
 
 ## Step 5: Slice the scopes
 
@@ -195,8 +198,8 @@ Scopes follow the tracer-bullet rules of the plugin's `to-tickets` skill:
 - **Blocking edges**: each scope names the scopes that must finish before it can start, or "none".
 - **Coverage is the contract**: every `NN` is delivered by at least one scope (a gap means the
   slicing is wrong or the APM must be asked — say which); every `NTH` is inside a scope or listed
-  "cut first". A designed item with no rank is in no scope until the APM ranks it (`Waits on:
-  Q-n`).
+  "cut first". A designed item with no rank is in no scope until the APM ranks it: list it in the
+  Coverage table as its own row, Scope(s) "none — waits on Q-n".
 - **An existing ticket is not a new scope.** One the scout found that owns one scope's work is
   named in that scope: `Existing ticket: PT-XXXX (duplicate|overlap)`. A ticket that spans several
   scopes — an umbrella for the bet — is a parent candidate, not a duplicate: name it in **What
@@ -220,7 +223,8 @@ propose the correction.
 ## Step 6: Write the kickoff file and the APM questionnaire
 
 Write `<notes>/<YYYY-MM-DD>-kickoff.md` (use `None.` for empty sections). Carry over from an
-earlier kickoff file every `Parent ticket:`, `Tickets created earlier:` and `Run stopped` line,
+earlier kickoff file — or, when updating today's file after `/prd-to-jira` has run on it, from the
+file itself — every `Parent ticket:`, `Tickets created earlier:` and `Run stopped` line,
 directly above the new scope table, putting scope keys on one `Tickets created earlier:` line
 rather than on the new rows (the scopes may have changed); `/prd-to-jira`'s next run starts its
 search from them.
@@ -294,8 +298,10 @@ skill: a purpose line (what rides on the answers), From / To / how the answers w
 paragraph of context for someone who wasn't in the room, how to answer (partial answers welcome),
 then the questions numbered `Q-n` as in **Questions**, most important first, one idea each, a short
 "why this matters" only where a question could be misread, and an answer space under each. Keep
-it short: a product question with a sensible default goes instead in a closing list, "We'll do this
-unless you say otherwise", one line each. End with "Anything else?". Product language only. It is
+it short: a product question where the pod has a clear proposal goes instead in a closing list,
+"Our proposal — confirm or change", one line each with its `Q-n`, answerable with one word. A
+proposal is not an answer: its `Q-n` stays open in **Questions**, and any scope it would change
+keeps its `Waits on: Q-n`, until the APM replies. No reply is no decision. End with "Anything else?". Product language only. It is
 the pod's to send (the PRD page's comments or the bet's thread); never post it.
 
 ## Step 7: Checkpoint and sign-off

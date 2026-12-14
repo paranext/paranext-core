@@ -49,7 +49,7 @@ Capture each section that is present:
   about how Paratext 9 behaves (a feature it supposedly has, a key binding, an option list, a
   workflow). Record each one verbatim (tight paraphrase is fine) with the PRD section it appears
   in, numbered `PC-1…`. PRDs routinely misdescribe PT9 — these claims get verified against PT9
-  source during `/investigate-prd` when a scope depends on them.
+  source during `/investigate-prd` when a slice depends on them.
 - **Shaped Solution** — how it works, key interactions, **rabbit holes** (risky work + the
   decided approach).
 - **Risks** — value / usability / feasibility / viability.
@@ -111,7 +111,7 @@ For each unresolved gap, emit a CLARIFICATION block:
 **Section**: {which PRD section has the issue}
 **Issue**: {what is unclear or missing}
 **Impact**: {how this affects the investigation}
-**Audience**: {product | engineering} — product = the APM's call (what a must-have means, scope,
+**Audience**: {product | engineering | other — name the owner} — product = the APM's call (what a must-have means, scope,
 intent, priority), answerable without reading code; engineering = the pod's, needs code knowledge.
 **Suggested resolution**: {if applicable}
 ```
@@ -155,6 +155,7 @@ Return one markdown block:
 ### Open points and questions
 - Answered: {question} → {answer, who, when}
 - Still open: {question} ({who it is waiting on})
+- Open technical: {question}
 
 ## Aspect breakdown
 | Aspect | Origin | PT9 form / category | Summary | Covers |
