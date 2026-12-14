@@ -7,7 +7,8 @@ input=$(cat)
 
 # Parse JSON via Node (statusline.js explains why it is a separate file),
 # emitting one field per line.
-node_output=$(node "$(dirname "$0")/statusline.js" <<< "$input")
+node_ok=1
+node_output=$(node "$(dirname "$0")/statusline.js" <<< "$input") || node_ok=0
 
 {
   IFS= read -r MODEL
@@ -16,6 +17,10 @@ node_output=$(node "$(dirname "$0")/statusline.js" <<< "$input")
   IFS= read -r USED
   IFS= read -r CWD
 } <<< "$node_output"
+
+# Node's error goes to stderr, which the status line never shows, so put the
+# failure where the model name goes instead of silently showing the defaults.
+[ "$node_ok" = 1 ] || MODEL="statusline: node failed"
 
 # Default values for robustness when node output is empty (node absent)
 PCT=${PCT:-0}
