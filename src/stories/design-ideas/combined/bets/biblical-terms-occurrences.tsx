@@ -13,9 +13,10 @@ import {
   ContextMenuTrigger,
   sonner,
 } from 'platform-bible-react';
-import { ArrowLeft, Ban, CircleCheck, CircleX, Plus } from 'lucide-react';
+import { Ban, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
+import { CloseOccurrencesButton } from '../combined-project-text.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
@@ -37,7 +38,6 @@ const STRINGS = {
   missingCount: ' · {count} missing',
   renderingsLabel: ' · Renderings: ',
   noRenderingsYet: 'none yet',
-  backToText: 'Back to text',
   backToTextTooltip: 'Back to the project text (Esc)',
   addRendering: 'Add rendering',
   addRenderingTooltip: 'Add “{text}” as a rendering',
@@ -99,9 +99,8 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
   );
 }
 
-/** Back to text and Add rendering, at the end of the takeover bar. */
+/** Close occurrences and Add rendering, at the end of the takeover bar. */
 export function OccurrencesActions({ termId }: { termId: string }) {
-  const { showProjectText } = useCombinedEditor();
   const snap = useTermsStore();
   const term = findTerm(termId);
   const text = snap.pendingRendering;
@@ -118,16 +117,7 @@ export function OccurrencesActions({ termId }: { termId: string }) {
   };
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        className="tw:h-7"
-        title={STRINGS.backToTextTooltip}
-        onClick={showProjectText}
-      >
-        <ArrowLeft />
-        {STRINGS.backToText}
-      </Button>
+      <CloseOccurrencesButton title={STRINGS.backToTextTooltip} />
       {/* The span carries the tooltip while the button is disabled. */}
       <span
         className="tw:inline-flex"

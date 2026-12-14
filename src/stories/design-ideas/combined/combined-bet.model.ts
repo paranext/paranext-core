@@ -14,6 +14,8 @@ export type BetTab = {
   replacesWebViewType?: string;
   /** Placed after every other tab of the column, bets' tabs included, in the bets' order. */
   isLast?: boolean;
+  /** Placed right after the tab with this web view type (whether a bet replaced it or not). */
+  insertsAfterWebViewType?: string;
   /**
    * With `replacesWebViewType`: keep the replaced tab (its id, title and icon) and swap only its
    * content.

@@ -28,6 +28,7 @@ import {
 } from './combined-editor.context';
 
 const STRINGS = {
+  closeOccurrences: 'Close occurrences',
   backToProjectText: 'Back to project text',
   onlyGenesis: 'This sample project has text only in Genesis.',
 };
@@ -294,6 +295,25 @@ export function CombinedProjectText() {
   );
 }
 
+/**
+ * A takeover bar's labelled way back to the project text, as its ✕ does; it hides when the bar is
+ * narrow, leaving the ✕.
+ */
+export function CloseOccurrencesButton({ title }: { title?: string }) {
+  const { showProjectText } = useCombinedEditor();
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="tw:hidden tw:h-7 tw:@xl:inline-flex"
+      title={title}
+      onClick={showProjectText}
+    >
+      {STRINGS.closeOccurrences}
+    </Button>
+  );
+}
+
 function ProjectTextOrTakeover() {
   const { takeover, focus, showProjectText } = useCombinedEditor();
   if (!takeover && focus?.toolbar)
@@ -320,7 +340,7 @@ function ProjectTextOrTakeover() {
   if (!takeover) return <ChapterWithFocus />;
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-      <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5">
+      <div className="tw:@container tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5">
         <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{takeover.title}</div>
         {takeover.actions}
         <Button

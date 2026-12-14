@@ -51,7 +51,7 @@ import { newProjectBet } from './combined/bets/new-project.bet';
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
   exegeticalBet,
-  // Biblical terms and the Checking Assistant go last in column 3, in this order.
+  // Biblical terms goes last in column 3; the Checking Assistant follows Comments.
   biblicalTermsBet,
   checkingAssistantBet,
   versionHistoryBet,
@@ -81,24 +81,34 @@ function withBetTabs(
 ): CurrentAppShellPanel {
   let tabs = [...panel.tabs];
   const lastTabs: CurrentAppShellTab[] = [];
-  betTabs.forEach(({ tab, replacesWebViewType, replacesContentOnly, isLast }) => {
-    // Dock tabs have no tooltip provider of their own, and bets' tabs use tooltips.
-    const shellTab: CurrentAppShellTab = {
-      isClosable: false,
-      ...tab,
-      content: <TooltipProvider>{tab.content}</TooltipProvider>,
-    };
-    const replaced = replacesWebViewType
-      ? tabs.findIndex((existing) => webViewTypeOf(existing) === replacesWebViewType)
-      : -1;
-    if (replaced >= 0) {
-      const existing = tabs[replaced];
-      tabs[replaced] =
-        replacesContentOnly && 'webViewType' in existing
-          ? { ...existing, content: shellTab.content }
-          : shellTab;
-    } else if (isLast) lastTabs.push(shellTab);
-    else tabs = [...tabs, shellTab];
+  const tabsAfter: { tab: CurrentAppShellTab; webViewType: string }[] = [];
+  betTabs.forEach(
+    ({ tab, replacesWebViewType, replacesContentOnly, isLast, insertsAfterWebViewType }) => {
+      // Dock tabs have no tooltip provider of their own, and bets' tabs use tooltips.
+      const shellTab: CurrentAppShellTab = {
+        isClosable: false,
+        ...tab,
+        content: <TooltipProvider>{tab.content}</TooltipProvider>,
+      };
+      const replaced = replacesWebViewType
+        ? tabs.findIndex((existing) => webViewTypeOf(existing) === replacesWebViewType)
+        : -1;
+      if (replaced >= 0) {
+        const existing = tabs[replaced];
+        tabs[replaced] =
+          replacesContentOnly && 'webViewType' in existing
+            ? { ...existing, content: shellTab.content }
+            : shellTab;
+      } else if (insertsAfterWebViewType)
+        tabsAfter.push({ tab: shellTab, webViewType: insertsAfterWebViewType });
+      else if (isLast) lastTabs.push(shellTab);
+      else tabs = [...tabs, shellTab];
+    },
+  );
+  tabsAfter.forEach(({ tab, webViewType }) => {
+    const at = tabs.findIndex((existing) => webViewTypeOf(existing) === webViewType);
+    if (at >= 0) tabs.splice(at + 1, 0, tab);
+    else tabs.push(tab);
   });
   return { ...panel, tabs: [...tabs, ...lastTabs] };
 }

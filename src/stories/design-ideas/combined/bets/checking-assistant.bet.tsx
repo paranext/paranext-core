@@ -227,7 +227,12 @@ function SetupStatusLine({ store }: { store: CheckingStore }) {
   const setRunAnyway = (isRunAnyway: boolean) =>
     store.update((current) => ({ ...current, isRunAnyway }));
   return (
-    <div className="tw:space-y-1 tw:rounded-lg tw:border tw:bg-muted/30 tw:p-2 tw:text-sm">
+    // A banner across the whole tab, set apart from the result cards below it.
+    <div
+      className={`tw:-mx-2 tw:-mt-2 tw:space-y-1 tw:border-b tw:px-3 tw:py-2 tw:text-sm ${
+        issues.length > 0 ? 'tw:bg-amber-500/10' : 'tw:bg-muted/50'
+      }`}
+    >
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">{line}</div>
       {waiting.length > 0 && (
         <p className="tw:text-xs tw:text-muted-foreground">
@@ -417,7 +422,7 @@ export const checkingAssistantBet: CombinedBet = {
   tabs: [
     {
       column: 'resources',
-      isLast: true,
+      insertsAfterWebViewType: 'legacyCommentManager.commentListPanel',
       tab: {
         id: CHECKING_ASSISTANT_TAB_ID,
         tabTitle: STRINGS.tabTitle,

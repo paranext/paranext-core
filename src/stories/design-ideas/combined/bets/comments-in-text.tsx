@@ -84,11 +84,9 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         <ArrowLeft />
         {STRINGS.previous}
       </Button>
-      {at >= 0 && (
-        <span className="tw:text-xs tw:text-muted-foreground">
-          {STRINGS.position(at + 1, listedIds.length)}
-        </span>
-      )}
+      <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+        {at >= 0 && STRINGS.position(at + 1, listedIds.length)}
+      </span>
       <Button
         variant="outline"
         size="sm"

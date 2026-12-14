@@ -153,22 +153,31 @@ function CheckingResultToolbar({
   const source = result.kind === 'basic' ? basicCheckName(result.check) : result.lens;
   return (
     <>
-      <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-sm tw:font-medium">
-        {verseRef(result.verse)} · {source}
-      </span>
       <Button
         variant="outline"
         size="sm"
+        className="tw:h-7"
         disabled={!previous}
         onClick={() => previous && open(previous)}
       >
         <ArrowLeft />
         {STRINGS.previous}
       </Button>
-      <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground">
-        {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
+      <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center">
+        <span className="tw:text-sm tw:font-medium">
+          {verseRef(result.verse)} · {source}
+        </span>
+        <span className="tw:ms-2 tw:text-xs tw:text-muted-foreground">
+          {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
+        </span>
       </span>
-      <Button variant="outline" size="sm" disabled={!next} onClick={() => next && open(next)}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:h-7"
+        disabled={!next}
+        onClick={() => next && open(next)}
+      >
         {STRINGS.next}
         <ArrowRight />
       </Button>
