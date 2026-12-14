@@ -6,8 +6,8 @@
  * is a card that stays a summary: its tag icon, reference, author and assignee, the words it is
  * anchored to in context, and its last comment (a conflict's current verse). Replying, assigning,
  * resolving and a conflict's choice of which change to keep (which changes the project text) happen
- * in the thread shown in the text, or in the comment window: "Open" opens the thread there, a
- * dialog that also starts new comments.
+ * in the thread shown in the text, or in a large modal dialog that "Open" opens it in. New comments
+ * start in the comment window, a dialog that keeps the text behind it usable.
  *
  * In the project text, each unresolved thread shows its icon before the words it is anchored to
  * (underlined, except a conflict's). Selecting a card, or clicking an icon, dims the text around
@@ -99,6 +99,7 @@ import {
   type CommentWindowState,
 } from './comments-window';
 import { InTextThreadCard } from './comments-in-text';
+import { CommentThreadDialog } from './comments-thread-dialog';
 import { type CommentsActions, publishCommentsLive, type ReplyDraft } from './comments-live.store';
 
 const STRINGS = {
@@ -382,6 +383,10 @@ function CommentsPanel() {
   const selectedId =
     editorCardId && editorCardId !== NEW_COMMENT_CARD_ID ? editorCardId : selectedElsewhereId;
   const selectedThread = threads.find((thread) => thread.id === selectedId);
+  const windowThread =
+    commentWindow?.kind === 'thread'
+      ? threads.find((thread) => thread.id === commentWindow.threadId)
+      : undefined;
 
   // An unsent reply holds the editor where it is: in the thread under a verse, or in the comment
   // window. The core refuses every other move; this bet's own moves check `heldRef` first, since
@@ -1043,20 +1048,24 @@ function CommentsPanel() {
           <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noMatches}</p>
         )}
       </div>
-      {commentWindow && (
+      {windowThread && (
+        <CommentThreadDialog
+          key={commentWindow?.key}
+          thread={windowThread}
+          draft={drafts[windowThread.id]}
+          onDraft={(draft) => setDraft(windowThread.id, draft)}
+          onSave={(resolve) => saveListReply(windowThread, resolve)}
+          onSaveChoice={(choice) => saveChoice(windowThread.id, choice)}
+          onReopen={() => reopen(windowThread.id)}
+          onClose={closeWindow}
+        />
+      )}
+      {commentWindow?.kind === 'new' && (
         <CommentWindow
           key={commentWindow.key}
           window={commentWindow}
-          thread={
-            commentWindow.kind === 'thread'
-              ? threads.find((thread) => thread.id === commentWindow.threadId)
-              : undefined
-          }
           lastTagId={lastTagId}
           onSaveNew={saveNew}
-          onSaveReply={saveReply}
-          onSaveChoice={saveChoice}
-          onReopen={reopen}
           onClose={closeWindow}
           onTypingChange={setIsWindowTyped}
         />
@@ -1073,7 +1082,7 @@ export const commentsBet: CombinedBet = {
     'search and ⋮. Click a comment, or its icon in the text: the whole thread shows under its ' +
     'verse, as a checking question does — reply, assign or Save and resolve there; ✕ or clicking ' +
     'the card again goes back to the text. Try the conflict on 1:3 (choose A, B or Combine: the ' +
-    'verse changes), “Open” for the comment window, the “waiting for you in other chapters” link, ' +
+    'verse changes), “Open” for the whole thread in a dialog, the “waiting for you in other chapters” link, ' +
     'and a new comment: select a word in the text and press Ctrl+Shift+N.',
   tabs: [
     {

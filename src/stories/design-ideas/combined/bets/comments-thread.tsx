@@ -218,15 +218,18 @@ export function CommentRows({
    */
   hasAuthorColumn?: boolean;
 }) {
+  // All rows share one grid, so the author column is as wide as its widest entry (up to 10rem) and
+  // every comment's text starts at the same place.
   const columns = hasAuthorColumn
     ? {
-        content:
-          'tw:@lg:grid tw:@lg:grid-cols-[8rem_minmax(0,1fr)] tw:@lg:gap-x-3 tw:@lg:space-y-0',
+        list: 'tw:@lg:grid tw:@lg:grid-cols-[1rem_fit-content(10rem)_minmax(0,1fr)] tw:@lg:gap-x-2 tw:@lg:space-y-0',
+        row: 'tw:@lg:col-span-3 tw:@lg:grid tw:@lg:grid-cols-subgrid',
+        content: 'tw:@lg:contents',
         meta: 'tw:@lg:flex-col tw:@lg:items-start tw:@lg:gap-0',
       }
-    : { content: '', meta: '' };
-  return (
-    <div className={`tw:space-y-2 ${hasAuthorColumn ? 'tw:@container' : ''}`}>
+    : { list: '', row: '', content: '', meta: '' };
+  const list = (
+    <div className={`tw:space-y-2 ${columns.list}`}>
       {thread.comments.map((comment, index) => {
         const changedTag = comment.tagAdded !== undefined && index > 0;
         let statusLine: string | undefined;
@@ -235,7 +238,7 @@ export function CommentRows({
         return (
           <div
             key={comment.id}
-            className="tw:flex tw:gap-2 tw:border-t tw:pt-2 tw:first:border-t-0 tw:first:pt-0"
+            className={`tw:flex tw:gap-2 tw:border-t tw:pt-2 tw:first:border-t-0 tw:first:pt-0 ${columns.row}`}
           >
             <span className="tw:w-4 tw:shrink-0 tw:pt-0.5">
               {comment.status === 'Resolved' && (
@@ -270,6 +273,8 @@ export function CommentRows({
       })}
     </div>
   );
+  // The container query reads the width of an ancestor, so the grid sits inside the container.
+  return hasAuthorColumn ? <div className="tw:@container">{list}</div> : list;
 }
 
 /** One version of a verse as its differences from another: insertions and deletions tinted. */
