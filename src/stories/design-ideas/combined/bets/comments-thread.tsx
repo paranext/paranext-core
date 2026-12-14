@@ -142,8 +142,19 @@ export function AnchorContext({
   );
 }
 
-/** Icon, reference, author and date, assignee, then `children`; the anchored words under them. */
-export function ThreadHeader({ thread, children }: { thread: Thread; children?: ReactNode }) {
+/**
+ * Icon, reference, author and date, assignee, then `children`; the anchored words in context under
+ * them unless `isContextShown` is false (the project text already shows them).
+ */
+export function ThreadHeader({
+  thread,
+  isContextShown = true,
+  children,
+}: {
+  thread: Thread;
+  isContextShown?: boolean;
+  children?: ReactNode;
+}) {
   const { goTo } = useCombinedEditor();
   const tag = tagOf(thread.tagId);
   const wasEverAssigned = thread.comments.some((c) => c.assignedUser !== undefined);
@@ -181,7 +192,7 @@ export function ThreadHeader({ thread, children }: { thread: Thread; children?: 
         )}
         {children}
       </div>
-      {thread.selectedText && (
+      {isContextShown && thread.selectedText && (
         <AnchorContext
           before={thread.contextBefore}
           text={thread.selectedText}

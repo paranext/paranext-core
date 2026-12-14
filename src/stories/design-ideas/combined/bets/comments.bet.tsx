@@ -1,13 +1,13 @@
 /**
  * The Comments bet: Simple's Comments tab rebuilt as the Comments list of the "Comments and
  * Conflict Notes" design sketch — Paratext 9's project notes, called comments. Its caption holds
- * the filters (verses, comments, with previous and next filter settings), then search, Expand all
- * and view options; a link under it counts the comments waiting for the user in other chapters.
- * Each thread is a card: its tag icon, reference, author and assignee, the words it is anchored to
- * in context, and its last comment; selecting it expands it with every comment and a reply box
- * (Assign to, Save or Save and resolve). Conflict comments offer the choice of which change to
- * keep, and putting a choice in changes the project text. "Open" opens the thread in the comment
- * window, a dialog that also starts new comments.
+ * the filters (verses, comments, with previous and next filter settings), then search and view
+ * options; a link under it counts the comments waiting for the user in other chapters. Each thread
+ * is a card that stays a summary: its tag icon, reference, author and assignee, the words it is
+ * anchored to in context, and its last comment (a conflict's current verse). Replying, assigning,
+ * resolving and a conflict's choice of which change to keep (which changes the project text) happen
+ * in the thread shown in the text, or in the comment window: "Open" opens the thread there, a
+ * dialog that also starts new comments.
  *
  * In the project text, each unresolved thread shows its icon before the words it is anchored to
  * (underlined, except a conflict's). Selecting a card, or clicking an icon, dims the text around
@@ -29,7 +29,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   Input,
-  Textarea,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -40,9 +39,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  ChevronUp,
   EllipsisVertical,
   Search,
   X,
@@ -62,19 +58,9 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
-import {
-  AssignSelect,
-  CommentRows,
-  ConflictBody,
-  ConflictSummary,
-  SaveSplit,
-  TagIcon,
-  ThreadHeader,
-  ThreadIcon,
-} from './comments-thread';
+import { ConflictSummary, TagIcon, ThreadHeader, ThreadIcon } from './comments-thread';
 import {
   anchorStart,
-  canResolve,
   type ConflictChoice,
   conflictHeading,
   conflictState,
@@ -124,8 +110,6 @@ const STRINGS = {
   conflicts: 'Conflicts',
   clearFilters: 'Clear filters',
   search: 'Search comment content',
-  expandAll: 'Expand all',
-  collapseAll: 'Collapse all',
   viewOptions: 'View options',
   edit: 'Edit',
   view: 'View',
@@ -139,12 +123,7 @@ const STRINGS = {
   waitingTooltip:
     'Show the unread or unresolved comments in other chapters that are assigned to you or are in discussions you started or replied to',
   open: 'Open',
-  expandComment: 'Expand comment',
-  collapseComment: 'Collapse comment',
-  cancel: 'Cancel',
-  collapse: 'Collapse',
-  alreadyResolved: 'This comment is already resolved.',
-  restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
+  commentCount: 'Comments in this thread',
 };
 
 const OWNER = 'comments';
@@ -154,9 +133,6 @@ const COMMENT_LIST_WEB_VIEW_TYPE = 'legacyCommentManager.commentListPanel';
 const NEW_COMMENT_CARD_ID = 'combined-comments-new-comment';
 /** Insert comment… on the words selected in the project text, as Paratext's editor binds it. */
 const INSERT_COMMENT_KEY = 'n';
-
-/** Which threads Expand all, or the user, expanded or collapsed. */
-type ExpandedIds = { expandAll: boolean; expanded: string[]; collapsed: string[] };
 
 const sameFilter = (a: ListFilter, b: ListFilter) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -302,43 +278,18 @@ type ListThreadProps = {
   thread: Thread;
   /** Selected while it has no project text to focus (another chapter). */
   isSelectedElsewhere: boolean;
-  expandedIds: ExpandedIds;
-  draft: ReplyDraft | undefined;
   onSelect: (thread: Thread, isActive: boolean) => void;
   onOpen: (thread: Thread) => void;
-  onToggleExpanded: (threadId: string, isExpanded: boolean) => void;
-  onDraft: (threadId: string, draft: ReplyDraft | undefined) => void;
-  onSave: (thread: Thread, resolve: boolean) => void;
-  onSaveChoice: (threadId: string, choice: ConflictChoice) => void;
-  onReopen: (threadId: string) => void;
 };
 
-/** One thread in the Comments list: a card that expands with its comments and a reply box. */
-function ListThread({
-  thread,
-  isSelectedElsewhere,
-  expandedIds,
-  draft,
-  onSelect,
-  onOpen,
-  onToggleExpanded,
-  onDraft,
-  onSave,
-  onSaveChoice,
-  onReopen,
-}: ListThreadProps) {
+/**
+ * One thread in the Comments list: a card with its summary. Selecting it shows the whole thread in
+ * the project text, so the card itself never expands.
+ */
+function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen }: ListThreadProps) {
   const editorSelection = useCardSelection(OWNER, thread.id);
   const selection: CardSelection = editorSelection ?? (isSelectedElsewhere ? 'active' : undefined);
   const isActive = selection === 'active';
-  const isExpanded =
-    !expandedIds.collapsed.includes(thread.id) &&
-    (expandedIds.expandAll || expandedIds.expanded.includes(thread.id) || isActive);
-  const isResolved = thread.status === 'Resolved';
-  const hasReply = !isResolved || !!draft;
-  const hasText = !!draft?.text.trim();
-  let resolveReason: string | undefined;
-  if (isResolved) resolveReason = STRINGS.alreadyResolved;
-  else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
   const lastContents = [...thread.comments].reverse().find((comment) => comment.contents)?.contents;
 
   return (
@@ -369,101 +320,13 @@ function ListThread({
           >
             {STRINGS.open}
           </button>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className="tw:inline-flex tw:items-center tw:gap-0.5 tw:text-sm tw:text-muted-foreground"
-                aria-expanded={isExpanded}
-                aria-label={isExpanded ? STRINGS.collapseComment : STRINGS.expandComment}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onToggleExpanded(thread.id, !isExpanded);
-                }}
-              >
-                {thread.comments.length}
-                {isExpanded ? (
-                  <ChevronUp className="tw:size-3.5" />
-                ) : (
-                  <ChevronDown className="tw:size-3.5" />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {isExpanded ? STRINGS.collapseComment : STRINGS.expandComment}
-            </TooltipContent>
-          </Tooltip>
+          <span className="tw:text-sm tw:text-muted-foreground" title={STRINGS.commentCount}>
+            {thread.comments.length}
+          </span>
         </span>
       </ThreadHeader>
-      {isExpanded && (
-        <div className="tw:mt-2 tw:space-y-2 tw:ps-1">
-          <CommentRows
-            thread={thread}
-            conflictBody={
-              thread.type === 'Conflict' ? (
-                <ConflictBody
-                  thread={thread}
-                  onSaveChoice={(choice) => onSaveChoice(thread.id, choice)}
-                  onReopen={() => onReopen(thread.id)}
-                />
-              ) : undefined
-            }
-          />
-          {hasReply && (
-            // Typing and saving a reply happen in the card without selecting or deselecting it.
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-            <div
-              className="tw:cursor-auto tw:space-y-2 tw:rounded-md tw:border tw:bg-background tw:p-2"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <Textarea
-                aria-label={STRINGS.comments}
-                className="tw:min-h-16 tw:text-sm"
-                value={draft?.text ?? ''}
-                onFocus={() => {
-                  if (!isActive) onSelect(thread, false);
-                }}
-                onChange={(event) => onDraft(thread.id, { ...draft, text: event.target.value })}
-                onKeyDown={(event) => {
-                  if ((event.ctrlKey || event.altKey) && event.key === 'Enter') {
-                    event.preventDefault();
-                    onSave(thread, false);
-                  } else if (event.key === 'Escape') onDraft(thread.id, undefined);
-                }}
-              />
-              <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">
-                <AssignSelect
-                  id={`comments-assign-${thread.id}`}
-                  value={draft?.assign ?? thread.assignedUser}
-                  onChange={(assign) => onDraft(thread.id, { text: draft?.text ?? '', assign })}
-                  isSmall
-                />
-                <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="tw:h-7"
-                    onClick={() => {
-                      onDraft(thread.id, undefined);
-                      if (!hasText) onToggleExpanded(thread.id, false);
-                    }}
-                  >
-                    {hasText ? STRINGS.cancel : STRINGS.collapse}
-                  </Button>
-                  <SaveSplit
-                    isSmall
-                    resolveReason={resolveReason}
-                    onSave={() => onSave(thread, false)}
-                    onSaveResolve={() => onSave(thread, true)}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {!isExpanded && thread.type === 'Conflict' && <ConflictSummary thread={thread} />}
-      {!isExpanded && thread.type !== 'Conflict' && lastContents && (
+      {thread.type === 'Conflict' && <ConflictSummary thread={thread} />}
+      {thread.type !== 'Conflict' && lastContents && (
         <p className="tw:mt-1 tw:line-clamp-1 tw:text-sm tw:text-muted-foreground">
           {lastContents}
         </p>
@@ -489,11 +352,6 @@ function CommentsPanel() {
   const [filterHistory, setFilterHistory] = useState({ list: [FIRST_FILTER], index: 0 });
   const filter = filterHistory.list[filterHistory.index];
   const [sort, setSort] = useState<SortOrder>('verse');
-  const [expandIds, setExpandIds] = useState<ExpandedIds>({
-    expandAll: false,
-    expanded: [],
-    collapsed: [],
-  });
   const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({});
   const [commentWindow, setCommentWindow] = useState<CommentWindowState>();
   const [lastTagId, setLastTagId] = useState(TAGS[0].id);
@@ -565,16 +423,6 @@ function CommentsPanel() {
       if (sameFilter(next, list[index])) return { list, index };
       return { list: [...list.slice(0, index + 1), next], index: index + 1 };
     });
-  const setExpanded = (threadId: string, isExpanded: boolean) =>
-    setExpandIds((ids) => ({
-      ...ids,
-      expanded: isExpanded
-        ? [...ids.expanded.filter((id) => id !== threadId), threadId]
-        : ids.expanded.filter((id) => id !== threadId),
-      collapsed: isExpanded
-        ? ids.collapsed.filter((id) => id !== threadId)
-        : [...ids.collapsed.filter((id) => id !== threadId), threadId],
-    }));
   const setDraft = (threadId: string, draft: ReplyDraft | undefined) =>
     setDrafts((current) => {
       const next = { ...current };
@@ -687,7 +535,6 @@ function CommentsPanel() {
       return;
     }
     select(target);
-    setExpanded(target.id, true);
     scrollToThread(target.id);
   };
 
@@ -699,6 +546,7 @@ function CommentsPanel() {
       verse: anchor.verse,
       selectedText: anchor.text,
       ...contextAt(verseText, anchor.start, anchor.text.length),
+      verseAtCreation: anchor.chapter === 1 ? verseText : undefined,
       status: request.resolve ? 'Resolved' : 'Todo',
       type: 'Normal',
       assignedUser: request.assign,
@@ -852,6 +700,10 @@ function CommentsPanel() {
     saveChoice,
     reopen,
     popOut: openThread,
+    select: (thread) => {
+      select(thread);
+      scrollToThread(thread.id);
+    },
   };
   const latest = useRef({ handleRequest, insertAtSelection, openFromIcon, inTextActions });
   useEffect(() => {
@@ -866,12 +718,18 @@ function CommentsPanel() {
       saveChoice: (...args) => latest.current.inTextActions.saveChoice(...args),
       reopen: (...args) => latest.current.inTextActions.reopen(...args),
       popOut: (...args) => latest.current.inTextActions.popOut(...args),
+      select: (...args) => latest.current.inTextActions.select(...args),
     }),
     [],
   );
   useEffect(() => {
-    publishCommentsLive({ threads, drafts, actions: liveActions });
-  }, [threads, drafts, liveActions]);
+    publishCommentsLive({
+      threads,
+      drafts,
+      listedIds: listed.map((thread) => thread.id),
+      actions: liveActions,
+    });
+  }, [threads, drafts, listed, liveActions]);
   useEffect(() => () => publishCommentsLive(undefined), []);
   useEffect(
     () => subscribeToCommentRequests((request) => latest.current.handleRequest(request)),
@@ -1031,19 +889,6 @@ function CommentsPanel() {
         </div>
         <SearchBox search={filter.search} onSearch={(search) => applyFilter({ search })} />
         <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
-          <IconButton
-            label={expandIds.expandAll ? STRINGS.collapseAll : STRINGS.expandAll}
-            onClick={() =>
-              setExpandIds((ids) => ({
-                expandAll: !ids.expandAll,
-                expanded: [],
-                // Selecting a thread expands it, so Collapse all collapses the selected one too.
-                collapsed: ids.expandAll && selectedId ? [selectedId] : [],
-              }))
-            }
-          >
-            {expandIds.expandAll ? <ChevronsDownUp /> : <ChevronsUpDown />}
-          </IconButton>
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1125,15 +970,8 @@ function CommentsPanel() {
             key={thread.id}
             thread={thread}
             isSelectedElsewhere={selectedElsewhereId === thread.id}
-            expandedIds={expandIds}
-            draft={drafts[thread.id]}
             onSelect={toggleSelect}
             onOpen={openThread}
-            onToggleExpanded={setExpanded}
-            onDraft={setDraft}
-            onSave={saveListReply}
-            onSaveChoice={saveChoice}
-            onReopen={reopen}
           />
         ))}
         {listed.length === 0 && (
@@ -1166,11 +1004,11 @@ export const commentsBet: CombinedBet = {
   name: 'Comments',
   description:
     'The Comments tab as the Comments list: filters in its caption (‹ › steps back through them), ' +
-    'search, Expand all and ⋮. Click a comment, or its icon in the text: the whole thread shows ' +
-    'under its verse, as a checking question does — reply, assign or Save and resolve there or in ' +
-    'the list; ✕ or clicking the card again goes back to the text. Try the conflict on 1:3 (choose ' +
-    'A, B or Combine: the verse changes), “Open” for the comment window, the “waiting for you in ' +
-    'other chapters” link, and a new comment: select a word in the text and press Ctrl+Shift+N.',
+    'search and ⋮. Click a comment, or its icon in the text: the whole thread shows under its ' +
+    'verse, as a checking question does — reply, assign or Save and resolve there; ✕ or clicking ' +
+    'the card again goes back to the text. Try the conflict on 1:3 (choose A, B or Combine: the ' +
+    'verse changes), “Open” for the comment window, the “waiting for you in other chapters” link, ' +
+    'and a new comment: select a word in the text and press Ctrl+Shift+N.',
   tabs: [
     {
       column: 'resources',

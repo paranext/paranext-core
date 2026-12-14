@@ -1,15 +1,19 @@
 /**
  * A comment thread shown inside the project text, under its verse, as the Checking Assistant shows
  * its question: the thread's header with "Open" (moves it to the comment window) and a close button
- * back to the project text, every comment (a conflict's choice in the first), and a reply box with
- * Assign to and Save / Save and resolve.
+ * back to the project text, every comment (a conflict's choice in the first), a reply box with
+ * Assign to and Save / Save and resolve, and Previous / Next comment through the Comments list. The
+ * anchored words are not quoted again (the text above shows them); when the verse has changed since
+ * the comment was made, "Show original text" reveals them as they were.
  */
 import { Button, Textarea } from 'platform-bible-react';
-import { X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
-import { canResolve, tagOf } from './comments-data';
+import { canResolve, hasVerseChanged, tagOf } from './comments-data';
 import { useCommentsLive } from './comments-live.store';
 import {
+  AnchorContext,
   AssignSelect,
   CommentRows,
   ConflictBody,
@@ -25,11 +29,20 @@ const STRINGS = {
   cancel: 'Cancel',
   alreadyResolved: 'This comment is already resolved.',
   restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
+  showOriginal: 'Show original text',
+  hideOriginal: 'Hide original text',
+  originalTooltip: 'The verse has changed since this comment was made',
+  previous: 'Previous comment',
+  next: 'Next comment',
+  position: (at: number, count: number) => `${at} of ${count}`,
 };
 
 export function InTextThreadCard({ threadId }: { threadId: string }) {
-  const { showProjectText } = useCombinedEditor();
+  const { verses, showProjectText } = useCombinedEditor();
   const live = useCommentsLive();
+  // Which thread's original text is shown: the card stays mounted while Previous and Next move it
+  // to another thread, which starts with its original text hidden.
+  const [originalShownFor, setOriginalShownFor] = useState<string>();
   const thread = live?.threads.find((candidate) => candidate.id === threadId);
   if (!live || !thread) return undefined;
   const { actions } = live;
@@ -40,10 +53,24 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   let resolveReason: string | undefined;
   if (isResolved) resolveReason = STRINGS.alreadyResolved;
   else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
+  const isOriginalShown = originalShownFor === thread.id;
+
+  // Previous and Next follow the Comments list's order and filter, wrapping around; a thread the
+  // filter no longer lists (just resolved, say) steps to the list's ends.
+  const { listedIds } = live;
+  const at = listedIds.indexOf(thread.id);
+  const others = listedIds.filter((id) => id !== thread.id);
+  const step = (by: 1 | -1) => {
+    let index: number;
+    if (at >= 0) index = (at + by + listedIds.length) % listedIds.length;
+    else index = by === 1 ? 0 : listedIds.length - 1;
+    const target = live.threads.find((candidate) => candidate.id === listedIds[index]);
+    if (target) actions.select(target);
+  };
 
   return (
     <div className="tw:space-y-3 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
-      <ThreadHeader thread={thread}>
+      <ThreadHeader thread={thread} isContextShown={false}>
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1">
           <button
             type="button"
@@ -64,6 +91,27 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           </Button>
         </span>
       </ThreadHeader>
+      {hasVerseChanged(thread, verses) && (
+        <div className="tw:space-y-1">
+          <Button
+            variant="link"
+            size="sm"
+            className="tw:h-auto tw:p-0 tw:text-xs"
+            title={STRINGS.originalTooltip}
+            aria-expanded={isOriginalShown}
+            onClick={() => setOriginalShownFor(isOriginalShown ? undefined : thread.id)}
+          >
+            {isOriginalShown ? STRINGS.hideOriginal : STRINGS.showOriginal}
+          </Button>
+          {isOriginalShown && (
+            <AnchorContext
+              before={thread.contextBefore}
+              text={thread.selectedText}
+              after={thread.contextAfter}
+            />
+          )}
+        </div>
+      )}
       <CommentRows
         thread={thread}
         conflictBody={
@@ -123,6 +171,22 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           </div>
         </div>
       )}
+      <div className="tw:flex tw:items-center tw:gap-2 tw:border-t tw:pt-2">
+        <Button variant="outline" size="sm" disabled={others.length === 0} onClick={() => step(-1)}>
+          <ArrowLeft />
+          {STRINGS.previous}
+        </Button>
+        <span className="tw:flex-1" />
+        {at >= 0 && (
+          <span className="tw:text-xs tw:text-muted-foreground">
+            {STRINGS.position(at + 1, listedIds.length)}
+          </span>
+        )}
+        <Button variant="outline" size="sm" disabled={others.length === 0} onClick={() => step(1)}>
+          {STRINGS.next}
+          <ArrowRight />
+        </Button>
+      </div>
     </div>
   );
 }

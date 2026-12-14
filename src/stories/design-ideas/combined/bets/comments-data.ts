@@ -72,6 +72,8 @@ export type Thread = {
   assignedUser: string;
   isRead: boolean;
   tagId: number;
+  /** The verse when the thread was made; the anchored words' context was taken from it. */
+  verseAtCreation?: string;
   conflict?: ConflictDetails;
   comments: ThreadComment[];
 };
@@ -213,8 +215,15 @@ export function anchorStart(verseText: string, thread: Thread) {
 
 const verse = (number: number) => DRAFT_GENESIS_1[number - 1];
 
-function anchored(number: number, selectedText: string) {
-  return { chapter: 1, verse: number, selectedText, ...contextOf(verse(number), selectedText) };
+/** Anchored in a Genesis 1 verse as it was then: `original`, or the verse as drafted now. */
+function anchored(number: number, selectedText: string, original = verse(number)) {
+  return {
+    chapter: 1,
+    verse: number,
+    selectedText,
+    ...contextOf(original, selectedText),
+    verseAtCreation: original,
+  };
 }
 
 const UNANCHORED = { selectedText: '', contextBefore: '', contextAfter: '' };
@@ -243,7 +252,8 @@ export function sampleThreads(): Thread[] {
     },
     {
       id: 't-heavens',
-      ...anchored(1, 'heavens'),
+      // The verse has changed since: it said "the land" when the comment was made.
+      ...anchored(1, 'heavens', 'In the beginning God created the heavens and the land.'),
       status: 'Todo',
       type: 'Normal',
       assignedUser: 'Anna',
@@ -759,3 +769,16 @@ export function wordDiff(before: string, after: string): DiffPart[] {
 }
 
 // #endregion
+
+/**
+ * Whether the verse a thread is anchored in has changed since the thread was made, so its stored
+ * context no longer reads as the verse does now.
+ */
+export function hasVerseChanged(thread: Thread, verses: readonly string[]) {
+  return (
+    thread.chapter === 1 &&
+    !!thread.selectedText &&
+    thread.verseAtCreation !== undefined &&
+    verses[thread.verse - 1] !== thread.verseAtCreation
+  );
+}

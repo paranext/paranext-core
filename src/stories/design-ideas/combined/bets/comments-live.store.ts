@@ -17,11 +17,15 @@ export type CommentsActions = {
   reopen: (threadId: string) => void;
   /** Moves the thread out of the text into the comment window. */
   popOut: (thread: Thread) => void;
+  /** Selects a thread as clicking its card in the list does. */
+  select: (thread: Thread) => void;
 };
 
 export type CommentsLive = {
   threads: readonly Thread[];
   drafts: Readonly<Record<string, ReplyDraft>>;
+  /** The threads the Comments list shows, in its order. */
+  listedIds: readonly string[];
   actions: CommentsActions;
 };
 
