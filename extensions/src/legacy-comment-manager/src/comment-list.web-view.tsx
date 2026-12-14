@@ -77,6 +77,10 @@ import { useCommentDrafts } from './use-comment-drafts.hook';
 import { useFrozenPresetThreadIds } from './use-frozen-preset-thread-ids.hook';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import { gateCommentWriteCapabilities } from './comment-list-capability-gating.util';
+import {
+  COMMENT_LIST_TITLE_KEY,
+  COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
+} from './comment-list-title.model';
 
 const DEFAULT_LEGACY_COMMENT_THREADS: LegacyCommentThread[] = [];
 
@@ -187,8 +191,7 @@ function applyStickyHeaderScrollPadding(): void {
     document.documentElement.style.scrollPaddingTop = `${stickyHeader.getBoundingClientRect().height}px`;
 }
 
-const COMMENT_LIST_BASE_TITLE_KEY = '%webView_legacyCommentManager_commentList_title%';
-const COMMENT_LIST_BASE_TITLE_KEYS: LocalizeKey[] = [COMMENT_LIST_BASE_TITLE_KEY];
+const COMMENT_LIST_TITLE_KEYS: LocalizeKey[] = [COMMENT_LIST_TITLE_KEY];
 
 global.webViewComponent = function CommentListWebView({
   useWebViewScrollGroupScrRef,
@@ -198,12 +201,12 @@ global.webViewComponent = function CommentListWebView({
 }: WebViewProps) {
   // The provider titles the tab only when it opens, possibly from its saved title before the
   // project's name can be read; this keeps it current with the project's name and the interface
-  // language. Same keys and replacement as the provider in `main.ts`, so the title keeps its shape.
-  const [baseTitleStrings, isBaseTitleLoading] = useLocalizedStrings(COMMENT_LIST_BASE_TITLE_KEYS);
+  // language. Same replacement as the provider in `main.ts`, so the title keeps its shape.
+  const [baseTitleStrings, isBaseTitleLoading] = useLocalizedStrings(COMMENT_LIST_TITLE_KEYS);
   const tabTitle = useLocalizedProjectTitle({
-    localizeKey: '%webView_legacyCommentManager_commentList_titleWithProject%',
+    localizeKey: COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
     projectId,
-    replacements: { commentListTitle: baseTitleStrings[COMMENT_LIST_BASE_TITLE_KEY] },
+    replacements: { commentListTitle: baseTitleStrings[COMMENT_LIST_TITLE_KEY] },
   });
   useEffect(() => {
     if (!isBaseTitleLoading && tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });

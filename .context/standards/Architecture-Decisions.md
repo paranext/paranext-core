@@ -10022,7 +10022,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   title: without that, the saved title is saved again with the layout and never catches up. Every
   provider that falls back has a WebView that keeps its title current: the Scripture Editor
   through its own formatting, and Inventories, Markers Checklist, Manage Books, the comment list,
-  and hello-rock3's project WebViews through `useLocalizedProjectTitle`.
+  and hello-rock3's project WebViews through `useLocalizedProjectTitle`. A WebView whose own lookup
+  also fails, such as a tab active at startup whose provider wait times out, still shows the id,
+  since the hook does not retry a first lookup that came back `unavailable`; PT-4515's opt-in
+  retry on the hook would close that.
 
 ## adr-provider-lookup-is-a-fan-out: A project data provider lookup is a cross-process fan-out; reactive consumers diff and cache, they never look up per item per change
 

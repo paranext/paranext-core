@@ -4988,7 +4988,7 @@ export declare function formatProjectTitle(titleFormat: string, projectId: strin
  * which is usually the project's name, rather than the id.
  *
  * Call this only when the name lookup failed, not when the name is blank: a blank name is the
- * project's own answer, and the title shows the id for it. Pass it only for a WebView that sets its
+ * project's own answer, and the title shows the id for it. Use it only for a WebView that sets its
  * own title (as the `useLocalizedProjectTitle` hook lets it), since the saved title can be out of
  * date and is saved again with the layout.
  *

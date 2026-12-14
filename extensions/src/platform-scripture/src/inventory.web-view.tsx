@@ -31,6 +31,7 @@ import { useInventory } from './hooks/use-inventory';
 import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import { useOnSyncWriteLockReleased } from './hooks/use-sync-write-lock-release';
+import { INVENTORY_TITLE_KEYS } from './inventory.model';
 import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-message';
 
 /** Shown in place of "No results." while an automatic sync keeps the inventory from loading */
@@ -51,35 +52,27 @@ type InventoryItemOccurrence = {
   text: string;
 };
 
-/**
- * Configuration mapping web view types to their corresponding components and check IDs. Each
- * `titleKey` is the one `main.ts` gives that type's `InventoryWebViewProvider`, so the tab keeps
- * its title's shape when the web view takes it over.
- */
+/** Configuration mapping web view types to their corresponding components and check IDs */
 const INVENTORY_TYPE_CONFIG = {
   'platformScripture.characterInventory': {
-    titleKey: '%webView_characterInventory_title%',
     checkId: 'Character' satisfies CheckType,
     validItemsSetting: 'platformScripture.validCharacters',
     invalidItemsSetting: 'platformScripture.invalidCharacters',
     typeStringKeys: CHARACTER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.repeatedWordsInventory': {
-    titleKey: '%webView_repeatedWordsInventory_title%',
     checkId: 'RepeatedWord' satisfies CheckType,
     validItemsSetting: 'platformScripture.repeatableWords',
     invalidItemsSetting: 'platformScripture.nonRepeatableWords',
     typeStringKeys: REPEATED_WORDS_INVENTORY_STRING_KEYS,
   },
   'platformScripture.markersInventory': {
-    titleKey: '%webView_markersInventory_title%',
     checkId: 'Marker' satisfies CheckType,
     validItemsSetting: 'platformScripture.validMarkers',
     invalidItemsSetting: 'platformScripture.invalidMarkers',
     typeStringKeys: MARKER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.punctuationInventory': {
-    titleKey: '%webView_punctuationInventory_title%',
     checkId: 'Punctuation' satisfies CheckType,
     validItemsSetting: 'platformScripture.validPunctuation',
     invalidItemsSetting: 'platformScripture.invalidPunctuation',
@@ -216,7 +209,7 @@ global.webViewComponent = function InventoryWebView({
       if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
         throw new Error(`"${webViewType}" is not a valid inventory type`);
       }
-      return INVENTORY_TYPE_CONFIG[webViewType];
+      return { ...INVENTORY_TYPE_CONFIG[webViewType], titleKey: INVENTORY_TITLE_KEYS[webViewType] };
     }, [webViewType]);
 
   // The provider titles the tab only when it opens, possibly from its saved title before the
