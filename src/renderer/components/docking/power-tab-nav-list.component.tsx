@@ -210,8 +210,13 @@ export function PowerTabNavList({
    * first and last tab. Simple mode keeps rc-dock's own handling, which steps from the active tab.
    */
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, focusedKey: string) => {
-    // A chord with a modifier is not a tab-bar key: leave it to whatever binds it
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    // A chord with a modifier is not a tab-bar key. It is not handled, and not left to bubble to
+    // rc-dock's handler on the bar either, which would step among the drawn tabs only. The browser's
+    // default action stays.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) event.stopPropagation();
+      return;
+    }
 
     // rc-dock creates rc-tabs' tabs without a direction, so `rtl` is always false in the app; the
     // arrows mirror only once rc-dock passes one

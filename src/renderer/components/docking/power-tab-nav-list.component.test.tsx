@@ -940,7 +940,7 @@ describe('PowerTabNavList', () => {
     });
 
     it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey'] as const)(
-      'leaves a key pressed with %s held alone: no tab changes and the event is not handled',
+      'makes a key pressed with %s held inert: no tab changes, not default-prevented, and rc-dock’s bar never sees it',
       (modifier) => {
         navWidth = 2000;
         const { container, onTabClick, dockContext, keysReachingBar } = renderStrip({
@@ -957,8 +957,8 @@ describe('PowerTabNavList', () => {
 
         expect(onTabClick).not.toHaveBeenCalled();
         expect(dockContext.navigateToPanel).not.toHaveBeenCalled();
-        // Not stopped either: all four reached the bar's own handler
-        expect(keysReachingBar).toEqual(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+        // rc-dock's own handler on the bar would step among the drawn tabs, so the keys stop here
+        expect(keysReachingBar).toEqual([]);
       },
     );
 
