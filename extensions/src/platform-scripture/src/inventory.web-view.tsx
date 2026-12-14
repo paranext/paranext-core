@@ -28,10 +28,10 @@ import {
   REPEATED_WORDS_INVENTORY_STRING_KEYS,
 } from './checks/inventories/repeated-words-inventory.component';
 import { useInventory } from './hooks/use-inventory';
+import { INVENTORY_TITLE_KEYS } from './inventory.model';
 import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import { useOnSyncWriteLockReleased } from './hooks/use-sync-write-lock-release';
-import { INVENTORY_TITLE_KEYS } from './inventory.model';
 import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-message';
 
 /** Shown in place of "No results." while an automatic sync keeps the inventory from loading */

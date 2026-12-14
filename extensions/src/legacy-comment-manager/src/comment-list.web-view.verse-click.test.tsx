@@ -5,9 +5,9 @@ import '@testing-library/jest-dom';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UseWebViewScrollGroupScrRefHook, UseWebViewStateHook } from '@papi/core';
+import { useLocalizedStrings } from '@papi/frontend/react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import type { LegacyCommentThread } from 'platform-bible-utils';
-import { useLocalizedStrings } from '@papi/frontend/react';
 
 const mocks = vi.hoisted(() => {
   const commentThreads: LegacyCommentThread[] = [];

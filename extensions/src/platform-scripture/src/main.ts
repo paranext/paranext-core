@@ -26,8 +26,8 @@ import {
   notifyCheckResultsInvalidated,
 } from './checks/check-aggregator.service';
 import { checkHostingService } from './checks/extension-host-check-runner.service';
-import { InventoryWebViewOptions, InventoryWebViewProvider } from './inventory.web-view-provider';
 import { INVENTORY_TITLE_KEYS } from './inventory.model';
+import { InventoryWebViewOptions, InventoryWebViewProvider } from './inventory.web-view-provider';
 import {
   MANAGE_BOOKS_CREATE_INTENT_FLOAT_SIZE,
   resolveMissingBookId,
