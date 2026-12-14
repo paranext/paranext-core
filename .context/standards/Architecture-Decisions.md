@@ -7543,9 +7543,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   deliberate change of its own, made when the API has a settled shape, tests and real callers. A
   `platform-bible-react` / `platform-bible-utils` symbol graduates by being exported from both entry
   points for at least a release, so `/experimental` importers in other repos do not break on the
-  day it is declared stable. As of 2026-12, both libraries' TypeDoc sites document only
-  `src/index.ts`, so API on the `./experimental` entry point does not appear there until it
-  graduates.
+  day it is declared stable.
   **Revisit** when there is a cadence for graduating APIs, or if extension authors report that too
   little is stable to build on.
 - **Source:** TJ Couch's direction to the team; PR #3074 review (PT-5108).
