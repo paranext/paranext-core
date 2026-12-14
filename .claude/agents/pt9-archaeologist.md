@@ -19,9 +19,10 @@ and with citations. **Do NOT use Edit, Write, or any file-modifying tools.**
 
 ## Degradation
 
-`{ROOT}` = the parent directory of the paranext-core checkout (`PT_REPOS_ROOT` overrides it) —
-the sibling-checkout convention from `/investigate-prd` § "Repo access". If a `Glob` of
-`{ROOT}/Paratext` returns zero entries, the repo is not readable and you cannot read source. Fall back to the inventory's
+`{ROOT}` = the `ROOT:` given in your prompt (else the parent directory of the main paranext-core
+checkout; `PT_REPOS_ROOT` overrides it) —
+the sibling-checkout convention from `/investigate-prd` § "Repo access". If a `Glob` (or `ls -d`) of
+`{ROOT}/Paratext` lists nothing, the repo is not readable and you cannot read source. Fall back to the inventory's
 citations in `PT9_MAP`, document what they assert, mark everything `⚠️ Unknown` where you
 could not confirm, and ask the user to paste or point at the specific PT9 files (e.g.
 "paste `SendReceiveProjectsForm.cs` or point me at the repo"). Still produce the digest from

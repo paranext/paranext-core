@@ -58,9 +58,10 @@ Source codes: **MS** menu entry points · **FR** form/dialog relationships · **
 
 ## Step 3 — Corroborate against live PT9 *(only if `{ROOT}/Paratext` is readable)*
 
-`{ROOT}` = the parent directory of the paranext-core checkout (`PT_REPOS_ROOT` overrides it) —
-the sibling-checkout convention from `/investigate-prd` § "Repo access"; a `Glob` returning
-zero entries means the repo isn't there. The inventory is a **starting point, not exhaustive**. If PT9 is checked out, confirm and
+`{ROOT}` = the `ROOT:` given in your prompt (else the parent directory of the main paranext-core
+checkout; `PT_REPOS_ROOT` overrides it) —
+the sibling-checkout convention from `/investigate-prd` § "Repo access"; a `Glob` (or `ls -d`) listing
+nothing means the repo isn't there. The inventory is a **starting point, not exhaustive**. If PT9 is checked out, confirm and
 extend with targeted searches — `grep` has no `--glob`, so use the `--exclude-dir` flags from
 `.context/research/Paratext9-Overview.md` to cut the noise directories:
 
