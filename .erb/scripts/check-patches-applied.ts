@@ -2,8 +2,9 @@
  * Fails when an installed package does not carry its `patches/*.patch` change.
  *
  * Patch-package leaves a package that was patched with an older version of a changed patch as it
- * is, with no warning, so a developer keeps running stale code. This runs after `patch-package` in
- * `postinstall:build`, and alone as `npm run verify:patches` to check an existing install.
+ * is, with no warning, so a developer keeps running stale code. The root `postinstall` runs this
+ * right after `postinstall:build` (which runs `patch-package`), and it runs alone as `npm run
+ * verify:patches` to check an existing install.
  *
  * Plain Node importing only the standard library, like `postinstall.ts`.
  */

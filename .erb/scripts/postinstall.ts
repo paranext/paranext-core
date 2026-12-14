@@ -169,6 +169,8 @@ function runBuildChain(): void {
   // change to the line breaks that patch.
   execSync('npx --no-install install-electron', { stdio: 'inherit', cwd: REPO_ROOT });
   execSync('npm run postinstall:build', { stdio: 'inherit', cwd: REPO_ROOT });
+  // Runs here for the same reason as install-electron: `postinstall:build`'s line stays untouched.
+  execSync('node .erb/scripts/check-patches-applied.ts', { stdio: 'inherit', cwd: REPO_ROOT });
 }
 
 /**
