@@ -271,8 +271,8 @@ const CURSOR_RING =
   'tw:group-focus-within/terms:outline-2 tw:group-focus-within/terms:-outline-offset-2 tw:group-focus-within/terms:outline-ring';
 
 /**
- * Comments and Edit for a term: icon buttons with tooltips at the start of each table row, text
- * buttons under the selected term in the narrow list.
+ * Comments and Edit for a term: icon buttons at the start of each table row, text buttons under the
+ * selected term in the narrow list.
  */
 function RowActions({
   commentCount,
@@ -313,24 +313,22 @@ function RowActions({
     <span className={`tw:flex tw:items-center tw:gap-1 ${className}`}>
       {actions.map((action) =>
         isIconOnly ? (
-          <Tooltip key={action.label}>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="tw:size-7"
-                aria-label={action.iconLabel}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  action.onSelect();
-                }}
-                onDoubleClick={stopAtButton}
-              >
-                {action.icon}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{action.iconLabel}</TooltipContent>
-          </Tooltip>
+          // No tooltip: on every row of the table it would be more noise than help; the accessible
+          // name still says what the button does.
+          <Button
+            key={action.label}
+            variant="ghost"
+            size="icon"
+            className="tw:size-7"
+            aria-label={action.iconLabel}
+            onClick={(event) => {
+              event.stopPropagation();
+              action.onSelect();
+            }}
+            onDoubleClick={stopAtButton}
+          >
+            {action.icon}
+          </Button>
         ) : (
           <Button
             key={action.label}
