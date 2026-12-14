@@ -435,7 +435,8 @@ describe('useEditorContextMenu', () => {
       expect(dismissMenu).toHaveBeenCalledTimes(1);
       expect(getApi().isPending()).toBe(false);
       expect(backslash.defaultPrevented).toBe(false);
-      expect(later.mock.calls.map(([event]) => event)).toEqual([backslash]);
+      expect(later).toHaveBeenCalledTimes(1);
+      expect(later.mock.calls[0][0]).toBe(backslash);
       // The menu the host was still preparing resolves with a pick: it must not run.
       pending.resolve('cmd');
       await flush();
