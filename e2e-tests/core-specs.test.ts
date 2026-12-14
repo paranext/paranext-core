@@ -172,13 +172,29 @@ it('lists no spec twice across the core lists', () => {
  */
 const E2E_CORE_CHECK_NAME = 'E2E core / ubuntu-22.04';
 
+/** A job's `name:` value as written in a workflow, without surrounding quotes. */
+function unquotedName(match: RegExpExecArray | null, where: string): string {
+  if (!match)
+    throw new Error(
+      `Could not find the job name in ${where}; update this test's pattern to the workflow's layout.`,
+    );
+  return match[1].trim().replace(/^(['"])(.*)\1$/, '$2');
+}
+
 it(`keeps the e2e-core check named "${E2E_CORE_CHECK_NAME}"`, () => {
-  const callerName = /\n {2}e2e-core:\n {4}name: (.+)\n/.exec(readWorkflow(REPOSITORY_ROOT))?.[1];
+  // A job's `name:` is the first key under it in both workflows; comment lines may come first.
+  const callerName = unquotedName(
+    /\n {2}e2e-core:\r?\n(?: {4}#.*\r?\n)* {4}name: (.+)/.exec(readWorkflow(REPOSITORY_ROOT)),
+    'the e2e-core job of .github/workflows/test.yml',
+  );
   const calledWorkflow = fs.readFileSync(
     path.join(REPOSITORY_ROOT, '.github', 'workflows', 'e2e-isolated.yml'),
     'utf8',
   );
-  const calledName = /\njobs:\n {2}run:\n(?: {4}#.*\n)* {4}name: (.+)\n/.exec(calledWorkflow)?.[1];
+  const calledName = unquotedName(
+    /\njobs:\r?\n {2}run:\r?\n(?: {4}#.*\r?\n)* {4}name: (.+)/.exec(calledWorkflow),
+    'the run job of .github/workflows/e2e-isolated.yml',
+  );
   // Compared as text, so that a failure prints the fix.
   expect(
     `${callerName} / ${calledName}` === E2E_CORE_CHECK_NAME
