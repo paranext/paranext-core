@@ -112,7 +112,7 @@ export type UseEditorContextMenuResult = {
   dismiss: () => void;
   /**
    * Whether a request is open: true from the right-click until the request settles, is dismissed or
-   * dropped (the user clicks back into the frame), or the hook unmounts.
+   * dropped (the user clicks back into the frame or types a key), or the hook unmounts.
    *
    * @experimental This property is unstable and may change shape or disappear without notice
    */
@@ -127,6 +127,16 @@ const QUIET_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 /** Distance in pixels from the frame's edge or the container's corner for a keyboard-raised menu. */
 const KEYBOARD_FALLBACK_INSET = 8;
+/** Keys that only modify another key: pressing one alone is not typing, so it keeps a request. */
+const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta']);
+
+/**
+ * Whether a keydown is one of the keys that raise a context menu (the Menu key, Shift+F10). Held
+ * down, they repeat after the `contextmenu` they raised, and must not cancel that menu's request.
+ */
+function isContextMenuKey(event: KeyboardEvent): boolean {
+  return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+}
 
 function isQuietError(error: unknown): boolean {
   return isPlatformError(error) && error.code !== undefined && QUIET_ERROR_CODES.has(error.code);
@@ -232,7 +242,13 @@ function getKeyboardPosition(container: HTMLElement): { x: number; y: number } {
  * claims). Not a `scroll` listener: opening the menu blurs the editor, which can scroll the frame
  * by itself and would close the menu the moment it opens.
  *
- * A pick that resolves after `dismiss()`, after the pointer-down drop, or after unmount is ignored.
+ * A key pressed in the frame while a request is still being prepared drops the request the same
+ * way, without preventing the key: the editor acts on the key, and the menu does not open after it.
+ * A modifier key alone (Shift, Control, Alt, AltGraph, Meta) and a repeat of the keys that raise
+ * the menu (the Menu key, Shift+F10) keep the request.
+ *
+ * A pick that resolves after `dismiss()`, after a pointer-down or key drop, or after unmount is
+ * ignored.
  *
  * One instance per editor.
  *
@@ -379,17 +395,29 @@ export function useEditorContextMenu(
       if (openRequestsRef.current.size > 0) dropOpenRequests();
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      // A key typed before the menu takes the keyboard goes to the editor as if there were no menu,
+      // so the menu must not open on top of what it did. The key itself is never prevented or
+      // stopped. Once the menu is shown it holds the keyboard in the app window, so no keydown
+      // reaches this frame while it is open.
+      if (openRequestsRef.current.size === 0) return;
+      if (MODIFIER_KEYS.has(event.key) || isContextMenuKey(event)) return;
+      dropOpenRequests();
+    };
+
     // Hidden-tab case: intentionally not handled. A hidden tab receives no right-click, and
     // `showContextMenu` refuses a tab that is not visible, so no request can be pending there.
     doc.addEventListener('contextmenu', handleContextMenu, true);
     win.addEventListener('wheel', handleUserScroll, { capture: true, passive: true });
     win.addEventListener('touchmove', handleUserScroll, { capture: true, passive: true });
     win.addEventListener('pointerdown', handlePointerDown, true);
+    win.addEventListener('keydown', handleKeyDown, true);
     return () => {
       doc.removeEventListener('contextmenu', handleContextMenu, true);
       win.removeEventListener('wheel', handleUserScroll, true);
       win.removeEventListener('touchmove', handleUserScroll, true);
       win.removeEventListener('pointerdown', handlePointerDown, true);
+      win.removeEventListener('keydown', handleKeyDown, true);
       // A menu still open when the editor goes away must not outlive it, nor pick into it.
       isUnmountedRef.current = true;
       if (openRequests.size > 0) dismissOpenRequests();

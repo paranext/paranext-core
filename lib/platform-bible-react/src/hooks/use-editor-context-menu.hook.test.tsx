@@ -396,40 +396,148 @@ describe('useEditorContextMenu', () => {
   });
 
   describe('keys typed while a request is open', () => {
-    function keydown(key: string) {
-      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    function keydown(key: string, init: KeyboardEventInit = {}, target: Element = document.body) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
       act(() => {
-        document.body.dispatchEvent(event);
+        target.dispatchEvent(event);
       });
       return event;
     }
 
-    it('leaves every key to the editor: not prevented, and seen by a later window listener', () => {
+    function renderPending() {
+      const pending = deferred<string | undefined>();
       const dismissMenu = vi.fn();
-      const later = vi.fn();
-      const { getByTestId } = render(
+      const onPick = vi.fn();
+      let api!: ReturnType<typeof useEditorContextMenu>;
+      const rendered = render(
         <Host
-          requestMenu={() => new Promise<string | undefined>(() => {})}
+          requestMenu={() => pending.promise}
           dismissMenu={dismissMenu}
+          onPick={onPick}
+          onApi={(value) => {
+            api = value;
+          }}
         />,
       );
+      return { pending, dismissMenu, onPick, getApi: () => api, ...rendered };
+    }
+
+    it('cancels the pending request on a typed key, and still leaves the key to the editor', async () => {
+      const { pending, dismissMenu, onPick, getApi, getByTestId } = renderPending();
+      const later = vi.fn();
       // Registered after the hook's own listeners, on the same window, capture phase.
       window.addEventListener('keydown', later, true);
       rightClick(getByTestId('text'));
+      expect(getApi().isPending()).toBe(true);
 
-      const a = keydown('a');
-      const enter = keydown('Enter');
-      const escape = keydown('Escape');
+      const backslash = keydown('\\', {}, getByTestId('text'));
 
-      expect(a.defaultPrevented).toBe(false);
-      expect(enter.defaultPrevented).toBe(false);
-      expect(escape.defaultPrevented).toBe(false);
-      expect(
-        later.mock.calls.map(([event]) => (event instanceof KeyboardEvent ? event.key : '')),
-      ).toEqual(['a', 'Enter', 'Escape']);
-      expect(dismissMenu).not.toHaveBeenCalled();
+      expect(dismissMenu).toHaveBeenCalledTimes(1);
+      expect(getApi().isPending()).toBe(false);
+      expect(backslash.defaultPrevented).toBe(false);
+      expect(later.mock.calls.map(([event]) => event)).toEqual([backslash]);
+      // The menu the host was still preparing resolves with a pick: it must not run.
+      pending.resolve('cmd');
+      await flush();
+      expect(onPick).not.toHaveBeenCalled();
 
       window.removeEventListener('keydown', later, true);
+    });
+
+    it.each(['a', 'Enter', 'Escape', 'Backspace', 'ArrowLeft', 'Dead', 'Process'])(
+      'cancels the pending request on %s',
+      (key) => {
+        const { dismissMenu, getApi, getByTestId } = renderPending();
+        rightClick(getByTestId('text'));
+
+        const event = keydown(key);
+
+        expect(dismissMenu).toHaveBeenCalledTimes(1);
+        expect(getApi().isPending()).toBe(false);
+        expect(event.defaultPrevented).toBe(false);
+      },
+    );
+
+    it('cancels on a key even when something in the editor stops the event', () => {
+      const { dismissMenu, getApi, getByTestId } = renderPending();
+      const text = getByTestId('text');
+      const stop = (event: Event) => event.stopPropagation();
+      text.addEventListener('keydown', stop);
+      rightClick(text);
+
+      keydown('x', {}, text);
+
+      expect(dismissMenu).toHaveBeenCalledTimes(1);
+      expect(getApi().isPending()).toBe(false);
+      text.removeEventListener('keydown', stop);
+    });
+
+    it('keeps the request open on modifier keys alone, and the pick still runs', async () => {
+      const { pending, dismissMenu, onPick, getApi, getByTestId } = renderPending();
+      rightClick(getByTestId('text'));
+
+      const modifiers = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].map((key) => keydown(key));
+
+      expect(modifiers.map((event) => event.defaultPrevented)).toEqual([
+        false,
+        false,
+        false,
+        false,
+        false,
+      ]);
+      expect(dismissMenu).not.toHaveBeenCalled();
+      expect(getApi().isPending()).toBe(true);
+      pending.resolve('cmd');
+      await flush();
+      expect(onPick).toHaveBeenCalledWith('cmd', expect.anything());
+    });
+
+    it('keeps the request open on a repeat of the keys that raise the menu (Menu key, Shift+F10)', () => {
+      const { dismissMenu, getApi, getByTestId } = renderPending();
+      rightClick(getByTestId('text'));
+
+      keydown('ContextMenu', { repeat: true });
+      keydown('F10', { shiftKey: true, repeat: true });
+
+      expect(dismissMenu).not.toHaveBeenCalled();
+      expect(getApi().isPending()).toBe(true);
+
+      // Control: F10 without Shift raises no menu, so it is typing like any other key.
+      keydown('F10');
+      expect(dismissMenu).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores keys while nothing is pending', () => {
+      const { dismissMenu, getByTestId } = renderPending();
+
+      const a = keydown('a', {}, getByTestId('text'));
+
+      expect(dismissMenu).not.toHaveBeenCalled();
+      expect(a.defaultPrevented).toBe(false);
+    });
+
+    it('serves the next right-click normally after a key cancelled the previous request', async () => {
+      const requests: ReturnType<typeof deferred<string | undefined>>[] = [];
+      const onPick = vi.fn();
+      const { getByTestId } = render(
+        <Host
+          requestMenu={() => {
+            const next = deferred<string | undefined>();
+            requests.push(next);
+            return next.promise;
+          }}
+          onPick={onPick}
+        />,
+      );
+      rightClick(getByTestId('text'));
+      keydown('a');
+      rightClick(getByTestId('text'));
+
+      requests[0].resolve('stale');
+      requests[1].resolve('fresh');
+      await flush();
+
+      expect(onPick.mock.calls.map(([command]) => command)).toEqual(['fresh']);
     });
   });
 
