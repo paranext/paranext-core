@@ -18,12 +18,11 @@ globalThis.webViewComponent = function HelloRock3ProjectViewer({
   useWebViewState,
   updateWebViewDefinition,
 }: WebViewProps) {
-  // The provider titles the tab only when it opens, possibly from its saved title before the
-  // project's name can be read; this keeps it current
   const tabTitle = useLocalizedProjectTitle({
     localizeKey: '%helloRock3_projectViewer_titleWithProject%',
     projectId,
   });
+  // The provider sets the title only on open, possibly from the saved title
   useEffect(() => {
     if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
   }, [tabTitle, updateWebViewDefinition]);

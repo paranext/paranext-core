@@ -212,10 +212,8 @@ global.webViewComponent = function InventoryWebView({
       return { ...INVENTORY_TYPE_CONFIG[webViewType], titleKey: INVENTORY_TITLE_KEYS[webViewType] };
     }, [webViewType]);
 
-  // The provider titles the tab only when it opens, possibly from its saved title before the
-  // project's name can be read; this keeps it current with the project's name and the interface
-  // language
   const tabTitle = useLocalizedProjectTitle({ localizeKey: titleKey, projectId });
+  // The provider sets the title only on open, possibly from the saved title
   useEffect(() => {
     if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
   }, [tabTitle, updateWebViewDefinition]);
