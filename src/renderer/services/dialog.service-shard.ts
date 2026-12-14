@@ -224,8 +224,27 @@ async function localizeDialogOptions<T extends DialogTypes[keyof DialogTypes]['o
   return { ...options, ...localizedProps };
 }
 
-// on the dialogService - see `dialog.service-model.ts` for JSDoc
-async function showDialog<DialogTabType extends DialogTabTypes>(
+/**
+ * Shows a dialog in THIS window, calling the shard's own implementation directly with no request
+ * through the main process. For renderer code that must keep a dialog in the same window as UI it
+ * owns (for example, a modal over a widget living in this window); the PAPI `dialogService` may
+ * route a request to a different window.
+ *
+ * Also the `showDialog` the shard answers the main process router with. Never swallows a rejection:
+ *
+ * - Resolves with the dialog's response when the user submits.
+ * - Resolves `undefined` when the user cancels (Cancel, Escape, close button, backdrop click).
+ * - Rejects with a `PlatformError` (`RESOURCE_EXHAUSTED`) when the overlay drops a duplicate request
+ *   inside its debounce cooldown, and with `ABORTED` when a newer modal from the dialog service
+ *   replaces this one, or the window is shutting down.
+ * - Rejects when the dialog rejects itself or the window is closing.
+ *
+ * @param dialogType The dialog type to show
+ * @param options Options for the dialog; set `isModal` to show it as an overlay in this window
+ * @returns The user's response, or `undefined` if canceled
+ * @internal function; not exposed on papi
+ */
+export async function showDialogInThisWindow<DialogTabType extends DialogTabTypes>(
   dialogType: DialogTabType,
   options?: DialogTypes[DialogTabType]['options'],
 ): Promise<DialogTypes[DialogTabType]['responseType'] | undefined> {
@@ -233,13 +252,14 @@ async function showDialog<DialogTabType extends DialogTabTypes>(
 
   const localizedOptions = await localizeDialogOptions(options);
 
-  // Routed to this window by the main process, the same as an open or a settings tab, so it needs
-  // the same refusal: a dialog put in a window whose close is decided is destroyed with it moments
-  // later, leaving the requestor awaiting an answer from a dialog the user never saw. A statement
-  // about the window rather than about the dock, so it is asked before the routing below and holds
-  // for both answers — and a modal has the least to fall back on of the two. Its promise lives in
-  // the overlay and never in `dialogRequests`, so the unload rejection below does not reach it, and
-  // the router lifts the request timeout for `showDialog`, so nothing else settles it either.
+  // Whether routed here by the main process, the same as an open or a settings tab, or called
+  // directly in this window, it needs the same refusal: a dialog put in a window whose close is
+  // decided is destroyed with it moments later, leaving the requestor awaiting an answer from a
+  // dialog the user never saw. A statement about the window rather than about the dock, so it is
+  // asked before the routing below and holds for both answers — and a modal has the least to fall
+  // back on of the two. Its promise lives in the overlay and never in `dialogRequests`, so the
+  // unload rejection below does not reach it, and the router lifts the request timeout for
+  // `showDialog`, so nothing else settles it either.
   webViewService.throwIfWindowIsClosing(`show dialog ${dialogType}`);
 
   // Route based on modal flag
@@ -379,7 +399,7 @@ async function showDialog<DialogTabType extends DialogTabTypes>(
 async function showAboutDialog(): Promise<void> {
   (async () => {
     try {
-      return await showDialog(ABOUT_DIALOG.tabType);
+      return await showDialogInThisWindow(ABOUT_DIALOG.tabType);
     } catch (error) {
       logger.error(`Failed to show about dialog: ${error}`);
     }
@@ -390,7 +410,7 @@ async function showAboutDialog(): Promise<void> {
 async function selectProject(
   options?: DialogTypes[typeof SELECT_PROJECT_DIALOG.tabType]['options'],
 ): Promise<DialogTypes[typeof SELECT_PROJECT_DIALOG.tabType]['responseType'] | undefined> {
-  return showDialog(SELECT_PROJECT_DIALOG.tabType, options);
+  return showDialogInThisWindow(SELECT_PROJECT_DIALOG.tabType, options);
 }
 
 /**
@@ -398,7 +418,7 @@ async function selectProject(
  * added to the dialog service cannot silently become a name this window does not answer for.
  */
 const dialogServiceShard: IDialogServiceShard = {
-  showDialog,
+  showDialog: showDialogInThisWindow,
   selectProject,
   showAboutDialog,
 };
