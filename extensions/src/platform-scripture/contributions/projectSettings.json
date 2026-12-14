@@ -185,9 +185,9 @@
         "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
-      "platformScripture.baseProjectId": {
-        "label": "%project_settings_platformScripture_baseProjectId_label%",
-        "description": "%project_settings_platformScripture_baseProjectId_description%",
+      "platformScripture.paratextBaseProjectId": {
+        "label": "%project_settings_platformScripture_paratextBaseProjectId_label%",
+        "description": "%project_settings_platformScripture_paratextBaseProjectId_description%",
         "default": "",
         "isHidden": true,
         "isReadOnly": true,

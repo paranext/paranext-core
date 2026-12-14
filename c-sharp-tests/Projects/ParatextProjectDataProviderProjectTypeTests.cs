@@ -10,7 +10,7 @@ namespace TestParanextDataProvider.Projects;
 
 /// <summary>
 /// Covers the computed <c>platformScripture.paratextProjectType</c> and
-/// <c>platformScripture.baseProjectId</c> settings, read from the project's
+/// <c>platformScripture.paratextBaseProjectId</c> settings, read from the project's
 /// <c>TranslationInfo</c>.
 /// </summary>
 [ExcludeFromCodeCoverage]
@@ -69,7 +69,7 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
                 Is.EqualTo("Standard")
             );
             Assert.That(
-                _provider.GetProjectSetting(ProjectSettingsNames.PB_BASE_PROJECT_ID),
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID),
                 Is.EqualTo("")
             );
         });
@@ -79,6 +79,8 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
     [Category("Contract")]
     public void GetProjectSetting_ResourceType_ReportsStandard()
     {
+        // ParatextData only reports Resource for a published Standard project; storing it on an
+        // ordinary project reaches the same mapping without opening a published one.
         SetProjectType(_scrText, ProjectType.Resource);
 
         Assert.That(
@@ -111,7 +113,7 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
                 Is.EqualTo(typeValue)
             );
             Assert.That(
-                _provider.GetProjectSetting(ProjectSettingsNames.PB_BASE_PROJECT_ID),
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID),
                 Is.EqualTo(CreateProjectDetails(_baseScrText).Metadata.Id)
             );
         });
@@ -133,14 +135,75 @@ internal class ParatextProjectDataProviderProjectTypeTests : PapiTestBase
                 Is.EqualTo("BackTranslation")
             );
             Assert.That(
-                _provider.GetProjectSetting(ProjectSettingsNames.PB_BASE_PROJECT_ID),
+                _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID),
                 Is.EqualTo("")
             );
         });
     }
 
+    [Test]
+    [Category("Contract")]
+    public void GetProjectSetting_UnknownType_PassesThrough()
+    {
+        _scrText.Settings.TranslationInfo = new TranslationInformation(
+            new Enum<ProjectType>("SomeFutureType"),
+            ""
+        );
+
+        Assert.That(
+            _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE),
+            Is.EqualTo("SomeFutureType")
+        );
+    }
+
+    [Test]
+    [Category("Contract")]
+    public void GetProjectSetting_StandardProjectWithStoredBaseGuid_HasNoBaseProjectId()
+    {
+        BaseOn(ProjectType.Standard, _baseScrText);
+
+        Assert.That(
+            _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID),
+            Is.EqualTo("")
+        );
+    }
+
+    [Test]
+    [Category("Contract")]
+    public void GetProjectSetting_BaseProjectNotOnThisMachine_ReportsStoredGuid()
+    {
+        HexId missingBaseGuid = HexId.CreateNew();
+        _scrText.Settings.TranslationInfo = new TranslationInformation(
+            ProjectType.Daughter,
+            "MissingBase",
+            missingBaseGuid
+        );
+
+        Assert.That(
+            _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID),
+            Is.EqualTo(missingBaseGuid.ToString().ToUpperInvariant())
+        );
+    }
+
+    [Test]
+    [Category("Contract")]
+    public void GetProjectSetting_LowercaseStoredGuid_ReportsUppercase()
+    {
+        const string LowercaseGuid = "0123456789abcdef0123456789abcdef01234567";
+        _scrText.Settings.TranslationInfo = new TranslationInformation(
+            ProjectType.BackTranslation,
+            "LowercaseBase",
+            HexId.FromStr(LowercaseGuid)
+        );
+
+        Assert.That(
+            _provider.GetProjectSetting(ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID),
+            Is.EqualTo(LowercaseGuid.ToUpperInvariant())
+        );
+    }
+
     [TestCase(ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE, "Standard")]
-    [TestCase(ProjectSettingsNames.PB_BASE_PROJECT_ID, "")]
+    [TestCase(ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID, "")]
     [Category("ErrorPath")]
     public void SetProjectSetting_ProjectTypeOrBaseProjectId_ThrowsAndLeavesTranslationInfoUnchanged(
         string settingName,

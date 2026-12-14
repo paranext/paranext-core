@@ -9351,20 +9351,30 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-project-derivation-as-settings: A project's type and base project are read-only computed project settings
 
 - **Date:** 2026-12-08
-- **Status:** Accepted
+- **Status:** Proposed — both keys are `@experimental` and no consumer reads them yet.
 - **Context:** The Interlinearizer's export picker lists the back translations and daughters of a
   source project, as Paratext 9 does. Extensions had no way to learn a project's type or which
   project it is based on. Settings.xml stores both in one `TranslationInfo` value, so no Paratext
-  setting name maps to either alone.
+  setting name maps to either alone. Paratext 9's picker (`InterlinearSetupForm.GetDestinations`
+  and `CorrectType`) also filters on more than type and base: it lists only editable projects, so
+  published back translations and daughters are left out; for the back translation task with a
+  model text, it requires the project's language to match the model's; and it leaves out a project
+  another interlinear setup already exports to. Editability and language are already on
+  `ProjectMetadata` (`platform.isEditable`, `platform.languageTag`), and the last check is the
+  Interlinearizer's own state.
 - **Decision:** The Paratext project data provider computes two hidden, read-only project
   settings from `TranslationInfo`: `platformScripture.paratextProjectType` (the type's internal
   value, with ParatextData's `Resource` reported as `Standard`, since `platform.isPublished` marks
   published projects and "Resource" is too imprecise for the API) and
-  `platformScripture.baseProjectId` (`BaseProjectGuid`, uppercase like PAPI ids, `""` when there is
-  none). The type's key names Paratext because platform-scripture otherwise serves
-  Scripture-generic APIs. Both are marked `@experimental`. `SetProjectSetting` rejects both, like
-  the other computed settings. The id is the stored GUID alone; it does not apply ParatextData's
-  `IsDerivedFrom`, which also matches the stored base short name.
+  `platformScripture.paratextBaseProjectId` (`BaseProjectGuid`, uppercase like PAPI ids, `""` when
+  the type is not a derived type or there is no GUID). Both keys name Paratext because
+  platform-scripture otherwise serves Scripture-generic APIs, and the base id only has its meaning
+  next to the Paratext type. The type is typed as `ParatextProjectType`: the known values plus
+  `(string & {})`, because ParatextData keeps any type string Settings.xml holds. Both are marked
+  `@experimental`. `SetProjectSetting` rejects both, like the other computed settings. The id is
+  the stored GUID alone; it does not apply ParatextData's `IsDerivedFrom`, which also matches the
+  stored base short name. A consumer matching Paratext 9 combines these settings with
+  `platform.isEditable` and `platform.languageTag`.
 - **Alternatives:**
   - A call that lists a project's derived projects with their types: one request instead of a read
     per project, but a new API for core to own. Worth adding if the per-project reads prove slow.
@@ -9376,12 +9386,19 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     every project data provider factory fills, and type and base project are Paratext concepts.
   - Applying `IsDerivedFrom` in the getter: the setting would then depend on another project's
     presence and name, and nothing signals a change to this project's settings when those change.
-- **Consequences:** A picker pays a provider lookup and two setting reads per candidate project
-  (`adr-provider-lookup-is-a-fan-out`): acceptable for a one-shot read when it opens, not for a
-  reactive consumer. A consumer cannot reproduce Paratext 9's exact list from these settings, because
-  the stored base short name is not exposed; a project whose stored name no longer matches its base
-  is listed where Paratext 9 would leave it out.
-  Once an extension reads the keys, renaming them is a breaking change.
+- **Consequences:** Reading these settings costs a provider lookup and two setting reads per
+  project (`adr-provider-lookup-is-a-fan-out`). Manage Books measured that per-project fan-out: its
+  `loadProjects` comment says it "scales linearly with project count and makes the initial load
+  slow". So a picker narrows the candidates first from one `getMetadataForAllProjects` call
+  (editable, and the model's language where it applies), and reads type and base only for those.
+  The list call becomes necessary if that narrowed set is still large enough to make the picker
+  slow to open, or if a consumer has to keep the list current as projects change, since a reactive
+  consumer must not repeat the fan-out on every change. A consumer cannot reproduce Paratext 9's
+  exact list from these settings, because the stored base short name is not exposed; a project
+  whose stored name no longer matches its base is listed where Paratext 9 would leave it out. A base
+  installed as a published resource has the stored GUID plus a resource suffix as its project id,
+  so it does not equal `paratextBaseProjectId`. Both keys are `@experimental`, so they may still
+  be renamed without a deprecation cycle, in step with the Interlinearizer as the known consumer.
 - **Source:** sillsdev/interlinearizer-extension#871; paranext-core PR #3094.
 
 ## adr-project-name-short-name-first: Project names lead with the short name, through one shared helper

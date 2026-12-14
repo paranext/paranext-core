@@ -1955,9 +1955,15 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             Enum<ProjectType> type = scrText.Settings.TranslationInfo.Type;
             return (type == ProjectType.Resource ? ProjectType.Standard : type).InternalValue;
         }
-        if (settingName == ProjectSettingsNames.PB_BASE_PROJECT_ID)
-            return scrText.Settings.TranslationInfo.BaseProjectGuid?.ToString().ToUpperInvariant()
-                ?? "";
+        if (settingName == ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID)
+        {
+            // Only a derived type has a base, as in ParatextData's own IsValidDerivedTranslation;
+            // a Standard project's TranslationInfo can still carry a GUID.
+            TranslationInformation translationInfo = scrText.Settings.TranslationInfo;
+            if (!translationInfo.Type.IsDerivedType())
+                return "";
+            return translationInfo.BaseProjectGuid?.ToString().ToUpperInvariant() ?? "";
+        }
 
         // Text direction comes from the project's ldml file, not from Settings.xml
         if (paratextSettingName == ProjectSettingsNames.PT_TEXT_DIRECTION)
@@ -2083,7 +2089,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || settingName == ProjectSettingsNames.PB_IS_REGISTERED
             || settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR
             || settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE
-            || settingName == ProjectSettingsNames.PB_BASE_PROJECT_ID
+            || settingName == ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID
         )
             throw new InvalidOperationException($"{settingName} is a read-only computed setting.");
 

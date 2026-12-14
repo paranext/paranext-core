@@ -3201,6 +3201,35 @@ declare module 'platform-scripture' {
     | { kind: 'none' }
     | { kind: 'notification'; name: string; fullName: string; bannerText: string; details: string }
     | { kind: 'restrictedLicense'; name: string; fullName: string; copyrightYears: string };
+
+  /**
+   * A Paratext project type: the internal values of ParatextData's `ProjectType`, except
+   * `Resource`, which the `platformScripture.paratextProjectType` setting reports as `Standard`.
+   * `Transliteration` is a manual transliteration. ParatextData keeps any type string it finds in
+   * `Settings.xml`, so other strings can occur, and more values may be added; adding them will not
+   * be considered a breaking change.
+   *
+   * @experimental
+   */
+  export type ParatextProjectType =
+    | 'Standard'
+    | 'BackTranslation'
+    | 'Daughter'
+    | 'Transliteration'
+    | 'TransliterationWithEncoder'
+    | 'StudyBible'
+    | 'StudyBibleAdditions'
+    | 'ConsultantNotes'
+    | 'GlobalConsultantNotes'
+    | 'GlobalAnthropologyNotes'
+    | 'Auxiliary'
+    | 'AuxiliaryResource'
+    | 'MarbleResource'
+    | 'XmlResource'
+    | 'XmlDictionary'
+    | 'NotSelected'
+    // Keeps autocomplete for the known values while allowing any other string
+    | (string & {});
 }
 
 declare module 'papi-shared-types' {
@@ -3239,6 +3268,7 @@ declare module 'papi-shared-types' {
     IRecentlyOpenedProjectsService,
     IFindHistoryDataProvider,
     CopyrightNotice,
+    ParatextProjectType,
   } from 'platform-scripture';
 
   export interface ProjectDataProviderInterfaces {
@@ -3740,30 +3770,38 @@ declare module 'papi-shared-types' {
 
     /**
      * The project's Paratext project type, from the `TranslationInfo` field of `Settings.xml`: e.g.
-     * `Standard`, `BackTranslation`, `Daughter`, `Transliteration` (a manual transliteration),
-     * `TransliterationWithEncoder`, `StudyBibleAdditions`, or `Auxiliary`. A published project
-     * reports its underlying type (usually `Standard`); use `platform.isPublished` to tell
-     * published projects apart. Read-only through the settings surface.
+     * `Standard`, `BackTranslation`, `Daughter`, or `Transliteration` (a manual transliteration).
+     * See {@link ParatextProjectType}. A published project reports its underlying type (usually
+     * `Standard`); use `platform.isPublished` to tell published projects apart. Read-only through
+     * the settings surface.
      *
      * @experimental
      */
-    'platformScripture.paratextProjectType': string;
+    'platformScripture.paratextProjectType': ParatextProjectType;
 
     /**
      * The project ID of the project this project is based on (e.g. the project a back translation
      * or daughter translates), as named in the `TranslationInfo` field of `Settings.xml`. Empty
-     * string when the project has no base project or `TranslationInfo` names the base only by its
-     * short name. The base project might not be available on this machine. Read-only through the
-     * settings surface.
+     * string when the project's `platformScripture.paratextProjectType` is not a derived type (such
+     * as `BackTranslation`, `Daughter`, or `Transliteration`), or when `TranslationInfo` names the
+     * base only by its short name. The base project might not be available on this machine.
+     * Read-only through the settings surface.
      *
      * This is the GUID alone. ParatextData's own "derived from" test (`IsDerivedFrom`, which
      * Paratext 9's interlinear setup uses) also requires the short name `TranslationInfo` stores to
      * match the base project's, so this setting can name a base project that Paratext 9 would not
-     * count.
+     * count. When the base is installed as a published resource, its project ID can differ from
+     * this value: ParatextData gives a published resource the stored GUID with a resource suffix.
+     *
+     * To list the projects Paratext 9's interlinear setup offers as destinations, a consumer also
+     * keeps only editable projects (`platform.isEditable`) and, for a back translation with a model
+     * text, those whose `platform.languageTag` matches the model's. Both are on `ProjectMetadata`,
+     * so narrowing the candidates with one `getMetadataForAllProjects` call first saves reading
+     * these settings from every project.
      *
      * @experimental
      */
-    'platformScripture.baseProjectId': string;
+    'platformScripture.paratextBaseProjectId': string;
   }
 
   export interface NetworkEvents {
