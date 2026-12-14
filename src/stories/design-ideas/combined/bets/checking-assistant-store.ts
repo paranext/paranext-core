@@ -39,7 +39,11 @@ export type CheckingState = {
   /** The Basic results or Meaning tile pressed, or neither. */
   kindFilter: 'all' | CheckingResult['kind'];
   scope: 'chapter' | 'book';
-  isAnsweredOpen: boolean;
+  /**
+   * Answered results the user reopened from the list. An answered result shows collapsed and faint
+   * in its place, unless it is reopened and open in the editor; answering it again collapses it.
+   */
+  reopened: readonly string[];
   /** Fixes applied from a result, with the verse text before, for Undo. */
   appliedFixes: Partial<Record<string, { verse: number; before: string }>>;
   changes: readonly CheckingChange[];
@@ -55,7 +59,7 @@ const INITIAL_STATE: CheckingState = {
   isRunAnyway: false,
   kindFilter: 'all',
   scope: 'chapter',
-  isAnsweredOpen: false,
+  reopened: [],
   appliedFixes: {},
   changes: [],
   configure: { isOpen: false, section: 'issues' },
@@ -161,33 +165,28 @@ export function currentResults(verses: readonly string[], state: CheckingState):
 export type CheckingLists = {
   /** Every result found, before the tiles' filter. */
   all: CheckingResult[];
-  /** Still to answer (and the active one, wherever it is), after the tiles' filter. */
-  left: CheckingResult[];
-  answered: CheckingResult[];
+  /** Every result found, after the tiles' filter: answered ones stay in their place. */
+  shown: CheckingResult[];
   openBasicCount: number;
   openMeaningCount: number;
 };
 
-/** The tab's lists: what is left to answer and what is answered, in reading order. */
+/** The tab's lists, in reading order. */
 export function useCheckingLists(store: CheckingStore): CheckingLists {
-  const { verses, focus } = useCombinedEditor();
+  const { verses } = useCombinedEditor();
   const state = useCheckingState(store);
-  const activeId = focus?.owner === 'checkingAssistant' ? focus.cardId : undefined;
   return useMemo(() => {
     const all = currentResults(verses, state);
     const shown = all.filter(
       (result) => state.kindFilter === 'all' || result.kind === state.kindFilter,
     );
-    const isLeft = (result: CheckingResult) =>
-      result.id === activeId || isOpenResult(state, result.id);
     const countOpen = (kind: CheckingResult['kind']) =>
       all.filter((result) => result.kind === kind && isOpenResult(state, result.id)).length;
     return {
       all,
-      left: shown.filter(isLeft),
-      answered: shown.filter((result) => !isLeft(result)),
+      shown,
       openBasicCount: countOpen('basic'),
       openMeaningCount: countOpen('meaning'),
     };
-  }, [verses, state, activeId]);
+  }, [verses, state]);
 }

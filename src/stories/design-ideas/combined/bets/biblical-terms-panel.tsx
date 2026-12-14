@@ -27,7 +27,14 @@ import {
   Redo,
   Undo,
 } from 'lucide-react';
-import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   cardSelectionClassName,
   useCardSelection,
@@ -38,6 +45,8 @@ import {
   BIBLICAL_TERMS,
   BIBLICAL_TERMS_OWNER,
   type BiblicalTerm,
+  findRenderings,
+  openVerseComments,
   termCounts,
   termsStore,
   type TermsSnapshot,
@@ -48,6 +57,8 @@ import {
   OccurrencesActions,
   OccurrencesTitle,
 } from './biblical-terms-occurrences';
+import { EditRenderingsDialog } from './biblical-terms-edit-renderings';
+import { useCommentSummaries } from '../combined-comments.store';
 
 /** From this width (of the tab's own content) the terms show as a table. */
 const WIDE_AT_PX = 560;
@@ -65,8 +76,7 @@ const STRINGS = {
   listTooltip: 'Biblical terms list: Major Biblical Terms',
   filters: 'Filters',
   drawnOnly: '{what} works as in the original Biblical terms sketch; it isn’t redrawn here.',
-  noteDrawnOnly:
-    'The rendering discussion note opens as in the original Biblical terms sketch; it isn’t redrawn here.',
+  noteDraft: 'Rendering discussion: {gloss} ({lemma}): ',
   headFound: 'Found',
   headTermGloss: 'Term · Gloss',
   headRenderings: 'Renderings',
@@ -84,8 +94,8 @@ const STRINGS = {
   foundEvery: 'Renderings found in every verse',
   foundOrDenied: 'Renderings found or denied in every verse',
   guessedEvery: 'Guessed renderings found in every verse',
-  note: 'Rendering discussion note',
-  noNote: 'No rendering discussion note',
+  note: 'Open the rendering discussion note for this term in Comments',
+  noNote: 'Start a rendering discussion note for this term in Comments',
   status: 'Current chapter · {ref}',
   termCount: '{count} terms',
 };
@@ -101,12 +111,19 @@ type RowProps = {
   verses: readonly string[];
   isCursor: boolean;
   onClick: () => void;
+  /** Opens Edit renderings for the term. */
+  onDoubleClick: () => void;
+  /** Opens the term's rendering discussion in Comments. */
+  onNote: () => void;
 };
+
+/** Keeps a click or double-click on a row's own button from reaching the row. */
+const stopAtButton = (event: MouseEvent) => event.stopPropagation();
 
 const CURSOR_RING =
   'tw:group-focus-within/terms:outline-2 tw:group-focus-within/terms:-outline-offset-2 tw:group-focus-within/terms:outline-ring';
 
-function NoteButton({ className }: { className?: string }) {
+function NoteButton({ className, onNote }: { className?: string; onNote: () => void }) {
   return (
     <Button
       variant="ghost"
@@ -116,8 +133,9 @@ function NoteButton({ className }: { className?: string }) {
       title={STRINGS.note}
       onClick={(event) => {
         event.stopPropagation();
-        sonner(STRINGS.noteDrawnOnly);
+        onNote();
       }}
+      onDoubleClick={stopAtButton}
     >
       <MessageSquare />
     </Button>
@@ -149,7 +167,7 @@ function Renderings({
 }
 
 /** A term on two rows: found count, term and gloss, then its renderings. */
-function NarrowTermRow({ term, snap, verses, isCursor, onClick }: RowProps) {
+function NarrowTermRow({ term, snap, verses, isCursor, onClick, onDoubleClick, onNote }: RowProps) {
   const selection = useCardSelection(BIBLICAL_TERMS_OWNER, term.id);
   const counts = termCounts(snap, term, verses);
   const isMissing = counts.ok < counts.all;
@@ -163,6 +181,7 @@ function NarrowTermRow({ term, snap, verses, isCursor, onClick }: RowProps) {
       tabIndex={-1}
       aria-selected={selection === 'active'}
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
       className={`tw:grid tw:cursor-default tw:grid-cols-[52px_minmax(0,1fr)_auto] tw:border-b tw:py-1.5 tw:ps-3 tw:pe-2.5 ${
         cardSelectionClassName(selection) || 'tw:hover:bg-muted/50'
       } ${isCursor ? CURSOR_RING : ''}`}
@@ -199,14 +218,17 @@ function NarrowTermRow({ term, snap, verses, isCursor, onClick }: RowProps) {
         />
       </div>
       {term.hasNote && (
-        <NoteButton className="tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:self-center" />
+        <NoteButton
+          className="tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:self-center"
+          onNote={onNote}
+        />
       )}
     </div>
   );
 }
 
 /** A term on one table row, as the original sketch's table. */
-function WideTermRow({ term, snap, verses, isCursor, onClick }: RowProps) {
+function WideTermRow({ term, snap, verses, isCursor, onClick, onDoubleClick, onNote }: RowProps) {
   const selection = useCardSelection(BIBLICAL_TERMS_OWNER, term.id);
   const counts = termCounts(snap, term, verses);
   const isMissing = counts.ok < counts.all;
@@ -238,6 +260,7 @@ function WideTermRow({ term, snap, verses, isCursor, onClick }: RowProps) {
       data-term-id={term.id}
       aria-selected={selection === 'active'}
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
       className={`tw:cursor-default tw:border-b ${
         cardSelectionClassName(selection) ||
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
@@ -253,18 +276,27 @@ function WideTermRow({ term, snap, verses, isCursor, onClick }: RowProps) {
             title={STRINGS.note}
             onClick={(event) => {
               event.stopPropagation();
-              sonner(STRINGS.noteDrawnOnly);
+              onNote();
             }}
+            onDoubleClick={stopAtButton}
           >
             <Flag className="tw:size-3.5 tw:fill-amber-400" />
           </Button>
         ) : (
-          <span
+          <Button
+            variant="ghost"
+            size="icon"
+            className="tw:size-6 tw:text-muted-foreground/40"
+            aria-label={STRINGS.noNote}
             title={STRINGS.noNote}
-            className="tw:inline-flex tw:size-6 tw:items-center tw:justify-center tw:text-muted-foreground/40"
+            onClick={(event) => {
+              event.stopPropagation();
+              onNote();
+            }}
+            onDoubleClick={stopAtButton}
           >
             <Flag className="tw:size-3.5" />
-          </span>
+          </Button>
         )}
       </TableCell>
       <TableCell className="tw:w-[1%] tw:px-2 tw:py-1 tw:text-center">{found}</TableCell>
@@ -319,6 +351,8 @@ export function BiblicalTermsPanel() {
   const listRef = useRef<HTMLDivElement>(null);
   const isWide = useIsWide(rootRef);
   const [cursorId, setCursorId] = useState(BIBLICAL_TERMS[0].id);
+  const [editTermId, setEditTermId] = useState<string | undefined>(undefined);
+  const commentSummaries = useCommentSummaries();
 
   const current = focus ?? takeover;
   const activeTermId = current?.owner === BIBLICAL_TERMS_OWNER ? current.cardId : undefined;
@@ -368,12 +402,32 @@ export function BiblicalTermsPanel() {
       ?.scrollIntoView({ block: 'nearest' });
   };
 
+  /** The term's rendering discussion: Comments on the term's first verse. */
+  const openTermNote = (term: BiblicalTerm) => {
+    setCursorId(term.id);
+    const verse = term.verses[0];
+    const text = verses[verse - 1] ?? '';
+    const span = findRenderings(text, snap.renderings[term.id] ?? [])[0];
+    openVerseComments(commentSummaries, verse, {
+      anchorText: span ? text.slice(span.start, span.end) : undefined,
+      draft: fill(STRINGS.noteDraft, { gloss: term.gloss, lemma: term.lemma }),
+    });
+  };
+
   const rowProps = (term: BiblicalTerm) => ({
     term,
     snap,
     verses,
     isCursor: term.id === cursorId,
     onClick: () => toggleTerm(term.id),
+    // A double-click's two clicks toggle the term open and closed again; keep its occurrences
+    // showing behind the dialog.
+    onDoubleClick: () => {
+      setCursorId(term.id);
+      openTerm(term.id);
+      setEditTermId(term.id);
+    },
+    onNote: () => openTermNote(term),
   });
 
   return (
@@ -429,7 +483,7 @@ export function BiblicalTermsPanel() {
           size="icon"
           aria-label={STRINGS.editRenderings}
           title={STRINGS.editRenderings}
-          onClick={() => showDrawnOnly(STRINGS.editRenderings)}
+          onClick={() => setEditTermId(cursorId)}
         >
           <Pencil />
         </Button>
@@ -535,6 +589,7 @@ export function BiblicalTermsPanel() {
         </span>
         <span>{fill(STRINGS.termCount, { count: BIBLICAL_TERMS.length })}</span>
       </div>
+      <EditRenderingsDialog termId={editTermId} onClose={() => setEditTermId(undefined)} />
     </div>
   );
 }

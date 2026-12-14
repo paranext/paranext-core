@@ -1,27 +1,81 @@
 /**
- * Column 1 of the Exegetical research bet: the Source Language Tools in Model text's place. The
- * Hebrew of Genesis 1 word by word with a gloss under each word, the Berean Standard Bible beside
- * it, or either one alone. Clicking a word, in the Hebrew or in the English, opens its entry in the
- * Dictionary tab.
+ * Column 1 of the Exegetical research bet: the Source Language Tools, above Model text. The Hebrew
+ * of Genesis 1 beside the Berean Standard Bible clause by clause, each word coloured and lined by
+ * its role in the clause (the side-by-side view), or word by word with a gloss under each word (the
+ * inline view, chosen from View options). Clicking a word, in the Hebrew or in the English, opens
+ * its entry in the Dictionary tab.
  */
-import { ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
-import { Fragment, useState } from 'react';
-import { verseRef } from '../combined-text.data';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  ToggleGroup,
+  ToggleGroupItem,
+} from 'platform-bible-react';
+import { ChevronDown, EllipsisVertical, X } from 'lucide-react';
+import { Fragment, type KeyboardEvent, useState } from 'react';
+import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import {
+  type Clause,
+  clausesOf,
+  ROLE_CSS,
+  type RoleKey,
+  ROLES,
+  ROLES_IN_USE,
+  rolesOf,
+} from './exegetical-clauses.data';
 import {
   type HebrewWord,
   LEXICON,
   SOURCE_VERSES,
   type SourceVerse,
   splitByPhrases,
+  type TextRun,
 } from './exegetical-hebrew.data';
 import { selectWord, useExegeticalState } from './exegetical-store';
 
 const STRINGS = {
   show: 'Show',
-  source: 'Hebrew',
+  source: 'Source',
+  sourceLabel: 'Greek, Hebrew or Aramaic only',
   both: 'Both',
+  bothLabel: 'Greek, Hebrew or Aramaic and the Enhanced Resource',
   english: 'BSB+',
-  textNames: 'MACULA Hebrew (WLC) · Berean Standard Bible',
+  englishLabel: 'BSB+ only',
+  chooseTexts: 'Choose texts',
+  sourceTextHeading: 'Greek, Hebrew or Aramaic text',
+  maculaHebrew: 'MACULA Hebrew',
+  enhancedResourceHeading: 'Enhanced Resource',
+  bsb: 'BSB+ - Berean Standard Bible',
+  esv: 'ESV16UK+ - English Standard Version',
+  moreResources: 'More resources…',
+  viewOptions: 'View options',
+  colourByRole: 'Colour words by role',
+  showLegend: 'Show legend',
+  layout: 'Layout',
+  sideBySide: 'Side by side',
+  inline: 'Inline',
+  copyright: 'Copyright information',
+  copyrightLines: [
+    'MACULA Hebrew: the Westminster Leningrad Codex with linguistic annotations, Clear Bible, CC BY 4.0.',
+    'Berean Standard Bible: public domain.',
+    'Semantic Dictionary of Biblical Hebrew, edited by Reinier de Blois, with the assistance of Enio R. Mueller, ©2000-2025 United Bible Societies.',
+  ],
+  roles: 'Roles',
+  hideLegend: 'Hide legend',
+  hideLegendTitle: 'Hide legend (show it again from ⋮ View options)',
   sampleNote: 'Sample data: Genesis 1:1–5, 21 and 26–27',
   versesSkipped: '…',
   noEntry: 'no dictionary entry',
@@ -29,6 +83,12 @@ const STRINGS = {
     const entry = word.lemmaId ? LEXICON[word.lemmaId] : undefined;
     if (!entry) return `${word.text} — ${word.gloss} (${STRINGS.noEntry})`;
     return `${entry.lemma} ${entry.transliteration} — ${entry.senses[word.sense - 1]?.gloss ?? word.gloss}`;
+  },
+  status: (word: HebrewWord, role: RoleKey | undefined) => {
+    const entry = word.lemmaId ? LEXICON[word.lemmaId] : undefined;
+    return [entry?.lemma ?? word.text, word.gloss, role ? ROLES[role].label : undefined]
+      .filter(Boolean)
+      .join(' · ');
   },
 };
 
@@ -111,12 +171,294 @@ function EnglishLine({
   );
 }
 
+type Layout = 'sideBySide' | 'inline';
+
+/** A word's key while hovered: its source word and English counterpart share it. */
+const hoverKey = (verse: number, index: number) => `${verse}-${index}`;
+
+/** The runs of a verse's English that fall in one clause's characters. */
+function clauseRuns(runs: readonly TextRun<number>[], from: number, to: number): TextRun<number>[] {
+  return runs.flatMap((run) => {
+    const start = Math.max(run.start, from);
+    const end = Math.min(run.start + run.text.length, to);
+    if (end <= start) return [];
+    return [{ ...run, start, text: run.text.slice(start - run.start, end - run.start) }];
+  });
+}
+
+type WordProps = {
+  verse: number;
+  index: number;
+  role: RoleKey | undefined;
+  isHot: boolean;
+  isPicked: boolean;
+  onHover: (key: string | undefined) => void;
+  children: string;
+};
+
+/** A clickable word, in the source or the English, that opens its entry. */
+function Word({ verse, index, role, isHot, isPicked, onHover, children }: WordProps) {
+  const open = () => selectWord({ verse, index });
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      className="slt-word"
+      data-role={role}
+      data-hot={isHot || undefined}
+      data-picked={isPicked || undefined}
+      onClick={open}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        open();
+      }}
+      onMouseEnter={() => onHover(hoverKey(verse, index))}
+      onMouseLeave={() => onHover(undefined)}
+      onFocus={() => onHover(hoverKey(verse, index))}
+      onBlur={() => onHover(undefined)}
+    >
+      {children}
+    </span>
+  );
+}
+
+type SideBySideVerseProps = {
+  verse: SourceVerse;
+  shown: Shown;
+  hot: string | undefined;
+  pickedIndex: number | undefined;
+  onHover: (key: string | undefined) => void;
+};
+
+/** One verse, one grid row per clause: the Hebrew, the reference, then the English. */
+function SideBySideVerse({ verse, shown, hot, pickedIndex, onHover }: SideBySideVerseProps) {
+  const roles = rolesOf(verse);
+  const englishRuns = splitByPhrases(
+    verse.english,
+    verse.words.flatMap((word, index) =>
+      word.english ? [{ phrase: word.english, id: index }] : [],
+    ),
+  );
+  const showSource = shown !== 'english';
+  const showEnglish = shown !== 'source';
+  const wordProps = (index: number) => ({
+    verse: verse.verse,
+    index,
+    role: roles[index],
+    isHot: hot === hoverKey(verse.verse, index),
+    isPicked: pickedIndex === index,
+    onHover,
+  });
+
+  let firstWord = 0;
+  let firstChar = 0;
+  const rows = clausesOf(verse).map((clause: Clause, clauseIndex) => {
+    const wordIndexes = Array.from({ length: clause.wordCount }, (_, offset) => firstWord + offset);
+    const runs = clauseRuns(englishRuns, firstChar, firstChar + clause.english.length);
+    firstWord += clause.wordCount;
+    firstChar += clause.english.length + 1;
+    const indent = { paddingInlineStart: `${1.25 * (clause.indent ?? 0)}rem` };
+    return (
+      <div
+        key={wordIndexes[0] ?? clauseIndex}
+        className={`tw:grid tw:items-baseline tw:gap-2 tw:py-0.5 tw:font-serif tw:leading-7 ${
+          showSource ? 'tw:grid-cols-[1fr_2.6rem_1fr]' : 'tw:grid-cols-[2.6rem_1fr]'
+        }`}
+        style={showEnglish ? undefined : { gridTemplateColumns: '1fr 2.6rem' }}
+      >
+        {showSource && (
+          <div dir="rtl" lang="he" className="tw:text-end tw:text-lg" style={indent}>
+            {wordIndexes.map((index) => {
+              const { text } = verse.words[index];
+              return (
+                <Fragment key={index}>
+                  <Word {...wordProps(index)}>{text}</Word>
+                  {text.endsWith('־') ? '' : ' '}
+                </Fragment>
+              );
+            })}
+          </div>
+        )}
+        <div className="tw:text-center tw:font-sans tw:text-xs tw:text-muted-foreground">
+          {clauseIndex === 0 ? `${COMBINED_CHAPTER}:${verse.verse}` : ''}
+        </div>
+        {showEnglish && (
+          <div style={indent}>
+            {runs.map((run) =>
+              run.id === undefined ? (
+                <span key={run.start}>{run.text}</span>
+              ) : (
+                <Word key={run.start} {...wordProps(run.id)}>
+                  {run.text}
+                </Word>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+    );
+  });
+
+  return (
+    <div className="tw:border-t tw:py-1.5 tw:first:border-t-0" data-verse={verse.verse}>
+      {rows}
+    </div>
+  );
+}
+
+function SideBySide({
+  shown,
+  isColouredByRole,
+  pickedWord,
+  hot,
+  onHover,
+}: {
+  shown: Shown;
+  isColouredByRole: boolean;
+  pickedWord: { verse: number; index: number } | undefined;
+  hot: string | undefined;
+  onHover: (key: string | undefined) => void;
+}) {
+  return (
+    <div
+      className={`tw:min-h-0 tw:flex-1 tw:overflow-auto tw:px-3 tw:py-2 ${isColouredByRole ? 'slt-roles' : ''}`}
+    >
+      <p className="tw:mb-1 tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote}</p>
+      <h3 className="tw:mb-2 tw:text-center tw:font-serif tw:text-lg tw:font-semibold">
+        {COMBINED_BOOK_NAME} {COMBINED_CHAPTER}
+      </h3>
+      {SOURCE_VERSES.map((verse, position) => {
+        const isAfterGap = position > 0 && SOURCE_VERSES[position - 1].verse !== verse.verse - 1;
+        return (
+          <Fragment key={verse.verse}>
+            {isAfterGap && (
+              <p className="tw:text-center tw:text-muted-foreground">{STRINGS.versesSkipped}</p>
+            )}
+            <SideBySideVerse
+              verse={verse}
+              shown={shown}
+              hot={hot}
+              pickedIndex={pickedWord?.verse === verse.verse ? pickedWord.index : undefined}
+              onHover={onHover}
+            />
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+function Legend({ onHide }: { onHide: () => void }) {
+  return (
+    <div
+      className="slt-roles tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-x-3 tw:gap-y-0.5 tw:border-b tw:px-3 tw:py-1 tw:text-xs"
+      aria-label={STRINGS.roles}
+    >
+      {ROLES_IN_USE.map((key) => (
+        <span key={key} data-role={key}>
+          {ROLES[key].label}
+        </span>
+      ))}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="tw:ms-auto"
+        style={{ width: '1.25rem', height: '1.25rem', minWidth: '1.25rem' }}
+        aria-label={STRINGS.hideLegend}
+        title={STRINGS.hideLegendTitle}
+        onClick={onHide}
+      >
+        <X style={{ width: '0.875rem', height: '0.875rem' }} />
+      </Button>
+    </div>
+  );
+}
+
+/** The inline view: each verse's Hebrew word by word with glosses, then its English. */
+function Inline({
+  shown,
+  pickedWord,
+}: {
+  shown: Shown;
+  pickedWord: { verse: number; index: number } | undefined;
+}) {
+  return (
+    <div className="tw:min-h-0 tw:flex-1 tw:space-y-4 tw:overflow-y-auto tw:px-3 tw:py-3">
+      <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote}</p>
+      {SOURCE_VERSES.map((verse, position) => {
+        const selectedIndex = pickedWord?.verse === verse.verse ? pickedWord.index : undefined;
+        const isAfterGap = position > 0 && SOURCE_VERSES[position - 1].verse !== verse.verse - 1;
+        return (
+          <Fragment key={verse.verse}>
+            {isAfterGap && (
+              <p className="tw:text-center tw:text-muted-foreground">{STRINGS.versesSkipped}</p>
+            )}
+            <section className="tw:space-y-1.5">
+              <h4 className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+                {verseRef(verse.verse)}
+              </h4>
+              {shown !== 'english' && <HebrewLine verse={verse} selectedIndex={selectedIndex} />}
+              {shown !== 'source' && <EnglishLine verse={verse} selectedIndex={selectedIndex} />}
+            </section>
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+function HoverStatus({ hot }: { hot: string | undefined }) {
+  const [verseNumber, index] = hot?.split('-').map(Number) ?? [];
+  const verse = SOURCE_VERSES.find((candidate) => candidate.verse === verseNumber);
+  const word = verse?.words[index];
+  return (
+    <div
+      className="tw:h-7 tw:shrink-0 tw:truncate tw:border-t tw:px-3 tw:py-1 tw:text-xs tw:text-muted-foreground"
+      role="status"
+    >
+      {verse && word ? STRINGS.status(word, rolesOf(verse)[index]) : ''}
+    </div>
+  );
+}
+
+function CopyrightDialog({
+  isOpen,
+  onOpenChange,
+}: {
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+}) {
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{STRINGS.copyright}</DialogTitle>
+          <DialogDescription>{STRINGS.sampleNote}</DialogDescription>
+        </DialogHeader>
+        <ul className="tw:list-disc tw:space-y-2 tw:ps-5 tw:text-sm">
+          {STRINGS.copyrightLines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function ExegeticalSourceTextPanel() {
   const [shown, setShown] = useState<Shown>('both');
+  const [layout, setLayout] = useState<Layout>('sideBySide');
+  const [isColouredByRole, setIsColouredByRole] = useState(true);
+  const [isLegendShown, setIsLegendShown] = useState(true);
+  const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
+  const [hot, setHot] = useState<string | undefined>(undefined);
   const { selectedWord } = useExegeticalState();
+  const isSideBySide = layout === 'sideBySide';
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
-      <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-2 tw:py-1.5">
+      <style>{ROLE_CSS}</style>
+      <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2">
         <ToggleGroup
           type="single"
           size="sm"
@@ -127,36 +469,109 @@ export function ExegeticalSourceTextPanel() {
             if (value === 'source' || value === 'both' || value === 'english') setShown(value);
           }}
         >
-          <ToggleGroupItem value="source">{STRINGS.source}</ToggleGroupItem>
-          <ToggleGroupItem value="both">{STRINGS.both}</ToggleGroupItem>
-          <ToggleGroupItem value="english">{STRINGS.english}</ToggleGroupItem>
+          <ToggleGroupItem value="source" aria-label={STRINGS.sourceLabel}>
+            {STRINGS.source}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="both" aria-label={STRINGS.bothLabel}>
+            {STRINGS.both}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="english" aria-label={STRINGS.englishLabel}>
+            {STRINGS.english}
+          </ToggleGroupItem>
         </ToggleGroup>
-        <span className="tw:min-w-0 tw:truncate tw:text-xs tw:text-muted-foreground">
-          {STRINGS.textNames}
-        </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="tw:size-7"
+              aria-label={STRINGS.chooseTexts}
+              title={STRINGS.chooseTexts}
+            >
+              <ChevronDown className="tw:size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuLabel>{STRINGS.sourceTextHeading}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value="macula">
+              <DropdownMenuRadioItem value="macula">{STRINGS.maculaHebrew}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{STRINGS.enhancedResourceHeading}</DropdownMenuLabel>
+            {/* Only the BSB+ has sample data, so the other resource cannot be picked. */}
+            <DropdownMenuRadioGroup value="bsb">
+              <DropdownMenuRadioItem value="bsb">{STRINGS.bsb}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="esv" disabled>
+                {STRINGS.esv}
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled>{STRINGS.moreResources}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="tw:ms-auto tw:size-8"
+              aria-label={STRINGS.viewOptions}
+              title={STRINGS.viewOptions}
+            >
+              <EllipsisVertical className="tw:size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={layout}
+              onValueChange={(value) => {
+                if (value === 'sideBySide' || value === 'inline') setLayout(value);
+              }}
+            >
+              <DropdownMenuRadioItem value="sideBySide">{STRINGS.sideBySide}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="inline">{STRINGS.inline}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={isColouredByRole}
+              disabled={!isSideBySide}
+              onCheckedChange={(checked) => setIsColouredByRole(checked === true)}
+            >
+              {STRINGS.colourByRole}
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={isLegendShown}
+              disabled={!isSideBySide || !isColouredByRole}
+              onCheckedChange={(checked) => setIsLegendShown(checked === true)}
+            >
+              {STRINGS.showLegend}
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setIsCopyrightOpen(true)}>
+              {STRINGS.copyright}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
-      <div className="tw:min-h-0 tw:flex-1 tw:space-y-4 tw:overflow-y-auto tw:px-3 tw:py-3">
-        <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote}</p>
-        {SOURCE_VERSES.map((verse, position) => {
-          const selectedIndex =
-            selectedWord?.verse === verse.verse ? selectedWord.index : undefined;
-          const isAfterGap = position > 0 && SOURCE_VERSES[position - 1].verse !== verse.verse - 1;
-          return (
-            <Fragment key={verse.verse}>
-              {isAfterGap && (
-                <p className="tw:text-center tw:text-muted-foreground">{STRINGS.versesSkipped}</p>
-              )}
-              <section className="tw:space-y-1.5">
-                <h4 className="tw:text-xs tw:font-medium tw:text-muted-foreground">
-                  {verseRef(verse.verse)}
-                </h4>
-                {shown !== 'english' && <HebrewLine verse={verse} selectedIndex={selectedIndex} />}
-                {shown !== 'source' && <EnglishLine verse={verse} selectedIndex={selectedIndex} />}
-              </section>
-            </Fragment>
-          );
-        })}
-      </div>
+      {isSideBySide && isColouredByRole && isLegendShown && (
+        <Legend onHide={() => setIsLegendShown(false)} />
+      )}
+      {isSideBySide ? (
+        <>
+          <SideBySide
+            shown={shown}
+            isColouredByRole={isColouredByRole}
+            pickedWord={selectedWord}
+            hot={hot}
+            onHover={setHot}
+          />
+          <HoverStatus hot={hot} />
+        </>
+      ) : (
+        <Inline shown={shown} pickedWord={selectedWord} />
+      )}
+      <CopyrightDialog isOpen={isCopyrightOpen} onOpenChange={setIsCopyrightOpen} />
     </div>
   );
 }

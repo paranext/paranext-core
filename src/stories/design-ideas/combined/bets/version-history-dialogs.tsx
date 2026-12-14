@@ -20,11 +20,14 @@ import {
 } from 'platform-bible-react';
 import { History, Info, RotateCcw, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { COMBINED_BOOK_NAME, verseRef } from '../combined-text.data';
+import { COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
-  changedVerses,
+  type BookText,
+  bookRef,
+  changedRefs,
   changesOf,
+  isSameRef,
   formatWhen,
   formatWhenShort,
   ME,
@@ -33,13 +36,17 @@ import {
   type Segment,
   sideBySideDiff,
   stampNow,
+  textAt,
+  type VerseRef,
   type Version,
+  withVerses,
 } from './version-history-data';
 import {
   findVersion,
   isLatestVersion,
   SegmentsText,
   StepVersionButton,
+  useCurrentBook,
   useSelectVersion,
   VersionSummary,
 } from './version-history-editor';
@@ -111,7 +118,7 @@ const STRINGS = {
 type Choice = { key: RestoreChoice; label: string; icon: ReactNode; whyNot: string };
 
 /** The restore and undo choices for a version; a choice that can't be used says why. */
-function choicesFor(history: HistoryState, version: Version, current: readonly string[]): Choice[] {
+function choicesFor(history: HistoryState, version: Version, current: BookText): Choice[] {
   const choices: Choice[] = [];
   if (!isLatestVersion(history, version))
     choices.push({
@@ -119,7 +126,7 @@ function choicesFor(history: HistoryState, version: Version, current: readonly s
       label: STRINGS.restoreToThisVersion,
       icon: <RotateCcw className="tw:mt-0.5 tw:size-4" />,
       whyNot:
-        changedVerses(version.verses, current).length === 0
+        changedRefs(version.chapters, current).length === 0
           ? STRINGS.nothingSince.replace('this version', formatWhen(version.time))
           : '',
     });
@@ -138,22 +145,24 @@ function laterVersions(history: HistoryState, version: Version) {
 }
 
 /** The newest later version that changed a verse, as "Samuel · 2 Dec, 15:45". */
-function lastChangedBy(history: HistoryState, version: Version, verse: number): string {
+function lastChangedBy(history: HistoryState, version: Version, ref: VerseRef): string {
   const changer = laterVersions(history, version)
     .reverse()
-    .find((later) => changesOf(history.versions, later).includes(verse));
+    .find((later) => changesOf(history.versions, later).some((each) => isSameRef(each, ref)));
   return changer ? `${changer.user} · ${formatWhenShort(changer.time)}` : '';
 }
 
 /** Later changes that restoring undoes: edits to verses whose text would change. */
-function lostChanges(history: HistoryState, version: Version, current: readonly string[]) {
-  const differs = new Set(changedVerses(version.verses, current));
+function lostChanges(history: HistoryState, version: Version, current: BookText) {
+  const differs = changedRefs(version.chapters, current);
   return laterVersions(history, version)
     .map((later) => ({
       later,
-      verses: changesOf(history.versions, later).filter((verse) => differs.has(verse)),
+      refs: changesOf(history.versions, later).filter((ref) =>
+        differs.some((each) => isSameRef(each, ref)),
+      ),
     }))
-    .filter(({ verses }) => verses.length > 0);
+    .filter(({ refs }) => refs.length > 0);
 }
 
 function joinAnd(items: readonly string[]): string {
@@ -180,7 +189,7 @@ function InfoLine({ children }: { children: ReactNode }) {
   );
 }
 
-type DiffRow = { verse: number; before: string; after: string; who?: string };
+type DiffRow = { ref: VerseRef; before: string; after: string; who?: string };
 
 /** Verses side by side: now on the left, after the action on the right. */
 function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel: string }) {
@@ -206,9 +215,9 @@ function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel
         {rows.map((row) => {
           const diff = sideBySideDiff(row.before, row.after);
           return (
-            <div key={row.verse} className="tw:contents" role="row">
+            <div key={bookRef(row.ref)} className="tw:contents" role="row">
               <span className="tw:text-xs tw:text-muted-foreground" role="rowheader">
-                {verseRef(row.verse)}
+                {bookRef(row.ref)}
               </span>
               <div role="cell">
                 <p>{cell(diff.before)}</p>
@@ -241,7 +250,8 @@ function RestoreDialog({
   isBookPicked: boolean;
 }) {
   const history = useHistoryState();
-  const { verses: current, setVerseText, showProjectText } = useCombinedEditor();
+  const { setVerseText, showProjectText, location } = useCombinedEditor();
+  const current = useCurrentBook();
   const selectVersion = useSelectVersion();
   const version = findVersion(history, versionId);
   if (!version) return undefined;
@@ -258,12 +268,17 @@ function RestoreDialog({
       dialog: { kind: 'restore', versionId: next.id, choice: nextChoice, isBookPicked: true },
     }));
   };
-  const finish = (name: string, verses: readonly string[], message: string) => {
+  /** Writes the new text of Genesis to the project and saves it as a version. */
+  const finish = (name: string, chapters: BookText, message: string) => {
+    changedRefs(current, chapters)
+      .filter((ref) => ref.chapter === 1)
+      .forEach((ref) => setVerseText(ref.verse, textAt(chapters, ref)));
     setHistoryState((state) => ({
       versions: [
         ...state.versions,
-        { id: `v${state.versions.length + 1}`, time: stampNow(), user: ME, name, verses },
+        { id: `v${state.versions.length + 1}`, time: stampNow(), user: ME, name, chapters },
       ],
+      laterChapters: chapters.slice(1),
       dialog: undefined,
     }));
     showProjectText();
@@ -284,13 +299,13 @@ function RestoreDialog({
     const when = formatWhen(version.time);
     const lost = lostChanges(history, version, current);
     const lostBy = joinAnd([...new Set(lost.map(({ later }) => later.user))]);
-    const rows: DiffRow[] = changedVerses(current, version.verses).map((verse) => ({
-      verse,
-      before: current[verse - 1] ?? '',
-      after: version.verses[verse - 1] ?? '',
-      who: lastChangedBy(history, version, verse),
+    const rows: DiffRow[] = changedRefs(current, version.chapters).map((ref) => ({
+      ref,
+      before: textAt(current, ref),
+      after: textAt(version.chapters, ref),
+      who: lastChangedBy(history, version, ref),
     }));
-    const older = neighborVersion(history, version.id, -1);
+    const older = neighborVersion(history, location.chapter, version.id, -1);
     content = {
       top: older && (
         <p className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-1.5 tw:text-sm tw:text-muted-foreground">
@@ -346,7 +361,7 @@ function RestoreDialog({
                     <PopoverContent align="start" className="tw:max-h-64 tw:w-96 tw:overflow-auto">
                       <p className="tw:text-sm tw:font-semibold">{STRINGS.changesYouWillLose}</p>
                       <ul className="tw:mt-2 tw:space-y-2">
-                        {lost.map(({ later, verses }) => (
+                        {lost.map(({ later, refs }) => (
                           <li key={later.id} className="tw:text-sm">
                             <div className="tw:flex tw:items-center tw:gap-2">
                               <span className="tw:whitespace-nowrap tw:tabular-nums">
@@ -361,8 +376,10 @@ function RestoreDialog({
                               <p className="tw:truncate tw:font-semibold">{later.name}</p>
                             )}
                             <p className="tw:text-xs tw:text-muted-foreground">
-                              {STRINGS.verseCount(verses.length)}:{' '}
-                              {verses.map((verse) => `${COMBINED_BOOK_NAME} 1:${verse}`).join(', ')}
+                              {STRINGS.verseCount(refs.length)}:{' '}
+                              {refs
+                                .map((ref) => `${COMBINED_BOOK_NAME} ${ref.chapter}:${ref.verse}`)
+                                .join(', ')}
                             </p>
                           </li>
                         ))}
@@ -388,12 +405,9 @@ function RestoreDialog({
           <Button
             disabled={!isBookPicked}
             onClick={() => {
-              changedVerses(current, version.verses).forEach((verse) =>
-                setVerseText(verse, version.verses[verse - 1]),
-              );
               finish(
                 STRINGS.restoredVersionName(when),
-                version.verses,
+                version.chapters,
                 STRINGS.restoredToast(when),
               );
             }}
@@ -406,11 +420,13 @@ function RestoreDialog({
   } else if (chosen?.key === 'undo') {
     const previous = history.versions[history.versions.indexOf(version) - 1];
     const changed = changesOf(history.versions, version);
-    const undoable = changed.filter((verse) => current[verse - 1] === version.verses[verse - 1]);
-    const editedAgain = changed.filter((verse) => !undoable.includes(verse));
-    const changedAgainBy = (verse: number) => {
+    const undoable = changed.filter(
+      (ref) => textAt(current, ref) === textAt(version.chapters, ref),
+    );
+    const editedAgain = changed.filter((ref) => !undoable.includes(ref));
+    const changedAgainBy = (ref: VerseRef) => {
       const later = laterVersions(history, version).find((candidate) =>
-        changesOf(history.versions, candidate).includes(verse),
+        changesOf(history.versions, candidate).some((each) => isSameRef(each, ref)),
       );
       return later
         ? STRINGS.changedBy(later.user, formatWhenShort(later.time))
@@ -418,16 +434,17 @@ function RestoreDialog({
     };
     const againList = (
       <ul className="tw:list-disc tw:ps-5 tw:text-muted-foreground">
-        {editedAgain.map((verse) => (
-          <li key={verse}>
-            {verseRef(verse)}
-            {changedAgainBy(verse)}
+        {editedAgain.map((ref) => (
+          <li key={bookRef(ref)}>
+            {bookRef(ref)}
+            {changedAgainBy(ref)}
           </li>
         ))}
       </ul>
     );
-    const after = current.map((text, index) =>
-      undoable.includes(index + 1) ? previous.verses[index] : text,
+    const after = withVerses(
+      current,
+      undoable.map((ref) => ({ ...ref, text: textAt(previous.chapters, ref) })),
     );
     content = {
       heading: STRINGS.undoHeading,
@@ -443,10 +460,10 @@ function RestoreDialog({
             <div>
               <p className="tw:mb-1 tw:text-sm tw:font-medium">{COMBINED_BOOK_NAME}</p>
               <SideBySide
-                rows={undoable.map((verse) => ({
-                  verse,
-                  before: current[verse - 1],
-                  after: previous.verses[verse - 1],
+                rows={undoable.map((ref) => ({
+                  ref,
+                  before: textAt(current, ref),
+                  after: textAt(previous.chapters, ref),
                 }))}
                 rightLabel={STRINGS.afterUndoing}
               />
@@ -467,7 +484,6 @@ function RestoreDialog({
             disabled={undoable.length === 0}
             title={undoable.length === 0 ? STRINGS.nothingLeftReason : undefined}
             onClick={() => {
-              undoable.forEach((verse) => setVerseText(verse, previous.verses[verse - 1]));
               finish(
                 STRINGS.undidVersionName(formatWhen(version.time)),
                 after,
@@ -495,9 +511,9 @@ function RestoreDialog({
           <DialogDescription className="tw:sr-only">{STRINGS.restoreDescription}</DialogDescription>
         </DialogHeader>
         <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-s-[3px] tw:border-b tw:border-s-primary tw:bg-primary/10 tw:px-2 tw:py-1.5">
-          <StepVersionButton versionId={versionId} direction={-1} onStep={stepTo} />
-          <VersionSummary version={version} />
           <StepVersionButton versionId={versionId} direction={1} onStep={stepTo} />
+          <VersionSummary version={version} />
+          <StepVersionButton versionId={versionId} direction={-1} onStep={stepTo} />
         </div>
         <div className="tw:flex tw:min-h-0 tw:flex-1">
           <nav
@@ -544,7 +560,7 @@ function RestoreDialog({
               )}
               {content.body}
             </div>
-            <DialogFooter className="tw:shrink-0 tw:border-t tw:px-3 tw:py-2">
+            <DialogFooter className="tw:m-0 tw:shrink-0 tw:border-t tw:px-3 tw:py-2">
               {content.footer}
             </DialogFooter>
           </div>
@@ -556,7 +572,7 @@ function RestoreDialog({
 
 function NameDialog({ name }: { name: string }) {
   const history = useHistoryState();
-  const { verses: current } = useCombinedEditor();
+  const current = useCurrentBook();
   const selectVersion = useSelectVersion();
   const latest = history.versions[history.versions.length - 1];
   const close = () => setHistoryState(() => ({ dialog: undefined }));
@@ -571,7 +587,7 @@ function NameDialog({ name }: { name: string }) {
           <p>
             {STRINGS.nameSince(
               formatWhen(latest.time),
-              changedVerses(latest.verses, current).length > 0,
+              changedRefs(latest.chapters, current).length > 0,
             )}
           </p>
           <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.nameAfter}</p>
@@ -603,7 +619,7 @@ function NameDialog({ name }: { name: string }) {
                     time: stampNow(),
                     user: ME,
                     name: name.trim() || undefined,
-                    verses: current,
+                    chapters: current,
                   },
                 ],
                 dialog: undefined,

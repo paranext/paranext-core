@@ -1,8 +1,8 @@
 /**
  * What the Version history bet shows in the project editor while a version is selected: the version
- * line with big arrows to step to the older or newer version, the Restore… action, and the chapter
- * at that version — read-only — under a switch for what to show (Current, Since this version, This
- * version, This change).
+ * line with big arrows to step to the newer (left) or older (right) version, the Restore… action,
+ * and the chapter — or in book scope all of Genesis — at that version, read-only, under a switch
+ * for what to show (Current, Since this version, This version, This change).
  */
 import {
   Button,
@@ -15,17 +15,19 @@ import {
   TooltipTrigger,
 } from 'platform-bible-react';
 import { ChevronLeft, ChevronRight, RotateCcw, Tag } from 'lucide-react';
-import { Fragment, type ReactNode, useCallback } from 'react';
-import { COMBINED_BOOK, COMBINED_BOOK_NAME, COMBINED_CHAPTER } from '../combined-text.data';
+import { Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useRef } from 'react';
+import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
-  changedVerses,
+  type BookText,
+  byChapter,
+  changedRefs,
   changesOf,
-  editedRefs,
   formatWhen,
   inlineDiff,
   PERSON_COLORS,
   type Segment,
+  type VerseRef,
   type Version,
 } from './version-history-data';
 import {
@@ -51,7 +53,8 @@ export const VERSION_HISTORY_STRINGS = {
   hideUnchanged: 'Hide unchanged verses',
   closeHistoryView: 'Close history view',
   unchangedHidden: 'Unchanged verses hidden',
-  noChangedVerses: `No changed verses in ${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}.`,
+  noChangedVerses: (where: string) => `No changed verses in ${where}.`,
+  openRef: (ref: string) => `Show this version at ${ref}`,
   modes: {
     current: 'Current',
     since: 'Since this version',
@@ -77,6 +80,13 @@ export function isLatestVersion(state: HistoryState, version: Version) {
   return state.versions[state.versions.length - 1] === version;
 }
 
+/** The project's Genesis now: chapter 1 from the editor, the later chapters from the history. */
+export function useCurrentBook(): BookText {
+  const { verses } = useCombinedEditor();
+  const { laterChapters } = useHistoryState();
+  return [verses, ...laterChapters];
+}
+
 /** Text runs, with removed and added words marked. */
 export function SegmentsText({ segments }: { segments: readonly Segment[] }) {
   // Each run is keyed by where it starts in the verse.
@@ -98,8 +108,47 @@ export function SegmentsText({ segments }: { segments: readonly Segment[] }) {
   );
 }
 
-/** A version's date, person, changes and name, as one row of the history list. */
-export function VersionSummary({ version }: { version: Version }) {
+/** A chapter's changed verses as "GEN 1:4, 16" (or "2:2" after the first), a link when it opens. */
+function ChapterRefs({
+  text,
+  target,
+  onOpenRef,
+}: {
+  text: string;
+  target: VerseRef;
+  onOpenRef: ((ref: VerseRef) => void) | undefined;
+}) {
+  if (!onOpenRef) return <span className="tw:font-mono">{text}</span>;
+  return (
+    <button
+      type="button"
+      className="tw:cursor-pointer tw:font-mono tw:underline tw:decoration-current tw:underline-offset-2 tw:hover:text-primary"
+      title={STRINGS.openRef(`${COMBINED_BOOK_NAME} ${target.chapter}:${target.verse}`)}
+      onClick={(event: MouseEvent) => {
+        // The link selects the version itself; the row's own click would toggle it.
+        event.stopPropagation();
+        onOpenRef(target);
+      }}
+    >
+      {text}
+    </button>
+  );
+}
+
+/**
+ * A version's date, person, changes and name, as one row of the history list. With `onOpenRef`, the
+ * changed chapters are links; `isNameLineReserved` keeps the name's line even when there is no
+ * name, so stepping between named and unnamed versions does not move the line.
+ */
+export function VersionSummary({
+  version,
+  onOpenRef,
+  isNameLineReserved = false,
+}: {
+  version: Version;
+  onOpenRef?: (ref: VerseRef) => void;
+  isNameLineReserved?: boolean;
+}) {
   const history = useHistoryState();
   const changes = changesOf(history.versions, version);
   const isFirst = history.versions[0] === version;
@@ -108,16 +157,27 @@ export function VersionSummary({ version }: { version: Version }) {
     changeText = (
       <span className="tw:text-xs">
         <span className="tw:text-muted-foreground">{STRINGS.added} </span>
-        <span className="tw:font-mono">
-          {COMBINED_BOOK} {COMBINED_CHAPTER}
-        </span>
+        <ChapterRefs
+          text={`${COMBINED_BOOK} 1`}
+          target={{ chapter: 1, verse: 1 }}
+          onOpenRef={onOpenRef}
+        />
       </span>
     );
   else if (changes.length > 0)
     changeText = (
       <span className="tw:text-xs tw:break-words">
         <span className="tw:text-muted-foreground">{STRINGS.edited} </span>
-        <span className="tw:font-mono">{editedRefs(changes)}</span>
+        {byChapter(changes).map((group, index) => (
+          <Fragment key={group.chapter}>
+            {index > 0 && '; '}
+            <ChapterRefs
+              text={`${index === 0 ? `${COMBINED_BOOK} ` : ''}${group.chapter}:${group.verses.join(', ')}`}
+              target={{ chapter: group.chapter, verse: group.verses[0] }}
+              onOpenRef={onOpenRef}
+            />
+          </Fragment>
+        ))}
       </span>
     );
   else
@@ -125,9 +185,9 @@ export function VersionSummary({ version }: { version: Version }) {
 
   return (
     <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-wrap tw:items-start tw:gap-x-2 tw:gap-y-0.5 tw:text-sm tw:font-normal tw:whitespace-normal">
-      {version.name && (
+      {(version.name || isNameLineReserved) && (
         <span
-          className="tw:min-w-0 tw:basis-full tw:truncate tw:font-semibold"
+          className="tw:min-h-5 tw:min-w-0 tw:basis-full tw:truncate tw:font-semibold"
           title={version.name}
         >
           {version.name}
@@ -165,7 +225,7 @@ export function useSelectVersion() {
         owner: 'versionHistory',
         cardId: versionId,
         title: <VersionHeadline versionId={versionId} />,
-        actions: <VersionActions versionId={versionId} />,
+        actions: <VersionActions versionId={versionId} isIconOnly />,
         content: <VersionText versionId={versionId} />,
       }),
     [showTakeover],
@@ -173,8 +233,8 @@ export function useSelectVersion() {
 }
 
 /**
- * A big arrow beside a version line: left steps to the older version, right to the newer one, among
- * the versions the list shows.
+ * A big arrow beside a version line, among the versions the list shows: the right arrow steps back
+ * to the older version, the left arrow forward to the newer one.
  */
 export function StepVersionButton({
   versionId,
@@ -186,11 +246,13 @@ export function StepVersionButton({
   onStep: (version: Version) => void;
 }) {
   const history = useHistoryState();
-  const neighbor = neighborVersion(history, versionId, direction);
+  const { location } = useCombinedEditor();
+  const neighbor = neighborVersion(history, location.chapter, versionId, direction);
   const label = direction < 0 ? STRINGS.previousVersion : STRINGS.nextVersion;
   let tip = direction < 0 ? STRINGS.noEarlierVersion : STRINGS.noLaterVersion;
   if (neighbor) tip = `${label}: ${formatWhen(neighbor.time)}`;
-  const Icon = direction < 0 ? ChevronLeft : ChevronRight;
+  // Older versions are to the right, newer to the left.
+  const Icon = direction < 0 ? ChevronRight : ChevronLeft;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -223,50 +285,92 @@ function VersionHeadline({ versionId }: { versionId: string }) {
     <div className="tw:flex tw:items-center tw:gap-2">
       <StepVersionButton
         versionId={versionId}
-        direction={-1}
+        direction={1}
         onStep={(next) => selectVersion(next.id)}
       />
-      <VersionSummary version={version} />
+      <VersionSummary version={version} isNameLineReserved />
       <StepVersionButton
         versionId={versionId}
-        direction={1}
+        direction={-1}
         onStep={(next) => selectVersion(next.id)}
       />
     </div>
   );
 }
 
+/** A primary action button: icon and label, or icon only with the label as its tooltip. */
+function ActionButton({
+  icon,
+  label,
+  isIconOnly,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  isIconOnly: boolean;
+  onClick: () => void;
+}) {
+  if (!isIconOnly)
+    return (
+      <Button
+        size="sm"
+        className="tw:h-7 tw:gap-1 tw:px-2 tw:text-xs"
+        aria-haspopup="dialog"
+        onClick={onClick}
+      >
+        {icon}
+        {label}
+      </Button>
+    );
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          size="icon"
+          className="tw:size-7"
+          aria-label={label}
+          aria-haspopup="dialog"
+          onClick={onClick}
+        >
+          {icon}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** Restore… and, on an unnamed current version, Name this version. */
-export function VersionActions({ versionId }: { versionId: string }) {
+export function VersionActions({
+  versionId,
+  isIconOnly = false,
+}: {
+  versionId: string;
+  isIconOnly?: boolean;
+}) {
   const history = useHistoryState();
   const version = findVersion(history, versionId);
   if (!version) return undefined;
   const canName = isLatestVersion(history, version) && !version.name;
   return (
     <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1">
-      <Button
-        size="sm"
-        className="tw:h-7 tw:gap-1 tw:px-2 tw:text-xs"
-        aria-haspopup="dialog"
+      <ActionButton
+        icon={<RotateCcw className="tw:size-3.5" />}
+        label={STRINGS.restore}
+        isIconOnly={isIconOnly}
         onClick={() =>
           setHistoryState(() => ({
             dialog: { kind: 'restore', versionId, choice: undefined, isBookPicked: true },
           }))
         }
-      >
-        <RotateCcw className="tw:size-3.5" />
-        {STRINGS.restore}
-      </Button>
+      />
       {canName && (
-        <Button
-          size="sm"
-          className="tw:h-7 tw:gap-1 tw:px-2 tw:text-xs"
-          aria-haspopup="dialog"
+        <ActionButton
+          icon={<Tag className="tw:size-3.5" />}
+          label={STRINGS.nameThisVersion}
+          isIconOnly={isIconOnly}
           onClick={() => setHistoryState(() => ({ dialog: { kind: 'name', name: '' } }))}
-        >
-          <Tag className="tw:size-3.5" />
-          {STRINGS.nameThisVersion}
-        </Button>
+        />
       )}
     </div>
   );
@@ -274,13 +378,17 @@ export function VersionActions({ versionId }: { versionId: string }) {
 
 type VerseRow = { verse: number; segments: Segment[]; isChanged: boolean };
 
+/** One chapter's verses for a view mode, each marked whether it counts as changed. */
 function rowsFor(
   mode: ViewMode,
+  chapter: number,
   version: Version,
   previous: Version | undefined,
-  current: readonly string[],
+  current: BookText,
 ): VerseRow[] {
-  const differsFromNow = new Set(changedVerses(version.verses, current));
+  const atVersion = version.chapters[chapter - 1] ?? [];
+  const now = current[chapter - 1] ?? [];
+  const differsFromNow = new Set(changedRefs([atVersion], [now]).map((ref) => ref.verse));
   const plain = (texts: readonly string[]) =>
     texts.map((text, index) => ({
       verse: index + 1,
@@ -296,26 +404,97 @@ function rowsFor(
         isChanged: segments.some((segment) => segment.kind !== 'same'),
       };
     });
-  if (mode === 'current') return plain(current);
-  if (mode === 'version') return plain(version.verses);
-  if (mode === 'since') return diff(version.verses, current);
-  return diff(previous?.verses ?? [], version.verses);
+  if (mode === 'current') return plain(now);
+  if (mode === 'version') return plain(atVersion);
+  if (mode === 'since') return diff(atVersion, now);
+  return diff(previous?.chapters[chapter - 1] ?? [], atVersion);
 }
 
-/** The chapter at the selected version, read-only, under the view switch. */
+/** One chapter: its number, then its verses (an undrafted verse shows its number only). */
+function ChapterText({
+  chapter,
+  rows,
+  verseCount,
+  isHidingUnchanged,
+}: {
+  chapter: number;
+  rows: readonly VerseRow[];
+  verseCount: number;
+  isHidingUnchanged: boolean;
+}) {
+  return (
+    <p data-chapter={chapter} className="tw:mb-3 tw:cursor-default">
+      <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">{chapter}</span>
+      {rows.map((row, index) => {
+        const previousShown = index > 0 ? rows[index - 1].verse : 0;
+        const hasGapBefore = isHidingUnchanged && row.verse !== previousShown + 1;
+        const hasGapAfter =
+          isHidingUnchanged && index === rows.length - 1 && row.verse !== verseCount;
+        const hasText = row.segments.some((segment) => segment.text);
+        return (
+          <Fragment key={row.verse}>
+            {hasGapBefore && <Gap />}
+            <span data-ref={`${chapter}:${row.verse}`} className={hasText ? '' : 'tw:me-3'}>
+              {/* Every verse shows its number, so the text reads the same with unchanged verses hidden. */}
+              <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>
+              <SegmentsText segments={row.segments} />
+              {hasText && ' '}
+            </span>
+            {hasGapAfter && <Gap />}
+          </Fragment>
+        );
+      })}
+    </p>
+  );
+}
+
+/**
+ * The selected version, read-only, under the view switch: the editor's chapter, or in book scope
+ * all of Genesis.
+ */
 function VersionText({ versionId }: { versionId: string }) {
   const history = useHistoryState();
-  const { verses, showProjectText } = useCombinedEditor();
+  const { showProjectText, location } = useCombinedEditor();
+  const current = useCurrentBook();
+  // React refs passed to DOM elements must be initialized with null, not undefined.
+  // eslint-disable-next-line no-null/no-null
+  const textRef = useRef<HTMLDivElement>(null);
+  // Same as above: a DOM ref starts as null.
+  // eslint-disable-next-line no-null/no-null
+  const rootRef = useRef<HTMLDivElement>(null);
+  const isBook = history.scope === 'book';
+
+  // Follow the editor's reference: bring its verse into view (a version link or the title bar).
+  useEffect(() => {
+    const container = textRef.current;
+    if (!container) return;
+    if (location.chapter === 1 && location.verse <= 1) {
+      rootRef.current?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    container
+      .querySelector(`[data-ref="${location.chapter}:${location.verse}"]`)
+      ?.scrollIntoView({ block: location.verse <= 1 ? 'start' : 'center' });
+  }, [location, isBook]);
+
   const version = findVersion(history, versionId);
   if (!version) return undefined;
   const previous = history.versions[history.versions.indexOf(version) - 1];
   const { mode, isHidingUnchanged } = history;
-  const allRows = rowsFor(mode, version, previous, verses);
-  const rows = isHidingUnchanged ? allRows.filter((row) => row.isChanged) : allRows;
-  const lastVerse = allRows.length;
+  const chapters = isBook ? version.chapters.map((_, index) => index + 1) : [location.chapter];
+  const shown = chapters
+    .map((chapter) => {
+      const all = rowsFor(mode, chapter, version, previous, current);
+      return {
+        chapter,
+        verseCount: all.length,
+        rows: isHidingUnchanged ? all.filter((row) => row.isChanged) : all,
+      };
+    })
+    .filter((chapter) => chapter.rows.length > 0);
 
   return (
-    <div className="tw:flex tw:min-h-full tw:flex-col">
+    <div ref={rootRef} className="tw:flex tw:min-h-full tw:flex-col">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2 tw:border-b tw:px-4 tw:py-2">
         <ToggleGroup
           type="single"
@@ -353,35 +532,27 @@ function VersionText({ versionId }: { versionId: string }) {
           </div>
         )}
       </div>
-      <div className="tw:mx-auto tw:w-full tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7">
+      <div
+        ref={textRef}
+        className="tw:mx-auto tw:w-full tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7"
+      >
         <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{COMBINED_BOOK_NAME}</h3>
-        {rows.length === 0 ? (
+        {shown.length === 0 ? (
           <p className="tw:p-6 tw:text-center tw:font-sans tw:text-sm tw:text-muted-foreground">
-            {STRINGS.noChangedVerses}
+            {STRINGS.noChangedVerses(
+              isBook ? COMBINED_BOOK_NAME : `${COMBINED_BOOK_NAME} ${location.chapter}`,
+            )}
           </p>
         ) : (
-          <p className="tw:cursor-default">
-            <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
-              {COMBINED_CHAPTER}
-            </span>
-            {rows.map((row, index) => {
-              const previousShown = index > 0 ? rows[index - 1].verse : 0;
-              const hasGapBefore = isHidingUnchanged && row.verse !== previousShown + 1;
-              const hasGapAfter =
-                isHidingUnchanged && index === rows.length - 1 && row.verse !== lastVerse;
-              return (
-                <Fragment key={row.verse}>
-                  {hasGapBefore && <Gap />}
-                  <span>
-                    {/* Every verse shows its number, so the text reads the same with unchanged verses hidden. */}
-                    <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>
-                    <SegmentsText segments={row.segments} />{' '}
-                  </span>
-                  {hasGapAfter && <Gap />}
-                </Fragment>
-              );
-            })}
-          </p>
+          shown.map((chapter) => (
+            <ChapterText
+              key={chapter.chapter}
+              chapter={chapter.chapter}
+              rows={chapter.rows}
+              verseCount={chapter.verseCount}
+              isHidingUnchanged={isHidingUnchanged}
+            />
+          ))
         )}
       </div>
     </div>

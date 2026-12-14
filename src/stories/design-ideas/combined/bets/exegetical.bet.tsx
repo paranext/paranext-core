@@ -1,9 +1,9 @@
 /**
- * The Exegetical research bet: the Source Language Tools take column 1 (the Hebrew of Genesis 1
- * word by word, beside the Berean Standard Bible), and clicking a word opens its entry in column
- * 3's Dictionary tab. Clicking a sense, or "All senses", lists its occurrences in the project
- * window, each verse of the draft with the rendering marked; clicking a Genesis 1 occurrence shows
- * that verse in the project text.
+ * The Exegetical research bet: the Source Language Tools take the top of column 1, above Model text
+ * (the Hebrew of Genesis 1 beside the Berean Standard Bible), and clicking a word opens its entry
+ * in column 3's Dictionary tab. Clicking a sense, or "All senses", lists its occurrences in the
+ * project window, each verse of the draft with the rendering marked; clicking a Genesis 1
+ * occurrence shows that verse in the project text.
  */
 import type { CombinedBet } from '../combined-bet.model';
 import { ExegeticalDictionaryPanel } from './exegetical-dictionary.component';
@@ -23,7 +23,9 @@ export const exegeticalBet: CombinedBet = {
   id: 'exegetical',
   name: 'Exegetical research',
   description:
-    'Click a Hebrew word (or its English) in the Source Language Tools on the left: its entry opens ' +
+    'The Source Language Tools sit above Model text in the left column (drag the divider): the ' +
+    'Hebrew beside the BSB clause by clause, coloured by role; ⋮ View options switches to the ' +
+    'inline view. Click a Hebrew word (or its English) there: its entry opens ' +
     'in the Dictionary tab, with the senses this verse uses marked “This verse” (try רוּחַ in 1:2, ' +
     'or יוֹם in 1:5, which uses two senses). Click a sense to list its occurrences in the project ' +
     'window, or “All senses” to list every sense’s, grouped; switch to All books in the bar. Click ' +
@@ -32,7 +34,7 @@ export const exegeticalBet: CombinedBet = {
   tabs: [
     {
       column: 'modelText',
-      isFirst: true,
+      isInPanelAbove: true,
       tab: {
         id: SOURCE_TAB_ID,
         tabTitle: STRINGS.sourceTabTitle,

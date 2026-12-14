@@ -15,7 +15,8 @@ import {
   SIMPLE_PANEL_ID_RESOURCES,
 } from '@renderer/components/docking/simple-layout.data';
 import { TooltipProvider } from 'platform-bible-react';
-import { type ComponentProps, useMemo } from 'react';
+import type { SerializedVerseRef } from '@sillsdev/scripture';
+import { type ComponentProps, Fragment, useCallback, useMemo } from 'react';
 import type {
   CurrentAppShellBox,
   CurrentAppShellPanel,
@@ -28,13 +29,22 @@ import {
   firstUseBeforeEach,
 } from './first-use-experience.stories';
 import type { BetTab, CombinedBet, SimpleColumn } from './combined/combined-bet.model';
-import { CombinedEditorProvider } from './combined/combined-editor.context';
+import {
+  CombinedEditorProvider,
+  type EditorLocation,
+  useCombinedEditor,
+  useCombinedEditorConnections,
+} from './combined/combined-editor.context';
 import { CombinedProjectText } from './combined/combined-project-text.component';
 import { findBet } from './combined/bets/find.bet';
 import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
 import { exegeticalBet } from './combined/bets/exegetical.bet';
 import { biblicalTermsBet } from './combined/bets/biblical-terms.bet';
 import { versionHistoryBet } from './combined/bets/version-history.bet';
+import { commentsBet } from './combined/bets/comments.bet';
+import { printExportBet } from './combined/bets/print-export.bet';
+import { autoUpdateBet } from './combined/bets/auto-update.bet';
+import { newProjectBet } from './combined/bets/new-project.bet';
 
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
@@ -42,6 +52,10 @@ const ALL_BETS: readonly CombinedBet[] = [
   exegeticalBet,
   biblicalTermsBet,
   versionHistoryBet,
+  commentsBet,
+  printExportBet,
+  autoUpdateBet,
+  newProjectBet,
 ];
 
 const PANEL_ID_BY_COLUMN: Record<SimpleColumn, string> = {
@@ -79,6 +93,14 @@ function withBetTabs(
   return { ...panel, tabs };
 }
 
+function withActiveTab(
+  panel: CurrentAppShellPanel,
+  activeTabIds: readonly string[],
+): CurrentAppShellPanel {
+  const activeId = panel.tabs.find((tab) => tab.id && activeTabIds.includes(tab.id))?.id;
+  return activeId ? { ...panel, activeId } : panel;
+}
+
 /** Adds the bets' tabs to Simple's columns and opens the given tabs. */
 function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readonly string[]) {
   const transform = (box: CurrentAppShellBox): CurrentAppShellBox => ({
@@ -87,12 +109,35 @@ function buildLayoutTransform(bets: readonly CombinedBet[], activeTabIds: readon
       if (!isPanel(child)) return transform(child);
       const column = SIMPLE_COLUMNS.find((key) => PANEL_ID_BY_COLUMN[key] === child.id);
       if (!column) return child;
-      const panel = withBetTabs(
-        child,
-        bets.flatMap((bet) => bet.tabs.filter((betTab) => betTab.column === column)),
+      const columnTabs = bets.flatMap((bet) =>
+        bet.tabs.filter((betTab) => betTab.column === column),
       );
-      const activeId = panel.tabs.find((tab) => tab.id && activeTabIds.includes(tab.id))?.id;
-      return activeId ? { ...panel, activeId } : panel;
+      const panel = withActiveTab(
+        withBetTabs(
+          child,
+          columnTabs.filter((betTab) => !betTab.isInPanelAbove),
+        ),
+        activeTabIds,
+      );
+      const aboveTabs = columnTabs.filter((betTab) => betTab.isInPanelAbove);
+      if (aboveTabs.length === 0) return panel;
+      // The column becomes two panels, one above the other, with rc-dock's divider between them.
+      const { size, ...below } = panel;
+      const above = withActiveTab(
+        withBetTabs(
+          { ...below, id: `${child.id}-above`, tabs: [], activeId: undefined },
+          aboveTabs,
+        ),
+        activeTabIds,
+      );
+      return {
+        mode: 'vertical',
+        size,
+        children: [
+          { ...above, size: 60 },
+          { ...below, size: 40 },
+        ],
+      };
     }),
   });
   return transform;
@@ -122,12 +167,73 @@ export function CombinedDesignsApp({
   );
   return (
     <CombinedEditorProvider>
-      <UnifiedDesignsApp
+      <ConnectedUnifiedDesignsApp
         {...unifiedProps}
+        bets={bets}
         simpleLayoutTransform={simpleLayoutTransform}
-        projectEditorBody={<CombinedProjectText />}
       />
     </CombinedEditorProvider>
+  );
+}
+
+const toLocation = (scrRef: SerializedVerseRef): EditorLocation => ({
+  book: scrRef.book,
+  chapter: scrRef.chapterNum,
+  verse: scrRef.verseNum,
+});
+
+/** The window, connected to the bets' shared editor state: title bar, dock and main menu. */
+function ConnectedUnifiedDesignsApp({
+  bets,
+  ...unifiedProps
+}: ComponentProps<typeof UnifiedDesignsApp> & { bets: readonly CombinedBet[] }) {
+  const { titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand } =
+    useCombinedEditorConnections();
+  const scrRefRequest = useMemo<SerializedVerseRef | undefined>(
+    () =>
+      titleBarRequest && {
+        book: titleBarRequest.book,
+        chapterNum: titleBarRequest.chapter,
+        verseNum: titleBarRequest.verse,
+      },
+    [titleBarRequest],
+  );
+  const handleScrRefChange = useCallback(
+    (scrRef: SerializedVerseRef) => setLocationFromTitleBar(toLocation(scrRef)),
+    [setLocationFromTitleBar],
+  );
+  const { mainMenuItemsByBet } = useCombinedEditor();
+  const betKey = bets.map((bet) => bet.id).join('|');
+  const mainMenuItems = useMemo(
+    () => bets.flatMap((bet) => mainMenuItemsByBet[bet.id] ?? bet.mainMenuItems ?? []),
+    // The key stands for the array, which stories pass as a new literal on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [betKey, mainMenuItemsByBet],
+  );
+  return (
+    <>
+      <UnifiedDesignsApp
+        {...unifiedProps}
+        projectEditorBody={<CombinedProjectText />}
+        extraMainMenuItems={mainMenuItems}
+        onMainMenuCommand={dispatchMainMenuCommand}
+        scrRefRequest={scrRefRequest}
+        onScrRefChange={handleScrRefChange}
+        onDockReady={setDock}
+      />
+      <TooltipProvider>
+        {bets.map(
+          (bet) =>
+            bet.overlay && (
+              <Fragment key={bet.id}>
+                {typeof bet.overlay === 'function'
+                  ? bet.overlay({ isOwnStory: bets.length === 1 })
+                  : bet.overlay}
+              </Fragment>
+            ),
+        )}
+      </TooltipProvider>
+    </>
   );
 }
 
@@ -141,10 +247,13 @@ const meta: Meta<typeof CombinedDesignsApp> = {
       description: {
         component:
           '⚠️ **Prototype only.** The Unified designs window with the current bets built in: Find, ' +
-          'Checking Assistant, Exegetical research in the source languages, Biblical terms and ' +
-          'Version history. Clicking a card in a bet’s tab dims the project text around it or ' +
-          'shows the bet’s content in the project editor; once the project text is back, the card ' +
-          'keeps a muted background as the last one selected.',
+          'Checking Assistant, Exegetical research in the source languages, Biblical terms, ' +
+          'Version history, Comments, Print and export, Automatic updates and New project. ' +
+          'Clicking a card in a bet’s tab dims the project text around it or shows the bet’s ' +
+          'content in the project editor; once the project text is back, the card keeps a muted ' +
+          'background as the last one selected. The title bar’s book, chapter and verse control ' +
+          'moves the project editor (only Genesis 1 has drafted text), and the Paratext menu ' +
+          'holds the menu entries the bets add.',
       },
     },
   },
@@ -201,3 +310,7 @@ export const CheckingAssistant: Story = betStory(checkingAssistantBet);
 export const ExegeticalResearch: Story = betStory(exegeticalBet);
 export const BiblicalTerms: Story = betStory(biblicalTermsBet);
 export const VersionHistory: Story = betStory(versionHistoryBet);
+export const Comments: Story = betStory(commentsBet);
+export const PrintAndExport: Story = betStory(printExportBet);
+export const AutomaticUpdates: Story = betStory(autoUpdateBet);
+export const NewProject: Story = betStory(newProjectBet);

@@ -1,8 +1,8 @@
 /**
- * Version history bet: the project's versions as a tab in Simple's third column. Selecting a
- * version shows the chapter at that version in the project editor, read-only, with a switch for
- * what to show and big arrows to step to the older or newer version; Restore… restores the project
- * to it or undoes only its change.
+ * Version history bet: the project's versions as a tab in Simple's third column, for the editor's
+ * chapter or all of Genesis. Selecting a version shows the chapter (or the book) at that version in
+ * the project editor, read-only, with a switch for what to show and big arrows to step to the newer
+ * (left) or older (right) version; Restore… restores the project to it or undoes only its change.
  */
 import {
   Button,
@@ -20,14 +20,15 @@ import {
   sonner,
 } from 'platform-bible-react';
 import { Info, ListFilter, Search, X } from 'lucide-react';
-import { type KeyboardEvent, useEffect } from 'react';
+import { type KeyboardEvent, useEffect, useRef } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import {
   cardSelectionClassName,
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
-import { TEAM, type Version } from './version-history-data';
+import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
+import { TEAM, type VerseRef, type Version } from './version-history-data';
 import { VersionHistoryDialogs } from './version-history-dialogs';
 import {
   findVersion,
@@ -38,6 +39,7 @@ import {
 } from './version-history-editor';
 import {
   activeFilterCount,
+  type HistoryScope,
   listedVersions,
   resetHistoryState,
   setHistoryState,
@@ -77,7 +79,12 @@ const STRINGS = {
   } satisfies Record<WhenFilter, string>,
   readOnlyEarlier: 'Viewing an earlier version — read-only',
   readOnlyLatest: 'Viewing version history — read-only',
+  scopeLabel: 'Show the versions of this chapter or this book',
+  scopeChapter: (chapter: number) => `${COMBINED_BOOK_NAME} ${chapter}`,
+  scopeBook: COMBINED_BOOK_NAME,
 };
+
+const SCOPES: readonly HistoryScope[] = ['chapter', 'book'];
 
 const WHO_OPTIONS: readonly WhoFilter[] = [
   'me',
@@ -184,8 +191,8 @@ function FiltersPopover() {
   );
 }
 
-function VersionRow({ version }: { version: Version }) {
-  const { showProjectText } = useCombinedEditor();
+function VersionRow({ version, isTabStop }: { version: Version; isTabStop: boolean }) {
+  const { showProjectText, goTo } = useCombinedEditor();
   const selectVersion = useSelectVersion();
   const selection = useCardSelection('versionHistory', version.id);
   const isActive = selection === 'active';
@@ -196,17 +203,23 @@ function VersionRow({ version }: { version: Version }) {
     event.preventDefault();
     toggle();
   };
+  /** A changed chapter's link: shows this version at that verse, as the sketch's links do. */
+  const openRef = (ref: VerseRef) => {
+    selectVersion(version.id);
+    goTo({ book: COMBINED_BOOK, chapter: ref.chapter, verse: ref.verse });
+  };
   return (
     <div className={`tw:border-b tw:px-3 tw:text-sm ${cardSelectionClassName(selection)}`}>
       <div
         role="option"
         aria-selected={isActive}
-        tabIndex={0}
+        tabIndex={isTabStop ? 0 : -1}
+        data-version-id={version.id}
         className="tw:flex tw:min-h-8 tw:cursor-pointer tw:items-start tw:py-1.5"
         onClick={toggle}
         onKeyDown={onKeyDown}
       >
-        <VersionSummary version={version} />
+        <VersionSummary version={version} onOpenRef={openRef} />
       </div>
       {isActive && (
         <div className="tw:pb-1.5">
@@ -219,9 +232,12 @@ function VersionRow({ version }: { version: Version }) {
 
 function VersionHistoryTab() {
   const history = useHistoryState();
-  const { takeover, showProjectText } = useCombinedEditor();
+  const { takeover, showProjectText, location } = useCombinedEditor();
   const selectVersion = useSelectVersion();
-  const listed = listedVersions(history);
+  const listed = listedVersions(history, location.chapter);
+  // React refs passed to DOM elements must be initialized with null, not undefined.
+  // eslint-disable-next-line no-null/no-null
+  const listRef = useRef<HTMLDivElement>(null);
   const count = activeFilterCount(history);
   const isFiltered = count > 0 || !!history.query;
   const selectedId = takeover?.owner === 'versionHistory' ? takeover.cardId : undefined;
@@ -267,6 +283,24 @@ function VersionHistoryTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listedKey]);
 
+  const tabStopId = listed.some((version) => version.id === selectedId)
+    ? selectedId
+    : listed[0]?.id;
+
+  /** Up and Down select the version above or below the focused one, and move focus with it. */
+  const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const row =
+      event.target instanceof HTMLElement ? event.target.closest('[data-version-id]') : undefined;
+    if (!(row instanceof HTMLElement) || event.target !== row) return;
+    const index = listed.findIndex((version) => version.id === row.dataset.versionId);
+    const next = listed[index + (event.key === 'ArrowDown' ? 1 : -1)];
+    event.preventDefault();
+    if (!next) return;
+    selectVersion(next.id);
+    listRef.current?.querySelector<HTMLElement>(`[data-version-id="${next.id}"]`)?.focus();
+  };
+
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <div
@@ -274,6 +308,26 @@ function VersionHistoryTab() {
         aria-label={STRINGS.toolbarLabel}
         className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-2 tw:py-1.5"
       >
+        <Select
+          value={history.scope}
+          onValueChange={(value) => {
+            const scope = SCOPES.find((option) => option === value);
+            if (scope) setHistoryState(() => ({ scope }));
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label={STRINGS.scopeLabel}
+            title={STRINGS.scopeLabel}
+            className="tw:h-7 tw:w-auto tw:gap-1 tw:font-medium"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="chapter">{STRINGS.scopeChapter(location.chapter)}</SelectItem>
+            <SelectItem value="book">{STRINGS.scopeBook}</SelectItem>
+          </SelectContent>
+        </Select>
         <FiltersPopover />
         {count > 0 && (
           <Button
@@ -312,11 +366,21 @@ function VersionHistoryTab() {
           {STRINGS.showing(listed.length, history.versions.length)}
         </div>
       )}
-      <div role="listbox" aria-label={STRINGS.versionsLabel} className="tw:flex-1 tw:overflow-auto">
+      <div
+        ref={listRef}
+        role="listbox"
+        aria-label={STRINGS.versionsLabel}
+        // The rows carry the tab stop (one at a time); the list itself is focusable only by script.
+        tabIndex={-1}
+        className="tw:flex-1 tw:overflow-auto"
+        onKeyDown={onListKeyDown}
+      >
         {listed.length === 0 ? (
           <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noMatch}</p>
         ) : (
-          listed.map((version) => <VersionRow key={version.id} version={version} />)
+          listed.map((version) => (
+            <VersionRow key={version.id} version={version} isTabStop={version.id === tabStopId} />
+          ))
         )}
       </div>
       <VersionHistoryDialogs />
@@ -328,14 +392,14 @@ export const versionHistoryBet: CombinedBet = {
   id: 'versionHistory',
   name: 'Version history',
   description:
-    'Click a version in the Version history tab: the editor shows the chapter at that version, read-only (a toast says so), with a switch for Current, Since this version, This version and This change, and Hide unchanged verses. The big arrows beside the version step to the older or newer version. Restore… restores the project to that version or undoes only its change; in the dialog, the arrows and "Go to previous version" step to another version without closing it. Click the version again, or close the bar, to go back to the project text.',
+    'Click a version in the Version history tab (or move through the list with the Up and Down keys): the editor shows the chapter at that version, read-only (a toast says so), with a switch for Current, Since this version, This version and This change, and Hide unchanged verses. Switch the tab between Genesis 1 and Genesis to see the versions of the chapter or of the whole book; in book mode the editor shows all of Genesis. The edited chapters in each row are links to that verse at that version. The big arrows beside the version step to the newer (left) or older (right) version. Restore… restores the project to that version or undoes only its change; in the dialog, the arrows and "Go to previous version" step to another version without closing it. Click the version again, or close the bar, to go back to the project text.',
   tabs: [
     {
       column: 'resources',
       tab: {
         id: TAB_ID,
         tabTitle: STRINGS.tabTitle,
-        tabIconName: 'history',
+        tabIconName: 'rotate-ccw-clock',
         tabTooltip: STRINGS.tabTitle,
         content: <VersionHistoryTab />,
       },

@@ -6,42 +6,98 @@
 import { Button, TooltipProvider } from 'platform-bible-react';
 import { X } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useRef } from 'react';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER } from './combined-text.data';
-import { type EditorFocus, type TextMark, useCombinedEditor } from './combined-editor.context';
+import {
+  COMBINED_BOOK,
+  COMBINED_BOOK_NAME,
+  COMBINED_CHAPTER,
+  GENESIS_VERSE_COUNTS,
+} from './combined-text.data';
+import {
+  type EditorFocus,
+  type TextDecoration,
+  type TextMark,
+  useCombinedEditor,
+} from './combined-editor.context';
 
 const STRINGS = {
   backToProjectText: 'Back to project text',
+  onlyGenesis: 'This sample project has text only in Genesis.',
 };
 
-/** Splits a verse into plain runs and marked runs: each mark at its offset, or its first occurrence. */
-function markVerse(text: string, marks: readonly TextMark[]): ReactNode {
-  const ranges = marks
-    .map((mark) => ({
-      start:
-        mark.start !== undefined && text.startsWith(mark.text, mark.start)
-          ? mark.start
-          : text.indexOf(mark.text),
-      length: mark.text.length,
-    }))
-    .filter((range) => range.start >= 0)
-    .sort((a, b) => a.start - b.start);
-  if (ranges.length === 0) return text;
-  const parts: ReactNode[] = [];
-  let at = 0;
-  ranges.forEach((range) => {
-    if (range.start < at) return;
-    if (range.start > at) parts.push(text.slice(at, range.start));
-    parts.push(
-      <mark
-        key={range.start}
-        className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60"
-      >
-        {text.slice(range.start, range.start + range.length)}
-      </mark>,
-    );
-    at = range.start + range.length;
+type TextRange = { start: number; end: number };
+
+/** Where a mark or decoration sits in a verse: at its offset, or at its text's first occurrence. */
+function rangeOf(text: string, run: { text: string; start?: number }): TextRange | undefined {
+  const start =
+    run.start !== undefined && text.startsWith(run.text, run.start)
+      ? run.start
+      : text.indexOf(run.text);
+  return start >= 0 ? { start, end: start + run.text.length } : undefined;
+}
+
+const covers = (range: TextRange, at: number) => at >= range.start && at < range.end;
+
+/**
+ * Draws a verse with its marks (highlighted) and decorations (an icon button before the anchored
+ * words, which get a dashed underline). Marks and decorations may overlap.
+ */
+function renderVerse(
+  text: string,
+  marks: readonly TextMark[],
+  decorations: readonly TextDecoration[],
+): ReactNode {
+  const markRanges = marks.flatMap((mark) => rangeOf(text, mark) ?? []);
+  const decorated = decorations.flatMap((decoration) => {
+    const range = rangeOf(text, decoration);
+    return range ? [{ decoration, range }] : [];
   });
-  if (at < text.length) parts.push(text.slice(at));
+  if (markRanges.length === 0 && decorated.length === 0) return text;
+  const breaks = [
+    ...new Set([
+      0,
+      text.length,
+      ...markRanges.flatMap((range) => [range.start, range.end]),
+      ...decorated.flatMap(({ range }) => [range.start, range.end]),
+    ]),
+  ].sort((x, y) => x - y);
+  const parts: ReactNode[] = [];
+  breaks.slice(0, -1).forEach((at, index) => {
+    const end = breaks[index + 1];
+    decorated
+      .filter(({ range }) => range.start === at)
+      .forEach(({ decoration }) =>
+        parts.push(
+          <button
+            key={`icon-${decoration.id}`}
+            type="button"
+            aria-label={decoration.label}
+            title={decoration.label}
+            onClick={(event) => {
+              // The click opens the decoration's own thing, not a click into the text.
+              event.stopPropagation();
+              decoration.onClick();
+            }}
+            className="tw:mx-0.5 tw:inline-flex tw:size-5 tw:items-center tw:justify-center tw:rounded-sm tw:align-text-bottom tw:text-muted-foreground tw:hover:bg-muted tw:hover:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring"
+          >
+            {decoration.icon}
+          </button>,
+        ),
+      );
+    let run: ReactNode = text.slice(at, end);
+    if (decorated.some(({ decoration, range }) => decoration.isUnderlined && covers(range, at)))
+      run = (
+        <span className="tw:underline tw:decoration-muted-foreground tw:decoration-dashed tw:underline-offset-4">
+          {run}
+        </span>
+      );
+    if (markRanges.some((range) => covers(range, at)))
+      run = (
+        <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
+          {run}
+        </mark>
+      );
+    parts.push(<Fragment key={at}>{run}</Fragment>);
+  });
   return parts;
 }
 
@@ -49,9 +105,30 @@ function isInRange(verse: number, focus: EditorFocus | undefined) {
   return !focus || (verse >= focus.range.start && verse <= focus.range.end);
 }
 
-/** The draft chapter, verse by verse, with the focus applied. */
+function isDimmedVerse(verse: number, focus: EditorFocus | undefined) {
+  return !!focus && focus.isOutsideDimmed !== false && !isInRange(verse, focus);
+}
+
+/** A Genesis chapter with no draft yet: its verse numbers only, as an undrafted chapter looks. */
+function UndraftedChapter({ chapter, verseCount }: { chapter: number; verseCount: number }) {
+  return (
+    <div>
+      <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">{chapter}</span>
+      {Array.from({ length: verseCount }, (_, index) => index + 1).map((verse) => (
+        <span key={verse} data-verse={verse} className="tw:me-3">
+          {verse > 1 && <sup className="tw:text-xs tw:text-muted-foreground">{verse}</sup>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The chapter the title bar points at; Genesis 1 is the draft, with the focus applied. */
 function ChapterWithFocus() {
-  const { verses, focus, showProjectText } = useCombinedEditor();
+  const { verses, focus, showProjectText, location, textDecorations } = useCombinedEditor();
+  const decorationsInChapter = Object.values(textDecorations)
+    .flat()
+    .filter((decoration) => decoration.chapter === location.chapter);
   // React refs passed to DOM elements must be initialized with null, not undefined.
   // eslint-disable-next-line no-null/no-null
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -63,46 +140,78 @@ function ChapterWithFocus() {
     target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [focus]);
 
+  // Follow the title bar's reference control to its chapter and verse.
+  useEffect(() => {
+    if (focus) return;
+    const target = scrollRef.current?.querySelector(`[data-verse="${location.verse}"]`);
+    if (location.verse <= 1) scrollRef.current?.scrollTo({ top: 0 });
+    else target?.scrollIntoView({ block: 'center' });
+    // Only a move of the reference scrolls; a focus ending leaves the text where it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location]);
+
+  if (location.book !== COMBINED_BOOK)
+    return (
+      <div className="tw:flex tw:flex-1 tw:items-center tw:justify-center tw:p-6 tw:text-sm tw:text-muted-foreground">
+        {STRINGS.onlyGenesis}
+      </div>
+    );
+  const isDrafted = location.chapter === COMBINED_CHAPTER;
+
   return (
     <div ref={scrollRef} className="tw:flex-1 tw:overflow-auto">
       <div className="tw:mx-auto tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7">
         <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{COMBINED_BOOK_NAME}</h3>
-        <div>
-          <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">{COMBINED_CHAPTER}</span>
-          {verses.map((text, index) => {
-            const verse = index + 1;
-            const isDimmed = !isInRange(verse, focus);
-            const marks = focus?.marks?.filter((mark) => mark.verse === verse) ?? [];
-            return (
-              <Fragment key={verse}>
-                {/* A verse is plain text in the editor; clicking it is clicking into the text. */}
-                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-                <span
-                  data-verse={verse}
-                  onClick={() => {
-                    if (!focus) return;
-                    if (focus.endsOnClick === 'anywhere' || isDimmed) showProjectText();
-                  }}
-                  className={
-                    isDimmed
-                      ? `tw:opacity-50 tw:transition-opacity ${focus?.isUndimmedOnHover ? 'tw:hover:opacity-100' : ''}`
-                      : 'tw:transition-opacity'
-                  }
-                >
-                  {verse > 1 && (
-                    <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
+        {!isDrafted && (
+          <UndraftedChapter
+            chapter={location.chapter}
+            verseCount={GENESIS_VERSE_COUNTS[location.chapter - 1] ?? 0}
+          />
+        )}
+        {isDrafted && (
+          <div>
+            <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
+              {COMBINED_CHAPTER}
+            </span>
+            {verses.map((text, index) => {
+              const verse = index + 1;
+              const isDimmed = isDimmedVerse(verse, focus);
+              const isOutsideRange = !isInRange(verse, focus);
+              const marks = focus?.marks?.filter((mark) => mark.verse === verse) ?? [];
+              const decorations = decorationsInChapter.filter(
+                (decoration) => decoration.verse === verse,
+              );
+              return (
+                <Fragment key={verse}>
+                  {/* A verse is plain text in the editor; clicking it is clicking into the text. */}
+                  {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+                  <span
+                    data-verse={verse}
+                    onClick={() => {
+                      if (!focus) return;
+                      if (focus.endsOnClick === 'anywhere' || isOutsideRange) showProjectText();
+                    }}
+                    className={
+                      isDimmed
+                        ? `tw:opacity-50 tw:transition-opacity ${focus?.isUndimmedOnHover ? 'tw:hover:opacity-100' : ''}`
+                        : 'tw:transition-opacity'
+                    }
+                  >
+                    {verse > 1 && (
+                      <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
+                    )}
+                    {renderVerse(text, marks, decorations)}{' '}
+                  </span>
+                  {focus?.annotation && focus.range.end === verse && (
+                    <div className="tw:my-3 tw:font-sans tw:text-sm tw:leading-normal">
+                      {focus.annotation}
+                    </div>
                   )}
-                  {marks.length > 0 ? markVerse(text, marks) : text}{' '}
-                </span>
-                {focus?.annotation && focus.range.end === verse && (
-                  <div className="tw:my-3 tw:font-sans tw:text-sm tw:leading-normal">
-                    {focus.annotation}
-                  </div>
-                )}
-              </Fragment>
-            );
-          })}
-        </div>
+                </Fragment>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

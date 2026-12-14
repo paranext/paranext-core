@@ -59,3 +59,13 @@ export function verseRef(verse: number, endVerse?: number): string {
   const range = endVerse && endVerse !== verse ? `${verse}-${endVerse}` : `${verse}`;
   return `${COMBINED_BOOK} ${COMBINED_CHAPTER}:${range}`;
 }
+
+/**
+ * Verses in each chapter of Genesis (English versification), chapter 1 first. Only chapter 1 has
+ * drafted text; the editor shows the others as verse numbers, as an undrafted chapter looks.
+ */
+export const GENESIS_VERSE_COUNTS: readonly number[] = [
+  31, 25, 24, 26, 32, 22, 24, 22, 29, 32, 32, 20, 18, 24, 21, 16, 27, 33, 38, 18, 34, 24, 20, 67,
+  34, 35, 46, 22, 35, 43, 55, 32, 20, 31, 29, 43, 36, 30, 23, 23, 57, 38, 34, 34, 28, 34, 31, 22,
+  33, 26,
+];

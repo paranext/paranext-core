@@ -16,8 +16,17 @@
  * selected (a muted background, {@link cardSelectionClassName}), so the user can see where they
  * were.
  */
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
-import { DRAFT_GENESIS_1 } from './combined-text.data';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Localized, MenuItemContainingCommand } from 'platform-bible-utils';
+import { COMBINED_BOOK, COMBINED_CHAPTER, DRAFT_GENESIS_1 } from './combined-text.data';
 
 /** The bets the combined design brings together. */
 export type BetId =
@@ -25,7 +34,14 @@ export type BetId =
   | 'checkingAssistant'
   | 'exegetical'
   | 'biblicalTerms'
-  | 'versionHistory';
+  | 'versionHistory'
+  | 'comments'
+  | 'printExport'
+  | 'autoUpdate'
+  | 'newProject';
+
+/** Where the project editor is: the title bar's book, chapter and verse. */
+export type EditorLocation = { book: string; chapter: number; verse: number };
 
 /** Inclusive verse range in the combined chapter. */
 export type VerseRange = { start: number; end: number };
@@ -45,6 +61,11 @@ export type EditorFocus = {
   marks?: readonly TextMark[];
   /** Shown as a block under the range's last verse (the Checking Assistant's question). */
   annotation?: ReactNode;
+  /**
+   * `false` keeps the verses outside the range undimmed: only the marks show, as for the words a
+   * new comment will be anchored to. Defaults to dimming them.
+   */
+  isOutsideDimmed?: boolean;
   /** Hovering a dimmed verse shows it undimmed while the pointer is over it. */
   isUndimmedOnHover?: boolean;
   /**
@@ -66,6 +87,24 @@ export type EditorTakeover = {
   content: ReactNode;
 };
 
+/**
+ * Something a bet draws in the project text whether or not a card is selected, such as a comment's
+ * icon: an icon button before the anchored words, which may get a dashed underline.
+ */
+export type TextDecoration = {
+  id: string;
+  chapter: number;
+  verse: number;
+  /** The anchored words: at character offset `start` in the verse, or their first occurrence. */
+  text: string;
+  start?: number;
+  icon: ReactNode;
+  /** The button's accessible name and tooltip. */
+  label: string;
+  onClick: () => void;
+  isUnderlined?: boolean;
+};
+
 export type CardSelection = 'active' | 'last' | undefined;
 
 type CombinedEditorState = {
@@ -82,15 +121,125 @@ type CombinedEditorState = {
   lastCardIds: Partial<Record<BetId, string>>;
   /** Forgets a bet's last card, as when its results change and the card is gone. */
   forgetLastCard: (owner: BetId) => void;
+  /**
+   * The editor's book, chapter and verse. Only Genesis 1 has drafted text; the editor shows other
+   * Genesis chapters as verse numbers only.
+   */
+  location: EditorLocation;
+  /**
+   * Moves the editor (and the title bar's reference control) to a verse, as a bet's "go to" does.
+   * Showing a focus moves it too.
+   */
+  goTo: (location: EditorLocation) => void;
+  /** Each bet's decorations in the project text. */
+  textDecorations: Partial<Record<BetId, readonly TextDecoration[]>>;
+  /** Replaces a bet's decorations in the project text. */
+  setTextDecorations: (owner: BetId, decorations: readonly TextDecoration[]) => void;
+  /** Brings a dock tab to the front, by its id, as opening a tool from another one does. */
+  activateTab: (tabId: string) => void;
+  /**
+   * Listens for a title bar main menu command (see `CombinedBet.mainMenuItems`). Returns the
+   * unsubscriber; use it from an effect.
+   */
+  onMainMenuCommand: (command: string, handler: () => void) => () => void;
+  /**
+   * Replaces a bet's main menu entries while the window runs, as a check mark or an entry that only
+   * shows in some states needs. Pass `undefined` to go back to the bet's `mainMenuItems`.
+   */
+  setMainMenuItems: (
+    owner: BetId,
+    items: readonly Localized<MenuItemContainingCommand>[] | undefined,
+  ) => void;
+  /** The entries bets set with {@link CombinedEditorState.setMainMenuItems}. */
+  mainMenuItemsByBet: Partial<Record<BetId, readonly Localized<MenuItemContainingCommand>[]>>;
+};
+
+/** What the window passes in to connect the provider to the title bar and the dock. */
+export type CombinedEditorConnections = {
+  /** The reference the title bar should move to; each new object moves it once. */
+  titleBarRequest: EditorLocation | undefined;
+  /** Call with the title bar's reference whenever it changes. */
+  setLocationFromTitleBar: (location: EditorLocation) => void;
+  /** Call with the dock once it mounts. */
+  setDock: (dock: DockHandle | undefined) => void;
+  /** Call with each main menu command the window does not handle itself. */
+  dispatchMainMenuCommand: (command: string) => void;
+};
+
+/** The part of rc-dock's `DockLayout` the provider needs. */
+export type DockHandle = {
+  find: (id: string) => unknown;
+  dockMove: (source: never, target: null, direction: 'front') => void;
 };
 
 const CombinedEditorContext = createContext<CombinedEditorState | undefined>(undefined);
 
+const CombinedConnectionsContext = createContext<CombinedEditorConnections | undefined>(undefined);
+
+const START_LOCATION: EditorLocation = { book: 'GEN', chapter: 1, verse: 1 };
+
 export function CombinedEditorProvider({ children }: { children: ReactNode }) {
   const [verses, setVerses] = useState<readonly string[]>(DRAFT_GENESIS_1);
+  const [location, setLocation] = useState<EditorLocation>(START_LOCATION);
+  const [titleBarRequest, setTitleBarRequest] = useState<EditorLocation | undefined>(undefined);
+  const goTo = useCallback((next: EditorLocation) => {
+    setLocation(next);
+    setTitleBarRequest({ ...next });
+  }, []);
+  const setLocationFromTitleBar = useCallback(
+    (next: EditorLocation) =>
+      setLocation((current) =>
+        current.book === next.book &&
+        current.chapter === next.chapter &&
+        current.verse === next.verse
+          ? current
+          : next,
+      ),
+    [],
+  );
+  const dockRef = useRef<DockHandle | undefined>(undefined);
+  const setDock = useCallback((dock: DockHandle | undefined) => {
+    dockRef.current = dock;
+  }, []);
+  const activateTab = useCallback((tabId: string) => {
+    const dock = dockRef.current;
+    const tab = dock?.find(tabId);
+    // rc-dock's `front` takes no target, and its API spells that `null`. Its tab type is not
+    // exported in a form this file can name, so the found tab passes through as is.
+    // eslint-disable-next-line no-null/no-null, no-type-assertion/no-type-assertion
+    if (dock && tab) dock.dockMove(tab as never, null, 'front');
+  }, []);
+  const menuHandlersRef = useRef(new Map<string, Set<() => void>>());
+  const onMainMenuCommand = useCallback((command: string, handler: () => void) => {
+    const handlers = menuHandlersRef.current.get(command) ?? new Set();
+    handlers.add(handler);
+    menuHandlersRef.current.set(command, handlers);
+    return () => {
+      handlers.delete(handler);
+    };
+  }, []);
+  const [mainMenuItemsByBet, setMainMenuItemsByBet] = useState<
+    Partial<Record<BetId, readonly Localized<MenuItemContainingCommand>[]>>
+  >({});
+  const setMainMenuItems = useCallback(
+    (owner: BetId, items: readonly Localized<MenuItemContainingCommand>[] | undefined) =>
+      setMainMenuItemsByBet((all) => ({ ...all, [owner]: items })),
+    [],
+  );
+  const dispatchMainMenuCommand = useCallback((command: string) => {
+    menuHandlersRef.current.get(command)?.forEach((handler) => handler());
+  }, []);
   const [focus, setFocus] = useState<EditorFocus | undefined>(undefined);
   const [takeover, setTakeover] = useState<EditorTakeover | undefined>(undefined);
   const [lastCardIds, setLastCardIds] = useState<Partial<Record<BetId, string>>>({});
+  const [textDecorations, setAllTextDecorations] = useState<
+    Partial<Record<BetId, readonly TextDecoration[]>>
+  >({});
+  const setTextDecorations = useCallback(
+    (owner: BetId, decorations: readonly TextDecoration[]) =>
+      setAllTextDecorations((all) => ({ ...all, [owner]: decorations })),
+    [],
+  );
 
   const remember = useCallback((selection: { owner: BetId; cardId: string } | undefined) => {
     if (!selection) return;
@@ -104,8 +253,9 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       if (takeover) remember(takeover);
       setTakeover(undefined);
       setFocus(next);
+      goTo({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: next.range.start });
     },
-    [focus, takeover, remember],
+    [focus, takeover, remember, goTo],
   );
   const showTakeover = useCallback(
     (next: EditorTakeover) => {
@@ -147,6 +297,14 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       showProjectText,
       lastCardIds,
       forgetLastCard,
+      location,
+      goTo,
+      textDecorations,
+      setTextDecorations,
+      activateTab,
+      onMainMenuCommand,
+      setMainMenuItems,
+      mainMenuItemsByBet,
     }),
     [
       verses,
@@ -158,9 +316,33 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       showProjectText,
       lastCardIds,
       forgetLastCard,
+      location,
+      goTo,
+      textDecorations,
+      setTextDecorations,
+      activateTab,
+      onMainMenuCommand,
+      setMainMenuItems,
+      mainMenuItemsByBet,
     ],
   );
-  return <CombinedEditorContext.Provider value={value}>{children}</CombinedEditorContext.Provider>;
+  const connections = useMemo<CombinedEditorConnections>(
+    () => ({ titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand }),
+    [titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand],
+  );
+  return (
+    <CombinedConnectionsContext.Provider value={connections}>
+      <CombinedEditorContext.Provider value={value}>{children}</CombinedEditorContext.Provider>
+    </CombinedConnectionsContext.Provider>
+  );
+}
+
+/** For the window only: how the provider reaches the title bar, the dock and the main menu. */
+export function useCombinedEditorConnections(): CombinedEditorConnections {
+  const connections = useContext(CombinedConnectionsContext);
+  if (!connections)
+    throw new Error('useCombinedEditorConnections needs a CombinedEditorProvider above it');
+  return connections;
 }
 
 export function useCombinedEditor(): CombinedEditorState {

@@ -16,7 +16,9 @@ export const biblicalTermsBet: CombinedBet = {
     'text was; click it again, press Escape or use Back to text to return. In the occurrences, ' +
     'select words in a verse and click Add rendering, click a red cross to deny that a verse needs ' +
     'the term (try “living creature” and “earth, land”), or click a reference to go to that verse. ' +
-    'Widen the right-hand column past 560px to see the terms as a one-line-per-term table.',
+    'Widen the right-hand column past 560px to see the terms as a one-line-per-term table. The ' +
+    'pencil (or double-clicking a term) opens Edit renderings; a term’s note button or ⚐ flag, ' +
+    'and right-clicking a verse in the occurrences, open Comments on that verse.',
   tabs: [
     {
       column: 'resources',

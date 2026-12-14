@@ -8,12 +8,22 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { BetId } from '../combined-editor.context';
+import {
+  type CommentThreadSummary,
+  requestComments,
+  threadsOnVerse,
+} from '../combined-comments.store';
+import { COMBINED_CHAPTER } from '../combined-text.data';
 
 export type BiblicalTerm = {
   id: string;
   /** The Hebrew lemma, shown right to left. */
   lemma: string;
+  /** The lemma in Latin letters. */
+  transliteration: string;
   gloss: string;
+  /** What Edit renderings shows after the gloss. */
+  definition: string;
   category: string;
   /** Verses of Genesis 1 where the source text has the term. */
   verses: readonly number[];
@@ -29,7 +39,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'elohim',
     lemma: 'אֱלֹהִים',
+    transliteration: 'ʾĕlōhîm',
     gloss: 'God',
+    definition: 'the God of Israel; also gods, divine beings.',
     category: 'Deity',
     verses: [
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 17, 18, 20, 21, 22, 24, 25, 26, 27, 28, 29, 31,
@@ -39,7 +51,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'bara',
     lemma: 'בָּרָא',
+    transliteration: 'bārāʾ',
     gloss: 'create',
+    definition: 'to create; only God is its subject.',
     category: 'Actions',
     verses: [1, 21, 27],
     renderings: ['created'],
@@ -47,7 +61,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'shamayim',
     lemma: 'שָׁמַיִם',
+    transliteration: 'šāmayim',
     gloss: 'heavens, sky',
+    definition: 'the sky above the earth, and the heavens where God is.',
     category: 'Places',
     verses: [1, 8, 9, 14, 15, 17, 20, 26, 28, 30],
     renderings: ['heavens', 'sky'],
@@ -55,7 +71,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'erets',
     lemma: 'אֶרֶץ',
+    transliteration: 'ʾereṣ',
     gloss: 'earth, land',
+    definition: 'the earth as a whole; a land or country; the ground.',
     category: 'Places',
     verses: [1, 2, 10, 11, 12, 15, 17, 20, 22, 24, 25, 26, 28, 29, 30],
     renderings: ['earth', 'land'],
@@ -63,7 +81,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'tohu-vavohu',
     lemma: 'תֹהוּ וָבֹהוּ',
+    transliteration: 'tōhû wābōhû',
     gloss: 'formless and empty',
+    definition: 'without form and empty: the earth before God ordered it.',
     category: 'States',
     verses: [2],
     renderings: [],
@@ -71,7 +91,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'ruach',
     lemma: 'רוּחַ',
+    transliteration: 'rûaḥ',
     gloss: 'Spirit, wind, breath',
+    definition: 'wind, breath; the Spirit of God.',
     category: 'Deity',
     verses: [2],
     renderings: ['Spirit'],
@@ -80,7 +102,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'or',
     lemma: 'אוֹר',
+    transliteration: 'ʾôr',
     gloss: 'light',
+    definition: 'light, daylight.',
     category: 'Creation',
     verses: [3, 4, 5, 18],
     renderings: ['light'],
@@ -88,7 +112,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'yom',
     lemma: 'יוֹם',
+    transliteration: 'yôm',
     gloss: 'day',
+    definition: 'day: the daylight hours, or a whole day of evening and morning.',
     category: 'Time',
     verses: [5, 8, 13, 14, 16, 18, 19, 23, 31],
     renderings: ['day'],
@@ -96,7 +122,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'min',
     lemma: 'מִין',
+    transliteration: 'mîn',
     gloss: 'kind, species',
+    definition: 'kind, species: a group of plants or animals that reproduce together.',
     category: 'Creation',
     verses: [11, 12, 21, 24, 25],
     renderings: ['kind', 'kinds'],
@@ -105,7 +133,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'nefesh-chayah',
     lemma: 'נֶפֶשׁ חַיָּה',
+    transliteration: 'nepeš ḥayyâ',
     gloss: 'living creature',
+    definition: 'living being, creature that breathes.',
     category: 'Animals',
     verses: [20, 21, 24, 30],
     renderings: ['living creatures'],
@@ -113,7 +143,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'barak',
     lemma: 'בָּרַךְ',
+    transliteration: 'bārak',
     gloss: 'bless',
+    definition: 'to bless: to give good things, fruitfulness and life.',
     category: 'Actions',
     verses: [22, 28],
     renderings: ['blessed'],
@@ -121,7 +153,9 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   {
     id: 'tselem',
     lemma: 'צֶלֶם',
+    transliteration: 'ṣelem',
     gloss: 'image, likeness',
+    definition: 'image, likeness; a statue that represents someone.',
     category: 'Concepts',
     verses: [26, 27],
     renderings: ['image'],
@@ -172,11 +206,49 @@ export function findRenderings(
 
 export type OccurrenceStatus = 'found' | 'missing' | 'denied';
 
+/** One change to a term's renderings, as Renderings history lists it. */
+export type RenderingsHistoryRow = {
+  /** `YYYY-MM-DD HH:mm`. */
+  date: string;
+  user: string;
+  termId: string;
+  /** The renderings after the change, joined with `; `. */
+  renderings: string;
+  why: string;
+};
+
+const SAMPLE_HISTORY: readonly RenderingsHistoryRow[] = [
+  {
+    date: '2026-11-30 09:12',
+    user: 'Ana',
+    termId: 'ruach',
+    renderings: 'Spirit',
+    why: 'Agreed with the consultant: the Spirit of God here, not a wind.',
+  },
+  {
+    date: '2026-11-02 15:40',
+    user: 'Ben',
+    termId: 'ruach',
+    renderings: 'wind',
+    why: '',
+  },
+];
+
+/** Now as Renderings history shows dates. */
+function historyDate(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 type TermsState = {
   renderings: Readonly<Record<string, readonly string[]>>;
   guessedTermIds: readonly string[];
   /** `termId:verse` of each verse denied as not needing its term. */
   denied: readonly string[];
+  /** Each term's description, from Edit renderings. */
+  descriptions: Readonly<Record<string, string>>;
+  /** Changes to renderings, newest first. */
+  history: readonly RenderingsHistoryRow[];
 };
 
 export type TermsSnapshot = TermsState & {
@@ -191,6 +263,8 @@ function initialState(): TermsState {
     renderings: Object.fromEntries(BIBLICAL_TERMS.map((term) => [term.id, term.renderings])),
     guessedTermIds: BIBLICAL_TERMS.filter((term) => term.isGuessed).map((term) => term.id),
     denied: [],
+    descriptions: {},
+    history: SAMPLE_HISTORY,
   };
 }
 
@@ -231,6 +305,58 @@ function change(next: TermsState) {
 }
 
 export const termsStore = {
+  /**
+   * Edit renderings' Save changes. Changing the renderings or approving clears the term's guessed
+   * state, and a change to the renderings is added to Renderings history with its reason.
+   */
+  saveRenderings(
+    termId: string,
+    edit: { renderings: readonly string[]; description: string; isApproved: boolean; why: string },
+  ) {
+    const before = state.renderings[termId] ?? [];
+    const isRenderingsChanged = before.join('\n') !== edit.renderings.join('\n');
+    const isStillGuessed =
+      state.guessedTermIds.includes(termId) && !edit.isApproved && !isRenderingsChanged;
+    change({
+      ...state,
+      renderings: { ...state.renderings, [termId]: edit.renderings },
+      guessedTermIds: isStillGuessed
+        ? state.guessedTermIds
+        : state.guessedTermIds.filter((id) => id !== termId),
+      descriptions: { ...state.descriptions, [termId]: edit.description },
+      history: isRenderingsChanged
+        ? [
+            {
+              date: historyDate(new Date()),
+              user: 'You',
+              termId,
+              renderings: edit.renderings.join('; '),
+              why: edit.why,
+            },
+            ...state.history,
+          ]
+        : state.history,
+    });
+  },
+  /** Renderings history's Revert: back to an earlier row's renderings, recorded as a change. */
+  revertRenderings(row: RenderingsHistoryRow) {
+    const renderings = row.renderings ? row.renderings.split('; ') : [];
+    change({
+      ...state,
+      renderings: { ...state.renderings, [row.termId]: renderings },
+      guessedTermIds: state.guessedTermIds.filter((id) => id !== row.termId),
+      history: [
+        {
+          date: historyDate(new Date()),
+          user: 'You',
+          termId: row.termId,
+          renderings: row.renderings,
+          why: `Reverted change made by ${row.user} on ${row.date}`,
+        },
+        ...state.history,
+      ],
+    });
+  },
   addRendering(termId: string, rendering: string) {
     change({
       ...state,
@@ -304,4 +430,22 @@ export function termCounts(
     all: term.verses.length,
     denied: statuses.filter((status) => status === 'denied').length,
   };
+}
+
+/**
+ * Opens Comments on a verse of the chapter: its comments when it has threads (the first unresolved
+ * one, if any), otherwise a new comment on `anchorText` started with `draft`.
+ */
+export function openVerseComments(
+  summaries: readonly CommentThreadSummary[],
+  verse: number,
+  newComment: { anchorText?: string; draft?: string },
+) {
+  const threads = threadsOnVerse(summaries, COMBINED_CHAPTER, verse);
+  if (threads.length > 0) {
+    const thread = threads.find((candidate) => !candidate.isResolved) ?? threads[0];
+    requestComments({ kind: 'show', chapter: COMBINED_CHAPTER, verse, threadId: thread.id });
+    return;
+  }
+  requestComments({ kind: 'new', chapter: COMBINED_CHAPTER, verse, ...newComment });
 }

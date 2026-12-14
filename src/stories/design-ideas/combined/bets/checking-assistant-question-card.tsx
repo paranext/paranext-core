@@ -7,8 +7,19 @@
  * (spans styled as blocks, buttons), never a `div` or `p`.
  */
 import { Badge, Button } from 'platform-bible-react';
-import { ArrowRight, ChevronDown, ChevronRight, Sparkles, Undo2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  MessageSquarePlus,
+  MessagesSquare,
+  Sparkles,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useCallback, useState } from 'react';
+import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { useCombinedEditor } from '../combined-editor.context';
 import { verseRef } from '../combined-text.data';
 import {
@@ -53,6 +64,9 @@ const STRINGS = {
   undo: 'Undo',
   putBack: 'Put back',
   next: 'Next result',
+  previous: 'Previous result',
+  newComment: 'New comment',
+  showComments: 'Show comments',
   more: (count: number) => (count === 1 ? '1 more to answer' : `${count} more to answer`),
   noneLeft: 'Nothing else to answer',
 };
@@ -121,6 +135,7 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
   const lists = useCheckingLists(store);
   const { open } = useCheckingSelection(store);
   const [isWhyOpen, setIsWhyOpen] = useState(false);
+  const commentSummaries = useCommentSummaries();
   const result = resultById(resultId);
   if (!result) return undefined;
 
@@ -130,12 +145,16 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
   const verseText = verses[result.verse - 1] ?? '';
   const fix = result.kind === 'basic' ? result.fix : result.suggestion;
   const canApplyFix = !!fix && verseText.includes(fix.from);
-  const nextResults = lists.left.filter(
+  const nextResults = lists.shown.filter(
     (candidate) => candidate.id !== result.id && isOpenResult(state, candidate.id),
   );
   const order = (candidate: CheckingResult) => lists.all.indexOf(candidate);
   const next =
     nextResults.find((candidate) => order(candidate) > lists.all.indexOf(result)) ?? nextResults[0];
+  const previous =
+    nextResults.findLast((candidate) => order(candidate) < lists.all.indexOf(result)) ??
+    nextResults[nextResults.length - 1];
+  const hasComments = threadsOnVerse(commentSummaries, 1, result.verse).length > 0;
 
   const setAnswer = (value: ResultAnswer) =>
     store.update((current) => {
@@ -143,6 +162,7 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
       return {
         ...current,
         onlyHere: withoutKey(current.onlyHere, result.id),
+        reopened: current.reopened.filter((id) => id !== result.id),
         answers:
           current.answers[result.id] === value ? answers : { ...answers, [result.id]: value },
       };
@@ -275,14 +295,42 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
             </Button>
           ))}
         </Block>
-        {answer === 'needsChanging' && !appliedFix && (
+        {answer === 'needsChanging' && (
           <Block className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-            {canApplyFix && fix ? (
-              <Button size="sm" onClick={applyFix}>
-                {fix.label}
+            {!appliedFix &&
+              (canApplyFix && fix ? (
+                <Button size="sm" onClick={applyFix}>
+                  {fix.label}
+                </Button>
+              ) : (
+                <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.editAbove}</span>
+              ))}
+            {hasComments ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => requestComments({ kind: 'show', chapter: 1, verse: result.verse })}
+              >
+                <MessagesSquare />
+                {STRINGS.showComments}
               </Button>
             ) : (
-              <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.editAbove}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  requestComments({
+                    kind: 'new',
+                    chapter: 1,
+                    verse: result.verse,
+                    anchorText: result.mark,
+                    draft: result.question,
+                  })
+                }
+              >
+                <MessageSquarePlus />
+                {STRINGS.newComment}
+              </Button>
             )}
           </Block>
         )}
@@ -346,6 +394,16 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
       <Block className="tw:font-medium">{result.question}</Block>
       {body}
       <Block className="tw:flex tw:items-center tw:justify-end tw:gap-2 tw:border-t tw:pt-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!previous}
+          onClick={() => previous && open(previous)}
+        >
+          <ArrowLeft />
+          {STRINGS.previous}
+        </Button>
+        <span className="tw:flex-1" />
         <span className="tw:text-xs tw:text-muted-foreground">
           {next ? STRINGS.more(nextResults.length) : STRINGS.noneLeft}
         </span>

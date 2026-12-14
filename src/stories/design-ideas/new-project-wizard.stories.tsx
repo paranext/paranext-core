@@ -517,7 +517,7 @@ type Answers = {
   isShortNameEdited: boolean;
 };
 
-const EMPTY_ANSWERS: Answers = {
+export const EMPTY_ANSWERS: Answers = {
   books: [],
   sourceIds: [],
   isVersificationEdited: false,
@@ -565,7 +565,7 @@ function StepHeading({ children, description }: { children: ReactNode; descripti
 }
 
 /** One choice in a radio list: a bordered row with its label and a line about it. */
-function ChoiceRow({
+export function ChoiceRow({
   value,
   label,
   detail,
@@ -639,7 +639,7 @@ function LanguageStep({
   );
 }
 
-function ScopeStep({
+export function ScopeStep({
   answers,
   onChange,
 }: {
@@ -1478,6 +1478,8 @@ function NewProjectWizard({ startAt = 'language', isOnline = true }: NewProjectW
 const meta: Meta<typeof NewProjectWizard> = {
   title: 'Design ideas/New project wizard',
   component: NewProjectWizard,
+  // Shared with the Combined designs' New project bet; not stories.
+  excludeStories: ['EMPTY_ANSWERS', 'ChoiceRow', 'ScopeStep'],
   argTypes: {
     startAt: { control: 'select', options: STEPS },
     isOnline: { control: 'boolean' },

@@ -1,0 +1,761 @@
+/**
+ * The Comments bet's sample project comments and the pure rules around them: which threads the
+ * Comments list shows for its filters, what is waiting for the user, and the state of a conflict
+ * comment. Comments are Paratext 9's project notes; the sample threads sit on the Genesis 1 draft
+ * the combined window edits, and a few on Genesis 2, which has no draft yet.
+ *
+ * The user is Saroj, a Translator on the project.
+ */
+import type { EditorLocation } from '../combined-editor.context';
+import { COMBINED_BOOK, DRAFT_GENESIS_1 } from '../combined-text.data';
+
+export type TagIconName = 'flag' | 'question' | 'conflict';
+
+/** A comment tag: its icon, colour and whether only a comment's creator may resolve it. */
+export type CommentTag = {
+  id: number;
+  name: string;
+  icon: TagIconName;
+  color: 'red' | 'blue';
+  restricted: boolean;
+  /** Text a new comment with this tag starts with. */
+  template: string;
+};
+
+/**
+ * The versions a verse-text conflict offers: A is the change Paratext kept automatically, B the
+ * other, Combine both when they don't overlap.
+ */
+export type ConflictChoice = 'A' | 'B' | 'Combine';
+
+export type ConflictHistoryEntry =
+  | { type: 'auto' }
+  | { type: 'decided'; choice: ConflictChoice; who: string; date: string }
+  | { type: 'reopened'; who: string; date: string };
+
+export type ThreadComment = {
+  id: string;
+  user: string;
+  date: string;
+  contents: string;
+  assignedUser?: string;
+  tagAdded?: number;
+  status?: 'Todo' | 'Resolved';
+};
+
+export type ConflictDetails = {
+  /** 'other': Paratext merged it itself (a duplicate verse number and the like); nothing to decide. */
+  kind: 'verseText' | 'other';
+  /** The verse before either change; the changes are shown as differences from it. */
+  base?: string;
+  a: string;
+  b: string;
+  /** Only when the two changes don't overlap. */
+  combine?: string;
+  /** Why Paratext merged an 'other' conflict itself. */
+  reason?: string;
+  /** The choice in force; cleared when the choice is reopened. */
+  decision?: { choice: ConflictChoice; who: string; date: string };
+  history: ConflictHistoryEntry[];
+};
+
+/** A comment thread, anchored to words of a verse (or to the verse, for a conflict). */
+export type Thread = {
+  id: string;
+  chapter: number;
+  verse: number;
+  selectedText: string;
+  contextBefore: string;
+  contextAfter: string;
+  status: 'Todo' | 'Resolved';
+  type: 'Normal' | 'Conflict';
+  assignedUser: string;
+  isRead: boolean;
+  tagId: number;
+  conflict?: ConflictDetails;
+  comments: ThreadComment[];
+};
+
+export const ME = 'Saroj';
+export const TEAM = 'Team';
+export const PROJECT = 'HNF';
+const USERS = ['Anna', 'Daniel', 'Mei', ME];
+/** Everyone a comment can be assigned to; the empty string is "unassigned". */
+export const ASSIGNEES = [...USERS, TEAM, ''];
+
+export const TAGS: readonly CommentTag[] = [
+  { id: 1, name: 'To Do', icon: 'flag', color: 'red', restricted: false, template: '' },
+  {
+    id: 2,
+    name: 'Check with consultant',
+    icon: 'question',
+    color: 'blue',
+    restricted: true,
+    template: 'Consultant question: ',
+  },
+];
+const CONFLICT_TAG: CommentTag = {
+  id: -1,
+  name: 'Conflict',
+  icon: 'conflict',
+  color: 'red',
+  restricted: false,
+  template: '',
+};
+
+export function tagOf(tagId: number): CommentTag {
+  if (tagId === CONFLICT_TAG.id) return CONFLICT_TAG;
+  return TAGS.find((tag) => tag.id === tagId) ?? TAGS[0];
+}
+
+export const assigneeLabel = (assignee: string) => {
+  if (assignee === TEAM) return '(Team)';
+  return assignee || '(Unassigned)';
+};
+export const creatorOf = (thread: Thread) => thread.comments[0]?.user ?? '';
+export const shortDate = (iso: string) => iso.slice(0, 10);
+export const refLabel = (chapter: number, verse: number) => `${COMBINED_BOOK} ${chapter}:${verse}`;
+export const nowIso = () => new Date().toISOString().slice(0, 19);
+
+let nextId = 1;
+export function newId(prefix: string) {
+  nextId += 1;
+  return `${prefix}-${Date.now()}-${nextId}`;
+}
+
+/** A comment's creator, or any role for a tag that is not restricted, may resolve it. */
+export function canResolve(thread: Thread) {
+  return !tagOf(thread.tagId).restricted || creatorOf(thread) === ME;
+}
+
+// #region anchors
+
+/** Up to six words, or to the sentence's start, before the anchored words. */
+function limitContextBefore(text: string) {
+  if (!text) return '';
+  let index = text.length - 1;
+  let spaces = 0;
+  while (index > 0) {
+    const char = text[index];
+    if ((char === '.' || char === '?') && index < text.length - 15) {
+      index += 1;
+      break;
+    }
+    if (char === ' ') {
+      spaces += 1;
+      if (spaces >= 6) break;
+    }
+    index -= 1;
+  }
+  return text.slice(index);
+}
+
+/** Up to six words, or to the sentence's end, after the anchored words. */
+function limitContextAfter(text: string) {
+  let index = 0;
+  let spaces = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if ((char === '.' || char === '?') && index > 15) {
+      index += 1;
+      break;
+    }
+    if (char === ' ') {
+      spaces += 1;
+      if (spaces >= 6) break;
+    }
+    index += 1;
+  }
+  return text.slice(0, index);
+}
+
+export function contextAt(verseText: string, start: number, length: number) {
+  return {
+    contextBefore: limitContextBefore(verseText.slice(0, start)),
+    contextAfter: limitContextAfter(verseText.slice(start + length)),
+  };
+}
+
+function contextOf(verseText: string, selected: string) {
+  const at = verseText.indexOf(selected);
+  return at >= 0
+    ? contextAt(verseText, at, selected.length)
+    : { contextBefore: '', contextAfter: '' };
+}
+
+/** The word at a character offset, or the next word when the offset is between words. */
+export function wordAt(text: string, at: number) {
+  const isWord = (char: string | undefined) => !!char && /[\p{L}\p{M}\p{N}’'-]/u.test(char);
+  let start = Math.min(at, text.length);
+  let end = start;
+  while (start > 0 && isWord(text[start - 1])) start -= 1;
+  while (end < text.length && isWord(text[end])) end += 1;
+  if (start === end) {
+    while (end < text.length && !isWord(text[end])) end += 1;
+    start = end;
+    while (end < text.length && isWord(text[end])) end += 1;
+  }
+  return { start, end };
+}
+
+/** Where a thread's anchored words start in the verse's current text. */
+export function anchorStart(verseText: string, thread: Thread) {
+  if (!thread.selectedText) return 0;
+  const withContext = verseText.indexOf(thread.contextBefore + thread.selectedText);
+  if (thread.contextBefore && withContext >= 0) return withContext + thread.contextBefore.length;
+  const plain = verseText.indexOf(thread.selectedText);
+  return plain >= 0 ? plain : 0;
+}
+
+// #endregion
+
+// #region sample threads
+
+const verse = (number: number) => DRAFT_GENESIS_1[number - 1];
+
+function anchored(number: number, selectedText: string) {
+  return { chapter: 1, verse: number, selectedText, ...contextOf(verse(number), selectedText) };
+}
+
+const UNANCHORED = { selectedText: '', contextBefore: '', contextAfter: '' };
+
+export function sampleThreads(): Thread[] {
+  return [
+    {
+      id: 't-deep',
+      ...anchored(2, 'deep water'),
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: ME,
+      isRead: false,
+      tagId: 1,
+      comments: [
+        {
+          id: 'c1',
+          user: 'Anna',
+          date: '2026-12-02T09:12:00',
+          contents:
+            'Is “deep water” right here? Other books use “the deep” for this word. Please check and reply.',
+          assignedUser: ME,
+          tagAdded: 1,
+        },
+      ],
+    },
+    {
+      id: 't-heavens',
+      ...anchored(1, 'heavens'),
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: 'Anna',
+      isRead: true,
+      tagId: 1,
+      comments: [
+        {
+          id: 'c2',
+          user: ME,
+          date: '2026-11-28T14:05:00',
+          contents:
+            'Should this be “sky”? Our key terms list says “heavens” only for God’s dwelling.',
+          assignedUser: 'Anna',
+          tagAdded: 1,
+        },
+      ],
+    },
+    {
+      id: 't-separated',
+      ...anchored(4, 'separated'),
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: TEAM,
+      isRead: true,
+      tagId: 1,
+      comments: [
+        {
+          id: 'c3',
+          user: 'Daniel',
+          date: '2026-11-20T10:30:00',
+          contents: 'I changed “divided” to “separated”. Does this read naturally?',
+          assignedUser: TEAM,
+          tagAdded: 1,
+        },
+        {
+          id: 'c4',
+          user: 'Mei',
+          date: '2026-11-21T08:44:00',
+          contents: 'It reads well. See the style guide at https://example.org/style-guide.',
+        },
+        {
+          id: 'c5',
+          user: 'Anna',
+          date: '2026-11-25T16:02:00',
+          contents: 'Agreed. Let us use the same word in 1:6 and 1:7.',
+        },
+        {
+          id: 'c6',
+          user: ME,
+          date: '2026-12-01T11:20:00',
+          contents: 'I will check 1:6 and 1:7 next week.',
+        },
+      ],
+    },
+    {
+      id: 't-called',
+      ...anchored(5, 'called'),
+      status: 'Resolved',
+      type: 'Normal',
+      assignedUser: '',
+      isRead: true,
+      tagId: 1,
+      comments: [
+        {
+          id: 'c7',
+          user: 'Mei',
+          date: '2026-11-18T09:00:00',
+          contents: 'Is “called” the right word here, or “named”?',
+          tagAdded: 1,
+        },
+        {
+          id: 'c8',
+          user: 'Daniel',
+          date: '2026-11-30T13:15:00',
+          contents: '“called” is right.',
+          status: 'Resolved',
+        },
+      ],
+    },
+    {
+      id: 't-dome',
+      ...anchored(6, 'dome'),
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: '',
+      isRead: true,
+      tagId: 2,
+      comments: [
+        {
+          id: 'c9',
+          user: 'Anna',
+          date: '2026-11-26T15:40:00',
+          contents: 'Consultant question: the Hebrew word for “expanse”: “space” or “dome”?',
+          tagAdded: 2,
+        },
+      ],
+    },
+    {
+      id: 't-people',
+      ...anchored(26, 'people'),
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: ME,
+      isRead: true,
+      tagId: 1,
+      comments: [
+        {
+          id: 'c26',
+          user: 'Daniel',
+          date: '2026-11-29T10:10:00',
+          contents: 'Is “people” too general? The Hebrew is “adam”, a human being.',
+          assignedUser: 'Mei',
+          tagAdded: 1,
+        },
+        {
+          id: 'c27',
+          user: 'Mei',
+          date: '2026-12-01T09:00:00',
+          contents: 'Our readers would hear “mankind” as men only. Saroj, what do you think?',
+          assignedUser: ME,
+        },
+      ],
+    },
+    {
+      id: 't-conflict-3',
+      chapter: 1,
+      verse: 3,
+      ...UNANCHORED,
+      status: 'Todo',
+      type: 'Conflict',
+      assignedUser: ME,
+      isRead: false,
+      tagId: -1,
+      conflict: {
+        kind: 'verseText',
+        base: 'Then God said, “Let there be light.” And light appeared.',
+        a: verse(3),
+        b: 'Then God said, “Let light appear.” And light appeared.',
+        combine: 'Then God said, “Let light appear.” And there was light.',
+        history: [{ type: 'auto' }],
+      },
+      comments: [
+        { id: 'c10', user: 'Mei', date: '2026-12-03T17:10:00', contents: '' },
+        {
+          id: 'c11',
+          user: 'Anna',
+          date: '2026-12-04T08:05:00',
+          contents: 'Saroj, please choose which change to keep.',
+          assignedUser: ME,
+        },
+      ],
+    },
+    {
+      id: 't-conflict-4',
+      chapter: 1,
+      verse: 4,
+      ...UNANCHORED,
+      status: 'Resolved',
+      type: 'Conflict',
+      assignedUser: ME,
+      isRead: true,
+      tagId: -1,
+      conflict: {
+        kind: 'verseText',
+        base: 'God saw the light was good, and he separated the light from the the darkness.',
+        a: 'God saw how good the light was, and he separated the light from the the darkness.',
+        b: verse(4),
+        decision: { choice: 'B', who: 'Anna', date: '2026-12-05T10:15:00' },
+        history: [
+          { type: 'auto' },
+          { type: 'decided', choice: 'B', who: 'Anna', date: '2026-12-05T10:15:00' },
+        ],
+      },
+      comments: [
+        { id: 'c40', user: 'Mei', date: '2026-12-04T16:40:00', contents: '' },
+        {
+          id: 'c41',
+          user: 'Anna',
+          date: '2026-12-05T10:15:00',
+          contents: '',
+          assignedUser: ME,
+          status: 'Resolved',
+        },
+      ],
+    },
+    {
+      id: 't-conflict-6',
+      chapter: 1,
+      verse: 6,
+      ...UNANCHORED,
+      status: 'Todo',
+      type: 'Conflict',
+      assignedUser: '',
+      isRead: true,
+      tagId: -1,
+      conflict: {
+        kind: 'other',
+        reason: 'duplicate verse number',
+        a: verse(6),
+        b: 'Then God said, “Let there be a dome in the middle of the water.”',
+        history: [{ type: 'auto' }],
+      },
+      comments: [{ id: 'c60', user: 'Mei', date: '2026-12-03T17:10:00', contents: '' }],
+    },
+    {
+      id: 't-gen2-1',
+      chapter: 2,
+      verse: 1,
+      selectedText: 'finished',
+      contextBefore: 'So the heavens and the earth were ',
+      contextAfter: ', with everything in them.',
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: ME,
+      isRead: false,
+      tagId: 1,
+      comments: [
+        {
+          id: 'c13b',
+          user: 'Anna',
+          date: '2026-12-03T09:30:00',
+          contents: 'Is “finished” clear here, or would “complete” read better?',
+          assignedUser: ME,
+          tagAdded: 1,
+        },
+      ],
+    },
+    {
+      id: 't-gen2-2',
+      chapter: 2,
+      verse: 2,
+      selectedText: 'rested',
+      contextBefore: 'On the seventh day God ',
+      contextAfter: ' from all his work.',
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: '',
+      isRead: true,
+      tagId: 1,
+      comments: [
+        {
+          id: 'c14',
+          user: 'Daniel',
+          date: '2026-11-24T10:00:00',
+          contents: 'Does “rested” suggest God was tired? Consider “stopped”.',
+          tagAdded: 1,
+        },
+      ],
+    },
+  ];
+}
+
+// #endregion
+
+// #region the Comments list's filters
+
+export type NotesFilter =
+  | { kind: 'preset'; id: string }
+  | { kind: 'tag'; tagId: number }
+  | { kind: 'conflicts' }
+  | { kind: 'waiting' };
+
+export type VersesScope = 'verse' | 'chapter' | 'book' | 'all';
+
+export type ListFilter = { notes: NotesFilter; verses: VersesScope; search: string };
+
+export type SortOrder = 'verse' | 'date' | 'assigned';
+
+export const PRESETS = [
+  { id: 'unresolvedMine', label: 'Unresolved comments assigned to me' },
+  { id: 'unresolved', label: 'Unresolved comments' },
+  { id: 'unreadMine', label: 'Unread comments assigned to me' },
+  { id: 'unread', label: 'Unread comments' },
+  { id: 'unreadUnresolved', label: 'Unread and unresolved comments' },
+  { id: 'recentCreated', label: 'Recently created' },
+  { id: 'recentResolved', label: 'Recently resolved' },
+  { id: 'resolved', label: 'Resolved comments' },
+  { id: 'all', label: 'All comments' },
+  { id: 'unsaved', label: 'Unsaved comments' },
+] as const;
+
+export const VERSES_SCOPES: readonly { id: VersesScope; label: string }[] = [
+  { id: 'verse', label: 'Current verse' },
+  { id: 'chapter', label: 'Current chapter' },
+  { id: 'book', label: 'Current book' },
+  { id: 'all', label: 'All books' },
+];
+
+export const SORTS: readonly { id: SortOrder; label: string }[] = [
+  { id: 'verse', label: 'Sort by verse' },
+  { id: 'date', label: 'Sort by date' },
+  { id: 'assigned', label: 'Assigned to' },
+];
+
+/** Simple's Comments list starts on the unresolved comments of the current chapter. */
+export const FIRST_FILTER: ListFilter = {
+  notes: { kind: 'preset', id: 'unresolved' },
+  verses: 'chapter',
+  search: '',
+};
+
+export const WAITING_FILTER_NAME = 'Waiting for you in other chapters';
+
+/** "Recently" counts back from the day the sample data was written. */
+const SAMPLE_TODAY = '2026-12-04';
+function daysBeforeSample(days: number) {
+  const date = new Date(`${SAMPLE_TODAY}T12:00:00`);
+  date.setDate(date.getDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Unread or unresolved, and assigned to the user or in a discussion they started or replied to. */
+export function isWaitingForMe(thread: Thread) {
+  return (
+    (thread.status !== 'Resolved' || !thread.isRead) &&
+    (thread.assignedUser === ME || thread.comments.some((comment) => comment.user === ME))
+  );
+}
+
+function lastDate(thread: Thread) {
+  return thread.comments.reduce((latest, c) => (c.date > latest ? c.date : latest), '');
+}
+
+function resolvedDate(thread: Thread) {
+  return [...thread.comments].reverse().find((c) => c.status === 'Resolved')?.date ?? '';
+}
+
+function matchesNotes(
+  thread: Thread,
+  notes: NotesFilter,
+  location: EditorLocation,
+  hasDraft: boolean,
+) {
+  if (notes.kind === 'tag') return thread.tagId === notes.tagId;
+  if (notes.kind === 'conflicts') return thread.type === 'Conflict' && thread.status !== 'Resolved';
+  if (notes.kind === 'waiting')
+    return thread.chapter !== location.chapter && isWaitingForMe(thread);
+  const isOpen = thread.status !== 'Resolved';
+  switch (notes.id) {
+    case 'unresolvedMine':
+      return isOpen && thread.assignedUser === ME;
+    case 'unresolved':
+      return isOpen;
+    case 'unreadMine':
+      return !thread.isRead && thread.assignedUser === ME;
+    case 'unread':
+      return !thread.isRead;
+    case 'unreadUnresolved':
+      return !thread.isRead && isOpen;
+    case 'recentCreated':
+      return shortDate(thread.comments[0].date) >= daysBeforeSample(7);
+    case 'recentResolved':
+      return !isOpen && shortDate(resolvedDate(thread)) >= daysBeforeSample(7);
+    case 'resolved':
+      return !isOpen;
+    case 'unsaved':
+      return hasDraft;
+    default:
+      return true;
+  }
+}
+
+function matchesVerses(thread: Thread, scope: VersesScope, location: EditorLocation) {
+  if (scope === 'all' || scope === 'book') return true;
+  if (thread.chapter !== location.chapter) return false;
+  return scope === 'chapter' || thread.verse === location.verse;
+}
+
+/** The threads the Comments list shows, in its sort order. */
+export function listedThreads(
+  threads: readonly Thread[],
+  filter: ListFilter,
+  sort: SortOrder,
+  location: EditorLocation,
+  verses: readonly string[],
+  draftIds: ReadonlySet<string>,
+): Thread[] {
+  const query = filter.search.trim().toLowerCase();
+  const list = threads.filter(
+    (thread) =>
+      matchesNotes(thread, filter.notes, location, draftIds.has(thread.id)) &&
+      matchesVerses(thread, filter.verses, location) &&
+      (!query || thread.comments.some((c) => c.contents.toLowerCase().includes(query))),
+  );
+  const byVerse = (a: Thread, b: Thread) =>
+    a.chapter - b.chapter ||
+    a.verse - b.verse ||
+    anchorStart(verses[a.verse - 1] ?? '', a) - anchorStart(verses[b.verse - 1] ?? '', b);
+  if (sort === 'date') return list.sort((a, b) => (lastDate(a) < lastDate(b) ? 1 : -1));
+  if (sort === 'assigned') {
+    const rank = (thread: Thread) => {
+      if (thread.assignedUser === TEAM) return 2;
+      return thread.assignedUser ? 1 : 3;
+    };
+    return list.sort(
+      (a, b) => rank(a) - rank(b) || a.assignedUser.localeCompare(b.assignedUser) || byVerse(a, b),
+    );
+  }
+  return list.sort(byVerse);
+}
+
+export function notesFilterLabel(notes: NotesFilter) {
+  if (notes.kind === 'preset') return PRESETS.find((p) => p.id === notes.id)?.label ?? '';
+  if (notes.kind === 'tag') return tagOf(notes.tagId).name;
+  if (notes.kind === 'conflicts') return 'Conflicts';
+  return WAITING_FILTER_NAME;
+}
+
+/** The comments filter as the caption shows it, without the word "comments". */
+export function notesChipLabel(notes: NotesFilter) {
+  if (notes.kind === 'preset' && notes.id === 'all') return 'All comments';
+  return notesFilterLabel(notes).replace(/ comments\b/, '');
+}
+
+// #endregion
+
+// #region conflicts
+
+/** The verse a conflict's choice puts in the text. */
+export function conflictVersion(conflict: ConflictDetails, choice: ConflictChoice) {
+  if (choice === 'B') return conflict.b;
+  if (choice === 'Combine') return conflict.combine ?? conflict.a;
+  return conflict.a;
+}
+
+/**
+ * 'other' (Paratext merged it itself), 'superseded' (the verse changed since the conflict, or since
+ * its choice, was recorded), 'decided' (a choice was saved), or 'open'.
+ */
+export function conflictState(
+  thread: Thread,
+  verses: readonly string[],
+): 'other' | 'superseded' | 'decided' | 'open' {
+  const { conflict } = thread;
+  if (!conflict || conflict.kind === 'other') return 'other';
+  const expected = conflictVersion(conflict, conflict.decision?.choice ?? 'A');
+  if (thread.chapter === 1 && verses[thread.verse - 1] !== expected) return 'superseded';
+  return conflict.decision ? 'decided' : 'open';
+}
+
+/**
+ * Whether the user, a Translator, can choose and reopen: only when the conflict is assigned to
+ * them. Otherwise the controls show disabled, because they can assign it to themselves.
+ */
+export const canActOnConflict = (thread: Thread) => thread.assignedUser === ME;
+
+const CHOICE_NAME: Record<ConflictChoice, string> = {
+  A: 'change A',
+  B: 'change B',
+  Combine: 'the combined changes',
+};
+
+export const CHOOSE_CHANGE = 'Choose which change to keep.';
+
+export function historyText(entry: ConflictHistoryEntry, isSuperseded: boolean) {
+  if (entry.type === 'auto') return 'System kept change A automatically';
+  if (entry.type === 'reopened')
+    return `${entry.who} reopened the choice — ${shortDate(entry.date)}`;
+  return isSuperseded
+    ? `${entry.who} decided to keep ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`
+    : `${entry.who} resolved the comment, keeping ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`;
+}
+
+/** The first line of a conflict comment, also its summary's heading in the list. */
+export function conflictHeading(thread: Thread, verses: readonly string[]) {
+  return conflictState(thread, verses) === 'open' && canActOnConflict(thread)
+    ? `Conflict · ${CHOOSE_CHANGE}`
+    : 'Conflict';
+}
+
+export type DiffPart = { kind: 'same' | 'ins' | 'del'; text: string };
+
+/** Word-level differences from `before` to `after` (longest common subsequence of words). */
+export function wordDiff(before: string, after: string): DiffPart[] {
+  const splitter = /(\s+|[.,;:!?“”‘’—])/;
+  const x = before.split(splitter).filter(Boolean);
+  const y = after.split(splitter).filter(Boolean);
+  const table = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i -= 1)
+    for (let j = y.length - 1; j >= 0; j -= 1)
+      table[i][j] =
+        x[i] === y[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  const out: DiffPart[] = [];
+  const push = (kind: DiffPart['kind'], text: string) => {
+    const last = out[out.length - 1];
+    if (last && last.kind === kind) last.text += text;
+    else out.push({ kind, text });
+  };
+  let i = 0;
+  let j = 0;
+  while (i < x.length && j < y.length) {
+    if (x[i] === y[j]) {
+      push('same', x[i]);
+      i += 1;
+      j += 1;
+    } else if (table[i + 1][j] >= table[i][j + 1]) {
+      push('del', x[i]);
+      i += 1;
+    } else {
+      push('ins', y[j]);
+      j += 1;
+    }
+  }
+  while (i < x.length) {
+    push('del', x[i]);
+    i += 1;
+  }
+  while (j < y.length) {
+    push('ins', y[j]);
+    j += 1;
+  }
+  return out;
+}
+
+// #endregion

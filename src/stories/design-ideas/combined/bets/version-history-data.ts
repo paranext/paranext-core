@@ -1,9 +1,9 @@
 /**
- * Sample history of the Genesis 1 draft for the Version history bet: eight versions over seven
- * weeks by three people, each a small edit to a few verses. The newest version is the draft as
- * `combined-text.data.ts` has it; older versions are built back from it.
+ * Sample history of the Genesis draft for the Version history bet: eight versions over seven weeks
+ * by three people, each a small edit to a few verses, mostly in chapter 1. The newest version's
+ * chapter 1 is the draft as `combined-text.data.ts` has it; older versions are built back from it.
  */
-import { COMBINED_BOOK, DRAFT_GENESIS_1 } from '../combined-text.data';
+import { COMBINED_BOOK, DRAFT_GENESIS_1, GENESIS_VERSE_COUNTS } from '../combined-text.data';
 
 /** The project's short name, as the window's project picker shows it. */
 export const PROJECT_SHORT_NAME = 'HNF';
@@ -23,6 +23,12 @@ export const TEAM = Object.keys(PERSON_COLORS);
 /** "Today" in the sample, for the date filters. */
 export const TODAY = '2026-12-12';
 
+/** Genesis as a list of chapters, chapter 1 first; each chapter is its verses ('' = no text yet). */
+export type BookText = readonly (readonly string[])[];
+
+/** A verse of Genesis. */
+export type VerseRef = { chapter: number; verse: number };
+
 export type Version = {
   id: string;
   /** `YYYY-MM-DD HH:MM`. */
@@ -30,8 +36,8 @@ export type Version = {
   user: string;
   /** A name saved with the version, such as "Draft 1". */
   name?: string;
-  /** Genesis 1 at this version, verse 1 first. */
-  verses: readonly string[];
+  /** Genesis at this version. Only chapter 1 is drafted in full; a few later verses have text. */
+  chapters: BookText;
 };
 
 /** The first draft's wording, where it differs from the current draft (by verse number). */
@@ -53,42 +59,90 @@ const FIRST_DRAFT: Record<number, string> = {
   31: DRAFT_GENESIS_1[30].replace('God saw everything that', 'God saw all that'),
 };
 
-/** The current draft's wording of a verse. */
+/** The current draft's wording of a verse of chapter 1. */
 const now = (verse: number) => DRAFT_GENESIS_1[verse - 1];
 
-/** Each version as the edits it made to the one before (by verse number), oldest first. */
-const HISTORY: readonly (Omit<Version, 'id' | 'verses'> & { edits: Record<number, string> })[] = [
+/**
+ * Each version as the edits it made to the one before, by `chapter:verse`, oldest first. Chapter 1
+ * ends as the current draft; the later chapters' verses are sample text the versions carry.
+ */
+const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<string, string> })[] = [
   { time: '2026-10-19 09:12', user: 'Donna', name: 'Genesis 1 first draft', edits: {} },
   {
     time: '2026-10-27 14:40',
     user: 'Grace',
     edits: {
-      2: 'The earth was without shape and empty, and darkness was over the deep water. The Spirit of God was moving over the water.',
-      26: now(26),
-      27: now(27),
+      '1:2':
+        'The earth was without shape and empty, and darkness was over the deep water. The Spirit of God was moving over the water.',
+      '1:26': now(26),
+      '1:27': now(27),
     },
   },
-  { time: '2026-11-03 10:05', user: 'Samuel', edits: { 4: now(4), 16: now(16) } },
+  {
+    time: '2026-11-03 10:05',
+    user: 'Samuel',
+    edits: {
+      '1:4': now(4),
+      '1:16': now(16),
+      '2:1': 'So the heavens and the earth were finished, and everything in them.',
+      '2:2':
+        'By the seventh day God had finished the work he had been doing, so on the seventh day he rested from all his work.',
+      '2:3':
+        'God blessed the seventh day and made it holy, because on it he rested from all his work of creating.',
+    },
+  },
   { time: '2026-11-10 16:30', user: 'Grace', name: 'Team check, round 1', edits: {} },
-  { time: '2026-11-18 11:02', user: 'Donna', edits: { 11: now(11), 12: now(12) } },
+  {
+    time: '2026-11-18 11:02',
+    user: 'Donna',
+    edits: {
+      '1:11': now(11),
+      '1:12': now(12),
+      '2:2':
+        'By the seventh day God had finished his work, so on the seventh day he rested from all the work he had done.',
+    },
+  },
   {
     time: '2026-11-25 09:30',
     user: 'Grace',
     name: 'Before the consultant check',
-    edits: { 14: now(14), 20: now(20) },
+    edits: { '1:14': now(14), '1:20': now(20) },
   },
-  { time: '2026-12-02 15:45', user: 'Samuel', edits: { 6: now(6), 8: now(8) } },
-  { time: '2026-12-09 10:10', user: 'Donna', edits: { 2: now(2), 29: now(29), 31: now(31) } },
+  {
+    time: '2026-12-02 15:45',
+    user: 'Samuel',
+    edits: {
+      '1:6': now(6),
+      '1:8': now(8),
+      '2:3':
+        'Then God blessed the seventh day and made it holy, because on that day he rested from all the work he had done in creation.',
+      '3:1': 'Now the snake was more clever than any of the wild animals the Lord God had made.',
+    },
+  },
+  {
+    time: '2026-12-09 10:10',
+    user: 'Donna',
+    edits: {
+      '1:2': now(2),
+      '1:29': now(29),
+      '1:31': now(31),
+      '2:4': 'This is the account of the heavens and the earth when they were created.',
+    },
+  },
 ];
 
-/** The sample history, oldest first; the last version is the current draft. */
+/** The sample history, oldest first; the last version's chapter 1 is the current draft. */
 export function buildHistory(): Version[] {
-  let verses: readonly string[] = DRAFT_GENESIS_1.map(
-    (text, index) => FIRST_DRAFT[index + 1] ?? text,
+  let chapters: BookText = GENESIS_VERSE_COUNTS.map((count, chapterIndex) =>
+    chapterIndex === 0
+      ? DRAFT_GENESIS_1.map((text, index) => FIRST_DRAFT[index + 1] ?? text)
+      : new Array<string>(count).fill(''),
   );
   return HISTORY.map(({ edits, ...rest }, index) => {
-    verses = verses.map((text, verseIndex) => edits[verseIndex + 1] ?? text);
-    return { ...rest, id: `v${index + 1}`, verses };
+    chapters = chapters.map((verses, chapterIndex) =>
+      verses.map((text, verseIndex) => edits[`${chapterIndex + 1}:${verseIndex + 1}`] ?? text),
+    );
+    return { ...rest, id: `v${index + 1}`, chapters };
   });
 }
 
@@ -124,24 +178,62 @@ export function stampNow(): string {
 
 // #region Changes and word diffs
 
-/** Verse numbers whose text differs between two copies of the chapter. */
-export function changedVerses(before: readonly string[], after: readonly string[]): number[] {
-  const verses: number[] = [];
-  const count = Math.max(before.length, after.length);
-  for (let index = 0; index < count; index += 1)
-    if ((before[index] ?? '') !== (after[index] ?? '')) verses.push(index + 1);
-  return verses;
+/** The verses whose text differs between two copies of Genesis, in book order. */
+export function changedRefs(before: BookText, after: BookText): VerseRef[] {
+  const refs: VerseRef[] = [];
+  const chapterCount = Math.max(before.length, after.length);
+  for (let chapterIndex = 0; chapterIndex < chapterCount; chapterIndex += 1) {
+    const left = before[chapterIndex] ?? [];
+    const right = after[chapterIndex] ?? [];
+    const verseCount = Math.max(left.length, right.length);
+    for (let verseIndex = 0; verseIndex < verseCount; verseIndex += 1)
+      if ((left[verseIndex] ?? '') !== (right[verseIndex] ?? ''))
+        refs.push({ chapter: chapterIndex + 1, verse: verseIndex + 1 });
+  }
+  return refs;
 }
 
 /** The verses a version changed from the one before; the first version changed none. */
-export function changesOf(versions: readonly Version[], version: Version): number[] {
+export function changesOf(versions: readonly Version[], version: Version): VerseRef[] {
   const index = versions.indexOf(version);
-  return index > 0 ? changedVerses(versions[index - 1].verses, version.verses) : [];
+  return index > 0 ? changedRefs(versions[index - 1].chapters, version.chapters) : [];
 }
 
-/** "GEN 1:4, 16" for the edited verses. */
-export function editedRefs(verses: readonly number[]): string {
-  return `${COMBINED_BOOK} 1:${verses.join(', ')}`;
+export function isSameRef(a: VerseRef, b: VerseRef) {
+  return a.chapter === b.chapter && a.verse === b.verse;
+}
+
+export function textAt(book: BookText, ref: VerseRef): string {
+  return book[ref.chapter - 1]?.[ref.verse - 1] ?? '';
+}
+
+/** A copy of Genesis with some verses replaced. */
+export function withVerses(book: BookText, replacements: readonly (VerseRef & { text: string })[]) {
+  return book.map((verses, chapterIndex) =>
+    verses.map(
+      (text, verseIndex) =>
+        replacements.find(
+          (replacement) =>
+            replacement.chapter === chapterIndex + 1 && replacement.verse === verseIndex + 1,
+        )?.text ?? text,
+    ),
+  );
+}
+
+/** Changed verses grouped by chapter, chapters in order. */
+export function byChapter(refs: readonly VerseRef[]): { chapter: number; verses: number[] }[] {
+  const groups: { chapter: number; verses: number[] }[] = [];
+  refs.forEach((ref) => {
+    const last = groups[groups.length - 1];
+    if (last && last.chapter === ref.chapter) last.verses.push(ref.verse);
+    else groups.push({ chapter: ref.chapter, verses: [ref.verse] });
+  });
+  return groups;
+}
+
+/** "GEN 2:3". */
+export function bookRef(ref: VerseRef): string {
+  return `${COMBINED_BOOK} ${ref.chapter}:${ref.verse}`;
 }
 
 type Token = { word: string; hasSpaceBefore: boolean; isChanged: boolean };

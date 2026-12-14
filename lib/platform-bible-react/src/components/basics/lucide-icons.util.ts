@@ -14,6 +14,7 @@ import {
   Eye,
   FileText,
   FunctionSquare,
+  History,
   House,
   Library,
   type LucideIcon as LucideIconComponent,
@@ -76,6 +77,8 @@ const LUCIDE_ICON_COMPONENTS = {
   sparkles: Sparkles,
   'undo-2': Undo2,
   'redo-2': Redo2,
+  // lucide-react 1.8 has this icon only under its earlier name, History.
+  'rotate-ccw-clock': History,
 } as const satisfies Record<string, LucideIconComponent>;
 
 /** Name of an icon in the curated set */

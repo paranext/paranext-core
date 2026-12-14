@@ -65,6 +65,7 @@ import {
   type LocalizeKey,
   type MenuItemContainingCommand,
 } from 'platform-bible-utils';
+import type { SerializedVerseRef } from '@sillsdev/scripture';
 import DockLayout, {
   type BoxBase,
   type DropDirection,
@@ -402,7 +403,16 @@ export function CurrentAppToolbar({
   referenceControlsSlot,
   extraMainMenuItems,
   onSelectMainMenuItem,
+  scrRefRequest,
+  onScrRefChange,
 }: {
+  /**
+   * A reference to move the book/chapter/verse control to, as a design story navigates when its own
+   * panels go to a verse. Each new object moves it once; the control stays free to move after.
+   */
+  scrRefRequest?: SerializedVerseRef;
+  /** Called with the control's reference whenever it changes, however it changed. */
+  onScrRefChange?: (scrRef: SerializedVerseRef) => void;
   /**
    * Replaces the back/forward buttons and the book/chapter/verse control, for a design story that
    * draws its own.
@@ -455,6 +465,14 @@ export function CurrentAppToolbar({
     scrollGroupScrRef,
     setScrollGroupScrRef,
   );
+  useEffect(() => {
+    if (scrRefRequest) setScrRef(scrRefRequest);
+    // Only a new request moves the control; setScrRef changes identity with every reference.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrRefRequest]);
+  useEffect(() => {
+    onScrRefChange?.(scrRef);
+  }, [scrRef, onScrRefChange]);
   const { recentScriptureRefs, addRecentScriptureRef } = useRecentScriptureRefs();
   const [scrollGroupLocalizedStrings] = useLocalizedStrings(scrollGroupLocalizedStringKeys);
   const [bookChapterControlLocalizedStrings] = useLocalizedStrings(
@@ -665,6 +683,10 @@ export type CurrentAppShellProps = {
   onSelectMainMenuItem?: (command: string) => void;
   /** Called after every change rc-dock makes to the layout: a tab opened, closed or moved. */
   onLayoutChange?: (layout: LayoutBase) => void;
+  /** See {@link CurrentAppToolbar}'s prop of the same name. */
+  scrRefRequest?: SerializedVerseRef;
+  /** See {@link CurrentAppToolbar}'s prop of the same name. */
+  onScrRefChange?: (scrRef: SerializedVerseRef) => void;
 };
 
 function ShellBody({
@@ -688,6 +710,8 @@ function ShellBody({
   onLayoutChange,
   extraMainMenuItems,
   onSelectMainMenuItem,
+  scrRefRequest,
+  onScrRefChange,
 }: Omit<CurrentAppShellProps, 'syncStatus' | 'onModeChange'>) {
   const isPowerMode = mode === 'power';
   const dockRef = useRef<DockLayout | undefined>(undefined);
@@ -782,6 +806,8 @@ function ShellBody({
             isUserMenuIconPerMode={isUserMenuIconPerMode}
             extraMainMenuItems={extraMainMenuItems}
             onSelectMainMenuItem={onSelectMainMenuItem}
+            scrRefRequest={scrRefRequest}
+            onScrRefChange={onScrRefChange}
           />
         )}
       </div>

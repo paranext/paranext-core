@@ -1,3 +1,5 @@
+import type { Localized, MenuItemContainingCommand } from 'platform-bible-utils';
+import type { ReactNode } from 'react';
 import type { CurrentAppShellTab } from '../../platform/current-app-shell';
 import type { BetId } from './combined-editor.context';
 
@@ -12,6 +14,12 @@ export type BetTab = {
   replacesWebViewType?: string;
   /** Inserted before the first tab instead of after the last. */
   isFirst?: boolean;
+  /**
+   * Put in a new panel above the column's panel, with a divider between them that resizes both, as
+   * a tool that takes the top of a column does. Tabs of the same column that set this share that
+   * panel.
+   */
+  isInPanelAbove?: boolean;
 };
 
 /** One bet's contribution to the combined window. */
@@ -24,4 +32,15 @@ export type CombinedBet = {
   tabs: readonly BetTab[];
   /** The tab (by id) the bet's own story opens on; each id may be in a different column. */
   initialActiveTabIds: readonly string[];
+  /**
+   * Entries the bet adds to the title bar's main menu (see
+   * `src/stories/platform/current-app-menus.ts` for its groups). Handle their commands with
+   * `useCombinedEditor().onMainMenuCommand`.
+   */
+  mainMenuItems?: readonly Localized<MenuItemContainingCommand>[];
+  /**
+   * Dialogs, toasts and the like, rendered over the window. A function gets whether the story shows
+   * this bet alone, for controls that only belong in the bet's own story.
+   */
+  overlay?: ReactNode | ((context: { isOwnStory: boolean }) => ReactNode);
 };

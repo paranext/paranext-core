@@ -59,6 +59,7 @@ import {
   Plus,
   Search,
 } from 'lucide-react';
+import type { SerializedVerseRef } from '@sillsdev/scripture';
 import DockLayout, {
   DockContextType,
   type BoxBase,
@@ -2294,7 +2295,16 @@ type UnifiedDesignsAppProps = {
    */
   simpleLayoutTransform?: (dockbox: CurrentAppShellBox) => CurrentAppShellBox;
   /** Simple's project editor draws this instead of its mock chapter text. */
-  projectEditorBody?: ReactNode;
+  projectEditorBody?: ReactNode /** Design-story entries for the title bar's main menu, after the window's own. */;
+  extraMainMenuItems?: Localized<MenuItemContainingCommand>[];
+  /** Runs for a main menu entry the window itself does not handle. */
+  onMainMenuCommand?: (command: string) => void;
+  /** See `CurrentAppToolbar`'s prop of the same name. */
+  scrRefRequest?: SerializedVerseRef;
+  /** See `CurrentAppToolbar`'s prop of the same name. */
+  onScrRefChange?: (scrRef: SerializedVerseRef) => void;
+  /** Hands the caller the dock once it mounts, to activate tabs. */
+  onDockReady?: (dock: DockLayout | undefined) => void;
 };
 
 /** What first-run setup put on this computer, and what it left syncing. */
@@ -2464,7 +2474,16 @@ export function UnifiedDesignsApp({
   isHighVisibility = false,
   simpleLayoutTransform,
   projectEditorBody,
+  extraMainMenuItems,
+  onMainMenuCommand,
+  scrRefRequest,
+  onScrRefChange,
+  onDockReady,
 }: UnifiedDesignsAppProps) {
+  const mainMenuItems = useMemo(
+    () => (extraMainMenuItems ? [...IMPORT_MENU_ITEMS, ...extraMainMenuItems] : IMPORT_MENU_ITEMS),
+    [extraMainMenuItems],
+  );
   const layouts = useMemo<Record<InterfaceMode, CurrentAppShellLayout>>(
     () =>
       simpleLayoutTransform
@@ -2498,10 +2517,14 @@ export function UnifiedDesignsApp({
     if (startTour) setTourRun((run) => (run ?? 0) + 1);
   }, [startTour]);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const handleMainMenuCommand = useCallback((command: string) => {
-    if (command === SHOW_TOUR_COMMAND) setTourRun((run) => (run ?? 0) + 1);
-    else if (command === IMPORT_COMMAND) setIsImportOpen(true);
-  }, []);
+  const handleMainMenuCommand = useCallback(
+    (command: string) => {
+      if (command === SHOW_TOUR_COMMAND) setTourRun((run) => (run ?? 0) + 1);
+      else if (command === IMPORT_COMMAND) setIsImportOpen(true);
+      else onMainMenuCommand?.(command);
+    },
+    [onMainMenuCommand],
+  );
   // The default story keeps the split button; the Get resources one gives rows a separate "…" menu.
   const isRowMenuSeparate = isMoreResourcesGetResources;
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>('simple');
@@ -3010,10 +3033,14 @@ export function UnifiedDesignsApp({
   // resource, as an editor or a tool. Tabs opened from Home are added as they open.
   const trackedTabs = useRef(new Map(INITIAL_TRACKED_TABS));
   const [openTabIds, setOpenTabIds] = useState<ReadonlySet<string>>(() => new Set());
-  const handleDockReady = useCallback((dock: DockLayout | undefined) => {
-    dockRef.current = dock;
-    if (dock) setOpenTabIds(tabIdsInLayout(dock.getLayout()));
-  }, []);
+  const handleDockReady = useCallback(
+    (dock: DockLayout | undefined) => {
+      dockRef.current = dock;
+      onDockReady?.(dock);
+      if (dock) setOpenTabIds(tabIdsInLayout(dock.getLayout()));
+    },
+    [onDockReady],
+  );
   const handleLayoutChange = useCallback(
     (layout: LayoutBase) => setOpenTabIds(tabIdsInLayout(layout)),
     [],
@@ -3438,8 +3465,10 @@ export function UnifiedDesignsApp({
                           <ParatextProjectLogo isEditable size={24} />
                         </span>
                       }
-                      extraMainMenuItems={IMPORT_MENU_ITEMS}
+                      extraMainMenuItems={mainMenuItems}
                       onSelectMainMenuItem={handleMainMenuCommand}
+                      scrRefRequest={scrRefRequest}
+                      onScrRefChange={onScrRefChange}
                       toolbarProjectPickerSlot={
                         // `data-tour` is the tour's anchor for its "Your project" note.
                         <div data-tour="project-picker" className="tw:contents">

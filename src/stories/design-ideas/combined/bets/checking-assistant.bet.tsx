@@ -16,8 +16,6 @@ import {
   SelectValue,
 } from 'platform-bible-react';
 import {
-  ChevronDown,
-  ChevronRight,
   CircleAlert,
   CircleCheck,
   Ellipsis,
@@ -38,6 +36,7 @@ import { basicCheckName, type CheckingResult } from './checking-assistant-result
 import {
   type CheckingStore,
   createCheckingStore,
+  isOpenResult,
   openSetupIssues,
   useCheckingLists,
   useCheckingState,
@@ -83,8 +82,6 @@ const STRINGS = {
   holdAgain: 'Hold them again',
   bookSample: `Sample: only ${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER} has text, so the book shows the same results as the chapter.`,
   nothingFound: 'The checks found nothing here.',
-  allAnswered: 'Everything here is answered.',
-  answered: (count: number) => `Answered (${count})`,
   ellipsis: '…',
 };
 
@@ -118,12 +115,27 @@ function ResultSnippet({ text, mark }: { text: string; mark: string }) {
 function ResultCard({ store, result }: { store: CheckingStore; result: CheckingResult }) {
   const { verses } = useCombinedEditor();
   const state = useCheckingState(store);
-  const { toggle } = useCheckingSelection(store);
+  const { open, toggle } = useCheckingSelection(store);
   const selection = useCardSelection('checkingAssistant', result.id);
   // React's ref type for an element is `T | null`, so the ref starts as null.
   // eslint-disable-next-line no-null/no-null
   const ref = useRef<HTMLButtonElement>(null);
   const answer = state.answers[result.id];
+  // An answered result collapses in its place the moment it is answered, until it is reopened.
+  const isCollapsed =
+    !isOpenResult(state, result.id) &&
+    !(selection === 'active' && state.reopened.includes(result.id));
+  const select = () => {
+    if (!isCollapsed) {
+      toggle(result);
+      return;
+    }
+    store.update((current) => ({
+      ...current,
+      reopened: [...current.reopened.filter((id) => id !== result.id), result.id],
+    }));
+    open(result);
+  };
 
   // Keeps the active result in view when Next moves through the results. While the tab is hidden
   // this does nothing, which is fine: the list is where the user left it when they come back.
@@ -136,21 +148,30 @@ function ResultCard({ store, result }: { store: CheckingStore; result: CheckingR
       ref={ref}
       type="button"
       aria-pressed={selection === 'active'}
-      onClick={() => toggle(result)}
-      className={`tw:block tw:w-full tw:space-y-1 tw:rounded-lg tw:border tw:px-2.5 tw:py-2 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
+      aria-expanded={!isCollapsed}
+      onClick={select}
+      className={`tw:block tw:w-full tw:space-y-1 tw:rounded-lg tw:border tw:px-2.5 tw:text-start tw:hover:bg-muted/50 ${isCollapsed ? 'tw:py-1 tw:opacity-60' : 'tw:py-2'} ${cardSelectionClassName(selection)}`}
     >
       <span className="tw:flex tw:items-center tw:gap-2">
         <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
           {verseRef(result.verse)}
         </span>
         <ResultChip result={result} />
-        <span className="tw:flex-1" />
+        {isCollapsed ? (
+          <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs">{result.question}</span>
+        ) : (
+          <span className="tw:flex-1" />
+        )}
         <AnswerChip answer={answer} />
       </span>
-      <span className="tw:block tw:text-sm tw:font-medium">{result.question}</span>
-      <span className="tw:line-clamp-2 tw:block tw:text-xs tw:text-muted-foreground">
-        <ResultSnippet text={verses[result.verse - 1] ?? ''} mark={result.mark} />
-      </span>
+      {!isCollapsed && (
+        <>
+          <span className="tw:block tw:text-sm tw:font-medium">{result.question}</span>
+          <span className="tw:line-clamp-2 tw:block tw:text-xs tw:text-muted-foreground">
+            <ResultSnippet text={verses[result.verse - 1] ?? ''} mark={result.mark} />
+          </span>
+        </>
+      )}
     </button>
   );
 }
@@ -367,36 +388,13 @@ function CheckingAssistantPanel() {
         {state.scope === 'book' && (
           <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.bookSample}</p>
         )}
-        {lists.left.map((result) => (
+        {lists.shown.map((result) => (
           <ResultCard key={result.id} store={store} result={result} />
         ))}
-        {lists.left.length === 0 && (
+        {lists.shown.length === 0 && (
           <p className="tw:py-6 tw:text-center tw:text-sm tw:font-light tw:text-muted-foreground">
-            {lists.answered.length > 0 ? STRINGS.allAnswered : STRINGS.nothingFound}
+            {STRINGS.nothingFound}
           </p>
-        )}
-        {lists.answered.length > 0 && (
-          <div className="tw:space-y-2 tw:pt-1">
-            <button
-              type="button"
-              aria-expanded={state.isAnsweredOpen}
-              onClick={() =>
-                store.update((current) => ({ ...current, isAnsweredOpen: !current.isAnsweredOpen }))
-              }
-              className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:text-muted-foreground tw:hover:text-foreground"
-            >
-              {state.isAnsweredOpen ? (
-                <ChevronDown className="tw:size-4" />
-              ) : (
-                <ChevronRight className="tw:size-4" />
-              )}
-              {STRINGS.answered(lists.answered.length)}
-            </button>
-            {state.isAnsweredOpen &&
-              lists.answered.map((result) => (
-                <ResultCard key={result.id} store={store} result={result} />
-              ))}
-          </div>
         )}
       </div>
       <ConfigureBasicChecksDialog store={store} />
@@ -423,7 +421,7 @@ export const checkingAssistantBet: CombinedBet = {
       tab: {
         id: CHECKING_ASSISTANT_TAB_ID,
         tabTitle: STRINGS.tabTitle,
-        tabIconName: 'list-checks',
+        tabIconName: 'circle-check-big',
         tabTooltip: STRINGS.tabTitle,
         content: <CheckingAssistantPanel />,
       },

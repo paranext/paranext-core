@@ -4,10 +4,21 @@
  * rather than React state.
  */
 import { useSyncExternalStore } from 'react';
-import { addDays, buildHistory, ME, TODAY, type Version } from './version-history-data';
+import {
+  addDays,
+  type BookText,
+  buildHistory,
+  changesOf,
+  ME,
+  TODAY,
+  type Version,
+} from './version-history-data';
 
 /** What the editor shows for the selected version. */
 export type ViewMode = 'current' | 'since' | 'version' | 'change';
+
+/** Whether the list and the editor cover the chapter the editor is in, or all of Genesis. */
+export type HistoryScope = 'chapter' | 'book';
 
 export type WhoFilter = 'all' | 'me' | `user:${string}`;
 export type WhenFilter = 'any' | 'today' | '7' | '30';
@@ -22,6 +33,12 @@ export type HistoryDialog =
 export type HistoryState = {
   /** Oldest first; the last is the current version. */
   versions: readonly Version[];
+  /**
+   * The project's text of Genesis 2–50. Chapter 1's is the editor's own (`useCombinedEditor`); the
+   * later chapters change only by restoring or undoing here.
+   */
+  laterChapters: BookText;
+  scope: HistoryScope;
   who: WhoFilter;
   when: WhenFilter;
   /** Searches version names. */
@@ -32,8 +49,11 @@ export type HistoryState = {
 };
 
 function initialState(): HistoryState {
+  const versions = buildHistory();
   return {
-    versions: buildHistory(),
+    versions,
+    laterChapters: versions[versions.length - 1].chapters.slice(1),
+    scope: 'chapter',
     who: 'all',
     when: 'any',
     query: '',
@@ -79,12 +99,21 @@ function startOfWhen(when: WhenFilter): string {
   return '';
 }
 
-/** The versions the list shows, newest first. */
-export function listedVersions(current: HistoryState): Version[] {
+/**
+ * The versions the list shows, newest first. In chapter scope, a version that changed text shows
+ * only if it changed the editor's chapter; a version that changed nothing (a named checkpoint)
+ * shows in every chapter.
+ */
+export function listedVersions(current: HistoryState, chapter: number): Version[] {
   const from = startOfWhen(current.when);
   const query = current.query.trim().toLowerCase();
   return current.versions
-    .filter((version) => {
+    .filter((version, index) => {
+      if (current.scope === 'chapter' && index > 0) {
+        const changes = changesOf(current.versions, version);
+        if (changes.length > 0 && !changes.some((ref) => ref.chapter === chapter)) return false;
+      }
+      if (current.scope === 'chapter' && index === 0 && chapter !== 1) return false;
       if (current.who === 'me' && version.user !== ME) return false;
       if (current.who.startsWith('user:') && version.user !== current.who.slice(5)) return false;
       if (from && version.time.slice(0, 10) < from) return false;
@@ -97,10 +126,11 @@ export function listedVersions(current: HistoryState): Version[] {
 /** The listed version just older (`-1`) or newer (`1`) than a version; undefined at either end. */
 export function neighborVersion(
   current: HistoryState,
+  chapter: number,
   versionId: string,
   direction: -1 | 1,
 ): Version | undefined {
-  const listed = listedVersions(current);
+  const listed = listedVersions(current, chapter);
   const index = listed.findIndex((version) => version.id === versionId);
   if (index < 0) return undefined;
   // The list is newest first, so older is further down.

@@ -199,7 +199,7 @@ export const SOURCE_VERSES: readonly SourceVerse[] = [
       w('לְמִינֵהוּ', 'min', 'according to its kind', { en: 'kind', draft: 'kind' }),
       w('וַיַּרְא', 'raah', 'And saw', { en: 'saw', draft: 'saw' }),
       god({ en: nth('God', 1), draft: nth('God', 1) }),
-      small('כִּי־', 'that', 'that'),
+      small('כִּי־', 'that', nth('that', 1)),
       w('טוֹב', 'tov', 'good', { en: 'good', draft: 'good' }),
     ],
   },
