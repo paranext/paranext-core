@@ -4,6 +4,7 @@ paths:
   - 'lib/**'
   - 'extensions/src/**'
   - 'c-sharp/**'
+  - '.context/designs/**'
 ---
 
 ## New Public API Is Experimental by Default

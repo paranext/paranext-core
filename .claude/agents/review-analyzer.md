@@ -37,7 +37,7 @@ Use these consistently across all findings:
 
 **Priority 1 — API Changes**
 
-Analyze public API surfaces: `lib/platform-bible-react/`, `lib/platform-bible-utils/`, `papi.d.ts`, and extensions' type declaration files (`extensions/src/*/src/types/*.d.ts`).
+Analyze public API surfaces: `lib/platform-bible-react/`, `lib/platform-bible-utils/`, `papi.d.ts`, and extensions' type declaration files (`extensions/src/*/src/types/*.d.ts`). For the experimental check below, also read the registration documentation for those surfaces (TypeScript command/network object documentation objects, C# method documentation).
 
 The goal is not "no breaking changes" but "breaking changes are either avoided or clearly called out." For any breaking change, suggest a non-breaking alternative if one exists.
 
@@ -67,7 +67,7 @@ Removing or reshaping API that is marked experimental (see [Experimental APIs](.
 **Other concerns** (flag as Important or Minor):
 
 - New APIs: review for necessity, clarity, duplication of existing APIs
-- New APIs — including a new member or parameter on an existing stable declaration — not marked experimental in the form their surface takes, without a stated reason the author is very confident in them — new API is experimental by default; see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis) for each surface's marker. For a new parameter on a stable function or method, a function-level `@experimental` or method-wide `'x-experimental'` is the wrong form (Minor): it marks the whole stable API experimental
+- New APIs — including a new member or parameter on an existing stable declaration — not marked experimental in the form their surface takes, without a stated reason the author is very confident in them — new API is experimental by default; see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis) for each surface's marker. For a new parameter on a stable function or method, a function-level `@experimental` or method-wide `'x-experimental'` is the wrong form (Important): it marks the whole stable API experimental, so a later removal of it would no longer read as breaking
 - APIs that should be deprecated (with JSDoc `@deprecated`) rather than deleted
 
 **Priority 2 — Correctness**

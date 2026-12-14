@@ -436,7 +436,7 @@ Before creating utility functions:
 1. **Check `platform-bible-utils` first**:
    - `lib/platform-bible-utils/src/scripture/` — scripture utilities
    - `lib/platform-bible-utils/src/string-util.ts` — string manipulation
-   - `lib/platform-bible-utils/src/index.ts` — all public exports
+   - `lib/platform-bible-utils/src/index.ts` and `src/experimental.ts` — the public exports, stable and experimental
 2. If it exists, use it — import from `platform-bible-utils`. The one exception is `string-util.ts`,
    whose functions are grapheme-aware replacements for methods `String` already has: those are a
    deliberate choice with a real cost, not a default. See
@@ -477,11 +477,10 @@ Adding public API to `platform-bible-utils` is a load-bearing decision. Before c
 
 After adding code to `platform-bible-utils`:
 
-1. Update `lib/platform-bible-utils/src/index.ts` with the new public exports.
-2. Build:
+1. Export the new public API from `lib/platform-bible-utils/src/experimental.ts` — new API is experimental by default (see [Experimental APIs](Paranext-Core-Patterns.md#experimental-apis)); use `src/index.ts` only for API you are very confident in.
+2. Build (from the repo root), and commit the rebuilt `dist/`:
    ```bash
-   cd lib/platform-bible-utils
-   npm run build
+   npm run build:pbu
    ```
 3. Verify new exports are accessible from the package.
 
