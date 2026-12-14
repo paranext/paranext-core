@@ -41,9 +41,10 @@ The checks read sibling checkouts of this repo — `Paratext` (PT9) and the PT10
 root, `{ROOT}`, is the parent directory of the main checkout**: `git rev-parse
 --path-format=absolute --git-common-dir`, then up two levels (right from a worktree too),
 overridable with `PT_REPOS_ROOT`. Probe each repo by listing it (`Glob`, or `ls -d`): nothing
-listed, or an error, means unreachable. For each reachable repo, note its branch and how far it is
-behind its `origin` default branch; a stale checkout makes findings stale, so the kickoff file
-says which checkouts were read and how old they were. If any is unreachable, stop and say which, with the paths
+listed, or an error, means unreachable. For each reachable repo, note its branch and how many commits
+it is behind its `origin` default branch as last fetched (fetch nothing: the checkouts are the
+user's). A stale checkout makes findings stale, so the kickoff file's `Checkouts:` line names each
+one read, its branch and how far behind it was. If any is unreachable, stop and say which, with the paths
 probed and the fix (`claude --add-dir {ROOT}`, or set `PT_REPOS_ROOT`), and ask whether to
 continue; if the pod goes on, the owning agent degrades and the kickoff file names the gap. Never
 pin paths into the user's settings.
@@ -145,9 +146,10 @@ don't re-read the whole PRD's area: investigate the named questions the facts pi
 
 Each prompt gives `ROOT: {ROOT}` as resolved under **Repo access**, and ends with "Follow the
 instructions in your agent definition exactly. Return output in the specified format."
-**Spot-check every agent finding that a ruling, a scope or a Findings line rests on** — read the
+**Spot-check every agent finding that a ruling, a scope, a question for the APM or someone else,
+or a Findings line rests on** — read the
 cited code, or the release or ticket — before it enters the kickoff file; agents are confidently
-wrong at times. Other agent findings are cited as the agent's. The scout's complexity tiers and
+wrong at times. Other agent findings are marked as the agent's and not checked ("per the scout, not checked"). The scout's complexity tiers and
 reuse fractions are its working notes: they don't go into the kickoff file, and nothing in it is
 a size or an estimate.
 A fact nobody can settle by reading goes in the kickoff file's **Unknowns** with the measurement
@@ -203,7 +205,8 @@ arguments, stop. Otherwise ask nothing. Rulings from facts are still made, but r
 "proposed, not signed off"; every question for the pod is recorded as "unanswered"; the scopes are
 a draft; and the kickoff file's `Status:` is `Draft — not signed off`. An unreachable repo does
 not stop the run: go on degraded and name the gap. Write only the kickoff file and the
-questionnaire: no glossary entry, no Architecture-Decisions entry. The kickoff file's **Open** then
+questionnaire: no glossary entry, no Architecture-Decisions entry, and no commit or push, whatever
+the folder's rules say; the kickoff file says it is uncommitted. Its **Open** then
 holds the proposed glossary terms and the questions for the pod, in round order.
 
 ## Step 5: Slice the scopes
@@ -217,12 +220,12 @@ Scopes follow the tracer-bullet rules of the plugin's `to-tickets` skill:
   scopes that need it. A spike the pod still needs, a refactor, or work that is a condition rather
   than a feature (a build or release change the decision log makes a must-have depend on) is its
   own row in the scope table; its Covers names what it serves (`condition of NN-1`, `spike`).
-  When the decision log makes it a condition but nothing says whether it fits this cycle, the row
-  also carries `Waits on: Q-n`.
+  When the decision log makes it a condition but nothing says whether it is part of this cycle's
+  bet, that is a question for the APM, and the scope's paragraph carries `Waits on: Q-n`.
 - **Blocking edges**: each scope names the scopes that must finish before it can start, or "none".
 - **Coverage is the contract**: every `NN` is delivered by at least one scope (a gap means the
   slicing is wrong or the APM must be asked — say which); every `NTH` is inside a scope or listed
-  "cut first". A designed item with no rank is in no scope until the APM ranks it: list it in the
+  "cut first". A designed capability with no rank is in no scope until the APM ranks it: list it in the
   Coverage table as its own row, Scope(s) "none — waits on Q-n".
 - **An existing ticket is not a new scope.** One the scout found that owns one scope's work is
   named in that scope: `Existing ticket: PT-XXXX (duplicate|overlap)`. A ticket that spans several
@@ -248,8 +251,8 @@ propose the correction.
 ## Step 6: Write the kickoff file and the APM questionnaire
 
 Write the kickoff file (named as Step 1 says; `None.` for empty sections). Its **Decisions**
-section takes the form of the plugin's `to-spec` skill. Links in it are full URLs: the file lives
-outside this repo. Carry over from an
+section takes the form of the plugin's `to-spec` skill. Links in the kickoff file are full URLs, because
+it lives outside this repo. Carry over from an
 earlier kickoff file — or, when updating today's file after `/prd-to-jira` has run on it, from the
 file itself — every `Parent ticket:`, `Tickets created earlier:` and `Run stopped` line,
 directly above the new scope table, putting scope keys on one `Tickets created earlier:` line
@@ -264,6 +267,7 @@ Problem: {the PRD's problem statement, quoted}
 Status: {Draft — not signed off | Scopes signed off <date> by <names>}
 Answered by: {who answered the grilling}
 Sources: {what the PRD's research, the Tech Lead's review and the pod's notes contributed, or what was missing}
+Checkouts: {per repo read: branch, commits behind origin's default branch}
 
 ## Start here
 One screen: the scopes in the order to start them, what the pod can start on Monday, and what
@@ -276,8 +280,8 @@ full list is under **Questions**).
 
 **S-1 — {title}.** What it delivers end to end; what is hard or unknown in it; where it likely
 lives (repo, area; file and symbol, not line numbers); existing code it builds on; what it leaves to
-other scopes. `Existing ticket: …` where the scout found one; `Waits on: Q-n` where a product answer
-would change it.
+other scopes. `Existing ticket: …` where the scout found one; `Waits on: Q-n` where the APM's answer
+would change it or decide whether it is in this cycle.
 
 ## How you'd know it works
 For each must-have, short notes the pod tests a scope against. **For the pod only:** testers write
@@ -291,7 +295,8 @@ page.
 - **Testing decisions** — where each scope is tested (the highest seam that exists, as few new
   seams as possible), which prior tests to follow; per paranext-core's Testing Guide,
   https://github.com/paranext/paranext-core/blob/main/.context/standards/Testing-Guide.md.
-- **Open** — proposed rulings not signed off, and engineering questions not yet answered.
+- **Open** — proposed rulings not signed off, engineering questions not yet answered and, from a
+  run with no one to answer, proposed glossary terms.
 
 ## Questions
 - **For the APM** — one line each: `Q-n {question} — open | answered <date>: {answer}`. The pod
@@ -336,8 +341,9 @@ the pod's to send (the PRD page's comments or the bet's thread); never post it.
 Present a short summary inline: the **Start here** screen, the draft "How you'd know it works"
 notes, the testing decisions, and where the files are. The notes and testing decisions are the
 pod's own: they change them freely. Ask the pod to sign off the scopes, notes and testing
-decisions together, in the same final call as the rulings sign-off (Step 4); on sign-off, set the
-`Status:` line. Iterate on changes. Decide nothing on
+decisions together, in the same final call as the rulings sign-off (Step 4). On sign-off, set the
+`Status:` line and move the signed-off rulings from **Open** to **Implementation decisions**; a
+ruling the pod changed is recorded as the pod's answer. Iterate on changes. Decide nothing on
 their behalf.
 
 ## Step 8: Tickets (optional)
