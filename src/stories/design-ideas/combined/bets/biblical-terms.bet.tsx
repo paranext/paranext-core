@@ -12,13 +12,19 @@ export const biblicalTermsBet: CombinedBet = {
   name: 'Biblical terms',
   description:
     'Biblical terms is the first tab of the right-hand column, listing the Major Biblical Terms of ' +
-    'Genesis 1. Click a term (or use the arrow keys and Enter) to see its verses where the project ' +
-    'text was; click it again, press Escape or use Close occurrences to return. In the occurrences, ' +
-    'select words in a verse and click Add rendering, click a red cross to deny that a verse needs ' +
-    'the term (try “living creature” and “earth, land”), or click a reference to go to that verse. ' +
-    'Widen the right-hand column past 560px to see the terms as a one-line-per-term table. The ' +
-    'pencil (or double-clicking a term) opens Edit renderings; a term’s note button or ⚐ flag, ' +
-    'and right-clicking a verse in the occurrences, open Comments on that verse.',
+    'Genesis 1. Its caption works like the Comments tab’s: “All terms ▾ · Current chapter ▾ · ' +
+    'Major Biblical Terms ▾” filter the list (try Missing renderings, or Current verse), the field ' +
+    'finds terms by gloss, and ⋮ holds the Edit and View items: Undo, Redo, Add rendering, Edit ' +
+    'renderings…, approving guesses, the discussion note, Comparative texts…, Find by (gloss, ' +
+    'Hebrew/Greek term, transliteration or renderings), Transliterate terms and Show definition. ' +
+    'Comparative texts… opens Select Texts; each text chosen (NIV, WEB, HNF2) adds a “Renderings ' +
+    '<name>” column. Click a term (or use the arrow keys and Enter) to see its verses where the ' +
+    'project text was; click it again, press Escape or use Close occurrences to return. In the ' +
+    'occurrences, select words in a verse and click Add rendering, click a red cross to deny that ' +
+    'a verse needs the term (try “living creature” and “earth, land”), or click a reference to go ' +
+    'to that verse. Widen the right-hand column past 560px to see the terms as a table. ' +
+    'Double-clicking a term opens Edit renderings; a term’s note button or ⚐ flag, and ' +
+    'right-clicking a verse in the occurrences, open Comments on that verse.',
   tabs: [
     {
       column: 'resources',

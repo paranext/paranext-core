@@ -1,6 +1,9 @@
 /**
- * The left column with the Source Language Tools: the source text above Model text, with a divider
- * to drag between them. View options in either half's ⋮ menu show or hide each half.
+ * The left column with the Source Language Tools: the source text on top, then the two reference
+ * texts, Base text and Model text, as the Two Reference Texts sketch has them. The reference texts
+ * sit one above the other or side by side; dividers resize every part. View options in the top
+ * part's ⋮ menu show or hide each text (one always stays), switch the reference texts' layout and
+ * label them Base and Model.
  */
 import {
   Button,
@@ -8,124 +11,259 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from 'platform-bible-react';
-import { EllipsisVertical } from 'lucide-react';
+import { Columns2, EllipsisVertical, Rows2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ModelTextPanel, ModelTextPanelOptionsContext } from '../../unified-designs.stories';
+import { BaseTextPanel, TextLabel } from './exegetical-base-text-panel';
+import { BASE_TEXTS } from './exegetical-base-text.data';
 import { ExegeticalSourceTextPanel } from './exegetical-source-text.component';
 
 const STRINGS = {
   show: 'Show',
   sourceText: 'Source language text',
+  baseText: 'Base text',
   modelText: 'Model text',
   viewOptions: 'View options',
-  keepSourceText: 'The column must show something: show Model text first',
-  keepModelText: 'The column must show something: show the source language text first',
+  keepOneText: 'The column must show at least one text: show another text first',
+  referenceTexts: 'Base and Model text',
+  stacked: 'One above the other',
+  sideBySide: 'Side by side',
+  needsBothReferenceTexts: 'Show both Base text and Model text to arrange them',
+  labels: 'Label the texts Base and Model',
+  toStacked: 'Show reference texts one above the other',
+  toSideBySide: 'Show reference texts side by side',
 };
 
-type ColumnViewItemsProps = {
-  isSourceShown: boolean;
-  isModelTextShown: boolean;
-  onSourceShownChange: (isShown: boolean) => void;
-  onModelTextShownChange: (isShown: boolean) => void;
+type TextKey = 'source' | 'base' | 'model';
+type Shown = Readonly<Record<TextKey, boolean>>;
+type ReferenceLayout = 'stacked' | 'sideBySide';
+
+const TEXT_KEYS: readonly TextKey[] = ['source', 'base', 'model'];
+const TEXT_NAMES: Readonly<Record<TextKey, string>> = {
+  source: STRINGS.sourceText,
+  base: STRINGS.baseText,
+  model: STRINGS.modelText,
 };
 
-/** The ⋮ menu entries for what the column shows; the last half shown cannot be hidden. */
+type ColumnOptions = {
+  shown: Shown;
+  onShownChange: (key: TextKey, isShown: boolean) => void;
+  referenceLayout: ReferenceLayout;
+  onReferenceLayoutChange: (layout: ReferenceLayout) => void;
+  areLabelsShown: boolean;
+  onLabelsShownChange: (areShown: boolean) => void;
+};
+
+/** The ⋮ menu entries for what the column shows and how; the last text shown cannot be hidden. */
 function ColumnViewItems({
-  isSourceShown,
-  isModelTextShown,
-  onSourceShownChange,
-  onModelTextShownChange,
-}: ColumnViewItemsProps) {
-  const isSourceOnly = isSourceShown && !isModelTextShown;
-  const isModelTextOnly = isModelTextShown && !isSourceShown;
+  shown,
+  onShownChange,
+  referenceLayout,
+  onReferenceLayoutChange,
+  areLabelsShown,
+  onLabelsShownChange,
+}: ColumnOptions) {
+  const shownCount = TEXT_KEYS.filter((key) => shown[key]).length;
+  const canArrange = shown.base && shown.model;
   return (
     <>
       <DropdownMenuLabel>{STRINGS.show}</DropdownMenuLabel>
       {/* Each span carries its item's reason while the item is disabled. */}
-      <span className="tw:block" title={isSourceOnly ? STRINGS.keepSourceText : undefined}>
-        <DropdownMenuCheckboxItem
-          checked={isSourceShown}
-          disabled={isSourceOnly}
-          onCheckedChange={(checked) => onSourceShownChange(checked === true)}
+      {TEXT_KEYS.map((key) => {
+        const isLast = shown[key] && shownCount === 1;
+        return (
+          <span key={key} className="tw:block" title={isLast ? STRINGS.keepOneText : undefined}>
+            <DropdownMenuCheckboxItem
+              checked={shown[key]}
+              disabled={isLast}
+              onCheckedChange={(checked) => onShownChange(key, checked === true)}
+            >
+              {TEXT_NAMES[key]}
+            </DropdownMenuCheckboxItem>
+          </span>
+        );
+      })}
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>{STRINGS.referenceTexts}</DropdownMenuLabel>
+      <span className="tw:block" title={canArrange ? undefined : STRINGS.needsBothReferenceTexts}>
+        <DropdownMenuRadioGroup
+          value={referenceLayout}
+          onValueChange={(value) => {
+            if (value === 'stacked' || value === 'sideBySide') onReferenceLayoutChange(value);
+          }}
         >
-          {STRINGS.sourceText}
-        </DropdownMenuCheckboxItem>
+          <DropdownMenuRadioItem value="stacked" disabled={!canArrange}>
+            {STRINGS.stacked}
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="sideBySide" disabled={!canArrange}>
+            {STRINGS.sideBySide}
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
       </span>
-      <span className="tw:block" title={isModelTextOnly ? STRINGS.keepModelText : undefined}>
-        <DropdownMenuCheckboxItem
-          checked={isModelTextShown}
-          disabled={isModelTextOnly}
-          onCheckedChange={(checked) => onModelTextShownChange(checked === true)}
-        >
-          {STRINGS.modelText}
-        </DropdownMenuCheckboxItem>
-      </span>
+      <DropdownMenuCheckboxItem
+        checked={areLabelsShown}
+        onCheckedChange={(checked) => onLabelsShownChange(checked === true)}
+      >
+        {STRINGS.labels}
+      </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
     </>
   );
 }
 
-export function ExegeticalModelTextColumn() {
-  const [isSourceShown, setIsSourceShown] = useState(true);
-  const [isModelTextShown, setIsModelTextShown] = useState(true);
-  const viewItems = (
-    <ColumnViewItems
-      isSourceShown={isSourceShown}
-      isModelTextShown={isModelTextShown}
-      onSourceShownChange={setIsSourceShown}
-      onModelTextShownChange={setIsModelTextShown}
-    />
+/** The column's ⋮ menu, for a reference text's row when the source text above is hidden. */
+function ColumnMenu(options: ColumnOptions) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="tw:size-8"
+          aria-label={STRINGS.viewOptions}
+          title={STRINGS.viewOptions}
+        >
+          <EllipsisVertical className="tw:size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <ColumnViewItems {...options} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
-  // With the source text hidden, Model text's own row carries the menu to show it again.
+}
+
+/** The sketch's icon that switches the reference texts between stacked and side by side. */
+function LayoutToggle({
+  referenceLayout,
+  onReferenceLayoutChange,
+}: Pick<ColumnOptions, 'referenceLayout' | 'onReferenceLayoutChange'>) {
+  const isSideBySide = referenceLayout === 'sideBySide';
+  const label = isSideBySide ? STRINGS.toStacked : STRINGS.toSideBySide;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="tw:size-8"
+      aria-label={label}
+      title={label}
+      onClick={() => onReferenceLayoutChange(isSideBySide ? 'stacked' : 'sideBySide')}
+    >
+      {isSideBySide ? <Rows2 className="tw:size-4" /> : <Columns2 className="tw:size-4" />}
+    </Button>
+  );
+}
+
+export function ExegeticalModelTextColumn() {
+  const [shown, setShown] = useState<Shown>({ source: true, base: true, model: true });
+  const [referenceLayout, setReferenceLayout] = useState<ReferenceLayout>('stacked');
+  const [areLabelsShown, setAreLabelsShown] = useState(false);
+  const [baseTextId, setBaseTextId] = useState(BASE_TEXTS[0].id);
+
+  const options: ColumnOptions = useMemo(
+    () => ({
+      shown,
+      onShownChange: (key, isShown) => setShown((current) => ({ ...current, [key]: isShown })),
+      referenceLayout,
+      onReferenceLayoutChange: setReferenceLayout,
+      areLabelsShown,
+      onLabelsShownChange: setAreLabelsShown,
+    }),
+    [shown, referenceLayout, areLabelsShown],
+  );
+  const areBothReferenceTextsShown = shown.base && shown.model;
+  const isSideBySide = areBothReferenceTextsShown && referenceLayout === 'sideBySide';
+  // The ⋮ menu goes in the top part's row; the layout switch, on the first reference text while
+  // they are stacked and on the second while side by side, as in the sketch.
+  const menuOwner = TEXT_KEYS.find((key) => shown[key]);
+  const layoutToggle = areBothReferenceTextsShown ? (
+    <LayoutToggle referenceLayout={referenceLayout} onReferenceLayoutChange={setReferenceLayout} />
+  ) : undefined;
+
+  const baseRowEnd = (
+    <>
+      {!isSideBySide && layoutToggle}
+      {menuOwner === 'base' && <ColumnMenu {...options} />}
+    </>
+  );
   const modelTextOptions = useMemo(
     () => ({
       isPickerAlwaysShown: true,
-      rowEnd: isSourceShown ? undefined : (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="tw:size-8"
-              aria-label={STRINGS.viewOptions}
-              title={STRINGS.viewOptions}
-            >
-              <EllipsisVertical className="tw:size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <ColumnViewItems
-              isSourceShown={isSourceShown}
-              isModelTextShown={isModelTextShown}
-              onSourceShownChange={setIsSourceShown}
-              onModelTextShownChange={setIsModelTextShown}
+      rowEnd: (
+        <div className="tw:flex tw:items-center tw:gap-2">
+          {areLabelsShown && <TextLabel kind="model" />}
+          {isSideBySide && (
+            <LayoutToggle
+              referenceLayout={referenceLayout}
+              onReferenceLayoutChange={setReferenceLayout}
             />
-          </DropdownMenuContent>
-        </DropdownMenu>
+          )}
+          {menuOwner === 'model' && <ColumnMenu {...options} />}
+        </div>
       ),
     }),
-    [isSourceShown, isModelTextShown],
+    [areLabelsShown, isSideBySide, referenceLayout, menuOwner, options],
   );
+
+  const basePanel = (
+    <BaseTextPanel
+      textId={baseTextId}
+      onTextIdChange={setBaseTextId}
+      isLabelShown={areLabelsShown}
+      rowEnd={baseRowEnd}
+    />
+  );
+  const modelPanel = (
+    <ModelTextPanelOptionsContext.Provider value={modelTextOptions}>
+      <ModelTextPanel />
+    </ModelTextPanelOptionsContext.Provider>
+  );
+
+  const parts = [
+    shown.source && (
+      <ResizablePanel key="source" id="source-text" defaultSize={50} minSize={15}>
+        <ExegeticalSourceTextPanel columnViewItems={<ColumnViewItems {...options} />} />
+      </ResizablePanel>
+    ),
+    isSideBySide && (
+      <ResizablePanel key="reference" id="reference-texts" defaultSize={50} minSize={15}>
+        <ResizablePanelGroup orientation="horizontal">
+          <ResizablePanel id="base-text" defaultSize={50} minSize={20}>
+            {basePanel}
+          </ResizablePanel>
+          <ResizableHandle withHandle />
+          <ResizablePanel id="model-text" defaultSize={50} minSize={20}>
+            {modelPanel}
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </ResizablePanel>
+    ),
+    !isSideBySide && shown.base && (
+      <ResizablePanel key="base" id="base-text" defaultSize={25} minSize={10}>
+        {basePanel}
+      </ResizablePanel>
+    ),
+    !isSideBySide && shown.model && (
+      <ResizablePanel key="model" id="model-text" defaultSize={25} minSize={10}>
+        {modelPanel}
+      </ResizablePanel>
+    ),
+  ].filter((part) => part !== false);
+
+  // A new arrangement starts from its default sizes.
+  const arrangementKey = `${TEXT_KEYS.filter((key) => shown[key]).join('+')}:${isSideBySide}`;
   return (
-    <ResizablePanelGroup orientation="vertical" className="tw:bg-background">
-      {isSourceShown && (
-        <ResizablePanel id="source-text" defaultSize={60} minSize={15}>
-          <ExegeticalSourceTextPanel columnViewItems={viewItems} />
-        </ResizablePanel>
-      )}
-      {isSourceShown && isModelTextShown && <ResizableHandle withHandle />}
-      {isModelTextShown && (
-        <ResizablePanel id="model-text" defaultSize={40} minSize={15}>
-          <ModelTextPanelOptionsContext.Provider value={modelTextOptions}>
-            <ModelTextPanel />
-          </ModelTextPanelOptionsContext.Provider>
-        </ResizablePanel>
+    <ResizablePanelGroup key={arrangementKey} orientation="vertical" className="tw:bg-background">
+      {parts.flatMap((part, index) =>
+        index === 0 ? [part] : [<ResizableHandle key={`handle-${part.key}`} withHandle />, part],
       )}
     </ResizablePanelGroup>
   );

@@ -27,6 +27,7 @@ import {
   openVerseComments,
   termCounts,
   termsStore,
+  type TermsSnapshot,
   useTermsStore,
 } from './biblical-terms-data';
 
@@ -85,6 +86,24 @@ function MarkedVerse({ text, renderings }: { text: string; renderings: readonly 
   return parts;
 }
 
+/**
+ * Add rendering: the words selected in a verse of the occurrences become a rendering of the term,
+ * unless they already are one.
+ */
+export function addPendingRendering(snap: TermsSnapshot, termId: string) {
+  const term = findTerm(termId);
+  const text = snap.pendingRendering;
+  if (!term || !text) return;
+  const existing = snap.renderings[termId] ?? [];
+  if (existing.some((rendering) => rendering.toLowerCase() === text.toLowerCase())) {
+    sonner(fill(STRINGS.alreadyRendering, { text, gloss: term.gloss }));
+    return;
+  }
+  termsStore.addRendering(termId, text);
+  termsStore.setPendingRendering('');
+  sonner(fill(STRINGS.renderingAdded, { text, gloss: term.gloss }));
+}
+
 /** The takeover bar's heading for a term. */
 export function OccurrencesTitle({ termId }: { termId: string }) {
   const term = findTerm(termId);
@@ -102,19 +121,8 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
 /** Add rendering, at the end of the takeover bar before its close button. */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();
-  const term = findTerm(termId);
   const text = snap.pendingRendering;
-  const add = () => {
-    if (!term || !text) return;
-    const existing = snap.renderings[termId] ?? [];
-    if (existing.some((rendering) => rendering.toLowerCase() === text.toLowerCase())) {
-      sonner(fill(STRINGS.alreadyRendering, { text, gloss: term.gloss }));
-      return;
-    }
-    termsStore.addRendering(termId, text);
-    termsStore.setPendingRendering('');
-    sonner(fill(STRINGS.renderingAdded, { text, gloss: term.gloss }));
-  };
+  const add = () => addPendingRendering(snap, termId);
   return (
     <>
       {/* The span carries the tooltip while the button is disabled. */}

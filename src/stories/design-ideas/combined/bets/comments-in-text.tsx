@@ -126,7 +126,7 @@ export function InTextNewCommentCard() {
     );
   };
   return (
-    <div className="tw:space-y-2 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
+    <div className="tw:@container tw:space-y-2 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
       <div className="tw:flex tw:items-center tw:gap-2 tw:text-sm">
         <TagIconPicker icon={<TagIcon tag={tagOf(tagId)} />} onPick={pickTag} />
         <span className="tw:font-medium">
@@ -150,6 +150,7 @@ export function InTextNewCommentCard() {
       />
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">
         <AssignSelect
+          isLabelHiddenWhenNarrow
           id="comments-in-text-new-assign"
           value={assign}
           onChange={(next) => actions.setNewComment({ assign: next })}
@@ -184,8 +185,8 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   const isResolved = thread.status === 'Resolved';
   const hasReply = !isResolved || !!draft;
   const hasText = !!draft?.text.trim();
-  /** An unsent reply holds the thread here: everything that would leave it is disabled. */
-  const isHeld = hasText;
+  /** An unsent reply or an edit holds the thread here: Open is disabled. */
+  const isHeld = hasText || !!live.edit;
   let resolveReason: string | undefined;
   if (isResolved) resolveReason = STRINGS.alreadyResolved;
   else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
@@ -203,8 +204,9 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   };
 
   return (
-    <div className="tw:space-y-3 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
+    <div className="tw:@container tw:space-y-3 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
       <ThreadHeader
+        isCompact
         thread={thread}
         isContextShown={false}
         icon={
@@ -257,6 +259,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           </Button>
         ))}
       <CommentRows
+        editor="plain"
         thread={thread}
         hasAuthorColumn
         conflictBody={
@@ -274,7 +277,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
         <div className="tw:space-y-2 tw:border-t tw:pt-2">
           <Textarea
             aria-label={STRINGS.comment}
-            className={`tw:min-h-16 tw:bg-background tw:text-sm ${isHeld ? WARNING_BORDER : ''}`}
+            className={`tw:min-h-16 tw:bg-background tw:text-sm ${hasText ? WARNING_BORDER : ''}`}
             value={draft?.text ?? ''}
             onChange={(event) =>
               actions.setDraft(thread.id, { ...draft, text: event.target.value })
@@ -288,6 +291,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           />
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">
             <AssignSelect
+              isLabelHiddenWhenNarrow
               id={`comments-in-text-assign-${thread.id}`}
               value={draft?.assign ?? thread.assignedUser}
               onChange={(assign) =>

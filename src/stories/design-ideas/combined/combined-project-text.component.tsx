@@ -11,7 +11,7 @@ import {
   ContextMenuTrigger,
   TooltipProvider,
 } from 'platform-bible-react';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useRef } from 'react';
 import {
   COMBINED_BOOK,
@@ -294,9 +294,16 @@ export function CombinedProjectText() {
   );
 }
 
+/** The shortcut of each step direction, as its tooltip names it. */
+const STEP_SHORTCUT = {
+  previous: { key: 'ArrowUp', label: 'Alt+↑' },
+  next: { key: 'ArrowDown', label: 'Alt+↓' },
+} as const;
+
 /**
- * Previous or Next in a bar at the top of the project editor: an outline button whose text hides
- * when the bar is narrow, leaving the arrow.
+ * Previous or Next in a bar at the top of the project editor (or a dialog's header): an outline
+ * button with an up or down arrow, whose text hides when the bar is narrow. Alt+Up and Alt+Down
+ * press it, except while a dialog it is not in is open.
  */
 export function BarStepButton({
   direction,
@@ -312,35 +319,49 @@ export function BarStepButton({
   disabledReason?: string;
   onClick: () => void;
 }) {
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const ref = useRef<HTMLSpanElement>(null);
+  const shortcut = STEP_SHORTCUT[direction];
+  const onClickRef = useRef(onClick);
+  onClickRef.current = onClick;
+
+  useEffect(() => {
+    if (isDisabled) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.key !== shortcut.key) return;
+      const openDialog = document.querySelector('[role="dialog"][data-state="open"]');
+      if (openDialog && !openDialog.contains(ref.current)) return;
+      event.preventDefault();
+      onClickRef.current();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDisabled, shortcut.key]);
+
+  const tooltip = `${label} (${shortcut.label})`;
   const text = <span className="tw:hidden tw:@lg:inline">{label}</span>;
-  const button = (
-    <Button
-      variant="outline"
-      size="sm"
-      className="tw:h-7 tw:shrink-0"
-      aria-label={label}
-      title={label}
-      disabled={isDisabled}
-      onClick={onClick}
-    >
-      {direction === 'previous' ? (
-        <>
-          <ArrowLeft />
-          {text}
-        </>
-      ) : (
-        <>
-          {text}
-          <ArrowRight />
-        </>
-      )}
-    </Button>
-  );
-  if (!isDisabled) return button;
-  // A disabled button gets no pointer events, so the span carries the tooltip.
+  const Icon = direction === 'previous' ? ArrowUp : ArrowDown;
   return (
-    <span className="tw:inline-flex tw:shrink-0" title={disabledReason ?? label}>
-      {button}
+    // A disabled button gets no pointer events, so the span carries the tooltip then.
+    <span
+      ref={ref}
+      className="tw:inline-flex tw:shrink-0"
+      title={isDisabled ? (disabledReason ?? label) : undefined}
+    >
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:h-7 tw:shrink-0"
+        aria-label={label}
+        aria-keyshortcuts={`Alt+${shortcut.key}`}
+        title={tooltip}
+        disabled={isDisabled}
+        onClick={onClick}
+      >
+        <Icon />
+        {text}
+      </Button>
     </span>
   );
 }

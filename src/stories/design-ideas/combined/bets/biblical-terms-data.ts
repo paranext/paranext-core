@@ -163,6 +163,79 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
   },
 ];
 
+/** A text that can be compared with the project: another project or a resource. */
+export type ComparativeText = {
+  /** The short name, as the "Renderings <short name>" column heading shows it. */
+  shortName: string;
+  fullName: string;
+  type: 'Resource' | 'Project';
+  language: string;
+  /** The text's renderings for each term, by term id; a term missing here has none. */
+  renderings: Readonly<Record<string, readonly string[]>>;
+};
+
+export const COMPARATIVE_TEXTS: readonly ComparativeText[] = [
+  {
+    shortName: 'NIV',
+    fullName: 'New International Version',
+    type: 'Resource',
+    language: 'English',
+    renderings: {
+      elohim: ['God'],
+      bara: ['created'],
+      shamayim: ['heavens', 'sky', 'vault'],
+      erets: ['earth', 'land', 'ground'],
+      'tohu-vavohu': ['formless and empty'],
+      ruach: ['Spirit'],
+      or: ['light'],
+      yom: ['day'],
+      min: ['kind', 'kinds'],
+      'nefesh-chayah': ['living creatures', 'living thing'],
+      barak: ['blessed'],
+      tselem: ['image'],
+    },
+  },
+  {
+    shortName: 'WEB',
+    fullName: 'World English Bible',
+    type: 'Resource',
+    language: 'English',
+    renderings: {
+      elohim: ['God'],
+      bara: ['created'],
+      shamayim: ['heavens', 'sky', 'expanse'],
+      erets: ['earth', 'land'],
+      'tohu-vavohu': ['formless and empty'],
+      ruach: ['Spirit'],
+      or: ['light'],
+      yom: ['day'],
+      min: ['kind', 'kinds'],
+      'nefesh-chayah': ['living creatures'],
+      barak: ['blessed'],
+      tselem: ['image', 'likeness'],
+    },
+  },
+  {
+    shortName: 'HNF2',
+    fullName: 'HNF back translation',
+    type: 'Project',
+    language: 'English',
+    renderings: {
+      elohim: ['God'],
+      bara: ['made'],
+      shamayim: ['sky'],
+      erets: ['ground', 'world'],
+      ruach: ['Breath of God'],
+      or: ['light', 'brightness'],
+      yom: ['day'],
+      min: ['family'],
+      'nefesh-chayah': ['animals that breathe'],
+      barak: ['spoke good words over'],
+      tselem: ['picture'],
+    },
+  },
+];
+
 export const BIBLICAL_TERMS_OWNER: BetId = 'biblicalTerms';
 
 export function findTerm(termId: string): BiblicalTerm | undefined {
@@ -366,6 +439,11 @@ export const termsStore = {
       },
       guessedTermIds: state.guessedTermIds.filter((id) => id !== termId),
     });
+  },
+  /** Approve guessed renderings in selected terms: the term's guesses become its renderings. */
+  approveGuesses(termId: string) {
+    if (!state.guessedTermIds.includes(termId)) return;
+    change({ ...state, guessedTermIds: state.guessedTermIds.filter((id) => id !== termId) });
   },
   toggleDenied(termId: string, verse: number) {
     const key = `${termId}:${verse}`;

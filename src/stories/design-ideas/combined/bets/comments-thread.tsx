@@ -23,6 +23,7 @@ import {
   SelectValue,
   Tooltip,
   TooltipContent,
+  Textarea,
   TooltipTrigger,
 } from 'platform-bible-react';
 import {
@@ -33,9 +34,18 @@ import {
   Flag,
   GitCompare,
   Palette,
+  Pencil,
+  Trash2,
   TriangleAlert,
 } from 'lucide-react';
-import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
 import {
@@ -57,10 +67,13 @@ import {
   TEAM,
   type TagIconName,
   tagOf,
+  type RichRun,
   type Thread,
+  type ThreadComment,
   TAGS,
   wordDiff,
 } from './comments-data';
+import { useCommentsLive } from './comments-live.store';
 
 /**
  * Gives a disabled control its reason as a tooltip: a disabled button gets no pointer events, so a
@@ -121,6 +134,18 @@ const STRINGS = {
   displayChangesAs: 'Display changes as',
   old: 'old',
   new: 'new',
+  edited: '(edited)',
+  editComment: 'Edit comment',
+  deleteComment: 'Delete comment',
+  keepComment: 'Keep comment',
+  deleteQuestion: 'Permanently delete this comment?',
+  deleteThreadQuestion:
+    'Permanently delete this comment? It is the only one, so the thread goes too.',
+  firstHasReplies: 'The first comment can’t be deleted while it has replies.',
+  oneEditAtATime: 'Save or cancel the comment you are editing first.',
+  typeFirst: 'Type a comment first.',
+  cancel: 'Cancel',
+  assignTo: 'Assign to',
 };
 
 const TAG_ICONS: Record<TagIconName, typeof Flag> = {
@@ -261,20 +286,37 @@ export function ThreadHeader({
   thread,
   isContextShown = true,
   icon,
+  isCompact = false,
   children,
 }: {
   thread: Thread;
   isContextShown?: boolean;
   /** In place of the thread's icon, such as a {@link TagIconPicker}. */
   icon?: ReactNode;
+  /**
+   * One row that never wraps (for the card in the text, which must be a container): as it narrows,
+   * the assignee hides, then the date; the reference's tooltip still has them.
+   */
+  isCompact?: boolean;
   children?: ReactNode;
 }) {
   const { goTo } = useCombinedEditor();
   const tag = tagOf(thread.tagId);
   const wasEverAssigned = thread.comments.some((c) => c.assignedUser !== undefined);
+  const created = shortDate(thread.comments[0]?.date ?? '');
+  const assignee = `→ ${assigneeLabel(thread.assignedUser)}`;
+  const fullInfo = [
+    refLabel(thread.chapter, thread.verse),
+    `${creatorOf(thread)} ${created}`,
+    wasEverAssigned ? assignee : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="tw:space-y-1">
-      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-1 tw:text-sm">
+      <div
+        className={`tw:flex tw:items-center tw:gap-x-2 tw:gap-y-1 tw:text-sm ${isCompact ? 'tw:flex-nowrap' : 'tw:flex-wrap'}`}
+      >
         {icon ?? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -289,8 +331,8 @@ export function ThreadHeader({
         )}
         <button
           type="button"
-          title={STRINGS.goToVerse}
-          className="tw:font-medium tw:whitespace-nowrap tw:underline tw:underline-offset-2"
+          title={isCompact ? `${fullInfo}\n${STRINGS.goToVerse}` : STRINGS.goToVerse}
+          className="tw:shrink-0 tw:font-medium tw:whitespace-nowrap tw:underline tw:underline-offset-2"
           onClick={(event) => {
             event.stopPropagation();
             goTo({ book: COMBINED_BOOK, chapter: thread.chapter, verse: thread.verse });
@@ -299,11 +341,14 @@ export function ThreadHeader({
           {refLabel(thread.chapter, thread.verse)}
         </button>
         <span className="tw:min-w-0 tw:truncate tw:text-muted-foreground">
-          {`${creatorOf(thread)} ${shortDate(thread.comments[0]?.date ?? '')}`}
+          {creatorOf(thread)}
+          <span className={isCompact ? 'tw:hidden tw:@xs:inline' : ''}>{` ${created}`}</span>
         </span>
         {wasEverAssigned && (
-          <span className="tw:min-w-0 tw:truncate tw:text-muted-foreground">
-            {`→ ${assigneeLabel(thread.assignedUser)}`}
+          <span
+            className={`tw:min-w-0 tw:truncate tw:text-muted-foreground ${isCompact ? 'tw:hidden tw:@md:inline' : ''}`}
+          >
+            {assignee}
           </span>
         )}
         {children}
@@ -323,11 +368,18 @@ export function ThreadHeader({
  * Each comment: author, date, assignment and text, starting at the left edge of the content. A tag
  * or resolved icon shows only where it says something (a changed tag, resolved, reopened), inline
  * before the author.
+ *
+ * With an `editor`, each of the user's own comments has Edit and Delete at its right end (shown
+ * while the row is hovered or has the focus). Edit turns its text into an editor in place: a plain
+ * box (`'plain'`) or the formatted one of the thread dialog (`'rich'`). Delete asks first; the
+ * thread's first comment can be deleted only while it has no replies, and takes the thread with
+ * it.
  */
 export function CommentRows({
   thread,
   conflictBody,
   hasAuthorColumn = false,
+  editor,
 }: {
   thread: Thread;
   /** A conflict's details, shown in its first comment. */
@@ -337,13 +389,17 @@ export function CommentRows({
    * left of its text; narrower, they stay above it.
    */
   hasAuthorColumn?: boolean;
+  editor?: 'plain' | 'rich';
 }) {
+  const live = useCommentsLive();
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string>();
+  const edit = live?.edit?.threadId === thread.id ? live.edit : undefined;
   // All rows share one grid, so the author column is as wide as its widest entry (up to 10rem) and
-  // every comment's text starts at the same place.
+  // every comment's text starts at the same place; the third column holds Edit and Delete.
   const columns = hasAuthorColumn
     ? {
-        list: 'tw:@lg:grid tw:@lg:grid-cols-[fit-content(10rem)_minmax(0,1fr)] tw:@lg:gap-x-3 tw:@lg:space-y-0',
-        row: 'tw:@lg:col-span-2 tw:@lg:grid tw:@lg:grid-cols-subgrid',
+        list: 'tw:@lg:grid tw:@lg:grid-cols-[fit-content(10rem)_minmax(0,1fr)_auto] tw:@lg:gap-x-3 tw:@lg:space-y-0',
+        row: 'tw:@lg:col-span-3 tw:@lg:grid tw:@lg:grid-cols-subgrid',
         content: 'tw:@lg:contents',
         meta: 'tw:@lg:flex-col tw:@lg:items-start tw:@lg:gap-0',
       }
@@ -355,12 +411,23 @@ export function CommentRows({
         let statusLine: string | undefined;
         if (comment.status === 'Resolved') statusLine = STRINGS.markedResolved;
         else if (comment.status === 'Todo') statusLine = STRINGS.reopened;
+        const isEditing = edit?.commentId === comment.id;
+        // Only the user's own written comments; a conflict's first comment is the conflict itself.
+        const isOwn =
+          !!editor &&
+          !!live &&
+          comment.user === ME &&
+          !!comment.contents &&
+          !(thread.type === 'Conflict' && index === 0);
+        const deleteReason =
+          index === 0 && thread.comments.length > 1 ? STRINGS.firstHasReplies : undefined;
+        const isConfirmingDelete = confirmingDeleteId === comment.id;
         return (
           <div
             key={comment.id}
-            className={`tw:border-t tw:pt-2 tw:first:border-t-0 tw:first:pt-0 ${columns.row}`}
+            className={`tw:group/row tw:flex tw:gap-2 tw:border-t tw:pt-2 tw:first:border-t-0 tw:first:pt-0 ${columns.row}`}
           >
-            <div className={`tw:min-w-0 tw:space-y-1 ${columns.content}`}>
+            <div className={`tw:min-w-0 tw:flex-1 tw:space-y-1 ${columns.content}`}>
               <div
                 className={`tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2 tw:text-xs tw:text-muted-foreground ${columns.meta}`}
               >
@@ -377,36 +444,97 @@ export function CommentRows({
                   {comment.user}
                 </span>
                 <span>{shortDate(comment.date)}</span>
+                {comment.editedDate && (
+                  <span title={shortDate(comment.editedDate)}>{STRINGS.edited}</span>
+                )}
                 {comment.assignedUser !== undefined && index > 0 && (
                   <span>{`${STRINGS.assignedTo} ${assigneeLabel(comment.assignedUser)}`}</span>
                 )}
               </div>
               <div className="tw:min-w-0 tw:space-y-1">
                 {index === 0 && conflictBody}
-                {comment.contents && (
-                  <p
-                    className="tw:text-sm tw:whitespace-pre-wrap"
-                    lang={comment.language === 'Hunde' ? 'hnf' : undefined}
-                  >
-                    {comment.rich
-                      ? comment.rich.map((run, runIndex) => (
-                          <span
-                            // Runs never move or change once saved, so their position keys them.
-                            // eslint-disable-next-line react/no-array-index-key
-                            key={runIndex}
-                            className={`${run.isBold ? 'tw:font-bold' : ''} ${run.isItalic ? 'tw:italic' : ''}`}
-                          >
-                            {run.text}
-                          </span>
-                        ))
-                      : comment.contents}
-                  </p>
+                {isEditing && edit && live && editor ? (
+                  <CommentEditor
+                    kind={editor}
+                    comment={comment}
+                    text={edit.text}
+                    onChange={live.actions.setEdit}
+                    onSave={live.actions.saveEdit}
+                    onCancel={live.actions.cancelEdit}
+                  />
+                ) : (
+                  comment.contents && <CommentText comment={comment} />
                 )}
                 {statusLine && !comment.contents && (
                   <p className="tw:text-sm tw:text-muted-foreground tw:italic">{statusLine}</p>
                 )}
+                {isConfirmingDelete && live && (
+                  <div
+                    role="alertdialog"
+                    aria-label={STRINGS.deleteComment}
+                    className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-md tw:border tw:border-destructive/40 tw:p-2 tw:text-sm"
+                  >
+                    <span className="tw:me-auto">
+                      {thread.comments.length === 1
+                        ? STRINGS.deleteThreadQuestion
+                        : STRINGS.deleteQuestion}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="tw:h-7"
+                      onClick={() => setConfirmingDeleteId(undefined)}
+                    >
+                      {STRINGS.keepComment}
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      className="tw:h-7"
+                      onClick={() => {
+                        setConfirmingDeleteId(undefined);
+                        live.actions.deleteComment(thread.id, comment.id);
+                      }}
+                    >
+                      {STRINGS.deleteComment}
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
+            {isOwn && live && !isEditing && !isConfirmingDelete ? (
+              <div className="tw:flex tw:shrink-0 tw:items-start tw:gap-0.5 tw:opacity-0 tw:group-focus-within/row:opacity-100 tw:group-hover/row:opacity-100">
+                <WithReason reason={edit ? STRINGS.oneEditAtATime : undefined}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="tw:size-7"
+                    aria-label={STRINGS.editComment}
+                    title={STRINGS.editComment}
+                    disabled={!!edit}
+                    onClick={() => live.actions.startEdit(thread.id, comment.id)}
+                  >
+                    <Pencil className="tw:size-3.5" />
+                  </Button>
+                </WithReason>
+                <WithReason reason={deleteReason}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="tw:size-7"
+                    aria-label={STRINGS.deleteComment}
+                    title={STRINGS.deleteComment}
+                    disabled={!!deleteReason}
+                    onClick={() => setConfirmingDeleteId(comment.id)}
+                  >
+                    <Trash2 className="tw:size-3.5" />
+                  </Button>
+                </WithReason>
+              </div>
+            ) : (
+              // Keeps the grid's third column in step for rows without the buttons.
+              hasAuthorColumn && <span className="tw:hidden tw:@lg:block" aria-hidden />
+            )}
           </div>
         );
       })}
@@ -414,6 +542,162 @@ export function CommentRows({
   );
   // The container query reads the width of an ancestor, so the grid sits inside the container.
   return hasAuthorColumn ? <div className="tw:@container">{list}</div> : list;
+}
+
+/** A comment's text, with its bold and italic. */
+function CommentText({ comment }: { comment: ThreadComment }) {
+  return (
+    <p
+      className="tw:text-sm tw:whitespace-pre-wrap"
+      lang={comment.language === 'Hunde' ? 'hnf' : undefined}
+    >
+      {comment.rich
+        ? comment.rich.map((run, runIndex) => (
+            <span
+              // Runs never move or change once saved, so their position keys them.
+              // eslint-disable-next-line react/no-array-index-key
+              key={runIndex}
+              className={`${run.isBold ? 'tw:font-bold' : ''} ${run.isItalic ? 'tw:italic' : ''}`}
+            >
+              {run.text}
+            </span>
+          ))
+        : comment.contents}
+    </p>
+  );
+}
+
+/**
+ * A comment's text being edited in place, with Save and Cancel (Ctrl+Enter, Esc). `'rich'` is the
+ * thread dialog's formatted box, started from the comment with its bold and italic.
+ */
+function CommentEditor({
+  kind,
+  comment,
+  text,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  kind: 'plain' | 'rich';
+  comment: ThreadComment;
+  text: string;
+  onChange: (patch: { text: string; rich?: readonly RichRun[] }) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  // React refs passed to DOM elements must be initialized with null, not undefined.
+  // eslint-disable-next-line no-null/no-null
+  const richRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = richRef.current;
+    if (!element) return;
+    element.replaceChildren(
+      ...(comment.rich ?? [{ text: comment.contents }]).map((run) => {
+        let node: Node = document.createTextNode(run.text);
+        if (run.isItalic) {
+          const italic = document.createElement('i');
+          italic.append(node);
+          node = italic;
+        }
+        if (run.isBold) {
+          const bold = document.createElement('b');
+          bold.append(node);
+          node = bold;
+        }
+        return node;
+      }),
+    );
+    element.focus();
+    // Filled once, when editing starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const saveReason = text.trim() ? undefined : STRINGS.typeFirst;
+  const onKeyDown = (event: KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancel();
+    } else if ((event.ctrlKey || event.altKey) && event.key === 'Enter' && !saveReason) {
+      event.preventDefault();
+      onSave();
+    }
+  };
+  return (
+    <div className="tw:space-y-2">
+      {kind === 'plain' ? (
+        <Textarea
+          aria-label={STRINGS.editComment}
+          className={`tw:min-h-16 tw:bg-background tw:text-sm ${WARNING_BORDER}`}
+          // The text being edited takes the typing at once, as Edit was pressed for it.
+          autoFocus
+          value={text}
+          onKeyDown={onKeyDown}
+          onChange={(event) => onChange({ text: event.target.value, rich: undefined })}
+        />
+      ) : (
+        <div
+          ref={richRef}
+          role="textbox"
+          tabIndex={0}
+          aria-multiline
+          aria-label={STRINGS.editComment}
+          contentEditable
+          suppressContentEditableWarning
+          className={`tw:min-h-16 tw:rounded-md tw:border tw:bg-background tw:p-2 tw:text-sm tw:whitespace-pre-wrap tw:outline-none ${WARNING_BORDER}`}
+          onKeyDown={onKeyDown}
+          onInput={(event) =>
+            onChange({
+              text: event.currentTarget.innerText,
+              rich: readRuns(event.currentTarget),
+            })
+          }
+        />
+      )}
+      <div className="tw:flex tw:justify-end tw:gap-2">
+        <Button variant="outline" size="sm" className="tw:h-7" onClick={onCancel}>
+          {STRINGS.cancel}
+        </Button>
+        <WithReason reason={saveReason}>
+          <Button size="sm" className="tw:h-7" disabled={!!saveReason} onClick={onSave}>
+            {STRINGS.save}
+          </Button>
+        </WithReason>
+      </div>
+    </div>
+  );
+}
+
+/** The text of a contentEditable reply as runs of bold and italic; line breaks kept. */
+export function readRuns(root: HTMLElement): RichRun[] {
+  const runs: RichRun[] = [];
+  const add = (text: string, isBold: boolean, isItalic: boolean) => {
+    const last = runs.at(-1);
+    if (last && !!last.isBold === isBold && !!last.isItalic === isItalic) last.text += text;
+    else runs.push({ text, isBold, isItalic });
+  };
+  const walk = (node: Node, isBold: boolean, isItalic: boolean) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      add(node.textContent ?? '', isBold, isItalic);
+      return;
+    }
+    if (!(node instanceof HTMLElement)) return;
+    if (node.tagName === 'BR') {
+      add('\n', isBold, isItalic);
+      return;
+    }
+    // A line the editor wraps in its own block starts on a new line.
+    if ((node.tagName === 'DIV' || node.tagName === 'P') && runs.length) add('\n', false, false);
+    const bold =
+      isBold ||
+      ['B', 'STRONG'].includes(node.tagName) ||
+      ['bold', '600', '700', '800', '900'].includes(node.style.fontWeight);
+    const italic =
+      isItalic || ['I', 'EM'].includes(node.tagName) || node.style.fontStyle === 'italic';
+    node.childNodes.forEach((child) => walk(child, bold, italic));
+  };
+  root.childNodes.forEach((child) => walk(child, false, false));
+  return runs;
 }
 
 // How changed words show, and whether a comment's changes since it was made show: one setting for
@@ -795,15 +1079,21 @@ export function AssignSelect({
   value,
   onChange,
   isSmall = false,
+  isLabelHiddenWhenNarrow = false,
 }: {
   id: string;
   value: string;
   onChange: (assignee: string) => void;
   isSmall?: boolean;
+  /** Hides "Assign to:" below a medium container width, before the row would wrap. */
+  isLabelHiddenWhenNarrow?: boolean;
 }) {
   return (
     <>
-      <Label htmlFor={id} className="tw:text-sm">
+      <Label
+        htmlFor={id}
+        className={`tw:text-sm ${isLabelHiddenWhenNarrow ? 'tw:hidden tw:@md:inline' : ''}`}
+      >
         {STRINGS.assignToLabel}
       </Label>
       <Select
@@ -812,6 +1102,7 @@ export function AssignSelect({
       >
         <SelectTrigger
           id={id}
+          aria-label={STRINGS.assignTo}
           title={STRINGS.assignToTooltip}
           className={`tw:bg-background ${isSmall ? 'tw:h-7 tw:w-36' : 'tw:h-8 tw:w-40'}`}
         >

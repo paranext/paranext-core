@@ -17,9 +17,11 @@ export type CommentThreadSummary = {
 
 /**
  * The tab a request came from: the Comments tab offers a big Back button to it (labelled "Back to "
- * and `label`, the tab's title) until the user moves on in the Comments list.
+ * and `label`, the tab's title) until the user moves on in the Comments list. Back ends any comment
+ * shown in the text, brings the tab forward, then calls `onReturn` (to show again what the user
+ * left there, such as a check's result).
  */
-export type CommentsReturnTo = { tabId: string; label: string };
+export type CommentsReturnTo = { tabId: string; label: string; onReturn?: () => void };
 
 /** What a bet asks of the Comments tab. */
 export type CommentRequest = (
@@ -32,7 +34,18 @@ export type CommentRequest = (
       /** Text to start the comment with, which the user can change before posting. */
       draft?: string;
     }
-  | { kind: 'show'; chapter: number; verse: number; threadId?: string }
+  | {
+      kind: 'show';
+      chapter: number;
+      verse: number;
+      /**
+       * The thread to select and show in the text. Without it (and without `selectFirst`) the
+       * Comments list only shows the verse's comments, and nothing is selected.
+       */
+      threadId?: string;
+      /** Selects the verse's first thread when no `threadId` is given. Defaults to false. */
+      selectFirst?: boolean;
+    }
 ) & { returnTo?: CommentsReturnTo };
 
 let summaries: readonly CommentThreadSummary[] = [];

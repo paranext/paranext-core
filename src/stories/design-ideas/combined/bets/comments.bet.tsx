@@ -101,6 +101,7 @@ import {
 } from './comments-in-text';
 import { CommentThreadDialog } from './comments-thread-dialog';
 import {
+  type CommentEdit,
   type CommentRequestToSave,
   type CommentsActions,
   type NewCommentDraft,
@@ -429,6 +430,8 @@ function CommentsController() {
   /** The thread "Open" shows in the thread dialog. */
   const [dialog, setDialog] = useState<{ threadId: string; key: number }>();
   const [newComment, setNewComment] = useState<NewCommentDraft>();
+  /** A comment of the user's own being edited in place, in the card or the thread dialog. */
+  const [edit, setEdit] = useState<CommentEdit>();
   const [lastTagId, setLastTagId] = useState(TAGS[0].id);
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
   /** Where a request from another bet came from, until the user moves on in the list. */
@@ -461,7 +464,7 @@ function CommentsController() {
     !!newComment &&
     !!newComment.text.trim() &&
     newComment.text.trim() !== tagOf(newComment.tagId).template.trim();
-  const isReplyPending = hasDraftText || isNewCommentTyped;
+  const isReplyPending = hasDraftText || isNewCommentTyped || !!edit;
   const heldRef = useRef(false);
   useEffect(() => {
     heldRef.current = isReplyPending;
@@ -657,20 +660,30 @@ function CommentsController() {
     setDialog({ threadId: thread.id, key: Date.now() });
   };
 
-  /** Shows a verse's comments: every comment on the current verse, the thread selected. */
-  const showVerse = (chapter: number, verse: number, threadId?: string) => {
+  /**
+   * Shows a verse's comments: every comment on the verse in the list. A given thread (or, asked
+   * for, the verse's first) is selected; otherwise nothing is.
+   */
+  const showVerse = (chapter: number, verse: number, threadId?: string, selectFirst = false) => {
     if (isHeld()) return;
     applyFilter({ notes: { kind: 'preset', id: 'all' }, verses: 'verse' });
     const onVerse = threads.filter(
       (thread) => thread.chapter === chapter && thread.verse === verse,
     );
-    const target = onVerse.find((thread) => thread.id === threadId) ?? onVerse[0];
-    if (!target) {
-      goTo({ book: COMBINED_BOOK, chapter, verse });
+    const target =
+      (threadId ? onVerse.find((thread) => thread.id === threadId) : undefined) ??
+      (selectFirst ? onVerse[0] : undefined);
+    if (target) {
+      select(target);
+      scrollToThread(target.id);
       return;
     }
-    select(target);
-    scrollToThread(target.id);
+    // Only the list: nothing is selected or shown in the text until the user picks a thread, and
+    // the editor stays where it is (with the asking bet's focus, if it has one).
+    setSelectedElsewhereId(undefined);
+    if (focus?.owner === OWNER) showProjectText();
+    if (onVerse[0]) scrollToThread(onVerse[0].id);
+    else goTo({ book: COMBINED_BOOK, chapter, verse });
   };
 
   const saveNew = (resolve: boolean) => {
@@ -836,6 +849,72 @@ function CommentsController() {
     );
   };
 
+  /** Edits a comment of the user's own in place, starting from its text. */
+  const startEdit = (threadId: string, commentId: string) => {
+    const comment = threads
+      .find((thread) => thread.id === threadId)
+      ?.comments.find((candidate) => candidate.id === commentId);
+    if (!comment || comment.user !== ME) return;
+    setEdit({ threadId, commentId, text: comment.contents, rich: comment.rich });
+  };
+  const saveEdit = () => {
+    if (!edit || !edit.text.trim()) return;
+    const isFormatted = !!edit.rich?.some((run) => run.isBold || run.isItalic);
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === edit.threadId
+          ? {
+              ...thread,
+              comments: thread.comments.map((comment) =>
+                comment.id === edit.commentId
+                  ? {
+                      ...comment,
+                      contents: edit.text.trim(),
+                      rich: isFormatted ? edit.rich : undefined,
+                      editedDate: nowIso(),
+                    }
+                  : comment,
+              ),
+            }
+          : thread,
+      ),
+    );
+    setEdit(undefined);
+  };
+  /**
+   * Deletes a comment of the user's own. The thread's only comment takes the thread with it; a
+   * reply that assigned, tagged or resolved the thread leaves it as the comments before it did.
+   */
+  const deleteComment = (threadId: string, commentId: string) => {
+    const thread = threads.find((candidate) => candidate.id === threadId);
+    const comment = thread?.comments.find((candidate) => candidate.id === commentId);
+    if (!thread || !comment || comment.user !== ME) return;
+    if (edit?.commentId === commentId) setEdit(undefined);
+    if (thread.comments.length === 1) {
+      setThreads((current) => current.filter((candidate) => candidate.id !== threadId));
+      setDraft(threadId, undefined);
+      if (dialog?.threadId === threadId) setDialog(undefined);
+      if (focus?.owner === OWNER && focus.cardId === threadId) showProjectText();
+      if (selectedElsewhereId === threadId) setSelectedElsewhereId(undefined);
+      return;
+    }
+    const comments = thread.comments.filter((candidate) => candidate.id !== commentId);
+    let { assignedUser, tagId, status } = thread;
+    if (comment.assignedUser !== undefined)
+      assignedUser = comments.findLast((c) => c.assignedUser !== undefined)?.assignedUser ?? '';
+    if (comment.tagAdded !== undefined)
+      tagId = comments.findLast((c) => c.tagAdded !== undefined)?.tagAdded ?? thread.tagId;
+    if (comment.status !== undefined)
+      status = comments.findLast((c) => c.status !== undefined)?.status ?? 'Todo';
+    setThreads((current) =>
+      current.map((candidate) =>
+        candidate.id === threadId
+          ? { ...candidate, comments, assignedUser, tagId, status }
+          : candidate,
+      ),
+    );
+  };
+
   // Requests from other bets, and Insert comment…'s shortcut, run against the current state. This
   // runs in the overlay, so it hears them whether or not the tab was ever shown.
   const handleRequest = (request: CommentRequest) => {
@@ -843,7 +922,7 @@ function CommentsController() {
     activateTab(COMMENTS_TAB_ID);
     if (request.kind === 'new')
       openNew(request.chapter, request.verse, request.anchorText, request.draft);
-    else showVerse(request.chapter, request.verse, request.threadId);
+    else showVerse(request.chapter, request.verse, request.threadId, request.selectFirst);
   };
   const insertAtSelection = () => {
     const selection = location.chapter === 1 ? selectionInProjectText() : undefined;
@@ -873,6 +952,11 @@ function CommentsController() {
     setNewComment: (patch) => setNewComment((current) => current && { ...current, ...patch }),
     saveNew,
     cancelNew,
+    startEdit,
+    setEdit: (patch) => setEdit((current) => current && { ...current, ...patch }),
+    saveEdit,
+    cancelEdit: () => setEdit(undefined),
+    deleteComment,
   };
   const insertAt = (target: EditorActionTarget) =>
     openNew(target.chapter, target.verse, target.selectedText?.trim() || undefined);
@@ -899,6 +983,11 @@ function CommentsController() {
       setNewComment: (...args) => latest.current.inTextActions.setNewComment(...args),
       saveNew: (...args) => latest.current.inTextActions.saveNew(...args),
       cancelNew: () => latest.current.inTextActions.cancelNew(),
+      startEdit: (...args) => latest.current.inTextActions.startEdit(...args),
+      setEdit: (...args) => latest.current.inTextActions.setEdit(...args),
+      saveEdit: () => latest.current.inTextActions.saveEdit(),
+      cancelEdit: () => latest.current.inTextActions.cancelEdit(),
+      deleteComment: (...args) => latest.current.inTextActions.deleteComment(...args),
     }),
     [],
   );
@@ -908,10 +997,11 @@ function CommentsController() {
       drafts,
       listedIds: listed.map((thread) => thread.id),
       newComment,
+      edit,
       isReplyPending,
       actions: liveActions,
     });
-  }, [threads, drafts, listed, newComment, isReplyPending, liveActions]);
+  }, [threads, drafts, listed, newComment, edit, isReplyPending, liveActions]);
   useEffect(() => () => publishCommentsLive(undefined), []);
   useEffect(
     () => subscribeToCommentRequests((request) => latest.current.handleRequest(request)),
@@ -998,9 +1088,13 @@ function CommentsController() {
     openThread: movingOn(openThread),
     returnTo,
     goBack: () => {
-      if (!returnTo) return;
+      if (!returnTo || isHeld()) return;
       setReturnTo(undefined);
+      // A comment shown in the text gives way, so what the other tab shows can take over.
+      if (focus?.owner === OWNER) showProjectText();
+      setSelectedElsewhereId(undefined);
       activateTab(returnTo.tabId);
+      returnTo.onReturn?.();
     },
   };
   useEffect(() => publishListView(view));

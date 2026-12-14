@@ -1,12 +1,24 @@
 /**
- * The Find bet: Simple's Find tab, where clicking a result dims (disabled style) every verse
- * outside the result — one verse, or the two a match runs across — and marks the match in the
- * project text. Clicking into the project text ends the dimming; the result keeps a muted
- * background as the last one selected. Replace is out of scope.
+ * The Find bet: Simple's Find tab with the real Find web view's Replace and filters. Clicking a
+ * result dims (disabled style) every verse outside the result — one verse, or the two a match runs
+ * across — and marks the match in the project text. Clicking into the project text ends the
+ * dimming; the result keeps a muted background as the last one selected.
  */
 import { FIND_WEBVIEW_TYPE } from '@shared/models/web-view.model';
-import { Button, Checkbox, Input, Label } from 'platform-bible-react';
-import { TextSearch, X } from 'lucide-react';
+import {
+  Button,
+  Checkbox,
+  Input,
+  Label,
+  sonner,
+  ToggleGroup,
+  ToggleGroupItem,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from 'platform-bible-react';
+import { ArrowRight, Info, Replace, ReplaceAll, TextSearch, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import {
@@ -15,23 +27,49 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import { COMBINED_BOOK, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import { BarStepButton } from '../combined-project-text.component';
+import {
+  FindFiltersPopover,
+  FindScopePopover,
+  type FindScope,
+  type SearchTextType,
+} from './find-options';
+import {
+  applyReplacements,
+  type FindMatch,
+  type FindSearchOptions,
+  findMatches,
+  type ReplaceOptions,
+  replacementFor,
+  type VersePart,
+} from './find-search';
+
+type FindMode = 'find' | 'replace';
 
 const STRINGS = {
   tabTitle: '%webView_find_title%',
   tabTooltip: 'Find',
+  findTab: 'Find',
+  replaceTab: 'Replace',
   searchPlaceholder: 'Find in project',
+  replacePlaceholder: 'Replace with…',
   clearSearch: 'Clear search',
-  matchCase: 'Match case',
-  wholeWord: 'Whole words only',
+  preserveCase: 'Preserve case',
+  preserveCaseTooltip:
+    'Adapts replacement to match original casing:\ngod → lord\nGOD → LORD\nGod → Lord',
+  replace: 'Replace',
+  replaceAll: 'Replace all',
+  replaceNeedsResult: 'Select a result to replace it',
+  replaceAllNeedsResults: 'No results to replace',
+  replacedToast: (count: number) => `Replaced ${count} in ${COMBINED_BOOK} ${COMBINED_CHAPTER}`,
   tryLabel: 'Try:',
-  resultCount: (count: number) =>
-    `${count} ${count === 1 ? 'result' : 'results'} in ${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}`,
+  resultCount: (count: number) => `${count} ${count === 1 ? 'result' : 'results'}`,
   countOfTotal: (index: number, total: number) => `${index + 1} of ${total}`,
   previousResult: 'Previous result',
   nextResult: 'Next result',
   noResults: 'No results',
+  invalidPattern: 'This regular expression is not valid',
   emptyQuery: 'Type to search the project',
   ellipsis: '…',
 };
@@ -44,68 +82,12 @@ const SUGGESTED_QUERIES = ['light', 'years , and let them', 'it was so. God call
 /** How many words of context a result card shows on each side of the match. */
 const CONTEXT_WORDS = 8;
 
-/** What a find result covers in one verse: its offsets in that verse's text. */
-type VersePart = { verse: number; start: number; end: number };
-
-type FindMatch = {
-  cardId: string;
-  /** One part, or one per verse when the match runs across a verse boundary. */
-  parts: VersePart[];
+const DEFAULT_OPTIONS: FindSearchOptions = {
+  shouldMatchCase: false,
+  wordRestriction: 'none',
+  ignoreWhitespaceDifferences: false,
+  isRegexAllowed: false,
 };
-
-/** Splits a match in the joined chapter into the part it covers in each verse. */
-function partsOfMatch(
-  verses: readonly string[],
-  verseStarts: readonly number[],
-  from: number,
-  to: number,
-): VersePart[] {
-  const parts: VersePart[] = [];
-  verses.forEach((text, index) => {
-    const verseStart = verseStarts[index];
-    const start = Math.max(from, verseStart) - verseStart;
-    const end = Math.min(to, verseStart + text.length) - verseStart;
-    if (end > start) parts.push({ verse: index + 1, start, end });
-  });
-  return parts;
-}
-
-/**
- * Searches the chapter as one string, verses joined by a space, so a match can run across a verse
- * boundary the way it reads in the editor.
- */
-function findMatches(
-  verses: readonly string[],
-  query: string,
-  shouldMatchCase: boolean,
-  isWholeWord: boolean,
-): FindMatch[] {
-  if (!query.trim()) return [];
-  const verseStarts: number[] = [];
-  let joined = '';
-  verses.forEach((text, index) => {
-    if (index > 0) joined += ' ';
-    verseStarts.push(joined.length);
-    joined += text;
-  });
-  const haystack = shouldMatchCase ? joined : joined.toLowerCase();
-  const needle = shouldMatchCase ? query : query.toLowerCase();
-  const isWordChar = (char: string | undefined) => !!char && /[\p{L}\p{N}]/u.test(char);
-
-  const matches: FindMatch[] = [];
-  let from = haystack.indexOf(needle);
-  while (from >= 0) {
-    const to = from + needle.length;
-    const isWordBounded = !isWordChar(haystack[from - 1]) && !isWordChar(haystack[to]);
-    if (!isWholeWord || isWordBounded) {
-      const parts = partsOfMatch(verses, verseStarts, from, to);
-      // The query's key is in the id, so a card from an earlier query never matches a new one.
-      matches.push({ cardId: `${needle}@${from}`, parts });
-    }
-    from = haystack.indexOf(needle, from + 1);
-  }
-  return matches;
-}
 
 /** The editor's mark for a match's part in one verse, at its exact offset. */
 function markFor(text: string, part: VersePart): TextMark {
@@ -134,8 +116,19 @@ function FindMark({ children }: { children: ReactNode }) {
   );
 }
 
-/** The match in context, with a verse number where it crosses into the next verse. */
-function ResultSnippet({ verses, match }: { verses: readonly string[]; match: FindMatch }) {
+/**
+ * The match in context, with a verse number where it crosses into the next verse. In Replace mode
+ * the match shows struck through, followed by what Replace would put in its place.
+ */
+function ResultSnippet({
+  verses,
+  match,
+  replacement,
+}: {
+  verses: readonly string[];
+  match: FindMatch;
+  replacement?: string;
+}) {
   const first = match.parts[0];
   const last = match.parts[match.parts.length - 1];
   const firstText = verses[first.verse - 1];
@@ -143,17 +136,31 @@ function ResultSnippet({ verses, match }: { verses: readonly string[]; match: Fi
   return (
     <p className="tw:font-serif tw:text-sm tw:leading-6">
       {wordsBefore(firstText.slice(0, first.start))}
-      {match.parts.map((part, index) => (
-        <span key={part.verse}>
-          {index > 0 && (
-            <>
-              {' '}
-              <sup className="tw:text-xs tw:text-muted-foreground">{part.verse}</sup>
-            </>
-          )}
-          <FindMark>{verses[part.verse - 1].slice(part.start, part.end)}</FindMark>
-        </span>
-      ))}
+      {match.parts.map((part, index) => {
+        const text = verses[part.verse - 1].slice(part.start, part.end);
+        return (
+          <span key={part.verse}>
+            {index > 0 && (
+              <>
+                {' '}
+                <sup className="tw:text-xs tw:text-muted-foreground">{part.verse}</sup>
+              </>
+            )}
+            {replacement === undefined ? (
+              <FindMark>{text}</FindMark>
+            ) : (
+              <del className="tw:rounded-sm tw:bg-destructive/15 tw:px-0.5 tw:text-muted-foreground">
+                {text}
+              </del>
+            )}
+          </span>
+        );
+      })}
+      {replacement !== undefined && replacement !== '' && (
+        <ins className="tw:rounded-sm tw:bg-primary/15 tw:px-0.5 tw:no-underline">
+          {replacement}
+        </ins>
+      )}
       {wordsAfter(lastText.slice(last.end))}
     </p>
   );
@@ -162,10 +169,12 @@ function ResultSnippet({ verses, match }: { verses: readonly string[]; match: Fi
 function FindResultCard({
   verses,
   match,
+  replacement,
   onSelect,
 }: {
   verses: readonly string[];
   match: FindMatch;
+  replacement?: string;
   onSelect: (match: FindMatch) => void;
 }) {
   const selection = useCardSelection('find', match.cardId);
@@ -190,25 +199,57 @@ function FindResultCard({
       <div className="tw:mb-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
         {verseRef(first, last)}
       </div>
-      <ResultSnippet verses={verses} match={match} />
+      <ResultSnippet verses={verses} match={match} replacement={replacement} />
     </button>
   );
 }
 
-function CombinedFindPanel() {
-  const { verses, focus, showFocus, showProjectText, lastCardIds, forgetLastCard } =
-    useCombinedEditor();
-  const [query, setQuery] = useState(DEFAULT_QUERY);
-  const [shouldMatchCase, setShouldMatchCase] = useState(false);
-  const [isWholeWord, setIsWholeWord] = useState(false);
-
-  const matches = useMemo(
-    () => findMatches(verses, query, shouldMatchCase, isWholeWord),
-    [verses, query, shouldMatchCase, isWholeWord],
+/**
+ * A button that may be disabled: the wrapper carries the reason, as a disabled button gets no
+ * pointer events to show a title of its own.
+ */
+function ReasonedButton({
+  disabledReason,
+  children,
+  ...buttonProps
+}: Parameters<typeof Button>[0] & { disabledReason?: string }) {
+  return (
+    <span title={disabledReason} className="tw:inline-flex">
+      <Button {...buttonProps} disabled={!!disabledReason}>
+        {children}
+      </Button>
+    </span>
   );
+}
+
+const TOGGLE_ITEM_CLASS_NAME =
+  'tw:h-7 tw:border tw:border-transparent tw:px-3 tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground';
+
+function CombinedFindPanel() {
+  const { verses, setVerseText, focus, showFocus, showProjectText, lastCardIds, forgetLastCard } =
+    useCombinedEditor();
+  const [mode, setMode] = useState<FindMode>('find');
+  const [query, setQuery] = useState(DEFAULT_QUERY);
+  const [replaceTerm, setReplaceTerm] = useState('');
+  const [preserveCase, setPreserveCase] = useState(false);
+  const [options, setOptions] = useState<FindSearchOptions>(DEFAULT_OPTIONS);
+  // Every option of these two gives the same results here: the sample has only verse text, and
+  // only Genesis 1 has any. They are kept so the controls read like the real Find's.
+  const [searchTextType, setSearchTextType] = useState<SearchTextType>('all');
+  const [scope, setScope] = useState<FindScope>('chapter');
+
+  const searchKey = `${query}|${JSON.stringify(options)}`;
+  const { matches, isInvalidPattern } = useMemo(
+    () => findMatches(verses, query, options, searchKey),
+    [verses, query, options, searchKey],
+  );
+  const replaceOptions: ReplaceOptions = {
+    replaceTerm,
+    isRegexAllowed: options.isRegexAllowed,
+    preserveCase,
+  };
 
   // A new search takes the user away from the result they were looking at.
-  const searchKey = `${query}|${shouldMatchCase}|${isWholeWord}`;
   const previousSearchKey = useRef(searchKey);
   useEffect(() => {
     if (previousSearchKey.current === searchKey) return;
@@ -223,15 +264,18 @@ function CombinedFindPanel() {
       forgetLastCard('find');
   }, [matches, lastFindCardId, forgetLastCard]);
 
-  /** Shows a result, with Previous and Next in the bar at the top of the project editor. */
-  function showMatch(index: number) {
-    const match = matches[index];
-    const step = (by: number) => showMatch((index + by + matches.length) % matches.length);
+  /**
+   * Shows a result, with Previous and Next in the bar at the top of the project editor. Takes the
+   * results and text it belongs to, so a replace can show the next result before its edit renders.
+   */
+  function showMatch(list: readonly FindMatch[], index: number, text: readonly string[]) {
+    const match = list[index];
+    const step = (by: number) => showMatch(list, (index + by + list.length) % list.length, text);
     showFocus({
       owner: 'find',
       cardId: match.cardId,
       range: { start: match.parts[0].verse, end: match.parts[match.parts.length - 1].verse },
-      marks: match.parts.map((part) => markFor(verses[part.verse - 1], part)),
+      marks: match.parts.map((part) => markFor(text[part.verse - 1], part)),
       endsOnClick: 'anywhere',
       toolbar: (
         <>
@@ -241,7 +285,7 @@ function CombinedFindPanel() {
             onClick={() => step(-1)}
           />
           <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
-            {STRINGS.countOfTotal(index, matches.length)}
+            {STRINGS.countOfTotal(index, list.length)}
           </span>
           <BarStepButton direction="next" label={STRINGS.nextResult} onClick={() => step(1)} />
         </>
@@ -255,54 +299,146 @@ function CombinedFindPanel() {
       showProjectText();
       return;
     }
-    showMatch(matches.indexOf(match));
+    showMatch(matches, matches.indexOf(match), verses);
   };
+
+  /** Writes the changed verses back to the project. */
+  const commit = (nextVerses: readonly string[]) =>
+    nextVerses.forEach((text, index) => {
+      if (text !== verses[index]) setVerseText(index + 1, text);
+    });
+
+  const currentMatch =
+    focus?.owner === 'find' ? matches.find((match) => match.cardId === focus.cardId) : undefined;
+
+  /** Replaces the shown result and moves on to the next one, as the real Find does. */
+  const replaceCurrent = () => {
+    if (!currentMatch) return;
+    const nextVerses = applyReplacements(verses, [currentMatch], replaceOptions);
+    commit(nextVerses);
+    const next = findMatches(nextVerses, query, options, searchKey).matches;
+    const resumeAt = currentMatch.from + replacementFor(currentMatch, replaceOptions).length;
+    const nextIndex = next.findIndex((match) => match.from >= resumeAt);
+    if (next.length === 0) showProjectText();
+    else showMatch(next, Math.max(nextIndex, 0), nextVerses);
+  };
+
+  const replaceAll = () => {
+    if (matches.length === 0) return;
+    commit(applyReplacements(verses, matches, replaceOptions));
+    if (focus?.owner === 'find') showProjectText();
+    sonner.success(STRINGS.replacedToast(matches.length));
+  };
+
+  let emptyMessage = STRINGS.emptyQuery;
+  if (isInvalidPattern) emptyMessage = STRINGS.invalidPattern;
+  else if (query.trim()) emptyMessage = STRINGS.noResults;
 
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <div className="tw:shrink-0 tw:space-y-3 tw:p-3">
-        <div className="tw:relative">
-          <TextSearch className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-1/2 tw:size-4 tw:-translate-y-1/2 tw:text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={STRINGS.searchPlaceholder}
-            className="tw:h-8 tw:w-full tw:ps-8 tw:pe-8 tw:font-serif"
+        <ToggleGroup
+          type="single"
+          value={mode}
+          onValueChange={(value) => {
+            if (value === 'find' || value === 'replace') setMode(value);
+          }}
+          className="tw:w-fit tw:rounded-lg tw:bg-muted tw:p-1"
+        >
+          <ToggleGroupItem value="find" className={TOGGLE_ITEM_CLASS_NAME}>
+            {STRINGS.findTab}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="replace" className={TOGGLE_ITEM_CLASS_NAME}>
+            {STRINGS.replaceTab}
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <div className="tw:flex tw:gap-2">
+          <div className="tw:relative tw:min-w-0 tw:flex-1">
+            <TextSearch className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-1/2 tw:size-4 tw:-translate-y-1/2 tw:text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={STRINGS.searchPlaceholder}
+              className="tw:h-8 tw:w-full tw:ps-8 tw:pe-8 tw:font-serif"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label={STRINGS.clearSearch}
+                title={STRINGS.clearSearch}
+                onClick={() => setQuery('')}
+                className="tw:absolute tw:end-2 tw:top-1/2 tw:-translate-y-1/2 tw:text-muted-foreground tw:hover:text-foreground"
+              >
+                <X className="tw:size-4" />
+              </button>
+            )}
+          </div>
+          <FindFiltersPopover
+            options={options}
+            onOptionsChange={setOptions}
+            searchTextType={searchTextType}
+            onSearchTextTypeChange={setSearchTextType}
           />
-          {query && (
-            <button
-              type="button"
-              aria-label={STRINGS.clearSearch}
-              title={STRINGS.clearSearch}
-              onClick={() => setQuery('')}
-              className="tw:absolute tw:end-2 tw:top-1/2 tw:-translate-y-1/2 tw:text-muted-foreground tw:hover:text-foreground"
-            >
-              <X className="tw:size-4" />
-            </button>
-          )}
         </div>
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2">
-          <div className="tw:flex tw:items-center tw:gap-2">
-            <Checkbox
-              id="combined-find-match-case"
-              checked={shouldMatchCase}
-              onCheckedChange={(checked) => setShouldMatchCase(checked === true)}
-            />
-            <Label htmlFor="combined-find-match-case" className="tw:text-sm tw:font-normal">
-              {STRINGS.matchCase}
-            </Label>
-          </div>
-          <div className="tw:flex tw:items-center tw:gap-2">
-            <Checkbox
-              id="combined-find-whole-word"
-              checked={isWholeWord}
-              onCheckedChange={(checked) => setIsWholeWord(checked === true)}
-            />
-            <Label htmlFor="combined-find-whole-word" className="tw:text-sm tw:font-normal">
-              {STRINGS.wholeWord}
-            </Label>
-          </div>
-        </div>
+        {mode === 'replace' && (
+          <>
+            <div className="tw:relative">
+              <ArrowRight className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-1/2 tw:size-4 tw:-translate-y-1/2 tw:text-muted-foreground" />
+              <Input
+                value={replaceTerm}
+                onChange={(event) => setReplaceTerm(event.target.value)}
+                placeholder={STRINGS.replacePlaceholder}
+                className="tw:h-8 tw:w-full tw:ps-8 tw:font-serif"
+              />
+            </div>
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
+              <div className="tw:flex tw:items-center tw:gap-2">
+                <Checkbox
+                  id="combined-find-preserve-case"
+                  checked={preserveCase}
+                  onCheckedChange={(checked) => setPreserveCase(checked === true)}
+                />
+                <Label htmlFor="combined-find-preserve-case" className="tw:text-sm tw:font-normal">
+                  {STRINGS.preserveCase}
+                </Label>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Info
+                        aria-hidden
+                        className="tw:size-3.5 tw:cursor-default tw:text-muted-foreground"
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="tw:max-w-xs tw:whitespace-pre-line">
+                        {STRINGS.preserveCaseTooltip}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
+              <div className="tw:flex tw:gap-2">
+                <ReasonedButton
+                  variant="outline"
+                  size="sm"
+                  onClick={replaceAll}
+                  disabledReason={matches.length === 0 ? STRINGS.replaceAllNeedsResults : undefined}
+                >
+                  <ReplaceAll className="tw:size-4" />
+                  {STRINGS.replaceAll}
+                </ReasonedButton>
+                <ReasonedButton
+                  size="sm"
+                  onClick={replaceCurrent}
+                  disabledReason={currentMatch ? undefined : STRINGS.replaceNeedsResult}
+                >
+                  <Replace className="tw:size-4" />
+                  {STRINGS.replace}
+                </ReasonedButton>
+              </div>
+            </div>
+          </>
+        )}
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:text-xs">
           <span className="tw:text-muted-foreground">{STRINGS.tryLabel}</span>
           {SUGGESTED_QUERIES.map((suggestion) => (
@@ -317,20 +453,33 @@ function CombinedFindPanel() {
             </Button>
           ))}
         </div>
-        {matches.length > 0 && (
-          <p className="tw:truncate tw:text-sm tw:text-muted-foreground">
-            {STRINGS.resultCount(matches.length)}
-          </p>
-        )}
+        <div className="tw:flex tw:min-w-0 tw:items-center tw:justify-between tw:gap-2">
+          <FindScopePopover scope={scope} onScopeChange={setScope} />
+          {matches.length > 0 && (
+            <span className="tw:shrink-0 tw:text-sm tw:text-muted-foreground tw:tabular-nums">
+              {STRINGS.resultCount(matches.length)}
+            </span>
+          )}
+        </div>
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:px-3 tw:pb-3">
         {matches.length === 0 ? (
           <p className="tw:py-8 tw:text-center tw:text-sm tw:font-light tw:text-muted-foreground">
-            {query.trim() ? STRINGS.noResults : STRINGS.emptyQuery}
+            {emptyMessage}
           </p>
         ) : (
           matches.map((match) => (
-            <FindResultCard key={match.cardId} verses={verses} match={match} onSelect={select} />
+            <FindResultCard
+              key={match.cardId}
+              verses={verses}
+              match={match}
+              replacement={
+                mode === 'replace' && (replaceTerm || preserveCase)
+                  ? replacementFor(match, replaceOptions)
+                  : undefined
+              }
+              onSelect={select}
+            />
           ))
         )}
       </div>
@@ -347,8 +496,11 @@ export const findBet: CombinedBet = {
     'Click a result in the Find tab: every verse outside it dims and the match is marked; a match ' +
     'that runs across a verse boundary (try “it was so. God called”) keeps both verses undimmed. ' +
     'Previous result and Next result sit in the bar at the top of the project editor. ' +
-    'Click into the project text to end the dimming — the result keeps a muted background as the ' +
-    'last one selected. Changing the search goes back to the project text.',
+    'Switch to Replace for a replace field, Preserve case, Replace (the shown result, then on to ' +
+    'the next) and Replace all; the results preview each replacement. The filters button holds ' +
+    'the real Find’s options — match content in, match boundaries, match case, whitespace ' +
+    'flexibility and regex — and “Showing” picks the scope. Options this Genesis 1 sample cannot ' +
+    'honour show disabled with the reason.',
   tabs: [
     {
       column: 'resources',

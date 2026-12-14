@@ -44,7 +44,12 @@ import {
   waitingChecks,
 } from './checking-assistant-store';
 import { ConfigureBasicChecksDialog } from './checking-assistant-configure-dialog';
-import { AnswerChip, ResultChip, useCheckingSelection } from './checking-assistant-question-card';
+import {
+  AnswerChip,
+  CHECKING_ASSISTANT_TAB_ID,
+  ResultChip,
+  useCheckingSelection,
+} from './checking-assistant-question-card';
 
 const STRINGS = {
   tabTitle: 'Checking Assistant',
@@ -58,7 +63,7 @@ const STRINGS = {
   more: 'More: Guidelines',
   runAiChecks: 'Run AI checks',
   runAiChecksTitle:
-    'Not part of this design sketch: the Assistant’s AI checks, which need the internet. Basic checks don’t.',
+    'Run AI checks. Not part of this design sketch: the Assistant’s AI checks, which need the internet. Basic checks don’t.',
   aiChapterStatus: 'AI checked today · 100 runs left',
   aiBookStatus: `${COMBINED_BOOK_NAME}: 1 of 50 chapters AI checked · None out of date`,
   configureAi: 'Configure',
@@ -344,10 +349,13 @@ function CheckingAssistantPanel() {
       <div className="tw:shrink-0 tw:space-y-2 tw:border-b tw:p-2">
         {/* One set of controls in two rows: when the tab is wide enough they reorder into one row,
             with the AI checks between the scope and Feedback. As the one row narrows, "Checking"
-            hides first (below @xl), then Feedback's text (below @lg); below @md it wraps again. */}
+            hides first (below @xl), then Feedback's text (below @lg), then Run AI checks' text
+            (below @md); below @sm it wraps into two rows, Feedback and ⋮ staying top right. */}
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-1.5 tw:gap-y-2">
-          <span className="tw:order-1 tw:flex tw:items-center tw:gap-1">
-            <span className="tw:text-sm tw:text-muted-foreground tw:@md:hidden tw:@xl:inline">
+          {/* In two rows the scope takes what the first row has left (a zero basis), so Feedback
+              and ⋮ never wrap away from the top right. */}
+          <span className="tw:order-1 tw:flex tw:min-w-0 tw:flex-1 tw:basis-0 tw:items-center tw:gap-1 tw:@sm:flex-none tw:@sm:basis-auto">
+            <span className="tw:truncate tw:text-sm tw:text-muted-foreground tw:@sm:hidden tw:@xl:inline">
               {STRINGS.checking}
             </span>
             <Select
@@ -363,7 +371,7 @@ function CheckingAssistantPanel() {
                 size="sm"
                 aria-label={STRINGS.scopeLabel}
                 title={STRINGS.scopeLabel}
-                className="tw:h-7 tw:w-auto tw:gap-1 tw:font-medium"
+                className="tw:h-7 tw:w-auto tw:min-w-0 tw:gap-1 tw:font-medium"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -373,40 +381,40 @@ function CheckingAssistantPanel() {
               </SelectContent>
             </Select>
           </span>
-          <span className="tw:order-2 tw:flex-1 tw:@md:hidden" />
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-disabled
-            aria-label={STRINGS.feedback}
-            title={STRINGS.feedbackTitle}
-            className="tw:order-3 tw:@md:order-6"
-          >
-            <MessageSquare />
-            <span className="tw:@md:hidden tw:@lg:inline">{STRINGS.feedback}</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-disabled
-            aria-label={STRINGS.more}
-            title={STRINGS.notInSketch}
-            className="tw:order-4 tw:@md:order-7"
-          >
-            <EllipsisVertical />
-          </Button>
-          <span className="tw:order-5 tw:basis-full tw:@md:hidden" />
+          <span className="tw:order-3 tw:flex tw:shrink-0 tw:items-center tw:gap-1.5 tw:@sm:order-6">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-disabled
+              aria-label={STRINGS.feedback}
+              title={STRINGS.feedbackTitle}
+            >
+              <MessageSquare />
+              <span className="tw:@sm:hidden tw:@lg:inline">{STRINGS.feedback}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-disabled
+              aria-label={STRINGS.more}
+              title={STRINGS.notInSketch}
+            >
+              <EllipsisVertical />
+            </Button>
+          </span>
+          <span className="tw:order-4 tw:basis-full tw:@sm:hidden" />
           <Button
             variant="outline"
             size="sm"
             aria-disabled
+            aria-label={STRINGS.runAiChecks}
             title={STRINGS.runAiChecksTitle}
-            className="tw:order-6 tw:@md:order-2"
+            className="tw:order-5 tw:@sm:order-2"
           >
             <Play />
-            {STRINGS.runAiChecks}
+            <span className="tw:@sm:hidden tw:@md:inline">{STRINGS.runAiChecks}</span>
           </Button>
-          <span className="tw:order-7 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground tw:@md:order-3">
+          <span className="tw:order-6 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground tw:@sm:order-3">
             {state.scope === 'book' ? STRINGS.aiBookStatus : STRINGS.aiChapterStatus}
           </span>
         </div>
@@ -470,8 +478,6 @@ function CheckingAssistantPanel() {
     </div>
   );
 }
-
-const CHECKING_ASSISTANT_TAB_ID = 'combined-checking-assistant-tab';
 
 export const checkingAssistantBet: CombinedBet = {
   id: 'checkingAssistant',

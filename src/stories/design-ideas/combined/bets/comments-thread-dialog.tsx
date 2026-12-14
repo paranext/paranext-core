@@ -52,12 +52,11 @@ import {
   LANGUAGES,
   PROJECT,
   refLabel,
-  type RichRun,
   tagChangeReason,
   tagOf,
   type Thread,
 } from './comments-data';
-import type { ReplyDraft } from './comments-live.store';
+import { type ReplyDraft, useCommentsLive } from './comments-live.store';
 import { ReattachDialog } from './comments-reattach';
 import {
   AnchorContext,
@@ -66,6 +65,7 @@ import {
   ConflictBody,
   DiffOptions,
   DiffText,
+  readRuns,
   SaveSplit,
   TagIcon,
   TagMenu,
@@ -83,10 +83,10 @@ const STRINGS = {
   close: 'Close',
   alreadyResolved: 'This comment is already resolved.',
   restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
-  discardLabel: 'Discard reply',
-  discardQuestion: 'Discard the reply you have not saved?',
+  discardLabel: 'Discard',
+  discardQuestion: 'Discard the reply or edit you have not saved?',
   keepEditing: 'Keep editing',
-  discardReply: 'Discard reply',
+  discardReply: 'Discard',
   tag: 'Tag:',
   changeTag: 'Change comment tag (Alt+T)',
   undo: 'Undo',
@@ -104,38 +104,6 @@ const STRINGS = {
   noOriginal: 'Original verse text not available',
   replyPlaceholder: 'Reply',
 };
-
-/** The text of a contentEditable reply as runs of bold and italic; line breaks kept. */
-function readRuns(root: HTMLElement): RichRun[] {
-  const runs: RichRun[] = [];
-  const add = (text: string, isBold: boolean, isItalic: boolean) => {
-    const last = runs.at(-1);
-    if (last && !!last.isBold === isBold && !!last.isItalic === isItalic) last.text += text;
-    else runs.push({ text, isBold, isItalic });
-  };
-  const walk = (node: Node, isBold: boolean, isItalic: boolean) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      add(node.textContent ?? '', isBold, isItalic);
-      return;
-    }
-    if (!(node instanceof HTMLElement)) return;
-    if (node.tagName === 'BR') {
-      add('\n', isBold, isItalic);
-      return;
-    }
-    // A line the editor wraps in its own block starts on a new line.
-    if ((node.tagName === 'DIV' || node.tagName === 'P') && runs.length) add('\n', false, false);
-    const bold =
-      isBold ||
-      ['B', 'STRONG'].includes(node.tagName) ||
-      ['bold', '600', '700', '800', '900'].includes(node.style.fontWeight);
-    const italic =
-      isItalic || ['I', 'EM'].includes(node.tagName) || node.style.fontStyle === 'italic';
-    node.childNodes.forEach((child) => walk(child, bold, italic));
-  };
-  root.childNodes.forEach((child) => walk(child, false, false));
-  return runs;
-}
 
 /** A toolbar button with its tooltip; `reason` disables it and says why. */
 function ToolButton({
@@ -196,6 +164,8 @@ export function CommentThreadDialog({
 }) {
   const { verses } = useCombinedEditor();
   const { isChangesShown } = useDiffOptions();
+  const live = useCommentsLive();
+  const isEditing = live?.edit?.threadId === thread.id;
   const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
   const [isMoreShown, setIsMoreShown] = useState(false);
   const [isTagMenuOpen, setIsTagMenuOpen] = useState(false);
@@ -226,7 +196,7 @@ export function CommentThreadDialog({
   else if (thread.chapter !== 1) reattachReason = STRINGS.reattachNoText;
 
   const requestClose = () => {
-    if (hasText) setIsConfirmingDiscard(true);
+    if (hasText || isEditing) setIsConfirmingDiscard(true);
     else onClose();
   };
   const readReply = (patch: Partial<ReplyDraft> = {}) => {
@@ -386,6 +356,7 @@ export function CommentThreadDialog({
           )}
           <CommentRows
             thread={thread}
+            editor="rich"
             hasAuthorColumn
             conflictBody={
               thread.type === 'Conflict' ? (
@@ -453,6 +424,7 @@ export function CommentThreadDialog({
               variant="destructive"
               onClick={() => {
                 onDraft(undefined);
+                if (isEditing) live?.actions.cancelEdit();
                 onClose();
               }}
             >

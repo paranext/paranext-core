@@ -41,6 +41,8 @@ export type ThreadComment = {
   rich?: readonly RichRun[];
   /** The language the comment is written in, when it is not the project's interface language. */
   language?: string;
+  /** When its author last changed its text. */
+  editedDate?: string;
   assignedUser?: string;
   tagAdded?: number;
   status?: 'Todo' | 'Resolved';

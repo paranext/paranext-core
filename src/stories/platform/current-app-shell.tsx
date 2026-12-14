@@ -564,7 +564,7 @@ export function CurrentAppToolbar({
         {!referenceControlsSlot && (
           // A disabled control gets no pointer events, so the span carries its tooltip.
           <span
-            className="tw:inline-flex tw:min-w-0"
+            className="tw:inline-flex tw:shrink-0"
             title={isScrRefDisabled ? scrRefDisabledReason : undefined}
           >
             <BookChapterControl

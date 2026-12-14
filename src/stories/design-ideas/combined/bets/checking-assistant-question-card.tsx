@@ -37,6 +37,9 @@ import {
 } from './checking-assistant-store';
 import { BarStepButton } from '../combined-project-text.component';
 
+/** The Checking Assistant tab's id, which the Comments tab's Back button returns to. */
+export const CHECKING_ASSISTANT_TAB_ID = 'combined-checking-assistant-tab';
+
 const STRINGS = {
   whyTheAssistantAsks: 'Why the Assistant asks',
   setting: 'Setting:',
@@ -64,8 +67,9 @@ const STRINGS = {
   // Previous and Next wrap around, so they are disabled only when nothing else is left.
   noOtherResults: 'No other results left to answer',
   previous: 'Previous result',
-  newComment: 'New comment',
-  showComments: 'Show comments',
+  insertComment: 'Insert comment',
+  showComments: (count: number) => `Show comments (${count})`,
+  returnLabel: 'Checking Assistant',
   more: (count: number) => (count === 1 ? '1 more to answer' : `${count} more to answer`),
   noneLeft: 'Nothing else to answer',
 };
@@ -191,6 +195,7 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
   const lists = useCheckingLists(store);
   const [isWhyOpen, setIsWhyOpen] = useState(false);
   const commentSummaries = useCommentSummaries();
+  const { open } = useCheckingSelection(store);
   const result = resultById(resultId);
   if (!result) return undefined;
 
@@ -200,7 +205,13 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
   const verseText = verses[result.verse - 1] ?? '';
   const fix = result.kind === 'basic' ? result.fix : result.suggestion;
   const canApplyFix = !!fix && verseText.includes(fix.from);
-  const hasComments = threadsOnVerse(commentSummaries, 1, result.verse).length > 0;
+  const commentCount = threadsOnVerse(commentSummaries, 1, result.verse).length;
+  // The Comments tab's Back button brings this result back open in the editor.
+  const returnTo = {
+    tabId: CHECKING_ASSISTANT_TAB_ID,
+    label: STRINGS.returnLabel,
+    onReturn: () => open(result),
+  };
 
   const setAnswer = (value: ResultAnswer) =>
     store.update((current) => {
@@ -351,47 +362,35 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
               ) : (
                 <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.editAbove}</span>
               ))}
-            {hasComments ? (
+            {commentCount > 0 && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() =>
-                  requestComments({
-                    kind: 'show',
-                    chapter: 1,
-                    verse: result.verse,
-                    returnTo: {
-                      tabId: 'combined-checking-assistant-tab',
-                      label: 'Checking Assistant',
-                    },
-                  })
+                  requestComments({ kind: 'show', chapter: 1, verse: result.verse, returnTo })
                 }
               >
                 <MessagesSquare />
-                {STRINGS.showComments}
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  requestComments({
-                    kind: 'new',
-                    chapter: 1,
-                    verse: result.verse,
-                    anchorText: result.mark,
-                    draft: result.question,
-                    returnTo: {
-                      tabId: 'combined-checking-assistant-tab',
-                      label: 'Checking Assistant',
-                    },
-                  })
-                }
-              >
-                <MessageSquarePlus />
-                {STRINGS.newComment}
+                {STRINGS.showComments(commentCount)}
               </Button>
             )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                requestComments({
+                  kind: 'new',
+                  chapter: 1,
+                  verse: result.verse,
+                  anchorText: result.mark,
+                  draft: result.question,
+                  returnTo,
+                })
+              }
+            >
+              <MessageSquarePlus />
+              {STRINGS.insertComment}
+            </Button>
           </Block>
         )}
         {appliedFix && (

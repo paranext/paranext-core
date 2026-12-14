@@ -34,6 +34,14 @@ export type NewCommentDraft = {
   assign: string;
 };
 
+/** A comment of the user's own being edited in place: its new text, with its formatting. */
+export type CommentEdit = {
+  threadId: string;
+  commentId: string;
+  text: string;
+  rich?: readonly RichRun[];
+};
+
 /** What a save adds to a thread: a comment, an assignment, a tag, and whether it resolves. */
 export type CommentRequestToSave = {
   text: string;
@@ -60,6 +68,12 @@ export type CommentsActions = {
   saveNew: (resolve: boolean) => void;
   /** Drops the new comment and goes back to the project text. */
   cancelNew: () => void;
+  startEdit: (threadId: string, commentId: string) => void;
+  setEdit: (patch: Partial<Pick<CommentEdit, 'text' | 'rich'>>) => void;
+  saveEdit: () => void;
+  cancelEdit: () => void;
+  /** Deletes a comment of the user's own; the thread's only comment takes the thread with it. */
+  deleteComment: (threadId: string, commentId: string) => void;
 };
 
 export type CommentsLive = {
@@ -68,7 +82,9 @@ export type CommentsLive = {
   /** The threads the Comments list shows, in its order. */
   listedIds: readonly string[];
   newComment: NewCommentDraft | undefined;
-  /** Whether unsent text (a reply or a new comment) holds the editor where it is. */
+  /** The comment being edited in place, if one is. */
+  edit: CommentEdit | undefined;
+  /** Whether unsent text (a reply, a new comment or an edit) holds the editor where it is. */
   isReplyPending: boolean;
   actions: CommentsActions;
 };
