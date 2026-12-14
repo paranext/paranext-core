@@ -21,7 +21,7 @@ connect the Atlassian tools and rerun" — and stop.
 - An older `/investigate-prd` brief works too: its **Proposed work items** are the scopes, its
   **Requirement coverage** the coverage, its **Questions for the product owner** the questions for
   the APM, and its §2 **Jira** line the existing tickets. It has no status line, so ask.
-- A scope with a `Waits on: Q-n` whose question (in **Questions for the APM**) is still open: point
+- A scope with a `Waits on: Q-n` whose question (under **Questions**, for the APM) is still open: point
   at it and confirm the pod really wants that scope's ticket now. Questions that only affect details
   inside a scope are fine — carry them into that scope's description.
 
@@ -97,8 +97,8 @@ readable top is in addition to the detail below, never a replacement for it.
    so re-run soon after a crash.
 
    **Ask the shape**, every run and with no default (see **Target shape**). An open ticket of any
-   type that already *is* this whole bet — an epic, or a ticket that stands for it — is a candidate
-   parent; read each candidate through `executeRead` (`getJiraIssue`, `responseFields:
+   type that already *is* this whole bet — an epic, or a ticket that stands for it, such as one the
+   kickoff file's **What already exists** marks as a parent candidate — is a candidate parent; read each candidate through `executeRead` (`getJiraIssue`, `responseFields:
    ["fields.issuetype.name", "fields.issuetype.hierarchyLevel", "fields.status.statusCategory.name",
    "fields.assignee", "fields.reporter"]`) and offer only those that can take children:
    `hierarchyLevel` `1` (Epic) takes Combined children, `0` (Combined, Dev Task, UX Task, Bug) takes
