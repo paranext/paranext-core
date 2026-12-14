@@ -9,7 +9,12 @@ import {
   useRef,
 } from 'react';
 import { DockContextType } from 'rc-dock';
-import { formatReplacementString, isLocalizeKey, LocalizeKey } from 'platform-bible-utils';
+import {
+  formatReplacementString,
+  isLocalizeKey,
+  LocalizeKey,
+  resolveLocalizedString,
+} from 'platform-bible-utils';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import { PowerTabOverflowMenu } from './power-tab-overflow-menu.component';
 import { PaneTab } from './power-tab.types';
@@ -110,7 +115,7 @@ export function PowerTabNavList({
   );
   const [localizedStrings] = useLocalizedStrings(localizeKeys);
   const titles = titleTexts.map((text) =>
-    isLocalizeKey(text) ? (localizedStrings[text] ?? '') : text,
+    isLocalizeKey(text) ? resolveLocalizedString(localizedStrings[text], '') : text,
   );
 
   const foundActiveIndex = tabs.findIndex((tab) => tab.key === activeKey);
@@ -205,6 +210,10 @@ export function PowerTabNavList({
     event.stopPropagation();
   };
 
+  // The bar is one Tab stop: the active tab, or the first drawn tab when none of them is active.
+  // Arrow keys, Home and End move between the tabs.
+  const tabStopKey = shownTabs.some((tab) => tab.key === activeKey) ? activeKey : shownTabs[0]?.key;
+
   const renderTab = (tab: PaneTab) => {
     const isActive = tab.key === activeKey;
     const activate = (event: SyntheticEvent) => onTabClick(tab.key, event);
@@ -224,7 +233,10 @@ export function PowerTabNavList({
           id={id ? `${id}-tab-${tab.key}` : undefined}
           className="dock-tab-btn"
           aria-controls={id ? `${id}-panel-${tab.key}` : undefined}
-          tabIndex={0}
+          // The tab's place among all tabs of the group, not only the drawn ones
+          aria-posinset={tabs.indexOf(tab) + 1}
+          aria-setsize={tabs.length}
+          tabIndex={tab.key === tabStopKey ? 0 : -1}
           onClick={(event) => {
             event.stopPropagation();
             activate(event);
@@ -285,6 +297,7 @@ export function PowerTabNavList({
           moreIcon={moreIcon}
           popupClassName={popupClassName}
           onSelectTab={onTabClick}
+          focusTab={focusTabButton}
         />
       )}
 

@@ -39,7 +39,8 @@
  *    name too, and the list keeps group order with a divider where the bar's tabs sit; the arrow
  *    keys, Home and End walk every tab of the group, listed ones included; widening brings in the
  *    next tab to the right, or to the left when the run already ends at the last tab, at the same
- *    width either way.
+ *    width either way. The bar is one Tab stop (the active tab), and a tab picked from the list by
+ *    keyboard takes focus.
  * 3. Closing, switching and moving tabs. In the overflow list: every row's close button shows without
  *    hovering, at the row's far end; the arrow keys move a visible highlight through the rows, and
  *    Left and Right switch no tab and keep focus in the list; closing the list hands focus back to
@@ -696,6 +697,42 @@ test.describe('crowded Power-mode tab bar', () => {
     });
 
     await test.step('activate tab 1 from the list: the run slides back to 1–4', async () => {
+      await activateTab(page, t[0]);
+      await expectRun('tab 1 active again', 0, 0);
+    });
+
+    await test.step('the bar is one Tab stop: only the active tab, and a keyboard pick lands focus on the picked tab', async () => {
+      await activateTab(page, t[0]);
+      await expectRun('tab 1 active', 0, 0);
+      const stops = await panelLocator(page, panelId)
+        .locator('.dock-nav-list .dock-tab-btn[tabindex="0"]')
+        .evaluateAll((buttons) =>
+          buttons.map(
+            (button) =>
+              button.querySelector('[data-web-view-id]')?.getAttribute('data-web-view-id') ?? '',
+          ),
+        );
+      expect(stops, 'the only tab with tabindex 0').toEqual([t[0]]);
+
+      // Tab from the active tab leaves the tab buttons: the next stop is not another tab of the bar
+      await tabButton(page, t[0]).focus();
+      await page.keyboard.press('Tab');
+      expect(await focusedTabId(page), 'Tab does not step to another tab').toBeUndefined();
+
+      // Pick the first listed tab with the keyboard: it comes into the bar and takes focus
+      const list = await openOverflowList(page, panelId);
+      const [picked] = await listedTabs(page);
+      await list.press('ArrowDown');
+      await expect(
+        page.locator(`${OPEN_OVERFLOW_LIST} li[data-highlighted] [data-web-view-id="${picked}"]`),
+        'the first listed tab is highlighted',
+      ).toHaveCount(1);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => focusedTabId(page), 'focus on the picked tab').toBe(picked);
+      await expect(
+        panelLocator(page, panelId).locator('.dock-nav-list').locator(tabButton(page, picked)),
+        'the picked tab is drawn in the bar',
+      ).toHaveCount(1);
       await activateTab(page, t[0]);
       await expectRun('tab 1 active again', 0, 0);
     });

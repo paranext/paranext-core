@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -98,6 +98,7 @@ function renderStrip(
         // for its panel, whose React click handler sits above the bar
         {
           className: 'dock-bar',
+          role: 'tablist',
           onClick: onAncestorClick,
           onKeyDown: (event: { key: string }) => keysReachingBar.push(event.key),
         },
@@ -615,12 +616,10 @@ describe('PowerTabNavList', () => {
       renderStrip();
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       await user.click(screen.getByRole('button', { name: /^More tabs/ }));
-      const row = document.querySelector('.dock-dropdown li[data-tab-key="t6"]');
-      if (!row) throw new Error('no row for t6');
 
-      // A pick with the pointer: the pointer ends up where the row was, never on the button, so a
+      // Closed with no pick: the pointer is wherever the list was used, never on the button, so a
       // tooltip opened by the returning focus would get no pointer leave to close it
-      await user.click(row);
+      await user.keyboard('{Escape}');
 
       expect(document.querySelector('.dock-dropdown')).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole('button', { name: /^More tabs/ }));
@@ -712,6 +711,134 @@ describe('PowerTabNavList', () => {
       expect(divider).toHaveAttribute('aria-hidden', 'true');
       expect(divider).not.toHaveAttribute('role', 'menuitem');
       expect(screen.getAllByRole('menuitem')).toHaveLength(4);
+    });
+  });
+
+  describe('accessibility', () => {
+    it('gives each shown tab its position among all tabs of the group', () => {
+      navWidth = navWidthFor(4);
+      const { container, rerenderWith } = renderStrip();
+      // The run slides to t3 to t6 as t6 becomes active
+      rerenderWith({ activeKey: 't6' });
+
+      expect(barKeys(container)).toEqual(['t3', 't4', 't5', 't6']);
+      const button = container.querySelector('[data-tab-key="t4"] > .dock-tab-btn');
+      expect(button).toHaveAttribute('aria-posinset', '4');
+      expect(button).toHaveAttribute('aria-setsize', '8');
+    });
+
+    it("is owned by rc-dock's tab bar, adding no tab list of its own", () => {
+      navWidth = navWidthFor(4);
+      const { container } = renderStrip();
+
+      expect(container.querySelector('.dock-nav')).not.toHaveAttribute('role');
+      const bar = container.querySelector('.dock-bar');
+      container.querySelectorAll('.dock-tab-btn').forEach((button) => {
+        expect(button.closest('[role="tablist"]')).toBe(bar);
+      });
+      expect(screen.getAllByRole('tablist')).toHaveLength(1);
+    });
+
+    it('makes only the active tab a Tab stop', () => {
+      navWidth = 2000;
+      const { container } = renderStrip({ activeKey: 't3' });
+
+      const tabIndexes = Array.from(container.querySelectorAll('.dock-tab-btn')).map((button) =>
+        button.getAttribute('tabindex'),
+      );
+      expect(tabIndexes).toEqual(['-1', '-1', '0', '-1', '-1', '-1', '-1', '-1']);
+    });
+
+    it('makes the first shown tab the Tab stop when no shown tab is active', () => {
+      navWidth = navWidthFor(4);
+      // The active tab is not in the group, so the run starts at the first tab
+      const { container } = renderStrip({ activeKey: 'gone' });
+
+      const tabIndexes = Array.from(container.querySelectorAll('.dock-tab-btn')).map((button) =>
+        button.getAttribute('tabindex'),
+      );
+      expect(tabIndexes).toEqual(['0', '-1', '-1', '-1']);
+    });
+  });
+
+  describe('focus after the overflow list closes', () => {
+    const tabButton = (key: string) =>
+      document.querySelector(`.dock-nav-list [data-tab-key="${key}"] > .dock-tab-btn`);
+
+    it('moves focus to the tab picked from the list with the keyboard', async () => {
+      navWidth = navWidthFor(4);
+      // The bar draws t1 to t4; t6 is listed and becomes drawn once the parent activates it
+      const { rerenderWith } = renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(screen.getByRole('button', { name: /^More tabs/ }));
+      const row = document.querySelector<HTMLElement>('.dock-dropdown li[data-tab-key="t6"]');
+      if (!row) throw new Error('no row for t6');
+      act(() => row.focus());
+
+      await user.keyboard('{Enter}');
+      rerenderWith({ activeKey: 't6' });
+
+      await waitFor(() => expect(document.activeElement).toBe(tabButton('t6')));
+    });
+
+    it('moves focus to the tab picked from the list with the pointer', async () => {
+      navWidth = navWidthFor(4);
+      const { rerenderWith } = renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(screen.getByRole('button', { name: /^More tabs/ }));
+      const row = document.querySelector('.dock-dropdown li[data-tab-key="t6"]');
+      if (!row) throw new Error('no row for t6');
+
+      await user.click(row);
+      rerenderWith({ activeKey: 't6' });
+
+      await waitFor(() => expect(document.activeElement).toBe(tabButton('t6')));
+    });
+
+    it('returns focus to the overflow button on Escape after an earlier pick', async () => {
+      navWidth = navWidthFor(4);
+      const { rerenderWith } = renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(screen.getByRole('button', { name: /^More tabs/ }));
+      const row = document.querySelector('.dock-dropdown li[data-tab-key="t6"]');
+      if (!row) throw new Error('no row for t6');
+      await user.click(row);
+      rerenderWith({ activeKey: 't6' });
+      await waitFor(() => expect(document.activeElement).toBe(tabButton('t6')));
+
+      await user.click(screen.getByRole('button', { name: /^More tabs/ }));
+      await user.keyboard('{Escape}');
+
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: /^More tabs/ })),
+      );
+    });
+
+    it('does not take focus for a pick while another frame holds focus', async () => {
+      navWidth = navWidthFor(4);
+      const { rerenderWith } = renderStrip();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(screen.getByRole('button', { name: /^More tabs/ }));
+      const row = document.querySelector('.dock-dropdown li[data-tab-key="t6"]');
+      if (!row) throw new Error('no row for t6');
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+      await user.click(row);
+      rerenderWith({ activeKey: 't6' });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100);
+        });
+      });
+
+      expect(
+        focus.mock.contexts.filter(
+          (element) => element instanceof Element && element.matches('.dock-tab-btn'),
+        ),
+      ).toEqual([]);
+      frame.remove();
     });
   });
 

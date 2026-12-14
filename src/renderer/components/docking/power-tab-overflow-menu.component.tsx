@@ -5,6 +5,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  isRunningInWebView,
+  shouldSuppressFocusReturn,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -28,6 +30,8 @@ type PowerTabOverflowMenuProps = {
   popupClassName?: string;
   /** Called when a row is chosen */
   onSelectTab: (key: string, event: Event) => void;
+  /** Moves focus to a tab once it is drawn in the bar; called for the tab picked from the list */
+  focusTab: (key: string) => void;
 };
 
 /**
@@ -43,6 +47,7 @@ export function PowerTabOverflowMenu({
   moreIcon,
   popupClassName,
   onSelectTab,
+  focusTab,
 }: PowerTabOverflowMenuProps) {
   const [isListOpen, setIsListOpen] = useState(false);
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
@@ -51,16 +56,26 @@ export function PowerTabOverflowMenu({
   // focus as a reason to open, but the pointer is wherever the list was used, so no pointer leave
   // would ever close that tooltip again; its request to open is ignored meanwhile.
   const isFocusReturningFromListRef = useRef(false);
+  // The tab picked from the list being closed, if any; cleared whenever the list opens
+  const pickedKeyRef = useRef<string | undefined>(undefined);
   // Runs just before Radix moves focus back to the button, if it does (it does not after a press
   // outside the list), and in the same task: the flag is cleared once that task's synchronous work
   // is done, so a later focus or hover always shows the tooltip
-  const onListCloseAutoFocus = () => {
+  const onListCloseAutoFocus = (event: Event) => {
+    const pickedKey = pickedKeyRef.current;
+    if (pickedKey !== undefined) {
+      // A pick sends focus to the picked tab instead of the button
+      event.preventDefault();
+      if (!shouldSuppressFocusReturn(document, isRunningInWebView())) focusTab(pickedKey);
+      return;
+    }
     isFocusReturningFromListRef.current = true;
     queueMicrotask(() => {
       isFocusReturningFromListRef.current = false;
     });
   };
   const setListOpen = (open: boolean) => {
+    if (open) pickedKeyRef.current = undefined;
     // A request to open the tooltip while the list was open must not take effect once it closes
     if (!open) setIsTooltipOpen(false);
     setIsListOpen(open);
@@ -139,7 +154,13 @@ export function PowerTabOverflowMenu({
             {listedTabs.map((tab, index) => (
               <Fragment key={tab.key}>
                 {index === listedBeforeRunCount && divider}
-                <DropdownMenuItem asChild onSelect={(event) => onSelectTab(tab.key, event)}>
+                <DropdownMenuItem
+                  asChild
+                  onSelect={(event) => {
+                    pickedKeyRef.current = tab.key;
+                    onSelectTab(tab.key, event);
+                  }}
+                >
                   <li className="dock-dropdown-menu-item" data-tab-key={tab.key}>
                     {tab.header}
                   </li>
