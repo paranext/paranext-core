@@ -103,8 +103,6 @@ export type EditorTakeover = {
   actions?: ReactNode;
   /** The bar's ✕ tooltip, "Close …" (e.g. "Close occurrences"). Defaults to "Close". */
   closeLabel?: string;
-  /** When the bar is wide enough, the ✕ shows `closeLabel` as its text too. */
-  isCloseLabelShown?: boolean;
   /** Previous and Next at the bar's ends, around the title, as in the other bars. */
   previous?: TakeoverStep;
   next?: TakeoverStep;

@@ -18,11 +18,12 @@ import {
 import {
   CircleAlert,
   CircleCheck,
-  Ellipsis,
+  EllipsisVertical,
   MessageSquare,
   Play,
   Settings,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
@@ -62,7 +63,7 @@ const STRINGS = {
   aiBookStatus: `${COMBINED_BOOK_NAME}: 1 of 50 chapters AI checked · None out of date`,
   configureAi: 'Configure',
   configureAiTitle:
-    'Not part of this design sketch: the Assistant’s own Configure. Basic checks has its own Configure Basic Checks button.',
+    'Configure. Not part of this design sketch: the Assistant’s own Configure. Basic checks has its own Configure Basic Checks button.',
   basicTile: 'Basic results',
   basicTileTitle:
     'Basic check results still to answer. Paratext’s own rules for repeated words, punctuation, characters and numbering. They run on their own as you edit.',
@@ -72,6 +73,7 @@ const STRINGS = {
   setupIssues: (count: number) =>
     `The Assistant found ${count === 1 ? '1 issue' : `${count} issues`} in the Basic Checks setup.`,
   reviewIssues: 'Review issues',
+  hideMessage: 'Hide this message',
   setupOk: 'Basic Checks setup has no issues.',
   noChecksOn: 'No Basic checks are switched on.',
   configureBasicChecks: 'Configure Basic Checks',
@@ -177,7 +179,16 @@ function ResultCard({ store, result }: { store: CheckingStore; result: CheckingR
 }
 
 /** The status line for the Basic checks setup: one button, by state, into Configure Basic Checks. */
-function SetupStatusLine({ store }: { store: CheckingStore }) {
+function SetupStatusLine({
+  store,
+  isClosed,
+  onClose,
+}: {
+  store: CheckingStore;
+  /** The setup-issues message was closed into the icon beside the tiles. */
+  isClosed: boolean;
+  onClose: () => void;
+}) {
   const state = useCheckingState(store);
   const issues = openSetupIssues(state);
   const waiting = waitingChecks(state);
@@ -208,6 +219,15 @@ function SetupStatusLine({ store }: { store: CheckingStore }) {
         <Button variant="secondary" size="sm" onClick={() => openConfigure('issues')}>
           {STRINGS.reviewIssues}
         </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={STRINGS.hideMessage}
+          title={STRINGS.hideMessage}
+          onClick={onClose}
+        >
+          <X />
+        </Button>
       </>
     );
   else
@@ -226,6 +246,8 @@ function SetupStatusLine({ store }: { store: CheckingStore }) {
 
   const setRunAnyway = (isRunAnyway: boolean) =>
     store.update((current) => ({ ...current, isRunAnyway }));
+  // Only the setup-issues message closes; the quiet states stay, as they hold Configure Basic Checks.
+  if (isClosed && issues.length > 0) return undefined;
   return (
     // A banner across the whole tab, set apart from the result cards below it.
     <div
@@ -301,6 +323,8 @@ function CheckingAssistantPanel() {
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);
   const { lastCardIds, forgetLastCard } = useCombinedEditor();
+  const [isSetupMessageClosed, setIsSetupMessageClosed] = useState(false);
+  const setupIssueCount = openSetupIssues(state).length;
 
   // The last result stays marked only while the checks still find it.
   const lastCardId = lastCardIds.checkingAssistant;
@@ -319,10 +343,13 @@ function CheckingAssistantPanel() {
     <div className="tw:@container tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <div className="tw:shrink-0 tw:space-y-2 tw:border-b tw:p-2">
         {/* One set of controls in two rows: when the tab is wide enough they reorder into one row,
-            with the AI checks between the scope and Feedback. */}
+            with the AI checks between the scope and Feedback. As the one row narrows, "Checking"
+            hides first (below @xl), then Feedback's text (below @lg); below @md it wraps again. */}
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-1.5 tw:gap-y-2">
           <span className="tw:order-1 tw:flex tw:items-center tw:gap-1">
-            <span className="tw:text-sm tw:text-muted-foreground">{STRINGS.checking}</span>
+            <span className="tw:text-sm tw:text-muted-foreground tw:@md:hidden tw:@xl:inline">
+              {STRINGS.checking}
+            </span>
             <Select
               value={state.scope}
               onValueChange={(scope) =>
@@ -346,16 +373,17 @@ function CheckingAssistantPanel() {
               </SelectContent>
             </Select>
           </span>
-          <span className="tw:order-2 tw:flex-1 tw:@2xl:hidden" />
+          <span className="tw:order-2 tw:flex-1 tw:@md:hidden" />
           <Button
             variant="ghost"
             size="sm"
             aria-disabled
+            aria-label={STRINGS.feedback}
             title={STRINGS.feedbackTitle}
-            className="tw:order-3 tw:@2xl:order-6"
+            className="tw:order-3 tw:@md:order-6"
           >
             <MessageSquare />
-            {STRINGS.feedback}
+            <span className="tw:@md:hidden tw:@lg:inline">{STRINGS.feedback}</span>
           </Button>
           <Button
             variant="ghost"
@@ -363,36 +391,37 @@ function CheckingAssistantPanel() {
             aria-disabled
             aria-label={STRINGS.more}
             title={STRINGS.notInSketch}
-            className="tw:order-4 tw:@2xl:order-7"
+            className="tw:order-4 tw:@md:order-7"
           >
-            <Ellipsis />
+            <EllipsisVertical />
           </Button>
-          <span className="tw:order-5 tw:basis-full tw:@2xl:hidden" />
+          <span className="tw:order-5 tw:basis-full tw:@md:hidden" />
           <Button
             variant="outline"
             size="sm"
             aria-disabled
             title={STRINGS.runAiChecksTitle}
-            className="tw:order-6 tw:@2xl:order-2"
+            className="tw:order-6 tw:@md:order-2"
           >
             <Play />
             {STRINGS.runAiChecks}
           </Button>
-          <span className="tw:order-7 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground tw:@2xl:order-3">
+          <span className="tw:order-7 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground tw:@md:order-3">
             {state.scope === 'book' ? STRINGS.aiBookStatus : STRINGS.aiChapterStatus}
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-disabled
-            title={STRINGS.configureAiTitle}
-            className="tw:order-8 tw:@2xl:order-4"
-          >
-            <Settings />
-            {STRINGS.configureAi}
-          </Button>
         </div>
-        <div className="tw:flex tw:gap-2">
+        <div className="tw:flex tw:items-center tw:gap-2">
+          {isSetupMessageClosed && setupIssueCount > 0 && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={STRINGS.setupIssues(setupIssueCount)}
+              title={STRINGS.setupIssues(setupIssueCount)}
+              onClick={() => setIsSetupMessageClosed(false)}
+            >
+              <CircleAlert className="tw:text-amber-600" />
+            </Button>
+          )}
           <Tile
             count={lists.openBasicCount}
             label={STRINGS.basicTile}
@@ -408,10 +437,23 @@ function CheckingAssistantPanel() {
             onClick={() => toggleKind('meaning')}
             isMeaning
           />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-disabled
+            aria-label={STRINGS.configureAi}
+            title={STRINGS.configureAiTitle}
+          >
+            <Settings />
+          </Button>
         </div>
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:p-2">
-        <SetupStatusLine store={store} />
+        <SetupStatusLine
+          store={store}
+          isClosed={isSetupMessageClosed}
+          onClose={() => setIsSetupMessageClosed(true)}
+        />
         {state.scope === 'book' && (
           <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.bookSample}</p>
         )}

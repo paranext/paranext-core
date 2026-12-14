@@ -373,7 +373,6 @@ export function BiblicalTermsPanel() {
       title: <OccurrencesTitle termId={termId} />,
       actions: <OccurrencesActions termId={termId} />,
       closeLabel: 'Close occurrences',
-      isCloseLabelShown: true,
       previous: {
         label: 'Previous term',
         onSelect: neighbour(-1),

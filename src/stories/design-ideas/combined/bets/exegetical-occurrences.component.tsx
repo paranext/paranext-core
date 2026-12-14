@@ -291,7 +291,6 @@ export function occurrencesTakeover(
     title: STRINGS.title(LEXICON[lemmaId], sense),
     actions: <ScopeToggle />,
     closeLabel: 'Close occurrences',
-    isCloseLabelShown: true,
     content: <OccurrenceList lemmaId={lemmaId} sense={sense} />,
   };
 }

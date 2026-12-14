@@ -345,37 +345,21 @@ export function BarStepButton({
   );
 }
 
-/** The bar's way back to the project text: ✕, or "Close …" and ✕ when asked and wide enough. */
-function BarCloseButton({ label, isLabelShown }: { label?: string; isLabelShown?: boolean }) {
+/** The bar's way back to the project text: ✕, its tooltip saying what it closes. */
+function BarCloseButton({ label }: { label?: string }) {
   const { showProjectText } = useCombinedEditor();
   const closeLabel = label ?? STRINGS.close;
-  const icon = (
+  return (
     <Button
       variant="ghost"
       size="icon"
-      className={`tw:size-7 tw:shrink-0 ${isLabelShown ? 'tw:@xl:hidden' : ''}`}
+      className="tw:size-7 tw:shrink-0"
       aria-label={closeLabel}
       title={closeLabel}
       onClick={showProjectText}
     >
       <X className="tw:size-4" />
     </Button>
-  );
-  if (!isLabelShown) return icon;
-  return (
-    <>
-      {icon}
-      <Button
-        variant="outline"
-        size="sm"
-        className="tw:hidden tw:h-7 tw:shrink-0 tw:@xl:inline-flex"
-        title={closeLabel}
-        onClick={showProjectText}
-      >
-        {closeLabel}
-        <X />
-      </Button>
-    </>
   );
 }
 
@@ -425,7 +409,7 @@ function ProjectTextOrTakeover() {
             onClick={() => takeover.next?.onSelect?.()}
           />
         )}
-        <BarCloseButton label={takeover.closeLabel} isLabelShown={takeover.isCloseLabelShown} />
+        <BarCloseButton label={takeover.closeLabel} />
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
     </div>

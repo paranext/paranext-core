@@ -2,7 +2,7 @@
  * What the Version history bet shows in the project editor while a version is selected: the version
  * line with big arrows to step to the newer (left) or older (right) version, the Restore… action,
  * and the chapter — or in book scope all of Genesis — at that version, read-only, under a switch
- * for what to show (Current, Since this version, This version, This change).
+ * for what to show (Current, Diff to current, Version, Change).
  */
 import {
   Button,
@@ -70,7 +70,7 @@ export const VERSION_HISTORY_STRINGS = {
   openRef: (ref: string) => `Show this version at ${ref}`,
   modes: {
     current: 'Current',
-    since: 'Since this version',
+    since: 'Diff to current',
     // Shown after the history icon, which stands for "this".
     version: 'Version',
     change: 'Change',
@@ -83,7 +83,7 @@ const MODES: readonly ViewMode[] = ['current', 'since', 'version', 'change'];
 /** The full names of the view modes, for the toggle buttons' tooltips. */
 const MODE_TOOLTIPS: Record<ViewMode, string> = {
   current: 'Current',
-  since: 'Since this version',
+  since: 'Diff to current',
   version: 'This version',
   change: 'This change',
 };
