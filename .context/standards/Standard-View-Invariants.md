@@ -156,13 +156,16 @@ consequences worth knowing here:
   line instead of retagging it. In a book with no chapters that list also offers `\c`, which the
   host must not filter out: it is the only way to start chapter 1 in Standard view.
 
-**Keys typed between the right-click and the menu taking focus reach the editor.** The editor's
-right-click menu is the platform's context menu, opened by `useEditorContextMenu`
-(`lib/platform-bible-react`). It opens in the app window, not in the tab's frame; once it is open it
-holds focus there and no key reaches the editor. The gap before that is one round trip for the menu
-data, tens of milliseconds, and nothing holds the keyboard in it: a key typed then is an ordinary
-key, so the `\` and Enter palettes, the inline markers menu and the editor chords run as with no
-menu. A hold would drop typing whenever a menu is slow. Tests that pin it:
+**Keys typed between the right-click and the menu taking focus reach the editor, and cancel the
+menu.** The editor's right-click menu is the platform's context menu, opened by
+`useEditorContextMenu` (`lib/platform-bible-react`). It opens in the app window, not in the tab's
+frame; once it is open it holds focus there and no key reaches the editor. The gap before that is a
+round trip for the menu data, short in practice but with no upper bound (a busy extension host or
+the first right-click after startup stretches it), and nothing holds the keyboard in it: a key typed
+then is an ordinary key, so the `\` and Enter palettes, the inline markers menu and the editor
+chords run as with no menu. That key also cancels the pending menu, so the menu does not open on top
+of what the key did; a modifier or lock key pressed alone, and an auto-repeat of the Menu key or
+Shift+F10, keep it. A hold would drop typing whenever a menu is slow. Tests that pin it:
 `use-editor-context-menu.hook.test.tsx` ("keys typed while a request is open") and "the keys the
 editor acts on" in `platform-scripture-editor.web-view.test.tsx`.
 

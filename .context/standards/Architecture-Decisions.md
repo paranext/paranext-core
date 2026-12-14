@@ -3689,9 +3689,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     the menu (the built-in menu ignored both); opening the menu takes keyboard focus out of the tab,
     so in Standard view a half-typed marker settles then, as it does when the top menu opens; Escape
     closes the menu and nothing else, and an open footnote row session stays open.
-  - Keys typed between a right-click and the menu taking focus reach the editor as usual: the gap
-    is tens of milliseconds, and a hold on the keyboard would drop the user's typing whenever a
-    menu is slow. Once the menu is open it has the keyboard in the app window.
+  - Keys typed between a right-click and the menu taking focus reach the editor as usual: a hold on
+    the keyboard would drop the user's typing whenever a menu is slow, and the gap has no upper
+    bound (it waits on a menu fetch). Such a key also cancels the pending menu, so the menu does
+    not open on top of what the key did; a modifier or lock key alone, and an auto-repeat of the
+    Menu key or Shift+F10, keep it (`useEditorContextMenu`, pinned by its "keys typed while a
+    request is open" tests). Shortcuts the main process handles before any web view sees them do
+    not reach the frame and do not cancel it. Once the menu is open it has the keyboard in the app
+    window.
   - After a pick, a read-only editor is never focused through the editor's own `focus()`: with no
     selection it selects the end of the document, which moves the caret and the reference the
     caret drives. `focusEditorKeepingSelection` focuses the frame's window instead, and

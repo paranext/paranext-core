@@ -1,10 +1,10 @@
 ---
 title: Entry Point Registration Guide
 description: How to register menu entry points (menu items, commands, keyboard shortcuts) for Platform.Bible extensions.
-version: 1.0.0
+version: 1.1.0
 status: active
 created: 2026-03-04
-last_updated: 2026-03-04
+last_updated: 2026-11-19
 ---
 
 # Entry Point Registration Guide
