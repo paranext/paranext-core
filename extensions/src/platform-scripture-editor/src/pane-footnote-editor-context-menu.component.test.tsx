@@ -239,21 +239,28 @@ describe('PaneFootnoteEditorContextMenu', () => {
       ['platformScriptureEditor.pasteAtSelection', 'paste'],
       ['platformScriptureEditor.pasteAsPlainTextAtSelection', 'pastePlainText'],
     ] as const)("%s calls only the row editor handle's %s", async (command, method) => {
-      const settle = openRequest();
-      const { getByTestId, rightClick, flush, handle } = setup();
-      rightClick(getByTestId('note-text'));
+      // Hold animation frames: the focus return after a pick runs on the next frame, and a real
+      // frame (a timer in jsdom) can fire before the assertions on a slow machine.
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+      try {
+        const settle = openRequest();
+        const { getByTestId, rightClick, flush, handle } = setup();
+        rightClick(getByTestId('note-text'));
 
-      settle(command);
-      await flush();
+        settle(command);
+        await flush();
 
-      expect(handle[method]).toHaveBeenCalledTimes(1);
-      const others = (['cut', 'copy', 'paste', 'pastePlainText'] as const).filter(
-        (other) => other !== method,
-      );
-      others.forEach((other) => expect(handle[other]).not.toHaveBeenCalled());
-      // Restoring the selection and focusing are the handle's own job, in that order, so the
-      // wrapper must not focus ahead of the method.
-      expect(handle.focus).not.toHaveBeenCalled();
+        expect(handle[method]).toHaveBeenCalledTimes(1);
+        const others = (['cut', 'copy', 'paste', 'pastePlainText'] as const).filter(
+          (other) => other !== method,
+        );
+        others.forEach((other) => expect(handle[other]).not.toHaveBeenCalled());
+        // Restoring the selection and focusing are the handle's own job, in that order, so the
+        // wrapper must not focus ahead of the method.
+        expect(handle.focus).not.toHaveBeenCalled();
+      } finally {
+        raf.mockRestore();
+      }
     });
 
     it('returns focus to the note text on the next animation frame', async () => {
