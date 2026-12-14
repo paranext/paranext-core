@@ -1073,7 +1073,7 @@ export async function formatEditorTitle(
 
 /**
  * The project name a tab title shows: the project's short name (`platform.name`), falling back to
- * the project id when the setting is unavailable.
+ * the project id when the project has none, or `undefined` when the lookup fails.
  *
  * Deliberately NOT `formatProjectName`. A tab strip is the most space-constrained surface in the
  * app, so appending the full name would push the short name — the field a Paratext user identifies
