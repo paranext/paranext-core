@@ -37,6 +37,9 @@ function createFakeProvider(contributionInfo: string) {
 
 describe('settingsService', () => {
   beforeEach(() => {
+    // The service is a module singleton that keeps its provider between tests; drop it so every
+    // test resolves its own
+    disposeResolvedProvider?.();
     vi.mocked(dataProviderService.get).mockReset();
   });
 
@@ -71,9 +74,6 @@ describe('settingsService', () => {
   });
 
   it('drops a request-timeout subscription that resolves after its provider was disposed', async () => {
-    // Earlier tests leave a provider cached; drop it so this test resolves its own
-    disposeResolvedProvider?.();
-
     let resolveSubscribe: ((unsubscriber: () => Promise<boolean>) => void) | undefined;
     const slow = createFakeProvider('slow');
     slow.provider.subscribe.mockReturnValueOnce(

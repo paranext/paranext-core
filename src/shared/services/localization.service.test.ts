@@ -22,17 +22,21 @@ const getLocalizedString = vi.fn();
 const getSetting = vi.fn();
 /** Disposes whichever provider the service last resolved, so a test can start from a fresh one */
 let disposeResolvedProvider: (() => void) | undefined;
+const captureDispose = (handler: () => void) => {
+  disposeResolvedProvider = handler;
+  return () => true;
+};
 
 beforeEach(() => {
+  // The service is a module singleton that keeps its provider between tests; drop it so every test
+  // resolves its own
+  disposeResolvedProvider?.();
   vi.resetAllMocks();
   // Only the members `getLocalizedProjectTitle` reaches are provided
   /* eslint-disable no-type-assertion/no-type-assertion */
   vi.mocked(dataProviderService.get).mockResolvedValue({
     getLocalizedString,
-    onDidDispose: (handler: () => void) => {
-      disposeResolvedProvider = handler;
-      return () => true;
-    },
+    onDidDispose: captureDispose,
   } as never);
   vi.mocked(getProjectDataProvider).mockResolvedValue({ getSetting } as never);
   /* eslint-enable no-type-assertion/no-type-assertion */
@@ -138,7 +142,6 @@ describe('getLocalizedProjectTitle', () => {
 
 describe('provider re-arm', () => {
   it('resolves the new provider after the old one is disposed', async () => {
-    let disposeFirst: (() => void) | undefined;
     const firstGetLocalizedString = vi.fn().mockResolvedValue('first');
     const secondGetLocalizedString = vi.fn().mockResolvedValue('second');
     // Only the members the service reaches are provided
@@ -146,25 +149,18 @@ describe('provider re-arm', () => {
     vi.mocked(dataProviderService.get)
       .mockResolvedValueOnce({
         getLocalizedString: firstGetLocalizedString,
-        onDidDispose: vi.fn((handler: () => void) => {
-          disposeFirst = handler;
-          return () => true;
-        }),
+        onDidDispose: captureDispose,
       } as never)
       .mockResolvedValueOnce({
         getLocalizedString: secondGetLocalizedString,
-        onDidDispose: vi.fn(),
+        onDidDispose: captureDispose,
       } as never);
     /* eslint-enable no-type-assertion/no-type-assertion */
-
-    // Earlier tests leave a provider cached; drop it so this test resolves its own
-    disposeResolvedProvider?.();
-    vi.mocked(dataProviderService.get).mockClear();
 
     await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
       'first',
     );
-    disposeFirst?.();
+    disposeResolvedProvider?.();
 
     await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
       'second',
