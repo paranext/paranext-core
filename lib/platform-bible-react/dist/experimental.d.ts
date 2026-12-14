@@ -2379,9 +2379,9 @@ export type UseEditorContextMenuResult = {
  *
  * A key pressed in the frame while a request is open drops the request the same way, without
  * preventing the key: the editor acts on the key, and the menu does not open after it. A modifier
- * key alone (Shift, Control, Alt, AltGraph, Meta) and an auto-repeat of the keys that raise the
- * menu (the Menu key, Shift+F10) keep the request. Keys the app handles before any web view sees
- * them (its global shortcuts) do not reach the frame and so do not drop it.
+ * or lock key alone (Shift, Control, Alt, Meta, CapsLock and the like) and an auto-repeat of the
+ * keys that raise the menu (the Menu key, Shift+F10) keep the request. Keys the app handles before
+ * any web view sees them (its global shortcuts) do not reach the frame and so do not drop it.
  *
  * A pick that resolves after `dismiss()`, after a pointer-down or key drop, or after unmount is
  * ignored.

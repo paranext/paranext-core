@@ -759,7 +759,7 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
   {
     id: 'scripture-editor-context-menu',
     purpose:
-      'Open the right-click menu for Scripture text at the caret. While the menu is open it holds the keyboard in the app window until it closes. In the main text it does not open while the next chapter is loading',
+      'Open the right-click menu for Scripture text at the caret. While the menu is open it holds the keyboard in the app window until it closes. A key typed before the menu takes the keyboard (other than a modifier or lock key alone) goes to the text and cancels the menu. In the main text it does not open while the next chapter is loading',
     category: 'Menus',
     // Not a shortcut the app registers: the browser raises `contextmenu`, and
     // `useEditorContextMenu` claims it and opens the platform context menu at the caret. The other

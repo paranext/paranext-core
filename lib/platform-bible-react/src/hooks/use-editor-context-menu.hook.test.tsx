@@ -472,19 +472,29 @@ describe('useEditorContextMenu', () => {
       text.removeEventListener('keydown', stop);
     });
 
-    it('keeps the request open on modifier keys alone, and the pick still runs', async () => {
+    it('keeps the request open on modifier and lock keys alone, and the pick still runs', async () => {
       const { pending, dismissMenu, onPick, getApi, getByTestId } = renderPending();
       rightClick(getByTestId('text'));
 
-      const modifiers = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta'].map((key) => keydown(key));
+      const modifiers = [
+        'Shift',
+        'Control',
+        'Alt',
+        'AltGraph',
+        'Meta',
+        'CapsLock',
+        'NumLock',
+        'ScrollLock',
+        'Fn',
+        'FnLock',
+        'Hyper',
+        'Super',
+        'Symbol',
+        'SymbolLock',
+        'OS',
+      ].map((key) => keydown(key));
 
-      expect(modifiers.map((event) => event.defaultPrevented)).toEqual([
-        false,
-        false,
-        false,
-        false,
-        false,
-      ]);
+      expect(modifiers.filter((event) => event.defaultPrevented)).toEqual([]);
       expect(dismissMenu).not.toHaveBeenCalled();
       expect(getApi().isPending()).toBe(true);
       pending.resolve('cmd');

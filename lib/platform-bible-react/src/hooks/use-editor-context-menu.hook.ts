@@ -127,8 +127,27 @@ const QUIET_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 /** Distance in pixels from the frame's edge or the container's corner for a keyboard-raised menu. */
 const KEYBOARD_FALLBACK_INSET = 8;
-/** Keys that only modify another key: pressing one alone is not typing, so it keeps a request. */
-const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta']);
+/**
+ * Modifier and lock keys (the UI Events modifier key values, plus the legacy `OS`): pressing one
+ * alone is not typing, so it keeps a request.
+ */
+const MODIFIER_KEYS: ReadonlySet<string> = new Set([
+  'Alt',
+  'AltGraph',
+  'CapsLock',
+  'Control',
+  'Fn',
+  'FnLock',
+  'Hyper',
+  'Meta',
+  'NumLock',
+  'OS',
+  'ScrollLock',
+  'Shift',
+  'Super',
+  'Symbol',
+  'SymbolLock',
+]);
 
 /**
  * Whether a keydown is an auto-repeat of one of the keys that raise a context menu (the Menu key,
@@ -245,9 +264,9 @@ function getKeyboardPosition(container: HTMLElement): { x: number; y: number } {
  *
  * A key pressed in the frame while a request is open drops the request the same way, without
  * preventing the key: the editor acts on the key, and the menu does not open after it. A modifier
- * key alone (Shift, Control, Alt, AltGraph, Meta) and an auto-repeat of the keys that raise the
- * menu (the Menu key, Shift+F10) keep the request. Keys the app handles before any web view sees
- * them (its global shortcuts) do not reach the frame and so do not drop it.
+ * or lock key alone (Shift, Control, Alt, Meta, CapsLock and the like) and an auto-repeat of the
+ * keys that raise the menu (the Menu key, Shift+F10) keep the request. Keys the app handles before
+ * any web view sees them (its global shortcuts) do not reach the frame and so do not drop it.
  *
  * A pick that resolves after `dismiss()`, after a pointer-down or key drop, or after unmount is
  * ignored.
