@@ -14,7 +14,9 @@ connect the Atlassian tools and rerun" — and stop.
 
 ## Preconditions
 
-- If `$ARGUMENTS` is empty, ask for the kickoff file and stop until provided.
+- If `$ARGUMENTS` is empty, ask for the kickoff file and stop until provided. It lives in the
+  pod's notes folder: follow that folder's own rules for writing there (pulling first, the branch,
+  committing and pushing), as `/investigate-prd` Step 1 describes.
 - Read it. It must have a **Scopes** and a **Coverage** section (match by title) and a `Status:`
   line. If a section is missing, stop: the kickoff hasn't been through `/investigate-prd` — finish
   that first. If the status is not `Scopes signed off`, say so and ask whether to go on.

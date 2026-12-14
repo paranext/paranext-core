@@ -41,7 +41,9 @@ The checks read sibling checkouts of this repo — `Paratext` (PT9) and the PT10
 root, `{ROOT}`, is the parent directory of the main checkout**: `git rev-parse
 --path-format=absolute --git-common-dir`, then up two levels (right from a worktree too),
 overridable with `PT_REPOS_ROOT`. Probe each repo by listing it (`Glob`, or `ls -d`): nothing
-listed, or an error, means unreachable. If any is unreachable, stop and say which, with the paths
+listed, or an error, means unreachable. For each reachable repo, note its branch and how far it is
+behind its `origin` default branch; a stale checkout makes findings stale, so the kickoff file
+says which checkouts were read and how old they were. If any is unreachable, stop and say which, with the paths
 probed and the fix (`claude --add-dir {ROOT}`, or set `PT_REPOS_ROOT`), and ask whether to
 continue; if the pod goes on, the owning agent degrades and the kickoff file names the gap. Never
 pin paths into the user's settings.
@@ -50,14 +52,21 @@ pin paths into the user's settings.
 
 1. **The pod's notes folder.** Ask where the pod keeps its notes for this bet (the folder with its
    glossary and spikes), unless the arguments name it. Everything this command writes for the pod
-   goes there: the kickoff file `<notes>/<YYYY-MM-DD>-kickoff.md`, the glossary
-   `<notes>/GLOSSARY.md`, and the questionnaire for the APM.
-   - If the folder is in a git repository, read its `CLAUDE.md` or README first and follow its
-     rules for writing there (pulling first, which branch). Commit and push nothing, there or in
-     this repo: that is the pod's.
+   goes there: the kickoff file, the glossary `<notes>/GLOSSARY.md`, and the questionnaire for the
+   APM.
+   - **The folder's own rules come first.** Look for a `CLAUDE.md` or README in the folder and in
+     each folder above it up to its repository's root, and follow them: pulling before reading,
+     the branch, file naming, and whether and when to commit and push. Where they say to commit
+     and push, commit only the files this run wrote and push as they say; where there are no
+     rules, commit nothing — that is the pod's. Commit nothing in this repo.
+   - **The kickoff file's name** is `<YYYY-MM-DD>-kickoff.md` unless the folder's rules name where
+     the current state lives (for example "the newest `…-notes.md`"): then name it to match
+     (`<YYYY-MM-DD>-kickoff-notes.md`), so the next session finds it.
    - Everything written there is shared with the pod: no quotes from private messages, and nothing
      about a person they haven't said themselves.
-   - Read everything in it: `GLOSSARY.md` (use its words), the spikes, the dated notes. **A
+   - Read everything in it: `GLOSSARY.md` (use its words; where it avoids a word the PRD uses,
+     the glossary's word is used in the pod's files, and if the PRD's word is one users will see,
+     which one users see is a question for the APM), the spikes, the dated notes. **A
      decision the pod already recorded there stands**: carry it into the kickoff file as the pod's,
      with its date, and don't ask it again — unless the code or the PRD has since changed under it,
      in which case ask and say why. Questions the pod already wrote down for someone are carried
@@ -73,7 +82,8 @@ pin paths into the user's settings.
 3. **The research that came before.** Ask once, in one message, for what exists and is not yet in
    the conversation: the PRD's `research.md`, the Tech Lead's review notes (implementer notes,
    rabbit holes). Read what is given. Work without what is not, and say so at the top of the
-   kickoff file.
+   kickoff file. Research you have not seen counts as not done: a PRD that says its research
+   verified something is a claim, checked like any other.
 4. **Repo access** — the probe above.
 
 ## Step 2: Read the PRD
@@ -95,9 +105,11 @@ Sort everything still open into four piles, and keep them:
 - **Engineering decisions** — the pod's: how something is built, and dropping or simplifying a
   nice-to-have. A significant change is raised with the APM, not ruled by them.
 - **Product decisions** — the APM's: what a must-have means, removing or weakening one, and
-  behaviour the PRD doesn't settle that changes what a user gets from a must-have; also anything
-  the PRD designs but gives no must-have or nice-to-have rank. The test: *does the answer change
-  what a must-have promises?* Then it's product.
+  behaviour the PRD doesn't settle that changes what a user gets from a must-have; also a
+  capability the PRD designs but gives no must-have or nice-to-have rank — something a user would
+  notice on its own, not a label, a wording or a detail of how a ranked must-have looks (those
+  belong to the must-have they detail). The test: *does the answer change what a must-have
+  promises?* Then it's product.
 - **Someone else's** — a decision or fact owned outside the pod and the APM: the Tech Lead (does
   it fit the appetite, a release or infrastructure call), another developer whose work it touches,
   the owner of a server or account. Name the owner.
@@ -114,22 +126,30 @@ don't re-read the whole PRD's area: investigate the named questions the facts pi
   tickets the pod already knows. It finds what Paratext 10 already has to build on, and the
   existing `PT` Jira tickets for this bet.
 - **`feature-mapper` then `pt9-archaeologist`**, only for Paratext 9 behaviour a slice depends on
-  that nothing above verified — above all on a Replicate bet, where Paratext 9 is the spec. Group
-  by distinct Paratext 9 source and investigate each once: one `feature-mapper`
+  that nothing you have read verified — above all on a Replicate bet, where Paratext 9 is the spec.
+  Group by distinct Paratext 9 source and investigate each once: one `feature-mapper`
   (`subagent_type: "feature-mapper"`, `PT9_REFERENCES:` that source, `ASPECTS:` the aspects it
   covers), then one `pt9-archaeologist` (`subagent_type: "pt9-archaeologist"`, `PT9_MAP:` that
-  mapper's map, `PT9_CLAIMS:` the `PC-n` claims that touch it).
-- **One completeness critic** (`subagent_type: "general-purpose"`): "Name related existing
-  behaviour this investigation missed: other product modes, startup and shutdown tasks, extension
-  contributions (menus, settings, toolbars), notifications, in-flight pull requests, recently
-  merged work, existing `PT` tickets. Return specific misses with evidence, or 'clean'." Run at
-  most one follow-up dispatch, for the misses a read can settle; a miss that needs a build or a
-  live run goes to the kickoff file as an unknown.
+  mapper's map, `PT9_CLAIMS:` the `PC-n` claims that touch it). When the PRD or its research
+  already names the Paratext 9 files, skip the mapper and give the archaeologist those files as
+  its `PT9_MAP`.
+- **One completeness critic** (`subagent_type: "general-purpose"`). Paste into its prompt what has
+  been found so far (the scout's and archaeologist's findings, the pod's notes), then: "Name
+  related existing work this investigation missed: other product modes, startup and shutdown
+  tasks, extension contributions (menus, settings, toolbars), notifications, entries in
+  `.context/standards/Architecture-Decisions.md` that already rule part of this, in-flight pull
+  requests, recently merged work, existing `PT` tickets — duplicate or sibling epics included.
+  Return specific misses with evidence, or 'clean'." Settle the misses a read can settle — inline
+  when a few searches do it, else with one follow-up dispatch; a miss that needs a build or a live
+  run goes to the kickoff file as an unknown.
 
 Each prompt gives `ROOT: {ROOT}` as resolved under **Repo access**, and ends with "Follow the
 instructions in your agent definition exactly. Return output in the specified format."
-**Spot-check every agent finding you rely on** — read the cited code, or
-the release or ticket — before it enters the kickoff file; agents are confidently wrong at times.
+**Spot-check every agent finding that a ruling, a scope or a Findings line rests on** — read the
+cited code, or the release or ticket — before it enters the kickoff file; agents are confidently
+wrong at times. Other agent findings are cited as the agent's. The scout's complexity tiers and
+reuse fractions are its working notes: they don't go into the kickoff file, and nothing in it is
+a size or an estimate.
 A fact nobody can settle by reading goes in the kickoff file's **Unknowns** with the measurement
 that would settle it, never as a question to the pod.
 
@@ -171,7 +191,8 @@ sentences on what it means, and `_Avoid_:` the words it replaces. No implementat
 glossary. A product term follows the PRD; where the PRD itself uses one word for two things, the
 choice is a question for the APM.
 
-**Your own rulings, for sign-off.** Ask the pod last, in one question with the list inside it.
+**Your own rulings, for sign-off.** Ask in the final call, together with Step 7's sign-off, as
+its first question, with the list inside it.
 Give a line of its own only to a ruling that changes behaviour, an interface, what a user sees, or
 the order of work — with the facts it rests on; put the rest on one line, "Small choices: …".
 Rulings resting on the same fact share a line. Options: sign off all, or change the ones named.
@@ -182,7 +203,8 @@ arguments, stop. Otherwise ask nothing. Rulings from facts are still made, but r
 "proposed, not signed off"; every question for the pod is recorded as "unanswered"; the scopes are
 a draft; and the kickoff file's `Status:` is `Draft — not signed off`. An unreachable repo does
 not stop the run: go on degraded and name the gap. Write only the kickoff file and the
-questionnaire: no glossary entry, no Architecture-Decisions entry.
+questionnaire: no glossary entry, no Architecture-Decisions entry. The kickoff file's **Open** then
+holds the proposed glossary terms and the questions for the pod, in round order.
 
 ## Step 5: Slice the scopes
 
@@ -195,6 +217,8 @@ Scopes follow the tracer-bullet rules of the plugin's `to-tickets` skill:
   scopes that need it. A spike the pod still needs, a refactor, or work that is a condition rather
   than a feature (a build or release change the decision log makes a must-have depend on) is its
   own row in the scope table; its Covers names what it serves (`condition of NN-1`, `spike`).
+  When the decision log makes it a condition but nothing says whether it fits this cycle, the row
+  also carries `Waits on: Q-n`.
 - **Blocking edges**: each scope names the scopes that must finish before it can start, or "none".
 - **Coverage is the contract**: every `NN` is delivered by at least one scope (a gap means the
   slicing is wrong or the APM must be asked — say which); every `NTH` is inside a scope or listed
@@ -210,8 +234,9 @@ Scopes follow the tracer-bullet rules of the plugin's `to-tickets` skill:
   is; point to it, never restate, change or add one.
 
 Show the pod the slicing as a numbered list (title, blocked by, what a user can do once it's done)
-and ask: is the granularity right, are the blocking edges real, should any merge or split? This
-shapes the list; the sign-off is Step 7.
+and ask: is the granularity right, are the blocking edges real, should any merge or split? Ask it
+as the last round of Step 4's grilling, once the questions the slices hang on are answered. This
+shapes the list; the sign-off is the final call (Step 7).
 
 **Decisions with reasons that will outlive the bet** — hard to reverse, surprising without
 context, a real trade-off — belong in this repo's
@@ -222,7 +247,9 @@ propose the correction.
 
 ## Step 6: Write the kickoff file and the APM questionnaire
 
-Write `<notes>/<YYYY-MM-DD>-kickoff.md` (use `None.` for empty sections). Carry over from an
+Write the kickoff file (named as Step 1 says; `None.` for empty sections). Its **Decisions**
+section takes the form of the plugin's `to-spec` skill. Links in it are full URLs: the file lives
+outside this repo. Carry over from an
 earlier kickoff file — or, when updating today's file after `/prd-to-jira` has run on it, from the
 file itself — every `Parent ticket:`, `Tickets created earlier:` and `Run stopped` line,
 directly above the new scope table, putting scope keys on one `Tickets created earlier:` line
@@ -240,7 +267,8 @@ Sources: {what the PRD's research, the Tech Lead's review and the pod's notes co
 
 ## Start here
 One screen: the scopes in the order to start them, what the pod can start on Monday, and what
-waits on whom (each `Waits on` and each open question with its owner).
+waits on whom — the questions that block a scope's start, and a count of the rest per owner (the
+full list is under **Questions**).
 
 ## Scopes
 | # | Scope | Covers | Blocked by | Ticket |
@@ -257,13 +285,12 @@ their own acceptance criteria without seeing these, so never copy them into a ti
 page.
 
 ## Decisions
-(In the form of the plugin's `to-spec` skill.)
 - **Implementation decisions** — the pod's answers and recorded decisions (verbatim, dated, who)
   and your signed-off rulings with their facts: what gets built or changed, interfaces, data,
   contracts.
 - **Testing decisions** — where each scope is tested (the highest seam that exists, as few new
-  seams as possible), which prior tests to follow; per the
-  [Testing Guide](../../.context/standards/Testing-Guide.md).
+  seams as possible), which prior tests to follow; per paranext-core's Testing Guide,
+  https://github.com/paranext/paranext-core/blob/main/.context/standards/Testing-Guide.md.
 - **Open** — proposed rulings not signed off, and engineering questions not yet answered.
 
 ## Questions
@@ -309,7 +336,8 @@ the pod's to send (the PRD page's comments or the bet's thread); never post it.
 Present a short summary inline: the **Start here** screen, the draft "How you'd know it works"
 notes, the testing decisions, and where the files are. The notes and testing decisions are the
 pod's own: they change them freely. Ask the pod to sign off the scopes, notes and testing
-decisions together; on sign-off, set the `Status:` line. Iterate on changes. Decide nothing on
+decisions together, in the same final call as the rulings sign-off (Step 4); on sign-off, set the
+`Status:` line. Iterate on changes. Decide nothing on
 their behalf.
 
 ## Step 8: Tickets (optional)
