@@ -2354,13 +2354,6 @@ export type UseEditorContextMenuResult = {
 	 * @experimental This property is unstable and may change shape or disappear without notice
 	 */
 	dismiss: () => void;
-	/**
-	 * Whether a request is open: true from the right-click until the request settles, is dismissed or
-	 * dropped (the user clicks back into the frame or types a key), or the hook unmounts.
-	 *
-	 * @experimental This property is unstable and may change shape or disappear without notice
-	 */
-	isPending: () => boolean;
 };
 /**
  * Claims the right-click inside one editor, samples what the menu needs to know, asks the host to
@@ -2389,7 +2382,7 @@ export type UseEditorContextMenuResult = {
  * One instance per editor.
  *
  * @param options See {@link UseEditorContextMenuOptions}
- * @returns `dismiss` and `isPending`, see {@link UseEditorContextMenuResult}
+ * @returns `dismiss`, see {@link UseEditorContextMenuResult}
  * @experimental This hook is unstable and may change shape or disappear without notice
  */
 export declare function useEditorContextMenu(options: UseEditorContextMenuOptions): UseEditorContextMenuResult;

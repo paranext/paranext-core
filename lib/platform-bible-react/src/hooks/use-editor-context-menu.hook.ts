@@ -110,13 +110,6 @@ export type UseEditorContextMenuResult = {
    * @experimental This property is unstable and may change shape or disappear without notice
    */
   dismiss: () => void;
-  /**
-   * Whether a request is open: true from the right-click until the request settles, is dismissed or
-   * dropped (the user clicks back into the frame or types a key), or the hook unmounts.
-   *
-   * @experimental This property is unstable and may change shape or disappear without notice
-   */
-  isPending: () => boolean;
 };
 
 const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="combobox"]';
@@ -274,7 +267,7 @@ function getKeyboardPosition(container: HTMLElement): { x: number; y: number } {
  * One instance per editor.
  *
  * @param options See {@link UseEditorContextMenuOptions}
- * @returns `dismiss` and `isPending`, see {@link UseEditorContextMenuResult}
+ * @returns `dismiss`, see {@link UseEditorContextMenuResult}
  * @experimental This hook is unstable and may change shape or disappear without notice
  */
 export function useEditorContextMenu(
@@ -323,8 +316,6 @@ export function useEditorContextMenu(
   const dismiss = useCallback(() => {
     if (openRequestsRef.current.size > 0) dismissOpenRequests();
   }, [dismissOpenRequests]);
-
-  const isPending = useCallback(() => openRequestsRef.current.size > 0, []);
 
   useEffect(() => {
     isUnmountedRef.current = false;
@@ -445,7 +436,7 @@ export function useEditorContextMenu(
     };
   }, [dismissOpenRequests, dropOpenRequests, reportError]);
 
-  return { dismiss, isPending };
+  return { dismiss };
 }
 
 export default useEditorContextMenu;

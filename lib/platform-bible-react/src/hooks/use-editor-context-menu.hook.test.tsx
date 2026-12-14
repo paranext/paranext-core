@@ -16,9 +16,15 @@ import {
   type UseEditorContextMenuOptions,
 } from './use-editor-context-menu.hook';
 
+// The open-request helpers below assert through `expect`; name them so a test that uses only them
+// still counts as asserting.
+/* eslint vitest/expect-expect: ["error", { assertFunctionNames: ["expect", "expectTypeOf", "expectNoOpenRequest", "expectOpenRequest"] }] */
+
+type EditorContextMenuApi = ReturnType<typeof useEditorContextMenu>;
+
 type HostProps = Partial<UseEditorContextMenuOptions> & {
   requestMenu: UseEditorContextMenuOptions['requestMenu'];
-  onApi?: (api: ReturnType<typeof useEditorContextMenu>) => void;
+  onApi?: (api: EditorContextMenuApi) => void;
   /** Whether the container element is rendered at all (default true). */
   showContainer?: boolean;
   /** Changing it rebuilds the container element, as a remounting editor wrapper does. */
@@ -129,6 +135,26 @@ async function flush() {
     await Promise.resolve();
     await Promise.resolve();
   });
+}
+
+/**
+ * Asserts that no request is open: `dismiss()` reaches `dismissMenu` only while one is, so the call
+ * count must not change.
+ */
+function expectNoOpenRequest(api: EditorContextMenuApi, dismissMenu: ReturnType<typeof vi.fn>) {
+  const callsBefore = dismissMenu.mock.calls.length;
+  act(() => api.dismiss());
+  expect(dismissMenu).toHaveBeenCalledTimes(callsBefore);
+}
+
+/**
+ * Asserts that a request is open: `dismiss()` reaches `dismissMenu` once more. This dismisses the
+ * open requests, so their picks are ignored afterwards; use it only where no pick is expected.
+ */
+function expectOpenRequest(api: EditorContextMenuApi, dismissMenu: ReturnType<typeof vi.fn>) {
+  const callsBefore = dismissMenu.mock.calls.length;
+  act(() => api.dismiss());
+  expect(dismissMenu).toHaveBeenCalledTimes(callsBefore + 1);
 }
 
 describe('useEditorContextMenu', () => {
@@ -313,47 +339,45 @@ describe('useEditorContextMenu', () => {
     });
   });
 
-  describe('isPending', () => {
-    it('is true from the right-click until the request resolves', async () => {
+  describe('a request that settles', () => {
+    function renderSettling() {
       const pending = deferred<string | undefined>();
-      let api!: ReturnType<typeof useEditorContextMenu>;
-      const { getByTestId } = render(
+      const dismissMenu = vi.fn();
+      let api!: EditorContextMenuApi;
+      const rendered = render(
         <Host
           requestMenu={() => pending.promise}
-          onApi={(value) => {
-            api = value;
-          }}
-        />,
-      );
-      expect(api.isPending()).toBe(false);
-
-      rightClick(getByTestId('text'));
-      expect(api.isPending()).toBe(true);
-
-      pending.resolve(undefined);
-      await flush();
-      expect(api.isPending()).toBe(false);
-    });
-
-    it('is false again after the request rejects', async () => {
-      const pending = deferred<string | undefined>();
-      let api!: ReturnType<typeof useEditorContextMenu>;
-      const { getByTestId } = render(
-        <Host
-          requestMenu={() => pending.promise}
+          dismissMenu={dismissMenu}
           onError={() => {}}
           onApi={(value) => {
             api = value;
           }}
         />,
       );
+      return { pending, dismissMenu, getApi: () => api, ...rendered };
+    }
+
+    it('a resolved request no longer closes on dismiss()', async () => {
+      const { pending, dismissMenu, getApi, getByTestId } = renderSettling();
+      expectNoOpenRequest(getApi(), dismissMenu);
+
       rightClick(getByTestId('text'));
-      expect(api.isPending()).toBe(true);
+      expectOpenRequest(getApi(), dismissMenu);
+
+      pending.resolve(undefined);
+      await flush();
+      expectNoOpenRequest(getApi(), dismissMenu);
+    });
+
+    it('a rejected request no longer closes on dismiss()', async () => {
+      const { pending, dismissMenu, getApi, getByTestId } = renderSettling();
+      rightClick(getByTestId('text'));
+      expectOpenRequest(getApi(), dismissMenu);
 
       pending.reject(new Error('x'));
       await flush();
 
-      expect(api.isPending()).toBe(false);
+      expectNoOpenRequest(getApi(), dismissMenu);
     });
   });
 
@@ -408,7 +432,7 @@ describe('useEditorContextMenu', () => {
       const pending = deferred<string | undefined>();
       const dismissMenu = vi.fn();
       const onPick = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const rendered = render(
         <Host
           requestMenu={() => pending.promise}
@@ -428,12 +452,11 @@ describe('useEditorContextMenu', () => {
       // Registered after the hook's own listeners, on the same window, capture phase.
       window.addEventListener('keydown', later, true);
       rightClick(getByTestId('text'));
-      expect(getApi().isPending()).toBe(true);
 
       const backslash = keydown('\\', {}, getByTestId('text'));
 
       expect(dismissMenu).toHaveBeenCalledTimes(1);
-      expect(getApi().isPending()).toBe(false);
+      expectNoOpenRequest(getApi(), dismissMenu);
       expect(backslash.defaultPrevented).toBe(false);
       expect(later).toHaveBeenCalledTimes(1);
       expect(later.mock.calls[0][0]).toBe(backslash);
@@ -454,7 +477,7 @@ describe('useEditorContextMenu', () => {
         const event = keydown(key);
 
         expect(dismissMenu).toHaveBeenCalledTimes(1);
-        expect(getApi().isPending()).toBe(false);
+        expectNoOpenRequest(getApi(), dismissMenu);
         expect(event.defaultPrevented).toBe(false);
       },
     );
@@ -469,12 +492,12 @@ describe('useEditorContextMenu', () => {
       keydown('x', {}, text);
 
       expect(dismissMenu).toHaveBeenCalledTimes(1);
-      expect(getApi().isPending()).toBe(false);
+      expectNoOpenRequest(getApi(), dismissMenu);
       text.removeEventListener('keydown', stop);
     });
 
     it('keeps the request open on modifier and lock keys alone, and the pick still runs', async () => {
-      const { pending, dismissMenu, onPick, getApi, getByTestId } = renderPending();
+      const { pending, dismissMenu, onPick, getByTestId } = renderPending();
       rightClick(getByTestId('text'));
 
       const modifiers = [
@@ -497,23 +520,22 @@ describe('useEditorContextMenu', () => {
 
       expect(modifiers.filter((event) => event.defaultPrevented)).toEqual([]);
       expect(dismissMenu).not.toHaveBeenCalled();
-      expect(getApi().isPending()).toBe(true);
       pending.resolve('cmd');
       await flush();
       expect(onPick).toHaveBeenCalledWith('cmd', expect.anything());
     });
 
     it('keeps the request open on a repeat of the keys that raise the menu (Menu key, Shift+F10)', () => {
-      const { dismissMenu, getApi, getByTestId } = renderPending();
+      const { dismissMenu, getByTestId } = renderPending();
       rightClick(getByTestId('text'));
 
       keydown('ContextMenu', { repeat: true });
       keydown('F10', { shiftKey: true, repeat: true });
 
       expect(dismissMenu).not.toHaveBeenCalled();
-      expect(getApi().isPending()).toBe(true);
 
-      // Control: F10 without Shift raises no menu, so it is typing like any other key.
+      // Control, and proof the request is still open: F10 without Shift raises no menu, so it is
+      // typing like any other key and drops the request.
       keydown('F10');
       expect(dismissMenu).toHaveBeenCalledTimes(1);
     });
@@ -530,7 +552,7 @@ describe('useEditorContextMenu', () => {
         keydown(key, init);
 
         expect(dismissMenu).toHaveBeenCalledTimes(1);
-        expect(getApi().isPending()).toBe(false);
+        expectNoOpenRequest(getApi(), dismissMenu);
       },
     );
 
@@ -849,14 +871,16 @@ describe('useEditorContextMenu', () => {
     expect(dismissMenu).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the newest request pending when an older one settles', async () => {
+  it('keeps the newest request open when an older one settles', async () => {
     const first = deferred<string | undefined>();
     const second = deferred<string | undefined>();
     const queue = [first, second];
-    let api!: ReturnType<typeof useEditorContextMenu>;
+    const dismissMenu = vi.fn();
+    let api!: EditorContextMenuApi;
     const { getByTestId } = render(
       <Host
         requestMenu={() => queue.shift()?.promise ?? Promise.resolve(undefined)}
+        dismissMenu={dismissMenu}
         onApi={(value) => {
           api = value;
         }}
@@ -867,11 +891,11 @@ describe('useEditorContextMenu', () => {
 
     first.resolve(undefined);
     await flush();
-    expect(api.isPending()).toBe(true);
+    expectOpenRequest(api, dismissMenu);
 
     second.resolve(undefined);
     await flush();
-    expect(api.isPending()).toBe(false);
+    expectNoOpenRequest(api, dismissMenu);
   });
 
   it('sends a failure thrown by onPick to onError even when it carries an expected code', async () => {
@@ -987,12 +1011,12 @@ describe('useEditorContextMenu', () => {
   });
 
   describe('open requests', () => {
-    it('stays pending while a first request is open and a second is rejected by the debounce', async () => {
+    it('stays open while a first request is open and a second is rejected by the debounce', async () => {
       const first = deferred<string | undefined>();
       const second = deferred<string | undefined>();
       const queue = [first, second];
       const dismissMenu = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const { getByTestId } = render(
         <Host
           requestMenu={() => queue.shift()?.promise ?? Promise.resolve(undefined)}
@@ -1007,19 +1031,19 @@ describe('useEditorContextMenu', () => {
 
       second.reject(newPlatformError('debounced', RESOURCE_EXHAUSTED));
       await flush();
-      expect(api.isPending()).toBe(true);
+      // A wheel closes the menu only while a request is open.
       fireEvent.wheel(window);
       expect(dismissMenu).toHaveBeenCalledTimes(1);
 
       first.resolve(undefined);
       await flush();
-      expect(api.isPending()).toBe(false);
+      expectNoOpenRequest(api, dismissMenu);
     });
 
     it('does not pick after dismiss() was called while the request was open', async () => {
       const pending = deferred<string | undefined>();
       const onPick = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const { getByTestId } = render(
         <Host
           requestMenu={() => pending.promise}
@@ -1100,7 +1124,7 @@ describe('useEditorContextMenu', () => {
       const pending = deferred<string | undefined>();
       const dismissMenu = vi.fn();
       const onPick = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const { getByTestId } = render(
         <Host
           requestMenu={() => pending.promise}
@@ -1116,7 +1140,7 @@ describe('useEditorContextMenu', () => {
       fireEvent.pointerDown(getByTestId('outside'));
 
       expect(dismissMenu).toHaveBeenCalledTimes(1);
-      expect(api.isPending()).toBe(false);
+      expectNoOpenRequest(api, dismissMenu);
       pending.resolve('cmd');
       await flush();
       expect(onPick).not.toHaveBeenCalled();
@@ -1136,22 +1160,17 @@ describe('useEditorContextMenu', () => {
       const queue = [first, second];
       const dismissMenu = vi.fn();
       const onPick = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
       const { getByTestId } = render(
         <Host
           requestMenu={() => queue.shift()?.promise ?? Promise.resolve(undefined)}
           dismissMenu={dismissMenu}
           onPick={onPick}
-          onApi={(value) => {
-            api = value;
-          }}
         />,
       );
       rightClick(getByTestId('text'));
 
       rightButtonPointerDown(getByTestId('text'));
       expect(dismissMenu).not.toHaveBeenCalled();
-      expect(api.isPending()).toBe(true);
       rightClick(getByTestId('text'));
       first.reject(newPlatformError('replaced', ABORTED));
       second.resolve('cmd');
@@ -1186,7 +1205,7 @@ describe('useEditorContextMenu', () => {
 
     function renderWithOpenRequest() {
       const dismissMenu = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const utils = render(
         <Host
           requestMenu={() => new Promise<string | undefined>(() => {})}
@@ -1197,18 +1216,18 @@ describe('useEditorContextMenu', () => {
         />,
       );
       rightClick(utils.getByTestId('text'));
-      return { ...utils, dismissMenu, isPending: () => api.isPending() };
+      return { ...utils, dismissMenu, getApi: () => api };
     }
 
     it('keeps the request open on the pointerdown of a macOS Ctrl+click the hook will claim', () => {
       stubPlatform(USER_AGENTS.mac);
       try {
-        const { getByTestId, dismissMenu, isPending } = renderWithOpenRequest();
+        const { getByTestId, dismissMenu, getApi } = renderWithOpenRequest();
 
         ctrlPrimaryPointerDown(getByTestId('text'));
 
         expect(dismissMenu).not.toHaveBeenCalled();
-        expect(isPending()).toBe(true);
+        expectOpenRequest(getApi(), dismissMenu);
       } finally {
         restorePlatform();
       }
@@ -1217,7 +1236,7 @@ describe('useEditorContextMenu', () => {
     it('drops the open request on a macOS Ctrl press of another button (control)', () => {
       stubPlatform(USER_AGENTS.mac);
       try {
-        const { getByTestId, dismissMenu, isPending } = renderWithOpenRequest();
+        const { getByTestId, dismissMenu, getApi } = renderWithOpenRequest();
 
         fireEvent(
           getByTestId('text'),
@@ -1230,7 +1249,7 @@ describe('useEditorContextMenu', () => {
         );
 
         expect(dismissMenu).toHaveBeenCalledTimes(1);
-        expect(isPending()).toBe(false);
+        expectNoOpenRequest(getApi(), dismissMenu);
       } finally {
         restorePlatform();
       }
@@ -1244,12 +1263,12 @@ describe('useEditorContextMenu', () => {
       (_name, userAgent) => {
         stubPlatform(userAgent);
         try {
-          const { getByTestId, dismissMenu, isPending } = renderWithOpenRequest();
+          const { getByTestId, dismissMenu, getApi } = renderWithOpenRequest();
 
           ctrlPrimaryPointerDown(getByTestId('text'));
 
           expect(dismissMenu).toHaveBeenCalledTimes(1);
-          expect(isPending()).toBe(false);
+          expectNoOpenRequest(getApi(), dismissMenu);
         } finally {
           restorePlatform();
         }
@@ -1258,7 +1277,7 @@ describe('useEditorContextMenu', () => {
 
     it('drops the open request on a primary-button pointerdown without Ctrl on the text (control)', () => {
       const dismissMenu = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const { getByTestId } = render(
         <Host
           requestMenu={() => new Promise<string | undefined>(() => {})}
@@ -1273,7 +1292,7 @@ describe('useEditorContextMenu', () => {
       ctrlPrimaryPointerDown(getByTestId('text'), false);
 
       expect(dismissMenu).toHaveBeenCalledTimes(1);
-      expect(api.isPending()).toBe(false);
+      expectNoOpenRequest(api, dismissMenu);
     });
 
     it('drops the open request on the pointerdown of a Ctrl+click outside the container', () => {
@@ -1293,7 +1312,7 @@ describe('useEditorContextMenu', () => {
 
     it('drops the open request on the pointerdown of a right-click outside the container', () => {
       const dismissMenu = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const { getByTestId } = render(
         <Host
           requestMenu={() => new Promise<string | undefined>(() => {})}
@@ -1308,12 +1327,12 @@ describe('useEditorContextMenu', () => {
       rightButtonPointerDown(getByTestId('outside'));
 
       expect(dismissMenu).toHaveBeenCalledTimes(1);
-      expect(api.isPending()).toBe(false);
+      expectNoOpenRequest(api, dismissMenu);
     });
 
     it('drops the open request on the pointerdown of a right-click on an interactive control', () => {
       const dismissMenu = vi.fn();
-      let api!: ReturnType<typeof useEditorContextMenu>;
+      let api!: EditorContextMenuApi;
       const { getByTestId } = render(
         <Host
           requestMenu={() => new Promise<string | undefined>(() => {})}
@@ -1328,14 +1347,14 @@ describe('useEditorContextMenu', () => {
       rightButtonPointerDown(getByTestId('a'));
 
       expect(dismissMenu).toHaveBeenCalledTimes(1);
-      expect(api.isPending()).toBe(false);
+      expectNoOpenRequest(api, dismissMenu);
     });
 
     it('drops the open request on the pointerdown of a right-click once the hook is disabled', () => {
       const dismissMenu = vi.fn();
       const requestMenu = () => new Promise<string | undefined>(() => {});
-      let api!: ReturnType<typeof useEditorContextMenu>;
-      const onApi = (value: ReturnType<typeof useEditorContextMenu>) => {
+      let api!: EditorContextMenuApi;
+      const onApi = (value: EditorContextMenuApi) => {
         api = value;
       };
       const { getByTestId, rerender } = render(
@@ -1354,7 +1373,7 @@ describe('useEditorContextMenu', () => {
       rightButtonPointerDown(getByTestId('text'));
 
       expect(dismissMenu).toHaveBeenCalledTimes(1);
-      expect(api.isPending()).toBe(false);
+      expectNoOpenRequest(api, dismissMenu);
     });
 
     it('ignores a pointerdown while nothing is pending', () => {
@@ -1392,7 +1411,7 @@ describe('useEditorContextMenu', () => {
 
   it('does not call dismissMenu from dismiss() while idle', () => {
     const dismissMenu = vi.fn();
-    let api!: ReturnType<typeof useEditorContextMenu>;
+    let api!: EditorContextMenuApi;
     render(
       <Host
         requestMenu={() => new Promise<string | undefined>(() => {})}
@@ -1410,7 +1429,7 @@ describe('useEditorContextMenu', () => {
 
   it('dismiss() closes a pending menu through dismissMenu', () => {
     const dismissMenu = vi.fn();
-    let api!: ReturnType<typeof useEditorContextMenu>;
+    let api!: EditorContextMenuApi;
     const { getByTestId } = render(
       <Host
         requestMenu={() => new Promise<string | undefined>(() => {})}
