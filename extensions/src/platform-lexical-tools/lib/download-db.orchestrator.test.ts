@@ -33,8 +33,9 @@ const LEFTOVER_STAGING_PATHS = [
   `${STAGED_PATH}.part`,
   `${XZ_PATH}.part`,
   `${EXTRACTED_PATH}.part`,
-  '/tmp/lexical-db/LICENSE.md.part',
-  '/tmp/lexical-db/SOURCE.md.part',
+  // Built with `path.join`, as the code under test builds them, so they match on Windows too.
+  `${path.join('/tmp/lexical-db', 'LICENSE.md')}.part`,
+  `${path.join('/tmp/lexical-db', 'SOURCE.md')}.part`,
 ];
 
 /**
