@@ -54,7 +54,7 @@ const OVERFLOW_BUTTON_LABEL_KEY: LocalizeKey = '%tab_overflowList_button_label%'
  * Frames a keyboard-activated tab's focus request keeps trying after the first, while rc-dock has
  * not drawn the tab in the bar yet; it gives up after that rather than take focus much later
  */
-const FOCUS_RETRY_FRAMES = 10;
+export const FOCUS_RETRY_FRAMES = 10;
 
 /** Reads the tabs from rc-tabs' panes, as rc-tabs' own `parseTabList` does. */
 function parsePanes(panes: ReactNode): PaneTab[] {
@@ -170,10 +170,10 @@ export function PowerTabNavList({
 
   // Names this bar's overflow list among the groups', which all draw one in the page
   const listOwnerId = useId();
-  // Whether keyboard focus is inside this bar's overflow list, tracked from focus events because the list
-  // is gone by the time the bar stops overflowing. When the last listed tab closes, the overflow
-  // menu unmounts with focus inside it and its own focus return never runs, so focus would fall to
-  // the page; it goes to the bar's Tab stop instead.
+  // Whether keyboard focus is inside this bar's overflow list, tracked from focus events because
+  // the list is gone by the time the bar stops overflowing. When the last listed tab closes, the
+  // overflow menu unmounts with focus inside it and its own focus return never runs, so focus would
+  // fall to the page; it goes to the bar's Tab stop instead.
   const isFocusInOverflowListRef = useRef(false);
   useEffect(() => {
     const isInList = (target: EventTarget | null) =>

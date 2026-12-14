@@ -6,7 +6,11 @@ import { createPortal } from 'react-dom';
 import { DockContext, DockContextType } from 'rc-dock';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
-import { PowerTabNavList, PowerTabNavListProps } from './power-tab-nav-list.component';
+import {
+  FOCUS_RETRY_FRAMES,
+  PowerTabNavList,
+  PowerTabNavListProps,
+} from './power-tab-nav-list.component';
 import {
   createDockContext,
   createTab,
@@ -29,9 +33,6 @@ vi.mock('rc-dock', async (importOriginal) => {
 vi.mock('@renderer/hooks/papi-hooks', () => ({ useLocalizedStrings: vi.fn() }));
 
 /** The localized strings the hook answers with, unless a test sets others */
-/** Frames the component's focus request keeps retrying after the first */
-const FOCUS_RETRY_FRAMES = 10;
-
 const LOCALIZED_STRINGS = { '%tab_overflowList_button_label%': 'More tabs: {count}' };
 
 /** Makes the localized-strings hook answer with `strings` from its next call on */
