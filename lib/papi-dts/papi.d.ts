@@ -12119,7 +12119,8 @@ declare module 'shared/services/localization.service-model' {
     projectId: string;
     /**
      * Values for any other `{key}` placeholders in the format. A `projectName` entry is ignored in
-     * favor of the project's name.
+     * favor of the project's name. `useLocalizedProjectTitle` treats an `undefined` value as still
+     * loading and gives no title until it arrives.
      */
     replacements?: {
       [key: string]: unknown;

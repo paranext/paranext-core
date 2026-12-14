@@ -212,7 +212,6 @@ global.webViewComponent = function InventoryWebView({
       return { ...INVENTORY_TYPE_CONFIG[webViewType], titleKey: INVENTORY_TITLE_KEYS[webViewType] };
     }, [webViewType]);
 
-  // The provider sets the title only on open, possibly from the saved title
   useLocalizedProjectTitle({ localizeKey: titleKey, projectId, updateWebViewDefinition });
 
   // Resolve the shared inventory strings plus the rendered type's table-header strings (lifted out

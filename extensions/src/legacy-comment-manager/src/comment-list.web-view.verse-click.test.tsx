@@ -168,13 +168,19 @@ describe('tab title', () => {
   });
 
   it('holds the title while the base title loads', () => {
-    vi.mocked(useLocalizedStrings).mockImplementation(() => [{}, true]);
+    // While loading, the real hook gives each key as its own value
+    vi.mocked(useLocalizedStrings).mockImplementation(() => [
+      {
+        '%webView_legacyCommentManager_commentList_title%':
+          '%webView_legacyCommentManager_commentList_title%',
+      },
+      true,
+    ]);
 
     renderList();
 
-    expect(mocks.useLocalizedProjectTitle).toHaveBeenCalledWith(
-      expect.objectContaining({ replacements: { commentListTitle: undefined } }),
-    );
+    const [options] = mocks.useLocalizedProjectTitle.mock.calls[0];
+    expect(options.replacements).toHaveProperty('commentListTitle', undefined);
   });
 });
 

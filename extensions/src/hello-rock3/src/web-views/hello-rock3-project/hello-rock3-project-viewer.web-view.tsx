@@ -18,7 +18,6 @@ globalThis.webViewComponent = function HelloRock3ProjectViewer({
   useWebViewState,
   updateWebViewDefinition,
 }: WebViewProps) {
-  // The provider sets the title only on open, possibly from the saved title
   useLocalizedProjectTitle({
     localizeKey: '%helloRock3_projectViewer_titleWithProject%',
     projectId,

@@ -199,8 +199,7 @@ global.webViewComponent = function CommentListWebView({
   projectId,
   updateWebViewDefinition,
 }: WebViewProps) {
-  // The provider sets the title only on open, possibly from the saved title. Same replacement as
-  // the provider in `main.ts`, so the title keeps its shape.
+  // Same replacement as the provider in `main.ts`, so the title keeps its shape
   const [baseTitleStrings, isBaseTitleLoading] = useLocalizedStrings(COMMENT_LIST_TITLE_KEYS);
   useLocalizedProjectTitle({
     localizeKey: COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
