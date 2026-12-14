@@ -38,7 +38,6 @@ import {
   CircleCheck,
   CircleX,
   EllipsisVertical,
-  Flag,
   MessageSquare,
   Pencil,
   Search,
@@ -113,12 +112,10 @@ const STRINGS = {
   headTermGloss: 'Term · Gloss',
   headRenderings: 'Renderings',
   headComparative: 'Renderings {name}',
-  headNote: 'Note',
   headActions: 'Comments and edit',
   comments: 'Comments ({count})',
   addComment: 'Add comment',
   editRenderingsTooltip: 'Edit renderings',
-  hasNote: 'This term has a rendering discussion note',
   openList: 'Open Biblical terms list…',
   headTerm: 'Term',
   headCategory: 'Category',
@@ -274,8 +271,8 @@ const CURSOR_RING =
   'tw:group-focus-within/terms:outline-2 tw:group-focus-within/terms:-outline-offset-2 tw:group-focus-within/terms:outline-ring';
 
 /**
- * Comments and Edit at the end of a term's row: icon buttons with tooltips in the table, text
- * buttons in the narrow list.
+ * Comments and Edit for a term: icon buttons with tooltips at the start of each table row, text
+ * buttons under the selected term in the narrow list.
  */
 function RowActions({
   commentCount,
@@ -297,7 +294,12 @@ function RowActions({
     {
       label: commentsLabel,
       iconLabel: commentsLabel,
-      icon: <MessageSquare />,
+      // Filled in the primary colour when the term has comments; the plain outline when it has none.
+      icon: commentCount ? (
+        <MessageSquare className="tw:fill-primary tw:text-primary" />
+      ) : (
+        <MessageSquare />
+      ),
       onSelect: onComments,
     },
     {
@@ -316,7 +318,7 @@ function RowActions({
               <Button
                 variant="ghost"
                 size="icon"
-                className="tw:size-7 tw:text-muted-foreground"
+                className="tw:size-7"
                 aria-label={action.iconLabel}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -479,13 +481,15 @@ function NarrowTermRow({
           {comparativeRenderings(text, term.id)}
         </div>
       ))}
-      <RowActions
-        className="tw:col-start-2 tw:mt-1"
-        isIconOnly={false}
-        commentCount={commentCount}
-        onComments={onComments}
-        onEdit={onEdit}
-      />
+      {(isCursor || selection === 'active') && (
+        <RowActions
+          className="tw:col-start-2 tw:mt-1"
+          isIconOnly={false}
+          commentCount={commentCount}
+          onComments={onComments}
+          onEdit={onEdit}
+        />
+      )}
     </div>
   );
 }
@@ -542,12 +546,13 @@ function WideTermRow({
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
       } ${isCursor ? CURSOR_RING : ''}`}
     >
-      <TableCell className="tw:w-7 tw:px-0.5 tw:py-1 tw:text-center">
-        {term.hasNote && (
-          <span role="img" aria-label={STRINGS.hasNote} title={STRINGS.hasNote}>
-            <Flag className="tw:mx-auto tw:size-3.5 tw:fill-amber-400 tw:text-amber-600" />
-          </span>
-        )}
+      <TableCell className="tw:w-[1%] tw:px-1 tw:py-0.5">
+        <RowActions
+          isIconOnly
+          commentCount={commentCount}
+          onComments={onComments}
+          onEdit={onEdit}
+        />
       </TableCell>
       <TableCell className="tw:w-[1%] tw:px-2 tw:py-1 tw:text-center">{found}</TableCell>
       <TableCell className="tw:px-2 tw:py-1 tw:font-medium">
@@ -577,14 +582,6 @@ function WideTermRow({
           {comparativeRenderings(text, term.id)}
         </TableCell>
       ))}
-      <TableCell className="tw:w-[1%] tw:px-1 tw:py-0.5">
-        <RowActions
-          isIconOnly
-          commentCount={commentCount}
-          onComments={onComments}
-          onEdit={onEdit}
-        />
-      </TableCell>
     </tr>
   );
 }
@@ -994,8 +991,8 @@ export function BiblicalTermsPanel() {
           >
             <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
               <tr className="tw:border-b">
-                <TableHead className="tw:h-8 tw:w-7 tw:px-0.5">
-                  <span className="tw:sr-only">{STRINGS.headNote}</span>
+                <TableHead className="tw:h-8 tw:w-[1%] tw:px-1">
+                  <span className="tw:sr-only">{STRINGS.headActions}</span>
                 </TableHead>
                 {[
                   STRINGS.headFound,
@@ -1012,9 +1009,6 @@ export function BiblicalTermsPanel() {
                     {heading}
                   </TableHead>
                 ))}
-                <TableHead className="tw:h-8 tw:px-1">
-                  <span className="tw:sr-only">{STRINGS.headActions}</span>
-                </TableHead>
               </tr>
             </TableHeader>
             <TableBody>

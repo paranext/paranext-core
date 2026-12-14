@@ -17,9 +17,10 @@ export const biblicalTermsBet: CombinedBet = {
     'verse), the field finds terms by gloss, and ⋮ holds Undo, Redo and the View items: ' +
     'Comparative texts…, Find by (gloss, Hebrew/Greek term, transliteration or renderings), ' +
     'Transliterate terms and Show definition. Comparative texts… opens Select Texts; each text ' +
-    'chosen (NIV, WEB, HNF2) adds a “Renderings <name>” column. Each term ends with Comments, which ' +
-    'opens its rendering discussion in a comment dialog, and Edit, which opens Edit renderings ' +
-    '(text buttons in a narrow column, icon buttons in the table). Click a term (or use the arrow ' +
+    'chosen (NIV, WEB, HNF2) adds a “Renderings <name>” column. Comments opens a term’s ' +
+    'rendering discussion in a comment dialog and Edit opens Edit renderings: text buttons under ' +
+    'the selected term in a narrow column, icon buttons at the start of each row in the table ' +
+    '(the comment icon is filled when the term has comments). Click a term (or use the arrow ' +
     'keys and Enter) to see its verses where the project text was; click it again, press Escape or ' +
     'use Close occurrences to return. In the occurrences, select words in a verse and click Add ' +
     'rendering, approve a term’s guessed renderings (try “day” or “bless”), click a red cross to ' +
