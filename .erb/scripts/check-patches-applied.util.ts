@@ -8,6 +8,9 @@ export type GitRunResult = { status: number | null; error?: Error };
 
 export type RunGit = (args: string[], cwd: string) => GitRunResult;
 
+/** Whether the installed package (`name` or `@scope/name`) sits behind a symbolic link. */
+export type IsSymlinked = (packageName: string) => boolean;
+
 /**
  * Package name a patch-package patch file targets: `@scope+name+1.2.3.patch` is `@scope/name`, and
  * `name+1.2.3+002+suffix.patch` is `name`. The first `+` after the name starts the version.
@@ -29,6 +32,10 @@ export function packageNameFromPatchFile(patchFile: string): string {
  * checked on their own, which is exact for patches touching different files or hunks and may
  * misreport when a later patch rewrites lines an earlier one added.
  *
+ * A package folder (or its `@scope` folder) that is a symbolic link cannot be checked: `git apply`
+ * refuses paths beyond a symbolic link. Those patches are not checked and are returned as
+ * `skipped`.
+ *
  * `repoRoot` must be the top level of the repository: run from a subdirectory of another git
  * repository, git ignores paths outside that subdirectory and reports success.
  */
@@ -36,19 +43,26 @@ export function findUnappliedPatches(
   repoRoot: string,
   patchFiles: string[],
   runGit: RunGit,
-): { unapplied: string[]; gitMissing: boolean } {
-  const results = patchFiles.map((patchFile) => ({
-    patchFile,
-    result: runGit(['apply', '--reverse', '--check', `patches/${patchFile}`], repoRoot),
-  }));
+  isSymlinked: IsSymlinked,
+): { unapplied: string[]; gitMissing: boolean; skipped: string[] } {
+  const skipped = patchFiles.filter((patchFile) =>
+    isSymlinked(packageNameFromPatchFile(patchFile)),
+  );
+  const results = patchFiles
+    .filter((patchFile) => !skipped.includes(patchFile))
+    .map((patchFile) => ({
+      patchFile,
+      result: runGit(['apply', '--reverse', '--check', `patches/${patchFile}`], repoRoot),
+    }));
   const gitMissing = results.some(
     ({ result }) => result.error && 'code' in result.error && result.error.code === 'ENOENT',
   );
-  if (gitMissing) return { unapplied: [], gitMissing };
+  if (gitMissing) return { unapplied: [], gitMissing, skipped };
   return {
     unapplied: results
       .filter(({ result }) => result.status !== 0)
       .map(({ patchFile }) => patchFile),
     gitMissing,
+    skipped,
   };
 }

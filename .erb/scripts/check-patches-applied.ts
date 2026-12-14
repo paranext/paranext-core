@@ -29,6 +29,20 @@ function resolveRepoRoot(): string {
     : fallback;
 }
 
+/** Whether `node_modules/<package>` or its `@scope` folder is a symbolic link; absent is not. */
+function isSymlinkedPackage(repoRoot: string, packageName: string): boolean {
+  const parts = packageName.split('/');
+  return parts.some((_part, index) => {
+    try {
+      return fs
+        .lstatSync(path.join(repoRoot, 'node_modules', ...parts.slice(0, index + 1)))
+        .isSymbolicLink();
+    } catch {
+      return false;
+    }
+  });
+}
+
 function main(): void {
   const repoRoot = resolveRepoRoot();
   const patchesDir = path.join(repoRoot, 'patches');
@@ -38,11 +52,18 @@ function main(): void {
     .filter((file: string) => file.endsWith('.patch'))
     .sort();
 
-  const { unapplied, gitMissing } = findUnappliedPatches(
+  const { unapplied, gitMissing, skipped } = findUnappliedPatches(
     repoRoot,
     patchFiles,
     (args: string[], cwd: string) => spawnSync('git', args, { cwd, encoding: 'utf8' }),
+    (packageName: string) => isSymlinkedPackage(repoRoot, packageName),
   );
+
+  skipped.forEach((patchFile: string) => {
+    console.warn(
+      `patches/${patchFile} could not be checked because the folder of ${packageNameFromPatchFile(patchFile)} in node_modules is a symbolic link.`,
+    );
+  });
 
   if (gitMissing) {
     console.warn('git was not found, so the check that every patch is applied was skipped.');
