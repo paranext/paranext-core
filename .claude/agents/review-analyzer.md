@@ -37,7 +37,7 @@ Use these consistently across all findings:
 
 **Priority 1 — API Changes**
 
-Analyze public API surfaces: `lib/platform-bible-react/`, `lib/platform-bible-utils/`, `papi.d.ts`, and extensions' type declaration files (`extensions/src/*/src/types/*.d.ts`). For the experimental check below, also read the registration documentation for those surfaces (TypeScript command/network object documentation objects, C# method documentation).
+Analyze public API surfaces: `lib/platform-bible-react/`, `lib/platform-bible-utils/`, `papi.d.ts`, and extensions' type declaration files (`extensions/src/*/src/types/*.d.ts`). For the experimental check below, also read the registration documentation for those surfaces (TypeScript command/network object documentation objects, C# method documentation) and changed menu contributions (`extensions/src/*/contributions/menus.json`, `src/extension-host/data/menu.data.json`) for new extensible menu points.
 
 The goal is not "no breaking changes" but "breaking changes are either avoided or clearly called out." For any breaking change, suggest a non-breaking alternative if one exists.
 

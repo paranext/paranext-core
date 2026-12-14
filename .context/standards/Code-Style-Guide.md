@@ -478,9 +478,10 @@ Adding public API to `platform-bible-utils` is a load-bearing decision. Before c
 After adding code to `platform-bible-utils`:
 
 1. Export the new public API from `lib/platform-bible-utils/src/experimental.ts` — new API is experimental by default (see [Experimental APIs](Paranext-Core-Patterns.md#experimental-apis)); use `src/index.ts` only for API you are very confident in (and say why in the PR description), or for the type of a new experimental member of a stable export, tagged `@experimental`.
-2. Build (from the repo root), and commit the rebuilt `dist/`:
+2. Build (from the repo root) `platform-bible-utils`, then `platform-bible-react`, and commit both rebuilt `dist/` folders:
    ```bash
    npm run build:pbu
+   npm run build:pbr
    ```
 3. Verify new exports are accessible from the package entry point you exported them from.
 
