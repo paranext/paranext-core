@@ -81,7 +81,8 @@ export default createRule({
   defaultOptions: [],
 
   create(context) {
-    const filename = context.getFilename();
+    // On Windows ESLint gives the path with backslashes; match it as it is on Linux
+    const filename = context.getFilename().replace(/\\/g, '/');
 
     // Only check extension main.ts files
     if (!filename.includes('/extensions/') || !filename.endsWith('/main.ts')) {

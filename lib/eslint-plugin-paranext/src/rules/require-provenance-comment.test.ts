@@ -82,5 +82,11 @@ ruleTester.run('require-provenance-comment', rule, {
       filename: '/extensions/src/my-ext/src/main.ts',
       errors: [{ messageId: 'missingProvenance' }],
     },
+    // A Windows path, which ESLint gives with backslashes
+    {
+      code: `export function activate() {}`,
+      filename: 'C:\\repo\\extensions\\src\\my-ext\\src\\main.ts',
+      errors: [{ messageId: 'missingProvenance' }],
+    },
   ],
 });

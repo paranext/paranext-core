@@ -50,5 +50,13 @@ ruleTester.run('registration-cleanup', rule, {
       filename: '/extensions/src/my-ext/src/main.ts',
       errors: [{ messageId: 'missingCleanup' }],
     },
+    // A Windows path, which ESLint gives with backslashes
+    {
+      code: `
+        const cmdPromise = papi.commands.registerCommand('ext.cmd', handler);
+      `,
+      filename: 'C:\\repo\\extensions\\src\\my-ext\\src\\main.ts',
+      errors: [{ messageId: 'missingCleanup' }],
+    },
   ],
 });
