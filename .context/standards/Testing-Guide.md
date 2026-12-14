@@ -36,7 +36,7 @@ Test-Driven Development is the recommended default for non-trivial backend logic
 | **GREEN**    | Write MINIMUM code to pass      |
 | **REFACTOR** | Clean up while tests stay green |
 
-**C# RED phase**: A C# RED commit cannot be test-only — tests won't compile without the types they reference (and on `ai/*` branches with C# changes staged, the pre-commit hook also runs `dotnet build` including the test project; elsewhere the failure surfaces in CI). Commit minimal skeleton type stubs (shape only — no constructors, validation, or constant values) alongside the failing tests so the build passes while the tests fail at runtime. Never reach for `--no-verify`.
+**C# RED phase**: A C# RED commit cannot be test-only — tests won't compile without the types they reference (and CI builds and runs both C# test projects, so the failure surfaces there). Commit minimal skeleton type stubs (shape only — no constructors, validation, or constant values) alongside the failing tests so the build passes while the tests fail at runtime. Never reach for `--no-verify`.
 
 ### Verifying Tests Can Fail
 
@@ -1232,6 +1232,7 @@ The reason: when a command fires from a web-view's topMenu, the platform passes 
 
 ```typescript
 import { expect } from '../../fixtures/cdp.fixture';
+import { openWebViewTabMenu } from '../../fixtures/helpers';
 import type { Page } from '@playwright/test';
 
 const PROJECT_NAME = 'wgPIDGIN'; // any existing project in the dev env
@@ -1258,17 +1259,21 @@ async function clickEditorMenuItem(page: Page, projectName: string, itemLabel: R
   // Hamburger button in top-left of the editor, aria-label="Project" INSIDE the iframe.
   // WARNING: an identically-named button (aria-label="Project") exists OUTSIDE the iframe —
   // that one opens a small dock-tab project menu with only 2 items, NOT the full topMenu.
-  await editorFrame.locator("button[aria-label='Project']").first().click();
-  // Radix portals the menu into the iframe's own document.body, so use editorFrame for
-  // menuitem selectors, not the top-level page.
-  await editorFrame.getByRole('menuitem', { name: itemLabel }).first().click();
+  // The button is in the iframe, but the editor opens its menu through the overlay service, which
+  // draws it in the main window's document: openWebViewTabMenu clicks the button and returns the
+  // menu there (see getWebViewTabMenu in e2e-tests/fixtures/helpers.ts).
+  const menu = await openWebViewTabMenu(
+    page,
+    editorFrame.locator("button[aria-label='Project']").first(),
+  );
+  await menu.getByRole('menuitem', { name: itemLabel }).first().click();
 }
 ```
 
 **Gotchas**:
 
 1. **Two buttons named "Project"** — one inside the editor iframe (the hamburger, opens the full topMenu with ~15 items), one outside in the dock tab bar (a dock-tab project menu with only "Open Project Settings..." and "Settings..."). They are indistinguishable via the CDP accessibility tree alone — always pick the one via `editorFrame.locator(...)`, not `page.locator(...)`.
-2. **Menu items render inside the iframe**, not at the top-level page. Radix's `DropdownMenu` portals to `document.body`, which in an iframe context means the iframe's body. Use `editorFrame.getByRole('menuitem', ...)`, NOT `page.getByRole('menuitem', ...)`.
+2. **The menu renders in the main window's document, not in the iframe.** The scripture editor (like any web view whose `TabToolbar` sets `openMenuInOverlay`) opens its tab menu through the overlay service, which draws it at the top level (`adr-tab-menus-open-in-the-overlay`). Find its items through `getWebViewTabMenu(page)` or the locator `openWebViewTabMenu` returns (`e2e-tests/fixtures/helpers.ts`), NOT `editorFrame.getByRole('menuitem', ...)` (finds nothing) and NOT a bare `page.getByRole('menuitem', ...)` (also matches the Platform menubar's items). `openFromEditorHamburger` in the same file wraps the whole open-and-pick flow. A web view that has not opted in still opens its menu inside its own iframe.
 3. **Newly opened tool tabs are at the main-page level.** Dock tabs are rendered in the outer dock layout, not in any iframe. After clicking a menuitem that opens a new web view, `expect(page.locator('.dock-tab'))` is correct; `editorFrame.locator('.dock-tab')` is not.
 4. **Resolve iframe titles pragmatically.** A project opened in Edit mode has iframe title `"{PROJECT_NAME} (Editable)"`; Read-only is `"{PROJECT_NAME} (Read-only)"`. Use a broad `title*="${projectName}" i` plus `title*="Editable" i` (or relax to just the project name if you don't care which mode).
 5. **`openProject` must come BEFORE the editor-menu click** in each `beforeEach`. Without a project open, there's no scripture editor, so no hamburger menu, so no menu items.

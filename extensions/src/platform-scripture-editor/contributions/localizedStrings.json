@@ -1318,6 +1318,18 @@
     "%webView_footnoteList_header%": {
       "fallbackKey": "%Paratext.ProjectMenu.ProjectPropertiesForm.showInFootnotes.HeaderText%"
     },
+    "%webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%": {
+      "deprecationInfo": {
+        "date": "2026-11-23",
+        "message": "Removed. Restricted texts can now be chosen as a Base or Model text, and each one's own copyright notice says how it may be used, so the Base/Model explanation no longer carries a copyright note. No replacement key."
+      }
+    },
+    "%webView_modelTextPanel_emptyState_baseOrModel_copyrightTerm%": {
+      "deprecationInfo": {
+        "date": "2026-11-23",
+        "message": "Removed with %webView_modelTextPanel_emptyState_baseOrModel_copyrightNote%, the note it introduced. No replacement key."
+      }
+    },
     "%webView_modelTextPanel_emptyState_moreInfo_body%": {
       "deprecationInfo": {
         "date": "2026-09-30",

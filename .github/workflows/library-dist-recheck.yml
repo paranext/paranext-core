@@ -1,0 +1,331 @@
+name: Library dist recheck
+
+# After a library change lands on a base branch, open library pull requests into it may no longer
+# merge into a current dist. Mark each pending so none merges on an old success, then re-run that
+# pull request's own check run: it re-resolves the base tip when it starts. Runs still in progress
+# are cancelled first, all together. Runs only base-branch code; it never builds or executes pull
+# request code, and the pull request code only ever runs in the pull request's own check run. If
+# this job dies partway, mark-unfinished-failed fails every pull request it left pending.
+# No concurrency group: a duplicate re-run is harmless, because the check's group per pull request
+# and head commit cancels the older run at that commit.
+on:
+  push:
+    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+  actions: write
+
+env:
+  STATUS_CONTEXT: Library dist current
+  PENDING_DESCRIPTION: Re-checking after a library change on the base branch
+  FAILED_DESCRIPTION: Could not re-check; push a commit to run the check again
+  NOT_CHECKED_DESCRIPTION: Not checked yet; merge the base branch (resolving any conflicts) or push a commit to run the check
+
+jobs:
+  recheck-open-pull-requests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    outputs:
+      selected: ${{ steps.select.outputs.selected }}
+      pull_requests: ${{ steps.select.outputs.pull_requests }}
+      finished: ${{ steps.rerun.outputs.finished }}
+    steps:
+      # Only the scripts, with no history: everything else comes from the API, so open pull requests
+      # are marked pending within seconds of the push rather than after a full clone.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .erb/scripts/library-dist
+            package.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+      - name: Select the open library pull requests
+        id: select
+        # Explicit bash turns on pipefail, so a failing gh call fails the step instead of
+        # feeding empty input to the classifier.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          # The compare API lists at most 300 files (per_page only pages its commits), so a longer list
+          # may hide library files and counts as a library change. A failed comparison (for example,
+          # after a force push made the old tip unreachable) re-checks every open library pull request.
+          if [ "$BEFORE_SHA" != 0000000000000000000000000000000000000000 ]; then
+            if COMPARE=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE_SHA...$GITHUB_SHA?per_page=1"); then
+              if [ "$(printf '%s' "$COMPARE" | jq '.files // [] | length')" -lt 300 ]; then
+                # A moved file's old path counts too: a move out of a library folder changes the build.
+                CHANGED=$(printf '%s' "$COMPARE" | jq -r '.files // [] | .[] | .filename, (.previous_filename // empty)' \
+                  | node .erb/scripts/library-dist/classify-library-change.ts)
+                if [ "$CHANGED" != true ]; then
+                  echo "No library changes; nothing to re-check"
+                  echo "selected=true" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              fi
+            else
+              echo "::warning::Could not compare $BEFORE_SHA...$GITHUB_SHA; re-checking every open library pull request"
+            fi
+          fi
+          PR_LIMIT=200
+          OPEN_PULL_REQUESTS=$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$GITHUB_REF_NAME" --state open \
+            --limit "$PR_LIMIT" --json number,headRefOid,files)
+          # gh lists at most 100 files per pull request, so fetch the full list of any that hit it. The
+          # REST list stops at 3000 files, so a list that long stays incomplete. If the fetch fails, the
+          # pull request keeps its partial list and is re-checked to be safe.
+          # gh lists only new paths, so a pull request with a renamed file also gets the full list, which
+          # names the old path too: a move out of a library folder changes the build.
+          for N in $(printf '%s' "$OPEN_PULL_REQUESTS" \
+            | jq '.[] | select((.files | length >= 100) or any(.files[]; .changeType == "RENAMED")) | .number'); do
+            if FILES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$N/files?per_page=100" \
+              --jq '.[] | {path: .filename}, ({path: .previous_filename} | select(.path))' | jq -s .); then
+              OPEN_PULL_REQUESTS=$(printf '%s' "$OPEN_PULL_REQUESTS" | jq --argjson n "$N" --argjson files "$FILES" \
+                'map(if .number == $n then .files = $files | .filesComplete = (($files | length) < 3000) else . end)')
+            else
+              echo "::warning::Could not list the files of pull request #$N; re-checking it to be safe"
+            fi
+          done
+          PULL_REQUESTS=$(printf '%s' "$OPEN_PULL_REQUESTS" | node .erb/scripts/library-dist/select-library-prs.ts)
+          {
+            echo 'pull_requests<<END_OF_PULL_REQUESTS'
+            printf '%s\n' "$PULL_REQUESTS"
+            echo 'END_OF_PULL_REQUESTS'
+            echo "selected=true"
+          } >> "$GITHUB_OUTPUT"
+          # gh truncates silently at the limit, so a full page may have left pull requests unchecked.
+          if [ "$(printf '%s' "$OPEN_PULL_REQUESTS" | jq length)" -ge "$PR_LIMIT" ]; then
+            echo "::error::$PR_LIMIT or more open pull requests into $GITHUB_REF_NAME; some were not re-checked"
+            echo "truncated=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A separate step, so the selection is a step output before anything slow starts: the cleanup
+      # job reads it even if this job dies later.
+      - name: Mark them pending
+        if: steps.select.outputs.pull_requests != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUESTS: ${{ steps.select.outputs.pull_requests }}
+        run: |
+          FAILED=0
+          while read -r PR SHA; do
+            [ -n "$PR" ] || continue
+            if ! gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending \
+              -f context="$STATUS_CONTEXT" -f description="$PENDING_DESCRIPTION" > /dev/null; then
+              echo "::warning::Could not mark pull request #$PR pending"
+              FAILED=1
+            fi
+          done <<< "$PULL_REQUESTS"
+          exit "$FAILED"
+
+      # Events caused by GITHUB_TOKEN mostly do not create workflow runs, but a re-run requested with it
+      # does fire library-dist-report.yml's workflow_run (verified in a fork, 2026-11-30), so no
+      # GitHub App token is needed.
+      - name: Re-run their checks
+        id: rerun
+        if: ${{ !cancelled() && steps.select.outputs.pull_requests != '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUESTS: ${{ steps.select.outputs.pull_requests }}
+          TRUNCATED: ${{ steps.select.outputs.truncated }}
+        run: |
+          set_status() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$1" -f state="$2" \
+              -f context="$STATUS_CONTEXT" -f description="$3" > /dev/null
+          }
+
+          FAILED=0
+          # Marks a pull request failed rather than leaving it pending, so an error never leaves one
+          # with a success checked against the old base tip either.
+          mark_failed() {
+            echo "::warning::$2; marking pull request #$1 failed"
+            set_status "$3" failure "$FAILED_DESCRIPTION" || true
+            FAILED=1
+          }
+
+          # Whether a run's check job was skipped, as it is for an edit that did not change the base.
+          # Returns 0 if skipped, 1 if it ran or will run, 2 if that cannot be told. A run's jobs
+          # appear moments after the run is created, so a run with none yet is asked again briefly.
+          check_job_skipped() {
+            local id="$1" conclusion waited=0
+            while :; do
+              conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" \
+                --jq '[.jobs[] | select(.name == "check")][0] | if . == null then "none" else (.conclusion // "pending") end') || return 2
+              [ "$conclusion" = none ] || break
+              [ "$WAITED_FOR_JOBS" -lt 30 ] || return 2
+              sleep 5
+              WAITED_FOR_JOBS=$((WAITED_FOR_JOBS + 5))
+            done
+            [ "$conclusion" = skipped ]
+          }
+
+          # Sets PICKED to "<id> <status>" of the newest check run at the commit that ran the check for
+          # this pull request, or to nothing if there is none. (A variable rather than output, so
+          # WAITED_FOR_JOBS is not lost in a subshell.) The same head commit can be open as pull
+          # requests into other bases, so runs that name this pull request come first; a fork pull
+          # request's run names none, so runs that name no pull request follow. A run whose check job
+          # was skipped (an edit that did not change the base) is passed over: re-running it would
+          # skip again and leave the status pending. Its run conclusion cannot be used for this,
+          # because it is empty until the run finishes.
+          pick_run() {
+            local pr="$1" sha="$2" candidates id status skipped
+            PICKED=
+            candidates=$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/library-dist-check.yml/runs?event=pull_request&head_sha=$sha&per_page=20" \
+              --jq "[.workflow_runs[] | select(.conclusion != \"skipped\")] | [.[] | select(any(.pull_requests[]; .number == $pr))] + [.[] | select(.pull_requests == [])] | .[0:5][] | \"\\(.id) \\(.status)\"") || return 1
+            while read -r id status; do
+              [ -n "$id" ] || continue
+              check_job_skipped "$id" && skipped=0 || skipped=$?
+              case "$skipped" in
+                0) continue ;;
+                1)
+                  PICKED="$id $status"
+                  return 0
+                  ;;
+                *) return 1 ;;
+              esac
+            done <<< "$candidates"
+          }
+
+          # 1. Find each pull request's check run at its head commit (see pick_run), and cancel every
+          # run still in progress.
+          declare -A RUN_ID SHA_OF DONE
+          ORDER=()
+          # Shared by all pull requests, so waiting for runs' jobs to appear adds at most 30 s.
+          WAITED_FOR_JOBS=0
+          while read -r PR SHA; do
+            [ -n "$PR" ] || continue
+            if ! pick_run "$PR" "$SHA"; then
+              mark_failed "$PR" "Could not list the check runs at $SHA" "$SHA"
+              continue
+            fi
+            RUN="$PICKED"
+            # A head with no usable check run has nothing to re-run. This is an ongoing case, not a
+            # leftover: GitHub starts no pull_request workflow while a pull request has a merge
+            # conflict or for a [skip ci] commit, a head pushed before the check existed has none,
+            # and pick_run also finds none when every candidate it looks at skipped its check job.
+            # It is not a re-check error, so it must not fail this job (that would turn the re-check
+            # on the base branch red whenever any library pull request has a conflict), but it must
+            # not be left pending or keep a success checked against an older base.
+            if [ -z "$RUN" ]; then
+              echo "::notice::No usable check run at $SHA; pull request #$PR is checked once a push runs the check"
+              if ! set_status "$SHA" failure "$NOT_CHECKED_DESCRIPTION"; then
+                echo "::warning::Could not mark pull request #$PR not checked"
+                FAILED=1
+              fi
+              continue
+            fi
+            read -r ID STATUS <<< "$RUN"
+            if [ "$STATUS" != completed ] && ! gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$ID/cancel" > /dev/null; then
+              mark_failed "$PR" "Could not cancel check run $ID" "$SHA"
+              continue
+            fi
+            RUN_ID[$PR]=$ID
+            SHA_OF[$PR]=$SHA
+            [ "$STATUS" = completed ] && DONE[$PR]=1
+            ORDER+=("$PR")
+          done <<< "$PULL_REQUESTS"
+
+          # 2. Wait for the cancels together, so the wait is the slowest one rather than their sum.
+          WAITED=0
+          while :; do
+            REMAINING=0
+            for PR in "${ORDER[@]}"; do
+              [ -n "${DONE[$PR]:-}" ] && continue
+              if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${RUN_ID[$PR]}" --jq .status || true)" = completed ]; then
+                DONE[$PR]=1
+              else
+                REMAINING=$((REMAINING + 1))
+              fi
+            done
+            if [ "$REMAINING" = 0 ] || [ "$WAITED" -ge 120 ]; then break; fi
+            sleep 10
+            WAITED=$((WAITED + 10))
+          done
+
+          # 3. Re-run each pull request's check, unless its head moved since it was listed: the new
+          # head's own run checks it, and a re-run of the old commit would only post on a commit that
+          # is no longer the head.
+          for PR in "${ORDER[@]}"; do
+            SHA="${SHA_OF[$PR]}"
+            if [ -z "${DONE[$PR]:-}" ]; then
+              mark_failed "$PR" "Check run ${RUN_ID[$PR]} did not finish cancelling" "$SHA"
+              continue
+            fi
+            if ! CURRENT=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha); then
+              mark_failed "$PR" "Could not read the head of pull request #$PR" "$SHA"
+              continue
+            fi
+            if [ "$CURRENT" != "$SHA" ]; then
+              echo "Pull request #$PR moved from $SHA to $CURRENT; its own run checks the new head"
+              continue
+            fi
+            # Again, because a run that finished while being cancelled has reported success against
+            # the old base tip since the first pending.
+            if ! set_status "$SHA" pending "$PENDING_DESCRIPTION"; then
+              mark_failed "$PR" "Could not mark pull request #$PR pending again" "$SHA"
+              continue
+            fi
+            # Refused, for example, for a run older than GitHub's 30-day re-run limit.
+            if ! gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${RUN_ID[$PR]}/rerun" > /dev/null; then
+              mark_failed "$PR" "Could not re-run check run ${RUN_ID[$PR]}" "$SHA"
+            fi
+          done
+          # Every pull request was re-run, skipped or marked failed, so the cleanup job has nothing to do.
+          echo "finished=true" >> "$GITHUB_OUTPUT"
+          [ "$TRUNCATED" != true ] || FAILED=1
+          exit "$FAILED"
+
+  # Runs on a fresh runner when the re-check stopped before its last step finished (it failed, timed
+  # out, was cancelled or lost its runner), so a pull request it marked pending and never re-ran
+  # cannot stay "Re-checking…" for good. A pull request whose status has moved on (its re-run
+  # reported, or it was marked failed) is left alone.
+  mark-unfinished-failed:
+    needs: recheck-open-pull-requests
+    if: ${{ always() && (needs.recheck-open-pull-requests.result == 'failure' || needs.recheck-open-pull-requests.result == 'cancelled') && needs.recheck-open-pull-requests.outputs.finished != 'true' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Fail pull requests still pending from the re-check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED: ${{ needs.recheck-open-pull-requests.outputs.selected }}
+          PULL_REQUESTS: ${{ needs.recheck-open-pull-requests.outputs.pull_requests }}
+        run: |
+          if [ "$SELECTED" = true ] && [ -z "$PULL_REQUESTS" ]; then
+            echo "The re-check selected no pull requests"
+            exit 0
+          fi
+          # Job outputs are evaluated when the job ends, so a lost runner can leave them all empty.
+          # Then every open pull request into this branch is a candidate, and only those still
+          # showing the re-check's pending status are failed.
+          if [ -z "$PULL_REQUESTS" ]; then
+            PULL_REQUESTS=$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$GITHUB_REF_NAME" --state open \
+              --limit 1000 --json number,headRefOid --jq '.[] | "\(.number) \(.headRefOid)"')
+          fi
+          FAILED=0
+          while read -r PR SHA; do
+            [ -n "$PR" ] || continue
+            if ! CURRENT=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
+              --jq "[.statuses[] | select(.context == \"$STATUS_CONTEXT\")][0] | \"\\(.state)|\\(.description)\""); then
+              echo "::warning::Could not read the status of pull request #$PR"
+              FAILED=1
+              continue
+            fi
+            [ "$CURRENT" = "pending|$PENDING_DESCRIPTION" ] || continue
+            if gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=failure \
+              -f context="$STATUS_CONTEXT" -f description="$FAILED_DESCRIPTION" > /dev/null; then
+              echo "Marked pull request #$PR failed"
+            else
+              echo "::warning::Could not mark pull request #$PR failed"
+              FAILED=1
+            fi
+          done <<< "$PULL_REQUESTS"
+          exit "$FAILED"

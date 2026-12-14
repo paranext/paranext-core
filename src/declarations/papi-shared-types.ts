@@ -947,7 +947,8 @@ declare module 'papi-shared-types' {
          * @param callback Function to run with the updated data corresponding to the `dataScope`.
          *   If there is an error while retrieving the updated data, the function will run with a
          *   {@link PlatformError} instead of the data. You can call {@link isPlatformError} on this
-         *   value to check if it is an error.
+         *   value to check if it is an error. A document that cannot be decoded as text arrives
+         *   this way too (see `getExtensionData`), so do not treat an error as an empty document.
          * @param options Various options to adjust how the subscriber emits updates
          * @returns Unsubscriber to stop listening for updates
          */

@@ -33,6 +33,11 @@ import {
   setContentZoomAreas,
 } from '@renderer/services/web-view-content-zoom.service';
 import { registerWebViewRoot } from '@renderer/services/web-view-root.registry';
+import {
+  forgetWebViewDocuments,
+  isWebViewDocumentSuperseded,
+  recordDockedWebViewDocument,
+} from '@renderer/services/web-view-document.registry';
 import { spliceIntoWebViewHead } from '@renderer/services/web-view-head.util';
 import { installCreateElementGuard } from '@renderer/services/renderer-create-element-guard.util';
 import { localThemeService } from '@renderer/services/theme.service';
@@ -125,6 +130,18 @@ import mintFreshWebViewIds, {
   type MintedWebViewIdMap,
 } from '@renderer/components/docking/mint-web-view-ids.util';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
+import { isTabDropPlacement, TabDropPlacement } from '@shared/models/tab-drag.model';
+import {
+  getCrossWindowDock,
+  placeTabInDock,
+} from '@renderer/components/docking/cross-window-dock.util';
+import { isTab } from '@renderer/components/docking/docking-framework-internal.model';
+import {
+  resolveTabDrop,
+  startRecordingPointerArrival,
+  tabDragLeave,
+  tabDragOver,
+} from '@renderer/services/tab-drop-target.service';
 import { SerializedVerseRef } from '@sillsdev/scripture';
 import {
   applyProjectIdToTabs,
@@ -2716,6 +2733,9 @@ globalThis.reportContentZoomActiveAreaById = (webViewId, areaId) => {
 };
 // The bootstrap reports each React root it creates so the web view component can unmount it
 globalThis.registerWebViewRootById = registerWebViewRoot;
+// The bootstrap asks this before rendering a definition update, so a document a reload replaced
+// ignores it
+globalThis.isWebViewDocumentSupersededById = isWebViewDocumentSuperseded;
 
 // #endregion Set up global variables to use in `openWebView`'s `imports` below
 
@@ -3027,6 +3047,7 @@ export async function openOrReloadWebView(
   var reportContentZoomAreasById = window.parent.reportContentZoomAreasById;
   var reportContentZoomActiveAreaById = window.parent.reportContentZoomActiveAreaById;
   var registerWebViewRootById = window.parent.registerWebViewRootById;
+  var isWebViewDocumentSupersededById = window.parent.isWebViewDocumentSupersededById;
   window.fetch = papi.fetch;
   window.WebSocket = papi.WebSocket;
   window.XMLHttpRequest = papi.XMLHttpRequest;
@@ -3069,11 +3090,17 @@ export async function openOrReloadWebView(
   ${getContentZoomBootstrapScript(webView.id, getContentZoomDeclaration(webView.webViewType)?.defaultArea)}
   `;
 
-  /** Nonce used to allow scripts and styles to run */
+  /**
+   * Nonce used to allow scripts and styles to run. Also identifies this document to
+   * `web-view-document.registry.ts`, so a reload whose content changes must get a new nonce.
+   */
   // TODO: Generating nonces every time causes webviews to rerender every time `getWebView` is used
   // on an existing webview such as when the extension host is restarted. Should we save webview
   // nonces so the `content` can be the same and not have to rerender?
   // Or this could solve the problem as well https://github.com/paranext/paranext-core/issues/282
+  // Reusing a nonce is only safe when the content is unchanged: the document registry and the
+  // reload-remount consumers (see adr-one-shot-launch-parameters) depend on a new one whenever
+  // content changes.
   const srcNonce = newNonce();
 
   // Deprecated 28 April 2026 - token names for backwards-compatible hsl(var(--TOKEN)) transform.
@@ -3229,9 +3256,14 @@ export async function openOrReloadWebView(
                   );
                 }
 
+                // A reload emits its update before the iframe navigates away from this document;
+                // once replaced, this document ignores definition updates
                 const unsubscribeUpdateWebView = window.papi.webViews.onDidUpdateWebView(
                   ({ webView }) => {
-                    if (webView.id === '${webView.id}')
+                    if (
+                      webView.id === '${webView.id}' &&
+                      !isWebViewDocumentSupersededById?.('${webView.id}', '${srcNonce}')
+                    )
                       renderRoot(webView);
                   },
                 );
@@ -3519,6 +3551,10 @@ export async function openOrReloadWebView(
     deleteFullWebViewStateById(webView.id);
     throw e;
   }
+  // Recorded after the add succeeds and before the update event below, which the document this
+  // replaces still receives
+  recordDockedWebViewDocument(webView.id, srcNonce);
+
   // See `trackSimpleEditorReplaceTab`'s doc: keeps the last-opened-project cache's id tracking
   // current the instant a `replace-tab` placement lands, regardless of webview type — the function
   // itself no-ops unless `layout.targetTabId` is already a tracked Simple editor id. Below the add
@@ -3982,6 +4018,7 @@ export const initialize = () => {
     // #endregion
 
     onDidCloseWebView(({ webView: { id, webViewType } }) => {
+      forgetWebViewDocuments(id);
       if (!deleteWebViewNonce(id))
         logger.warn(
           `Tried to delete webViewNonce for web view with id ${id} (type ${webViewType}), but a nonce was not found. May not be an issue, but worth investigating`,
@@ -4135,10 +4172,56 @@ async function deleteSeededStateUnlessDocked(webViewId: WebViewId): Promise<void
   deleteFullWebViewStateById(webViewId);
 }
 
+/**
+ * How many paints {@link placeAdoptedTab} waits for rc-dock to show the adopted tab. Each wait is
+ * bounded by {@link PAINT_WAIT_TIMEOUT_MS}, so a window that is not painting still finishes.
+ */
+const PLACE_ADOPTED_TAB_PAINT_WAITS = 5;
+
+/**
+ * Move a tab an adopt just docked to the spot a cross-window drop chose for it: beside a neighbor
+ * tab, or into a new tab group on one side. A move that cannot be made leaves the tab in the tab
+ * group it opened into, which is still in the window the user dropped it on; a placement is never
+ * worth failing an adopt that already succeeded.
+ *
+ * @returns Whether the tab was moved to the placement; `false` when the dock is not ready, the
+ *   placement cannot be applied, or applying it throws
+ */
+async function placeAdoptedTab(
+  webViewId: WebViewId,
+  placement: TabDropPlacement,
+): Promise<boolean> {
+  const dock = getCrossWindowDock();
+  if (!dock) {
+    logger.warn(`Could not place dropped web view ${webViewId}: this window's dock is not ready`);
+    return false;
+  }
+  // rc-dock answers `find` from the layout it last set until React renders the dock, and from React
+  // state after that, so the tab the open just docked is normally found at once. A render that has
+  // not taken this change yet (React rendering a more urgent update first) leaves the tab out until
+  // React gets to it, and React schedules that render on its own clock rather than at the next
+  // paint, so one paint is not a guarantee
+  for (
+    let paintWait = 0;
+    paintWait < PLACE_ADOPTED_TAB_PAINT_WAITS && !isTab(dock.find(webViewId));
+    paintWait += 1
+  )
+    // Sequential waits: each gives React another chance to render the dock
+    // eslint-disable-next-line no-await-in-loop
+    await withTimeout(waitForNextPaint, PAINT_WAIT_TIMEOUT_MS);
+  try {
+    return placeTabInDock(dock, webViewId, placement);
+  } catch (e) {
+    logger.warn(`Could not place dropped web view ${webViewId}: ${getErrorMessage(e)}`);
+    return false;
+  }
+}
+
 /** See {@link WebViewServiceShard.adoptWebView} */
 async function adoptWebView(
   savedWebViewDefinition: SavedWebViewDefinition,
   activateWithoutDocumentFocus: boolean | undefined = undefined,
+  placement: TabDropPlacement | undefined = undefined,
 ): Promise<WebViewId | undefined> {
   // Ahead of the seeding below, and of anything that reads the bundle: this method is reachable
   // from any process, so an unvalidated bundle would let an arbitrary caller write a state blob
@@ -4166,6 +4249,13 @@ async function adoptWebView(
   // Ahead of everything, including the state seeding below: a move that lands in a window on its
   // way out loses the web view outright, since its source tab closed before this window was asked
   throwIfWindowIsClosing(`adopt web view ${savedWebViewDefinition.id}`);
+  // A malformed placement is not worth failing the move over: the web view opens where a move from
+  // the tab menu puts it
+  const checkedPlacement = isTabDropPlacement(placement) ? placement : undefined;
+  if (placement !== undefined && !checkedPlacement)
+    logger.warn(
+      `Ignoring a malformed placement for adopted web view ${savedWebViewDefinition.id}: ${JSON.stringify(placement)}`,
+    );
   await waitForInitialize();
   await waitForLayoutLoadToSettle();
   // Again, because the wait above parks for as long as a load takes and this window's close can be
@@ -4196,13 +4286,28 @@ async function adoptWebView(
   const wasStateSeeded = !!stateToSeed;
   if (stateToSeed) setFullWebViewStateById(savedWebViewDefinition.id, stateToSeed);
   try {
+    // A dropped tab opens straight into the tab group it was dropped on, which is already right for
+    // an append and is where it stays if moving it further fails. `parentTabGroupId` falls back to
+    // the default placement, with a warning, when that tab group has gone.
     const adoptedId = await openOrReloadWebView(
       savedWebViewDefinition,
-      { type: 'tab' },
+      checkedPlacement
+        ? { type: 'tab', parentTabGroupId: checkedPlacement.tabGroupId }
+        : { type: 'tab' },
       getWebViewOptionsDefaults({}),
       false,
       activateWithoutDocumentFocus,
     );
+    if (
+      adoptedId &&
+      checkedPlacement &&
+      (checkedPlacement.kind === 'split' || checkedPlacement.nextTo) &&
+      !(await placeAdoptedTab(adoptedId, checkedPlacement))
+    )
+      // Info, not a warning: the adopt itself succeeded, and the reason was already logged
+      logger.info(
+        `Adopted web view ${adoptedId} stays in the tab group it opened into: its drop placement could not be applied`,
+      );
     // A provider that declines returns no id, which is a failed adopt like any other: the seed is
     // a write this window would not otherwise have made, and it persists as soon as it is made
     if (!adoptedId && wasStateSeeded)
@@ -4285,6 +4390,9 @@ const webViewServiceShard: WebViewServiceShard = {
   adoptWebView,
   adjustContentZoom,
   resetContentZoom,
+  tabDragOver,
+  tabDragLeave,
+  resolveTabDrop,
 };
 
 /**
@@ -4315,6 +4423,10 @@ export async function startWebViewServiceShard(): Promise<void> {
   await initialize();
   if (globalThis.windowId === undefined)
     throw new Error('Cannot start WebViewService: windowId is not set');
+
+  // Before the shard is reachable: `resolveTabDrop` answers from what this records, and it lasts
+  // for the life of the window, like the shard itself
+  startRecordingPointerArrival();
 
   // Register this window's shard under a window-scoped name (e.g.
   // "WebViewService-f81d4fae-7dec-11d0-a765-00a0c91e6bf6") so multiple renderers can coexist. The

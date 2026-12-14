@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -481,6 +482,30 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
     #region Extension Data
 
+    /// <summary>
+    /// Extension data's encoding: UTF-8 with a byte order mark, strict in both directions so nothing
+    /// is silently replaced with U+FFFD. See adr-extension-data-is-strict-utf-8.
+    /// </summary>
+    /// <remarks>
+    /// The byte order mark must stay in the preamble: without it, <see cref="StreamReader"/>'s byte
+    /// order mark detection swaps in the lenient <see cref="Encoding.UTF8"/> for every document this
+    /// provider writes. A UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    /// encoding.
+    /// </remarks>
+    private static readonly UTF8Encoding s_extensionDataEncoding =
+        new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// Gets an extension's document. An absent document reads as "".
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The document is not valid UTF-8 (carries <see cref="PlatformErrorCodes.DataLoss"/>; the
+    /// message names the extension and data qualifier), or the extension name or data qualifier is
+    /// missing.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The extension name and data qualifier compose into a stream name the project refuses.
+    /// </exception>
     public override object? GetExtensionData(ProjectDataScope scope)
     {
         if (string.IsNullOrWhiteSpace(scope.ExtensionName))
@@ -499,10 +524,39 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
         using (dataStream)
         {
-            return new StreamReader(dataStream, Encoding.UTF8).ReadToEnd();
+            try
+            {
+                using var reader = new StreamReader(dataStream, s_extensionDataEncoding);
+                return reader.ReadToEnd();
+            }
+            catch (DecoderFallbackException e)
+            {
+                // Names the document as the caller does, never by file path, which can hold the
+                // user's name
+                var corrupt = new InvalidDataException(
+                    $"Extension data '{scope.DataQualifier}' of extension '{scope.ExtensionName}' "
+                        + "is not valid UTF-8 text, so it cannot be read without losing data",
+                    e
+                );
+                corrupt.Data[PlatformErrorCodes.PlatformErrorCodeDataKey] =
+                    PlatformErrorCodes.DataLoss;
+                throw corrupt;
+            }
         }
     }
 
+    /// <summary>
+    /// Replaces an extension's document with <paramref name="data"/>, creating it if needed.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="data"/> is null or holds an unpaired surrogate, which has no UTF-8 encoding
+    /// (carries <see cref="PlatformErrorCodes.InvalidArgument"/>; the stored document is left as it
+    /// was), or the extension name and data qualifier compose into a stream name the project
+    /// refuses.
+    /// </exception>
+    /// <exception cref="InvalidDataException">
+    /// The extension name or data qualifier is missing.
+    /// </exception>
     public override bool SetExtensionData(ProjectDataScope scope, string data)
     {
         using var _ = EnterSyncWriteScope();
@@ -510,6 +564,39 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             throw new InvalidDataException("Must provide an extension name");
         if (string.IsNullOrEmpty(scope.DataQualifier))
             throw new InvalidDataException("Must provide a data qualifier");
+
+        // A JavaScript caller's undefined arrives as null; storing "" for it would wipe the document
+        if (data == null)
+        {
+            var missing = new ArgumentNullException(
+                nameof(data),
+                $"Extension data '{scope.DataQualifier}' of extension '{scope.ExtensionName}' "
+                    + "cannot be set to null; pass \"\" to clear it"
+            );
+            missing.Data[PlatformErrorCodes.PlatformErrorCodeDataKey] =
+                PlatformErrorCodes.InvalidArgument;
+            throw missing;
+        }
+
+        // Encoded before the document is opened, so text that cannot be encoded fails the write
+        // without truncating what is already stored
+        byte[] encodedData;
+        try
+        {
+            encodedData = s_extensionDataEncoding.GetBytes(data);
+        }
+        catch (EncoderFallbackException e)
+        {
+            var unencodable = new ArgumentException(
+                $"Extension data '{scope.DataQualifier}' of extension '{scope.ExtensionName}' "
+                    + "contains an unpaired surrogate, so it cannot be stored as UTF-8 text",
+                nameof(data),
+                e
+            );
+            unencodable.Data[PlatformErrorCodes.PlatformErrorCodeDataKey] =
+                PlatformErrorCodes.InvalidArgument;
+            throw unencodable;
+        }
 
         ScrText scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
         // Refused before the lock is taken: a resource's extension data is what it was published
@@ -530,9 +617,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     GetExtensionStream(scope, createIfNotExists: true)
                     ?? throw new InvalidDataException("Unable to create extension data");
                 dataStream.SetLength(0);
-                using TextWriter textWriter = new StreamWriter(dataStream, Encoding.UTF8);
-                textWriter.Write(data);
-                textWriter.Flush();
+                dataStream.Write(s_extensionDataEncoding.Preamble);
+                dataStream.Write(encodedData);
             }
         );
         SendDataUpdateEvent(ProjectDataType.EXTENSION_DATA, "extension data update event");
@@ -635,7 +721,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     }
 
     private IProjectStreamManager CreateExtensionStreamManager() =>
-        CreateStreamManager(_paratextProjects.GetProjectDetails(ProjectDetails.Metadata.Id));
+        CreateStreamManager(LocalParatextProjects.GetProjectDetails(ProjectDetails.Metadata.Id));
 
     protected virtual IProjectStreamManager CreateStreamManager(ProjectDetails projectDetails) =>
         CreateDefaultStreamManager(
@@ -714,7 +800,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
         // Filter by thread ID (exact match)
         if (!string.IsNullOrEmpty(selector.ThreadId))
-            filteredThreads = filteredThreads.Where(t => string.Equals(t.Id, selector.ThreadId));
+            filteredThreads = filteredThreads.Where(t =>
+                string.Equals(t.Id, selector.ThreadId, StringComparison.Ordinal)
+            );
 
         // Status and IsResolved both constrain the thread's status (IsResolved is the negatable
         // "== Resolved" form), so setting both can silently AND to zero results. Reject the
@@ -1793,27 +1881,27 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     {
         if (!string.IsNullOrEmpty(dateFilter.Exact))
         {
-            var targetDate = DateTimeOffset.Parse(dateFilter.Exact);
+            var targetDate = DateTimeOffset.Parse(dateFilter.Exact, CultureInfo.InvariantCulture);
             // For exact date matching, compare only the date portion (ignore time)
             return threads.Where(t => t.ModifiedDate.Date == targetDate.Date);
         }
 
         if (!string.IsNullOrEmpty(dateFilter.Before))
         {
-            var beforeDate = DateTimeOffset.Parse(dateFilter.Before);
+            var beforeDate = DateTimeOffset.Parse(dateFilter.Before, CultureInfo.InvariantCulture);
             return threads.Where(t => t.ModifiedDate <= beforeDate);
         }
 
         if (!string.IsNullOrEmpty(dateFilter.After))
         {
-            var afterDate = DateTimeOffset.Parse(dateFilter.After);
+            var afterDate = DateTimeOffset.Parse(dateFilter.After, CultureInfo.InvariantCulture);
             return threads.Where(t => t.ModifiedDate >= afterDate);
         }
 
         if (!string.IsNullOrEmpty(dateFilter.Start) && !string.IsNullOrEmpty(dateFilter.End))
         {
-            var startDate = DateTimeOffset.Parse(dateFilter.Start);
-            var endDate = DateTimeOffset.Parse(dateFilter.End);
+            var startDate = DateTimeOffset.Parse(dateFilter.Start, CultureInfo.InvariantCulture);
+            var endDate = DateTimeOffset.Parse(dateFilter.End, CultureInfo.InvariantCulture);
             return threads.Where(t => t.ModifiedDate >= startDate && t.ModifiedDate <= endDate);
         }
 
@@ -2060,7 +2148,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         using var _ = EnterSyncWriteScope();
         var scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
         if (scrText.IsResourceProject)
-            throw new Exception("Cannot change settings on resources");
+            throw new InvalidOperationException("Cannot change settings on resources");
 
         // Computed settings reflect the project or the user and are not backed by any writable
         // Paratext setting.
@@ -2120,12 +2208,12 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         // Text direction comes from the project's ldml file, not from Settings.xml
         // We may add an LDML projectInterface one day where you can edit the LDML in the UI
         if (paratextSettingName == ProjectSettingsNames.PT_TEXT_DIRECTION)
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set text direction this way. Must edit the language definition ldml file"
             );
         // The language tag comes from the project's ldml file, not from Settings.xml
         if (paratextSettingName == ProjectSettingsNames.PT_LANGUAGE_TAG)
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set the language tag this way. Must edit the language definition ldml file"
             );
 
@@ -2135,13 +2223,13 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             settingName == ProjectSettingsNames.PB_FOOTNOTE_CALLERS
             || settingName == ProjectSettingsNames.PB_CROSS_REF_CALLERS
         )
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set caller sequences this way. Must edit the language definition ldml file"
             );
 
         // BooksPresentSet is changed by adding and removing books, not setting the setting value
         if (paratextSettingName == ProjectSettingsNames.PT_BOOKS_PRESENT)
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set BooksPresent this way. Must add or delete books in the project"
             );
 
@@ -2152,7 +2240,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || paratextSettingName == ProjectSettingsNames.PT_WORD_MEDIAL_CHARACTER_REGEX
             || paratextSettingName == ProjectSettingsNames.PT_WORD_BREAK_REGEX
         )
-            throw new Exception(
+            throw new InvalidOperationException(
                 "Cannot set character categorizer regex settings. They are computed read-only values."
             );
 
@@ -2256,7 +2344,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         }
 
         if (errorMessage != null)
-            throw new Exception(errorMessage);
+            throw new InvalidOperationException(errorMessage);
 
         SendDataUpdateEvent(ProjectDataType.SETTING, "project setting data update event");
         PublishContextKeys();
@@ -3266,7 +3354,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         }
 
         if (failedMessage != null)
-            throw new Exception(failedMessage);
+            throw new InvalidDataException(failedMessage);
 
         if (!didChange)
             return false;

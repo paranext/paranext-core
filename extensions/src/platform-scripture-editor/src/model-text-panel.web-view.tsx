@@ -177,7 +177,6 @@ globalThis.webViewComponent = function ModelTextPanelWebView({
           selectedResourceIds,
           isModal: true,
           resourceType: 'ScriptureResource',
-          disableRestrictedModelTexts: true,
         })
       )?.resource,
     [],

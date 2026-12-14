@@ -127,9 +127,13 @@ async function framePointAt(
   );
 }
 
+/** Longer than Blink's macOS text-drag delay (0.15 s), with margin for a busy machine. */
+const TEXT_DRAG_HOLD_MS = 300;
+
 /**
  * Selects `from`…`to` and drags it with the mouse to `dropPoint`, the way a user does: press on the
- * selection, move in steps (Chromium starts a drag only once the pointer has moved), release.
+ * selection, hold, move in steps (Chromium starts a drag only once the pointer has moved),
+ * release.
  */
 async function dragSelection(
   mainPage: Page,
@@ -146,6 +150,11 @@ async function dragSelection(
   if (!frameBox) throw new Error('the editor frame has no box');
   await mainPage.mouse.move(frameBox.x + start.x, frameBox.y + start.y);
   await mainPage.mouse.down();
+  // Hold before moving: on macOS Blink starts dragging selected text only once the button has been
+  // down for its text-drag delay (0.15 s), so an immediate move just extends or drops the selection
+  // instead of dragging it. Other platforms have no delay; the hold runs there too and costs only
+  // the wait.
+  await mainPage.waitForTimeout(TEXT_DRAG_HOLD_MS);
   await mainPage.mouse.move(frameBox.x + start.x + 4, frameBox.y + start.y, { steps: 4 });
   await mainPage.mouse.move(frameBox.x + end.x, frameBox.y + end.y, { steps: 12 });
   await mainPage.mouse.up();

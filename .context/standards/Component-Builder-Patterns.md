@@ -381,8 +381,8 @@ These patterns are enforced by linting rules:
 
 | Prohibited | Allowed | Rule |
 |------------|---------|------|
-| Hardcoded colors (`tw:bg-black`, `tw:text-white`, `#fff`) | Theme tokens (`tw:bg-background`, `tw:text-foreground`) | `paranext/no-hardcoded-tailwind-colors` |
-| Shadow classes (`tw:shadow*`) | (Disallowed in AI-authored extension/web-view code via the AI-strict lint config; the platform-bible-react shadcn-ui components themselves do use shadows like `tw:shadow-md`) | `paranext/no-tailwind-shadows` |
+| Hardcoded colors (`tw:bg-black`, `tw:text-white`, `tw:text-red-500`, or an arbitrary color value such as `tw:bg-[#fff]`) | Theme tokens (`tw:bg-background`, `tw:text-foreground`) | `paranext/no-hardcoded-tailwind-colors` |
+| Shadow classes (`tw:shadow*`, `tw:drop-shadow*`, `tw:inset-shadow*`, `tw:text-shadow*`, with any variant; `*-shadow-none` is fine) | (Avoid in app, extension and web-view code. The strict lint config (`.eslintrc.strict.js`) flags them everywhere outside `lib/`, and CI fails on them. The platform-bible-react shadcn-ui components themselves do use shadows like `tw:shadow-md`) | `paranext/no-tailwind-shadows` |
 
 **Theme tokens to use**:
 - Backgrounds: `tw:bg-background`, `tw:bg-muted`, `tw:bg-primary`, `tw:bg-secondary`

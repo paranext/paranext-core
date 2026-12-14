@@ -147,7 +147,6 @@ internal class DblResourcesDataProvider(
             ("installDblResource", InstallDblResource),
             ("uninstallDblResource", UninstallDblResource),
             ("isGetDblResourcesAvailable", IsGetDblResourcesAvailable),
-            ("listModelTextRestrictions", ListModelTextRestrictions),
         ];
     }
 
@@ -188,42 +187,6 @@ internal class DblResourcesDataProvider(
     #region Private properties and methods
 
     /// <summary>
-    /// Which texts pickers must not offer as a model or base text. Answers from Biblica's list and
-    /// the installed projects alone, so it works offline and before the DBL catalog has loaded.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately does not take <see cref="_providerGate"/>. It only reads ScrTextCollection,
-    /// whose ScrTexts() copies the collection under ParatextData's own lock, so an install or
-    /// uninstall running alongside cannot fault the scan; it can only answer from just before or
-    /// just after it. Waiting on the gate would stall pickers behind an unbounded catalog download,
-    /// and giving up on a contended gate would have to answer "nothing is restricted".
-    /// </remarks>
-    internal Task<ModelTextRestrictions> ListModelTextRestrictions() =>
-        // Reading every installed project's settings can take a while; keep it off the JSON-RPC
-        // reading thread
-        Task.Run(() =>
-        {
-            List<string> projectIds = [];
-            foreach (var scrText in ScrTextCollection.ScrTexts(IncludeProjects.AllAccessible))
-            {
-                try
-                {
-                    if (BiblicaLicensing.IsRestricted(scrText))
-                        projectIds.Add(scrText.Guid.ToString().ToUpperInvariant());
-                }
-                catch (Exception e)
-                {
-                    // One unreadable project must not cost every picker its restrictions. It is
-                    // not named here because reading it is what just failed.
-                    Console.Error.WriteLine(
-                        $"Could not check a project's license for model text restrictions: {e}"
-                    );
-                }
-            }
-            return new ModelTextRestrictions([.. BiblicaLicensing.RestrictedTextIds], projectIds);
-        });
-
-    /// <summary>
     /// Detect if DBL credentials have been configured. Does not check these credentials for
     /// validity.
     /// </summary>
@@ -242,7 +205,7 @@ internal class DblResourcesDataProvider(
     private static List<InstallableResource> FetchAvailableDBLResources()
     {
         if (!RegistrationInfo.DefaultUser.IsValid)
-            throw new Exception(INVALID_USER_REGISTRATION_MESSAGE);
+            throw new InvalidOperationException(INVALID_USER_REGISTRATION_MESSAGE);
 
         return InstallableDBLResource.GetInstallableDBLResources(
             RegistrationInfo.DefaultUser,
@@ -275,12 +238,12 @@ internal class DblResourcesDataProvider(
     )
     {
         if (wasUnauthorized)
-            throw new Exception(INVALID_USER_REGISTRATION_MESSAGE);
+            throw new InvalidOperationException(INVALID_USER_REGISTRATION_MESSAGE);
         if (fetched.Count > 0)
             return fetched;
 
         var detail = string.Join(" ", alerts.Select(alert => alert.Text));
-        throw new Exception(
+        throw new InvalidOperationException(
             detail.Length == 0
                 ? DBL_UNREACHABLE_MESSAGE
                 : $"{DBL_UNREACHABLE_MESSAGE} {AlertCapture.RedactPathsForLog(detail)}"
@@ -324,7 +287,7 @@ internal class DblResourcesDataProvider(
             // catalog fetched, which stops install status answering from disk while the empty
             // catalog reports nothing installed.
             if (compatible.Count == 0)
-                throw new Exception(NO_COMPATIBLE_RESOURCES_MESSAGE);
+                throw new InvalidOperationException(NO_COMPATIBLE_RESOURCES_MESSAGE);
 
             _resources = compatible;
             _hasFetchedResources = true;
@@ -712,7 +675,7 @@ internal class DblResourcesDataProvider(
     {
         resource =
             _resources?.FirstOrDefault(r => r.DBLEntryUid.Id == dblEntryUid)
-            ?? throw new Exception(messageToThrowIfNotFound);
+            ?? throw new KeyNotFoundException(messageToThrowIfNotFound);
     }
 
     /// <summary>
@@ -813,7 +776,7 @@ internal class DblResourcesDataProvider(
         // be. Deliberately not IsPresent(InstalledScrText): RefreshScrTexts can replace the
         // collection's entries, leaving the captured instance absent after a good install.
         if (!didExtractFont && installableResource.ExistingScrText == null)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorInstallResource_installationFailed%",
@@ -862,7 +825,7 @@ internal class DblResourcesDataProvider(
         );
 
         if (!installableResource.Installed)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorUninstallResource_resourceNotInstalled%",
@@ -874,7 +837,7 @@ internal class DblResourcesDataProvider(
 
         var isPresent = ScrTextCollection.IsPresent(objectToBeDeleted);
         if (!isPresent)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorUninstallResource_localResourceNotFound%",
@@ -889,7 +852,7 @@ internal class DblResourcesDataProvider(
 
         isPresent = ScrTextCollection.IsPresent(objectToBeDeleted);
         if (isPresent)
-            throw new Exception(
+            throw new InvalidOperationException(
                 LocalizationService.GetLocalizedString(
                     PapiClient,
                     "%getResources_errorUninstallResource_localResourceStillPresent%",

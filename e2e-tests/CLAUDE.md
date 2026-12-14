@@ -97,6 +97,10 @@ except unit tests, Markdown files and `tests/isolated/subset-sources.json`).
 - Do not give every check in `isolated/` its own `test()`: each `test()` on `isolated.fixture`
   starts its own app. Checks that can share one launch state are `test.step()`s of one `test()`;
   see the docblock at the top of `fixtures/isolated.fixture.ts`.
+- In a spec you write or change, do not hard-code `Home`, `End`, `Control+Home` or `Control+End`:
+  Chromium on macOS does not move the caret on them, and older specs that still do are not a model.
+  Use the constants in `fixtures/caret-keys.ts`, and for chords that differ only by modifier (undo,
+  copy, paste) press Playwright's `ControlOrMeta+…`.
 
 ## State that leaks between runs
 

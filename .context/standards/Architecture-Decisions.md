@@ -675,7 +675,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-biblica-license-notice-computed-setting: Biblica licensing restrictions are detected in C# and surfaced as a read-only computed project setting plus a restriction list for pickers
 
 - **Date:** 2026-09-22
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-01 — the model and base text pickers (Column 1, Team
+  layout) no longer disable restricted texts and the picker restriction list is removed; Manage
+  Books "Create based on" still disables them.
 - **Context:** Biblica asked that its traditionally licensed (non-Open) texts show a notice that
   they are for reference only and may not be used as the basis of a new translation, with a "More
   info" window of Biblica's terms for use outside Paratext, and (nice-to-have) that they cannot be
@@ -728,6 +730,31 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   language platform-scripture ships, so a change of meaning needs new keys and new translations. A
   later general licensing framework could replace `BiblicaLicensing` behind the same setting.
 - **Source:** PT-4731.
+- **Amended 2026-12-01 (PT-5108):** the model and base text pickers no longer enforce the
+  restriction, and the picker restriction list is removed. Column 1 and the Team layout dialog
+  offer a restricted text like any other, and the pane that shows it carries its banner. The banner
+  keeps its wording, which Biblica's license terms require, even though it can read as advice not
+  to pick the text; whether that holds teams back is to be watched. Manage Books "Create based on"
+  still disables restricted texts through `ProjectSummary.IsRestrictedAsBase`, which calls
+  `IsRestricted` directly and never read the list.
+  - With no picker reading it, the list's plumbing is removed rather than kept unused:
+    `listModelTextRestrictions` and `ModelTextRestrictions` in C#, platform-get-resources'
+    restriction cache and the refetch it ran after flag syncs and project changes,
+    `DblResourceData.isRestrictedAsModelText`, the resource picker's `disableRestrictedModelTexts`
+    option, the `shouldWaitForModelTextRestrictions` parameter of `getCachedResources` and
+    `getLocalNonDblResources`, `useModelTextRestrictionsCatchUp`, and the Team layout body's
+    `getModelTextDisabledReason` prop. `getLocalNonDblResources`' experimental `catalogWaitMs`
+    becomes its first parameter. `%restrictedModelOrBaseText_pendingReason%` is deprecated;
+    `%restrictedModelOrBaseText_disabledReason%` stays, because Manage Books shows it.
+  - The picker option, the `DblResourceData` field, the command parameter,
+    `IDblResourcesProvider.listModelTextRestrictions` and the `ModelTextRestrictions` type all
+    shipped as stable API in v0.6.0, and they are removed without a deprecation period: a deliberate
+    breaking change. No consumer is known in core or the sibling repositories, and a deprecated
+    option kept as a no-op would quietly hand a caller that asked for restricted texts to be
+    disabled a picker that offers them.
+  - Keeping the plumbing until Biblica's feedback on the change arrived was rejected: that feedback
+    concerns the banner, not the pickers, so blocking a picker again would be a new product
+    decision. `BiblicaLicensing.IsRestricted` remains the check to build it on.
 
 ## adr-blank-chapter-simple-mode-only: The blank-chapter view stays Simple-mode-only, because it removes the editing surface
 
@@ -2266,6 +2293,112 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   accepted as a consequence of this decision, not a defect in it, until PT-4031 lands.
 - **Source:** external code review, finding 16.
 
+## adr-cross-window-tab-drag-coordinated-by-main: A tab drag that leaves its window is coordinated by the main process; each window computes its own placement
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** PT-5131 (tear-off: release a dragged tab outside every window to open it in a new
+  window) and PT-5132 (drop a dragged tab into another window, with that window's drop indicator)
+  need one tab drag to span several windows. rc-dock's drag runs inside one document: its drag
+  data is module-level per document, it hit-tests with `elementFromPoint`, and its drag image is
+  clipped at the window's edge. `adr-main-orchestrates-real-windows` already rejected rc-dock's own
+  windowbox route for dragging a tab out of a window. A spike (Electron 45.3.0, real OS input on
+  Windows 11 and X11) established what the platform gives: the source document keeps receiving
+  `mousemove` and `mouseup` while the button is held outside its window (rc-dock's own drag ends
+  normally on such a release); `screen.getCursorScreenPoint()` in main agrees with the renderer's
+  `screenX`/`screenY` to the pixel, across two displays at 100 % and 125 %; no other window of the
+  app gets a pointer event during the drag, and the window on top at the release point gets one
+  1–6 ms after it — none when another application's window covers that point; after Alt+Tab
+  mid-drag, Windows delivers the release to no window at all; and on native Wayland a window
+  cannot learn its own screen position. Electron has no API for the window at a screen point or for
+  window z-order.
+- **Decision:** One mechanism, owned by the main process (`tab-drag-session.util.ts`, wired in
+  `tab-drag-session.service.ts`). The source window's renderer tells main when a single web-view
+  tab starts and stops being dragged (`installTabDragTracker`; internal request types
+  `tabDrag:begin` / `tabDrag:end`, renderer-only callers). While the drag lasts main reads the
+  pointer itself, every 8 ms, so screen coordinates, display scaling and interface scaling are
+  never a renderer's to reconcile. It picks the window under the pointer (most recently focused
+  first, since z-order is unknowable), tells that window where the pointer is in its own document
+  coordinates, and shows a floating label (a focus-less, click-through window) outside the source
+  window. Whether the release was inside the source window's page viewport, the source window
+  says: its tracker reads the `mouseup` or `touchend` rc-dock ends the drag on and sends the answer
+  with the end request, since the pointer main reads when that request arrives can have crossed
+  the window's edge by then. A release inside the viewport is rc-dock's. For a release outside it
+  main reads the pointer (tearing off there should it be back over the source window), asks the
+  window under the pointer where the tab lands and whether an OS pointer event reached it since
+  the drag began; if one did, the tab moves there, otherwise (another application covers the
+  point, or no window of the app is there) it is torn off. Each window computes its own placement
+  from its own dock (`resolveTabDrop` on the internal `WebViewServiceShard`), expressed as a
+  `TabDropPlacement` that the target docks with the same rc-dock `dockMove` an in-window drop
+  makes. Both outcomes end in the existing `moveWebView`, extended with a placement; there is no
+  second move path. The drag ends without moving anything
+  on Escape, when the source window loses focus, closes, reloads or crashes, when the target window
+  closes, and after two minutes at most. All of it stays off `papi.d.ts`; the wire-visible request
+  types and shard methods carry `'x-experimental': true`.
+- **Alternatives:**
+  - The renderer tracks the pointer and reports screen points — rejected: its `screenX`/`screenY`
+    are in CSS px of a document that interface scaling zooms, and every window would need to agree
+    on display scaling that only main sees whole.
+  - Patch rc-dock to drag across documents — rejected by `adr-tab-bar-drop-zone-app-side-target`
+    (patch rc-dock for bugs, build features in the app), and its drag data is per document anyway.
+  - Express the placement with the public `Layout` model (`PanelLayout` with `left`/`right`/`top`/
+    `bottom`, `before-tab`/`after-tab`) — rejected: `PanelLayout`'s sides are in reading order, so
+    they are mirrored in a right-to-left interface, while a drop is physical; it adds the tab to a
+    neighbouring tab group on that side when one can take it, where a drop always opens a new one;
+    and it redirects a floating or maximized target to the dock's reading-end edge. Each makes a tab
+    dropped from another window land somewhere other than the same drop inside the window would.
+  - Main waits for the target to arm a listener before asking about the pointer — rejected: the OS
+    event can arrive before main's request does. Each window records its last pointer event
+    always, and main asks about events since the drag began, which no event during the drag can
+    satisfy.
+  - The source window sends the release point itself — rejected: a point outside the window,
+    converted from the source document's CSS px with that window's bounds and zoom, is wrong on a
+    display whose scale factor differs from the source window's, which is where a tear-off often
+    lands. The source window sends only whether the release was inside it, which needs no
+    conversion.
+  - Cancel only on Escape and a source-window close, relying on the release — rejected: Windows
+    never delivers the release after Alt+Tab, which would leave the pointer poll and the label
+    running.
+  - No feedback outside the source window, or rc-dock's own drag image — rejected: with no label
+    nothing shows that a drag outside the window is still going, and rc-dock's drag image is an
+    element of the source window's document, clipped at that window's edge, so it vanishes exactly
+    where the tear-off happens.
+- **Consequences:** Native Wayland is unverified. A Wayland client cannot read its own screen
+  position, so the drag is expected not to follow the pointer out of its window there, and what a
+  release then does has not been measured. Since Electron 38 an app started in a Wayland session
+  runs natively on Wayland unless it is launched with `--ozone-platform=x11`, and this app sets no
+  such flag, so a Wayland desktop takes that path; nothing refuses the drag there. That no pointer
+  event reaches another window during a drag was measured on Windows and X11 with a mouse; macOS,
+  pen and touch are unverified. A release where another application's
+  window covers one of this app's windows tears off rather than dropping into the covered window.
+  The begin request is renderer-only but names its source window itself (main's request handlers
+  cannot tell which window sent a request), so main accepts it only from the focused window; a
+  renderer naming the focused window as its source is trusted, and a new begin replaces a drag
+  still tracked. A release over another window counts its OS pointer event, so a synthetic
+  pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
+  stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
+  poll, and by releasing Playwright's mouse past the page's edge (the page still gets that
+  release, as it gets a real one outside the window); a cross-window drop is verified live.
+  DevTools docked in the source window lie outside its page's viewport, so a release over them
+  counts as outside the window and can tear the tab off; accepted, as DevTools are a developer
+  tool. A split near an outer edge reaches an enclosing box, as rc-dock's in-window "depth" split
+  does: the placement stays anchored on one tab group and carries how many boxes above it to split
+  (`depth`), so it still resolves after the adopt. The
+  floating label costs a window of its own: a new focus-less window for each drag, destroyed when
+  the drag ends rather than kept hidden for the next one, because a hidden window still counts as
+  open and would keep the app running after the user closed every other window. It is created with
+  DevTools disabled: a dev build opens DevTools for every new window, and that DevTools window would
+  take focus and end the drag as a blur of its source window. Revisit if Electron gains a way to
+  read z-order or the window at a point. A window's only tab tears off only from the primary window,
+  the rule the tab menu's "Move tab to new window" follows: any other window closes once emptied,
+  so a tear-off would only replace it. Main decides that itself (`isPrimaryWindow`); only the tab
+  count comes from the renderer. For such a tab the label shows only over another window of the
+  app, not over no window, where a release does nothing. It still shows where another
+  application's window covers one of the app's, though a release there is refused too: it counts
+  as a tear-off.
+- **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
+  its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
+
 ## adr-data-provider-waits-for-settings-service: The .NET data provider waits, bounded, for the settings service before reading persisted settings
 
 - **Date:** 2026-10-19
@@ -3082,6 +3215,90 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   is noisy, or if specs gain declared sources that make a derived map possible.
 - **Source:** PT-5060.
 
+## adr-editor-annotation-edge-classes: An annotation's first and last painted element carry edge classes, and registered box styles are split across them
+
+- **Date:** 2026-10-20
+- **Status:** Accepted
+- **Context:** `adr-editor-annotations-paint-by-element` paints an annotation as classes on every
+  element it covers, and an annotation can cover several: a verse number and the text after it, text
+  on both sides of a char span's edge, a run across paragraphs. A box style on the annotation's
+  class — a border, a radius, horizontal padding or margin — is drawn once per element, so an
+  annotation over `15 In the beginning` reads as three boxes with seams between them. Content-only
+  annotations crossing a char span had the same seams before display bytes were painted at all.
+  Extensions style annotations only through `platformScriptureEditor.annotationStyle`'s
+  `registerAnnotationStyle`, a constrained style object the data provider turns into rules on
+  `.editor-typed-mark-external-<type>`, so they cannot write a selector of their own.
+- **Decision:** The editor puts `<theme.typedMarkStart>-<type>` (`editor-typed-markStart-…`) on the
+  first element each annotation paints and `<theme.typedMarkEnd>-<type>` on its last, by document
+  order, across marks, display-byte pieces and decorator sub-spans, per annotation, so two
+  overlapping annotations of one type each get their own. The annotation style data provider splits
+  the box properties of a registered style by subtraction, so a registered style draws one box with
+  no change to the API: every property goes on the base class exactly as the host wrote it, and
+  `padding`, `margin`, `border` and `borderRadius` also get override rules,
+  `.editor-typed-mark-external-<type>:where(:not(.editor-typed-markStart-external-<type>, …))` and
+  the same with `markEnd`, that zero the inline-start (or inline-end) padding and margin, set that
+  side's border to `none`, and zero that side's two corner radii. The `:not()` lists that edge class
+  of the type itself and of every registered type whose base rule wins that property over it (an
+  `!important` value against a normal one, otherwise the type registered later, also between two
+  `!important` values), so each property's sides follow the type that wins that property on the
+  element, in either registration order. The overrides have the base rule's specificity, (0,1,0),
+  and come after every base rule. A host value carrying `!important` gets an override carrying it
+  too. No value is parsed, so every form splits: a `var()`, three or four values, an elliptical
+  radius, a priority. Logical properties put the start on the right in right-to-left text. Core's
+  hard-coded Find current-result style and Enhanced Resources' marble-word rules
+  (`scripture-pane.component.tsx`) round only their outer corners the same way, by hand; Find's
+  corner rules name the base class with the edge class, so a registered normal-priority override
+  does not square the corners of a match inside a registered annotation.
+- **Alternatives:** **Sibling selectors** (`.x + .x`, `.x:has(+ .x)`) — rejected: they work only
+  between adjacent siblings, not into or out of a char span or a note, and an extension cannot write
+  a selector through the style API. **`data-` attributes** — rejected: these are per-type style
+  hooks like the existing overlap class, and a class keeps hosts on one naming scheme;
+  `data-piece-continuation` is an attribute because it states structure, not a style. **Edges per
+  type** (one box around the union of a type's annotations) — rejected: overlapping annotations are
+  separate findings and read as separate boxes. **An edge-aware style object in the API** —
+  rejected: splitting inside the data provider keeps every extension's existing registration
+  correct. **Parsing each value into block, start and end parts** — rejected: it cannot split what
+  it cannot parse (a `var()` that may hold several values, three or four values, an elliptical
+  radius, a priority), which then drew one box per element. **Overrides that outrank the base rule**
+  (a bare `:not()`, specificity (0,2,0)) — rejected: on an element two annotation types paint, one
+  type's override removed the sides the other type's base rule drew at its own edge, and beat rules
+  the base rule loses to, such as the formatted views' verse-number spacing. **Overrides at the base
+  rule's specificity that exempt only their own type's edge** — rejected: an element where an inner
+  box annotation starts or ends lost that side to the outer type's override, so the inner box was cut
+  wherever the outer type was registered first. **Exempting every registered type's edge** —
+  rejected: where the outer type was registered later, its base rule won the inner annotation's
+  element with all four sides, splitting the outer box there and hiding the inner one; registration
+  order is extension activation order, so neither order can be relied on.
+- **Consequences:** An annotation painting one element gets both classes, so nothing is removed and
+  it draws exactly as the style reads; a middle element loses both inline sides; an element no edge
+  class is put on keeps only the block sides. Every box value form splits. Because the overrides
+  have the base rule's specificity, they remove only sides a base rule could draw: a stylesheet rule
+  that outranks the base rule (`.text-spacing .verse`) keeps its own spacing, and an important host
+  value is matched only by an important override (and an important value also outranks
+  `.text-spacing .verse`). An element two box annotations paint shows one value per property, the
+  winning type's (`!important`, else registered later, also between two `!important` values), and
+  that property's sides follow the same winner: the element keeps the side where it is the winning
+  annotation's edge and loses it in the winner's middle, in either registration order. The winner is
+  picked property by property, so two types that set different box properties each draw their own
+  there (an inner border still shows where an outer type that sets only padding wins the padding). A
+  host stylesheet that draws an annotation's edges itself, like Find's corners, needs more than
+  (0,1,0) on its edge rules to keep them under a registered override. At (0,2,0) Find's corners also
+  beat a registered type's normal base `borderRadius` on the element where the current match starts
+  or ends; a registered `!important` radius beats them instead: a corner on a side where the element
+  is not that annotation's edge is squared, and one on a side where it is takes the annotation's
+  own radius. Both are brief and
+  cosmetic.
+  A line wrap inside an annotation leaves the line ends open, as one long inline element does. An
+  element a collapsed note hides (anything in its content but its caller, decided from the tree so
+  it holds in a hidden tab) never counts as first or last: a box running into a collapsed footnote
+  ends on the last element still shown, its caller included, and moves into the note's content as it
+  expands; and the vendored stylesheet draws no box on a `<mark>` inside collapsed note content,
+  whose text is hidden. A host writing its own stylesheet (core's `_editor-overrides.scss`) uses the
+  same three classes. Hover stays per element: `:hover` on an annotation's class lights only the
+  element under the pointer, as before; lighting the whole annotation needs a host-set state class
+  and is not done here.
+- **Source:** PT-4370.
+
 ## adr-editor-annotation-exact-locations: An annotation holds exactly the bytes its range names, and removal reporting follows whatever holds it now
 
 - **Date:** 2026-09-29
@@ -3140,7 +3357,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 
 - **Date:** 2026-09-28
 - **Status:** Accepted; its painting (whole-carrier classes, class lookups) superseded by
-  `adr-editor-annotations-paint-exactly`
+  `adr-editor-annotations-paint-exactly`, and its unsplit carrier by
+  `adr-editor-annotations-paint-by-element`
 - **Context:** A checks result, a comment, or any other `setAnnotation` caller must be able to
   annotate essentially any location the position model resolves — a marker glyph, a verse or
   chapter number, a note caller, an attribute value — not only ordinary content text. The editor's
@@ -3154,15 +3372,19 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `686d5754`).
 - **Decision:** An annotation that covers display bytes is never expressed as a mark wrapping them.
   Instead the CARRIER node itself (the marker glyph, the verse/chapter node, the note-caller text,
-  the attribute-run text) holds a new node state, `displayAnnotationsState`
-  (`{ basis, annotations: [{ type, id, start, end }] }`), remapped through a character alignment of
-  the carrier's old and new text whenever that text changes, so the tree shape every scanner,
-  settle rewrite, and exporter depends on is completely unchanged. Painting and events come from a
-  per-editor index that adds the same class names `TypedMarkNode` would (`<typedMark>-<type>`,
-  `<typedMarkOverlap>-<type>`, `annotationId-<id>`) plus `display-annotation` to the carrier's DOM
-  element, so host CSS and `scrollToAnnotation` (`.annotationId-<id>`) work unchanged. _(Superseded
-  by `adr-editor-annotations-paint-exactly`: only a carrier painted in full gets the classes, and
-  hosts find annotations with `EditorRef.getAnnotationRanges`.)_ `getUsj()`
+  the attribute-run text) holds a new node state, `displayAnnotationsState` (`{ basis, annotations:
+  [{ type, id, start, end }] }`), remapped through a character alignment of the carrier's old and
+  new text whenever that text changes, so the tree shape every scanner, settle rewrite, and exporter
+  depends on is completely unchanged. _(Superseded by `adr-editor-annotations-paint-by-element`: a
+  carrier held in part is cut into sibling pieces of its own class, and those readers see one
+  carrier through the chain helpers.)_ Painting and events come from a per-editor index that adds
+  the same class names `TypedMarkNode` would (`<typedMark>-<type>`, `<typedMarkOverlap>-<type>`,
+  `annotationId-<id>`) plus `display-annotation` to the carrier's DOM element, so host CSS and
+  `scrollToAnnotation` (`.annotationId-<id>`) work unchanged. _(Superseded by
+  `adr-editor-annotations-paint-exactly`: only a carrier painted in full gets the classes, and hosts
+  find annotations with `EditorRef.getAnnotationRanges`. That in turn is superseded by
+  `adr-editor-annotations-paint-by-element`: every painted element, a carrier's held piece included,
+  gets the classes, and hosts still measure with `EditorRef.getAnnotationRanges`.)_ `getUsj()`
   carries none of this — attribute values are plain strings with no sub-string annotation shape in
   USJ — so the host re-applies its own anchors after a reload, as it already does today.
 - **Alternatives:** **Option A — let marks sit inside display runs and make every reader
@@ -3180,7 +3402,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   it — a check naming one attribute's value highlights the whole attribute-run text, and a check on
   a verse number highlights the glyph's whole `\v 12 ` — because splitting the carrier node is the
   corruption this decision exists to avoid. _(Superseded by `adr-editor-annotations-paint-exactly`,
-  which paints the held part with the Highlight API rejected for now below.)_ The exact range is stored regardless, so painting only
+  which paints the held part with the Highlight API rejected for now below, and in turn by
+  `adr-editor-annotations-paint-by-element`, which cuts the carrier into pieces of its own class
+  and paints the held pieces as elements.)_ The exact range is stored regardless, so painting only
   the named bytes (the Highlight API, or overlay rectangles) can be added later without redoing this
   work. No `zmsc` (or other USJ shape) exists for an annotation held only on display bytes;
   `getUsj()` never carries it, and a host that needs it back after a `setUsj` reload re-applies from
@@ -3189,10 +3413,73 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   distinct removal accounting that does not touch marks' existing behavior.
 - **Source:** PT-4370; paranext-core PR #2823, scripture-editors PR paranext/scripture-editors#11.
 
+## adr-editor-annotations-paint-by-element: Every annotation paints as classes on real elements; a carrier held in part is cut into pieces of its own class
+
+- **Date:** 2026-10-14
+- **Status:** Accepted
+- **Context:** `adr-editor-annotations-paint-exactly` painted a display byte held only in part with
+  a CSS Custom Highlight, styled by translating the host's own class rules. `::highlight()` carries
+  only `background-color`, `color`, `text-decoration` and `text-shadow`, so a partly held byte lost
+  borders, padding, font changes and `:hover`; the painter, its host-style translator and the
+  stale-range repair it needed were a second paint path beside the classes on `<mark>`s and whole
+  carriers; and a host that looked an annotation up by its class missed the highlighted bytes. The
+  requirement: every annotation held and painted the same way, with full CSS fidelity, exact
+  everywhere.
+- **Decision:** Every annotation paints as CSS classes on a real element, with the class names a
+  `<mark>` carries (`<typedMark>-<type>`, `<typedMarkOverlap>-<type>`, `annotationId-<id>`), plus
+  `display-annotation` on everything painted that is not a `<mark>`. Content text keeps its
+  `<mark>`. An editable display-byte carrier (a marker glyph, a verse, an attribute run's text, an
+  editable caller, a chapter glyph, an unmatched closer) is never held in part at the end of an
+  update: it is cut at every hold boundary into adjacent sibling pieces of its own class and
+  `data-*` attributes, each held whole or not at all — the first piece is the carrier's own node —
+  and neighbouring pieces the same annotations hold are joined again. Every structural reader that
+  finds a run's pieces by position, reads a carrier's text whole or acts once per carrier goes
+  through the editor's chain helpers (`$pieces`, `$pieceHead`, `$logicalText`,
+  `$logicalNextSibling`, `$setLogicalText`, …) and sees one carrier. A read-only decorator is never
+  cut: held whole, its root takes the classes; held in part, it draws sub-spans carrying the classes
+  and `data-annotation-keys` over exactly the characters held. Whitespace between two held bytes in
+  one block is painted whole on its own element. The CSS Custom Highlight painter and its
+  host-style translator are deleted. A generated transparency oracle runs every keystroke case of
+  the pending/settled oracle twice — on the document as loaded, and with a fixed annotation set held
+  on every display-byte carrier of the edited paragraph (whole, a prefix, a suffix, an interior
+  byte, crossings into the content beside it) — and requires every observable to be identical:
+  `getUsj()` pending and settled, the document and screen text, every caret position's report and
+  round trip, the collab delta, the `onUsjChange` ops and a copy's `text/plain`. Annotations change
+  nothing but painting.
+- **Alternatives:** **Keep the highlights** — rejected: partly held bytes keep only part of the
+  host's CSS, and painting keeps two paths; the requirement is every annotation held and painted
+  the same way, with full CSS fidelity, exact everywhere. **Wrap the held display bytes in a mark**
+  — rejected for the reason `adr-editor-annotations-on-display-bytes` gives: readers find a run's
+  pieces by position and class, and a foreign element inside a run corrupts it, whereas pieces of
+  the carrier's own class are still the carrier to every reader that goes through the chain
+  helpers. **Overlay rectangles** — rejected: they must be repositioned on every reflow and scroll,
+  and take no part in the host's class rules.
+- **Consequences:** Every host class rule, any property and `:hover` included, applies to
+  everything an annotation paints, and `CSS.highlights` is never used. The one limit is a verse
+  number outside Standard view, whose own view rules outrank an annotation's style: Formatted's
+  verse badge, the Simple gutter view's `background: none` on `span.verse` and the
+  `.text-spacing … .verse` spacing rules all beat the annotation class on a wholly held
+  `span.verse`, so an annotation's background does not show on a verse number there and its padding
+  and margin never reach one. A selector for a carrier
+  (`span.verse[data-number="4"]`, `span.opening[data-marker="wj"]`) can match several sibling
+  pieces; the first comes first, so `querySelector` and Playwright's `.first()` find it, and every
+  later piece's element carries `data-piece-continuation`. Hosts keep measuring, scrolling to and
+  hit-testing an annotation with `EditorRef.getAnnotationRanges(type, id)` — one range over each
+  painted element's contents, in document order — and a sub-span a React-rendered decorator draws
+  appears only once React has rendered it. A box rule on a carrier class repeats on every piece
+  unless it is scoped to the head piece with `:not([data-piece-continuation])`, as the table row
+  glyph's `padding-inline-start` is. A rule that reacts to one element lands on one piece only: the
+  verse-arrival pulse sits on the first piece's `::before`, which is cosmetic and open, and the
+  attribute run's hover lift reaches every piece through `:has(> .attribute:hover) > .attribute`. An
+  annotation's own box style over the several elements it can paint is drawn as one box through edge
+  classes (`adr-editor-annotation-edge-classes`).
+- **Source:** PT-4370.
+
 ## adr-editor-annotations-paint-exactly: An annotation paints exactly the bytes it holds, and hosts find it by its ranges
 
 - **Date:** 2026-10-01
-- **Status:** Accepted
+- **Status:** Accepted; its highlight painting superseded by
+  `adr-editor-annotations-paint-by-element`
 - **Context:** `adr-editor-annotations-on-display-bytes` held an annotation exactly but painted its
   carrier whole: a check on `G5485` lit all of `|lemma="grace" strong="G5485"`, one on the `2` of
   `\v 12 ` lit the glyph and its trailing space, and a click anywhere on a run fired every
@@ -3200,34 +3487,42 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   cannot paint most of what host class rules set.
 - **Decision:** Paint from what each annotation holds. A leaf every annotation on it covers in full
   keeps element classes (`<typedMark>-<type>`, `<typedMarkOverlap>-<type>`, `annotationId-<id>`,
-  `display-annotation`), so host styling, `:hover` and element events are unchanged there. A
-  display byte held only in part is painted with a CSS Custom Highlight per class set, which the
-  editor styles by translating the host's own class rules: it measures a hidden probe carrying the
-  classes against one carrying none and copies what differs among `background-color`, `color`,
+  `display-annotation`), so host styling, `:hover` and element events are unchanged there. A display
+  byte held only in part is painted with a CSS Custom Highlight per class set, which the editor
+  styles by translating the host's own class rules: it measures a hidden probe carrying the classes
+  against one carrying none and copies what differs among `background-color`, `color`,
   `text-decoration` and `text-shadow`; a bottom border becomes an underline. Every other property,
-  and `:hover`, applies only to bytes painted as elements. Whitespace between two held bytes of one
-  annotation in one block (a separator, a char opener's no-break space) is painted, so `12 In` has
-  no hole; whitespace at an annotation's edges never is. Bytes a view does not display (a `\va`
-  where markers are hidden) are held and reported on removal but paint nothing. A read-only
-  decorator's holds are stored in the bytes it stands for and mapped onto what it draws only when
-  read, so a collapse, an expand, or a write while it is drawn differently never widens one. Click
-  and hover fire only for the annotation painted under the pointer. Hosts measure, scroll to and
-  hit-test an annotation with `EditorRef.getAnnotationRanges(type, id)` — live DOM ranges over
-  everything it paints, in document order — never by its class, which no element carries where a
-  highlight paints; `platform-scripture-editor`'s `editor-dom.util.ts` does.
+  and `:hover`, applies only to bytes painted as elements. _(Superseded by
+  `adr-editor-annotations-paint-by-element`: a display byte held in part is cut into a piece of its
+  own and painted as an element, with every class rule; no highlight is used.)_ Whitespace between
+  two held bytes of one annotation in one block (a separator, a char opener's no-break space) is
+  painted, so `12 In` has no hole; whitespace at an annotation's edges never is. Bytes a view does
+  not display (a `\va` where markers are hidden) are held and reported on removal but paint nothing.
+  A read-only decorator's holds are stored in the bytes it stands for and mapped onto what it draws
+  only when read, so a collapse, an expand, or a write while it is drawn differently never widens
+  one. Click and hover fire only for the annotation painted under the pointer. Hosts measure, scroll
+  to and hit-test an annotation with `EditorRef.getAnnotationRanges(type, id)` — live DOM ranges
+  over everything it paints, in document order — never by its class, which no element carries where
+  a highlight paints; `platform-scripture-editor`'s `editor-dom.util.ts` does. _(Superseded by
+  `adr-editor-annotations-paint-by-element`: every painted element carries the class; hosts still
+  measure with the ranges.)_
 - **Alternatives:** **Keep whole-carrier painting** — rejected: it shows more than the check or
-  comment names, and its click target is wider than what is painted. **Split the carrier to wrap
-  the held part in an element** — rejected for the reason `adr-editor-annotations-on-display-bytes`
-  gives: it is the run-corrupting shape that entry exists to avoid. **Overlay rectangles** —
-  rejected: they must be repositioned on every reflow and scroll, and take no part in the host's
-  class rules. **Ask hosts for highlight-specific styles** — rejected: hosts keep one class
-  contract, and the editor translates it.
+  comment names, and its click target is wider than what is painted. **Split the carrier to wrap the
+  held part in an element** — rejected for the reason `adr-editor-annotations-on-display-bytes`
+  gives: it is the run-corrupting shape that entry exists to avoid. _(Superseded by
+  `adr-editor-annotations-paint-by-element`: the carrier is cut into pieces of its own class, not
+  wrapped in a foreign element, and readers reach the pieces through chain helpers.)_ **Overlay
+  rectangles** — rejected: they must be repositioned on every reflow and scroll, and take no part in
+  the host's class rules. **Ask hosts for highlight-specific styles** — rejected: hosts keep one
+  class contract, and the editor translates it.
 - **Consequences:** A partly held byte cannot show borders, padding, font changes or `:hover`
   styling; a host that needs them there needs the byte held whole. Without the highlight API a held
   display byte is painted whole. A host that still looks annotations up by `.annotationId-<id>`
   misses partly held display bytes; CSS rules keyed on the class keep working, since the editor
-  translates them. The annotation-location oracle checks painted bytes against held bytes plus
-  interior whitespace in every view.
+  translates them. _(Superseded by `adr-editor-annotations-paint-by-element`: a partly held byte is
+  painted as an element, so every class rule applies and a class lookup finds it.)_ The
+  annotation-location oracle checks painted bytes against held bytes plus interior whitespace in
+  every view.
 - **Source:** PT-4370 round 9; paranext-core PR #2823, scripture-editors PR
   paranext/scripture-editors#11.
 
@@ -3775,6 +4070,63 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   button sits beside `EmptyState` rather than inside `Empty`, because most of its callers show the
   sentence alone and it must look the same either way. The reasoning is in the 2026-10-22 amendment
   to `adr-resource-missing-book-message`.
+
+## adr-extension-data-is-strict-utf-8: Extension data that is not valid UTF-8 fails the read with `DATA_LOSS`; nothing is replaced with U+FFFD in either direction
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** `ParatextProjectDataProvider.GetExtensionData` decoded with `Encoding.UTF8`, which
+  turns invalid bytes into U+FFFD without a word. A caller could not tell a corrupt document from a
+  good one. The usual read-modify-write then saved the damaged text, and Send/Receive committed it
+  to every clone. The write side used the same encoding, which turns an unpaired surrogate into
+  U+FFFD the same way.
+- **Decision:** One strict encoding serves both directions:
+  `UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true)`.
+  - A read of bytes that are not valid UTF-8 throws an `InvalidDataException` carrying
+    `PlatformErrorCodes.DataLoss`, so a TypeScript caller gets a `PlatformError` with
+    `code: 'DATA_LOSS'` (`adr-platform-error-code-crosses-json-rpc`). The message names the
+    extension and data qualifier, never a file path.
+  - A write of text holding an unpaired surrogate throws an `ArgumentException` carrying
+    `InvalidArgument`. The text is encoded before the document is opened, so a refused write never
+    truncates what is stored.
+  - A write of `null` throws an `ArgumentNullException` carrying `InvalidArgument` instead of
+    clearing the document, because a JavaScript caller's `undefined` arrives as `null`. Passing ""
+    clears a document.
+  - An absent document still reads as "", and writes still start with a byte order mark.
+  - The extension host check runner treats a denied-results list that is rejected with `DATA_LOSS`
+    or is not valid JSON as "nothing marked denied" for the job and logs it once. A write cut off
+    partway leaves either kind, depending on whether the cut split a character. The runner caches
+    nothing for such a list, so a later deny or allow fails instead of saving a fresh list over the
+    unreadable one.
+  - That deny or allow rejects with `(DENIED_RESULTS_UNREADABLE)` in its message, and the checks
+    side panel shows a warning for it. A message marker is used because a code does not survive the
+    TypeScript handler hops (`adr-platform-error-code-crosses-json-rpc`).
+  - Any other failure to read that list fails the check as before. That failure may clear up on a
+    rerun, and treating it like a corrupt list would show denied results as active.
+- **Alternatives:**
+  - *A strict encoding without a byte order mark.* Rejected: `StreamReader`'s byte order mark
+    detection then swaps in the lenient `Encoding.UTF8` for any document that starts with the mark,
+    which is every document this provider has written.
+  - *Return the raw bytes, or a "corrupt" flag, instead of throwing.* Rejected: it changes the
+    method's type for every PDP, and a caller that ignores the flag is back to saving damage.
+  - *Turn off byte order mark detection.* It would make reads reject a document with a UTF-16 or
+    UTF-32 byte order mark too, but a valid UTF-16 document would then fail instead of reading
+    losslessly. Rejected; the docs state the exception instead.
+  - *Strict reads only.* Workable, since the writer's replacement always produced valid UTF-8, but
+    the writer would still silently replace characters. One encoding keeps reads and writes in step.
+- **Consequences:**
+  - Every `getExtensionData` caller must treat a rejection as "unknown contents", never as an empty
+    document to overwrite; the TypeScript docs say so.
+  - Recovering a corrupt document is left to the user or a future repair tool; the provider offers
+    no lenient read.
+  - Strict reads do not protect against a write cut off partway: `SetExtensionData` truncates the
+    file and rewrites it in place. A cut that splits a multi-byte character reads as `DATA_LOSS`;
+    any other cut reads as valid but truncated text. Atomic writes (a temporary file, then
+    `File.Replace`) are a separate change.
+  - A document starting with a UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    encoding, as before. This provider never writes one.
+  - An unpaired surrogate sent from TypeScript is refused earlier, when the JSON-RPC request is
+    deserialized. Only in-process C# callers reach the `InvalidArgument` write error.
 
 ## adr-extension-host-exits-on-lost-connection: The extension host exits when its connection to main dies; main relays the stop to every window, and the user restarts it
 
@@ -5948,6 +6300,100 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   blocks the certificates itself.
 - **Source:** PR #2938
 
+## adr-library-dist-merge-friendly: platform-bible-react/utils commit a merge-friendly dist, kept current by a check-only CI status
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** `platform-bible-react` and `platform-bible-utils` commit their built `dist/` because
+  eight consumer repos load it through `file:` links and through CI checkouts of `main`. Any two
+  branches that each rebuilt a library conflicted in `dist/` even when their source changes were
+  unrelated, for three reasons (measured 2026-11-19): the source maps were single lines of up to
+  1.3 MB, the `.cjs` output was minified, and chunk names carried a content hash, so two branches
+  added different files and deleted the same old one. In an experiment merging two independent
+  component changes, 16 `dist/` files conflicted with the old settings and none with merge-friendly
+  settings, and the merged `dist/` was byte-identical to a fresh build. `dist/` also shrank from
+  9.2-12 MB to about 2.8 MB. Nothing noticed a forgotten rebuild, so a source change could fail to
+  ship.
+- **Decision:** (1) Both builds emit line-by-line output: no minification (including Tailwind's own
+  CSS minification, set in pbr's `vite.config.ts`), pbr's injected CSS in import order (an in-repo
+  plugin, `scripts/inject-css.vite-plugin.ts`, replaced `@senojs/rollup-plugin-style-inject`, which
+  ordered stylesheets by which finished loading first, so builds differed under load; build-only, so
+  Storybook and Vitest keep their CSS), unhashed chunk
+  names
+  (`<name>.js` / `<name>.cjs`), real names for the exports shared between entries and chunks
+  (`minifyInternalExports: false`, so adding one does not rename the rest), and source maps generated by every build but gitignored
+  (`lib/platform-bible-*/dist/*.map`), so the committed files end with the same
+  `//# sourceMappingURL=` comment everywhere. (2) Core keeps loading the committed `dist/`; nothing
+  changes for consumers. (3) A check-only CI status, `Library dist current`, merges the PR into its
+  base tip, rebuilds both libraries, compares `dist/` and smoke-loads it. It reports only through the
+  commit status API (a same-named check run would make GitHub require both, and a pending status
+  would never clear). A separate workflow posts the status from default-branch code, and the check
+  itself runs PR code with a read-only token (`library-dist-check.yml`, `library-dist-report.yml`).
+  The split exists because: a fork PR always gets a read-only token, so a check that posted its own
+  status could never post one there and a required status would block every fork PR; the posting
+  workflow runs on `workflow_run`, which GitHub always runs from the default branch's copy, so a PR
+  cannot change what posts the status (and a PR that adds these workflows shows no status until
+  merge); and building PR code in a job holding a write token would hand that token to the PR's
+  code, so the build stays read-only and only its result file crosses over, treated as untrusted
+  data. It does not protect against same-repo PRs, which already run with a write token in
+  `test.yml` and could add a workflow of their own; their authors already have push access.
+  (4) After a library change lands on a base branch, every open library PR into it is marked pending
+  first, and then each one's own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
+  when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
+  branch's context. Runs still in progress are all cancelled first and waited for together, and a PR
+  whose head moved since it was listed is skipped, since the new head's own run checks it. Check runs
+  are grouped per PR and head commit, so a newer run at the same commit replaces an older one but
+  nothing cancels a newer commit's check. Each run checks the commit it was started for, against the
+  base looked up when it starts; a run whose commit is no longer the PR's head stops without
+  building, and the report posts nothing for it, or, if that commit is the head again by then, a
+  failure asking for a re-run. Only a run that wrote a real result can post success. A "library change" is anything that can change the build output, fail the build or
+  change the check (`isLibraryPath`: the library folders, root build config, install inputs such as
+  `dev-packages.json` and `patches/`, `.gitignore` and `.gitattributes`, the generated
+  `themes.data.json`, and the check's own scripts and workflow), including a file moved out of a
+  library folder. Library builds may write outside `dist/` (pbr writes
+  `src/shared/data/themes.data.json`), and everything they write must be committed, so the comparison
+  covers every file the build changes anywhere in the working tree, not only `dist/`. The final check
+  on the branch itself goes red if its build output is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
+  Windows, macOS and Linux and compares (`library-dist-determinism.yml`), after library changes
+  reach `main` and, not required, on PRs that change build tooling. Local check:
+  `npm run verify:library-dist`.
+- **Alternatives:** A pushing bot that rebuilds and commits `dist/` on PRs: deferred, since it needs
+  a GitHub App token and merge logic, and can be added on top of the check later. CI rebuilding and
+  committing `dist/` on `main` only: needs an identity able to push to protected `main`, and leaves
+  `main` stale for minutes after every merge. Untracked `dist/`: all eight consumer repos would have
+  to change. nx or build caching: does not fix conflicts by itself; moved to PT-2690. Building core
+  from the libraries' source through webpack aliases for hot reload: rejected (hot reload itself is
+  not; it stays open under PT-2631, planned as a library `vite build --watch` during `npm start`)
+  because core would
+  then run webpack's build while consumers run Vite's, so Vite-only problems (externals, CSS
+  injection order, chunk naming, `.cjs`) would no longer be exercised by core's app or e2e tests.
+- **Consequences:** Rebuilding and committing `dist/` stays a manual step; forgetting it fails the
+  check. Conflicts are reduced, not eliminated: changes landing close together in the output
+  (adjacent export names, the same component) still conflict and are resolved by deleting `dist/`,
+  rebuilding and committing. A race of a few seconds remains between a library merge and the re-check
+  marking open PRs pending; a PR can merge in that window, the final check on `main` goes red, and
+  it is fixed by hand with a rebuild PR. A PR whose check run is still running when a library change
+  lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
+  fail, and any later error (check runs that cannot be listed, a cancel that does not finish, a
+  refused re-run) marks it failed with "push a commit to run the check again", so an error never
+  leaves a success checked against the old base tip. A PR with no usable check run at its head
+  commit is not a re-check error and does not fail the re-check job, but it is still marked failed
+  ("Not checked yet; merge the base branch (resolving any conflicts) or push a commit to run the
+  check"). This case is permanent, not only a leftover from heads pushed before the check existed:
+  GitHub starts no `pull_request` workflow while a PR has a merge conflict or for a `[skip ci]`
+  commit, so a conflicted PR is not checked until its conflicts are resolved. Failing the job here
+  would turn the re-check on `main` red whenever any library PR has a conflict. If the re-check job
+  itself dies (timeout, cancellation, lost runner), a follow-up job fails every PR still showing its
+  pending status. A commit status belongs to a commit, not a PR, so one head commit open as PRs into two
+  bases shares one status, and the last check to finish sets it for both; the re-check re-runs each
+  PR's own run. Builds must be byte-identical on every OS, or the check fails for developers on
+  another OS; the determinism workflow watches this.
+  Transition: landing the new output rewrote every file in both `dist/` folders, so a branch open at
+  that moment with `dist/` changes conflicts once; its author deletes `dist/`, runs
+  `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
+  check on `main` is a repository-settings change outside the code.
+- **Source:** PT-2631
+
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default
 
 - **Date:** 2026-09-10
@@ -5992,7 +6438,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   reads the committed `lib/platform-bible-react/dist/`, which no CI step rebuilds, so a newly
   exported array is covered only once the library is rebuilt and the rebuilt bundle committed —
   meaning a skipped fourth step can still reach main until that rebuild lands. Revisit if the
-  fixture becomes generated (alternative c), which would make most of the guard redundant.
+  fixture becomes generated (alternative c), which would make most of the guard redundant. The
+  committed `dist/` it reads is now kept current by the `Library dist current` check (see
+  `adr-library-dist-merge-friendly`).
 - **Source:** PR #2664
 
 ## adr-licensing-boundary: Platform.Bible is AGPL-3.0-or-later, with an MIT carve-out drawn by runtime linking
@@ -6147,6 +6595,64 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the four themes, so an inter-thread gap stops reading as separation and a divider becomes
   load-bearing. **Revisit** for any list row whose background already carries state — the same
   overload is the general case, not a comments-specific one.
+
+## adr-localized-string-resolution-helper: One predicate decides whether a localized value can be shown, and it lives in `platform-bible-utils`
+
+- **Date:** 2026-09-17
+- **Status:** Accepted (current approach)
+- **Context:** `useLocalizedStrings` seeds its state with `defaultState[key] = key`
+  (`src/renderer/hooks/papi-hooks/use-localized-strings-hook.ts`), returns that seed for the whole
+  first render pass, and returns it permanently if the localization provider errors. An unresolved
+  lookup is therefore the literal `'%some_key%'` — a defined, non-empty string — so the common
+  `localizedStrings[key] ?? 'Default'` idiom never falls back and renders the raw key at the user.
+  The predicate that catches this existed in three divergent copies: `resolveLocalizedString` in
+  `lib/platform-bible-react/src/utils/localization.util.ts`, `localizedOrEnglish` +
+  `createCrashedViewLocalizer` in `src/renderer/components/`, and a same-named but
+  different-signature `resolveLocalizedString(map, key)` in
+  `extensions/src/platform-scripture-editor/src/scripture-text-grid/view-options-notice.utils.ts`.
+  The hook is not the only producer of a raw key, and fixing it alone would not have worked:
+  `getLocalizedString`/`getLocalizedStrings` in
+  `src/extension-host/services/localization.service-host.ts` also return `localizeKey` itself when
+  nothing resolves in any requested or fallback language, and that is a pinned contract
+  (`localization.service-host.test.ts`, "Keys returned with localizeKeys that do not exist"). A raw
+  key therefore arrives from two independent layers, which is the strongest argument for judging the
+  *value* rather than patching a producer — and a maintainer who reads the seed as the whole root
+  cause will go fix the wrong layer.
+- **Decision:** One implementation in `lib/platform-bible-utils/src/localization.util.ts` —
+  `isResolvedLocalizedValue`, plus the two readers built on it: `resolveLocalizedString` (value +
+  fallback, for a caller that owns English text) and `localizedStringOrUndefined` (map + key, for a
+  caller with no fallback to offer that must pass the absence onward). Exported from the stable
+  `index.ts` and imported from there by every consumer, React and non-React alike.
+  `platform-bible-react/experimental` deliberately does NOT re-export them: a second import path for
+  the symbol whose whole purpose is one canonical home would have to be reasoned about on two
+  published surfaces at every future signature change, and would contradict the import path the lint
+  rule names. All three prior copies collapse onto these — including the `platform-scripture-editor`
+  helper whose name collided, which is deleted outright rather than renamed once its body became a
+  pass-through.
+- **Alternatives:** (a) keep it in `platform-bible-react/experimental` — rejected: the renderer and
+  any non-React consumer cannot reach it without inverting the workspace dependency
+  (`platform-bible-react` depends on `platform-bible-utils`, not the reverse). (b) Move it but leave
+  the private copies — rejected: three implementations of one rule drift, which is how the
+  signature collision arose. (c) Export from `platform-bible-utils/experimental` — rejected: the
+  lint rule names this import path in its message, and pointing contributors at a no-guarantees
+  tier is a bad trade for a one-boolean contract. (d) Fix it at the producer instead — have
+  `getLocalizedStrings` omit unresolved keys so absence becomes representable and `??` starts working
+  — rejected: it is a breaking change to a contract pinned by tests and relied on by callers that
+  expect every requested key present, it would not help the hook's own seed, and it trades a
+  value-shape test every consumer can apply locally for a cross-process behavior change. Worth
+  revisiting if the two-producer split ever becomes a maintenance problem in its own right.
+- **Consequences:** `platform-bible-utils` is the canonical import path, named by
+  `paranext/no-nullish-localized-fallback`. The collapsed copies widen their fallback path slightly:
+  they compared `value === key` (exact self-match), while `isResolvedLocalizedValue` rejects any
+  `%…%`-shaped value and any blank-or-whitespace string. `platform-bible-utils` and
+  `platform-bible-react` ship through committed `dist/`, and the root `npm run build` does not
+  rebuild either — a source change to this helper that is not accompanied by a rebuilt, committed
+  `dist/` does not ship. `platform-bible-react`'s bundle leaves `platform-bible-utils` external
+  (`import … from "platform-bible-utils"` in the `.js` bundles, `require("platform-bible-utils")` in
+  the `.cjs` twins, and a type import in `dist/index.d.ts`), so rebuilding utils does not by itself
+  require rebuilding react. **Revisit** if a consumer ever
+  needs to distinguish "absent" from "seeded with its key", which this predicate deliberately merges.
+- **Source:** PT-4673 / PR #2834, a follow-up from PR #2829 review finding 16.
 
 ## adr-log-file-writes-queued: Main's log file writes are queued and coalesced, trading tail durability for an event loop that never blocks on log disk I/O
 
@@ -9137,6 +9643,89 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   than checked inline, or Simple and Power will drift apart.
 - **Source:** PT-4777.
 
+## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
+
+- **Date:** 2026-11-24
+- **Status:** Accepted, amended 2026-12-07 — CI now enforces both checks on every file in scope
+- **Context:** The stricter checks were tied to `ai/*` branch names: `.husky/pre-commit` ran an
+  extra set of checks only on `ai/*` branches, and `c-sharp/Directory.Build.props` switched the C#
+  analyzers on only when `.git/HEAD` named an `ai/` branch (which never matched in a git worktree,
+  where `.git` is a file). With `ai/main` merged into `main`, the branch names are retired, so the
+  checks had to either run everywhere or move. Measured on Windows in November 2026, the extra hook
+  checks added 53 s to a warm commit with one TypeScript and one C# file, 285 s cold, and 3–4
+  minutes of typecheck alone when a `lib/` file was staged (13 workspaces), on top of a hook that
+  already took over two minutes. Typecheck, the data provider build and its tests (`c-sharp-tests`),
+  formatting and the base ESLint config already run in CI (`.github/workflows/test.yml`). The
+  hook's `dotnet build` of `c-sharp/ParanextDataProvider.sln` was the only thing that compiled
+  `c-sharp/Paranext.Analyzers.Tests`, and nothing ran those tests. The hook's C# analyzer step
+  (`dotnet format analyzers … --verify-no-changes`) reported nothing even on files with known
+  analyzer warnings, so it enforced nothing.
+- **Decision:** The hook keeps only the two sub-second checks — localization keys and import
+  boundaries, in `.husky/lib/staged-file-checks.sh` — and runs them on every branch, on the lines a
+  commit adds rather than on whole files. A renamed file's unchanged lines do not count as added,
+  and neither do the lines a merge brings in from the other branch. The one exception: the boundary
+  check reads every line of a file moved into another process directory, since its imports are new
+  to that process. The localization check skips code that never ships (tests, test support,
+  Storybook) and comments, where placeholder keys are often made up. It counts a key as defined
+  where `shipped-locale-assets.test.ts` does (an English value, or a `fallbackKey` redirect onto
+  one), reading the staged string files, so a key must be committed with the code that uses it.
+  Whole files would block edits: as of 2026-11-24, 82 tracked files held `%…%` tokens with no defined key (mostly
+  placeholders in comments and tests) and 7 held imports the boundary check rejects. CI runs the
+  `.eslintrc.strict.js` rules on the TypeScript files a pull request changes outside `lib/` and
+  `extensions/` (the scope the hook used), and the analyzer tests, as steps in the Linux build job.
+  The C# analyzers (.NET Recommended, the PNX rules, `analyzers.globalconfig`) are on for every
+  build, as warnings.
+- **Alternatives:** Run all the extra checks in the hook on every branch — rejected: minutes per
+  commit, mostly repeating what CI already does. Keep the C# analyzers hook-only — rejected: the
+  hook step does not work, and the branch detection fails in worktrees. Run the `.eslintrc.strict.js`
+  rules on the whole repository in CI — rejected for now: existing violations would fail every
+  build (38 errors in 22 files outside `lib/` and `extensions/`, which were not counted), and
+  `src/` alone took 10 minutes locally. A separate CI job — rejected: a new check is not required
+  until a repository admin adds it to the ruleset, while a step in the existing Linux build job is
+  required already.
+- **Consequences:** Commits are no slower than before on most branches, and nothing depends on the
+  branch name. A pull request that touches a file with existing `.eslintrc.strict.js` errors must fix
+  them. The 94 existing C# analyzer warnings show in every build until they are fixed; nothing fails
+  a build on them yet. Since only added lines are read, a key renamed or removed in a string file is
+  not caught where an unchanged line still uses it; existing keys are deprecated rather than
+  removed (see "Existing Strings Are Immutable" in the Localization Guide), and
+  `shipped-locale-assets.test.ts` catches it for the keys `platform-bible-react` exports. Revisit
+  when the existing violations are fixed (open work: PT-5126): then the strict ESLint rules can
+  cover the whole repository, and CI can treat the analyzer warnings as errors.
+- **Source:** PT-5035.
+- **Amended 2026-12-07 (PT-5126, enforcement):** with the existing violations fixed, CI enforces
+  both checks, still as steps in the Linux build job.
+  - **Strict ESLint:** the step runs `npm run lint:strict` on every TypeScript file outside `lib/`,
+    on pull requests and on pushes to `main`, `release-prep` and `hotfix-*`, instead of only on the
+    files a pull request changes. Errors fail it; warnings do not. `extensions/` is in scope with no
+    rules or extensions deferred. The root `.eslintignore` skips it, so a second pass lints it with
+    `extensions/.eslintignore` instead, run from the repository root: ESLint resolves the `files`
+    globs of a `--config` file against the working directory, so from inside `extensions/` none of
+    the config's `extensions/src/**` overrides would apply. Measured on Windows in December 2026,
+    the two passes took 4 min 41 s and 2 min with no `--cache`, about as long as the whole
+    `npm run lint` step takes on CI's Linux runner (6 min 48 s), so the step is expected to stay
+    under the 10 minutes PT-5126 allowed before a faster setup (`--cache`, or a separate job) had to
+    be discussed. A separate job is still rejected, for the ruleset reason above.
+  - **`lib/` stays out.** The rules are written for app and extension code. `platform-bible-react`'s
+    overlay components use shadows by design, and its components take their user-facing strings
+    from their callers, so the localization rules would flag its defaults. Measured on 2026-12-07,
+    the `paranext/*` rules report 59 errors in `lib/`: 20 shadow errors in `platform-bible-react`
+    (14 in its shadcn-ui overlays), 38 color errors there (21 in Storybook files), and one string
+    comparison in `platform-bible-utils` (a `'[object RegExp]'` type tag). The library packages
+    also lint with their own ESLint setup; a strict run from the root uses the root setup instead,
+    which reports 888 more errors there from `import/*` rules, none of them real. Revisit if the
+    library wants the color rule for its own components, run with each package's own setup.
+  - **C# analyzers:** the "check .NET analyzer warnings" step builds the three projects under
+    `c-sharp/` and fails on any CA, IDE or PNX warning in the output. The projects still report them
+    as warnings, so local and IDE builds succeed, and compiler (CS) and NuGet (NU) warnings do not
+    fail the step. `c-sharp-tests/` stays out of scope, as before. Rejected: `error` severities in
+    `analyzers.globalconfig`, which would fail local builds too, and Paratext 10 Studio's, whose
+    repo patches add C# files to core's data provider; MSBuild's `WarningsAsErrors`,
+    which takes no wildcards, so every CA, IDE and PNX ID would need listing and a new one would
+    slip through; and `CodeAnalysisTreatWarningsAsErrors`, which covers only the CA rules.
+    `IDE0076` is on as a warning, so a `[SuppressMessage]` whose `Target` no longer names a member
+    fails the step too.
+
 ## adr-primary-window-owns-app-lifetime: The primary window's close decides whether the app quits; the role stays a role
 
 - **Date:** 2026-08-27
@@ -9268,6 +9857,16 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `parseProjectNameTemplate`. Hardcoding the visible order beside a localizable joined form is the
   failure this guards against: a locale that reorders the string would make the label and its own
   tooltip disagree.
+- **Amended 2026-12-01 (PT-5064, resource picker order):** `ResourcePickerDialog` orders its rows
+  by language first, then short name (through `compareProjectShortNames`), then full name. This is
+  a deliberate exception to "lists sort by `shortName`": it is Paratext 9's default Install
+  Resources order, and the bug report asked for it, because users browse a DBL catalog by language.
+  The same resources therefore order differently here than on Home's resource cards. Language and
+  full name compare locale-aware through one default-options `Intl.Collator`, rather than
+  ordinally as Paratext 9 did. The language filter's options are built in that order too, but
+  `MultiSelectComboBox` re-sorts them itself when `sortSelected` is set, so the rendered filter
+  follows the combo box's order, not this collator. As a result, a language starting with an
+  accented letter sorts beside its base letter instead of after "Z".
 
 ## adr-project-selector-consumer-driven-groupings: ProjectSelector groupings are consumer-supplied descriptors over an untyped `customData` bag
 
@@ -11054,6 +11653,44 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
 
+## adr-shipped-audit-queries-bulk-advisory-endpoint: `audit:shipped` sends every shipped row to npm's bulk advisory endpoint in one query, not through `npm audit`
+
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** `npm run audit:shipped` (`.erb/scripts/audit-shipped.util.ts`) checks the npm
+  packages the installers ship: the notices lock's npm rows plus Electron. Core's check ran
+  `npm audit` on core's lockfile and kept the advisories on shipped rows. The check was extended to
+  the extension zips paratext-10-studio packs from other repositories, whose packages exist here
+  only as `name@version` lists in Studio's rendered notices, with no lockfile for `npm audit` to
+  read. `npm audit` itself sends a lockfile's packages to the registry's bulk advisory endpoint
+  (`/-/npm/v1/security/advisories/bulk`), which takes `{ name: [versions] }`.
+- **Decision:** One direct POST to that endpoint covers core's rows and every zip's rows, and each
+  target reports the advisories on its own rows. An empty answer must not read as clean, so the
+  query is guarded by:
+  - a canary row (`minimist@1.2.5`) whose long-published advisory must come back;
+  - a 60 s timeout;
+  - strict parsing of the answer, so any other shape fails the run.
+- **Alternatives:** **Keep `npm audit` for core and query directly only for the zips** — two code
+  paths with different failure modes feeding one report; one query gives the check one way of
+  failing. **Build a synthetic lockfile so `npm audit` can read the zips' lists** — built first and
+  then replaced: a lockfile holds one version of a name per folder, so a second version needed a
+  placeholder holder package and reserved names, all to reach the endpoint the script can query
+  directly.
+- **Consequences:**
+  - npm's registry, proxy and certificate settings don't apply to the query. Behind a proxy, set
+    `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`.
+  - The run exits 2 whenever the check can't be completed or trusted, which the direct query
+    gives new ways to happen: for example, the canary's advisory doesn't come back, the query
+    times out, or the endpoint can't be reached or answers with an error or an unexpected shape.
+    It also exits 2 when something is not covered.
+  - A prerelease, or a version `semver.valid` rejects, is listed as not audited and doesn't change
+    the exit code: the endpoint leaves prereleases outside ordinary advisory ranges and can answer a
+    version it can't parse with nothing. Other versions are sent as `semver.valid` writes them.
+  - The scripture-editors packages core links are checked by name and version like any other row;
+    `npm audit` on core's lockfile skipped them as links.
+  - **Revisit** if npm changes or retires the bulk advisory endpoint, or withdraws or re-keys the
+    canary's advisory (then pick another long-published advisory and update `CANARY`).
+
 ## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
 
 - **Date:** 2026-11-18
@@ -12193,6 +12830,59 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   when the PT-3330 follow-up reshapes tab-bar dropping.
 - **Source:** Reported defect PT-3288; implemented in PR #2767 and its review.
 
+## adr-tab-group-center-join-app-side-target: The center of a tab group's content joins the group through an app-portalled drop target stacked above rc-dock's edge layer
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** In Power mode (`dropMode="edge"`, every group `floatable: false`), rc-dock's
+  `DockDropEdge` offers only splits: past its 30% split threshold `getDirection` answers `'float'`,
+  and with floating disabled the center of a tab group fell through to the nearest edge. The tab bar
+  was the only way to add a tab to an existing tab group (PT-3330). The same join/split decision is
+  also needed for a drag that arrives from another window, where rc-dock is not running the drag;
+  that caller applies its own "no bands" rule for floating and maximized tab groups.
+- **Decision:**
+  - **Rule:** `getTabGroupDropRegion`
+    (`src/renderer/components/docking/tab-group-drop-region.util.ts`) is a pure function of the tab
+    group's content rect and the pointer, returning `'join'` or a side. Its bands copy rc-dock's
+    rule (30% of the side, normalized by at most 500 px, so at most 150 px deep) and a grid test
+    pins its agreement with rc-dock's own `getDirection`.
+  - **Target:** the in-window target is `TabGroupJoinDropZone`, rendered through
+    `TabGroup.panelExtra` (Power mode only) and, for the length of a tab or tab-group drag,
+    portalled into the tab group's `.dock-panel` as a sibling of rc-dock's `.dock-drop-edge`. Its
+    frame covers the edge layer's rect, the target is inset from it by CSS `min(30%, 150px)` fed
+    from the function's constants, and it is stacked one above the edge layer's z-index, so
+    rc-dock's topmost-element hit test finds it in the center and the edge layer in the bands.
+  - **Refuses:** what `resolveTabBarDropZoneSource` refuses, plus a tab over its own tab group
+    (reordering within a group stays the tab bar's job) and a floating tab group being moved (a
+    float would otherwise dock at the first center it passes over; it docks only through a tab
+    bar), both decided 2026-12-03.
+  - **Drop:** `dockMove(source, panel, 'middle')`, which appends the tab as the last one and selects
+    it, the same as the tab-bar drop zone, overriding PT-3330's "front of the tab group".
+  - **No patch:** rc-dock is not patched (`adr-tab-bar-drop-zone-app-side-target`: patch for bugs,
+    build features app-side).
+- **Alternatives:** Patch `DockDropEdge.getDirection` to answer `'middle'` past the threshold —
+  rejected: a feature patch carried across every upgrade. Turn on `floatable` and intercept the
+  float drop — rejected: the center would then promise a float, and the drop handler is rc-dock's.
+  Portal the target into `.dock-drop-edge` itself, so a rejection falls through to the split —
+  rejected: rc-dock mounts and unmounts that layer per panel as the pointer moves, so the target
+  would have to follow it with a mutation observer. Render it inside the tab content — rejected: the
+  content can form its own stacking context, which would trap it below the edge layer. Size the
+  target in JavaScript at drag start — rejected: CSS percentages track a resize mid-drag for free.
+- **Consequences:** The app depends on `.dock-drop-edge`'s z-index (100) and rect, on
+  `DockPanel` rendering its drop layer last, and on `getDirection`'s rule; the docking README lists
+  them for upgrades, and the grid test fails if rc-dock's rule changes. A refused center drop (a tab
+  or tab group over its own tab group) shows no indicator, does nothing rather than splitting, and
+  shows rc-dock's not-allowed badge, because the hit test never reaches the edge layer beside the
+  target; a moved float passes through silently and keeps moving. Any tab over its own tab group's
+  center is refused, even one the tab bar's empty space would move to the end, so the center and
+  the tab bar answer a self-drop differently on purpose. The function decides the side only:
+  rc-dock's near-edge "depth" (splitting an ancestor row or column) stays in-window behaviour and
+  is not modelled for cross-window drops. A floating tab group gets the center target too, covering
+  its whole content, so a single tab dropped anywhere on a float joins it (rc-dock mounts no edge
+  layer in a float, so it has no bands to keep). Simple mode has no `panelExtra`, so no target.
+- **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by center drop,
+  tear-off, cross-window drag).
+
 ## adr-tab-menu-channel-and-window-naming: The tab context menu is a contribution channel, and a window is named by its content
 
 - **Date:** 2026-08-25
@@ -13078,6 +13768,78 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   resolved. Rejected alternative: deferring the decision one task and guessing from the active
   element, which could not tell a click elsewhere from Escape.
 - **Source:** PT-2989 (PR #2963); related PT-2205, PT-4627; prototype PR #2887.
+
+## adr-type-aware-lint-rules: `paranext` ESLint rules may require type information, and one registration in `.eslintrc.js` reaches the whole repo
+
+- **Date:** 2026-09-17
+- **Status:** Accepted (current approach)
+- **Context:** `paranext/no-nullish-localized-fallback` has to recognize a localized-strings map
+  however it is spelled. Measured across the repo (136 unique sites: 24 in `src/renderer`, 45 in
+  `lib/platform-bible-react`, 67 across 49 files in `extensions`), the identifier holding one is
+  `localizedStrings` (80 sites), `strings` (31), `stringsBag` (6), and a tail including
+  `stringsMap`, `langStrings` and `localizedStringsDefaulted` — while unrelated maps (`widths`,
+  `scrRefs`, `listeners`, `acc`) share the same syntactic shape. No rule in
+  `lib/eslint-plugin-paranext` was type-aware, and its shared `ruleTester` (`src/test.utils.ts`)
+  configures no `project`, so it could not type-check fixtures. Separately: `.eslintrc.js` (what
+  CI's `npm run lint` runs) loads the `paranext` plugin but enabled only `require-disable-comment`;
+  every other plugin rule lived in `.eslintrc.ai.js`, run by `lint:ai-strict`, which no workflow in
+  `.github/` invokes. And `extensions/.eslintrc.cjs` sets no `root: true`, so ESLint cascades it
+  onto the top-level `.eslintrc.js` rather than replacing it. One registration in `.eslintrc.js`
+  therefore reaches all 136 sites, including the 67 in `extensions` and the most important known
+  instance, the `t` lookup callback in
+  `extensions/src/platform-scripture/src/manage-books-dialog/manage-books-dialog.component.tsx`.
+  Confirm this by resolved config rather than by reading: `eslint --print-config` on an extension
+  file shows `paranext/require-disable-comment`, which only the root config enables.
+- **Decision:** The rule keys on the *type* of the indexed object (assignable to `LanguageStrings`,
+  or indexed by `LocalizeKey`), making it the plugin's first type-aware rule. `src/test.utils.ts`
+  gains a `typeAwareRuleTester` alongside the existing untyped one, backed by a fixture tsconfig in
+  `src/fixtures/`. The rule is registered at `warn` in `.eslintrc.js` alone (not in
+  `.eslintrc.ai.js`), and `extensions/.eslintrc.cjs` is left untouched. The cascade carries the rule
+  and both its story/test overrides onto extension source unchanged. A second registration there
+  would be redundant, and would have to live outside that file's `#region shared with
+  …paranext-extension-template` — which opens at line 1 and closes at the last line, so every rule
+  block inside it is template-shared — because `paranext-extension-template` cannot resolve the
+  plugin. Registering once in the root config avoids that divergence entirely rather than managing
+  it. A type-aware rule also throws when `ESLintUtils.getParserServices` is called on a file linted
+  without type information, which ESLint turns into a rule-loading failure that aborts the entire
+  run rather than skipping the file; this broke `npm run lint` once the rule was registered, because
+  `lib/browserslist-config-detect-electron` nulls `parserOptions.project` for `*.js` in its own
+  override. The rule now stands down — registers no listeners and returns — whenever type
+  information is unavailable, which is the general shape any future type-aware rule in this plugin
+  needs, and also makes `configs.recommended` safe for a downstream repo that lints without type
+  information.
+- **Alternatives:** (a) identifier-name heuristic — rejected: needs a curated regex over ambiguous
+  names (`strings`), still misses aliases, and false-positives on the unrelated tail. (b) Register
+  in `.eslintrc.ai.js` beside the sibling localization rules — rejected: no workflow runs
+  `lint:ai-strict`, so the rule would have near-zero teeth. (c) Register at `error` immediately —
+  rejected: forces the full site sweep into the same change. (d) Register the rule a second time in
+  `extensions/.eslintrc.cjs` as insurance against that file gaining `root: true` later — rejected:
+  it changes nothing today, and the only place it could live is outside the template-shared region,
+  where it buys a permanent divergence against a hypothetical. If that file ever does become a root
+  config, the same `--print-config` check that establishes the cascade will show it.
+- **Consequences:** type-aware rules are now an available pattern here, at the cost of type
+  information during lint (already computed — `.eslintrc.js` sets `parserOptions.project:
+  './tsconfig.lint.json'`) and of a mandatory stand-down path for any file linted without a
+  type-checked program. `extensions/.eslintrc.cjs` is unchanged, so this rule raises no
+  template-propagation question at all. That matters because the file is marked at its own top as
+  shared with `paranext-extension-template`, which has no `eslint-plugin-paranext` — the plugin is a
+  root-only `file:./lib/eslint-plugin-paranext` dependency and is never published — and an
+  unresolvable `plugins` entry there is not a skipped rule but `Failed to load plugin 'paranext'`, a
+  hard failure that aborts the entire ESLint run for every file in that repo. Any future `paranext`
+  rule should likewise be registered in the root config only. Relatedly, a type-aware rule's own
+  tests must set `disallowAutomaticSingleRunInference` in the RuleTester's `parserOptions`: with
+  `CI` set, `typescript-estree` infers single-run mode and never type-checks RuleTester's in-memory
+  source, so type-dependent cases silently stop reporting and `valid` cases stop being able to fail.
+  `npm run lint`'s aggregate count for this rule (203) is inflated by the root `workspaces` array
+  (`["lib/*","extensions","extensions/src/*"]`), which lints extension source twice — a distortion
+  that affects every rule's aggregate, not just this one, and is worth remembering the next time a
+  lint count is read as a site count. The rule's warning count is the follow-up sweep's work list,
+  tracked as PT-4103. That ticket predates this rule: as first written it scoped itself to
+  `lib/platform-bible-react` alone and prescribed the `?? 'English'` idiom this entry's sibling
+  (`adr-localized-string-resolution-helper`) disproves, so it was rewritten around the shared reader
+  and widened to the repo. **Revisit** to escalate the rule to `error` once that count reaches zero,
+  and to reconsider whether `lint:ai-strict` should run in CI at all given nothing invokes it.
+- **Source:** PT-4673 / PR #2834, a follow-up from PR #2829 review finding 16.
 
 ## adr-unresolvable-spdx-operators-drop-the-dependency: A declaration carrying an SPDX operator this pipeline cannot resolve drops the dependency
 

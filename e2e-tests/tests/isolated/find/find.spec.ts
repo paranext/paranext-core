@@ -66,6 +66,7 @@ import {
 } from '../../../fixtures/find.fixture';
 import {
   isPopoverTriggerExpanded,
+  openWebViewTabMenu,
   resolveWebViewFrame,
   sendPapiRequestOnce,
   waitForAppReady,
@@ -351,15 +352,15 @@ async function activateFindTab(mainPage: Page): Promise<Frame> {
 /**
  * Invoke Find the way a user does, from the scripture editor's hamburger ("Project") menu.
  *
- * The hamburger button and its Radix menu both render INSIDE the editor's iframe (the menu portals
- * to the iframe body), while Find itself is a tab at main-page level.
+ * The hamburger button renders inside the editor's iframe, its menu in the main window's document
+ * (see `getWebViewTabMenu`), and Find itself is a tab at main-page level.
  */
 async function invokeFindFromHamburger(mainPage: Page): Promise<void> {
   const editorFrame = await findScriptureEditorFrame(mainPage);
 
   const hamburger = editorFrame.locator(EDITOR_HAMBURGER_SELECTOR);
   await expect(hamburger).toBeVisible({ timeout: 15_000 });
-  await hamburger.click();
+  const menu = await openWebViewTabMenu(mainPage, hamburger);
 
   // The item's accessible name is its label "Find" (%webView_platformScriptureEditor_openFind%)
   // followed by a keyboard shortcut hint, so the match cannot be anchored to the end of the name.
@@ -367,7 +368,7 @@ async function invokeFindFromHamburger(mainPage: Page): Promise<void> {
   // label begins "Find " — "Find and replace…" — matches too, and the click then fails with a
   // strict-mode violation rather than opening the wrong panel. That failure is the signal to narrow
   // this locator to the label element instead of the whole accessible name.
-  const findMenuItem = editorFrame.getByRole('menuitem', { name: /^find(\s|$)/i });
+  const findMenuItem = menu.getByRole('menuitem', { name: /^find(\s|$)/i });
   await expect(findMenuItem).toBeVisible({ timeout: 5_000 });
   await findMenuItem.click();
 }

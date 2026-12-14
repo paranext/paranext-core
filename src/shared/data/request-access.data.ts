@@ -37,6 +37,10 @@ function rule(
  */
 const CATEGORY_RULES: ReadonlyMap<string, RequestAccessRule> = new Map([
   ['requestRegistryTokens', rule(['extensionHost'], 'dotnetDataProvider')],
+  // A tab drag between windows is begun and ended by the window it started in, and followed by the
+  // main process. An extension that could call these could start a tracked drag of any web view and
+  // move it on its own "release"
+  ['tabDrag', rule(['renderer'], 'main')],
 ]);
 
 /** Rules for single request types */

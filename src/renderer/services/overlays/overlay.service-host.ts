@@ -109,21 +109,27 @@ const DEBOUNCE_COOLDOWN_MS = 50;
  */
 const OVERLAY_CREATION_GRACE_MS = 300;
 
-/** Timestamp of the most recent overlay creation */
-let lastOverlayCreatedAt = 0;
+/**
+ * When the most recent overlay was created, in `performance.now()` time. Every interval this module
+ * measures (the creation grace, the request cooldown, the pointer-down correlation) is read from
+ * `performance.now()` rather than `Date.now()`: the wall clock can step backwards (a time sync, a
+ * resumed virtual machine), and a negative interval would read as "just now", silently dropping
+ * every request until the clock caught up.
+ */
+let lastOverlayCreatedAt = Number.NEGATIVE_INFINITY;
 
 /** ID of the most recently created overlay, paired with {@link lastOverlayCreatedAt} */
 let lastOverlayCreatedId: string | undefined;
 
 /** Records an overlay creation for the auto-dismiss listeners' grace period */
 function noteOverlayCreated(overlayId: string): void {
-  lastOverlayCreatedAt = Date.now();
+  lastOverlayCreatedAt = performance.now();
   lastOverlayCreatedId = overlayId;
 }
 
 /** Whether an overlay was created too recently for an auto-dismiss listener to act on it */
 function isWithinOverlayCreationGrace(): boolean {
-  return Date.now() - lastOverlayCreatedAt < OVERLAY_CREATION_GRACE_MS;
+  return performance.now() - lastOverlayCreatedAt < OVERLAY_CREATION_GRACE_MS;
 }
 
 /**
@@ -150,7 +156,7 @@ const lastInvocationTime = new Map<string, number>();
  */
 function debounceCheck(overlayType: string, webViewId: string): boolean {
   const key = `${webViewId}:${overlayType}`;
-  const now = Date.now();
+  const now = performance.now();
   const lastTime = lastInvocationTime.get(key);
 
   if (lastTime !== undefined && now - lastTime < DEBOUNCE_COOLDOWN_MS) {
@@ -1471,7 +1477,7 @@ function handleAppWindowInput(event: AppWindowInputEvent): void {
   setTimeout(() => {
     const recentParentPointerDown =
       lastParentPointerDown &&
-      Date.now() - lastParentPointerDown.time < PARENT_POINTER_DOWN_CORRELATION_MS
+      performance.now() - lastParentPointerDown.time < PARENT_POINTER_DOWN_CORRELATION_MS
         ? lastParentPointerDown
         : undefined;
     // Consume-once: this record correlates ONE app-window signal with ONE parent pointerdown.
@@ -1534,7 +1540,7 @@ function registerAutoDismissListeners(): void {
       // make the app-window mouse-down that follows look like a click on overlay content.
       if (isWindowBlurPress(e)) return;
       lastParentPointerDown = {
-        time: Date.now(),
+        time: performance.now(),
         insideOverlay: e.target instanceof Element && !!e.target.closest(OVERLAY_CONTENT_SELECTOR),
       };
     },

@@ -128,6 +128,11 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   /**
    * Gets an extension's project data identified by `dataScope` in this project
    *
+   * Rejects, preferably with a `PlatformError` whose `code` is `DATA_LOSS`, when the stored
+   * document cannot be decoded as text without losing data, rather than resolving with characters
+   * replaced. Treat a rejection as unknown contents, never as an empty document: writing a fresh
+   * value overwrites whatever the document still holds.
+   *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider
    * @returns Extension project data in this project for an extension to use in serving its
@@ -136,6 +141,9 @@ export type WithProjectDataProviderEngineExtensionDataMethods<
   getExtensionData(dataScope: ExtensionDataScope): Promise<string | undefined>;
   /**
    * Sets an extension's project data identified by `dataScope` in this project
+   *
+   * Rejects `data` that cannot be stored without loss, or that is `undefined` or `null`, and leaves
+   * the stored document unchanged. Pass `""` to clear a document.
    *
    * @param dataScope Information about what data is being referenced by the calling extension given
    *   to this Project Data Provider

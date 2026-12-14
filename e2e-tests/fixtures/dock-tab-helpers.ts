@@ -89,10 +89,12 @@ export function tabButton(page: Page, webViewId: string): Locator {
 }
 
 /**
- * Every element rc-dock draws to offer a drop: its drop squares (the float square among them) and
- * Power mode's edge layer.
+ * Every element drawn to offer a drop over a tab group's content: rc-dock's drop squares (the float
+ * square among them), Power mode's edge layer, and the app's center join target
+ * (`tab-group-join-drop-zone.component.tsx`), which Power mode mounts in every tab group for the
+ * length of a drag.
  */
-export const DROP_OFFERS = '.dock-drop-square, .dock-drop-edge';
+export const DROP_OFFERS = '.dock-drop-square, .dock-drop-edge, .platform-tab-group-join-drop-zone';
 
 /**
  * Press at `point` and move just far enough for rc-dock to start a drag, then wait until it has:
