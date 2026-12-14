@@ -238,6 +238,9 @@ A changed patch is not picked up by an existing install: reinstall rc-dock (for 
 rebuild the renderer library bundle (`npm run build:dll`) so the dev server does not serve the old
 build.
 
+`npm install` now fails when an installed package does not carry its patch, and names the package
+to move aside; `npm run verify:patches` runs the same check on an existing install.
+
 ---
 
 ## rc-dock internals we depend on
