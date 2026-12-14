@@ -10007,25 +10007,16 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   caller-supplied titles, as its options document. **Revisit** if a title ever needs the full name
   (`platform.fullName`) rather than the short name, together with the tab-title carve-out in
   `adr-project-name-short-name-first`.
-- **Amended 2026-12-11 (restored tabs keep their saved title):** At startup a restored tab's
-  provider can ask for the project's name before the project's data provider is up, and the lookup
-  fails. Only the active tab's WebView is mounted to correct its title, so a tab restored in the
-  background showed the id until it was activated. When the name cannot be read, providers fall
-  back to the title the tab was saved with, if it was saved for the same project, before the id.
-  `getSavedProjectTitle` (`platform-bible-utils`) owns that rule: `getLocalizedProjectTitle`
-  applies it for its `savedWebView` option, and the Scripture Editor, which formats its own title,
-  calls it directly. The saved title can be out of date (a renamed project, a changed interface
-  language, a project removed while the app was closed, and for the editor an old editable or
-  read-only indicator) until the WebView mounts and sets its own; that is accepted, since it is
-  usually the name and the id never is. A blank short name still shows the id, because that is the
-  project's own answer, not a failed lookup. The fallback relies on the WebView setting its own
-  title: without that, the saved title is saved again with the layout and never catches up. Every
-  provider that falls back has a WebView that keeps its title current: the Scripture Editor
-  through its own formatting, and Inventories, Markers Checklist, Manage Books, the comment list,
-  and hello-rock3's project WebViews through `useLocalizedProjectTitle`. A WebView whose own lookup
-  also fails, such as a tab active at startup whose provider wait times out, still shows the id,
-  since the hook does not retry a first lookup that came back `unavailable`; PT-4515's opt-in
-  retry on the hook would close that.
+- **Amended 2026-12-11 (restored tabs keep their saved title):** A provider restoring a tab at
+  startup can ask for the project's name before the project's data provider is up. When that
+  lookup fails, providers fall back to the tab's saved title, if it was saved for the same project,
+  before the id; `getSavedProjectTitle` (`platform-bible-utils`) owns that rule, applied by
+  `getLocalizedProjectTitle`'s `savedWebView` option and by the Scripture Editor's provider. A
+  blank short name still shows the id. A saved title can be out of date until the WebView mounts;
+  that is accepted, since it is usually the name and the id never is. Every provider that falls
+  back must have a WebView that keeps its title current, or the stale title is saved again with the
+  layout. A WebView whose own lookup also fails still shows the id until the hook can retry
+  (PT-4515).
 
 ## adr-provider-lookup-is-a-fan-out: A project data provider lookup is a cross-process fan-out; reactive consumers diff and cache, they never look up per item per change
 
