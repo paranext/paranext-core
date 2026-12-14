@@ -469,8 +469,17 @@ function CopyrightDialog({
   );
 }
 
-/** `columnViewItems`: entries at the top of ⋮ View options for what the column shows. */
-export function ExegeticalSourceTextPanel({ columnViewItems }: { columnViewItems?: ReactNode }) {
+/**
+ * `columnViewItems`: entries at the top of ⋮ View options for what the column shows.
+ * `columnBottomViewItems`: entries at its bottom, just above Copyright information.
+ */
+export function ExegeticalSourceTextPanel({
+  columnViewItems,
+  columnBottomViewItems,
+}: {
+  columnViewItems?: ReactNode;
+  columnBottomViewItems?: ReactNode;
+}) {
   const [shown, setShown] = useState<Shown>('both');
   const [layout, setLayout] = useState<Layout>('sideBySide');
   const [isColouredByRole, setIsColouredByRole] = useState(true);
@@ -584,6 +593,7 @@ export function ExegeticalSourceTextPanel({ columnViewItems }: { columnViewItems
                 {STRINGS.showLegend}
               </DropdownMenuCheckboxItem>
             </span>
+            {columnBottomViewItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setIsCopyrightOpen(true)}>
               {STRINGS.copyright}

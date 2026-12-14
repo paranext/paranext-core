@@ -50,6 +50,7 @@ import {
   DEFAULT_LANGUAGE,
   hasVerseChanged,
   LANGUAGES,
+  ME,
   PROJECT,
   refLabel,
   tagChangeReason,
@@ -84,6 +85,8 @@ const STRINGS = {
   alreadyResolved: 'This comment is already resolved.',
   restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
   discardLabel: 'Discard',
+  newComment: 'New comment',
+  typeFirst: 'Type a comment first.',
   discardQuestion: 'Discard the reply or edit you have not saved?',
   keepEditing: 'Keep editing',
   discardReply: 'Discard',
@@ -153,8 +156,12 @@ export function CommentThreadDialog({
   onSaveChoice,
   onReopen,
   onClose,
+  isNew = false,
 }: {
+  /** With `isNew`, the comment about to be made: its anchor, tag and verse, and no comments yet. */
   thread: Thread;
+  /** A new comment: the header names its reference and author, and Save needs text. */
+  isNew?: boolean;
   draft: ReplyDraft | undefined;
   onDraft: (draft: ReplyDraft | undefined) => void;
   onSave: (resolve: boolean) => void;
@@ -187,9 +194,11 @@ export function CommentThreadDialog({
   const hasText = !!draft?.text.trim();
   const isResolved = thread.status === 'Resolved';
   const tagId = draft?.tagId ?? thread.tagId;
-  const tagReason = tagChangeReason(thread);
+  const tagReason = isNew ? undefined : tagChangeReason(thread);
+  const saveReason = isNew && !hasText ? STRINGS.typeFirst : undefined;
   let resolveReason: string | undefined;
-  if (isResolved) resolveReason = STRINGS.alreadyResolved;
+  if (isNew) resolveReason = saveReason;
+  else if (isResolved) resolveReason = STRINGS.alreadyResolved;
   else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
   let reattachReason: string | undefined;
   if (thread.type === 'Conflict') reattachReason = STRINGS.reattachConflict;
@@ -333,7 +342,15 @@ export function CommentThreadDialog({
             {STRINGS.title(thread.chapter, thread.verse)}
           </DialogTitle>
           <DialogDescription className="tw:sr-only">{STRINGS.description}</DialogDescription>
-          <ThreadHeader thread={thread} isContextShown={false} />
+          {isNew ? (
+            <div className="tw:flex tw:items-center tw:gap-2 tw:text-sm">
+              <TagIcon tag={tagOf(tagId)} />
+              <span className="tw:font-medium">{refLabel(thread.chapter, thread.verse)}</span>
+              <span className="tw:text-muted-foreground">{`${ME} · ${STRINGS.newComment}`}</span>
+            </div>
+          ) : (
+            <ThreadHeader thread={thread} isContextShown={false} />
+          )}
         </DialogHeader>
         {toolbar}
         <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:gap-3 tw:overflow-auto tw:p-4">
@@ -354,21 +371,23 @@ export function CommentThreadDialog({
               />
             </div>
           )}
-          <CommentRows
-            thread={thread}
-            editor="rich"
-            hasAuthorColumn
-            conflictBody={
-              thread.type === 'Conflict' ? (
-                <ConflictBody
-                  thread={thread}
-                  isSideBySide
-                  onSaveChoice={onSaveChoice}
-                  onReopen={onReopen}
-                />
-              ) : undefined
-            }
-          />
+          {!isNew && (
+            <CommentRows
+              thread={thread}
+              editor="rich"
+              hasAuthorColumn
+              conflictBody={
+                thread.type === 'Conflict' ? (
+                  <ConflictBody
+                    thread={thread}
+                    isSideBySide
+                    onSaveChoice={onSaveChoice}
+                    onReopen={onReopen}
+                  />
+                ) : undefined
+              }
+            />
+          )}
           {reattach && reattachContext && (
             <div className="tw:space-y-0.5 tw:rounded tw:border tw:border-dashed tw:p-2 tw:text-sm">
               <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.reattachedTo}</p>
@@ -453,6 +472,7 @@ export function CommentThreadDialog({
                 {STRINGS.close}
               </Button>
               <SaveSplit
+                saveReason={saveReason}
                 resolveReason={resolveReason}
                 onSave={() => onSave(false)}
                 onSaveResolve={() => onSave(true)}

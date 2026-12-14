@@ -46,6 +46,21 @@ export type CommentRequest = (
       /** Selects the verse's first thread when no `threadId` is given. Defaults to false. */
       selectFirst?: boolean;
     }
+  | {
+      /**
+       * The full-size comment dialog over the current screen, without bringing the Comments tab
+       * forward or changing its filters; closing it leaves the user where they were. It shows
+       * `threadId`, or the verse's first thread; with `isNew`, or when the verse has none, it
+       * starts a new comment on `anchorText` (or the verse's first word) with `draft`.
+       */
+      kind: 'dialog';
+      chapter: number;
+      verse: number;
+      threadId?: string;
+      anchorText?: string;
+      draft?: string;
+      isNew?: boolean;
+    }
 ) & { returnTo?: CommentsReturnTo };
 
 let summaries: readonly CommentThreadSummary[] = [];

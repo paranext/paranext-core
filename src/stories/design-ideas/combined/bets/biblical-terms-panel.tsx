@@ -40,6 +40,7 @@ import {
   EllipsisVertical,
   Flag,
   MessageSquare,
+  Pencil,
   Search,
   TextSearch,
   X,
@@ -66,21 +67,19 @@ import {
   COMPARATIVE_TEXTS,
   type ComparativeText,
   findRenderings,
-  openVerseComments,
   termCounts,
   termsStore,
   type TermsSnapshot,
   useTermsStore,
 } from './biblical-terms-data';
 import {
-  addPendingRendering,
   BiblicalTermOccurrences,
   OccurrencesActions,
   OccurrencesTitle,
 } from './biblical-terms-occurrences';
 import { EditRenderingsDialog } from './biblical-terms-edit-renderings';
 import { ComparativeTextsDialog } from './biblical-terms-comparative-texts';
-import { useCommentSummaries } from '../combined-comments.store';
+import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 
 /** From this width (of the tab's own content) the terms show as a table. */
 const WIDE_AT_PX = 560;
@@ -98,14 +97,6 @@ const STRINGS = {
   redo: 'Redo',
   nothingToUndo: 'Nothing to undo yet',
   nothingToRedo: 'Nothing to redo',
-  addRendering: 'Add rendering',
-  openTermFirst: 'Open a term’s occurrences and select words in a verse first',
-  selectWordsFirst: 'Select words in a verse of the occurrences first',
-  editRenderings: 'Edit renderings…',
-  approveGuesses: 'Approve guessed renderings in selected terms',
-  noGuesses: 'The selected term has no guessed renderings',
-  editNote: 'Edit rendering discussion note…',
-  noTermSelected: 'No term is selected',
   comparativeTexts: 'Comparative texts…',
   findBy: 'Find by',
   transliterate: 'Transliterate terms',
@@ -114,7 +105,6 @@ const STRINGS = {
   showDomains: 'Show semantic domains column',
   alwaysAllOccurrences: 'Always show all occurrences',
   glossLanguage: 'Gloss language column',
-  zoomPane: 'Zoom pane',
   notInSketch: 'Not part of this design sketch',
   sampleIsGenesis1: 'Not part of this design sketch: the sample data covers Genesis 1 only',
   find: 'Find: {what}',
@@ -124,6 +114,12 @@ const STRINGS = {
   headRenderings: 'Renderings',
   headComparative: 'Renderings {name}',
   headNote: 'Note',
+  headActions: 'Comments and edit',
+  comments: 'Comments ({count})',
+  addComment: 'Add comment',
+  editRenderingsTooltip: 'Edit renderings',
+  hasNote: 'This term has a rendering discussion note',
+  openList: 'Open Biblical terms list…',
   headTerm: 'Term',
   headCategory: 'Category',
   headGloss: 'Gloss',
@@ -139,8 +135,6 @@ const STRINGS = {
   foundEvery: 'Renderings found in every verse',
   foundOrDenied: 'Renderings found or denied in every verse',
   guessedEvery: 'Guessed renderings found in every verse',
-  note: 'Open the rendering discussion note for this term in Comments',
-  noNote: 'Start a rendering discussion note for this term in Comments',
   noMatches: 'No terms match the filters.',
   status: '{range} · {ref}',
   termCount: '{count} terms',
@@ -265,8 +259,12 @@ type RowProps = {
   onClick: () => void;
   /** Opens Edit renderings for the term. */
   onDoubleClick: () => void;
-  /** Opens the term's rendering discussion in Comments. */
-  onNote: () => void;
+  /** The comment threads on the term's rendering discussion verse. */
+  commentCount: number;
+  /** Opens the term's rendering discussion in a comment dialog. */
+  onComments: () => void;
+  /** Opens Edit renderings for the term. */
+  onEdit: () => void;
 };
 
 /** Keeps a click or double-click on a row's own button from reaching the row. */
@@ -275,22 +273,79 @@ const stopAtButton = (event: MouseEvent) => event.stopPropagation();
 const CURSOR_RING =
   'tw:group-focus-within/terms:outline-2 tw:group-focus-within/terms:-outline-offset-2 tw:group-focus-within/terms:outline-ring';
 
-function NoteButton({ className, onNote }: { className?: string; onNote: () => void }) {
+/**
+ * Comments and Edit at the end of a term's row: icon buttons with tooltips in the table, text
+ * buttons in the narrow list.
+ */
+function RowActions({
+  commentCount,
+  onComments,
+  onEdit,
+  isIconOnly,
+  className = '',
+}: {
+  commentCount: number;
+  onComments: () => void;
+  onEdit: () => void;
+  isIconOnly: boolean;
+  className?: string;
+}) {
+  const commentsLabel = commentCount
+    ? fill(STRINGS.comments, { count: commentCount })
+    : STRINGS.addComment;
+  const actions = [
+    {
+      label: commentsLabel,
+      iconLabel: commentsLabel,
+      icon: <MessageSquare />,
+      onSelect: onComments,
+    },
+    {
+      label: STRINGS.edit,
+      iconLabel: STRINGS.editRenderingsTooltip,
+      icon: <Pencil />,
+      onSelect: onEdit,
+    },
+  ];
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className={`tw:size-7 tw:text-muted-foreground ${className ?? ''}`}
-      aria-label={STRINGS.note}
-      title={STRINGS.note}
-      onClick={(event) => {
-        event.stopPropagation();
-        onNote();
-      }}
-      onDoubleClick={stopAtButton}
-    >
-      <MessageSquare />
-    </Button>
+    <span className={`tw:flex tw:items-center tw:gap-1 ${className}`}>
+      {actions.map((action) =>
+        isIconOnly ? (
+          <Tooltip key={action.label}>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="tw:size-7 tw:text-muted-foreground"
+                aria-label={action.iconLabel}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  action.onSelect();
+                }}
+                onDoubleClick={stopAtButton}
+              >
+                {action.icon}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{action.iconLabel}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Button
+            key={action.label}
+            variant="outline"
+            size="sm"
+            className="tw:h-7 tw:px-2 tw:text-xs"
+            onClick={(event) => {
+              event.stopPropagation();
+              action.onSelect();
+            }}
+            onDoubleClick={stopAtButton}
+          >
+            {action.label}
+          </Button>
+        ),
+      )}
+    </span>
   );
 }
 
@@ -357,7 +412,9 @@ function NarrowTermRow({
   isCursor,
   onClick,
   onDoubleClick,
-  onNote,
+  commentCount,
+  onComments,
+  onEdit,
 }: RowProps) {
   const selection = useCardSelection(BIBLICAL_TERMS_OWNER, term.id);
   const counts = termCounts(snap, term, verses);
@@ -373,7 +430,7 @@ function NarrowTermRow({
       aria-selected={selection === 'active'}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className={`tw:grid tw:cursor-default tw:grid-cols-[52px_minmax(0,1fr)_auto] tw:border-b tw:py-1.5 tw:ps-3 tw:pe-2.5 ${
+      className={`tw:grid tw:cursor-default tw:grid-cols-[52px_minmax(0,1fr)] tw:border-b tw:py-1.5 tw:ps-3 tw:pe-2.5 ${
         cardSelectionClassName(selection) || 'tw:hover:bg-muted/50'
       } ${isCursor ? CURSOR_RING : ''}`}
     >
@@ -422,12 +479,13 @@ function NarrowTermRow({
           {comparativeRenderings(text, term.id)}
         </div>
       ))}
-      {term.hasNote && (
-        <NoteButton
-          className="tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:self-center"
-          onNote={onNote}
-        />
-      )}
+      <RowActions
+        className="tw:col-start-2 tw:mt-1"
+        isIconOnly={false}
+        commentCount={commentCount}
+        onComments={onComments}
+        onEdit={onEdit}
+      />
     </div>
   );
 }
@@ -443,7 +501,9 @@ function WideTermRow({
   isCursor,
   onClick,
   onDoubleClick,
-  onNote,
+  commentCount,
+  onComments,
+  onEdit,
 }: RowProps) {
   const selection = useCardSelection(BIBLICAL_TERMS_OWNER, term.id);
   const counts = termCounts(snap, term, verses);
@@ -483,20 +543,11 @@ function WideTermRow({
       } ${isCursor ? CURSOR_RING : ''}`}
     >
       <TableCell className="tw:w-7 tw:px-0.5 tw:py-1 tw:text-center">
-        <Button
-          variant="ghost"
-          size="icon"
-          className={`tw:size-6 ${term.hasNote ? 'tw:text-amber-600' : 'tw:text-muted-foreground/40'}`}
-          aria-label={term.hasNote ? STRINGS.note : STRINGS.noNote}
-          title={term.hasNote ? STRINGS.note : STRINGS.noNote}
-          onClick={(event) => {
-            event.stopPropagation();
-            onNote();
-          }}
-          onDoubleClick={stopAtButton}
-        >
-          <Flag className={`tw:size-3.5 ${term.hasNote ? 'tw:fill-amber-400' : ''}`} />
-        </Button>
+        {term.hasNote && (
+          <span role="img" aria-label={STRINGS.hasNote} title={STRINGS.hasNote}>
+            <Flag className="tw:mx-auto tw:size-3.5 tw:fill-amber-400 tw:text-amber-600" />
+          </span>
+        )}
       </TableCell>
       <TableCell className="tw:w-[1%] tw:px-2 tw:py-1 tw:text-center">{found}</TableCell>
       <TableCell className="tw:px-2 tw:py-1 tw:font-medium">
@@ -526,6 +577,14 @@ function WideTermRow({
           {comparativeRenderings(text, term.id)}
         </TableCell>
       ))}
+      <TableCell className="tw:w-[1%] tw:px-1 tw:py-0.5">
+        <RowActions
+          isIconOnly
+          commentCount={commentCount}
+          onComments={onComments}
+          onEdit={onEdit}
+        />
+      </TableCell>
     </tr>
   );
 }
@@ -607,7 +666,6 @@ export function BiblicalTermsPanel() {
         (!search || includes(findText(term, snap, findBy).toLowerCase(), search))),
   );
   const cursorTermId = shown.some((term) => term.id === cursorId) ? cursorId : shown[0]?.id;
-  const cursorTerm = BIBLICAL_TERMS.find((term) => term.id === cursorTermId);
 
   const openTerm = (termId: string): void => {
     const index = shown.findIndex((term) => term.id === termId);
@@ -671,13 +729,26 @@ export function BiblicalTermsPanel() {
       ?.scrollIntoView({ block: 'nearest' });
   };
 
-  /** The term's rendering discussion: Comments on the term's first verse. */
-  const openTermNote = (term: BiblicalTerm) => {
+  /**
+   * The term's rendering discussion, in a comment dialog over the tab: the first verse's comments
+   * (its first unresolved thread), or a new comment there.
+   */
+  const openTermComments = (term: BiblicalTerm) => {
     setCursorId(term.id);
     const verse = term.verses[0];
+    const threads = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse);
+    if (threads.length > 0) {
+      const thread = threads.find((candidate) => !candidate.isResolved) ?? threads[0];
+      requestComments({ kind: 'dialog', chapter: COMBINED_CHAPTER, verse, threadId: thread.id });
+      return;
+    }
     const text = verses[verse - 1] ?? '';
     const span = findRenderings(text, snap.renderings[term.id] ?? [])[0];
-    openVerseComments(commentSummaries, verse, {
+    requestComments({
+      kind: 'dialog',
+      chapter: COMBINED_CHAPTER,
+      verse,
+      isNew: true,
       anchorText: span ? text.slice(span.start, span.end) : undefined,
       draft: fill(STRINGS.noteDraft, { gloss: term.gloss, lemma: term.lemma }),
     });
@@ -699,7 +770,9 @@ export function BiblicalTermsPanel() {
       openTerm(term.id);
       setEditTermId(term.id);
     },
-    onNote: () => openTermNote(term),
+    commentCount: threadsOnVerse(commentSummaries, COMBINED_CHAPTER, term.verses[0]).length,
+    onComments: () => openTermComments(term),
+    onEdit: () => setEditTermId(term.id),
   });
 
   const rangeLabel = RANGES.find((range) => range.id === filters.range)?.label ?? '';
@@ -710,12 +783,6 @@ export function BiblicalTermsPanel() {
       ? `${COMBINED_BOOK} ${location.chapter}:${location.verse}`
       : `${COMBINED_BOOK} ${COMBINED_CHAPTER}`;
 
-  let addRenderingReason: string | undefined;
-  if (!activeTermId) addRenderingReason = STRINGS.openTermFirst;
-  else if (!snap.pendingRendering) addRenderingReason = STRINGS.selectWordsFirst;
-  let approveReason: string | undefined;
-  if (!cursorTerm) approveReason = STRINGS.noTermSelected;
-  else if (!snap.guessedTermIds.includes(cursorTerm.id)) approveReason = STRINGS.noGuesses;
   const notInSketchItem = (label: string) => (
     <WithReason reason={STRINGS.notInSketch}>
       <DropdownMenuItem disabled>{label}</DropdownMenuItem>
@@ -781,6 +848,10 @@ export function BiblicalTermsPanel() {
                     onSelect={() => {}}
                   />
                 ))}
+                <DropdownMenuSeparator />
+                <WithReason reason={STRINGS.notInSketch}>
+                  <DropdownMenuItem disabled>{STRINGS.openList}</DropdownMenuItem>
+                </WithReason>
               </DropdownMenuContent>
             </DropdownMenu>
             {isFiltered && (
@@ -844,38 +915,6 @@ export function BiblicalTermsPanel() {
                   {STRINGS.redo}
                 </DropdownMenuItem>
               </WithReason>
-              <WithReason reason={addRenderingReason}>
-                <DropdownMenuItem
-                  disabled={!!addRenderingReason}
-                  onSelect={() => activeTermId && addPendingRendering(snap, activeTermId)}
-                >
-                  {STRINGS.addRendering}
-                </DropdownMenuItem>
-              </WithReason>
-              <WithReason reason={cursorTerm ? undefined : STRINGS.noTermSelected}>
-                <DropdownMenuItem
-                  disabled={!cursorTerm}
-                  onSelect={() => cursorTerm && setEditTermId(cursorTerm.id)}
-                >
-                  {STRINGS.editRenderings}
-                </DropdownMenuItem>
-              </WithReason>
-              <WithReason reason={approveReason}>
-                <DropdownMenuItem
-                  disabled={!!approveReason}
-                  onSelect={() => cursorTerm && termsStore.approveGuesses(cursorTerm.id)}
-                >
-                  {STRINGS.approveGuesses}
-                </DropdownMenuItem>
-              </WithReason>
-              <WithReason reason={cursorTerm ? undefined : STRINGS.noTermSelected}>
-                <DropdownMenuItem
-                  disabled={!cursorTerm}
-                  onSelect={() => cursorTerm && openTermNote(cursorTerm)}
-                >
-                  {STRINGS.editNote}
-                </DropdownMenuItem>
-              </WithReason>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => setIsComparativeOpen(true)}>
@@ -917,7 +956,6 @@ export function BiblicalTermsPanel() {
               {notInSketchItem(STRINGS.showDomains)}
               {notInSketchItem(STRINGS.alwaysAllOccurrences)}
               {notInSketchItem(STRINGS.glossLanguage)}
-              {notInSketchItem(STRINGS.zoomPane)}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -974,6 +1012,9 @@ export function BiblicalTermsPanel() {
                     {heading}
                   </TableHead>
                 ))}
+                <TableHead className="tw:h-8 tw:px-1">
+                  <span className="tw:sr-only">{STRINGS.headActions}</span>
+                </TableHead>
               </tr>
             </TableHeader>
             <TableBody>

@@ -44,6 +44,10 @@ export type CheckingState = {
    * in its place, unless it is reopened and open in the editor; answering it again collapses it.
    */
   reopened: readonly string[];
+  /** Answered results go into a collapsed "Answered" section at the end of the list. */
+  isAnsweredHidden: boolean;
+  /** The "Answered" section is expanded. */
+  isAnsweredOpen: boolean;
   /** Fixes applied from a result, with the verse text before, for Undo. */
   appliedFixes: Partial<Record<string, { verse: number; before: string }>>;
   changes: readonly CheckingChange[];
@@ -60,6 +64,8 @@ const INITIAL_STATE: CheckingState = {
   kindFilter: 'all',
   scope: 'chapter',
   reopened: [],
+  isAnsweredHidden: false,
+  isAnsweredOpen: false,
   appliedFixes: {},
   changes: [],
   configure: { isOpen: false, section: 'issues' },

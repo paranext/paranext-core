@@ -137,17 +137,17 @@ export function ComparativeTextsDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="tw:max-w-3xl">
+      <DialogContent className="tw:flex tw:h-[70vh] tw:max-w-[min(64rem,94vw)] tw:flex-col tw:sm:max-w-[min(64rem,94vw)]">
         <DialogHeader>
           <DialogTitle>{STRINGS.title}</DialogTitle>
           <DialogDescription>{STRINGS.description}</DialogDescription>
         </DialogHeader>
-        <div className="tw:grid tw:grid-cols-[minmax(0,1fr)_auto_minmax(0,13rem)_auto] tw:items-start tw:gap-x-2 tw:gap-y-1 tw:text-sm">
+        <div className="tw:grid tw:min-h-0 tw:flex-1 tw:grid-cols-[minmax(0,1fr)_auto_minmax(0,18rem)_auto] tw:grid-rows-[auto_minmax(0,1fr)_auto] tw:items-stretch tw:gap-x-2 tw:gap-y-1 tw:text-sm">
           <span className="tw:font-medium">{STRINGS.all}</span>
           <span />
           <span className="tw:font-medium">{STRINGS.selected}</span>
           <span />
-          <div className="tw:max-h-64 tw:overflow-auto tw:rounded-md tw:border">
+          <div className="tw:h-full tw:min-h-0 tw:overflow-auto tw:rounded-md tw:border">
             <Table>
               <TableHeader>
                 <tr className="tw:border-b">
@@ -180,7 +180,7 @@ export function ComparativeTextsDialog({
               </TableBody>
             </Table>
           </div>
-          <div className="tw:flex tw:flex-col tw:gap-1.5 tw:pt-8">
+          <div className="tw:flex tw:flex-col tw:justify-center tw:gap-1.5">
             <ArrowButton label={STRINGS.add} reason={addReason} onClick={() => add(allPick)}>
               <ArrowRight />
             </ArrowButton>
@@ -192,7 +192,7 @@ export function ComparativeTextsDialog({
               <ArrowLeft />
             </ArrowButton>
           </div>
-          <div className="tw:max-h-64 tw:min-h-24 tw:overflow-auto tw:rounded-md tw:border">
+          <div className="tw:h-full tw:min-h-0 tw:overflow-auto tw:rounded-md tw:border">
             {draft.length === 0 && (
               <p className="tw:p-2 tw:text-muted-foreground tw:italic">{STRINGS.noneSelected}</p>
             )}
@@ -212,7 +212,7 @@ export function ComparativeTextsDialog({
               );
             })}
           </div>
-          <div className="tw:flex tw:flex-col tw:gap-1.5 tw:pt-8">
+          <div className="tw:flex tw:flex-col tw:justify-center tw:gap-1.5">
             <ArrowButton label={STRINGS.moveUp} reason={upReason} onClick={() => move(-1)}>
               <ArrowUp />
             </ArrowButton>

@@ -94,7 +94,12 @@ import {
   SIMPLE_PANEL_ID_PROJECT,
   SIMPLE_PANEL_ID_RESOURCES,
 } from '@renderer/components/docking/simple-layout.data';
-import type { LocalizeKey, Localized, MenuItemContainingCommand } from 'platform-bible-utils';
+import type {
+  LocalizeKey,
+  Localized,
+  MenuItemContainingCommand,
+  ReferencedItem,
+} from 'platform-bible-utils';
 import {
   CurrentAppShell,
   CurrentAppShellBox,
@@ -1025,6 +1030,8 @@ const ProjectEditorBodyContext = createContext<ReactNode>(undefined);
 export type ProjectEditorMenu = {
   items: readonly Localized<MenuItemContainingCommand>[];
   onSelect: (command: string) => void;
+  /** Columns of the editor's Project menu to leave out. */
+  hiddenColumns?: readonly ReferencedItem[];
 };
 
 const ProjectEditorMenuContext = createContext<ProjectEditorMenu | undefined>(undefined);
@@ -1066,6 +1073,7 @@ function CurrentProjectEditorPanel() {
           teamLayoutNotSentTooltip={teamLayoutNotSentTooltip(currentProject)}
           extraMenuItems={projectEditorMenu?.items}
           onMenuCommand={projectEditorMenu?.onSelect}
+          hiddenMenuColumns={projectEditorMenu?.hiddenColumns}
         />
       }
     />

@@ -118,6 +118,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     category: 'Time',
     verses: [5, 8, 13, 14, 16, 18, 19, 23, 31],
     renderings: ['day'],
+    isGuessed: true,
   },
   {
     id: 'min',
@@ -149,6 +150,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     category: 'Actions',
     verses: [22, 28],
     renderings: ['blessed'],
+    isGuessed: true,
   },
   {
     id: 'tselem',
@@ -159,6 +161,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     category: 'Concepts',
     verses: [26, 27],
     renderings: ['image'],
+    isGuessed: true,
     hasNote: true,
   },
 ];

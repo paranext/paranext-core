@@ -372,6 +372,7 @@ export function SimpleEditorToolbar({
   isTeamLayoutPostponed = false,
   teamLayoutNotSentTooltip,
   extraMenuItems,
+  hiddenMenuColumns,
   onMenuCommand,
 }: {
   /** Power adds the book and chapter control and the scroll group, and uses Power's menu. */
@@ -398,6 +399,8 @@ export function SimpleEditorToolbar({
   extraMenuItems?: readonly Localized<MenuItemContainingCommand>[];
   /** Runs with the command of a ☰ menu entry that was chosen. */
   onMenuCommand?: (command: string) => void;
+  /** Columns of the Project menu to leave out, such as Tools and resources. */
+  hiddenMenuColumns?: readonly ReferencedItem[];
 } = {}) {
   // Starts protected, as a Simple-mode project does. The lock also disables the paragraph-style
   // trigger, as in the editor. Power has no lock, so its structure is always editable.
@@ -437,9 +440,13 @@ export function SimpleEditorToolbar({
       getCurrentAppWebViewTopMenu(SCRIPTURE_EDITOR_WEBVIEW_TYPE, interfaceMode),
       VIEW_COLUMN,
     );
-    const menu = withPanelIcons(separateUndoRedo(rest));
+    const shown = (hiddenMenuColumns ?? []).reduce(
+      (menu, column) => splitMenuColumn(menu, column)[0],
+      rest,
+    );
+    const menu = withPanelIcons(separateUndoRedo(shown));
     return [extraMenuItems ? { ...menu, items: [...menu.items, ...extraMenuItems] } : menu, view];
-  }, [interfaceMode, extraMenuItems]);
+  }, [interfaceMode, extraMenuItems, hiddenMenuColumns]);
   const teamLayoutLabel = hasTeamLayout ? TEAM_LAYOUT_LABEL : NEW_TEAM_LAYOUT_LABEL;
 
   return (

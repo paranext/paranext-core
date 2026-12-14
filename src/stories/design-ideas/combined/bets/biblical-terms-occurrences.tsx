@@ -14,7 +14,7 @@ import {
   ContextMenuTrigger,
   sonner,
 } from 'platform-bible-react';
-import { Ban, CircleCheck, CircleX, Plus } from 'lucide-react';
+import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
@@ -57,6 +57,10 @@ const STRINGS = {
     'rendering. A red cross marks a verse with no rendering; click it to deny that the verse ' +
     'needs the term, and click again to undo. Click a reference to go to that verse in the text. ' +
     'Right-click a verse to insert a note on it.',
+  approveGuessed: 'Approve guessed renderings',
+  approveGuessedTooltip:
+    'Approves all of this term’s guessed renderings. Guesses can’t be approved one at a time.',
+  guessesApproved: 'Guessed renderings of {gloss} approved.',
   insertNote: 'Insert note…',
   showComments: 'Show comments ({count})',
   noteDraft: '{gloss} ({lemma}): ',
@@ -118,13 +122,33 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
   );
 }
 
-/** Add rendering, at the end of the takeover bar before its close button. */
+/**
+ * Approve guessed renderings (while the term has guesses) and Add rendering, at the end of the
+ * takeover bar before its close button.
+ */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();
   const text = snap.pendingRendering;
   const add = () => addPendingRendering(snap, termId);
+  const term = findTerm(termId);
+  const isGuessed = snap.guessedTermIds.includes(termId);
   return (
     <>
+      {isGuessed && term && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="tw:h-7"
+          title={STRINGS.approveGuessedTooltip}
+          onClick={() => {
+            termsStore.approveGuesses(termId);
+            sonner(fill(STRINGS.guessesApproved, { gloss: term.gloss }));
+          }}
+        >
+          <Check />
+          {STRINGS.approveGuessed}
+        </Button>
+      )}
       {/* The span carries the tooltip while the button is disabled. */}
       <span
         className="tw:inline-flex"
@@ -327,20 +351,32 @@ export function BiblicalTermOccurrences({ termId }: { termId: string }) {
                         </Badge>
                       )}
                     </p>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="tw:-my-0.5 tw:size-7 tw:shrink-0"
-                      aria-label={STRINGS[status]}
-                      title={status === 'found' ? STRINGS.foundCantDeny : STRINGS[status]}
-                      aria-disabled={status === 'found'}
-                      onClick={() => {
-                        setCurrentVerse(verse);
-                        if (status !== 'found') toggleDenied(verse);
-                      }}
-                    >
-                      {statusIcon}
-                    </Button>
+                    {/* A found verse can't be denied: its ✓ is a status, in the same box as the
+                        outline deny buttons so the column stays aligned. */}
+                    {status === 'found' ? (
+                      <span
+                        className="tw:-my-1 tw:flex tw:size-8 tw:shrink-0 tw:items-center tw:justify-center"
+                        role="img"
+                        aria-label={STRINGS.found}
+                        title={STRINGS.foundCantDeny}
+                      >
+                        {statusIcon}
+                      </span>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="tw:-my-1 tw:size-8 tw:shrink-0"
+                        aria-label={STRINGS[status]}
+                        title={STRINGS[status]}
+                        onClick={() => {
+                          setCurrentVerse(verse);
+                          toggleDenied(verse);
+                        }}
+                      >
+                        {statusIcon}
+                      </Button>
+                    )}
                   </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent>

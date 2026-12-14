@@ -16,6 +16,8 @@ import {
   SelectValue,
 } from 'platform-bible-react';
 import {
+  ChevronDown,
+  ChevronRight,
   CircleAlert,
   CircleCheck,
   EllipsisVertical,
@@ -89,6 +91,10 @@ const STRINGS = {
   holdAgain: 'Hold them again',
   bookSample: `Sample: only ${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER} has text, so the book shows the same results as the chapter.`,
   nothingFound: 'The checks found nothing here.',
+  allAnswered: 'Everything here is answered.',
+  hideAnswered: 'Hide answered results',
+  showAnswered: 'Show answered results in the list',
+  answered: (count: number) => `Answered (${count})`,
   ellipsis: '…',
 };
 
@@ -338,6 +344,11 @@ function CheckingAssistantPanel() {
       forgetLastCard('checkingAssistant');
   }, [lists.all, lastCardId, forgetLastCard]);
 
+  const answered = lists.shown.filter((result) => !isOpenResult(state, result.id));
+  const inList = state.isAnsweredHidden
+    ? lists.shown.filter((result) => isOpenResult(state, result.id))
+    : lists.shown;
+
   const toggleKind = (kind: CheckingResult['kind']) =>
     store.update((current) => ({
       ...current,
@@ -465,13 +476,52 @@ function CheckingAssistantPanel() {
         {state.scope === 'book' && (
           <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.bookSample}</p>
         )}
-        {lists.shown.map((result) => (
+        {inList.map((result) => (
           <ResultCard key={result.id} store={store} result={result} />
         ))}
-        {lists.shown.length === 0 && (
+        {inList.length === 0 && (
           <p className="tw:py-6 tw:text-center tw:text-sm tw:font-light tw:text-muted-foreground">
-            {STRINGS.nothingFound}
+            {answered.length > 0 ? STRINGS.allAnswered : STRINGS.nothingFound}
           </p>
+        )}
+        {state.isAnsweredHidden && answered.length > 0 && (
+          <div className="tw:space-y-2 tw:pt-1">
+            <button
+              type="button"
+              aria-expanded={state.isAnsweredOpen}
+              onClick={() =>
+                store.update((current) => ({ ...current, isAnsweredOpen: !current.isAnsweredOpen }))
+              }
+              className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:text-muted-foreground tw:hover:text-foreground"
+            >
+              {state.isAnsweredOpen ? (
+                <ChevronDown className="tw:size-4" />
+              ) : (
+                <ChevronRight className="tw:size-4" />
+              )}
+              {STRINGS.answered(answered.length)}
+            </button>
+            {state.isAnsweredOpen &&
+              answered.map((result) => (
+                <ResultCard key={result.id} store={store} result={result} />
+              ))}
+          </div>
+        )}
+        {answered.length > 0 && (
+          <div className="tw:flex tw:justify-center tw:pt-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                store.update((current) => ({
+                  ...current,
+                  isAnsweredHidden: !current.isAnsweredHidden,
+                }))
+              }
+            >
+              {state.isAnsweredHidden ? STRINGS.showAnswered : STRINGS.hideAnswered}
+            </Button>
+          </div>
         )}
       </div>
       <ConfigureBasicChecksDialog store={store} />

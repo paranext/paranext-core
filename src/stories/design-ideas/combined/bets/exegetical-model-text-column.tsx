@@ -62,17 +62,9 @@ type ColumnOptions = {
   onLabelsShownChange: (areShown: boolean) => void;
 };
 
-/** The ⋮ menu entries for what the column shows and how; the last text shown cannot be hidden. */
-function ColumnViewItems({
-  shown,
-  onShownChange,
-  referenceLayout,
-  onReferenceLayoutChange,
-  areLabelsShown,
-  onLabelsShownChange,
-}: ColumnOptions) {
+/** The ⋮ menu entries for which texts the column shows; the last text shown cannot be hidden. */
+function ColumnShowItems({ shown, onShownChange }: Pick<ColumnOptions, 'shown' | 'onShownChange'>) {
   const shownCount = TEXT_KEYS.filter((key) => shown[key]).length;
-  const canArrange = shown.base && shown.model;
   return (
     <>
       <DropdownMenuLabel>{STRINGS.show}</DropdownMenuLabel>
@@ -91,6 +83,22 @@ function ColumnViewItems({
           </span>
         );
       })}
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
+/** The ⋮ menu section for how Base text and Model text are shown, after its separator. */
+function ReferenceTextItems({
+  shown,
+  referenceLayout,
+  onReferenceLayoutChange,
+  areLabelsShown,
+  onLabelsShownChange,
+}: Omit<ColumnOptions, 'onShownChange'>) {
+  const canArrange = shown.base && shown.model;
+  return (
+    <>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{STRINGS.referenceTexts}</DropdownMenuLabel>
       <span className="tw:block" title={canArrange ? undefined : STRINGS.needsBothReferenceTexts}>
@@ -114,7 +122,6 @@ function ColumnViewItems({
       >
         {STRINGS.labels}
       </DropdownMenuCheckboxItem>
-      <DropdownMenuSeparator />
     </>
   );
 }
@@ -135,7 +142,8 @@ function ColumnMenu(options: ColumnOptions) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <ColumnViewItems {...options} />
+        <ColumnShowItems {...options} />
+        <ReferenceTextItems {...options} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -230,7 +238,10 @@ export function ExegeticalModelTextColumn() {
   const parts = [
     shown.source && (
       <ResizablePanel key="source" id="source-text" defaultSize={50} minSize={15}>
-        <ExegeticalSourceTextPanel columnViewItems={<ColumnViewItems {...options} />} />
+        <ExegeticalSourceTextPanel
+          columnViewItems={<ColumnShowItems {...options} />}
+          columnBottomViewItems={<ReferenceTextItems {...options} />}
+        />
       </ResizablePanel>
     ),
     isSideBySide && (

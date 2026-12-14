@@ -10,6 +10,7 @@ import { Badge, Button } from 'platform-bible-react';
 import {
   ChevronDown,
   ChevronRight,
+  PencilLine,
   MessageSquarePlus,
   MessagesSquare,
   Sparkles,
@@ -56,7 +57,8 @@ const STRINGS = {
   } satisfies Record<ResultAnswer, string>,
   onlyHere: 'No, only here',
   onlyHereDone: 'Only here. Your rules are unchanged.',
-  editAbove: 'Edit the verse above; this question stays answered.',
+  edit: 'Edit',
+  editTitle: (reference: string) => `Edit ${reference} in the project text`,
   changed: 'Changed in your text.',
   changedCleared: 'Changed in your text. This result is cleared.',
   allowedCleared: 'Allowed everywhere. This result is cleared.',
@@ -183,6 +185,27 @@ function CheckingResultToolbar({
       />
     </>
   );
+}
+
+/**
+ * Puts the selection into a verse of the project text the question is shown in, for "Edit". The
+ * prototype's project text is not editable, so a caret would not show: the verse's words are
+ * selected instead (after its number), which reads as "edit here".
+ */
+function placeSelectionInVerse(from: Element, verse: number) {
+  // The question is drawn among the chapter's verses, so its nearest such container is the chapter.
+  const verseElement = from
+    .closest('div:has(> [data-verse])')
+    ?.querySelector(`:scope > [data-verse="${verse}"]`);
+  const selection = window.getSelection();
+  if (!verseElement || !selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(verseElement);
+  const verseNumber = verseElement.querySelector(':scope > sup');
+  if (verseNumber) range.setStartAfter(verseNumber);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  verseElement.scrollIntoView({ block: 'nearest' });
 }
 
 function Block({ children, className }: { children: ReactNode; className?: string }) {
@@ -360,7 +383,14 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
                   {fix.label}
                 </Button>
               ) : (
-                <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.editAbove}</span>
+                <Button
+                  size="sm"
+                  title={STRINGS.editTitle(verseRef(result.verse))}
+                  onClick={(event) => placeSelectionInVerse(event.currentTarget, result.verse)}
+                >
+                  <PencilLine />
+                  {STRINGS.edit}
+                </Button>
               ))}
             {commentCount > 0 && (
               <Button
@@ -378,13 +408,14 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
               variant="outline"
               size="sm"
               onClick={() =>
+                // The dialog opens over the editor; closing it leaves this result open.
                 requestComments({
-                  kind: 'new',
+                  kind: 'dialog',
+                  isNew: true,
                   chapter: 1,
                   verse: result.verse,
                   anchorText: result.mark,
                   draft: result.question,
-                  returnTo,
                 })
               }
             >
