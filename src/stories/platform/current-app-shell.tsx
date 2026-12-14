@@ -405,6 +405,7 @@ export function CurrentAppToolbar({
   onSelectMainMenuItem,
   scrRefRequest,
   onScrRefChange,
+  isScrRefDisabled = false,
 }: {
   /**
    * A reference to move the book/chapter/verse control to, as a design story navigates when its own
@@ -413,6 +414,8 @@ export function CurrentAppToolbar({
   scrRefRequest?: SerializedVerseRef;
   /** Called with the control's reference whenever it changes, however it changed. */
   onScrRefChange?: (scrRef: SerializedVerseRef) => void;
+  /** Disables the book/chapter/verse control, as while a design story holds the reference. */
+  isScrRefDisabled?: boolean;
   /**
    * Replaces the back/forward buttons and the book/chapter/verse control, for a design story that
    * draws its own.
@@ -559,6 +562,7 @@ export function CurrentAppToolbar({
           <BookChapterControl
             scrRef={scrRef}
             handleSubmit={setScrRef}
+            disabled={isScrRefDisabled}
             className={cn(
               isPowerMode ? 'tw:w-96' : 'tw:w-fit',
               // Wide enough for the whole reference, which the bookmark design shows in Simple too.
@@ -687,6 +691,8 @@ export type CurrentAppShellProps = {
   scrRefRequest?: SerializedVerseRef;
   /** See {@link CurrentAppToolbar}'s prop of the same name. */
   onScrRefChange?: (scrRef: SerializedVerseRef) => void;
+  /** See {@link CurrentAppToolbar}'s prop of the same name. */
+  isScrRefDisabled?: boolean;
 };
 
 function ShellBody({
@@ -712,6 +718,7 @@ function ShellBody({
   onSelectMainMenuItem,
   scrRefRequest,
   onScrRefChange,
+  isScrRefDisabled,
 }: Omit<CurrentAppShellProps, 'syncStatus' | 'onModeChange'>) {
   const isPowerMode = mode === 'power';
   const dockRef = useRef<DockLayout | undefined>(undefined);
@@ -808,6 +815,7 @@ function ShellBody({
             onSelectMainMenuItem={onSelectMainMenuItem}
             scrRefRequest={scrRefRequest}
             onScrRefChange={onScrRefChange}
+            isScrRefDisabled={isScrRefDisabled}
           />
         )}
       </div>

@@ -1021,10 +1021,19 @@ export function ModelTextPanel() {
 /** A design story's own project text for the Simple editor, in place of the mock chapter. */
 const ProjectEditorBodyContext = createContext<ReactNode>(undefined);
 
+/** Entries a design story adds to the project editor's ☰ menu, and their handler. */
+export type ProjectEditorMenu = {
+  items: readonly Localized<MenuItemContainingCommand>[];
+  onSelect: (command: string) => void;
+};
+
+const ProjectEditorMenuContext = createContext<ProjectEditorMenu | undefined>(undefined);
+
 /** Column 2: the editor follows the title bar's project picker, under the editor's own toolbar. */
 function CurrentProjectEditorPanel() {
   const { currentProject, openTeamLayout, openProjectPickerThenHome } = useSelection();
   const projectEditorBody = useContext(ProjectEditorBodyContext);
+  const projectEditorMenu = useContext(ProjectEditorMenuContext);
   // No project on this computer yet, as after a setup that synced nothing.
   if (!currentProject)
     return (
@@ -1055,6 +1064,8 @@ function CurrentProjectEditorPanel() {
           hasTeamLayout={currentProject?.hasTeamLayout ?? false}
           isTeamLayoutPostponed={currentProject?.isTeamLayoutPostponed}
           teamLayoutNotSentTooltip={teamLayoutNotSentTooltip(currentProject)}
+          extraMenuItems={projectEditorMenu?.items}
+          onMenuCommand={projectEditorMenu?.onSelect}
         />
       }
     />
@@ -2306,7 +2317,10 @@ type UnifiedDesignsAppProps = {
    */
   simpleLayoutTransform?: (dockbox: CurrentAppShellBox) => CurrentAppShellBox;
   /** Simple's project editor draws this instead of its mock chapter text. */
-  projectEditorBody?: ReactNode /** Design-story entries for the title bar's main menu, after the window's own. */;
+  projectEditorBody?: ReactNode;
+  /** Design-story entries for the project editor's ☰ menu, and what runs when one is chosen. */
+  projectEditorMenu?: ProjectEditorMenu;
+  /** Design-story entries for the title bar's main menu, after the window's own. */
   extraMainMenuItems?: Localized<MenuItemContainingCommand>[];
   /** Runs for a main menu entry the window itself does not handle. */
   onMainMenuCommand?: (command: string) => void;
@@ -2314,6 +2328,8 @@ type UnifiedDesignsAppProps = {
   scrRefRequest?: SerializedVerseRef;
   /** See `CurrentAppToolbar`'s prop of the same name. */
   onScrRefChange?: (scrRef: SerializedVerseRef) => void;
+  /** See `CurrentAppToolbar`'s prop of the same name. */
+  isScrRefDisabled?: boolean;
   /** Hands the caller the dock once it mounts, to activate tabs. */
   onDockReady?: (dock: DockLayout | undefined) => void;
 };
@@ -2489,6 +2505,8 @@ export function UnifiedDesignsApp({
   onMainMenuCommand,
   scrRefRequest,
   onScrRefChange,
+  isScrRefDisabled,
+  projectEditorMenu,
   onDockReady,
 }: UnifiedDesignsAppProps) {
   const mainMenuItems = useMemo(
@@ -3423,279 +3441,284 @@ export function UnifiedDesignsApp({
 
   return (
     <ProjectEditorBodyContext.Provider value={projectEditorBody}>
-      <ModelTextNamingContext.Provider value={modelTextNaming}>
-        <SelectionContext.Provider value={state}>
-          <PickerListContext.Provider value={pickerList}>
-            <RecentTextsContext.Provider value={recentTexts}>
-              <RecentPerProjectContext.Provider value={recentPerProject}>
-                <InternetSettingsMockContext.Provider value={internetSettings}>
-                  <div
-                    ref={windowRef}
-                    className="tw:relative tw:h-screen tw:w-full"
-                    data-non-production-server={selectedServer !== 'Production'}
-                  >
-                    {openingProjectName && (
-                      <OpeningProjectOverlay
-                        hostRef={windowRef}
-                        label={STRINGS.openingProject.replace('{name}', openingProjectName)}
+      <ProjectEditorMenuContext.Provider value={projectEditorMenu}>
+        <ModelTextNamingContext.Provider value={modelTextNaming}>
+          <SelectionContext.Provider value={state}>
+            <PickerListContext.Provider value={pickerList}>
+              <RecentTextsContext.Provider value={recentTexts}>
+                <RecentPerProjectContext.Provider value={recentPerProject}>
+                  <InternetSettingsMockContext.Provider value={internetSettings}>
+                    <div
+                      ref={windowRef}
+                      className="tw:relative tw:h-screen tw:w-full"
+                      data-non-production-server={selectedServer !== 'Production'}
+                    >
+                      {openingProjectName && (
+                        <OpeningProjectOverlay
+                          hostRef={windowRef}
+                          label={STRINGS.openingProject.replace('{name}', openingProjectName)}
+                        />
+                      )}
+                      <style>{`${NON_PRODUCTION_SERVER_DOT_CSS}${USER_MENU_ROWS_CSS}${
+                        selectedServer === 'Production' ? '' : USER_MENU_TEST_SERVER_DOT_CSS
+                      }`}</style>
+                      <CurrentAppShell
+                        // The shell reads its layout once; a new key rebuilds it for the other mode, as switching
+                        // modes rebuilds the app's layout.
+                        key={interfaceMode}
+                        mode={interfaceMode}
+                        // The profile menu's Simple / Power switch drives the whole window, as in the app.
+                        onModeChange={setInterfaceMode}
+                        // The reference controls as in Design ideas/BCV control.
+                        isBookChapterControlBookmarked
+                        isHistoryButtonsPowerStyle
+                        isHistoryButtonsBookmarked
+                        // PT-5001: Power's user menu icon is the open `user-round`.
+                        isUserMenuIconPerMode
+                        onOpenHome={() => openHome()}
+                        // Power: Home opens as a floating dock panel, as `platformGetResources.openHome` does.
+                        floatingTab={
+                          interfaceMode === 'power' && isHomeOpen ? POWER_HOME_FLOAT_TAB : undefined
+                        }
+                        onFloatingTabClose={() => setIsHomeOpen(false)}
+                        onDockReady={handleDockReady}
+                        onLayoutChange={handleLayoutChange}
+                        layout={{
+                          dockbox: withIconTabTooltips(
+                            withModelTextTabTitle(layouts[interfaceMode].dockbox, modelTextNaming),
+                          ),
+                        }}
+                        groups={interfaceMode === 'power' ? POWER_GROUPS : undefined}
+                        // The Paratext logomark, as on project rows and editor tabs (PT-5003).
+                        toolbarAppLogo={
+                          <span role="img" aria-label={STRINGS.appName} className="tw:flex">
+                            <ParatextProjectLogo isEditable size={24} />
+                          </span>
+                        }
+                        extraMainMenuItems={mainMenuItems}
+                        onSelectMainMenuItem={handleMainMenuCommand}
+                        scrRefRequest={scrRefRequest}
+                        onScrRefChange={onScrRefChange}
+                        isScrRefDisabled={isScrRefDisabled}
+                        toolbarProjectPickerSlot={
+                          // `data-tour` is the tour's anchor for its "Your project" note.
+                          <div data-tour="project-picker" className="tw:contents">
+                            <UnifiedProjectPicker
+                              items={catalog.items}
+                              kind="projects"
+                              selectedId={currentProjectId}
+                              // Opening a project makes it the last used, so it leads "Recent" next time.
+                              onSelect={(item) => {
+                                setCurrentProjectId(item.id);
+                                catalog.applyAction(item, { kind: 'open' });
+                              }}
+                              onItemAction={catalog.applyAction}
+                              onMoreItems={() => openHome()}
+                              // Recent per project concept: Home is the resource pickers' "More …";
+                              // here the footer only lists the other projects in the dropdown.
+                              {...(recentPerProject && {
+                                isMoreItemsReveal: true,
+                                moreItemsLabel: STRINGS.showAllProjects,
+                                hasCollapsibleSections: false,
+                                isMoreItemsCentered: true,
+                              })}
+                              inFlightIds={catalog.inFlightIds}
+                              buttonVariant="ghost"
+                              open={isTitleBarPickerOpen}
+                              onOpenChange={setIsTitleBarPickerOpen}
+                            />
+                          </div>
+                        }
                       />
-                    )}
-                    <style>{`${NON_PRODUCTION_SERVER_DOT_CSS}${USER_MENU_ROWS_CSS}${
-                      selectedServer === 'Production' ? '' : USER_MENU_TEST_SERVER_DOT_CSS
-                    }`}</style>
-                    <CurrentAppShell
-                      // The shell reads its layout once; a new key rebuilds it for the other mode, as switching
-                      // modes rebuilds the app's layout.
-                      key={interfaceMode}
-                      mode={interfaceMode}
-                      // The profile menu's Simple / Power switch drives the whole window, as in the app.
-                      onModeChange={setInterfaceMode}
-                      // The reference controls as in Design ideas/BCV control.
-                      isBookChapterControlBookmarked
-                      isHistoryButtonsPowerStyle
-                      isHistoryButtonsBookmarked
-                      // PT-5001: Power's user menu icon is the open `user-round`.
-                      isUserMenuIconPerMode
-                      onOpenHome={() => openHome()}
-                      // Power: Home opens as a floating dock panel, as `platformGetResources.openHome` does.
-                      floatingTab={
-                        interfaceMode === 'power' && isHomeOpen ? POWER_HOME_FLOAT_TAB : undefined
-                      }
-                      onFloatingTabClose={() => setIsHomeOpen(false)}
-                      onDockReady={handleDockReady}
-                      onLayoutChange={handleLayoutChange}
-                      layout={{
-                        dockbox: withIconTabTooltips(
-                          withModelTextTabTitle(layouts[interfaceMode].dockbox, modelTextNaming),
-                        ),
-                      }}
-                      groups={interfaceMode === 'power' ? POWER_GROUPS : undefined}
-                      // The Paratext logomark, as on project rows and editor tabs (PT-5003).
-                      toolbarAppLogo={
-                        <span role="img" aria-label={STRINGS.appName} className="tw:flex">
-                          <ParatextProjectLogo isEditable size={24} />
-                        </span>
-                      }
-                      extraMainMenuItems={mainMenuItems}
-                      onSelectMainMenuItem={handleMainMenuCommand}
-                      scrRefRequest={scrRefRequest}
-                      onScrRefChange={onScrRefChange}
-                      toolbarProjectPickerSlot={
-                        // `data-tour` is the tour's anchor for its "Your project" note.
-                        <div data-tour="project-picker" className="tw:contents">
-                          <UnifiedProjectPicker
-                            items={catalog.items}
-                            kind="projects"
-                            selectedId={currentProjectId}
-                            // Opening a project makes it the last used, so it leads "Recent" next time.
-                            onSelect={(item) => {
-                              setCurrentProjectId(item.id);
-                              catalog.applyAction(item, { kind: 'open' });
-                            }}
-                            onItemAction={catalog.applyAction}
-                            onMoreItems={() => openHome()}
-                            // Recent per project concept: Home is the resource pickers' "More …";
-                            // here the footer only lists the other projects in the dropdown.
-                            {...(recentPerProject && {
-                              isMoreItemsReveal: true,
-                              moreItemsLabel: STRINGS.showAllProjects,
-                              hasCollapsibleSections: false,
-                              isMoreItemsCentered: true,
-                            })}
-                            inFlightIds={catalog.inFlightIds}
-                            buttonVariant="ghost"
-                            open={isTitleBarPickerOpen}
-                            onOpenChange={setIsTitleBarPickerOpen}
-                          />
-                        </div>
-                      }
-                    />
-                  </div>
-                  {/* Simple: main opens Home as a 1000 × 650 float (`HOME_WEB_VIEW_SIZE` in
+                    </div>
+                    {/* Simple: main opens Home as a 1000 × 650 float (`HOME_WEB_VIEW_SIZE` in
           platform-get-resources) over Simple's fixed layout; a modal dialog of that size stands in,
           so nothing behind it can be pointed at, clicked or reached with the keyboard while it is
           open. A click outside it does not close it: Get resources, opened from it, is a dialog of
           its own outside it. It opens on projects, as `getHomeFilterPreset` does on main, without
           its own Get resources entry point — resources are reached from the panels' pickers. */}
-                  <Dialog
-                    open={interfaceMode === 'simple' && isHomeOpen}
-                    onOpenChange={setIsHomeOpen}
-                  >
-                    <DialogContent
-                      className="tw:h-[650px] tw:max-h-[90vh] tw:!max-w-[min(1000px,calc(100%-2rem))] tw:overflow-hidden tw:!p-0 tw:shadow-xl"
-                      onInteractOutside={(event) => event.preventDefault()}
+                    <Dialog
+                      open={interfaceMode === 'simple' && isHomeOpen}
+                      onOpenChange={setIsHomeOpen}
                     >
-                      <DialogTitle className="tw:sr-only">
-                        {pickerListHome && homePickerList
-                          ? pickerListHomeTitle(pickerListHome.picker)
-                          : STRINGS.home}
-                      </DialogTitle>
-                      {/* Picker list concept: a resource picker's Home is a Home of its own. */}
-                      {pickerListHome && homePickerList ? (
-                        <PickerListHomeView
-                          title={pickerListHomeTitle(pickerListHome.picker)}
-                          items={catalog.items}
-                          inFlightIds={catalog.inFlightIds}
-                          types={PICKER_LIST_TYPES[pickerListHome.picker]}
-                          isListed={homePickerList.isListed}
-                          onToggleListed={homePickerList.toggle}
-                          isLocked={homePickerList.isTeamDefault}
-                          pinnedRows={pickerListPinnedRows(homePickerList)}
-                          pickAction={pickerListHomePickAction}
-                          onItemAction={handleHomeAction}
-                          onGetResources={() => {
-                            setOverlayPurpose(undefined);
-                            openOverlay();
-                          }}
-                          onClose={() => setIsHomeOpen(false)}
-                          selectedCount={pickerListSelectedCount(
-                            homePickerList,
-                            pickerListHome.picker,
-                            catalog.items,
-                          )}
-                          teamLayoutProject={
-                            currentProject?.hasTeamLayout ? currentProject : undefined
-                          }
-                        />
-                      ) : (
-                        renderHome('simple', recentPerProjectHomeProps)
-                      )}
-                    </DialogContent>
-                  </Dialog>
-                  <HomeUnified
-                    overlayOnly
-                    // In Simple, every commentary is used as the Commentaries panel's, whatever opened Get
-                    // resources.
-                    defaultRowUseAction={
-                      interfaceMode === 'simple' && currentProject && !pickerList
-                        ? {
-                            label: STRINGS.useAsCommentary,
-                            tooltip: STRINGS.useAsCommentaryFor.replace(
-                              '{project}',
-                              currentProject.shortName,
-                            ),
-                            isUsable: (item: UnifiedItem) => item.type === 'CommentaryResource',
-                            onUse: (item: UnifiedItem) => {
-                              setCommentaryId(item.id);
-                              setIsDownloadOverlayOpen(false);
-                              setTeamLayoutUse(undefined);
-                            },
-                          }
-                        : undefined
-                    }
-                    interfaceMode={interfaceMode}
-                    isRowMenuSeparate={isRowMenuSeparate}
-                    items={catalog.items}
-                    inFlightIds={catalog.inFlightIds}
-                    onItemAction={handleHomeAction}
-                    hasMore={catalog.hasMore}
-                    onFetchMore={catalog.fetchMore}
-                    dblAvailableCount={catalog.dblAvailableCount}
-                    variant="unified"
-                    isDownloadOverlayOpen={isDownloadOverlayOpen}
-                    // Picker list concept: opened from its Home, fixed to that picker's types.
-                    fixedTypes={pickerListHomeTypes}
-                    modalListCheckbox={
-                      pickerList && interfaceMode === 'simple'
-                        ? {
-                            ...pickerListModalCheckbox(pickerList),
-                            selectedCount: pickerListHome
-                              ? pickerListSelectedCount(
-                                  pickerList,
-                                  pickerListHome.picker,
-                                  catalog.items,
-                                )
-                              : undefined,
-                          }
-                        : undefined
-                    }
-                    // Opened from a team layout list or a panel's picker: filtered to what it takes.
-                    downloadOverlayTypes={
-                      (pickerListHomeTypes && [...pickerListHomeTypes]) ??
-                      teamLayoutUse?.itemTypes ??
-                      (overlayPurpose && OVERLAY_PURPOSE_TYPES[overlayPurpose])
-                    }
-                    onDownloadOverlayOpenChange={(isOpen) => {
-                      setIsDownloadOverlayOpen(isOpen);
-                      if (!isOpen) setTeamLayoutUse(undefined);
-                    }}
-                    rowUseAction={(() => {
-                      // Picker list concept: Get resources, like Home, only adds to the pickers.
-                      if (pickerList && interfaceMode === 'simple' && !teamLayoutUse)
-                        return pickerListHomeOverlayAction ?? pickerListOverlayAction();
-                      // Opened from the Team layout dialog: its action, with what this visit used counted as
-                      // used straight away.
-                      if (teamLayoutUse)
-                        return {
-                          ...teamLayoutUse,
-                          isUsable: (item: UnifiedItem) =>
-                            teamLayoutUse.itemTypes?.includes(item.type) ?? true,
-                          isUsed: (item: UnifiedItem) =>
-                            teamLayoutUsedIds.has(item.id) ||
-                            (teamLayoutUse.isUsed?.(item) ?? false),
-                          onUse: (item: UnifiedItem) => {
-                            teamLayoutUse.onUse(item);
-                            setTeamLayoutUsedIds((used) => new Set(used).add(item.id));
-                            if (teamLayoutUse.closesOnUse) {
-                              setIsDownloadOverlayOpen(false);
-                              setTeamLayoutUse(undefined);
+                      <DialogContent
+                        className="tw:h-[650px] tw:max-h-[90vh] tw:!max-w-[min(1000px,calc(100%-2rem))] tw:overflow-hidden tw:!p-0 tw:shadow-xl"
+                        onInteractOutside={(event) => event.preventDefault()}
+                      >
+                        <DialogTitle className="tw:sr-only">
+                          {pickerListHome && homePickerList
+                            ? pickerListHomeTitle(pickerListHome.picker)
+                            : STRINGS.home}
+                        </DialogTitle>
+                        {/* Picker list concept: a resource picker's Home is a Home of its own. */}
+                        {pickerListHome && homePickerList ? (
+                          <PickerListHomeView
+                            title={pickerListHomeTitle(pickerListHome.picker)}
+                            items={catalog.items}
+                            inFlightIds={catalog.inFlightIds}
+                            types={PICKER_LIST_TYPES[pickerListHome.picker]}
+                            isListed={homePickerList.isListed}
+                            onToggleListed={homePickerList.toggle}
+                            isLocked={homePickerList.isTeamDefault}
+                            pinnedRows={pickerListPinnedRows(homePickerList)}
+                            pickAction={pickerListHomePickAction}
+                            onItemAction={handleHomeAction}
+                            onGetResources={() => {
+                              setOverlayPurpose(undefined);
+                              openOverlay();
+                            }}
+                            onClose={() => setIsHomeOpen(false)}
+                            selectedCount={pickerListSelectedCount(
+                              homePickerList,
+                              pickerListHome.picker,
+                              catalog.items,
+                            )}
+                            teamLayoutProject={
+                              currentProject?.hasTeamLayout ? currentProject : undefined
                             }
-                          },
-                        };
-                      return panelUseAction(overlayPurpose, () => setIsDownloadOverlayOpen(false));
-                    })()}
-                  />
-                  {interfaceMode === 'power' && (
-                    <style>{`${POWER_DOCK_CSS}${hoveredTabsCss([
-                      ...hoveredRowTabIds(hoveredOpenRow),
-                      ...(hoveredTabId ? [hoveredTabId] : []),
-                    ])}`}</style>
-                  )}
-                  <TeamLayoutController
-                    catalog={catalog}
-                    project={teamLayoutProject}
-                    open={isTeamLayoutOpen}
-                    onOpenChange={setIsTeamLayoutOpen}
-                    modelTextId={modelTextId}
-                    isSendFailing={isTeamLayoutSendFailing}
-                    // The administrator's own window gets the layout on saving, sent or not, the way it
-                    // arrives for everyone else.
-                    onSaved={(project, result) => receiveTeamLayout(project.id, result, false)}
-                    onMoreResources={
-                      isMoreResourcesGetResources
-                        ? (useAction) => {
-                            setOverlayPurpose(undefined);
-                            setTeamLayoutUse(useAction);
-                            setTeamLayoutUsedIds(new Set());
-                            openOverlay();
-                          }
-                        : undefined
-                    }
-                  />
-                  <Sonner position="bottom-center" />
-                  <HighVisibilityUserMenuRow
-                    isOn={isHighVisibilityOn}
-                    onChange={setIsHighVisibilityOn}
-                  />
-                  <ImportFromParatext9Dialog
-                    open={isImportOpen}
-                    onClose={() => setIsImportOpen(false)}
-                  />
-                  {interfaceMode === 'simple' && (
-                    <TourDesign
-                      key={tourRun}
-                      open={tourRun !== undefined}
-                      steps={tourSteps}
-                      afterSkipStep={tourAfterSkipStep}
-                      onClose={() => setTourRun(undefined)}
+                          />
+                        ) : (
+                          renderHome('simple', recentPerProjectHomeProps)
+                        )}
+                      </DialogContent>
+                    </Dialog>
+                    <HomeUnified
+                      overlayOnly
+                      // In Simple, every commentary is used as the Commentaries panel's, whatever opened Get
+                      // resources.
+                      defaultRowUseAction={
+                        interfaceMode === 'simple' && currentProject && !pickerList
+                          ? {
+                              label: STRINGS.useAsCommentary,
+                              tooltip: STRINGS.useAsCommentaryFor.replace(
+                                '{project}',
+                                currentProject.shortName,
+                              ),
+                              isUsable: (item: UnifiedItem) => item.type === 'CommentaryResource',
+                              onUse: (item: UnifiedItem) => {
+                                setCommentaryId(item.id);
+                                setIsDownloadOverlayOpen(false);
+                                setTeamLayoutUse(undefined);
+                              },
+                            }
+                          : undefined
+                      }
+                      interfaceMode={interfaceMode}
+                      isRowMenuSeparate={isRowMenuSeparate}
+                      items={catalog.items}
+                      inFlightIds={catalog.inFlightIds}
+                      onItemAction={handleHomeAction}
+                      hasMore={catalog.hasMore}
+                      onFetchMore={catalog.fetchMore}
+                      dblAvailableCount={catalog.dblAvailableCount}
+                      variant="unified"
+                      isDownloadOverlayOpen={isDownloadOverlayOpen}
+                      // Picker list concept: opened from its Home, fixed to that picker's types.
+                      fixedTypes={pickerListHomeTypes}
+                      modalListCheckbox={
+                        pickerList && interfaceMode === 'simple'
+                          ? {
+                              ...pickerListModalCheckbox(pickerList),
+                              selectedCount: pickerListHome
+                                ? pickerListSelectedCount(
+                                    pickerList,
+                                    pickerListHome.picker,
+                                    catalog.items,
+                                  )
+                                : undefined,
+                            }
+                          : undefined
+                      }
+                      // Opened from a team layout list or a panel's picker: filtered to what it takes.
+                      downloadOverlayTypes={
+                        (pickerListHomeTypes && [...pickerListHomeTypes]) ??
+                        teamLayoutUse?.itemTypes ??
+                        (overlayPurpose && OVERLAY_PURPOSE_TYPES[overlayPurpose])
+                      }
+                      onDownloadOverlayOpenChange={(isOpen) => {
+                        setIsDownloadOverlayOpen(isOpen);
+                        if (!isOpen) setTeamLayoutUse(undefined);
+                      }}
+                      rowUseAction={(() => {
+                        // Picker list concept: Get resources, like Home, only adds to the pickers.
+                        if (pickerList && interfaceMode === 'simple' && !teamLayoutUse)
+                          return pickerListHomeOverlayAction ?? pickerListOverlayAction();
+                        // Opened from the Team layout dialog: its action, with what this visit used counted as
+                        // used straight away.
+                        if (teamLayoutUse)
+                          return {
+                            ...teamLayoutUse,
+                            isUsable: (item: UnifiedItem) =>
+                              teamLayoutUse.itemTypes?.includes(item.type) ?? true,
+                            isUsed: (item: UnifiedItem) =>
+                              teamLayoutUsedIds.has(item.id) ||
+                              (teamLayoutUse.isUsed?.(item) ?? false),
+                            onUse: (item: UnifiedItem) => {
+                              teamLayoutUse.onUse(item);
+                              setTeamLayoutUsedIds((used) => new Set(used).add(item.id));
+                              if (teamLayoutUse.closesOnUse) {
+                                setIsDownloadOverlayOpen(false);
+                                setTeamLayoutUse(undefined);
+                              }
+                            },
+                          };
+                        return panelUseAction(overlayPurpose, () =>
+                          setIsDownloadOverlayOpen(false),
+                        );
+                      })()}
                     />
-                  )}
-                </InternetSettingsMockContext.Provider>
-              </RecentPerProjectContext.Provider>
-            </RecentTextsContext.Provider>
-          </PickerListContext.Provider>
-        </SelectionContext.Provider>
-      </ModelTextNamingContext.Provider>
+                    {interfaceMode === 'power' && (
+                      <style>{`${POWER_DOCK_CSS}${hoveredTabsCss([
+                        ...hoveredRowTabIds(hoveredOpenRow),
+                        ...(hoveredTabId ? [hoveredTabId] : []),
+                      ])}`}</style>
+                    )}
+                    <TeamLayoutController
+                      catalog={catalog}
+                      project={teamLayoutProject}
+                      open={isTeamLayoutOpen}
+                      onOpenChange={setIsTeamLayoutOpen}
+                      modelTextId={modelTextId}
+                      isSendFailing={isTeamLayoutSendFailing}
+                      // The administrator's own window gets the layout on saving, sent or not, the way it
+                      // arrives for everyone else.
+                      onSaved={(project, result) => receiveTeamLayout(project.id, result, false)}
+                      onMoreResources={
+                        isMoreResourcesGetResources
+                          ? (useAction) => {
+                              setOverlayPurpose(undefined);
+                              setTeamLayoutUse(useAction);
+                              setTeamLayoutUsedIds(new Set());
+                              openOverlay();
+                            }
+                          : undefined
+                      }
+                    />
+                    <Sonner position="bottom-center" />
+                    <HighVisibilityUserMenuRow
+                      isOn={isHighVisibilityOn}
+                      onChange={setIsHighVisibilityOn}
+                    />
+                    <ImportFromParatext9Dialog
+                      open={isImportOpen}
+                      onClose={() => setIsImportOpen(false)}
+                    />
+                    {interfaceMode === 'simple' && (
+                      <TourDesign
+                        key={tourRun}
+                        open={tourRun !== undefined}
+                        steps={tourSteps}
+                        afterSkipStep={tourAfterSkipStep}
+                        onClose={() => setTourRun(undefined)}
+                      />
+                    )}
+                  </InternetSettingsMockContext.Provider>
+                </RecentPerProjectContext.Provider>
+              </RecentTextsContext.Provider>
+            </PickerListContext.Provider>
+          </SelectionContext.Provider>
+        </ModelTextNamingContext.Provider>
+      </ProjectEditorMenuContext.Provider>
     </ProjectEditorBodyContext.Provider>
   );
 }

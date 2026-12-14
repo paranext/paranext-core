@@ -207,13 +207,26 @@ export function ThreadHeader({
 export function CommentRows({
   thread,
   conflictBody,
+  hasAuthorColumn = false,
 }: {
   thread: Thread;
   /** A conflict's details, shown in its first comment. */
   conflictBody?: ReactNode;
+  /**
+   * Where there is room (by the rows' own width), each comment's author and date go in a column
+   * left of its text; narrower, they stay above it.
+   */
+  hasAuthorColumn?: boolean;
 }) {
+  const columns = hasAuthorColumn
+    ? {
+        content:
+          'tw:@lg:grid tw:@lg:grid-cols-[8rem_minmax(0,1fr)] tw:@lg:gap-x-3 tw:@lg:space-y-0',
+        meta: 'tw:@lg:flex-col tw:@lg:items-start tw:@lg:gap-0',
+      }
+    : { content: '', meta: '' };
   return (
-    <div className="tw:space-y-2">
+    <div className={`tw:space-y-2 ${hasAuthorColumn ? 'tw:@container' : ''}`}>
       {thread.comments.map((comment, index) => {
         const changedTag = comment.tagAdded !== undefined && index > 0;
         let statusLine: string | undefined;
@@ -232,21 +245,25 @@ export function CommentRows({
                 <TagIcon tag={tagOf(comment.tagAdded ?? thread.tagId)} />
               )}
             </span>
-            <div className="tw:min-w-0 tw:flex-1 tw:space-y-1">
-              <div className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2 tw:text-xs tw:text-muted-foreground">
+            <div className={`tw:min-w-0 tw:flex-1 tw:space-y-1 ${columns.content}`}>
+              <div
+                className={`tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2 tw:text-xs tw:text-muted-foreground ${columns.meta}`}
+              >
                 <span className="tw:font-medium tw:text-foreground">{comment.user}</span>
                 <span>{shortDate(comment.date)}</span>
                 {comment.assignedUser !== undefined && index > 0 && (
                   <span>{`${STRINGS.assignedTo} ${assigneeLabel(comment.assignedUser)}`}</span>
                 )}
               </div>
-              {index === 0 && conflictBody}
-              {comment.contents && (
-                <p className="tw:text-sm tw:whitespace-pre-wrap">{comment.contents}</p>
-              )}
-              {statusLine && !comment.contents && (
-                <p className="tw:text-sm tw:text-muted-foreground tw:italic">{statusLine}</p>
-              )}
+              <div className="tw:min-w-0 tw:space-y-1">
+                {index === 0 && conflictBody}
+                {comment.contents && (
+                  <p className="tw:text-sm tw:whitespace-pre-wrap">{comment.contents}</p>
+                )}
+                {statusLine && !comment.contents && (
+                  <p className="tw:text-sm tw:text-muted-foreground tw:italic">{statusLine}</p>
+                )}
+              </div>
             </div>
           </div>
         );

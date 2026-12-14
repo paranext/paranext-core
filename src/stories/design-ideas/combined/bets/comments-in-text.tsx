@@ -20,6 +20,7 @@ import {
   SaveSplit,
   ThreadHeader,
 } from './comments-thread';
+import { WARNING_BORDER } from './comments-window';
 
 const STRINGS = {
   open: 'Open',
@@ -30,7 +31,7 @@ const STRINGS = {
   alreadyResolved: 'This comment is already resolved.',
   restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
   showOriginal: 'Show original text',
-  hideOriginal: 'Hide original text',
+  originalText: 'Original text:',
   originalTooltip: 'The verse has changed since this comment was made',
   previous: 'Previous comment',
   next: 'Next comment',
@@ -40,8 +41,7 @@ const STRINGS = {
 export function InTextThreadCard({ threadId }: { threadId: string }) {
   const { verses, showProjectText } = useCombinedEditor();
   const live = useCommentsLive();
-  // Which thread's original text is shown: the card stays mounted while Previous and Next move it
-  // to another thread, which starts with its original text hidden.
+  // Which thread's original text is shown; each thread starts with it hidden.
   const [originalShownFor, setOriginalShownFor] = useState<string>();
   const thread = live?.threads.find((candidate) => candidate.id === threadId);
   if (!live || !thread) return undefined;
@@ -50,6 +50,8 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   const isResolved = thread.status === 'Resolved';
   const hasReply = !isResolved || !!draft;
   const hasText = !!draft?.text.trim();
+  /** An unsent reply holds the thread here: everything that would leave it is disabled. */
+  const isHeld = hasText;
   let resolveReason: string | undefined;
   if (isResolved) resolveReason = STRINGS.alreadyResolved;
   else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
@@ -75,7 +77,8 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           <button
             type="button"
             title={STRINGS.openTooltip}
-            className="tw:text-sm tw:text-primary tw:underline tw:underline-offset-2"
+            disabled={isHeld}
+            className="tw:text-sm tw:text-primary tw:underline tw:underline-offset-2 tw:disabled:pointer-events-none tw:disabled:opacity-50"
             onClick={() => actions.popOut(thread)}
           >
             {STRINGS.open}
@@ -85,35 +88,37 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
             size="icon-sm"
             aria-label={STRINGS.backToProjectText}
             title={STRINGS.backToProjectText}
+            disabled={isHeld}
             onClick={showProjectText}
           >
             <X />
           </Button>
         </span>
       </ThreadHeader>
-      {hasVerseChanged(thread, verses) && (
-        <div className="tw:space-y-1">
-          <Button
-            variant="link"
-            size="sm"
-            className="tw:h-auto tw:p-0 tw:text-xs"
-            title={STRINGS.originalTooltip}
-            aria-expanded={isOriginalShown}
-            onClick={() => setOriginalShownFor(isOriginalShown ? undefined : thread.id)}
-          >
-            {isOriginalShown ? STRINGS.hideOriginal : STRINGS.showOriginal}
-          </Button>
-          {isOriginalShown && (
+      {hasVerseChanged(thread, verses) &&
+        (isOriginalShown ? (
+          <div className="tw:space-y-0.5">
+            <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.originalText}</p>
             <AnchorContext
               before={thread.contextBefore}
               text={thread.selectedText}
               after={thread.contextAfter}
             />
-          )}
-        </div>
-      )}
+          </div>
+        ) : (
+          <Button
+            variant="link"
+            size="sm"
+            className="tw:h-auto tw:p-0 tw:text-xs"
+            title={STRINGS.originalTooltip}
+            onClick={() => setOriginalShownFor(thread.id)}
+          >
+            {STRINGS.showOriginal}
+          </Button>
+        ))}
       <CommentRows
         thread={thread}
+        hasAuthorColumn
         conflictBody={
           thread.type === 'Conflict' ? (
             <ConflictBody
@@ -129,7 +134,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
         <div className="tw:space-y-2 tw:border-t tw:pt-2">
           <Textarea
             aria-label={STRINGS.comment}
-            className="tw:min-h-16 tw:bg-background tw:text-sm"
+            className={`tw:min-h-16 tw:bg-background tw:text-sm ${isHeld ? WARNING_BORDER : ''}`}
             value={draft?.text ?? ''}
             onChange={(event) =>
               actions.setDraft(thread.id, { ...draft, text: event.target.value })
@@ -172,7 +177,12 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
         </div>
       )}
       <div className="tw:flex tw:items-center tw:gap-2 tw:border-t tw:pt-2">
-        <Button variant="outline" size="sm" disabled={others.length === 0} onClick={() => step(-1)}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isHeld || others.length === 0}
+          onClick={() => step(-1)}
+        >
           <ArrowLeft />
           {STRINGS.previous}
         </Button>
@@ -182,7 +192,12 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
             {STRINGS.position(at + 1, listedIds.length)}
           </span>
         )}
-        <Button variant="outline" size="sm" disabled={others.length === 0} onClick={() => step(1)}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isHeld || others.length === 0}
+          onClick={() => step(1)}
+        >
           {STRINGS.next}
           <ArrowRight />
         </Button>

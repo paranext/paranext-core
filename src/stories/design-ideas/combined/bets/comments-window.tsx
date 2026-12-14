@@ -17,7 +17,7 @@ import {
   Textarea,
 } from 'platform-bible-react';
 import { ChevronDown } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
   AnchorContext,
@@ -39,6 +39,9 @@ import {
   tagOf,
   type Thread,
 } from './comments-data';
+
+/** A field whose unsent text holds the editor where it is. */
+export const WARNING_BORDER = 'tw:border-warning tw:ring-2 tw:ring-warning/30';
 
 const STRINGS = {
   title: (chapter: number, verse: number) => `Comment - ${PROJECT} ${refLabel(chapter, verse)}`,
@@ -76,6 +79,7 @@ export function CommentWindow({
   onSaveChoice,
   onReopen,
   onClose,
+  onTypingChange,
 }: {
   window: CommentWindowState;
   thread: Thread | undefined;
@@ -86,6 +90,8 @@ export function CommentWindow({
   onSaveChoice: (threadId: string, choice: ConflictChoice) => void;
   onReopen: (threadId: string) => void;
   onClose: () => void;
+  /** Whether the comment box holds text the user would lose, as it changes. */
+  onTypingChange: (isTyped: boolean) => void;
 }) {
   const { verses } = useCombinedEditor();
   const isNew = commentWindow.kind === 'new';
@@ -95,13 +101,15 @@ export function CommentWindow({
     if (commentWindow.kind === 'new') return commentWindow.draft ?? tagOf(lastTagId).template;
     return '';
   });
+  const hasText = !!text.trim() && text.trim() !== tagOf(tagId).template.trim();
+  useEffect(() => onTypingChange(hasText), [hasText, onTypingChange]);
+  useEffect(() => () => onTypingChange(false), [onTypingChange]);
   if (commentWindow.kind === 'thread' && !thread) return undefined;
 
   const chapter =
     thread?.chapter ?? (commentWindow.kind === 'new' ? commentWindow.anchor.chapter : 1);
   const verse = thread?.verse ?? (commentWindow.kind === 'new' ? commentWindow.anchor.verse : 1);
   const title = STRINGS.title(chapter, verse);
-  const hasText = !!text.trim() && text.trim() !== tagOf(tagId).template.trim();
   const isResolved = thread?.status === 'Resolved';
   const isConflict = thread?.type === 'Conflict';
   let resolveReason: string | undefined;
@@ -203,7 +211,8 @@ export function CommentWindow({
           )}
           <Textarea
             aria-label={STRINGS.comment}
-            className="tw:min-h-20 tw:text-sm"
+            // Unsent text holds the editor where it is; the warning border says so.
+            className={`tw:min-h-20 tw:text-sm ${hasText ? WARNING_BORDER : ''}`}
             // A new comment's box takes the typing at once, as the window opens for it.
             // eslint-disable-next-line jsx-a11y/no-autofocus
             autoFocus={isNew}

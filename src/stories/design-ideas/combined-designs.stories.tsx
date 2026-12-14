@@ -22,7 +22,7 @@ import type {
   CurrentAppShellPanel,
   CurrentAppShellTab,
 } from '../platform/current-app-shell';
-import { UnifiedDesignsApp } from './unified-designs.stories';
+import { type ProjectEditorMenu, UnifiedDesignsApp } from './unified-designs.stories';
 import {
   FIRST_USE_DECORATORS,
   FirstUseExperience,
@@ -31,6 +31,7 @@ import {
 import type { BetTab, CombinedBet, SimpleColumn } from './combined/combined-bet.model';
 import {
   CombinedEditorProvider,
+  type EditorActionTarget,
   type EditorLocation,
   useCombinedEditor,
   useCombinedEditorConnections,
@@ -156,6 +157,24 @@ export function CombinedDesignsApp({
   );
 }
 
+/** The ☰ menu's Insert section, where the bets' editor actions go. */
+const EDITOR_ACTIONS_MENU_GROUP = 'platformScriptureEditor.insertTextualNotes';
+const EDITOR_ACTION_COMMAND_PREFIX = 'combinedDesigns.editorAction.';
+
+/**
+ * Where a ☰ menu action applies: the verse holding the text selection when it is in the project
+ * text, otherwise the current verse.
+ */
+function selectionTarget(location: EditorLocation): EditorActionTarget {
+  const selection = window.getSelection();
+  const anchor = selection?.anchorNode;
+  const element = anchor instanceof Element ? anchor : anchor?.parentElement;
+  const verseAttribute = element?.closest('[data-verse]')?.getAttribute('data-verse');
+  if (!verseAttribute) return { chapter: location.chapter, verse: location.verse };
+  const selectedText = selection?.toString().trim() || undefined;
+  return { chapter: location.chapter, verse: Number(verseAttribute), selectedText };
+}
+
 const toLocation = (scrRef: SerializedVerseRef): EditorLocation => ({
   book: scrRef.book,
   chapter: scrRef.chapterNum,
@@ -167,8 +186,13 @@ function ConnectedUnifiedDesignsApp({
   bets,
   ...unifiedProps
 }: ComponentProps<typeof UnifiedDesignsApp> & { bets: readonly CombinedBet[] }) {
-  const { titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand } =
-    useCombinedEditorConnections();
+  const {
+    titleBarRequest,
+    setLocationFromTitleBar,
+    setDock,
+    dispatchMainMenuCommand,
+    isNavigationLocked,
+  } = useCombinedEditorConnections();
   const scrRefRequest = useMemo<SerializedVerseRef | undefined>(
     () =>
       titleBarRequest && {
@@ -182,7 +206,25 @@ function ConnectedUnifiedDesignsApp({
     (scrRef: SerializedVerseRef) => setLocationFromTitleBar(toLocation(scrRef)),
     [setLocationFromTitleBar],
   );
-  const { mainMenuItemsByBet } = useCombinedEditor();
+  const { mainMenuItemsByBet, editorActions, location } = useCombinedEditor();
+  const projectEditorMenu = useMemo<ProjectEditorMenu>(() => {
+    const actions = Object.values(editorActions).flat();
+    return {
+      items: actions.map((action, index) => ({
+        label: action.label,
+        localizeNotes: 'Project editor ☰ menu > Insert: an action a design bet adds',
+        group: EDITOR_ACTIONS_MENU_GROUP,
+        order: 100 + index,
+        command: `${EDITOR_ACTION_COMMAND_PREFIX}${action.id}`,
+      })),
+      onSelect: (command) => {
+        const action = actions.find(
+          (candidate) => `${EDITOR_ACTION_COMMAND_PREFIX}${candidate.id}` === command,
+        );
+        action?.onSelect(selectionTarget(location));
+      },
+    };
+  }, [editorActions, location]);
   const betKey = bets.map((bet) => bet.id).join('|');
   const mainMenuItems = useMemo(
     () => bets.flatMap((bet) => mainMenuItemsByBet[bet.id] ?? bet.mainMenuItems ?? []),
@@ -200,6 +242,8 @@ function ConnectedUnifiedDesignsApp({
         scrRefRequest={scrRefRequest}
         onScrRefChange={handleScrRefChange}
         onDockReady={setDock}
+        isScrRefDisabled={isNavigationLocked}
+        projectEditorMenu={projectEditorMenu}
       />
       <TooltipProvider>
         {bets.map(

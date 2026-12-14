@@ -17,6 +17,7 @@
  */
 import {
   Button,
+  sonner,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -53,6 +54,8 @@ import {
 import {
   cardSelectionClassName,
   type CardSelection,
+  type EditorActionTarget,
+  NAVIGATION_LOCK_TOAST_ID,
   type TextDecoration,
   useCardSelection,
   useCombinedEditor,
@@ -99,6 +102,8 @@ import { InTextThreadCard } from './comments-in-text';
 import { type CommentsActions, publishCommentsLive, type ReplyDraft } from './comments-live.store';
 
 const STRINGS = {
+  replyPending: 'Save or cancel your comment before you move to another verse.',
+  insertComment: 'Insert comment…',
   tabTitle: '%webView_legacyCommentManager_commentList_title%',
   tabTooltip: 'Comments (formerly called Notes)',
   filters: 'Filters',
@@ -347,6 +352,8 @@ function CommentsPanel() {
     goTo,
     activateTab,
     setTextDecorations,
+    setNavigationLock,
+    setEditorActions,
   } = useCombinedEditor();
   const [threads, setThreads] = useState<Thread[]>(sampleThreads);
   const [filterHistory, setFilterHistory] = useState({ list: [FIRST_FILTER], index: 0 });
@@ -375,6 +382,33 @@ function CommentsPanel() {
   const selectedId =
     editorCardId && editorCardId !== NEW_COMMENT_CARD_ID ? editorCardId : selectedElsewhereId;
   const selectedThread = threads.find((thread) => thread.id === selectedId);
+
+  // An unsent reply holds the editor where it is: in the thread under a verse, or in the comment
+  // window. The core refuses every other move; this bet's own moves check `heldRef` first, since
+  // its own focus is never refused. The ref is cleared at once when a save or cancel discards the
+  // window's text, so a move in the same handler goes through.
+  const [isWindowTyped, setIsWindowTyped] = useState(false);
+  const hasDraftText = Object.values(drafts).some((draft) => !!draft.text.trim());
+  const isReplyPending = hasDraftText || isWindowTyped;
+  const heldRef = useRef(false);
+  useEffect(() => {
+    heldRef.current = isReplyPending;
+    setNavigationLock(OWNER, isReplyPending ? STRINGS.replyPending : undefined);
+  }, [isReplyPending, setNavigationLock]);
+  useEffect(() => () => setNavigationLock(OWNER, undefined), [setNavigationLock]);
+  /** Whether an unsent reply refuses this move; warns as the core does when it does. */
+  const isHeld = () => {
+    if (!heldRef.current) return false;
+    sonner.warning(STRINGS.replyPending, { id: NAVIGATION_LOCK_TOAST_ID });
+    return true;
+  };
+  /** The comment window's text is gone (saved or cancelled): only list drafts still hold. */
+  const releaseWindow = () => {
+    setIsWindowTyped(false);
+    if (hasDraftText) return;
+    heldRef.current = false;
+    setNavigationLock(OWNER, undefined);
+  };
 
   // Other bets learn which verses have comments from the summaries.
   useEffect(() => {
@@ -445,6 +479,7 @@ function CommentsPanel() {
    * the comment window shows it instead (`isInText` false), shows the thread under the verse.
    */
   const select = (thread: Thread, isInText = true) => {
+    if (isHeld()) return;
     if (thread.chapter === 1) {
       setSelectedElsewhereId(undefined);
       const verseText = verses[thread.verse - 1] ?? '';
@@ -461,7 +496,10 @@ function CommentsPanel() {
               },
             ]
           : undefined,
-        annotation: isInText ? <InTextThreadCard threadId={thread.id} /> : undefined,
+        // A new key each time: showing a thread starts its card afresh (original text hidden).
+        annotation: isInText ? (
+          <InTextThreadCard key={`${thread.id}-${Date.now()}`} threadId={thread.id} />
+        ) : undefined,
         isUndimmedOnHover: true,
         // Replying in the thread under the verse is work inside the range.
         endsOnClick: isInText ? 'outsideRange' : 'anywhere',
@@ -479,12 +517,14 @@ function CommentsPanel() {
   };
 
   const closeWindow = () => {
+    releaseWindow();
     setCommentWindow(undefined);
     if (focus?.owner === OWNER && focus.cardId === NEW_COMMENT_CARD_ID) showProjectText();
   };
 
   /** Starts a new comment on `anchorText` in the verse, or on the word at `start` without it. */
   const openNew = (chapter: number, verse: number, anchorText?: string, draft?: string, at = 0) => {
+    if (isHeld()) return;
     const verseText = chapter === 1 ? (verses[verse - 1] ?? '') : '';
     let start = anchorText ? verseText.indexOf(anchorText) : -1;
     let text = anchorText ?? '';
@@ -519,12 +559,14 @@ function CommentsPanel() {
 
   /** "Open": the thread in the comment window, still selected, no longer under its verse. */
   const openThread = (thread: Thread) => {
+    if (isHeld()) return;
     select(thread, false);
     setCommentWindow({ kind: 'thread', threadId: thread.id, key: Date.now() });
   };
 
   /** Shows a verse's comments: every comment on the current verse, the thread selected. */
   const showVerse = (chapter: number, verse: number, threadId?: string) => {
+    if (isHeld()) return;
     applyFilter({ notes: { kind: 'preset', id: 'all' }, verses: 'verse' });
     const onVerse = threads.filter(
       (thread) => thread.chapter === chapter && thread.verse === verse,
@@ -566,6 +608,7 @@ function CommentsPanel() {
     };
     setThreads((current) => [...current, thread]);
     setLastTagId(request.tagId);
+    releaseWindow();
     setCommentWindow(undefined);
     // A new thread brings the Comments list forward with it selected.
     activateTab(COMMENTS_TAB_ID);
@@ -602,8 +645,10 @@ function CommentsPanel() {
       }),
     );
     setDraft(threadId, undefined);
-    if (commentWindow?.kind === 'thread' && commentWindow.threadId === threadId)
+    if (commentWindow?.kind === 'thread' && commentWindow.threadId === threadId) {
+      releaseWindow();
       setCommentWindow(undefined);
+    }
   };
 
   const saveListReply = (thread: Thread, resolve: boolean) =>
@@ -705,9 +750,17 @@ function CommentsPanel() {
       scrollToThread(thread.id);
     },
   };
-  const latest = useRef({ handleRequest, insertAtSelection, openFromIcon, inTextActions });
+  const insertAt = (target: EditorActionTarget) =>
+    openNew(target.chapter, target.verse, target.selectedText?.trim() || undefined);
+  const latest = useRef({
+    handleRequest,
+    insertAtSelection,
+    insertAt,
+    openFromIcon,
+    inTextActions,
+  });
   useEffect(() => {
-    latest.current = { handleRequest, insertAtSelection, openFromIcon, inTextActions };
+    latest.current = { handleRequest, insertAtSelection, insertAt, openFromIcon, inTextActions };
   });
   // The thread card under a verse reads the threads and drafts from here; its actions always run
   // against the latest state.
@@ -775,6 +828,18 @@ function CommentsPanel() {
     );
   }, [threads, verses, setTextDecorations]);
   useEffect(() => () => setTextDecorations(OWNER, []), [setTextDecorations]);
+
+  // Insert comment… in the project text's right-click menu and the editor's ☰ menu.
+  useEffect(() => {
+    setEditorActions(OWNER, [
+      {
+        id: 'combined-comments-insert-comment',
+        label: STRINGS.insertComment,
+        onSelect: (target) => latest.current.insertAt(target),
+      },
+    ]);
+    return () => setEditorActions(OWNER, []);
+  }, [setEditorActions]);
 
   const isNotesFilter = (notes: NotesFilter) => sameFilter({ ...filter, notes }, filter);
   const notesItem = (notes: NotesFilter, label: ReactNode, key: string) => (
@@ -993,6 +1058,7 @@ function CommentsPanel() {
           onSaveChoice={saveChoice}
           onReopen={reopen}
           onClose={closeWindow}
+          onTypingChange={setIsWindowTyped}
         />
       )}
     </div>

@@ -3,9 +3,16 @@
  * draft chapter, dimmed around an {@link EditorFocus}, or a bet's {@link EditorTakeover} in its
  * place.
  */
-import { Button, TooltipProvider } from 'platform-bible-react';
+import {
+  Button,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+  TooltipProvider,
+} from 'platform-bible-react';
 import { X } from 'lucide-react';
-import { Fragment, type ReactNode, useEffect, useRef } from 'react';
+import { Fragment, type MouseEvent, type ReactNode, useEffect, useRef } from 'react';
 import {
   COMBINED_BOOK,
   COMBINED_BOOK_NAME,
@@ -13,6 +20,7 @@ import {
   GENESIS_VERSE_COUNTS,
 } from './combined-text.data';
 import {
+  type EditorActionTarget,
   type EditorFocus,
   type TextDecoration,
   type TextMark,
@@ -110,12 +118,27 @@ function isDimmedVerse(verse: number, focus: EditorFocus | undefined) {
 }
 
 /** A Genesis chapter with no draft yet: its verse numbers only, as an undrafted chapter looks. */
-function UndraftedChapter({ chapter, verseCount }: { chapter: number; verseCount: number }) {
+function UndraftedChapter({
+  chapter,
+  verseCount,
+  onVerseClick,
+}: {
+  chapter: number;
+  verseCount: number;
+  onVerseClick: (verse: number) => void;
+}) {
   return (
     <div>
       <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">{chapter}</span>
       {Array.from({ length: verseCount }, (_, index) => index + 1).map((verse) => (
-        <span key={verse} data-verse={verse} className="tw:me-3">
+        // A verse is plain text in the editor; clicking it is clicking into the text.
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+        <span
+          key={verse}
+          data-verse={verse}
+          className="tw:me-3"
+          onClick={() => onVerseClick(verse)}
+        >
           {verse > 1 && <sup className="tw:text-xs tw:text-muted-foreground">{verse}</sup>}
         </span>
       ))}
@@ -125,7 +148,18 @@ function UndraftedChapter({ chapter, verseCount }: { chapter: number; verseCount
 
 /** The chapter the title bar points at; Genesis 1 is the draft, with the focus applied. */
 function ChapterWithFocus() {
-  const { verses, focus, showProjectText, location, textDecorations } = useCombinedEditor();
+  const {
+    verses,
+    focus,
+    showProjectText,
+    location,
+    textDecorations,
+    scrollRequest,
+    followVerse,
+    editorActions,
+  } = useCombinedEditor();
+  const actions = Object.values(editorActions).flat();
+  const actionTargetRef = useRef<EditorActionTarget | undefined>(undefined);
   const decorationsInChapter = Object.values(textDecorations)
     .flat()
     .filter((decoration) => decoration.chapter === location.chapter);
@@ -140,15 +174,25 @@ function ChapterWithFocus() {
     target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [focus]);
 
-  // Follow the title bar's reference control to its chapter and verse.
+  // Follow the title bar's reference control to its chapter and verse. A verse clicked in the text
+  // moves the reference too, but asks for no scroll.
   useEffect(() => {
     if (focus) return;
     const target = scrollRef.current?.querySelector(`[data-verse="${location.verse}"]`);
     if (location.verse <= 1) scrollRef.current?.scrollTo({ top: 0 });
     else target?.scrollIntoView({ block: 'center' });
-    // Only a move of the reference scrolls; a focus ending leaves the text where it is.
+    // Only a scroll request scrolls; a focus ending leaves the text where it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location]);
+  }, [scrollRequest]);
+
+  /** Remembers which verse a right-click was on, and the words selected there, for the menu. */
+  const captureActionTarget = (event: MouseEvent) => {
+    if (!(event.target instanceof Element)) return;
+    const verseElement = event.target.closest('[data-verse]');
+    const verse = Number(verseElement?.getAttribute('data-verse') ?? location.verse);
+    const selectedText = window.getSelection()?.toString().trim() || undefined;
+    actionTargetRef.current = { chapter: location.chapter, verse, selectedText };
+  };
 
   if (location.book !== COMBINED_BOOK)
     return (
@@ -158,7 +202,7 @@ function ChapterWithFocus() {
     );
   const isDrafted = location.chapter === COMBINED_CHAPTER;
 
-  return (
+  const chapter = (
     <div ref={scrollRef} className="tw:flex-1 tw:overflow-auto">
       <div className="tw:mx-auto tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7">
         <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{COMBINED_BOOK_NAME}</h3>
@@ -166,6 +210,7 @@ function ChapterWithFocus() {
           <UndraftedChapter
             chapter={location.chapter}
             verseCount={GENESIS_VERSE_COUNTS[location.chapter - 1] ?? 0}
+            onVerseClick={followVerse}
           />
         )}
         {isDrafted && (
@@ -188,8 +233,9 @@ function ChapterWithFocus() {
                   <span
                     data-verse={verse}
                     onClick={() => {
-                      if (!focus) return;
-                      if (focus.endsOnClick === 'anywhere' || isOutsideRange) showProjectText();
+                      if (focus && (focus.endsOnClick === 'anywhere' || isOutsideRange))
+                        showProjectText();
+                      followVerse(verse);
                     }}
                     className={
                       isDimmed
@@ -214,6 +260,27 @@ function ChapterWithFocus() {
         )}
       </div>
     </div>
+  );
+  if (actions.length === 0) return chapter;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild onContextMenu={captureActionTarget}>
+        {chapter}
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        {actions.map((action) => (
+          <ContextMenuItem
+            key={action.id}
+            onSelect={() => {
+              const target = actionTargetRef.current;
+              if (target) action.onSelect(target);
+            }}
+          >
+            {action.label}
+          </ContextMenuItem>
+        ))}
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

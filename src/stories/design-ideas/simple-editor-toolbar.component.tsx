@@ -52,6 +52,7 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Localized,
+  MenuItemContainingCommand,
   MultiColumnMenu,
   ReferencedItem,
   ScrollGroupId,
@@ -370,6 +371,8 @@ export function SimpleEditorToolbar({
   hasTeamLayout = true,
   isTeamLayoutPostponed = false,
   teamLayoutNotSentTooltip,
+  extraMenuItems,
+  onMenuCommand,
 }: {
   /** Power adds the book and chapter control and the scroll group, and uses Power's menu. */
   interfaceMode?: 'simple' | 'power';
@@ -391,6 +394,10 @@ export function SimpleEditorToolbar({
    * a project with unsent changes, and this is its tooltip.
    */
   teamLayoutNotSentTooltip?: string;
+  /** Entries a design story adds to the ☰ menu, in the menu's existing groups. */
+  extraMenuItems?: readonly Localized<MenuItemContainingCommand>[];
+  /** Runs with the command of a ☰ menu entry that was chosen. */
+  onMenuCommand?: (command: string) => void;
 } = {}) {
   // Starts protected, as a Simple-mode project does. The lock also disables the paragraph-style
   // trigger, as in the editor. Power has no lock, so its structure is always editable.
@@ -430,8 +437,9 @@ export function SimpleEditorToolbar({
       getCurrentAppWebViewTopMenu(SCRIPTURE_EDITOR_WEBVIEW_TYPE, interfaceMode),
       VIEW_COLUMN,
     );
-    return [withPanelIcons(separateUndoRedo(rest)), view];
-  }, [interfaceMode]);
+    const menu = withPanelIcons(separateUndoRedo(rest));
+    return [extraMenuItems ? { ...menu, items: [...menu.items, ...extraMenuItems] } : menu, view];
+  }, [interfaceMode, extraMenuItems]);
   const teamLayoutLabel = hasTeamLayout ? TEAM_LAYOUT_LABEL : NEW_TEAM_LAYOUT_LABEL;
 
   return (
@@ -440,7 +448,7 @@ export function SimpleEditorToolbar({
       <TabToolbar
         className="tw:h-[42px] tw:py-1"
         projectMenuData={projectMenu}
-        onSelectProjectMenuItem={doNothing}
+        onSelectProjectMenuItem={(item) => onMenuCommand?.(item.command)}
         onSelectViewInfoMenuItem={doNothing}
         startAreaChildren={
           <>

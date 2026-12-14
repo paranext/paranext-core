@@ -25,6 +25,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { sonner } from 'platform-bible-react';
 import type { Localized, MenuItemContainingCommand } from 'platform-bible-utils';
 import { COMBINED_BOOK, COMBINED_CHAPTER, DRAFT_GENESIS_1 } from './combined-text.data';
 
@@ -105,6 +106,19 @@ export type TextDecoration = {
   isUnderlined?: boolean;
 };
 
+/** Where an {@link EditorAction} was chosen: the verse, and the words selected in it if any. */
+export type EditorActionTarget = { chapter: number; verse: number; selectedText?: string };
+
+/** An action a bet offers in the project text's right-click menu and in the editor's ☰ menu. */
+export type EditorAction = {
+  id: string;
+  label: string;
+  onSelect: (target: EditorActionTarget) => void;
+};
+
+/** Holds the editor where it is, as an unsent reply does: moves are refused with `reason`. */
+export type NavigationLock = { owner: BetId; reason: string };
+
 export type CardSelection = 'active' | 'last' | undefined;
 
 type CombinedEditorState = {
@@ -131,6 +145,23 @@ type CombinedEditorState = {
    * Showing a focus moves it too.
    */
   goTo: (location: EditorLocation) => void;
+  /**
+   * Moves to a verse of the current chapter that was clicked in the project text, without
+   * scrolling, so the title bar follows the reader.
+   */
+  followVerse: (verse: number) => void;
+  /** Bumps when the project text should scroll to {@link CombinedEditorState.location}. */
+  scrollRequest: number;
+  /**
+   * Set while a bet holds the editor where it is. Every move (going to a verse, the title bar,
+   * showing or ending a focus or a takeover) is then refused with a warning, except the owner's own
+   * focus; the owner clears the lock before moving itself.
+   */
+  navigationLock: NavigationLock | undefined;
+  setNavigationLock: (owner: BetId, reason: string | undefined) => void;
+  /** Each bet's actions in the project text's right-click menu and the editor's ☰ menu. */
+  editorActions: Partial<Record<BetId, readonly EditorAction[]>>;
+  setEditorActions: (owner: BetId, actions: readonly EditorAction[]) => void;
   /** Each bet's decorations in the project text. */
   textDecorations: Partial<Record<BetId, readonly TextDecoration[]>>;
   /** Replaces a bet's decorations in the project text. */
@@ -164,6 +195,8 @@ export type CombinedEditorConnections = {
   setDock: (dock: DockHandle | undefined) => void;
   /** Call with each main menu command the window does not handle itself. */
   dispatchMainMenuCommand: (command: string) => void;
+  /** Whether the title bar's reference control is disabled by a navigation lock. */
+  isNavigationLocked: boolean;
 };
 
 /** The part of rc-dock's `DockLayout` the provider needs. */
@@ -176,25 +209,81 @@ const CombinedEditorContext = createContext<CombinedEditorState | undefined>(und
 
 const CombinedConnectionsContext = createContext<CombinedEditorConnections | undefined>(undefined);
 
+/** The toast that warns of a refused move; a bet refusing a move itself reuses it. */
+export const NAVIGATION_LOCK_TOAST_ID = 'combined-navigation-lock';
+
 const START_LOCATION: EditorLocation = { book: 'GEN', chapter: 1, verse: 1 };
 
 export function CombinedEditorProvider({ children }: { children: ReactNode }) {
   const [verses, setVerses] = useState<readonly string[]>(DRAFT_GENESIS_1);
   const [location, setLocation] = useState<EditorLocation>(START_LOCATION);
   const [titleBarRequest, setTitleBarRequest] = useState<EditorLocation | undefined>(undefined);
-  const goTo = useCallback((next: EditorLocation) => {
-    setLocation(next);
-    setTitleBarRequest({ ...next });
+  const [scrollRequest, setScrollRequest] = useState(0);
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  // A ref as well as state: a bet that clears its lock and then moves, in one handler, must not be
+  // refused by the lock it just cleared.
+  const lockRef = useRef<NavigationLock | undefined>(undefined);
+  const [navigationLock, setNavigationLockState] = useState<NavigationLock | undefined>(undefined);
+  const setNavigationLock = useCallback((owner: BetId, reason: string | undefined) => {
+    const { current } = lockRef;
+    if (!reason && current && current.owner !== owner) return;
+    const next = reason ? { owner, reason } : undefined;
+    lockRef.current = next;
+    setNavigationLockState(next);
   }, []);
+  /** Whether a move by `owner` is refused; warns when it is. */
+  const isRefused = useCallback((owner?: BetId) => {
+    const lock = lockRef.current;
+    if (!lock || lock.owner === owner) return false;
+    sonner.warning(lock.reason, { id: NAVIGATION_LOCK_TOAST_ID });
+    return true;
+  }, []);
+  const goTo = useCallback(
+    (next: EditorLocation) => {
+      if (isRefused()) return;
+      setLocation(next);
+      setTitleBarRequest({ ...next });
+      setScrollRequest((count) => count + 1);
+    },
+    [isRefused],
+  );
+  const followVerse = useCallback(
+    (verse: number) => {
+      const { current } = locationRef;
+      if (current.verse === verse) return;
+      if (isRefused()) return;
+      const next = { ...current, verse };
+      setLocation(next);
+      setTitleBarRequest(next);
+    },
+    [isRefused],
+  );
   const setLocationFromTitleBar = useCallback(
-    (next: EditorLocation) =>
-      setLocation((current) =>
+    (next: EditorLocation) => {
+      const { current } = locationRef;
+      if (
         current.book === next.book &&
         current.chapter === next.chapter &&
         current.verse === next.verse
-          ? current
-          : next,
-      ),
+      )
+        return;
+      // The title bar's history buttons still work while the control is disabled: send it back.
+      if (isRefused()) {
+        setTitleBarRequest({ ...current });
+        return;
+      }
+      setLocation(next);
+      setScrollRequest((count) => count + 1);
+    },
+    [isRefused],
+  );
+  const [editorActions, setAllEditorActions] = useState<
+    Partial<Record<BetId, readonly EditorAction[]>>
+  >({});
+  const setEditorActions = useCallback(
+    (owner: BetId, actions: readonly EditorAction[]) =>
+      setAllEditorActions((all) => ({ ...all, [owner]: actions })),
     [],
   );
   const dockRef = useRef<DockHandle | undefined>(undefined);
@@ -248,30 +337,38 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
 
   const showFocus = useCallback(
     (next: EditorFocus) => {
+      if (isRefused(next.owner)) return;
       // A card from another bet replaces this one: the replaced card stays marked as last.
       if (focus && focus.owner !== next.owner) remember(focus);
       if (takeover) remember(takeover);
       setTakeover(undefined);
       setFocus(next);
-      goTo({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: next.range.start });
+      setLocation({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: next.range.start });
+      setTitleBarRequest({
+        book: COMBINED_BOOK,
+        chapter: COMBINED_CHAPTER,
+        verse: next.range.start,
+      });
     },
-    [focus, takeover, remember, goTo],
+    [focus, takeover, remember, isRefused],
   );
   const showTakeover = useCallback(
     (next: EditorTakeover) => {
+      if (isRefused(next.owner)) return;
       if (takeover && takeover.owner !== next.owner) remember(takeover);
       if (focus) remember(focus);
       setFocus(undefined);
       setTakeover(next);
     },
-    [focus, takeover, remember],
+    [focus, takeover, remember, isRefused],
   );
   const showProjectText = useCallback(() => {
+    if (isRefused()) return;
     remember(focus);
     remember(takeover);
     setFocus(undefined);
     setTakeover(undefined);
-  }, [focus, takeover, remember]);
+  }, [focus, takeover, remember, isRefused]);
   const forgetLastCard = useCallback(
     (owner: BetId) =>
       setLastCardIds((ids) => {
@@ -299,6 +396,12 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       forgetLastCard,
       location,
       goTo,
+      followVerse,
+      scrollRequest,
+      navigationLock,
+      setNavigationLock,
+      editorActions,
+      setEditorActions,
       textDecorations,
       setTextDecorations,
       activateTab,
@@ -318,6 +421,12 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       forgetLastCard,
       location,
       goTo,
+      followVerse,
+      scrollRequest,
+      navigationLock,
+      setNavigationLock,
+      editorActions,
+      setEditorActions,
       textDecorations,
       setTextDecorations,
       activateTab,
@@ -327,8 +436,14 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     ],
   );
   const connections = useMemo<CombinedEditorConnections>(
-    () => ({ titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand }),
-    [titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand],
+    () => ({
+      titleBarRequest,
+      setLocationFromTitleBar,
+      setDock,
+      dispatchMainMenuCommand,
+      isNavigationLocked: !!navigationLock,
+    }),
+    [titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand, navigationLock],
   );
   return (
     <CombinedConnectionsContext.Provider value={connections}>
