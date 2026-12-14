@@ -233,6 +233,7 @@ function makeProps(overrides: Partial<ResourceTextPanelProps> = {}): ResourceTex
     onSelectResource: vi.fn(),
     usjPossiblyError: SAMPLE_USJ,
     isUsjLoading: false,
+    isChapterTextLoading: false,
     onRetryChapter: vi.fn(),
     textDirection: 'ltr',
     copyLimit: undefined,
@@ -668,6 +669,41 @@ describe('ResourceTextPanel switching the resource shown', () => {
     rerenderWith({ ...SWITCHED_TO_COMMENTARY, usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
 
     expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+  });
+
+  it("keeps waiting when the previous resource delivers another chapter before the new one's provider resolves", () => {
+    // The data layer keeps the OUTGOING provider until the incoming one resolves, so navigating in
+    // that window changes the selector and the outgoing provider delivers that chapter as a fresh
+    // object. The identity change alone would attribute it to the resource on screen; it is
+    // `isChapterTextLoading` that says it still comes from the previous provider.
+    const MAT_2_1 = { book: 'MAT', chapterNum: 2, verseNum: 1 };
+    const { rerenderWith } = renderPanel({ usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      usjPossiblyError: SAMPLE_USJ,
+      isUsjLoading: false,
+      isChapterTextLoading: true,
+    });
+
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      scrRef: MAT_2_1,
+      usjPossiblyError: OTHER_USJ,
+      isUsjLoading: false,
+      isChapterTextLoading: true,
+    });
+    expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+
+    // Control: the new provider's own delivery is still shown.
+    const commentaryUsj: Usj = { ...OTHER_USJ };
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      scrRef: MAT_2_1,
+      usjPossiblyError: commentaryUsj,
+      isUsjLoading: false,
+      isChapterTextLoading: false,
+    });
+    expectEditorShowing();
   });
 });
 

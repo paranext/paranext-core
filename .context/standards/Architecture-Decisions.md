@@ -12080,7 +12080,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   measurement: the flag does not rise on a resource switch, for the reasons above. **A keyed
   data-host component that remounts per resource** — worked, but considerably larger than the
   problem. **A per-delivery sequence number from the data layer** — the general fix, and the one
-  that would close both residual cases below; deferred because it is a change to the data hook's
+  that would close the residual case below; deferred because it is a change to the data hook's
   contract for every consumer, not something to introduce from inside one panel's bug fix (the same
   reasoning that deferred resetting `data` on resubscribe in the sibling entry).
 - **Relationship to `adr-stale-value-survives-resubscription`:** that entry rejected "compare value
@@ -12093,17 +12093,17 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Consequences:** The mechanism breaks silently, in one direction, if anything ever hands back the
   same object identity on repeated reads — a cache between provider and panel, or a provider
   mutating a live object in place. The failure mode is a spinner that never clears, so such a layer
-  must either copy before delivering or this check must be replaced with a delivery counter. Two
-  residual stale cases are accepted and documented at their sites: a resource whose chapter delivered
-  `undefined` keeps its empty-chapter message under the incoming resource's name across a switch
-  (the `undefined` branch answers before currency is consulted); and attribution uses the resource of
-  the current render rather than the provider that delivered the value, so an emission from the still-
-  live outgoing subscription inside the lookup window would be misattributed. Both need the deferred
+  must either copy before delivering or this check must be replaced with a delivery counter.
+  Attribution uses the resource of the current render, so a delivery from the still-live outgoing
+  subscription inside the provider lookup window (a chapter change there re-reads from it) is not
+  recorded while `useIsProjectDataLoading` reports the subscription has not yet loaded from a new
+  provider. One residual stale case is accepted and documented at its site: a resource whose chapter
+  delivered `undefined` keeps its empty-chapter message under the incoming resource's name across a
+  switch (the `undefined` branch answers before currency is consulted); it needs the deferred
   sequence number to close. Platform.Bible now has two mechanisms for this question — `ModelTextPanel`
   keys on its own `requestKey`/`loadedRequestKey` because it issues the fetch, and this panel compares
   identity because it does not; a surface that owns its request should prefer the former.
-- **Source:** PT-4350, epic PT-4336 non-negotiable 5B. Two earlier AI-authored designs for this fix
-  were wrong before this one landed; both wrong turns are recorded in the design notes.
+- **Source:** PT-4350, epic PT-4336 non-negotiable 5B.
 
 ## adr-stale-value-survives-resubscription: A value held across a resubscription is not the current read's answer
 

@@ -364,6 +364,13 @@ export type ResourceTextPanelProps = {
    */
   isUsjLoading: boolean;
   /**
+   * Whether `usjPossiblyError` may still have come from the PREVIOUS resource's data provider, as
+   * `useChapterUsjWithCopyLimit` reports it. Also `true` while the read is in flight. While it is
+   * `true` a delivery is not attributed to the resource on screen, because the provider lookup
+   * after a switch is async and the outgoing provider keeps delivering until it resolves.
+   */
+  isChapterTextLoading: boolean;
+  /**
    * Re-drives the chapter read behind the `failed` content state. Owned by the caller because the
    * subscription this re-opens is the caller's; this panel only reports that the affordance was
    * activated.
@@ -449,6 +456,7 @@ export function ResourceTextPanel({
   onSelectResource,
   usjPossiblyError,
   isUsjLoading,
+  isChapterTextLoading,
   onRetryChapter,
   textDirection,
   copyLimit,
@@ -522,13 +530,12 @@ export function ResourceTextPanel({
   // never clears. Such a layer has to keep delivering a fresh object (copy before handing it over)
   // or this check has to be replaced with an explicit delivery counter.
   //
-  // One residual race is accepted. Attribution uses the resource of the CURRENT render, not the
-  // provider that actually delivered the value, and those differ for a moment: the provider lookup
-  // is async and the hook preserves the OUTGOING provider until it resolves, so the outgoing
-  // resource's subscription is still live and still keyed on an unchanged selector. An emission
-  // from it inside that window would be recorded as answering for the incoming resource and shown.
-  // Narrow — these resources are read-only and rarely emit — and closing it needs a per-delivery
-  // sequence number from the data layer, which the panel is not given.
+  // Attribution uses the resource of the CURRENT render, and the value in hand may not come from
+  // that resource's provider: the provider lookup is async and the hook preserves the OUTGOING
+  // provider until it resolves, so the outgoing subscription stays live. Navigating in that window
+  // changes the selector, and the outgoing provider delivers the new chapter as a fresh object.
+  // `isChapterTextLoading` stays `true` until the subscription has been seen loading from a provider
+  // other than the outgoing one (`useIsProjectDataLoading`), so nothing is recorded while it is set.
   //
   // Held as state adjusted during render, not as a ref written during render: React re-runs the
   // component before committing anything, so the value below is read from the adjusted state, and a
@@ -548,8 +555,9 @@ export function ResourceTextPanel({
   // resource it actually arrived for.
   //
   // Conditional, which is what makes the render-time update terminate: the re-run sees an
-  // identity-equal value and sets nothing.
-  if (resourceProjectId && answeredFor.value !== usjPossiblyError)
+  // identity-equal value and sets nothing. A value skipped while `isChapterTextLoading` is set is
+  // still unrecorded when it clears, so the comparison picks it up then.
+  if (resourceProjectId && !isChapterTextLoading && answeredFor.value !== usjPossiblyError)
     setAnsweredFor({ value: usjPossiblyError, resourceProjectId });
   const isAnswerCurrent = answeredFor.resourceProjectId === resourceProjectId;
 
