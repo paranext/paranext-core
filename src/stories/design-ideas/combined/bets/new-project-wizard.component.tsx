@@ -60,6 +60,14 @@ const STRINGS = {
   create: 'Create project',
   optional: 'Optional',
   incomplete: 'Incomplete step(s): {steps}',
+  finishStepFirst: 'Finish {step} and click Next first',
+  fullNameFirst: 'Type a full name first.',
+  languageFirst: 'Choose a language first.',
+  versificationFirst: 'Choose a versification first.',
+  projectTypeFirst: 'Choose Standard translation: other types need Paratext 9 for now.',
+  booksFirst: 'Select at least one book first.',
+  registrationFirst: 'Choose whether to register the project first.',
+  finishRegistering: 'Finish registering online first, or choose Create without registering.',
   required: 'Required',
 
   stepName: 'Name and language',
@@ -88,6 +96,7 @@ const STRINGS = {
   versificationHelp:
     'If this project will be based on another project, choose the same versification as that project. Otherwise, English is the usual choice.',
   projectType: 'Type of project',
+  projectTypeUnavailable: 'Only a standard translation can be made in Paratext 10 for now',
   copyright: 'Copyright',
 
   booksLabel: 'Books',
@@ -309,6 +318,26 @@ function isStepComplete(wizard: Wizard, step: number): boolean {
   return true;
 }
 
+/** The first thing `step` still needs, as a reason for Next being disabled; `undefined` if none. */
+function stepProblem(wizard: Wizard, step: number): string | undefined {
+  if (step === 1) {
+    if (wizard.fullName.trim() === '') return STRINGS.fullNameFirst;
+    const shortName = shortNameProblem(wizard.shortName);
+    if (shortName) return shortName;
+    if (wizard.language === '') return STRINGS.languageFirst;
+    if (wizard.versification === '') return STRINGS.versificationFirst;
+    if (wizard.projectType !== STANDARD_TYPE) return STRINGS.projectTypeFirst;
+    return undefined;
+  }
+  if (step === 2) return wizard.books.length > 0 ? undefined : STRINGS.booksFirst;
+  if (step === 3) {
+    if (wizard.registration === undefined) return STRINGS.registrationFirst;
+    if (wizard.registration === 'now' && wizard.registrationState !== 'registered')
+      return STRINGS.finishRegistering;
+  }
+  return undefined;
+}
+
 // #endregion
 
 // #region pieces
@@ -371,34 +400,43 @@ function StepButtons({ wizard, onGoTo }: { wizard: Wizard; onGoTo: (step: number
                 ›
               </span>
             )}
-            <button
-              type="button"
-              disabled={!isReachable}
-              aria-current={isCurrent ? 'step' : undefined}
-              onClick={() => onGoTo(step)}
-              className={cn(
-                'tw:inline-flex tw:items-center tw:gap-1.5 tw:rounded-full tw:px-2.5 tw:py-1 tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground',
-                'tw:disabled:cursor-not-allowed tw:disabled:opacity-50',
-                isCurrent && 'tw:bg-accent tw:font-semibold tw:text-foreground',
-                !isCurrent && isReachable && 'tw:hover:bg-muted',
-              )}
+            <span
+              className="tw:inline-flex"
+              title={
+                isReachable
+                  ? undefined
+                  : fill(STRINGS.finishStepFirst, { step: STEPS[wizard.reached - 1] })
+              }
             >
-              <span
+              <button
+                type="button"
+                disabled={!isReachable}
+                aria-current={isCurrent ? 'step' : undefined}
+                onClick={() => onGoTo(step)}
                 className={cn(
-                  'tw:grid tw:size-5 tw:place-items-center tw:rounded-full tw:border-[1.5px] tw:border-current tw:text-[11px]',
-                  isCurrent && 'tw:border-primary tw:bg-primary tw:text-primary-foreground',
-                  isDone && 'tw:border-primary tw:text-primary',
+                  'tw:inline-flex tw:items-center tw:gap-1.5 tw:rounded-full tw:px-2.5 tw:py-1 tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground',
+                  'tw:disabled:cursor-not-allowed tw:disabled:opacity-50',
+                  isCurrent && 'tw:bg-accent tw:font-semibold tw:text-foreground',
+                  !isCurrent && isReachable && 'tw:hover:bg-muted',
                 )}
               >
-                {isDone ? <Check className="tw:size-3" aria-hidden /> : step}
-              </span>
-              <span className={cn(!isCurrent && 'tw:hidden tw:md:inline')}>{name}</span>
-              {step === ADVANCED_STEP && (
-                <Badge variant="outline" className="tw:border-dashed tw:px-1.5 tw:text-[10.5px]">
-                  {STRINGS.optional}
-                </Badge>
-              )}
-            </button>
+                <span
+                  className={cn(
+                    'tw:grid tw:size-5 tw:place-items-center tw:rounded-full tw:border-[1.5px] tw:border-current tw:text-[11px]',
+                    isCurrent && 'tw:border-primary tw:bg-primary tw:text-primary-foreground',
+                    isDone && 'tw:border-primary tw:text-primary',
+                  )}
+                >
+                  {isDone ? <Check className="tw:size-3" aria-hidden /> : step}
+                </span>
+                <span className={cn(!isCurrent && 'tw:hidden tw:md:inline')}>{name}</span>
+                {step === ADVANCED_STEP && (
+                  <Badge variant="outline" className="tw:border-dashed tw:px-1.5 tw:text-[10.5px]">
+                    {STRINGS.optional}
+                  </Badge>
+                )}
+              </button>
+            </span>
           </span>
         );
       })}
@@ -494,13 +532,17 @@ function LanguagePicker({ value, onChange }: { value: string; onChange: (next: s
   );
 }
 
-/** A select over plain-text options; `disabledFrom` disables every option from that index on. */
+/**
+ * A select over plain-text options; `disabledFrom` disables every option from that index on, and
+ * `disabledReason` is the tooltip on those options.
+ */
 function TextSelect({
   id,
   value,
   options,
   placeholder,
   disabledFrom,
+  disabledReason,
   onChange,
 }: {
   id: string;
@@ -508,6 +550,7 @@ function TextSelect({
   options: readonly string[];
   placeholder?: string;
   disabledFrom?: number;
+  disabledReason?: string;
   onChange: (next: string) => void;
 }) {
   return (
@@ -516,15 +559,17 @@ function TextSelect({
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
-        {options.map((option, index) => (
-          <SelectItem
-            key={option}
-            value={option}
-            disabled={disabledFrom !== undefined && index >= disabledFrom}
-          >
-            {option}
-          </SelectItem>
-        ))}
+        {options.map((option, index) => {
+          const isDisabled = disabledFrom !== undefined && index >= disabledFrom;
+          // The span carries the reason, as a disabled item gets no pointer events.
+          return (
+            <span key={option} className="tw:block" title={isDisabled ? disabledReason : undefined}>
+              <SelectItem value={option} disabled={isDisabled}>
+                {option}
+              </SelectItem>
+            </span>
+          );
+        })}
       </SelectContent>
     </Select>
   );
@@ -601,6 +646,7 @@ function NameAndLanguageStep({ wizard, onChange }: StepProps) {
           value={wizard.projectType}
           options={PROJECT_TYPES}
           disabledFrom={1}
+          disabledReason={STRINGS.projectTypeUnavailable}
           onChange={(projectType) => onChange({ projectType })}
         />
       </FieldRow>
@@ -1021,18 +1067,28 @@ export function NewProjectOverlay() {
       </Button>
     );
     const createButton = (
-      <Button disabled={missing.length > 0} onClick={create}>
-        {STRINGS.create}
-      </Button>
+      <span
+        className="tw:inline-flex"
+        title={
+          missing.length > 0 ? fill(STRINGS.incomplete, { steps: missing.join(', ') }) : undefined
+        }
+      >
+        <Button disabled={missing.length > 0} onClick={create}>
+          {STRINGS.create}
+        </Button>
+      </span>
     );
+    const nextProblem = stepProblem(wizard, step);
     if (step < 3)
       footer = (
         <>
           {cancel}
           {back}
-          <Button disabled={!isStepComplete(wizard, step)} onClick={() => goTo(step + 1)}>
-            {STRINGS.next}
-          </Button>
+          <span className="tw:inline-flex" title={nextProblem}>
+            <Button disabled={!isStepComplete(wizard, step)} onClick={() => goTo(step + 1)}>
+              {STRINGS.next}
+            </Button>
+          </span>
         </>
       );
     else

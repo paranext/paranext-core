@@ -302,15 +302,18 @@ export function BarStepButton({
   direction,
   label,
   isDisabled = false,
+  disabledReason,
   onClick,
 }: {
   direction: 'previous' | 'next';
   label: string;
   isDisabled?: boolean;
+  /** Why the button is disabled, shown as its tooltip while it is. */
+  disabledReason?: string;
   onClick: () => void;
 }) {
   const text = <span className="tw:hidden tw:@lg:inline">{label}</span>;
-  return (
+  const button = (
     <Button
       variant="outline"
       size="sm"
@@ -332,6 +335,13 @@ export function BarStepButton({
         </>
       )}
     </Button>
+  );
+  if (!isDisabled) return button;
+  // A disabled button gets no pointer events, so the span carries the tooltip.
+  return (
+    <span className="tw:inline-flex tw:shrink-0" title={disabledReason ?? label}>
+      {button}
+    </span>
   );
 }
 
@@ -396,6 +406,7 @@ function ProjectTextOrTakeover() {
             direction="previous"
             label={takeover.previous.label}
             isDisabled={!takeover.previous.onSelect}
+            disabledReason={takeover.previous.disabledReason}
             onClick={() => takeover.previous?.onSelect?.()}
           />
         )}
@@ -410,6 +421,7 @@ function ProjectTextOrTakeover() {
             direction="next"
             label={takeover.next.label}
             isDisabled={!takeover.next.onSelect}
+            disabledReason={takeover.next.disabledReason}
             onClick={() => takeover.next?.onSelect?.()}
           />
         )}

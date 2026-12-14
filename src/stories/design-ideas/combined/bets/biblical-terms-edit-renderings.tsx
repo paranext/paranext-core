@@ -48,7 +48,7 @@ const STRINGS = {
   warningTooltip:
     'If this is a major change to an important term, use the History button to record why you are making the change.',
   history: 'History…',
-  historyDisabled: 'Available once the renderings change or the term has history',
+  historyDisabled: 'No history yet: change the renderings first',
   approveGuessed: 'Approve guessed renderings',
   approveGuessedHelp:
     'Approves all of this term’s guessed renderings. Guesses can’t be approved one at a time.',

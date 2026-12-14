@@ -2330,6 +2330,8 @@ type UnifiedDesignsAppProps = {
   onScrRefChange?: (scrRef: SerializedVerseRef) => void;
   /** See `CurrentAppToolbar`'s prop of the same name. */
   isScrRefDisabled?: boolean;
+  /** See `CurrentAppToolbar`'s prop of the same name. */
+  scrRefDisabledReason?: string;
   /** Hands the caller the dock once it mounts, to activate tabs. */
   onDockReady?: (dock: DockLayout | undefined) => void;
 };
@@ -2506,6 +2508,7 @@ export function UnifiedDesignsApp({
   scrRefRequest,
   onScrRefChange,
   isScrRefDisabled,
+  scrRefDisabledReason,
   projectEditorMenu,
   onDockReady,
 }: UnifiedDesignsAppProps) {
@@ -3500,6 +3503,7 @@ export function UnifiedDesignsApp({
                         scrRefRequest={scrRefRequest}
                         onScrRefChange={onScrRefChange}
                         isScrRefDisabled={isScrRefDisabled}
+                        scrRefDisabledReason={scrRefDisabledReason}
                         toolbarProjectPickerSlot={
                           // `data-tour` is the tour's anchor for its "Your project" note.
                           <div data-tour="project-picker" className="tw:contents">

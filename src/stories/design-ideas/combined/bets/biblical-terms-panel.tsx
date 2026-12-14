@@ -374,8 +374,16 @@ export function BiblicalTermsPanel() {
       actions: <OccurrencesActions termId={termId} />,
       closeLabel: 'Close occurrences',
       isCloseLabelShown: true,
-      previous: { label: 'Previous term', onSelect: neighbour(-1) },
-      next: { label: 'Next term', onSelect: neighbour(1) },
+      previous: {
+        label: 'Previous term',
+        onSelect: neighbour(-1),
+        disabledReason: 'This is the first term in the list',
+      },
+      next: {
+        label: 'Next term',
+        onSelect: neighbour(1),
+        disabledReason: 'This is the last term in the list',
+      },
       content: <BiblicalTermOccurrences key={termId} termId={termId} />,
     });
   };

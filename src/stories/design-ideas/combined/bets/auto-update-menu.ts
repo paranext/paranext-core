@@ -64,6 +64,7 @@ export const AUTO_UPDATE_STRINGS = {
   lookAt: 'Look at',
   startAgain: 'Start again',
   closeParatext: 'Close Paratext',
+  closeParatextDisabled: 'Paratext is already closed',
 };
 
 export const AUTO_UPDATE_COMMANDS = {

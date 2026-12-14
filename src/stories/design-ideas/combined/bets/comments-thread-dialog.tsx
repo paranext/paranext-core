@@ -72,6 +72,7 @@ import {
   ThreadHeader,
   useDiffOptions,
   WARNING_BORDER,
+  WithReason,
 } from './comments-thread';
 
 const STRINGS = {
@@ -96,8 +97,8 @@ const STRINGS = {
   fewerOptions: 'Fewer options',
   language: 'Comment language',
   reattach: 'Reattach comment',
-  reattachConflict: 'A conflict comment stays on its verse.',
-  reattachNoText: 'This chapter has no text to reattach the comment to.',
+  reattachConflict: 'Conflicts can’t be reattached.',
+  reattachNoText: 'Only Genesis 1 has text in this sample.',
   reattachedTo: 'Reattached to:',
   unresolve: 'Unresolve',
   noOriginal: 'Original verse text not available',
@@ -265,19 +266,21 @@ export function CommentThreadDialog({
 
   const toolbar = (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-0.5 tw:border-b tw:px-3 tw:py-1">
-      <TagMenu onPick={pickTag} isOpen={isTagMenuOpen} onOpenChange={setIsTagMenuOpen}>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="tw:h-8 tw:gap-1"
-          disabled={!!tagReason}
-          title={tagReason ?? STRINGS.changeTag}
-        >
-          {STRINGS.tag}
-          <TagIcon tag={tagOf(thread.type === 'Conflict' ? -1 : tagId)} />
-          <ChevronDown className="tw:size-3.5" />
-        </Button>
-      </TagMenu>
+      <WithReason reason={tagReason}>
+        <TagMenu onPick={pickTag} isOpen={isTagMenuOpen} onOpenChange={setIsTagMenuOpen}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="tw:h-8 tw:gap-1"
+            disabled={!!tagReason}
+            title={STRINGS.changeTag}
+          >
+            {STRINGS.tag}
+            <TagIcon tag={tagOf(thread.type === 'Conflict' ? -1 : tagId)} />
+            <ChevronDown className="tw:size-3.5" />
+          </Button>
+        </TagMenu>
+      </WithReason>
       {SEPARATOR}
       <ToolButton label={STRINGS.undo} onClick={() => exec('undo')}>
         <Undo2 />

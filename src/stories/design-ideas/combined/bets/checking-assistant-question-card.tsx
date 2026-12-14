@@ -61,6 +61,8 @@ const STRINGS = {
   undo: 'Undo',
   putBack: 'Put back',
   next: 'Next result',
+  // Previous and Next wrap around, so they are disabled only when nothing else is left.
+  noOtherResults: 'No other results left to answer',
   previous: 'Previous result',
   newComment: 'New comment',
   showComments: 'Show comments',
@@ -157,6 +159,7 @@ function CheckingResultToolbar({
         direction="previous"
         label={STRINGS.previous}
         isDisabled={!previous}
+        disabledReason={STRINGS.noOtherResults}
         onClick={() => previous && open(previous)}
       />
       <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center">
@@ -171,6 +174,7 @@ function CheckingResultToolbar({
         direction="next"
         label={STRINGS.next}
         isDisabled={!next}
+        disabledReason={STRINGS.noOtherResults}
         onClick={() => next && open(next)}
       />
     </>

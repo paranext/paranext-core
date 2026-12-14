@@ -275,8 +275,16 @@ export function occurrencesTakeover(
   return {
     // All senses at once has no neighbours to step to.
     ...(sense !== undefined && {
-      previous: { label: 'Previous sense', onSelect: neighbour(-1) },
-      next: { label: 'Next sense', onSelect: neighbour(1) },
+      previous: {
+        label: 'Previous sense',
+        onSelect: neighbour(-1),
+        disabledReason: 'This is the entry’s first sense',
+      },
+      next: {
+        label: 'Next sense',
+        onSelect: neighbour(1),
+        disabledReason: 'This is the entry’s last sense',
+      },
     }),
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),

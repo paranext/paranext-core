@@ -35,6 +35,7 @@ import {
   ThreadHeader,
   ThreadIcon,
   WARNING_BORDER,
+  WithReason,
 } from './comments-thread';
 import { BarStepButton } from '../combined-project-text.component';
 
@@ -54,6 +55,8 @@ const STRINGS = {
   newComment: (chapter: number, verse: number) =>
     `New comment — ${PROJECT} ${refLabel(chapter, verse)}`,
   emptyNew: 'Type a comment first.',
+  replyPending: 'Save or clear your reply first.',
+  noOtherComments: 'No other comments in this list.',
 };
 
 /** The editor bar's controls while a thread shows: Previous / "n of m" / Next comment. */
@@ -64,7 +67,10 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
   // Previous and Next follow the Comments list's order and filter, wrapping around; a thread the
   // filter no longer lists (just resolved, say) steps to the list's ends.
   const at = listedIds.indexOf(threadId);
-  const isDisabled = live.isReplyPending || listedIds.every((id) => id === threadId);
+  let disabledReason: string | undefined;
+  if (live.isReplyPending) disabledReason = STRINGS.replyPending;
+  else if (listedIds.every((id) => id === threadId)) disabledReason = STRINGS.noOtherComments;
+  const isDisabled = !!disabledReason;
   const step = (by: 1 | -1) => {
     let index: number;
     if (at >= 0) index = (at + by + listedIds.length) % listedIds.length;
@@ -78,6 +84,7 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         direction="previous"
         label={STRINGS.previous}
         isDisabled={isDisabled}
+        disabledReason={disabledReason}
         onClick={() => step(-1)}
       />
       <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
@@ -87,6 +94,7 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         direction="next"
         label={STRINGS.next}
         isDisabled={isDisabled}
+        disabledReason={disabledReason}
         onClick={() => step(1)}
       />
     </>
@@ -214,15 +222,17 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
         }
       >
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1">
-          <button
-            type="button"
-            title={STRINGS.openTooltip}
-            disabled={isHeld}
-            className="tw:text-sm tw:text-primary tw:underline tw:underline-offset-2 tw:disabled:pointer-events-none tw:disabled:opacity-50"
-            onClick={() => actions.popOut(thread)}
-          >
-            {STRINGS.open}
-          </button>
+          <WithReason reason={isHeld ? STRINGS.replyPending : undefined}>
+            <button
+              type="button"
+              title={STRINGS.openTooltip}
+              disabled={isHeld}
+              className="tw:text-sm tw:text-primary tw:underline tw:underline-offset-2 tw:disabled:pointer-events-none tw:disabled:opacity-50"
+              onClick={() => actions.popOut(thread)}
+            >
+              {STRINGS.open}
+            </button>
+          </WithReason>
         </span>
       </ThreadHeader>
       {hasVerseChanged(thread, verses) &&

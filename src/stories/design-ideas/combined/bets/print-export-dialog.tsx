@@ -92,6 +92,8 @@ const STRINGS = {
   willExport: (what: string) => `Will export: ${what}`,
   giveFeedback: 'Give feedback',
   drawnOnly: 'Drawn only in this sketch',
+  fixRangeFirst: (problem: string) => `Fix the range first: ${problem}`,
+  createPdfFirst: 'Create a PDF first',
   cancel: 'Cancel',
   next: 'Next',
   back: 'Back',
@@ -100,6 +102,7 @@ const STRINGS = {
   backToSettings: 'Back to settings',
   configuration: 'Configuration',
   save: 'Save',
+  nothingToSave: 'No changes to save',
   saveAs: 'Save as…',
   moreSaveOptions: 'More save options',
   moreConfigurationTools: 'More configuration tools',
@@ -132,6 +135,8 @@ const STRINGS = {
   previewEmpty: 'The PDF shows here after you click Create PDF.',
   previousPage: 'Previous page',
   nextPage: 'Next page',
+  onFirstPage: 'This is the first page',
+  onLastPage: 'This is the last page',
   pageOf: (page: number, count: number) => `Page ${page} of ${count}`,
   previewNote: "The project's draft text; verses not drafted yet print as their numbers only.",
   pdfCreated: 'PDF created',
@@ -581,17 +586,19 @@ function ConfigurationRow({
   // eslint-disable-next-line no-null/no-null
   const newNameRef = useRef<HTMLInputElement>(null);
   const saveButton = (className?: string) => (
-    <Button
-      variant="outline"
-      size="sm"
-      className={className}
-      disabled={!isDirty}
-      onClick={onSave}
-      aria-label={isDirty ? `${STRINGS.save} (${STRINGS.unsavedChanges})` : STRINGS.save}
-    >
-      {STRINGS.save}
-      {isDirty && <span className="tw:size-[7px] tw:rounded-full tw:bg-amber-600" aria-hidden />}
-    </Button>
+    <span className="tw:inline-flex" title={isDirty ? undefined : STRINGS.nothingToSave}>
+      <Button
+        variant="outline"
+        size="sm"
+        className={className}
+        disabled={!isDirty}
+        onClick={onSave}
+        aria-label={isDirty ? `${STRINGS.save} (${STRINGS.unsavedChanges})` : STRINGS.save}
+      >
+        {STRINGS.save}
+        {isDirty && <span className="tw:size-[7px] tw:rounded-full tw:bg-amber-600" aria-hidden />}
+      </Button>
+    </span>
   );
   const startSaveAs = () => {
     setNewName('');
@@ -726,25 +733,32 @@ function PdfPreview({ pdf, error }: { pdf: CreatedPdf | undefined; error: string
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-col tw:gap-2 tw:bg-muted/50 tw:px-4 tw:py-3">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5 tw:text-sm">
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label={STRINGS.previousPage}
-          disabled={page < 2}
-          onClick={() => setPage(page - 1)}
-        >
-          <ChevronLeft />
-        </Button>
+        <span className="tw:inline-flex" title={page < 2 ? STRINGS.onFirstPage : undefined}>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={STRINGS.previousPage}
+            disabled={page < 2}
+            onClick={() => setPage(page - 1)}
+          >
+            <ChevronLeft />
+          </Button>
+        </span>
         <span>{STRINGS.pageOf(page, pages.length)}</span>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label={STRINGS.nextPage}
-          disabled={page >= pages.length}
-          onClick={() => setPage(page + 1)}
+        <span
+          className="tw:inline-flex"
+          title={page >= pages.length ? STRINGS.onLastPage : undefined}
         >
-          <ChevronRight />
-        </Button>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={STRINGS.nextPage}
+            disabled={page >= pages.length}
+            onClick={() => setPage(page + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </span>
         <span className="tw:ms-auto tw:text-xs tw:text-muted-foreground">
           {pdf.size} · {pdf.font}
         </span>
@@ -911,6 +925,12 @@ export function ExportPdfDialog({
   };
 
   const canReach: Record<Step, boolean> = { 1: true, 2: parsed.isValid, 3: !!pdf };
+  const rangeProblem = parsed.isValid ? undefined : STRINGS.fixRangeFirst(parsed.text);
+  const unreachableReason: Record<Step, string | undefined> = {
+    1: undefined,
+    2: rangeProblem,
+    3: pdf ? undefined : STRINGS.createPdfFirst,
+  };
 
   const visibleTabs = PRINT_SETTING_TABS.filter((entry) => entry.level <= level);
   const currentTab = visibleTabs.find((entry) => entry.name === tab) ?? visibleTabs[0];
@@ -950,29 +970,34 @@ export function ExportPdfDialog({
                 ›
               </span>
             )}
-            <button
-              type="button"
-              disabled={!canReach[number]}
-              aria-current={isCurrent ? 'step' : undefined}
-              aria-label={STRINGS.stepLabel(number, name)}
-              onClick={() => goToStep(number)}
-              className={cn(
-                'tw:inline-flex tw:items-center tw:gap-1.5 tw:rounded-full tw:px-2.5 tw:py-1 tw:whitespace-nowrap tw:disabled:cursor-not-allowed tw:disabled:opacity-50',
-                isCurrent
-                  ? 'tw:bg-accent tw:font-semibold tw:text-foreground'
-                  : 'tw:text-muted-foreground',
-              )}
+            <span
+              className="tw:inline-flex"
+              title={canReach[number] ? undefined : unreachableReason[number]}
             >
-              <b
+              <button
+                type="button"
+                disabled={!canReach[number]}
+                aria-current={isCurrent ? 'step' : undefined}
+                aria-label={STRINGS.stepLabel(number, name)}
+                onClick={() => goToStep(number)}
                 className={cn(
-                  'tw:inline-grid tw:size-5 tw:place-items-center tw:rounded-full tw:border-[1.5px] tw:border-current tw:text-[11px]',
-                  isCurrent && 'tw:border-primary tw:bg-primary tw:text-primary-foreground',
+                  'tw:inline-flex tw:items-center tw:gap-1.5 tw:rounded-full tw:px-2.5 tw:py-1 tw:whitespace-nowrap tw:disabled:cursor-not-allowed tw:disabled:opacity-50',
+                  isCurrent
+                    ? 'tw:bg-accent tw:font-semibold tw:text-foreground'
+                    : 'tw:text-muted-foreground',
                 )}
               >
-                {number}
-              </b>
-              <span className={cn(!isCurrent && 'tw:@max-[960px]/dialog:hidden')}>{name}</span>
-            </button>
+                <b
+                  className={cn(
+                    'tw:inline-grid tw:size-5 tw:place-items-center tw:rounded-full tw:border-[1.5px] tw:border-current tw:text-[11px]',
+                    isCurrent && 'tw:border-primary tw:bg-primary tw:text-primary-foreground',
+                  )}
+                >
+                  {number}
+                </b>
+                <span className={cn(!isCurrent && 'tw:@max-[960px]/dialog:hidden')}>{name}</span>
+              </button>
+            </span>
           </span>
         );
       })}
@@ -1002,12 +1027,17 @@ export function ExportPdfDialog({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={COMBINED_BOOK}>{COMBINED_BOOK_NAME}</SelectItem>
-              <SelectItem value="several" disabled>
-                {STRINGS.severalBooks}
-              </SelectItem>
-              <SelectItem value="all" disabled>
-                {STRINGS.allBooks}
-              </SelectItem>
+              {/* Each span carries its item's reason, as a disabled item gets no pointer events. */}
+              <span className="tw:block" title={STRINGS.drawnOnly}>
+                <SelectItem value="several" disabled>
+                  {STRINGS.severalBooks}
+                </SelectItem>
+              </span>
+              <span className="tw:block" title={STRINGS.drawnOnly}>
+                <SelectItem value="all" disabled>
+                  {STRINGS.allBooks}
+                </SelectItem>
+              </span>
             </SelectContent>
           </Select>
         </div>
@@ -1050,9 +1080,11 @@ export function ExportPdfDialog({
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           {STRINGS.cancel}
         </Button>
-        <Button disabled={!parsed.isValid} onClick={() => goToStep(2)}>
-          {STRINGS.next}
-        </Button>
+        <span className="tw:inline-flex" title={rangeProblem}>
+          <Button disabled={!parsed.isValid} onClick={() => goToStep(2)}>
+            {STRINGS.next}
+          </Button>
+        </span>
       </>
     );
   } else if (step === 2) {

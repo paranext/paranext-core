@@ -69,6 +69,7 @@ const STRINGS = {
   restoreTitle: 'Restore',
   restoreDescription: 'Restore the project to this version, or undo only this change.',
   choicesLabel: 'Restore or undo',
+  nothingPicked: 'Tick at least one book to restore',
   restoreToThisVersion: 'Restore to this version',
   undoOnlyThisChange: 'Undo only this change',
   nothingSince: 'Nothing has changed since this version.',
@@ -125,6 +126,19 @@ const STRINGS = {
   nameVersion: 'Name version',
   namedToast: 'Version named',
 };
+
+/**
+ * Gives a disabled button its reason as a tooltip: a disabled button gets no pointer events, so the
+ * span around it carries the title.
+ */
+function DisabledReason({ reason, children }: { reason: string | undefined; children: ReactNode }) {
+  if (!reason) return children;
+  return (
+    <span className="tw:inline-flex" title={reason}>
+      {children}
+    </span>
+  );
+}
 
 type Choice = { key: RestoreChoice; label: string; icon: ReactNode; whyNot: string };
 
@@ -552,19 +566,21 @@ function RestoreDialog({
       footer: (
         <>
           {cancelButton}
-          <Button
-            disabled={!isAnythingPicked}
-            onClick={() => {
-              finish(
-                STRINGS.restoredVersionName(when),
-                isBookPicked ? version.chapters : current,
-                restoredOtherBooks,
-                STRINGS.restoredToast(when),
-              );
-            }}
-          >
-            {STRINGS.restoreHeading}
-          </Button>
+          <DisabledReason reason={isAnythingPicked ? undefined : STRINGS.nothingPicked}>
+            <Button
+              disabled={!isAnythingPicked}
+              onClick={() => {
+                finish(
+                  STRINGS.restoredVersionName(when),
+                  isBookPicked ? version.chapters : current,
+                  restoredOtherBooks,
+                  STRINGS.restoredToast(when),
+                );
+              }}
+            >
+              {STRINGS.restoreHeading}
+            </Button>
+          </DisabledReason>
         </>
       ),
     };
@@ -667,20 +683,21 @@ function RestoreDialog({
       footer: (
         <>
           {cancelButton}
-          <Button
-            disabled={isNothingLeft}
-            title={isNothingLeft ? STRINGS.nothingLeftReason : undefined}
-            onClick={() => {
-              finish(
-                STRINGS.undidVersionName(formatWhen(version.time)),
-                after,
-                undoneOtherBooks,
-                STRINGS.undoneToast,
-              );
-            }}
-          >
-            {STRINGS.undoOnlyThisChange}
-          </Button>
+          <DisabledReason reason={isNothingLeft ? STRINGS.nothingLeftReason : undefined}>
+            <Button
+              disabled={isNothingLeft}
+              onClick={() => {
+                finish(
+                  STRINGS.undidVersionName(formatWhen(version.time)),
+                  after,
+                  undoneOtherBooks,
+                  STRINGS.undoneToast,
+                );
+              }}
+            >
+              {STRINGS.undoOnlyThisChange}
+            </Button>
+          </DisabledReason>
         </>
       ),
     };
@@ -717,6 +734,7 @@ function RestoreDialog({
                   type="button"
                   aria-current={isOn || undefined}
                   aria-disabled={!!option.whyNot || undefined}
+                  title={option.whyNot || undefined}
                   onClick={() =>
                     !option.whyNot &&
                     setHistoryState(() => ({

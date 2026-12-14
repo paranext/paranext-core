@@ -68,9 +68,12 @@ const STRINGS = {
   bsb: 'BSB+ - Berean Standard Bible',
   esv: 'ESV16UK+ - English Standard Version',
   moreResources: 'More resources…',
+  notInSketch: 'Not available in this sketch: only the BSB+ has sample data',
   viewOptions: 'View options',
   colourByRole: 'Colour words by role',
   showLegend: 'Show legend',
+  needsSideBySide: 'Only available in the Side by side layout',
+  needsColourByRole: 'Turn on Colour words by role first',
   layout: 'Layout',
   sideBySide: 'Side by side',
   inline: 'Inline',
@@ -476,6 +479,9 @@ export function ExegeticalSourceTextPanel({ columnViewItems }: { columnViewItems
   const [hot, setHot] = useState<string | undefined>(undefined);
   const { selectedWord } = useExegeticalState();
   const isSideBySide = layout === 'sideBySide';
+  let legendDisabledReason: string | undefined;
+  if (!isSideBySide) legendDisabledReason = STRINGS.needsSideBySide;
+  else if (!isColouredByRole) legendDisabledReason = STRINGS.needsColourByRole;
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <style>{ROLE_CSS}</style>
@@ -522,12 +528,16 @@ export function ExegeticalSourceTextPanel({ columnViewItems }: { columnViewItems
             {/* Only the BSB+ has sample data, so the other resource cannot be picked. */}
             <DropdownMenuRadioGroup value="bsb">
               <DropdownMenuRadioItem value="bsb">{STRINGS.bsb}</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="esv" disabled>
-                {STRINGS.esv}
-              </DropdownMenuRadioItem>
+              <span className="tw:block" title={STRINGS.notInSketch}>
+                <DropdownMenuRadioItem value="esv" disabled>
+                  {STRINGS.esv}
+                </DropdownMenuRadioItem>
+              </span>
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled>{STRINGS.moreResources}</DropdownMenuItem>
+            <span className="tw:block" title={STRINGS.notInSketch}>
+              <DropdownMenuItem disabled>{STRINGS.moreResources}</DropdownMenuItem>
+            </span>
           </DropdownMenuContent>
         </DropdownMenu>
         <DropdownMenu>
@@ -555,20 +565,25 @@ export function ExegeticalSourceTextPanel({ columnViewItems }: { columnViewItems
               <DropdownMenuRadioItem value="inline">{STRINGS.inline}</DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuCheckboxItem
-              checked={isColouredByRole}
-              disabled={!isSideBySide}
-              onCheckedChange={(checked) => setIsColouredByRole(checked === true)}
-            >
-              {STRINGS.colourByRole}
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem
-              checked={isLegendShown}
-              disabled={!isSideBySide || !isColouredByRole}
-              onCheckedChange={(checked) => setIsLegendShown(checked === true)}
-            >
-              {STRINGS.showLegend}
-            </DropdownMenuCheckboxItem>
+            {/* Each span carries its item's reason while the item is disabled. */}
+            <span className="tw:block" title={isSideBySide ? undefined : STRINGS.needsSideBySide}>
+              <DropdownMenuCheckboxItem
+                checked={isColouredByRole}
+                disabled={!isSideBySide}
+                onCheckedChange={(checked) => setIsColouredByRole(checked === true)}
+              >
+                {STRINGS.colourByRole}
+              </DropdownMenuCheckboxItem>
+            </span>
+            <span className="tw:block" title={legendDisabledReason}>
+              <DropdownMenuCheckboxItem
+                checked={isLegendShown}
+                disabled={legendDisabledReason !== undefined}
+                onCheckedChange={(checked) => setIsLegendShown(checked === true)}
+              >
+                {STRINGS.showLegend}
+              </DropdownMenuCheckboxItem>
+            </span>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setIsCopyrightOpen(true)}>
               {STRINGS.copyright}

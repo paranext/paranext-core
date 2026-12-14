@@ -62,6 +62,27 @@ import {
   wordDiff,
 } from './comments-data';
 
+/**
+ * Gives a disabled control its reason as a tooltip: a disabled button gets no pointer events, so a
+ * span around it carries the title. Without a `reason` the control is returned as it is.
+ */
+export function WithReason({
+  reason,
+  className = 'tw:inline-flex',
+  children,
+}: {
+  reason: string | undefined;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (!reason) return children;
+  return (
+    <span className={className} title={reason}>
+      {children}
+    </span>
+  );
+}
+
 /** A field whose unsent text holds the editor where it is. */
 export const WARNING_BORDER = 'tw:border-warning tw:ring-2 tw:ring-warning/30';
 
@@ -697,14 +718,11 @@ export function ConflictBody({
             )}
           </RadioGroup>
           {hasColumns && <div className="tw:mt-2">{beforeAfter}</div>}
-          <Button
-            size="sm"
-            className="tw:mt-2"
-            disabled={!canAct}
-            onClick={() => onSaveChoice(picked)}
-          >
-            {STRINGS.saveAndResolve}
-          </Button>
+          <WithReason reason={canAct ? undefined : STRINGS.notAssigned} className="tw:mt-2 tw:flex">
+            <Button size="sm" disabled={!canAct} onClick={() => onSaveChoice(picked)}>
+              {STRINGS.saveAndResolve}
+            </Button>
+          </WithReason>
         </div>
       )}
       {!isChoosing && hasColumns && (
@@ -739,16 +757,17 @@ export function ConflictBody({
       {isSuperseded && <p>{STRINGS.superseded}</p>}
       {state === 'other' && <p>{STRINGS.mergedItself(conflict.reason ?? '')}</p>}
       {conflict.decision && state !== 'other' && (
-        <Button
-          variant="link"
-          size="sm"
-          className="tw:h-auto tw:p-0"
-          disabled={!canAct || isSuperseded}
-          title={reopenReason}
-          onClick={onReopen}
-        >
-          {STRINGS.reopen}
-        </Button>
+        <WithReason reason={reopenReason}>
+          <Button
+            variant="link"
+            size="sm"
+            className="tw:h-auto tw:p-0"
+            disabled={!canAct || isSuperseded}
+            onClick={onReopen}
+          >
+            {STRINGS.reopen}
+          </Button>
+        </WithReason>
       )}
       <div>
         <p className="tw:text-muted-foreground">{STRINGS.history}</p>
@@ -827,37 +846,40 @@ export function SaveSplit({
   const height = isSmall ? 'tw:h-7' : '';
   return (
     <div role="group" aria-label={STRINGS.save} className="tw:flex">
-      <Button
-        size="sm"
-        className={`tw:rounded-e-none ${height}`}
-        disabled={!!saveReason}
-        title={saveReason}
-        onClick={onSave}
-      >
-        {STRINGS.save}
-      </Button>
+      <WithReason reason={saveReason}>
+        <Button
+          size="sm"
+          className={`tw:rounded-e-none ${height}`}
+          disabled={!!saveReason}
+          onClick={onSave}
+        >
+          {STRINGS.save}
+        </Button>
+      </WithReason>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild disabled={!!saveReason && !!resolveReason}>
-          <Button
-            size="sm"
-            className={`tw:rounded-s-none tw:border-s tw:border-s-primary-foreground/30 tw:px-1.5 ${height}`}
-            aria-label={STRINGS.moreWaysToSave}
-            title={STRINGS.moreWaysToSave}
-          >
-            <ChevronDown className="tw:size-4" />
-          </Button>
-        </DropdownMenuTrigger>
+        <WithReason reason={saveReason && resolveReason ? saveReason : undefined}>
+          <DropdownMenuTrigger asChild disabled={!!saveReason && !!resolveReason}>
+            <Button
+              size="sm"
+              className={`tw:rounded-s-none tw:border-s tw:border-s-primary-foreground/30 tw:px-1.5 ${height}`}
+              aria-label={STRINGS.moreWaysToSave}
+              title={STRINGS.moreWaysToSave}
+            >
+              <ChevronDown className="tw:size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+        </WithReason>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!!saveReason} onSelect={onSave}>
-            {STRINGS.save}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!!resolveReason}
-            title={resolveReason}
-            onSelect={onSaveResolve}
-          >
-            {STRINGS.saveAndResolve}
-          </DropdownMenuItem>
+          <WithReason reason={saveReason} className="tw:block">
+            <DropdownMenuItem disabled={!!saveReason} onSelect={onSave}>
+              {STRINGS.save}
+            </DropdownMenuItem>
+          </WithReason>
+          <WithReason reason={resolveReason} className="tw:block">
+            <DropdownMenuItem disabled={!!resolveReason} onSelect={onSaveResolve}>
+              {STRINGS.saveAndResolve}
+            </DropdownMenuItem>
+          </WithReason>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

@@ -45,6 +45,8 @@ import {
 
 export const VERSION_HISTORY_STRINGS = {
   newerVersion: 'Newer version',
+  newestVersion: 'This is the newest version in the list',
+  oldestVersion: 'This is the oldest version in the list',
   olderVersion: 'Older version',
   closeVersionHistory: 'Close version history',
   currentVersion: 'Current version',
@@ -395,6 +397,7 @@ export function StepVersionButton({
       direction={direction > 0 ? 'previous' : 'next'}
       label={direction > 0 ? STRINGS.newerVersion : STRINGS.olderVersion}
       isDisabled={!neighbor}
+      disabledReason={direction > 0 ? STRINGS.newestVersion : STRINGS.oldestVersion}
       onClick={() => neighbor && onStep(neighbor)}
     />
   );
@@ -415,6 +418,7 @@ function VersionHeadline({ versionId }: { versionId: string }) {
         direction="previous"
         label={STRINGS.newerVersion}
         isDisabled={!newer}
+        disabledReason={STRINGS.newestVersion}
         onClick={() => newer && selectVersion(newer.id)}
       />
       <HeadlineSummary version={version} />
@@ -423,6 +427,7 @@ function VersionHeadline({ versionId }: { versionId: string }) {
         direction="next"
         label={STRINGS.olderVersion}
         isDisabled={!older}
+        disabledReason={STRINGS.oldestVersion}
         onClick={() => older && selectVersion(older.id)}
       />
     </div>

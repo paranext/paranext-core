@@ -14,6 +14,7 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import type { CommentAnchor } from './comments-live.store';
+import { WithReason } from './comments-thread';
 
 const STRINGS = {
   title: 'Reattach comment',
@@ -23,6 +24,7 @@ const STRINGS = {
   cancel: 'Cancel',
   ok: 'OK',
   pickWord: 'Click on a word to mark the new location of the comment.',
+  wholeChapterShown: 'The whole chapter is already shown.',
 };
 
 type Piece = { text: string; start: number; isWord: boolean };
@@ -124,24 +126,24 @@ export function ReattachDialog({
           })}
         </div>
         <DialogFooter className="tw:sm:justify-between">
-          <Button
-            variant="outline"
-            disabled={isWholeChapter}
-            onClick={() => setIsWholeChapter(true)}
-          >
-            {STRINGS.showWholeChapter}
-          </Button>
+          <WithReason reason={isWholeChapter ? STRINGS.wholeChapterShown : undefined}>
+            <Button
+              variant="outline"
+              disabled={isWholeChapter}
+              onClick={() => setIsWholeChapter(true)}
+            >
+              {STRINGS.showWholeChapter}
+            </Button>
+          </WithReason>
           <div className="tw:flex tw:gap-2">
             <Button variant="outline" onClick={onClose}>
               {STRINGS.cancel}
             </Button>
-            <Button
-              disabled={!anchor}
-              title={anchor ? undefined : STRINGS.pickWord}
-              onClick={() => anchor && onReattach(anchor)}
-            >
-              {STRINGS.ok}
-            </Button>
+            <WithReason reason={anchor ? undefined : STRINGS.pickWord}>
+              <Button disabled={!anchor} onClick={() => anchor && onReattach(anchor)}>
+                {STRINGS.ok}
+              </Button>
+            </WithReason>
           </div>
         </DialogFooter>
       </DialogContent>

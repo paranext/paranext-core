@@ -406,6 +406,7 @@ export function CurrentAppToolbar({
   scrRefRequest,
   onScrRefChange,
   isScrRefDisabled = false,
+  scrRefDisabledReason,
 }: {
   /**
    * A reference to move the book/chapter/verse control to, as a design story navigates when its own
@@ -416,6 +417,8 @@ export function CurrentAppToolbar({
   onScrRefChange?: (scrRef: SerializedVerseRef) => void;
   /** Disables the book/chapter/verse control, as while a design story holds the reference. */
   isScrRefDisabled?: boolean;
+  /** The disabled control's tooltip: why it is disabled. */
+  scrRefDisabledReason?: string;
   /**
    * Replaces the back/forward buttons and the book/chapter/verse control, for a design story that
    * draws its own.
@@ -559,34 +562,40 @@ export function CurrentAppToolbar({
           </span>
         )}
         {!referenceControlsSlot && (
-          <BookChapterControl
-            scrRef={scrRef}
-            handleSubmit={setScrRef}
-            disabled={isScrRefDisabled}
-            className={cn(
-              isPowerMode ? 'tw:w-96' : 'tw:w-fit',
-              // Wide enough for the whole reference, which the bookmark design shows in Simple too.
-              isBookChapterControlBookmarked &&
-                !isPowerMode &&
-                'tw:max-w-none tw:min-w-40 tw:shrink-0',
-            )}
-            triggerVariant={isPowerMode || isBookChapterControlBookmarked ? undefined : 'ghost'}
-            showTriggerChevron={!isPowerMode && !isBookChapterControlBookmarked}
-            triggerContent={
-              isBookChapterControlBookmarked ? (
-                <>
-                  <Bookmark className="tw:me-2 tw:size-4 tw:shrink-0 tw:opacity-50" aria-hidden />
-                  <ToolbarCompoundLabel
-                    primary={formatScrRef(scrRef, 'English')}
-                    fullText={formatScrRef(scrRef, 'English')}
-                  />
-                </>
-              ) : undefined
-            }
-            localizedStrings={bookChapterControlLocalizedStrings}
-            recentSearches={recentScriptureRefs}
-            onAddRecentSearch={addRecentScriptureRef}
-          />
+          // A disabled control gets no pointer events, so the span carries its tooltip.
+          <span
+            className="tw:inline-flex tw:min-w-0"
+            title={isScrRefDisabled ? scrRefDisabledReason : undefined}
+          >
+            <BookChapterControl
+              scrRef={scrRef}
+              handleSubmit={setScrRef}
+              disabled={isScrRefDisabled}
+              className={cn(
+                isPowerMode ? 'tw:w-96' : 'tw:w-fit',
+                // Wide enough for the whole reference, which the bookmark design shows in Simple too.
+                isBookChapterControlBookmarked &&
+                  !isPowerMode &&
+                  'tw:max-w-none tw:min-w-40 tw:shrink-0',
+              )}
+              triggerVariant={isPowerMode || isBookChapterControlBookmarked ? undefined : 'ghost'}
+              showTriggerChevron={!isPowerMode && !isBookChapterControlBookmarked}
+              triggerContent={
+                isBookChapterControlBookmarked ? (
+                  <>
+                    <Bookmark className="tw:me-2 tw:size-4 tw:shrink-0 tw:opacity-50" aria-hidden />
+                    <ToolbarCompoundLabel
+                      primary={formatScrRef(scrRef, 'English')}
+                      fullText={formatScrRef(scrRef, 'English')}
+                    />
+                  </>
+                ) : undefined
+              }
+              localizedStrings={bookChapterControlLocalizedStrings}
+              recentSearches={recentScriptureRefs}
+              onAddRecentSearch={addRecentScriptureRef}
+            />
+          </span>
         )}
         {isPowerMode && (
           <ScrollGroupSelector
@@ -693,6 +702,8 @@ export type CurrentAppShellProps = {
   onScrRefChange?: (scrRef: SerializedVerseRef) => void;
   /** See {@link CurrentAppToolbar}'s prop of the same name. */
   isScrRefDisabled?: boolean;
+  /** See {@link CurrentAppToolbar}'s prop of the same name. */
+  scrRefDisabledReason?: string;
 };
 
 function ShellBody({
@@ -719,6 +730,7 @@ function ShellBody({
   scrRefRequest,
   onScrRefChange,
   isScrRefDisabled,
+  scrRefDisabledReason,
 }: Omit<CurrentAppShellProps, 'syncStatus' | 'onModeChange'>) {
   const isPowerMode = mode === 'power';
   const dockRef = useRef<DockLayout | undefined>(undefined);
@@ -816,6 +828,7 @@ function ShellBody({
             scrRefRequest={scrRefRequest}
             onScrRefChange={onScrRefChange}
             isScrRefDisabled={isScrRefDisabled}
+            scrRefDisabledReason={scrRefDisabledReason}
           />
         )}
       </div>

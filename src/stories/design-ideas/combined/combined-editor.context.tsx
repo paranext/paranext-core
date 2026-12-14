@@ -86,7 +86,12 @@ export type EditorFocus = {
 };
 
 /** Previous or Next in a takeover's bar: its label, and what it opens (none at the list's end). */
-export type TakeoverStep = { label: string; onSelect: (() => void) | undefined };
+export type TakeoverStep = {
+  label: string;
+  onSelect: (() => void) | undefined;
+  /** The tooltip while there is nothing to open. */
+  disabledReason?: string;
+};
 
 /** Other content replaces the project text until closed. */
 export type EditorTakeover = {
@@ -217,6 +222,8 @@ export type CombinedEditorConnections = {
   dispatchMainMenuCommand: (command: string) => void;
   /** Whether the title bar's reference control is disabled by a navigation lock. */
   isNavigationLocked: boolean;
+  /** Why navigation is locked, while it is. */
+  navigationLockReason: string | undefined;
 };
 
 /** The part of rc-dock's `DockLayout` the provider needs. */
@@ -462,6 +469,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setDock,
       dispatchMainMenuCommand,
       isNavigationLocked: !!navigationLock,
+      navigationLockReason: navigationLock?.reason,
     }),
     [titleBarRequest, setLocationFromTitleBar, setDock, dispatchMainMenuCommand, navigationLock],
   );

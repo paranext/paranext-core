@@ -231,6 +231,7 @@ function ConnectedUnifiedDesignsApp({
     setDock,
     dispatchMainMenuCommand,
     isNavigationLocked,
+    navigationLockReason,
   } = useCombinedEditorConnections();
   const scrRefRequest = useMemo<SerializedVerseRef | undefined>(
     () =>
@@ -290,6 +291,7 @@ function ConnectedUnifiedDesignsApp({
         onScrRefChange={handleScrRefChange}
         onDockReady={setDock}
         isScrRefDisabled={isNavigationLocked}
+        scrRefDisabledReason={navigationLockReason}
         projectEditorMenu={projectEditorMenu}
       />
       <TooltipProvider>

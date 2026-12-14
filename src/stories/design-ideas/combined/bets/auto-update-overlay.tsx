@@ -632,14 +632,19 @@ function WalkthroughPanel() {
             <Button size="sm" variant="outline" onClick={() => look('whole')}>
               {S.startAgain}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={state.app === 'closed'}
-              onClick={closeApp}
+            <span
+              className="tw:inline-flex"
+              title={state.app === 'closed' ? S.closeParatextDisabled : undefined}
             >
-              {S.closeParatext}
-            </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={state.app === 'closed'}
+                onClick={closeApp}
+              >
+                {S.closeParatext}
+              </Button>
+            </span>
           </div>
         </div>
       )}

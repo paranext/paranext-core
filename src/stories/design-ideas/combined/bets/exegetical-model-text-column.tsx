@@ -24,6 +24,8 @@ const STRINGS = {
   sourceText: 'Source language text',
   modelText: 'Model text',
   viewOptions: 'View options',
+  keepSourceText: 'The column must show something: show Model text first',
+  keepModelText: 'The column must show something: show the source language text first',
 };
 
 type ColumnViewItemsProps = {
@@ -40,23 +42,30 @@ function ColumnViewItems({
   onSourceShownChange,
   onModelTextShownChange,
 }: ColumnViewItemsProps) {
+  const isSourceOnly = isSourceShown && !isModelTextShown;
+  const isModelTextOnly = isModelTextShown && !isSourceShown;
   return (
     <>
       <DropdownMenuLabel>{STRINGS.show}</DropdownMenuLabel>
-      <DropdownMenuCheckboxItem
-        checked={isSourceShown}
-        disabled={isSourceShown && !isModelTextShown}
-        onCheckedChange={(checked) => onSourceShownChange(checked === true)}
-      >
-        {STRINGS.sourceText}
-      </DropdownMenuCheckboxItem>
-      <DropdownMenuCheckboxItem
-        checked={isModelTextShown}
-        disabled={isModelTextShown && !isSourceShown}
-        onCheckedChange={(checked) => onModelTextShownChange(checked === true)}
-      >
-        {STRINGS.modelText}
-      </DropdownMenuCheckboxItem>
+      {/* Each span carries its item's reason while the item is disabled. */}
+      <span className="tw:block" title={isSourceOnly ? STRINGS.keepSourceText : undefined}>
+        <DropdownMenuCheckboxItem
+          checked={isSourceShown}
+          disabled={isSourceOnly}
+          onCheckedChange={(checked) => onSourceShownChange(checked === true)}
+        >
+          {STRINGS.sourceText}
+        </DropdownMenuCheckboxItem>
+      </span>
+      <span className="tw:block" title={isModelTextOnly ? STRINGS.keepModelText : undefined}>
+        <DropdownMenuCheckboxItem
+          checked={isModelTextShown}
+          disabled={isModelTextOnly}
+          onCheckedChange={(checked) => onModelTextShownChange(checked === true)}
+        >
+          {STRINGS.modelText}
+        </DropdownMenuCheckboxItem>
+      </span>
       <DropdownMenuSeparator />
     </>
   );

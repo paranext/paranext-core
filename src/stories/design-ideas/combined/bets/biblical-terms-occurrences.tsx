@@ -44,6 +44,7 @@ const STRINGS = {
   renderingAdded: 'Rendering “{text}” added to {gloss}.',
   alreadyRendering: '“{text}” is already a rendering of {gloss}.',
   found: 'Rendering found',
+  foundCantDeny: 'Rendering found: only a verse with a missing rendering can be denied',
   missing: 'Rendering missing. Click to deny that this verse needs the term',
   denied: 'Denied: this verse doesn’t need the term. Click to show it as missing again',
   deniedTag: 'Denied',
@@ -323,7 +324,7 @@ export function BiblicalTermOccurrences({ termId }: { termId: string }) {
                       size="icon"
                       className="tw:-my-0.5 tw:size-7 tw:shrink-0"
                       aria-label={STRINGS[status]}
-                      title={STRINGS[status]}
+                      title={status === 'found' ? STRINGS.foundCantDeny : STRINGS[status]}
                       aria-disabled={status === 'found'}
                       onClick={() => {
                         setCurrentVerse(verse);

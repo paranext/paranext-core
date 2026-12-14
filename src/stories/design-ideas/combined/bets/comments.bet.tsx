@@ -61,7 +61,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
-import { ConflictSummary, TagIcon, ThreadHeader, ThreadIcon } from './comments-thread';
+import { ConflictSummary, TagIcon, ThreadHeader, ThreadIcon, WithReason } from './comments-thread';
 import {
   anchorStart,
   type ConflictChoice,
@@ -127,6 +127,8 @@ const STRINGS = {
   view: 'View',
   copyAll: 'Copy all comments',
   copySelected: 'Copy selected comment',
+  noCommentsListed: 'No comments are listed.',
+  noCommentSelected: 'Select a comment first.',
   sort: 'Sort',
   comments: 'Comments',
   noMatches: 'No comments match your filter settings (in the toolbar of this window).',
@@ -230,14 +232,12 @@ function FilterChipTrigger({
 function IconButton({
   label,
   onClick,
-  disabled,
   className = '',
   variant = 'ghost',
   children,
 }: {
   label: string;
   onClick: () => void;
-  disabled?: boolean;
   className?: string;
   variant?: 'ghost' | 'outline';
   children: ReactNode;
@@ -250,7 +250,6 @@ function IconButton({
           size="icon"
           className={`tw:size-8 ${className}`}
           aria-label={label}
-          disabled={disabled}
           onClick={onClick}
         >
           {children}
@@ -552,13 +551,8 @@ function CommentsController() {
     // mounts later and scrolls to the selected thread itself.
     window.setTimeout(() => scrollListTo(threadId), 50);
 
-  /**
-   * Selects a thread. In Genesis 1 the editor dims around its verse, marks its words and, unless
-   * the thread dialog shows it instead (`isInText` false), shows the thread under the verse with
-   * Previous / Next comment in the editor's bar.
-   */
-  const select = (thread: Thread, isInText = true) => {
-    if (isHeld()) return;
+  /** Shows a thread as {@link select} does, without its check for an unsent reply. */
+  const showThread = (thread: Thread, isInText: boolean) => {
     if (thread.chapter === 1) {
       setSelectedElsewhereId(undefined);
       const verseText = verses[thread.verse - 1] ?? '';
@@ -590,6 +584,15 @@ function CommentsController() {
     if (focus || takeover) showProjectText();
     setSelectedElsewhereId(thread.id);
     goTo({ book: COMBINED_BOOK, chapter: thread.chapter, verse: thread.verse });
+  };
+  /**
+   * Selects a thread. In Genesis 1 the editor dims around its verse, marks its words and, unless
+   * the thread dialog shows it instead (`isInText` false), shows the thread under the verse with
+   * Previous / Next comment in the editor's bar.
+   */
+  const select = (thread: Thread, isInText = true) => {
+    if (isHeld()) return;
+    showThread(thread, isInText);
   };
   const toggleSelect = (thread: Thread, isActive: boolean) => {
     if (!isActive) select(thread);
@@ -1013,7 +1016,12 @@ function CommentsController() {
       onSave={(resolve) => saveListReply(dialogThread, resolve)}
       onSaveChoice={(choice) => saveChoice(dialogThread.id, choice)}
       onReopen={() => reopen(dialogThread.id)}
-      onClose={() => setDialog(undefined)}
+      onClose={() => {
+        // Closing goes back to the thread under its verse, not to the plain text; a discarded
+        // reply has just been dropped, so the move is not checked for one.
+        setDialog(undefined);
+        if (dialogThread.chapter === 1) showThread(dialogThread, true);
+      }}
     />
   );
 }
@@ -1155,15 +1163,25 @@ function CommentsListPanel() {
             </Tooltip>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>{STRINGS.edit}</DropdownMenuLabel>
-              <DropdownMenuItem disabled={!listed.length} onSelect={() => copy(copyText(listed))}>
-                {STRINGS.copyAll}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={!selectedThread}
-                onSelect={() => selectedThread && copy(copyText([selectedThread]))}
+              <WithReason
+                reason={listed.length ? undefined : STRINGS.noCommentsListed}
+                className="tw:block"
               >
-                {STRINGS.copySelected}
-              </DropdownMenuItem>
+                <DropdownMenuItem disabled={!listed.length} onSelect={() => copy(copyText(listed))}>
+                  {STRINGS.copyAll}
+                </DropdownMenuItem>
+              </WithReason>
+              <WithReason
+                reason={selectedThread ? undefined : STRINGS.noCommentSelected}
+                className="tw:block"
+              >
+                <DropdownMenuItem
+                  disabled={!selectedThread}
+                  onSelect={() => selectedThread && copy(copyText([selectedThread]))}
+                >
+                  {STRINGS.copySelected}
+                </DropdownMenuItem>
+              </WithReason>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
               <DropdownMenuSub>
@@ -1220,7 +1238,9 @@ function CommentsListPanel() {
                 {STRINGS.waiting(waiting.length)}
               </Button>
             </TooltipTrigger>
-            <TooltipContent className="tw:max-w-xs">{STRINGS.waitingTooltip}</TooltipContent>
+            <TooltipContent side="left" className="tw:max-w-xs">
+              {STRINGS.waitingTooltip}
+            </TooltipContent>
           </Tooltip>
         </div>
       )}
