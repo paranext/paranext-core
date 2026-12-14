@@ -47,6 +47,7 @@ For types used across more than one extension or process:
 ### API Surface TSDoc Quality
 - For each cross-boundary symbol (see "Undocumented Public API" above for what counts), verify the TSDoc / `///` XML doc satisfies the [API Surface TSDoc Requirements in Code-Style-Guide.md](../../.context/standards/Code-Style-Guide.md#api-surface-tsdoc-requirements) — purpose sentence, `@param` per parameter, `@returns` (including sentinels/edge cases), `@example` for non-trivial APIs, and documented preconditions/failure modes. The doc must stand on its own.
 - **Missing required TSDoc content on cross-boundary surface = warning**
+- The experimental marker (item 7 of those requirements) is checked by "Experimental by Default" below; don't report it here too.
 
 ### Experimental by Default
 - Every public API the PR adds that code in another repo can import or call — the cross-boundary surface above (a `src/shared/` export counts when it reaches a `@papi/` module or augments `papi-shared-types`) plus C#-registered network objects, data providers and request handlers — including a new member or parameter on an existing stable declaration, is marked experimental in the form its surface takes, per [Experimental APIs in Paranext-Core-Patterns.md](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis), which says which marker each surface and a new parameter take.

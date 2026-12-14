@@ -92,5 +92,6 @@ throws anyway, from somewhere else.
 the root `npm run build` does not rebuild them. A source change in either package that is not
 accompanied by `npm run build:pbu` / `npm run build:pbr` and a committed `dist/` **does not ship**,
 and the `Library dist current` check fails a PR whose `dist/` is stale. `platform-bible-react` imports
-`platform-bible-utils` (it does not bundle it), but its build and type bundle read the utilities
+`platform-bible-utils` (it bundles only the `platform-bible-utils/experimental` modules it
+imports), but its build and type bundle read the utilities
 library's built `dist/`, so rebuild `platform-bible-utils` before `platform-bible-react`.

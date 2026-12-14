@@ -56,7 +56,7 @@ Steps:
 - Changed behavior for existing valid inputs (even if signature unchanged)
 - Non-backward-compatible default value changes
 
-Removing or reshaping API that is marked experimental (see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis)) is not breaking: flag it as Minor, only so consumers in other repos can be told. An `@experimental` note on a function that names one parameter covers that parameter only. Exception: a symbol graduated to `src/index.ts` while dropped from `src/experimental.ts` in the same change, instead of kept there for the transition the standard describes, is Important.
+Removing or reshaping API that is marked experimental (see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis)) is not breaking: flag it as Minor, only so consumers in other repos can be told. A parameter counts as experimental when its `@param` text or its wire `summary` (`[EXPERIMENTAL] ` prefix) marks it; on existing API, an `@experimental` note on the function that names one parameter is also accepted and covers that parameter only. Exception: a symbol graduated to `src/index.ts` while dropped from `src/experimental.ts` in the same change, instead of kept there for the transition the standard describes, is Important.
 
 **Non-breaking** (no breaking-change flag; still subject to the experimental check below):
 
@@ -67,7 +67,7 @@ Removing or reshaping API that is marked experimental (see [Experimental APIs](.
 **Other concerns** (flag as Important or Minor):
 
 - New APIs: review for necessity, clarity, duplication of existing APIs
-- New APIs — including a new member or parameter on an existing stable declaration — not marked experimental in the form their surface takes, without a stated reason the author is very confident in them — new API is experimental by default; see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis) for each surface's marker
+- New APIs — including a new member or parameter on an existing stable declaration — not marked experimental in the form their surface takes, without a stated reason the author is very confident in them — new API is experimental by default; see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis) for each surface's marker. For a new parameter on a stable function or method, a function-level `@experimental` or method-wide `'x-experimental'` is the wrong form (Minor): it marks the whole stable API experimental
 - APIs that should be deprecated (with JSDoc `@deprecated`) rather than deleted
 
 **Priority 2 — Correctness**

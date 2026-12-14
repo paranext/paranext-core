@@ -9993,13 +9993,6 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - **Promote with the experimental barrel kept as a deprecated re-export.** Rejected: that entry
     point's own header declares no stability guarantee and promises no deprecation cycle, so the
     shim would buy nothing while putting the component in two bundles.
-- **Amended 2026-12-11 (`adr-new-api-experimental-by-default`):** the second rejected alternative
-  is now the graduation path, and neither of its rejection reasons holds. The kept `/experimental`
-  export buys importers in other repos a release to move instead of breaking on the day the API is
-  declared stable. The library build puts a module both entry points use in a shared chunk, so the
-  runtime code is not duplicated; only its `.d.ts` declaration is repeated. When `ProjectSelector`
-  is promoted, it is exported from both entry points for at least a release. Keeping it on
-  `experimental` until its shape settles is unchanged.
 - **Consequences:** Consumers import from `platform-bible-react/experimental` and accept the
   no-guarantee contract, which is what they already did. Renames and prop reshapes stay free until
   promotion. Promotion becomes its own work item, whose entry criterion is that a consumer can be
@@ -10015,6 +10008,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   and should be settled before promotion: read-only is consumer-derived through
   `renderProjectIndicator`, which leaves the row tooltip unable to explain the padlock to sighted
   pointer users.
+- **Amended 2026-12-11 (`adr-new-api-experimental-by-default`):** the second rejected alternative
+  is now the graduation path, and neither of its rejection reasons holds. The kept `/experimental`
+  export buys importers in other repos a release to move instead of breaking on the day the API is
+  declared stable. The library build puts a module both entry points use in a shared chunk, so
+  exporting it from both does not duplicate its runtime code; only its `.d.ts` declaration is
+  repeated. When `ProjectSelector` is promoted, it is exported from both entry points for at least a
+  release. Keeping it on `experimental` until its shape settles is unchanged.
 
 ## adr-project-titles-from-one-formatter: Per-project titles are built by one shared formatter, reached through a papi resolver and a matching hook
 
