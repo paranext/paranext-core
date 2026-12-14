@@ -51,7 +51,6 @@ import { newProjectBet } from './combined/bets/new-project.bet';
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
   exegeticalBet,
-  // Biblical terms goes last in column 3; the Checking Assistant follows Comments.
   biblicalTermsBet,
   checkingAssistantBet,
   versionHistoryBet,

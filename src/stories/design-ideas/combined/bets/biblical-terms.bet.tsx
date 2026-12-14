@@ -22,7 +22,7 @@ export const biblicalTermsBet: CombinedBet = {
   tabs: [
     {
       column: 'resources',
-      isLast: true,
+      insertsAfterWebViewType: 'platformLexicalTools.dictionary',
       tab: {
         id: TAB_ID,
         tabTitle: 'Biblical terms',
