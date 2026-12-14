@@ -638,9 +638,9 @@ jobs:
           #   shortcuts, and the demo editor stylesheets the extension imports by path. Other shared
           #   components, hooks and primitives it uses do not trigger the editor list.
           # The list over-matches on purpose: running the editor list when it was not needed costs
-          # only time, while skipping it lets an editor break through unchecked. Test and story files in the listed folders count too, the project data
-          # provider folder also holds the finder's model, and the C# project file changes for any
-          # dependency.
+          # only time, while skipping it lets an editor break through unchecked. So test and story
+          # files in the listed folders count too, the project data provider folder also holds the
+          # finder's model, and the C# project file changes for any dependency.
           editor_paths=()
           editor_paths+=('extensions/src/platform-scripture-editor/')
           editor_paths+=('dev-packages\.json$')
