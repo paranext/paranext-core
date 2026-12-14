@@ -22,6 +22,19 @@ export function packageNameFromPatchFile(patchFile: string): string {
 }
 
 /**
+ * The folders, relative to the repository root, any of which being a symbolic link puts the
+ * installed package beyond a link: `node_modules` itself, the `@scope` folder of a scoped package,
+ * and the package folder.
+ */
+export function symlinkCandidatePaths(packageName: string): string[] {
+  const parts = packageName.split('/');
+  return [
+    'node_modules',
+    ...parts.map((_part, index) => ['node_modules', ...parts.slice(0, index + 1)].join('/')),
+  ];
+}
+
+/**
  * Lists the patch files whose changes are not present in the installed packages.
  *
  * `git apply --reverse --check` succeeds exactly when the patch's resulting content is on disk, so

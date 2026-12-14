@@ -3,7 +3,11 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { vi } from 'vitest';
-import { findUnappliedPatches, packageNameFromPatchFile } from './check-patches-applied.util';
+import {
+  findUnappliedPatches,
+  packageNameFromPatchFile,
+  symlinkCandidatePaths,
+} from './check-patches-applied.util';
 
 describe('packageNameFromPatchFile', () => {
   it('restores a scoped package name', () => {
@@ -20,6 +24,20 @@ describe('packageNameFromPatchFile', () => {
 
   it('handles a plain package', () => {
     expect(packageNameFromPatchFile('rc-dock+3.3.2.patch')).toBe('rc-dock');
+  });
+});
+
+describe('symlinkCandidatePaths', () => {
+  it('starts at node_modules itself, which may be a link, then the package folder', () => {
+    expect(symlinkCandidatePaths('rc-dock')).toEqual(['node_modules', 'node_modules/rc-dock']);
+  });
+
+  it('includes the scope folder of a scoped package', () => {
+    expect(symlinkCandidatePaths('@radix-ui/react-focus-scope')).toEqual([
+      'node_modules',
+      'node_modules/@radix-ui',
+      'node_modules/@radix-ui/react-focus-scope',
+    ]);
   });
 });
 
@@ -68,6 +86,7 @@ describe('findUnappliedPatches', () => {
     expect(result).toEqual({ unapplied: [], gitMissing: false, skipped: [] });
     expect(runGit).toHaveBeenCalledTimes(1);
   });
+
   it('reports a patch whose reverse check fails', () => {
     const result = findUnappliedPatches(
       '/repo',

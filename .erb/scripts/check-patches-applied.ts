@@ -16,6 +16,7 @@ const path = require('path');
 const {
   findUnappliedPatches,
   packageNameFromPatchFile,
+  symlinkCandidatePaths,
 } = require('./check-patches-applied.util.ts');
 
 function resolveRepoRoot(): string {
@@ -29,15 +30,13 @@ function resolveRepoRoot(): string {
     : fallback;
 }
 
-/** Whether `node_modules/<package>` or its `@scope` folder is a symbolic link; absent is not. */
+/** Whether `node_modules`, the package's `@scope` folder or its folder is a symbolic link. */
 function isSymlinkedPackage(repoRoot: string, packageName: string): boolean {
-  const parts = packageName.split('/');
-  return parts.some((_part, index) => {
+  return symlinkCandidatePaths(packageName).some((candidate: string) => {
     try {
-      return fs
-        .lstatSync(path.join(repoRoot, 'node_modules', ...parts.slice(0, index + 1)))
-        .isSymbolicLink();
+      return fs.lstatSync(path.join(repoRoot, candidate)).isSymbolicLink();
     } catch {
+      // A missing folder is not a link
       return false;
     }
   });
@@ -61,7 +60,7 @@ function main(): void {
 
   skipped.forEach((patchFile: string) => {
     console.warn(
-      `patches/${patchFile} could not be checked because the folder of ${packageNameFromPatchFile(patchFile)} in node_modules is a symbolic link.`,
+      `patches/${patchFile}: not verified, node_modules/${packageNameFromPatchFile(patchFile)} is behind a symbolic link.`,
     );
   });
 
