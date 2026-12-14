@@ -1,0 +1,197 @@
+/**
+ * Biblical terms in full screen: a dialog the size of the window with the terms table on top, the
+ * selected term's occurrences below it, and the term's rendering comments to the side. The table is
+ * the tab's own (the tab passes it in), so filters, renderings and denials are the same in both;
+ * the occurrences show here instead of taking over the project editor's place.
+ */
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from 'platform-bible-react';
+import { MessageSquarePlus } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
+import { COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import { useCommentsLive } from './comments-live.store';
+import { shortDate } from './comments-data';
+import { findTerm } from './biblical-terms-data';
+import {
+  BiblicalTermOccurrences,
+  OccurrencesActions,
+  OccurrencesTitle,
+} from './biblical-terms-occurrences';
+
+const STRINGS = {
+  title: 'Biblical terms',
+  description:
+    'The terms table, the selected term’s occurrences below it and its rendering comments beside them.',
+  comments: 'Rendering comments',
+  addComment: 'Add comment',
+  noTerm: 'Select a term in the table to see its occurrences.',
+  noComments: 'No comments on this term’s verses yet.',
+  resolved: 'Resolved',
+  openThread: 'Open this comment',
+  commentOn: 'Comment on {ref}',
+};
+
+const fill = (template: string, values: Record<string, string | number>) =>
+  template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
+
+/**
+ * The comment threads on the term's verses, read-only: each thread's reference and its comments
+ * (author, date, text). Clicking a thread opens it in the comment dialog.
+ */
+function RenderingComments({
+  termId,
+  onOpenThread,
+  onAddComment,
+}: {
+  termId: string | undefined;
+  onOpenThread: (verse: number, threadId: string) => void;
+  onAddComment: () => void;
+}) {
+  const live = useCommentsLive();
+  const summaries = useCommentSummaries();
+  const term = termId ? findTerm(termId) : undefined;
+  const termVerses = term?.verses ?? [];
+  // The Comments bet publishes its threads while it is mounted; until then only the summaries are
+  // known, so each thread shows as its reference alone.
+  const threads = live
+    ? live.threads
+        .filter(
+          (thread) => thread.chapter === COMBINED_CHAPTER && termVerses.includes(thread.verse),
+        )
+        .map((thread) => ({
+          id: thread.id,
+          verse: thread.verse,
+          isResolved: thread.status === 'Resolved',
+          comments: thread.comments.filter((comment) => comment.contents),
+        }))
+    : termVerses.flatMap((verse) =>
+        threadsOnVerse(summaries, COMBINED_CHAPTER, verse).map((thread) => ({
+          id: thread.id,
+          verse,
+          isResolved: thread.isResolved,
+          comments: [],
+        })),
+      );
+  return (
+    <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col">
+      <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:justify-between tw:gap-2 tw:border-b tw:px-3">
+        <span className="tw:text-sm tw:font-semibold">{STRINGS.comments}</span>
+        <span className="tw:inline-flex" title={term ? undefined : STRINGS.noTerm}>
+          <Button variant="outline" size="sm" disabled={!term} onClick={onAddComment}>
+            <MessageSquarePlus />
+            {STRINGS.addComment}
+          </Button>
+        </span>
+      </div>
+      <div className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-auto tw:p-3">
+        {term && threads.length === 0 && (
+          <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">{STRINGS.noComments}</p>
+        )}
+        {threads.map((thread) => (
+          <button
+            key={thread.id}
+            type="button"
+            title={STRINGS.openThread}
+            onClick={() => onOpenThread(thread.verse, thread.id)}
+            className="tw:block tw:w-full tw:rounded-lg tw:border tw:p-2 tw:text-start tw:hover:bg-muted/60 tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none"
+          >
+            <span className="tw:flex tw:items-center tw:gap-2 tw:text-xs tw:font-medium tw:text-muted-foreground">
+              {thread.comments.length
+                ? verseRef(thread.verse)
+                : fill(STRINGS.commentOn, { ref: verseRef(thread.verse) })}
+              {thread.isResolved && <Badge variant="muted">{STRINGS.resolved}</Badge>}
+            </span>
+            {thread.comments.map((comment) => (
+              <span key={comment.id} className="tw:mt-1.5 tw:block tw:text-sm">
+                <span className="tw:text-xs tw:text-muted-foreground">
+                  <b className="tw:font-semibold tw:text-foreground">{comment.user}</b> ·{' '}
+                  {shortDate(comment.date)}
+                </span>
+                <span className="tw:block tw:whitespace-pre-wrap">{comment.contents}</span>
+              </span>
+            ))}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function BiblicalTermsFullScreen({
+  isOpen,
+  onClose,
+  termId,
+  termsTable,
+  onOpenThread,
+  onAddComment,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  /** The selected term, whose occurrences and comments show. */
+  termId: string | undefined;
+  /** The tab's caption and terms table. */
+  termsTable: ReactNode;
+  onOpenThread: (verse: number, threadId: string) => void;
+  onAddComment: () => void;
+}) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="tw:flex tw:h-[calc(100vh-2rem)] tw:w-[calc(100vw-2rem)] tw:max-w-none tw:flex-col tw:gap-0 tw:p-0 tw:sm:max-w-none">
+        <DialogHeader className="tw:border-b tw:px-4 tw:py-3 tw:pe-12">
+          <DialogTitle>{STRINGS.title}</DialogTitle>
+          <DialogDescription className="tw:sr-only">{STRINGS.description}</DialogDescription>
+        </DialogHeader>
+        <ResizablePanelGroup orientation="horizontal" className="tw:min-h-0 tw:flex-1">
+          <ResizablePanel id="biblical-terms-full-screen-main" defaultSize={74} minSize={40}>
+            <ResizablePanelGroup orientation="vertical">
+              <ResizablePanel id="biblical-terms-full-screen-table" defaultSize={55} minSize={20}>
+                {termsTable}
+              </ResizablePanel>
+              <ResizableHandle withHandle />
+              <ResizablePanel
+                id="biblical-terms-full-screen-occurrences"
+                defaultSize={45}
+                minSize={15}
+              >
+                {termId ? (
+                  <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col">
+                    <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3">
+                      <span className="tw:min-w-0 tw:flex-1 tw:truncate">
+                        <OccurrencesTitle termId={termId} />
+                      </span>
+                      <OccurrencesActions termId={termId} />
+                    </div>
+                    <div className="tw:min-h-0 tw:flex-1">
+                      <BiblicalTermOccurrences key={termId} termId={termId} />
+                    </div>
+                  </div>
+                ) : (
+                  <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noTerm}</p>
+                )}
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </ResizablePanel>
+          <ResizableHandle withHandle />
+          <ResizablePanel id="biblical-terms-full-screen-comments" defaultSize={26} minSize={15}>
+            <RenderingComments
+              termId={termId}
+              onOpenThread={onOpenThread}
+              onAddComment={onAddComment}
+            />
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </DialogContent>
+    </Dialog>
+  );
+}

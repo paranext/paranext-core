@@ -16,7 +16,8 @@ export const biblicalTermsBet: CombinedBet = {
     'Major Biblical Terms ▾” filter the list (try Guessed renderings, Missing renderings or Current ' +
     'verse), the field finds terms by gloss, and ⋮ holds Undo, Redo and the View items: ' +
     'Comparative texts…, Find by (gloss, Hebrew/Greek term, transliteration or renderings), ' +
-    'Transliterate terms and Show definition. Comparative texts… opens Select Texts; each text ' +
+    'Transliterate terms and Show definition. Full screen opens the terms table in a window-sized ' +
+    'dialog, with the selected term’s occurrences below it and its rendering comments beside them. Comparative texts… opens Select Texts; each text ' +
     'chosen (NIV, WEB, HNF2) adds a “Renderings <name>” column. Comments opens a term’s ' +
     'rendering discussion in a comment dialog and Edit opens Edit renderings: text buttons under ' +
     'the selected term in a narrow column, icon buttons at the start of each row in the table ' +

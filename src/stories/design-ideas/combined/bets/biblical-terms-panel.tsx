@@ -38,6 +38,7 @@ import {
   CircleCheck,
   CircleX,
   EllipsisVertical,
+  Maximize2,
   MessageSquare,
   Pencil,
   Search,
@@ -54,6 +55,7 @@ import {
   useState,
 } from 'react';
 import {
+  type CardSelection,
   cardSelectionClassName,
   useCardSelection,
   useCombinedEditor,
@@ -78,6 +80,7 @@ import {
 } from './biblical-terms-occurrences';
 import { EditRenderingsDialog } from './biblical-terms-edit-renderings';
 import { ComparativeTextsDialog } from './biblical-terms-comparative-texts';
+import { BiblicalTermsFullScreen } from './biblical-terms-full-screen';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 
 /** From this width (of the tab's own content) the terms show as a table. */
@@ -97,6 +100,7 @@ const STRINGS = {
   nothingToUndo: 'Nothing to undo yet',
   nothingToRedo: 'Nothing to redo',
   comparativeTexts: 'Comparative texts…',
+  fullScreen: 'Full screen',
   findBy: 'Find by',
   transliterate: 'Transliterate terms',
   showDefinition: 'Show definition',
@@ -247,6 +251,10 @@ function FilterItem({
 
 type RowProps = {
   term: BiblicalTerm;
+  /** Starts each row's element id, so the tab's list and the full-screen table can both show. */
+  idPrefix: string;
+  /** In the full-screen table, whether the row is the selected term; the tab leaves it out. */
+  isSelected?: boolean;
   snap: TermsSnapshot;
   verses: readonly string[];
   comparativeTexts: readonly ComparativeText[];
@@ -263,6 +271,15 @@ type RowProps = {
   /** Opens Edit renderings for the term. */
   onEdit: () => void;
 };
+
+/**
+ * A row's selection: in the tab, the editor's (the term whose occurrences show, or showed last); in
+ * the full-screen table, whether it is the selected term.
+ */
+function rowSelection(editorSelection: CardSelection, isSelected: boolean | undefined) {
+  if (isSelected === undefined) return editorSelection;
+  return isSelected ? 'active' : undefined;
+}
 
 /** Keeps a click or double-click on a row's own button from reaching the row. */
 const stopAtButton = (event: MouseEvent) => event.stopPropagation();
@@ -404,6 +421,8 @@ function comparativeRenderings(text: ComparativeText, termId: string): string {
  */
 function NarrowTermRow({
   term,
+  idPrefix,
+  isSelected,
   snap,
   verses,
   comparativeTexts,
@@ -416,14 +435,14 @@ function NarrowTermRow({
   onComments,
   onEdit,
 }: RowProps) {
-  const selection = useCardSelection(BIBLICAL_TERMS_OWNER, term.id);
+  const selection = rowSelection(useCardSelection(BIBLICAL_TERMS_OWNER, term.id), isSelected);
   const counts = termCounts(snap, term, verses);
   const isMissing = counts.ok < counts.all;
   return (
     // The listbox handles the keyboard (arrow keys and Enter); a click opens the term too.
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events
     <div
-      id={`biblical-terms-row-${term.id}`}
+      id={`${idPrefix}${term.id}`}
       data-term-id={term.id}
       role="option"
       tabIndex={-1}
@@ -495,6 +514,8 @@ function NarrowTermRow({
 /** A term on one table row, as the original sketch's table. */
 function WideTermRow({
   term,
+  idPrefix,
+  isSelected,
   snap,
   verses,
   comparativeTexts,
@@ -507,7 +528,7 @@ function WideTermRow({
   onComments,
   onEdit,
 }: RowProps) {
-  const selection = useCardSelection(BIBLICAL_TERMS_OWNER, term.id);
+  const selection = rowSelection(useCardSelection(BIBLICAL_TERMS_OWNER, term.id), isSelected);
   const counts = termCounts(snap, term, verses);
   const isMissing = counts.ok < counts.all;
   const isGuessed = snap.guessedTermIds.includes(term.id);
@@ -534,7 +555,7 @@ function WideTermRow({
     // The table handles the keyboard (arrow keys and Enter); a click opens the term too.
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events
     <tr
-      id={`biblical-terms-row-${term.id}`}
+      id={`${idPrefix}${term.id}`}
       data-term-id={term.id}
       aria-selected={selection === 'active'}
       onClick={onClick}
@@ -610,6 +631,9 @@ export function BiblicalTermsPanel() {
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
   const listRef = useRef<HTMLDivElement>(null);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const fullScreenListRef = useRef<HTMLDivElement>(null);
   const isWide = useIsWide(rootRef);
   const [cursorId, setCursorId] = useState(BIBLICAL_TERMS[0].id);
   const [editTermId, setEditTermId] = useState<string | undefined>(undefined);
@@ -619,6 +643,7 @@ export function BiblicalTermsPanel() {
   const [isComparativeOpen, setIsComparativeOpen] = useState(false);
   const [isTransliterated, setIsTransliterated] = useState(false);
   const [isDefinitionShown, setIsDefinitionShown] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState(false);
   const commentSummaries = useCommentSummaries();
 
   const current = focus ?? takeover;
@@ -661,6 +686,7 @@ export function BiblicalTermsPanel() {
         (!search || includes(findText(term, snap, findBy).toLowerCase(), search))),
   );
   const cursorTermId = shown.some((term) => term.id === cursorId) ? cursorId : shown[0]?.id;
+  const cursorTerm = BIBLICAL_TERMS.find((term) => term.id === cursorTermId);
 
   const openTerm = (termId: string): void => {
     const index = shown.findIndex((term) => term.id === termId);
@@ -698,8 +724,9 @@ export function BiblicalTermsPanel() {
     else openTerm(termId);
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Escape' && activeTermId) {
+  /** The keyboard in the tab's list, or (`isInFullScreen`) in the full-screen table. */
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>, isInFullScreen: boolean) => {
+    if (event.key === 'Escape' && activeTermId && !isInFullScreen) {
       event.preventDefault();
       showProjectText();
       return;
@@ -707,7 +734,7 @@ export function BiblicalTermsPanel() {
     // Enter on a row's own button (its note) is that button's, not the list's.
     if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
       event.preventDefault();
-      if (cursorTermId) toggleTerm(cursorTermId);
+      if (cursorTermId && !isInFullScreen) toggleTerm(cursorTermId);
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -717,22 +744,23 @@ export function BiblicalTermsPanel() {
     const next =
       shown[Math.max(0, Math.min(shown.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))];
     setCursorId(next.id);
-    // While a term's occurrences show, the arrow keys move them to the next term.
-    if (activeTermId) openTerm(next.id);
-    listRef.current
+    // While a term's occurrences show in the editor's place, the arrow keys move them to the next
+    // term; the full-screen dialog shows the selected term's own.
+    if (activeTermId && !isInFullScreen) openTerm(next.id);
+    (isInFullScreen ? fullScreenListRef : listRef).current
       ?.querySelector(`[data-term-id="${next.id}"]`)
       ?.scrollIntoView({ block: 'nearest' });
   };
 
   /**
    * The term's rendering discussion, in a comment dialog over the tab: the first verse's comments
-   * (its first unresolved thread), or a new comment there.
+   * (its first unresolved thread), or (when it has none, or `isNew`) a new comment there.
    */
-  const openTermComments = (term: BiblicalTerm) => {
+  const openTermComments = (term: BiblicalTerm, isNew = false) => {
     setCursorId(term.id);
     const verse = term.verses[0];
     const threads = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse);
-    if (threads.length > 0) {
+    if (threads.length > 0 && !isNew) {
       const thread = threads.find((candidate) => !candidate.isResolved) ?? threads[0];
       requestComments({ kind: 'dialog', chapter: COMBINED_CHAPTER, verse, threadId: thread.id });
       return;
@@ -749,20 +777,22 @@ export function BiblicalTermsPanel() {
     });
   };
 
-  const rowProps = (term: BiblicalTerm) => ({
+  const rowProps = (term: BiblicalTerm, isInFullScreen: boolean) => ({
     term,
+    idPrefix: isInFullScreen ? 'biblical-terms-full-screen-row-' : 'biblical-terms-row-',
+    isSelected: isInFullScreen ? term.id === cursorTermId : undefined,
     snap,
     verses,
     comparativeTexts,
     isTransliterated,
     isDefinitionShown,
     isCursor: term.id === cursorTermId,
-    onClick: () => toggleTerm(term.id),
+    onClick: () => (isInFullScreen ? setCursorId(term.id) : toggleTerm(term.id)),
     // A double-click's two clicks toggle the term open and closed again; keep its occurrences
     // showing behind the dialog.
     onDoubleClick: () => {
       setCursorId(term.id);
-      openTerm(term.id);
+      if (!isInFullScreen) openTerm(term.id);
       setEditTermId(term.id);
     },
     commentCount: threadsOnVerse(commentSummaries, COMBINED_CHAPTER, term.verses[0]).length,
@@ -784,264 +814,291 @@ export function BiblicalTermsPanel() {
     </WithReason>
   );
 
-  return (
-    <div
-      ref={rootRef}
-      className="tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground"
-    >
-      <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
-        {/* The caption: the terms filter, the range and the biblical terms list as dropdowns, and
+  /** The caption, the terms and the status line: in the tab, or always as a table in full screen. */
+  const renderTerms = (isInFullScreen: boolean) => {
+    const asTable = isInFullScreen || isWide;
+    const { idPrefix } = rowProps(BIBLICAL_TERMS[0], isInFullScreen);
+    return (
+      <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground">
+        <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
+          {/* The caption: the terms filter, the range and the biblical terms list as dropdowns, and
             Clear filters while they differ from the start. Narrow, it takes a row of its own. */}
-        <div
-          role="group"
-          aria-label={STRINGS.filters}
-          className="tw:flex tw:min-w-0 tw:items-center tw:gap-1"
-        >
-          <span className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
-            <DropdownMenu>
-              <FilterChipTrigger name={STRINGS.termsFilter} value={termsLabel} />
-              <DropdownMenuContent align="start">
-                {TERMS_FILTERS.map((filter) => (
-                  <FilterItem
-                    key={filter.id}
-                    label={filter.label}
-                    isChecked={filters.terms === filter.id}
-                    onSelect={() => setFilters({ ...filters, terms: filter.id })}
-                  />
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
-              ·
+          <div
+            role="group"
+            aria-label={STRINGS.filters}
+            className="tw:flex tw:min-w-0 tw:items-center tw:gap-1"
+          >
+            <span className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
+              <DropdownMenu>
+                <FilterChipTrigger name={STRINGS.termsFilter} value={termsLabel} />
+                <DropdownMenuContent align="start">
+                  {TERMS_FILTERS.map((filter) => (
+                    <FilterItem
+                      key={filter.id}
+                      label={filter.label}
+                      isChecked={filters.terms === filter.id}
+                      onSelect={() => setFilters({ ...filters, terms: filter.id })}
+                    />
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
+                ·
+              </span>
+              <DropdownMenu>
+                <FilterChipTrigger name={STRINGS.rangeFilter} value={rangeLabel} />
+                <DropdownMenuContent align="start">
+                  {RANGES.map((range) => (
+                    <FilterItem
+                      key={range.id}
+                      label={range.label}
+                      isChecked={filters.range === range.id}
+                      disabledReason={range.disabledReason}
+                      onSelect={() => setFilters({ ...filters, range: range.id })}
+                    />
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
+                ·
+              </span>
+              <DropdownMenu>
+                <FilterChipTrigger name={STRINGS.listFilter} value={LISTS[0].label} />
+                <DropdownMenuContent align="start">
+                  {LISTS.map((list) => (
+                    <FilterItem
+                      key={list.id}
+                      label={list.label}
+                      isChecked={list.id === LISTS[0].id}
+                      disabledReason={list.disabledReason}
+                      onSelect={() => {}}
+                    />
+                  ))}
+                  <DropdownMenuSeparator />
+                  <WithReason reason={STRINGS.notInSketch}>
+                    <DropdownMenuItem disabled>{STRINGS.openList}</DropdownMenuItem>
+                  </WithReason>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {isFiltered && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="tw:size-6 tw:shrink-0"
+                      aria-label={STRINGS.clearFilters}
+                      onClick={() => setFilters(FIRST_FILTERS)}
+                    >
+                      <X className="tw:size-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{STRINGS.clearFilters}</TooltipContent>
+                </Tooltip>
+              )}
             </span>
+          </div>
+          <div className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
+            <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
+            <Input
+              className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
+              placeholder={fill(STRINGS.find, { what: findByLabel })}
+              aria-label={fill(STRINGS.find, { what: findByLabel })}
+              title={fill(STRINGS.find, { what: findByLabel })}
+              value={filters.search}
+              onChange={(event) => setFilters({ ...filters, search: event.target.value })}
+            />
+          </div>
+          <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
             <DropdownMenu>
-              <FilterChipTrigger name={STRINGS.rangeFilter} value={rangeLabel} />
-              <DropdownMenuContent align="start">
-                {RANGES.map((range) => (
-                  <FilterItem
-                    key={range.id}
-                    label={range.label}
-                    isChecked={filters.range === range.id}
-                    disabledReason={range.disabledReason}
-                    onSelect={() => setFilters({ ...filters, range: range.id })}
-                  />
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
-              ·
-            </span>
-            <DropdownMenu>
-              <FilterChipTrigger name={STRINGS.listFilter} value={LISTS[0].label} />
-              <DropdownMenuContent align="start">
-                {LISTS.map((list) => (
-                  <FilterItem
-                    key={list.id}
-                    label={list.label}
-                    isChecked={list.id === LISTS[0].id}
-                    disabledReason={list.disabledReason}
-                    onSelect={() => {}}
-                  />
-                ))}
-                <DropdownMenuSeparator />
-                <WithReason reason={STRINGS.notInSketch}>
-                  <DropdownMenuItem disabled>{STRINGS.openList}</DropdownMenuItem>
-                </WithReason>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {isFiltered && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="tw:size-6 tw:shrink-0"
-                    aria-label={STRINGS.clearFilters}
-                    onClick={() => setFilters(FIRST_FILTERS)}
-                  >
-                    <X className="tw:size-3.5" />
-                  </Button>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="tw:size-8"
+                      aria-label={STRINGS.viewOptions}
+                      // Keep the words selected in the occurrences for Add rendering: a mouse-down
+                      // on the button would otherwise clear them first.
+                      onMouseDown={(event) => event.preventDefault()}
+                    >
+                      <EllipsisVertical />
+                    </Button>
+                  </DropdownMenuTrigger>
                 </TooltipTrigger>
-                <TooltipContent>{STRINGS.clearFilters}</TooltipContent>
+                <TooltipContent>{STRINGS.viewOptions}</TooltipContent>
               </Tooltip>
-            )}
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>{STRINGS.edit}</DropdownMenuLabel>
+                <WithReason reason={snap.canUndo ? undefined : STRINGS.nothingToUndo}>
+                  <DropdownMenuItem disabled={!snap.canUndo} onSelect={termsStore.undo}>
+                    {STRINGS.undo}
+                  </DropdownMenuItem>
+                </WithReason>
+                <WithReason reason={snap.canRedo ? undefined : STRINGS.nothingToRedo}>
+                  <DropdownMenuItem disabled={!snap.canRedo} onSelect={termsStore.redo}>
+                    {STRINGS.redo}
+                  </DropdownMenuItem>
+                </WithReason>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
+                {!isInFullScreen && (
+                  <DropdownMenuItem onSelect={() => setIsFullScreen(true)}>
+                    <Maximize2 className="tw:size-4" />
+                    {STRINGS.fullScreen}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => setIsComparativeOpen(true)}>
+                  {STRINGS.comparativeTexts}
+                </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <TextSearch className="tw:size-4" />
+                    {STRINGS.findBy}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={findBy}
+                      onValueChange={(value) =>
+                        setFindBy(FIND_BY.find((option) => option.id === value)?.id ?? 'gloss')
+                      }
+                    >
+                      {FIND_BY.map((option) => (
+                        <DropdownMenuRadioItem key={option.id} value={option.id}>
+                          {option.label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuCheckboxItem
+                  checked={isTransliterated}
+                  onCheckedChange={(checked) => setIsTransliterated(checked === true)}
+                >
+                  {STRINGS.transliterate}
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={isDefinitionShown}
+                  onCheckedChange={(checked) => setIsDefinitionShown(checked === true)}
+                >
+                  {STRINGS.showDefinition}
+                </DropdownMenuCheckboxItem>
+                {notInSketchItem(STRINGS.showSpaces)}
+                {notInSketchItem(STRINGS.showDomains)}
+                {notInSketchItem(STRINGS.alwaysAllOccurrences)}
+                {notInSketchItem(STRINGS.glossLanguage)}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+        {!asTable && shown.length > 0 && (
+          <div
+            aria-hidden
+            className="tw:grid tw:shrink-0 tw:grid-cols-[52px_minmax(0,1fr)] tw:border-b tw:py-1 tw:ps-3 tw:pe-2.5 tw:text-[11.5px] tw:leading-snug tw:font-semibold tw:text-muted-foreground"
+          >
+            <span>{STRINGS.headFound}</span>
+            <span>{STRINGS.headTermGloss}</span>
+            <span className="tw:col-start-2">{STRINGS.headRenderings}</span>
+            {comparativeTexts.map((text) => (
+              <span key={text.shortName} className="tw:col-start-2">
+                {fill(STRINGS.headComparative, { name: text.shortName })}
+              </span>
+            ))}
+          </div>
+        )}
+        {shown.length === 0 && (
+          <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:items-center tw:gap-2 tw:p-6 tw:text-center tw:text-muted-foreground">
+            <p>{STRINGS.noMatches}</p>
+            <Button variant="outline" size="sm" onClick={() => setFilters(FIRST_FILTERS)}>
+              {STRINGS.clearFilters}
+            </Button>
+          </div>
+        )}
+        {shown.length > 0 && asTable && (
+          <div
+            ref={isInFullScreen ? fullScreenListRef : listRef}
+            className="tw:min-h-0 tw:flex-1 tw:overflow-auto"
+          >
+            <Table
+              aria-label={STRINGS.terms}
+              aria-labelledby={undefined}
+              aria-activedescendant={`${idPrefix}${cursorTermId}`}
+              onKeyDown={(event) => handleKeyDown(event, isInFullScreen)}
+              className="tw:group/terms"
+            >
+              <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
+                <tr className="tw:border-b">
+                  <TableHead className="tw:h-8 tw:w-[1%] tw:px-1">
+                    <span className="tw:sr-only">{STRINGS.headActions}</span>
+                  </TableHead>
+                  {[
+                    STRINGS.headFound,
+                    STRINGS.headTerm,
+                    STRINGS.headCategory,
+                    STRINGS.headGloss,
+                    STRINGS.headCounts,
+                    STRINGS.headRenderings,
+                    ...comparativeTexts.map((text) =>
+                      fill(STRINGS.headComparative, { name: text.shortName }),
+                    ),
+                  ].map((heading) => (
+                    <TableHead key={heading} className="tw:h-8 tw:px-2 tw:text-muted-foreground">
+                      {heading}
+                    </TableHead>
+                  ))}
+                </tr>
+              </TableHeader>
+              <TableBody>
+                {shown.map((term) => (
+                  <WideTermRow key={term.id} {...rowProps(term, isInFullScreen)} />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+        {shown.length > 0 && !asTable && (
+          <div
+            ref={isInFullScreen ? fullScreenListRef : listRef}
+            role="listbox"
+            tabIndex={0}
+            aria-label={STRINGS.terms}
+            aria-activedescendant={`${idPrefix}${cursorTermId}`}
+            onKeyDown={(event) => handleKeyDown(event, isInFullScreen)}
+            className="tw:group/terms tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
+          >
+            {shown.map((term) => (
+              <NarrowTermRow key={term.id} {...rowProps(term, isInFullScreen)} />
+            ))}
+          </div>
+        )}
+        <div className="tw:flex tw:shrink-0 tw:justify-between tw:gap-2 tw:border-t tw:px-2.5 tw:py-1 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground">
+          <span className="tw:truncate">
+            {fill(STRINGS.status, { range: rangeLabel, ref: reference })}
+          </span>
+          <span>
+            {shown.length < BIBLICAL_TERMS.length
+              ? fill(STRINGS.filteredCount, { shown: shown.length, count: BIBLICAL_TERMS.length })
+              : fill(STRINGS.termCount, { count: BIBLICAL_TERMS.length })}
           </span>
         </div>
-        <div className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
-          <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
-          <Input
-            className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
-            placeholder={fill(STRINGS.find, { what: findByLabel })}
-            aria-label={fill(STRINGS.find, { what: findByLabel })}
-            title={fill(STRINGS.find, { what: findByLabel })}
-            value={filters.search}
-            onChange={(event) => setFilters({ ...filters, search: event.target.value })}
-          />
-        </div>
-        <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="tw:size-8"
-                    aria-label={STRINGS.viewOptions}
-                    // Keep the words selected in the occurrences for Add rendering: a mouse-down
-                    // on the button would otherwise clear them first.
-                    onMouseDown={(event) => event.preventDefault()}
-                  >
-                    <EllipsisVertical />
-                  </Button>
-                </DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent>{STRINGS.viewOptions}</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>{STRINGS.edit}</DropdownMenuLabel>
-              <WithReason reason={snap.canUndo ? undefined : STRINGS.nothingToUndo}>
-                <DropdownMenuItem disabled={!snap.canUndo} onSelect={termsStore.undo}>
-                  {STRINGS.undo}
-                </DropdownMenuItem>
-              </WithReason>
-              <WithReason reason={snap.canRedo ? undefined : STRINGS.nothingToRedo}>
-                <DropdownMenuItem disabled={!snap.canRedo} onSelect={termsStore.redo}>
-                  {STRINGS.redo}
-                </DropdownMenuItem>
-              </WithReason>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => setIsComparativeOpen(true)}>
-                {STRINGS.comparativeTexts}
-              </DropdownMenuItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <TextSearch className="tw:size-4" />
-                  {STRINGS.findBy}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={findBy}
-                    onValueChange={(value) =>
-                      setFindBy(FIND_BY.find((option) => option.id === value)?.id ?? 'gloss')
-                    }
-                  >
-                    {FIND_BY.map((option) => (
-                      <DropdownMenuRadioItem key={option.id} value={option.id}>
-                        {option.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuCheckboxItem
-                checked={isTransliterated}
-                onCheckedChange={(checked) => setIsTransliterated(checked === true)}
-              >
-                {STRINGS.transliterate}
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={isDefinitionShown}
-                onCheckedChange={(checked) => setIsDefinitionShown(checked === true)}
-              >
-                {STRINGS.showDefinition}
-              </DropdownMenuCheckboxItem>
-              {notInSketchItem(STRINGS.showSpaces)}
-              {notInSketchItem(STRINGS.showDomains)}
-              {notInSketchItem(STRINGS.alwaysAllOccurrences)}
-              {notInSketchItem(STRINGS.glossLanguage)}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
       </div>
-      {!isWide && shown.length > 0 && (
-        <div
-          aria-hidden
-          className="tw:grid tw:shrink-0 tw:grid-cols-[52px_minmax(0,1fr)] tw:border-b tw:py-1 tw:ps-3 tw:pe-2.5 tw:text-[11.5px] tw:leading-snug tw:font-semibold tw:text-muted-foreground"
-        >
-          <span>{STRINGS.headFound}</span>
-          <span>{STRINGS.headTermGloss}</span>
-          <span className="tw:col-start-2">{STRINGS.headRenderings}</span>
-          {comparativeTexts.map((text) => (
-            <span key={text.shortName} className="tw:col-start-2">
-              {fill(STRINGS.headComparative, { name: text.shortName })}
-            </span>
-          ))}
-        </div>
-      )}
-      {shown.length === 0 && (
-        <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:items-center tw:gap-2 tw:p-6 tw:text-center tw:text-muted-foreground">
-          <p>{STRINGS.noMatches}</p>
-          <Button variant="outline" size="sm" onClick={() => setFilters(FIRST_FILTERS)}>
-            {STRINGS.clearFilters}
-          </Button>
-        </div>
-      )}
-      {shown.length > 0 && isWide && (
-        <div ref={listRef} className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
-          <Table
-            aria-label={STRINGS.terms}
-            aria-labelledby={undefined}
-            aria-activedescendant={`biblical-terms-row-${cursorTermId}`}
-            onKeyDown={handleKeyDown}
-            className="tw:group/terms"
-          >
-            <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
-              <tr className="tw:border-b">
-                <TableHead className="tw:h-8 tw:w-[1%] tw:px-1">
-                  <span className="tw:sr-only">{STRINGS.headActions}</span>
-                </TableHead>
-                {[
-                  STRINGS.headFound,
-                  STRINGS.headTerm,
-                  STRINGS.headCategory,
-                  STRINGS.headGloss,
-                  STRINGS.headCounts,
-                  STRINGS.headRenderings,
-                  ...comparativeTexts.map((text) =>
-                    fill(STRINGS.headComparative, { name: text.shortName }),
-                  ),
-                ].map((heading) => (
-                  <TableHead key={heading} className="tw:h-8 tw:px-2 tw:text-muted-foreground">
-                    {heading}
-                  </TableHead>
-                ))}
-              </tr>
-            </TableHeader>
-            <TableBody>
-              {shown.map((term) => (
-                <WideTermRow key={term.id} {...rowProps(term)} />
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-      {shown.length > 0 && !isWide && (
-        <div
-          ref={listRef}
-          role="listbox"
-          tabIndex={0}
-          aria-label={STRINGS.terms}
-          aria-activedescendant={`biblical-terms-row-${cursorTermId}`}
-          onKeyDown={handleKeyDown}
-          className="tw:group/terms tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
-        >
-          {shown.map((term) => (
-            <NarrowTermRow key={term.id} {...rowProps(term)} />
-          ))}
-        </div>
-      )}
-      <div className="tw:flex tw:shrink-0 tw:justify-between tw:gap-2 tw:border-t tw:px-2.5 tw:py-1 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground">
-        <span className="tw:truncate">
-          {fill(STRINGS.status, { range: rangeLabel, ref: reference })}
-        </span>
-        <span>
-          {shown.length < BIBLICAL_TERMS.length
-            ? fill(STRINGS.filteredCount, { shown: shown.length, count: BIBLICAL_TERMS.length })
-            : fill(STRINGS.termCount, { count: BIBLICAL_TERMS.length })}
-        </span>
-      </div>
+    );
+  };
+
+  return (
+    <div ref={rootRef} className="tw:h-full tw:min-h-0">
+      {renderTerms(false)}
+      <BiblicalTermsFullScreen
+        isOpen={isFullScreen}
+        onClose={() => setIsFullScreen(false)}
+        termId={cursorTermId}
+        termsTable={renderTerms(true)}
+        onOpenThread={(verse, threadId) =>
+          requestComments({ kind: 'dialog', chapter: COMBINED_CHAPTER, verse, threadId })
+        }
+        onAddComment={() => cursorTerm && openTermComments(cursorTerm, true)}
+      />
       <EditRenderingsDialog termId={editTermId} onClose={() => setEditTermId(undefined)} />
       <ComparativeTextsDialog
         isOpen={isComparativeOpen}
