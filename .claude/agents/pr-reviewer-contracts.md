@@ -53,8 +53,8 @@ For types used across more than one extension or process:
 - Every public API the PR adds that code in another repo can import or call — the cross-boundary surface above (a `src/shared/` export counts when it reaches a `@papi/` module or augments `papi-shared-types`) plus C#-registered network objects, data providers and request handlers — including a new member or parameter on an existing stable declaration, is marked experimental in the form its surface takes, per [Experimental APIs in Paranext-Core-Patterns.md](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis), which says which marker each surface and a new parameter take.
 - An unmarked addition is acceptable only when the PR description says why the author is very confident the contract will hold.
 - **New public API neither marked experimental nor justified in the PR description = warning**
-- A new parameter on a stable function or method marked with a function-level `@experimental` or a method-wide `'x-experimental'` instead of its own `@param` text and wire `summary` marks the whole stable API experimental.
-- **New parameter marked in the method-wide form = warning**
+- A new member or parameter on a stable surface marked with a container-wide or method-wide marker (a function-level `@experimental` or method-wide `'x-experimental'` for a new parameter, an object-wide `'x-experimental'` for a new method or data type, a whole-PDP flag for a new `projectInterface`, a container-level `@experimental` for a new member) tells consumers the whole stable API is experimental.
+- **New member or parameter marked with a container-wide or method-wide marker = warning**
 
 ### Cross-Language TS<->C# Consistency
 - C# data provider types match their TypeScript counterparts
@@ -80,7 +80,7 @@ Return findings as a JSON array. Each finding must use `"perspective": "contract
 | Undocumented public API on cross-boundary surface | `blocking` |
 | Missing required TSDoc content on cross-boundary surface | `warning` |
 | New public API neither marked experimental nor justified in the PR description | `warning` |
-| New parameter marked in the method-wide form | `warning` |
+| New member or parameter marked with a container-wide or method-wide marker | `warning` |
 | Duplicated/divergent shared type | `warning` |
 | Undocumented public API on internal exports | `warning` |
 | Command naming convention deviation | `suggestion` |

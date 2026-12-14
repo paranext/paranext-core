@@ -99,7 +99,7 @@ security, scope, ux, contracts, tests, architecture, clarity
 
 Then **auto-narrow by changed-file language**:
 
-- If there are **no C# files** (`CS_FILES` and `CS_TEST_FILES` both empty) → drop `architecture`, and drop `contracts` too unless a changed file is on the TypeScript API surface: `lib/platform-bible-react/src/`, `lib/platform-bible-utils/src/`, `lib/papi-dts/`, `src/shared/`, `src/declarations/`, the `@papi/frontend` / `@papi/backend` sources (`src/renderer/hooks/papi-hooks/`, `src/renderer/services/papi-frontend*.ts`, `src/extension-host/services/papi-backend.service.ts`), `extensions/src/*/src/types/`, or `extensions/src/*/contributions/`.
+- If there are **no C# files** (`CS_FILES` and `CS_TEST_FILES` both empty) → drop `architecture`, and drop `contracts` too unless a changed file is on the TypeScript API surface: `lib/platform-bible-react/src/`, `lib/platform-bible-utils/src/`, `lib/papi-dts/`, `src/shared/`, `src/declarations/`, the `@papi/frontend` / `@papi/backend` sources (`src/renderer/hooks/papi-hooks/`, `src/renderer/services/papi-frontend*.ts`, `src/extension-host/services/papi-backend.service.ts`), `src/extension-host/data/`, `extensions/src/*/src/types/`, or `extensions/src/*/contributions/` — or any other change that should regenerate `papi.d.ts`.
 - If there are **no TS/React files** (`TS_FILES`, `TS_TEST_FILES`, `STYLE_FILES` all empty) → drop `ux`.
 
 This keeps the panel relevant: C# changes pull in `contracts` and `architecture`, and API-surface TS changes pull in `contracts`; TS/React changes pull in `ux`. `security`, `scope`, `tests`, and `clarity` always run, so the panel is never empty — a docs-only PR still runs those four.

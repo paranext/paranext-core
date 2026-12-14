@@ -163,7 +163,7 @@ Code at the public **API surface** is read by extension authors using IntelliSen
 4. **`@example`** — for non-trivial functions, hooks, or components
 5. **Preconditions / failure modes** — when the call throws, returns `undefined`, or behaves differently from the naive expectation
 6. **`@deprecated <date> — <replacement>`** when superseding an older API; retain the old export marked deprecated rather than deleting it
-7. **`@experimental` on new API by default** — or, in `platform-bible-react` and `platform-bible-utils`, an export from the `./experimental` entry point. Leave it off only when you are very confident the contract will hold, and say why in the PR description. See [Experimental APIs](Paranext-Core-Patterns.md#experimental-apis)
+7. **`@experimental` on new API by default** — or, in `platform-bible-react` and `platform-bible-utils`, an export from the `./experimental` entry point. For a new parameter on a stable API, say it in the parameter's `@param` text (and an `[EXPERIMENTAL] ` wire `summary`) instead of tagging the function. Leave it off only when you are very confident the contract will hold, and say why in the PR description. See [Experimental APIs](Paranext-Core-Patterns.md#experimental-apis)
 
 ### C# (XML Documentation)
 
@@ -437,7 +437,7 @@ Before creating utility functions:
    - `lib/platform-bible-utils/src/scripture/` — scripture utilities
    - `lib/platform-bible-utils/src/string-util.ts` — string manipulation
    - `lib/platform-bible-utils/src/index.ts` and `src/experimental.ts` — the public exports, stable and experimental
-2. If it exists, use it — import from `platform-bible-utils`. The one exception is `string-util.ts`,
+2. If it exists, use it — import from `platform-bible-utils` (or `platform-bible-utils/experimental` for an experimental export). The one exception is `string-util.ts`,
    whose functions are grapheme-aware replacements for methods `String` already has: those are a
    deliberate choice with a real cost, not a default. See
    [native-string-vs-grapheme-helpers.md](../../.claude/rules/code-quality/native-string-vs-grapheme-helpers.md).
@@ -477,12 +477,12 @@ Adding public API to `platform-bible-utils` is a load-bearing decision. Before c
 
 After adding code to `platform-bible-utils`:
 
-1. Export the new public API from `lib/platform-bible-utils/src/experimental.ts` — new API is experimental by default (see [Experimental APIs](Paranext-Core-Patterns.md#experimental-apis)); use `src/index.ts` only for API you are very confident in.
+1. Export the new public API from `lib/platform-bible-utils/src/experimental.ts` — new API is experimental by default (see [Experimental APIs](Paranext-Core-Patterns.md#experimental-apis)); use `src/index.ts` only for API you are very confident in (and say why in the PR description), or for the type of a new experimental member of a stable export, tagged `@experimental`.
 2. Build (from the repo root), and commit the rebuilt `dist/`:
    ```bash
    npm run build:pbu
    ```
-3. Verify new exports are accessible from the package.
+3. Verify new exports are accessible from the package entry point you exported them from.
 
 ### Unit Tests for Utilities
 

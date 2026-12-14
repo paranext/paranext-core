@@ -453,8 +453,8 @@ Dispatch a general-purpose subagent to run quality checks and fix any issues int
 > Run the following quality checks in this order. Fix any failures that are clearly caused by the in-review changes. Stage all fixes with `git add -A` — do NOT commit; all changes will be committed together in a later step. Report which checks passed, which required auto-fixes, and any unfixable failures.
 >
 > 0. **Library rebuilds (if applicable)** — check whether any in-review changes touched files under `lib/platform-bible-react/` or `lib/platform-bible-utils/`. If so, rebuild those libraries first before running the checks below:
->    - If `lib/platform-bible-react/` has changes: run `npm run build:platform-bible-react`
->    - If `lib/platform-bible-utils/` has changes: run `npm run build:platform-bible-utils`
+>    - If `lib/platform-bible-utils/` has changes: run `npm run build:platform-bible-utils`, then `npm run build:platform-bible-react` (its bundle embeds code it imports through `platform-bible-utils/experimental`)
+>    - If only `lib/platform-bible-react/` has changes: run `npm run build:platform-bible-react`
 >
 > 1. `npm run typecheck`
 > 2. `npm run lint` (run `npm run lint-fix` to auto-fix if it fails)
