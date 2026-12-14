@@ -16,7 +16,6 @@ import {
   MessagesSquare,
   Sparkles,
   Undo2,
-  X,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useState } from 'react';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
@@ -40,7 +39,6 @@ import {
 } from './checking-assistant-store';
 
 const STRINGS = {
-  backToProjectText: 'Back to project text',
   whyTheAssistantAsks: 'Why the Assistant asks',
   setting: 'Setting:',
   otherTranslations: 'Other translations:',
@@ -110,6 +108,7 @@ export function useCheckingSelection(store: CheckingStore) {
         range: { start: result.verse, end: result.verse },
         marks: [{ verse: result.verse, text: result.mark }],
         annotation: <CheckingQuestionCard store={store} resultId={result.id} />,
+        toolbar: <CheckingResultToolbar store={store} result={result} />,
         isUndimmedOnHover: true,
         endsOnClick: 'outsideRange',
       }),
@@ -125,15 +124,66 @@ export function useCheckingSelection(store: CheckingStore) {
   return { open, toggle };
 }
 
+/** The open results before and after one result, in the list's order, wrapping around. */
+function useResultNavigation(store: CheckingStore, result: CheckingResult) {
+  const state = useCheckingState(store);
+  const lists = useCheckingLists(store);
+  const others = lists.shown.filter(
+    (candidate) => candidate.id !== result.id && isOpenResult(state, candidate.id),
+  );
+  const order = (candidate: CheckingResult) => lists.all.indexOf(candidate);
+  const at = order(result);
+  return {
+    remaining: others.length,
+    next: others.find((candidate) => order(candidate) > at) ?? others[0],
+    previous: others.findLast((candidate) => order(candidate) < at) ?? others[others.length - 1],
+  };
+}
+
+/** The editor's bar while a result is open: which result, then Previous and Next. */
+function CheckingResultToolbar({
+  store,
+  result,
+}: {
+  store: CheckingStore;
+  result: CheckingResult;
+}) {
+  const { open } = useCheckingSelection(store);
+  const { remaining, next, previous } = useResultNavigation(store, result);
+  const source = result.kind === 'basic' ? basicCheckName(result.check) : result.lens;
+  return (
+    <>
+      <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-sm tw:font-medium">
+        {verseRef(result.verse)} · {source}
+      </span>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!previous}
+        onClick={() => previous && open(previous)}
+      >
+        <ArrowLeft />
+        {STRINGS.previous}
+      </Button>
+      <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground">
+        {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
+      </span>
+      <Button variant="outline" size="sm" disabled={!next} onClick={() => next && open(next)}>
+        {STRINGS.next}
+        <ArrowRight />
+      </Button>
+    </>
+  );
+}
+
 function Block({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={`tw:block ${className ?? ''}`}>{children}</span>;
 }
 
 function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resultId: string }) {
-  const { verses, setVerseText, showProjectText } = useCombinedEditor();
+  const { verses, setVerseText } = useCombinedEditor();
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);
-  const { open } = useCheckingSelection(store);
   const [isWhyOpen, setIsWhyOpen] = useState(false);
   const commentSummaries = useCommentSummaries();
   const result = resultById(resultId);
@@ -145,15 +195,6 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
   const verseText = verses[result.verse - 1] ?? '';
   const fix = result.kind === 'basic' ? result.fix : result.suggestion;
   const canApplyFix = !!fix && verseText.includes(fix.from);
-  const nextResults = lists.shown.filter(
-    (candidate) => candidate.id !== result.id && isOpenResult(state, candidate.id),
-  );
-  const order = (candidate: CheckingResult) => lists.all.indexOf(candidate);
-  const next =
-    nextResults.find((candidate) => order(candidate) > lists.all.indexOf(result)) ?? nextResults[0];
-  const previous =
-    nextResults.findLast((candidate) => order(candidate) < lists.all.indexOf(result)) ??
-    nextResults[nextResults.length - 1];
   const hasComments = threadsOnVerse(commentSummaries, 1, result.verse).length > 0;
 
   const setAnswer = (value: ResultAnswer) =>
@@ -381,42 +422,9 @@ function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resul
         <ResultChip result={result} />
         <span className="tw:flex-1" />
         <AnswerChip answer={answer} />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={STRINGS.backToProjectText}
-          title={STRINGS.backToProjectText}
-          onClick={showProjectText}
-        >
-          <X />
-        </Button>
       </Block>
       <Block className="tw:font-medium">{result.question}</Block>
       {body}
-      <Block className="tw:flex tw:items-center tw:justify-end tw:gap-2 tw:border-t tw:pt-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!previous}
-          onClick={() => previous && open(previous)}
-        >
-          <ArrowLeft />
-          {STRINGS.previous}
-        </Button>
-        <span className="tw:flex-1" />
-        <span className="tw:text-xs tw:text-muted-foreground">
-          {next ? STRINGS.more(nextResults.length) : STRINGS.noneLeft}
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!next}
-          onClick={() => (next ? open(next) : showProjectText())}
-        >
-          {STRINGS.next}
-          <ArrowRight />
-        </Button>
-      </Block>
     </span>
   );
 }

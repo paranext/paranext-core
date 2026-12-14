@@ -37,10 +37,17 @@ export type ThreadComment = {
   user: string;
   date: string;
   contents: string;
+  /** The text with its bold and italic runs, when it was written with them. */
+  rich?: readonly RichRun[];
+  /** The language the comment is written in, when it is not the project's interface language. */
+  language?: string;
   assignedUser?: string;
   tagAdded?: number;
   status?: 'Todo' | 'Resolved';
 };
+
+/** A stretch of a comment's text with one formatting. */
+export type RichRun = { text: string; isBold?: boolean; isItalic?: boolean };
 
 export type ConflictDetails = {
   /** 'other': Paratext merged it itself (a duplicate verse number and the like); nothing to decide. */
@@ -128,6 +135,33 @@ export function newId(prefix: string) {
 export function canResolve(thread: Thread) {
   return !tagOf(thread.tagId).restricted || creatorOf(thread) === ME;
 }
+
+/**
+ * Why a thread's tag can't be changed, if it can't: a conflict has none, a restricted one is the
+ * creator's.
+ */
+export function tagChangeReason(thread: Thread) {
+  if (thread.type === 'Conflict') return 'A conflict comment’s tag can’t be changed.';
+  if (!canResolve(thread))
+    return `Only the comment’s creator can change the tag of a “${tagOf(thread.tagId).name}” comment.`;
+  return undefined;
+}
+
+/** The languages a comment can be written in. */
+export const LANGUAGES = ['English', 'Hunde'] as const;
+export const DEFAULT_LANGUAGE = 'English';
+
+/**
+ * How changed words are shown in every diff: a comment's changes since it was made, a conflict's
+ * versions.
+ */
+export type DiffStyle = 'blueGray' | 'greenRed' | 'underlineStrike' | 'underlineSuper';
+export const DIFF_STYLES: readonly { id: DiffStyle; label: string }[] = [
+  { id: 'blueGray', label: 'Blue/gray highlight' },
+  { id: 'greenRed', label: 'Green/red highlight' },
+  { id: 'underlineStrike', label: 'Underline/strikethrough' },
+  { id: 'underlineSuper', label: 'Underline/superscript' },
+];
 
 // #region anchors
 

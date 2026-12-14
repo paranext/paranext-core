@@ -417,7 +417,7 @@ export const checkingAssistantBet: CombinedBet = {
   tabs: [
     {
       column: 'resources',
-      isFirst: true,
+      isLast: true,
       tab: {
         id: CHECKING_ASSISTANT_TAB_ID,
         tabTitle: STRINGS.tabTitle,

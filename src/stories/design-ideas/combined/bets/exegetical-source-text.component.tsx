@@ -26,7 +26,12 @@ import {
 } from 'platform-bible-react';
 import { ChevronDown, EllipsisVertical, X } from 'lucide-react';
 import { Fragment, type KeyboardEvent, type ReactNode, useState } from 'react';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import {
+  COMBINED_BOOK,
+  COMBINED_BOOK_NAME,
+  COMBINED_CHAPTER,
+  verseRef,
+} from '../combined-text.data';
 import {
   type Clause,
   clausesOf,
@@ -43,8 +48,10 @@ import {
   type SourceVerse,
   splitByPhrases,
   type TextRun,
+  type WordLocation,
 } from './exegetical-hebrew.data';
 import { selectWord, useExegeticalState } from './exegetical-store';
+import { useCombinedEditor } from '../combined-editor.context';
 
 const STRINGS = {
   show: 'Show',
@@ -96,6 +103,18 @@ type Shown = 'source' | 'both' | 'english';
 
 const SELECTED_WORD_CLASS = 'tw:bg-accent tw:text-accent-foreground tw:ring-1 tw:ring-ring';
 
+/**
+ * Opens a word's entry in the Dictionary and moves the editor to the word's verse. The entry opens
+ * even when the move is refused (an unsent comment holds the editor where it is).
+ */
+function useOpenWord() {
+  const { goTo } = useCombinedEditor();
+  return (location: WordLocation) => {
+    selectWord(location);
+    goTo({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: location.verse });
+  };
+}
+
 function HebrewLine({
   verse,
   selectedIndex,
@@ -103,6 +122,7 @@ function HebrewLine({
   verse: SourceVerse;
   selectedIndex: number | undefined;
 }) {
+  const openWord = useOpenWord();
   return (
     <div dir="rtl" lang="he" className="tw:flex tw:flex-wrap tw:gap-x-1 tw:gap-y-2">
       {verse.words.map((word, index) => (
@@ -113,7 +133,7 @@ function HebrewLine({
           type="button"
           title={STRINGS.wordTitle(word)}
           aria-pressed={selectedIndex === index}
-          onClick={() => selectWord({ verse: verse.verse, index })}
+          onClick={() => openWord({ verse: verse.verse, index })}
           className={`tw:flex tw:flex-col tw:items-center tw:rounded-md tw:px-1 tw:py-0.5 tw:hover:bg-muted ${
             selectedIndex === index ? SELECTED_WORD_CLASS : ''
           }`}
@@ -140,6 +160,7 @@ function EnglishLine({
   verse: SourceVerse;
   selectedIndex: number | undefined;
 }) {
+  const openWord = useOpenWord();
   const runs = splitByPhrases(
     verse.english,
     verse.words.flatMap((word, index) =>
@@ -156,9 +177,7 @@ function EnglishLine({
             key={run.start}
             type="button"
             title={STRINGS.wordTitle(verse.words[run.id])}
-            onClick={() =>
-              run.id !== undefined && selectWord({ verse: verse.verse, index: run.id })
-            }
+            onClick={() => run.id !== undefined && openWord({ verse: verse.verse, index: run.id })}
             className={`tw:rounded-sm tw:underline tw:decoration-muted-foreground/60 tw:decoration-dotted tw:underline-offset-4 tw:hover:bg-muted ${
               selectedIndex === run.id ? SELECTED_WORD_CLASS : ''
             }`}
@@ -198,7 +217,8 @@ type WordProps = {
 
 /** A clickable word, in the source or the English, that opens its entry. */
 function Word({ verse, index, role, isHot, isPicked, onHover, children }: WordProps) {
-  const open = () => selectWord({ verse, index });
+  const openWord = useOpenWord();
+  const open = () => openWord({ verse, index });
   return (
     <span
       role="button"

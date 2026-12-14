@@ -108,7 +108,7 @@ export function SegmentsText({ segments }: { segments: readonly Segment[] }) {
   );
 }
 
-/** A chapter's changed verses as "GEN 1:4, 16" (or "2:2" after the first), a link when it opens. */
+/** A changed chapter as "GEN 1" (or "2" after the first), a link when it opens. */
 function ChapterRefs({
   text,
   target,
@@ -136,26 +136,28 @@ function ChapterRefs({
 }
 
 /**
- * A version's date, person, changes and name, as one row of the history list. With `onOpenRef`, the
- * changed chapters are links; `isNameLineReserved` keeps the name's line even when there is no
- * name, so stepping between named and unnamed versions does not move the line.
+ * What a version changed, by book and chapter only: "Added: GEN 1", "Edited: GEN 1, 2" or no
+ * changes (in chapter scope, just the editor's chapter). A chapter's link goes to its first changed
+ * verse.
  */
-export function VersionSummary({
+function ChangeText({
   version,
   onOpenRef,
-  isNameLineReserved = false,
+  className = '',
 }: {
   version: Version;
   onOpenRef?: (ref: VerseRef) => void;
-  isNameLineReserved?: boolean;
+  className?: string;
 }) {
   const history = useHistoryState();
-  const changes = changesOf(history.versions, version);
-  const isFirst = history.versions[0] === version;
-  let changeText: ReactNode;
-  if (isFirst)
-    changeText = (
-      <span className="tw:text-xs">
+  const { location } = useCombinedEditor();
+  const allChanges = changesOf(history.versions, version);
+  // In chapter scope only the editor's chapter is named, as the list covers only that chapter.
+  const inChapter = allChanges.filter((ref) => ref.chapter === location.chapter);
+  const changes = history.scope === 'chapter' && inChapter.length > 0 ? inChapter : allChanges;
+  if (history.versions[0] === version)
+    return (
+      <span className={`tw:text-xs ${className}`}>
         <span className="tw:text-muted-foreground">{STRINGS.added} </span>
         <ChapterRefs
           text={`${COMBINED_BOOK} 1`}
@@ -164,15 +166,15 @@ export function VersionSummary({
         />
       </span>
     );
-  else if (changes.length > 0)
-    changeText = (
-      <span className="tw:text-xs tw:break-words">
+  if (changes.length > 0)
+    return (
+      <span className={`tw:text-xs tw:break-words ${className}`}>
         <span className="tw:text-muted-foreground">{STRINGS.edited} </span>
         {byChapter(changes).map((group, index) => (
           <Fragment key={group.chapter}>
-            {index > 0 && '; '}
+            {index > 0 && ', '}
             <ChapterRefs
-              text={`${index === 0 ? `${COMBINED_BOOK} ` : ''}${group.chapter}:${group.verses.join(', ')}`}
+              text={`${index === 0 ? `${COMBINED_BOOK} ` : ''}${group.chapter}`}
               target={{ chapter: group.chapter, verse: group.verses[0] }}
               onOpenRef={onOpenRef}
             />
@@ -180,14 +182,46 @@ export function VersionSummary({
         ))}
       </span>
     );
-  else
-    changeText = <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.noChanges}</span>;
+  return (
+    <span className={`tw:text-xs tw:text-muted-foreground ${className}`}>{STRINGS.noChanges}</span>
+  );
+}
 
+function CurrentVersionBadge() {
+  return (
+    <span className="tw:shrink-0 tw:rounded tw:bg-muted tw:px-1.5 tw:text-xs tw:text-muted-foreground">
+      {STRINGS.currentVersion}
+    </span>
+  );
+}
+
+function PersonDot({ user }: { user: string }) {
+  return (
+    <span
+      aria-hidden
+      className="tw:size-2 tw:shrink-0 tw:rounded-full"
+      style={{ backgroundColor: PERSON_COLORS[user] ?? '#64748b' }}
+    />
+  );
+}
+
+/**
+ * A version's date, person, changes and name, as one row of the history list. With `onOpenRef`, the
+ * changed chapters are links.
+ */
+export function VersionSummary({
+  version,
+  onOpenRef,
+}: {
+  version: Version;
+  onOpenRef?: (ref: VerseRef) => void;
+}) {
+  const history = useHistoryState();
   return (
     <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-wrap tw:items-start tw:gap-x-2 tw:gap-y-0.5 tw:text-sm tw:font-normal tw:whitespace-normal">
-      {(version.name || isNameLineReserved) && (
+      {version.name && (
         <span
-          className="tw:min-h-5 tw:min-w-0 tw:basis-full tw:truncate tw:font-semibold"
+          className="tw:min-w-0 tw:basis-full tw:truncate tw:font-semibold"
           title={version.name}
         >
           {version.name}
@@ -197,20 +231,43 @@ export function VersionSummary({
         {formatWhen(version.time)}
       </span>
       <span className="tw:flex tw:w-[7.5rem] tw:shrink-0 tw:items-center tw:gap-1.5 tw:font-medium">
-        <span
-          aria-hidden
-          className="tw:size-2 tw:shrink-0 tw:rounded-full"
-          style={{ backgroundColor: PERSON_COLORS[version.user] ?? '#64748b' }}
-        />
+        <PersonDot user={version.user} />
         <span className="tw:truncate">{version.user}</span>
       </span>
       <span className="tw:flex tw:min-w-[10rem] tw:flex-1 tw:flex-wrap tw:items-start tw:gap-1.5">
-        {isLatestVersion(history, version) && (
-          <span className="tw:shrink-0 tw:rounded tw:bg-muted tw:px-1.5 tw:text-xs tw:text-muted-foreground">
-            {STRINGS.currentVersion}
-          </span>
-        )}
-        {changeText}
+        {isLatestVersion(history, version) && <CurrentVersionBadge />}
+        <ChangeText version={version} onOpenRef={onOpenRef} />
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The version in the middle column's bar, in three lines at most: the name (its line kept even
+ * without a name, so stepping between versions does not move the others), the date and person on
+ * one line (the person's name drops out, leaving the dot, when there is no room), and the changes
+ * with the Current version badge after them.
+ */
+function HeadlineSummary({ version }: { version: Version }) {
+  const history = useHistoryState();
+  return (
+    <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:text-sm tw:font-normal">
+      <span className="tw:min-h-5 tw:truncate tw:font-semibold" title={version.name}>
+        {version.name}
+      </span>
+      <span className="tw:@container tw:flex tw:min-w-0 tw:items-center tw:gap-2 tw:whitespace-nowrap">
+        <span className="tw:shrink-0 tw:tabular-nums">{formatWhen(version.time)}</span>
+        <span
+          className="tw:flex tw:min-w-0 tw:items-center tw:gap-1.5 tw:font-medium"
+          title={version.user}
+        >
+          <PersonDot user={version.user} />
+          <span className="tw:hidden tw:truncate tw:@min-[14rem]:inline">{version.user}</span>
+        </span>
+      </span>
+      <span className="tw:flex tw:min-w-0 tw:items-center tw:gap-1.5 tw:whitespace-nowrap">
+        <ChangeText version={version} className="tw:min-w-0 tw:truncate" />
+        {isLatestVersion(history, version) && <CurrentVersionBadge />}
       </span>
     </div>
   );
@@ -224,8 +281,8 @@ export function useSelectVersion() {
       showTakeover({
         owner: 'versionHistory',
         cardId: versionId,
+        // The headline holds the version's actions itself, between the version and the right arrow.
         title: <VersionHeadline versionId={versionId} />,
-        actions: <VersionActions versionId={versionId} isIconOnly />,
         content: <VersionText versionId={versionId} />,
       }),
     [showTakeover],
@@ -288,7 +345,8 @@ function VersionHeadline({ versionId }: { versionId: string }) {
         direction={1}
         onStep={(next) => selectVersion(next.id)}
       />
-      <VersionSummary version={version} isNameLineReserved />
+      <HeadlineSummary version={version} />
+      <VersionActions versionId={versionId} isIconOnly />
       <StepVersionButton
         versionId={versionId}
         direction={-1}

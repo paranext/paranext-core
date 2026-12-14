@@ -50,9 +50,10 @@ import { newProjectBet } from './combined/bets/new-project.bet';
 
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
-  checkingAssistantBet,
   exegeticalBet,
+  // Biblical terms and the Checking Assistant go last in column 3, in this order.
   biblicalTermsBet,
+  checkingAssistantBet,
   versionHistoryBet,
   commentsBet,
   printExportBet,
@@ -79,7 +80,8 @@ function withBetTabs(
   betTabs: readonly BetTab[],
 ): CurrentAppShellPanel {
   let tabs = [...panel.tabs];
-  betTabs.forEach(({ tab, replacesWebViewType, replacesContentOnly, isFirst }) => {
+  const lastTabs: CurrentAppShellTab[] = [];
+  betTabs.forEach(({ tab, replacesWebViewType, replacesContentOnly, isLast }) => {
     // Dock tabs have no tooltip provider of their own, and bets' tabs use tooltips.
     const shellTab: CurrentAppShellTab = {
       isClosable: false,
@@ -95,9 +97,10 @@ function withBetTabs(
         replacesContentOnly && 'webViewType' in existing
           ? { ...existing, content: shellTab.content }
           : shellTab;
-    } else tabs = isFirst ? [shellTab, ...tabs] : [...tabs, shellTab];
+    } else if (isLast) lastTabs.push(shellTab);
+    else tabs = [...tabs, shellTab];
   });
-  return { ...panel, tabs };
+  return { ...panel, tabs: [...tabs, ...lastTabs] };
 }
 
 function withActiveTab(
@@ -133,6 +136,31 @@ type CombinedDesignsAppProps = ComponentProps<typeof UnifiedDesignsApp> & {
 };
 
 /** The Unified designs window with the given bets built in. */
+/**
+ * Simple's icon tabs in column 3 share the bar's width: each tab's padding grows or shrinks with
+ * the space left, and tabs only go into the overflow menu once that padding is gone.
+ */
+const TABS_SHARE_SPACE_CSS = `
+body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-nav,
+body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-nav-wrap,
+body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-nav-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-nav-list .dock-tab {
+  flex: 1 1 0;
+  min-width: 16px;
+  max-width: none;
+}
+body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-tab .dock-tab-btn {
+  flex: 1 1 auto;
+}
+body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-tab .drag-initiator {
+  padding-inline: 0;
+  justify-content: center;
+}
+`;
+
 export function CombinedDesignsApp({
   bets = ALL_BETS,
   activeTabIds,
@@ -149,6 +177,7 @@ export function CombinedDesignsApp({
   );
   return (
     <CombinedEditorProvider>
+      <style>{TABS_SHARE_SPACE_CSS}</style>
       <ConnectedUnifiedDesignsApp
         {...unifiedProps}
         bets={bets}

@@ -7,7 +7,7 @@
  * anchored to in context, and its last comment (a conflict's current verse). Replying, assigning,
  * resolving and a conflict's choice of which change to keep (which changes the project text) happen
  * in the thread shown in the text, or in a large modal dialog that "Open" opens it in. New comments
- * start in the comment window, a dialog that keeps the text behind it usable.
+ * are written in a card under their verse, as a thread is shown.
  *
  * In the project text, each unresolved thread shows its icon before the words it is anchored to
  * (underlined, except a conflict's). Selecting a card, or clicking an icon, dims the text around
@@ -69,6 +69,7 @@ import {
   conflictState,
   conflictVersion,
   contextAt,
+  DEFAULT_LANGUAGE,
   FIRST_FILTER,
   isWaitingForMe,
   type ListFilter,
@@ -93,14 +94,19 @@ import {
   wordAt,
 } from './comments-data';
 import {
-  type CommentAnchor,
-  type CommentRequestToSave,
-  CommentWindow,
-  type CommentWindowState,
-} from './comments-window';
-import { InTextThreadCard } from './comments-in-text';
+  InTextNewCommentCard,
+  InTextThreadCard,
+  NewCommentTitle,
+  ThreadStepper,
+} from './comments-in-text';
 import { CommentThreadDialog } from './comments-thread-dialog';
-import { type CommentsActions, publishCommentsLive, type ReplyDraft } from './comments-live.store';
+import {
+  type CommentRequestToSave,
+  type CommentsActions,
+  type NewCommentDraft,
+  publishCommentsLive,
+  type ReplyDraft,
+} from './comments-live.store';
 
 const STRINGS = {
   replyPending: 'Save or cancel your comment before you move to another verse.',
@@ -135,7 +141,7 @@ const STRINGS = {
 const OWNER = 'comments';
 const COMMENTS_TAB_ID = 'combined-comments-tab';
 const COMMENT_LIST_WEB_VIEW_TYPE = 'legacyCommentManager.commentListPanel';
-/** The editor focus a new comment's window shows: its anchored words marked. */
+/** The editor focus a new comment shows: its anchored words marked, its card under the verse. */
 const NEW_COMMENT_CARD_ID = 'combined-comments-new-comment';
 /** Insert comment… on the words selected in the project text, as Paratext's editor binds it. */
 const INSERT_COMMENT_KEY = 'n';
@@ -391,8 +397,8 @@ function scrollListTo(threadId: string) {
  * Everything of the bet that must run whether or not the Comments tab was ever shown (rc-dock
  * mounts a tab only once it is shown): the threads and the list's state, the summaries other bets
  * read, the icons in the text, Insert comment…, the navigation lock, requests from other bets, the
- * shortcut, the thread under a verse, the comment window and the thread dialog. Rendered once in
- * the window as the bet's overlay; the tab only draws the list from {@link useListView}.
+ * shortcut, the thread or new comment under a verse, and the thread dialog. Rendered once in the
+ * window as the bet's overlay; the tab only draws the list from {@link useListView}.
  */
 function CommentsController() {
   const {
@@ -414,7 +420,9 @@ function CommentsController() {
   const filter = filterHistory.list[filterHistory.index];
   const [sort, setSort] = useState<SortOrder>('verse');
   const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({});
-  const [commentWindow, setCommentWindow] = useState<CommentWindowState>();
+  /** The thread "Open" shows in the thread dialog. */
+  const [dialog, setDialog] = useState<{ threadId: string; key: number }>();
+  const [newComment, setNewComment] = useState<NewCommentDraft>();
   const [lastTagId, setLastTagId] = useState(TAGS[0].id);
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
 
@@ -433,18 +441,19 @@ function CommentsController() {
   const selectedId =
     editorCardId && editorCardId !== NEW_COMMENT_CARD_ID ? editorCardId : selectedElsewhereId;
   const selectedThread = threads.find((thread) => thread.id === selectedId);
-  const windowThread =
-    commentWindow?.kind === 'thread'
-      ? threads.find((thread) => thread.id === commentWindow.threadId)
-      : undefined;
+  const dialogThread = dialog ? threads.find((thread) => thread.id === dialog.threadId) : undefined;
+  const isNewCommentShown = focus?.owner === OWNER && focus.cardId === NEW_COMMENT_CARD_ID;
 
-  // An unsent reply holds the editor where it is: in the thread under a verse, or in the comment
-  // window. The core refuses every other move; this bet's own moves check `heldRef` first, since
-  // its own focus is never refused. The ref is cleared at once when a save or cancel discards the
-  // window's text, so a move in the same handler goes through.
-  const [isWindowTyped, setIsWindowTyped] = useState(false);
+  // An unsent reply or new comment holds the editor where it is. The core refuses every other
+  // move; this bet's own moves check `heldRef` first, since its own focus is never refused. The
+  // ref is cleared at once when a save or cancel discards the text, so a move in the same handler
+  // goes through.
   const hasDraftText = Object.values(drafts).some((draft) => !!draft.text.trim());
-  const isReplyPending = hasDraftText || isWindowTyped;
+  const isNewCommentTyped =
+    !!newComment &&
+    !!newComment.text.trim() &&
+    newComment.text.trim() !== tagOf(newComment.tagId).template.trim();
+  const isReplyPending = hasDraftText || isNewCommentTyped;
   const heldRef = useRef(false);
   useEffect(() => {
     heldRef.current = isReplyPending;
@@ -457,13 +466,18 @@ function CommentsController() {
     sonner.warning(STRINGS.replyPending, { id: NAVIGATION_LOCK_TOAST_ID });
     return true;
   };
-  /** The comment window's text is gone (saved or cancelled): only list drafts still hold. */
-  const releaseWindow = () => {
-    setIsWindowTyped(false);
+  /** The new comment is gone (saved or cancelled): only reply drafts still hold. */
+  const releaseNewComment = () => {
+    setNewComment(undefined);
     if (hasDraftText) return;
     heldRef.current = false;
     setNavigationLock(OWNER, undefined);
   };
+
+  // The new comment lasts as long as its focus: going back to the project text drops it.
+  useEffect(() => {
+    if (!isNewCommentShown) setNewComment(undefined);
+  }, [isNewCommentShown]);
 
   // Other bets learn which verses have comments from the summaries.
   useEffect(() => {
@@ -526,7 +540,8 @@ function CommentsController() {
 
   /**
    * Selects a thread. In Genesis 1 the editor dims around its verse, marks its words and, unless
-   * the comment window shows it instead (`isInText` false), shows the thread under the verse.
+   * the thread dialog shows it instead (`isInText` false), shows the thread under the verse with
+   * Previous / Next comment in the editor's bar.
    */
   const select = (thread: Thread, isInText = true) => {
     if (isHeld()) return;
@@ -550,6 +565,7 @@ function CommentsController() {
         annotation: isInText ? (
           <InTextThreadCard key={`${thread.id}-${Date.now()}`} threadId={thread.id} />
         ) : undefined,
+        toolbar: isInText ? <ThreadStepper threadId={thread.id} /> : undefined,
         isUndimmedOnHover: true,
         // Replying in the thread under the verse is work inside the range.
         endsOnClick: isInText ? 'outsideRange' : 'anywhere',
@@ -566,13 +582,16 @@ function CommentsController() {
     else setSelectedElsewhereId(undefined);
   };
 
-  const closeWindow = () => {
-    releaseWindow();
-    setCommentWindow(undefined);
-    if (focus?.owner === OWNER && focus.cardId === NEW_COMMENT_CARD_ID) showProjectText();
+  const cancelNew = () => {
+    releaseNewComment();
+    if (isNewCommentShown) showProjectText();
   };
 
-  /** Starts a new comment on `anchorText` in the verse, or on the word at `start` without it. */
+  /**
+   * Starts a new comment on `anchorText` in the verse, or on the word at `start` without it: its
+   * words marked, its card under the verse. Only Genesis 1 has text to anchor to and to show the
+   * card in; elsewhere the editor only moves to the verse.
+   */
   const openNew = (chapter: number, verse: number, anchorText?: string, draft?: string, at = 0) => {
     if (isHeld()) return;
     const verseText = chapter === 1 ? (verses[verse - 1] ?? '') : '';
@@ -583,22 +602,27 @@ function CommentsController() {
       start = word.start;
       text = verseText.slice(word.start, word.end);
     }
-    setCommentWindow({
-      kind: 'new',
+    if (chapter !== 1 || !text) {
+      goTo({ book: COMBINED_BOOK, chapter, verse });
+      return;
+    }
+    setNewComment({
       anchor: { chapter, verse, start, text },
-      draft,
-      key: Date.now(),
+      text: draft ?? tagOf(lastTagId).template,
+      tagId: lastTagId,
+      assign: '',
     });
-    if (chapter === 1 && text)
-      showFocus({
-        owner: OWNER,
-        cardId: NEW_COMMENT_CARD_ID,
-        range: { start: verse, end: verse },
-        marks: [{ verse, text, start }],
-        isOutsideDimmed: false,
-        endsOnClick: 'outsideRange',
-      });
-    else goTo({ book: COMBINED_BOOK, chapter, verse });
+    showFocus({
+      owner: OWNER,
+      cardId: NEW_COMMENT_CARD_ID,
+      range: { start: verse, end: verse },
+      marks: [{ verse, text, start }],
+      // A new key each time: the comment box takes the focus afresh.
+      annotation: <InTextNewCommentCard key={Date.now()} />,
+      toolbar: <NewCommentTitle chapter={chapter} verse={verse} />,
+      isOutsideDimmed: false,
+      endsOnClick: 'outsideRange',
+    });
   };
 
   /** A thread's icon in the text shows the thread under its verse. */
@@ -607,11 +631,11 @@ function CommentsController() {
     if (thread) select(thread);
   };
 
-  /** "Open": the thread in the comment window, still selected, no longer under its verse. */
+  /** "Open": the thread in the thread dialog, still selected, no longer under its verse. */
   const openThread = (thread: Thread) => {
     if (isHeld()) return;
     select(thread, false);
-    setCommentWindow({ kind: 'thread', threadId: thread.id, key: Date.now() });
+    setDialog({ threadId: thread.id, key: Date.now() });
   };
 
   /** Shows a verse's comments: every comment on the current verse, the thread selected. */
@@ -630,7 +654,15 @@ function CommentsController() {
     scrollToThread(target.id);
   };
 
-  const saveNew = (anchor: CommentAnchor, request: CommentRequestToSave) => {
+  const saveNew = (resolve: boolean) => {
+    if (!newComment || !isNewCommentTyped) return;
+    const { anchor } = newComment;
+    const request: CommentRequestToSave = {
+      text: newComment.text.trim(),
+      assign: newComment.assign,
+      tagId: newComment.tagId,
+      resolve,
+    };
     const verseText = anchor.chapter === 1 ? (verses[anchor.verse - 1] ?? '') : '';
     const thread: Thread = {
       id: newId('t'),
@@ -658,8 +690,7 @@ function CommentsController() {
     };
     setThreads((current) => [...current, thread]);
     setLastTagId(request.tagId);
-    releaseWindow();
-    setCommentWindow(undefined);
+    releaseNewComment();
     // A new thread brings the Comments list forward with it selected.
     activateTab(COMMENTS_TAB_ID);
     select(thread);
@@ -672,20 +703,40 @@ function CommentsController() {
         if (thread.id !== threadId) return thread;
         const isAssignChanged = request.assign !== thread.assignedUser;
         const isTagChanged = request.tagId !== thread.tagId;
-        const status = request.resolve ? 'Resolved' : undefined;
-        if (!request.text && !isAssignChanged && !isTagChanged && !status)
+        let status: Thread['status'] | undefined;
+        if (request.resolve) status = 'Resolved';
+        else if (request.isUnresolved && thread.status === 'Resolved') status = 'Todo';
+        const { reattach } = request;
+        if (!request.text && !isAssignChanged && !isTagChanged && !status && !reattach)
           return { ...thread, isRead: true };
+        const isFormatted = !!request.rich?.some((run) => run.isBold || run.isItalic);
         const comment: ThreadComment = {
           id: newId('c'),
           user: ME,
           date: nowIso(),
           contents: request.text,
+          ...(isFormatted ? { rich: request.rich } : {}),
+          ...(request.text && request.language && request.language !== DEFAULT_LANGUAGE
+            ? { language: request.language }
+            : {}),
           ...(isAssignChanged ? { assignedUser: request.assign } : {}),
           ...(isTagChanged ? { tagAdded: request.tagId } : {}),
           ...(status ? { status } : {}),
         };
+        // Reattaching moves the thread to the new words, its context taken from the verse as it
+        // reads now.
+        const anchor = reattach
+          ? {
+              chapter: reattach.chapter,
+              verse: reattach.verse,
+              selectedText: reattach.text,
+              ...contextAt(verses[reattach.verse - 1] ?? '', reattach.start, reattach.text.length),
+              verseAtCreation: verses[reattach.verse - 1],
+            }
+          : {};
         return {
           ...thread,
+          ...anchor,
           comments: [...thread.comments, comment],
           assignedUser: request.assign,
           tagId: request.tagId,
@@ -695,19 +746,22 @@ function CommentsController() {
       }),
     );
     setDraft(threadId, undefined);
-    if (commentWindow?.kind === 'thread' && commentWindow.threadId === threadId) {
-      releaseWindow();
-      setCommentWindow(undefined);
-    }
+    if (dialog?.threadId === threadId) setDialog(undefined);
   };
 
-  const saveListReply = (thread: Thread, resolve: boolean) =>
+  const saveListReply = (thread: Thread, resolve: boolean) => {
+    const draft = drafts[thread.id];
     saveReply(thread.id, {
-      text: drafts[thread.id]?.text.trim() ?? '',
-      assign: drafts[thread.id]?.assign ?? thread.assignedUser,
-      tagId: thread.tagId,
+      text: draft?.text.trim() ?? '',
+      rich: draft?.rich,
+      language: draft?.language,
+      assign: draft?.assign ?? thread.assignedUser,
+      tagId: draft?.tagId ?? thread.tagId,
       resolve,
+      reattach: draft?.reattach,
+      isUnresolved: draft?.isUnresolved,
     });
+  };
 
   /**
    * Save and resolve: puts the chosen version in the verse. The conflict's History records the
@@ -796,6 +850,9 @@ function CommentsController() {
       select(thread);
       scrollToThread(thread.id);
     },
+    setNewComment: (patch) => setNewComment((current) => current && { ...current, ...patch }),
+    saveNew,
+    cancelNew,
   };
   const insertAt = (target: EditorActionTarget) =>
     openNew(target.chapter, target.verse, target.selectedText?.trim() || undefined);
@@ -819,6 +876,9 @@ function CommentsController() {
       reopen: (...args) => latest.current.inTextActions.reopen(...args),
       popOut: (...args) => latest.current.inTextActions.popOut(...args),
       select: (...args) => latest.current.inTextActions.select(...args),
+      setNewComment: (...args) => latest.current.inTextActions.setNewComment(...args),
+      saveNew: (...args) => latest.current.inTextActions.saveNew(...args),
+      cancelNew: () => latest.current.inTextActions.cancelNew(),
     }),
     [],
   );
@@ -827,9 +887,11 @@ function CommentsController() {
       threads,
       drafts,
       listedIds: listed.map((thread) => thread.id),
+      newComment,
+      isReplyPending,
       actions: liveActions,
     });
-  }, [threads, drafts, listed, liveActions]);
+  }, [threads, drafts, listed, newComment, isReplyPending, liveActions]);
   useEffect(() => () => publishCommentsLive(undefined), []);
   useEffect(
     () => subscribeToCommentRequests((request) => latest.current.handleRequest(request)),
@@ -910,31 +972,18 @@ function CommentsController() {
   useEffect(() => publishListView(view));
   useEffect(() => () => publishListView(undefined), []);
 
+  if (!dialogThread) return undefined;
   return (
-    <>
-      {windowThread && (
-        <CommentThreadDialog
-          key={commentWindow?.key}
-          thread={windowThread}
-          draft={drafts[windowThread.id]}
-          onDraft={(draft) => setDraft(windowThread.id, draft)}
-          onSave={(resolve) => saveListReply(windowThread, resolve)}
-          onSaveChoice={(choice) => saveChoice(windowThread.id, choice)}
-          onReopen={() => reopen(windowThread.id)}
-          onClose={closeWindow}
-        />
-      )}
-      {commentWindow?.kind === 'new' && (
-        <CommentWindow
-          key={commentWindow.key}
-          window={commentWindow}
-          lastTagId={lastTagId}
-          onSaveNew={saveNew}
-          onClose={closeWindow}
-          onTypingChange={setIsWindowTyped}
-        />
-      )}
-    </>
+    <CommentThreadDialog
+      key={dialog?.key}
+      thread={dialogThread}
+      draft={drafts[dialogThread.id]}
+      onDraft={(draft) => setDraft(dialogThread.id, draft)}
+      onSave={(resolve) => saveListReply(dialogThread, resolve)}
+      onSaveChoice={(choice) => saveChoice(dialogThread.id, choice)}
+      onReopen={() => reopen(dialogThread.id)}
+      onClose={() => setDialog(undefined)}
+    />
   );
 }
 

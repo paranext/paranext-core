@@ -1,16 +1,29 @@
 /**
- * A comment thread shown inside the project text, under its verse, as the Checking Assistant shows
- * its question: the thread's header with "Open" (moves it to the comment window) and a close button
- * back to the project text, every comment (a conflict's choice in the first), a reply box with
- * Assign to and Save / Save and resolve, and Previous / Next comment through the Comments list. The
- * anchored words are not quoted again (the text above shows them); when the verse has changed since
- * the comment was made, "Show original text" reveals them as they were.
+ * Comments inside the project text, under their verse, as the Checking Assistant shows its
+ * question.
+ *
+ * - A thread: its header with "Open" (moves it to the thread dialog), every comment (a conflict's
+ *   choice in the first), and a reply box with Assign to and Save / Save and resolve. The anchored
+ *   words are not quoted again (the text above shows them); when the verse has changed since the
+ *   comment was made, "Show original text" reveals them as they were.
+ * - A new comment: its tag, a comment box, Assign to, Cancel and Save.
+ *
+ * Previous / Next comment, and the way back to the project text, are in the bar the project editor
+ * draws above the text while the focus shows ({@link ThreadStepper}, {@link NewCommentTitle}).
  */
 import { Button, Textarea } from 'platform-bible-react';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
-import { canResolve, hasVerseChanged, tagOf } from './comments-data';
+import {
+  canResolve,
+  hasVerseChanged,
+  ME,
+  PROJECT,
+  refLabel,
+  tagChangeReason,
+  tagOf,
+} from './comments-data';
 import { useCommentsLive } from './comments-live.store';
 import {
   AnchorContext,
@@ -18,14 +31,16 @@ import {
   CommentRows,
   ConflictBody,
   SaveSplit,
+  TagIcon,
+  TagIconPicker,
   ThreadHeader,
+  ThreadIcon,
+  WARNING_BORDER,
 } from './comments-thread';
-import { WARNING_BORDER } from './comments-window';
 
 const STRINGS = {
   open: 'Open',
-  openTooltip: 'Open in the comment window',
-  backToProjectText: 'Back to project text',
+  openTooltip: 'Open the thread in a dialog',
   comment: 'Comment',
   cancel: 'Cancel',
   alreadyResolved: 'This comment is already resolved.',
@@ -36,10 +51,131 @@ const STRINGS = {
   previous: 'Previous comment',
   next: 'Next comment',
   position: (at: number, count: number) => `${at} of ${count}`,
+  newComment: (chapter: number, verse: number) =>
+    `New comment — ${PROJECT} ${refLabel(chapter, verse)}`,
+  emptyNew: 'Type a comment first.',
 };
 
+/** The editor bar's controls while a thread shows: Previous / "n of m" / Next comment. */
+export function ThreadStepper({ threadId }: { threadId: string }) {
+  const live = useCommentsLive();
+  if (!live) return undefined;
+  const { listedIds, actions } = live;
+  // Previous and Next follow the Comments list's order and filter, wrapping around; a thread the
+  // filter no longer lists (just resolved, say) steps to the list's ends.
+  const at = listedIds.indexOf(threadId);
+  const isDisabled = live.isReplyPending || listedIds.every((id) => id === threadId);
+  const step = (by: 1 | -1) => {
+    let index: number;
+    if (at >= 0) index = (at + by + listedIds.length) % listedIds.length;
+    else index = by === 1 ? 0 : listedIds.length - 1;
+    const target = live.threads.find((candidate) => candidate.id === listedIds[index]);
+    if (target) actions.select(target);
+  };
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:h-7"
+        disabled={isDisabled}
+        onClick={() => step(-1)}
+      >
+        <ArrowLeft />
+        {STRINGS.previous}
+      </Button>
+      {at >= 0 && (
+        <span className="tw:text-xs tw:text-muted-foreground">
+          {STRINGS.position(at + 1, listedIds.length)}
+        </span>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:h-7"
+        disabled={isDisabled}
+        onClick={() => step(1)}
+      >
+        {STRINGS.next}
+        <ArrowRight />
+      </Button>
+    </>
+  );
+}
+
+/** The editor bar's title while a new comment is written. */
+export function NewCommentTitle({ chapter, verse }: { chapter: number; verse: number }) {
+  return <span className="tw:text-sm tw:font-medium">{STRINGS.newComment(chapter, verse)}</span>;
+}
+
+/**
+ * A new comment under its verse, its words marked in the text above: its icon, which picks the tag
+ * (a tag's template fills an untouched box), the comment, Assign to, Cancel and Save / Save and
+ * resolve.
+ */
+export function InTextNewCommentCard() {
+  const live = useCommentsLive();
+  const newComment = live?.newComment;
+  if (!live || !newComment) return undefined;
+  const { actions } = live;
+  const { text, tagId, assign } = newComment;
+  const hasText = !!text.trim() && text.trim() !== tagOf(tagId).template.trim();
+  const emptyReason = hasText ? undefined : STRINGS.emptyNew;
+  const pickTag = (next: number) => {
+    const isUntouched = !text.trim() || text.trim() === tagOf(tagId).template.trim();
+    actions.setNewComment(
+      isUntouched ? { tagId: next, text: tagOf(next).template } : { tagId: next },
+    );
+  };
+  return (
+    <div className="tw:space-y-2 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
+      <div className="tw:flex tw:items-center tw:gap-2 tw:text-sm">
+        <TagIconPicker icon={<TagIcon tag={tagOf(tagId)} />} onPick={pickTag} />
+        <span className="tw:font-medium">
+          {refLabel(newComment.anchor.chapter, newComment.anchor.verse)}
+        </span>
+        <span className="tw:ms-auto tw:text-xs tw:text-muted-foreground">{ME}</span>
+      </div>
+      <Textarea
+        aria-label={STRINGS.comment}
+        className={`tw:min-h-16 tw:bg-background tw:text-sm ${hasText ? WARNING_BORDER : ''}`}
+        // A new comment's box takes the typing at once, as the card opens for it.
+        autoFocus
+        value={text}
+        onChange={(event) => actions.setNewComment({ text: event.target.value })}
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.altKey) && event.key === 'Enter' && hasText) {
+            event.preventDefault();
+            actions.saveNew(false);
+          }
+        }}
+      />
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">
+        <AssignSelect
+          id="comments-in-text-new-assign"
+          value={assign}
+          onChange={(next) => actions.setNewComment({ assign: next })}
+          isSmall
+        />
+        <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+          <Button variant="outline" size="sm" className="tw:h-7" onClick={actions.cancelNew}>
+            {STRINGS.cancel}
+          </Button>
+          <SaveSplit
+            isSmall
+            saveReason={emptyReason}
+            resolveReason={emptyReason}
+            onSave={() => actions.saveNew(false)}
+            onSaveResolve={() => actions.saveNew(true)}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function InTextThreadCard({ threadId }: { threadId: string }) {
-  const { verses, showProjectText } = useCombinedEditor();
+  const { verses } = useCombinedEditor();
   const live = useCommentsLive();
   // Which thread's original text is shown; each thread starts with it hidden.
   const [originalShownFor, setOriginalShownFor] = useState<string>();
@@ -56,50 +192,37 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   if (isResolved) resolveReason = STRINGS.alreadyResolved;
   else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
   const isOriginalShown = originalShownFor === thread.id;
-
-  // Previous and Next follow the Comments list's order and filter, wrapping around; a thread the
-  // filter no longer lists (just resolved, say) steps to the list's ends.
-  const { listedIds } = live;
-  const at = listedIds.indexOf(thread.id);
-  const others = listedIds.filter((id) => id !== thread.id);
-  const step = (by: 1 | -1) => {
-    let index: number;
-    if (at >= 0) index = (at + by + listedIds.length) % listedIds.length;
-    else index = by === 1 ? 0 : listedIds.length - 1;
-    const target = live.threads.find((candidate) => candidate.id === listedIds[index]);
-    if (target) actions.select(target);
+  /** Picking a tag for the reply puts its template in an untouched reply box. */
+  const pickReplyTag = (next: number) => {
+    const text = draft?.text ?? '';
+    const oldTemplate = tagOf(draft?.tagId ?? thread.tagId).template.trim();
+    const isUntouched = !text.trim() || text.trim() === oldTemplate;
+    actions.setDraft(thread.id, {
+      ...draft,
+      text: isUntouched ? tagOf(next).template : text,
+      tagId: next,
+    });
   };
 
   return (
     <div className="tw:space-y-3 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
-      {/* On top, so the buttons stay put while threads of different heights are stepped through. */}
-      <div className="tw:flex tw:items-center tw:gap-2 tw:border-b tw:pb-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isHeld || others.length === 0}
-          onClick={() => step(-1)}
-        >
-          <ArrowLeft />
-          {STRINGS.previous}
-        </Button>
-        <span className="tw:flex-1" />
-        {at >= 0 && (
-          <span className="tw:text-xs tw:text-muted-foreground">
-            {STRINGS.position(at + 1, listedIds.length)}
-          </span>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isHeld || others.length === 0}
-          onClick={() => step(1)}
-        >
-          {STRINGS.next}
-          <ArrowRight />
-        </Button>
-      </div>
-      <ThreadHeader thread={thread} isContextShown={false}>
+      <ThreadHeader
+        thread={thread}
+        isContextShown={false}
+        icon={
+          <TagIconPicker
+            icon={
+              draft?.tagId !== undefined ? (
+                <TagIcon tag={tagOf(draft.tagId)} />
+              ) : (
+                <ThreadIcon thread={thread} />
+              )
+            }
+            reason={tagChangeReason(thread)}
+            onPick={pickReplyTag}
+          />
+        }
+      >
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1">
           <button
             type="button"
@@ -110,16 +233,6 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           >
             {STRINGS.open}
           </button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={STRINGS.backToProjectText}
-            title={STRINGS.backToProjectText}
-            disabled={isHeld}
-            onClick={showProjectText}
-          >
-            <X />
-          </Button>
         </span>
       </ThreadHeader>
       {hasVerseChanged(thread, verses) &&

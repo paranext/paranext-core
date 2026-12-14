@@ -1,24 +1,65 @@
 /**
- * The Comments tab's threads and reply drafts, kept current for the thread card it shows inside the
- * project text. That card is rendered by the project editor, outside the tab's React tree, so it
- * reads the tab's state here instead of through props.
+ * The Comments bet's threads, reply drafts and new comment, kept current for the cards and the bar
+ * it shows in the project editor. The editor renders them outside the bet's React tree, so they
+ * read its state here instead of through props.
  */
 import { useSyncExternalStore } from 'react';
-import type { ConflictChoice, Thread } from './comments-data';
+import type { ConflictChoice, RichRun, Thread } from './comments-data';
 
-/** A reply being typed to a thread, shared by its card in the list and in the text. */
-export type ReplyDraft = { text: string; assign?: string };
+/** The words a new comment is anchored to: `text` at `start` in the verse. */
+export type CommentAnchor = { chapter: number; verse: number; start: number; text: string };
 
-/** What the in-text card can do; each runs against the tab's current state. */
+/**
+ * A reply being typed to a thread, shared by its card in the text and the thread dialog; what is
+ * not set stays as the thread has it.
+ */
+export type ReplyDraft = {
+  /** The plain text; with `rich`, its bold and italic runs too (the thread dialog's editor). */
+  text: string;
+  rich?: readonly RichRun[];
+  assign?: string;
+  tagId?: number;
+  language?: string;
+  /** The words the thread moves to when the reply is saved. */
+  reattach?: CommentAnchor;
+  /** A resolved thread is reopened when the reply is saved. */
+  isUnresolved?: boolean;
+};
+
+/** A new comment being written under its verse. */
+export type NewCommentDraft = {
+  anchor: CommentAnchor;
+  text: string;
+  tagId: number;
+  assign: string;
+};
+
+/** What a save adds to a thread: a comment, an assignment, a tag, and whether it resolves. */
+export type CommentRequestToSave = {
+  text: string;
+  rich?: readonly RichRun[];
+  language?: string;
+  assign: string;
+  tagId: number;
+  resolve: boolean;
+  reattach?: CommentAnchor;
+  isUnresolved?: boolean;
+};
+
+/** What the cards and the bar can do; each runs against the bet's current state. */
 export type CommentsActions = {
   setDraft: (threadId: string, draft: ReplyDraft | undefined) => void;
   saveReply: (thread: Thread, resolve: boolean) => void;
   saveChoice: (threadId: string, choice: ConflictChoice) => void;
   reopen: (threadId: string) => void;
-  /** Moves the thread out of the text into the comment window. */
+  /** Moves the thread out of the text into the thread dialog. */
   popOut: (thread: Thread) => void;
   /** Selects a thread as clicking its card in the list does. */
   select: (thread: Thread) => void;
+  setNewComment: (patch: Partial<Omit<NewCommentDraft, 'anchor'>>) => void;
+  saveNew: (resolve: boolean) => void;
+  /** Drops the new comment and goes back to the project text. */
+  cancelNew: () => void;
 };
 
 export type CommentsLive = {
@@ -26,13 +67,16 @@ export type CommentsLive = {
   drafts: Readonly<Record<string, ReplyDraft>>;
   /** The threads the Comments list shows, in its order. */
   listedIds: readonly string[];
+  newComment: NewCommentDraft | undefined;
+  /** Whether unsent text (a reply or a new comment) holds the editor where it is. */
+  isReplyPending: boolean;
   actions: CommentsActions;
 };
 
 let live: CommentsLive | undefined;
 const listeners = new Set<() => void>();
 
-/** For the Comments tab: replaces what the in-text card sees. */
+/** For the Comments bet: replaces what its cards and bar see. */
 export function publishCommentsLive(next: CommentsLive | undefined) {
   live = next;
   listeners.forEach((listener) => listener());

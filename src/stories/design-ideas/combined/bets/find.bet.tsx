@@ -6,7 +6,7 @@
  */
 import { FIND_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import { Button, Checkbox, Input, Label } from 'platform-bible-react';
-import { ChevronDown, ChevronUp, TextSearch, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, TextSearch, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import {
@@ -27,8 +27,7 @@ const STRINGS = {
   tryLabel: 'Try:',
   resultCount: (count: number) =>
     `${count} ${count === 1 ? 'result' : 'results'} in ${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}`,
-  countOfTotal: (index: number | undefined, total: number) =>
-    `${index === undefined ? '–' : index + 1} of ${total}`,
+  countOfTotal: (index: number, total: number) => `${index + 1} of ${total}`,
   previousResult: 'Previous result',
   nextResult: 'Next result',
   noResults: 'No results',
@@ -223,28 +222,40 @@ function CombinedFindPanel() {
       forgetLastCard('find');
   }, [matches, lastFindCardId, forgetLastCard]);
 
-  const select = (match: FindMatch) => {
-    if (focus?.owner === 'find' && focus.cardId === match.cardId) {
-      showProjectText();
-      return;
-    }
+  /** Shows a result, with Previous and Next in the bar at the top of the project editor. */
+  function showMatch(index: number) {
+    const match = matches[index];
+    const step = (by: number) => showMatch((index + by + matches.length) % matches.length);
     showFocus({
       owner: 'find',
       cardId: match.cardId,
       range: { start: match.parts[0].verse, end: match.parts[match.parts.length - 1].verse },
       marks: match.parts.map((part) => markFor(verses[part.verse - 1], part)),
       endsOnClick: 'anywhere',
+      toolbar: (
+        <>
+          <Button variant="outline" size="sm" className="tw:h-7" onClick={() => step(-1)}>
+            <ArrowLeft />
+            {STRINGS.previousResult}
+          </Button>
+          <span className="tw:flex-1 tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+            {STRINGS.countOfTotal(index, matches.length)}
+          </span>
+          <Button variant="outline" size="sm" className="tw:h-7" onClick={() => step(1)}>
+            {STRINGS.nextResult}
+            <ArrowRight />
+          </Button>
+        </>
+      ),
     });
-  };
+  }
 
-  const currentCardId = focus?.owner === 'find' ? focus.cardId : lastFindCardId;
-  const currentIndex = matches.findIndex((match) => match.cardId === currentCardId);
-  const step = (by: number) => {
-    if (matches.length === 0) return;
-    let nextIndex = by > 0 ? 0 : matches.length - 1;
-    if (currentIndex >= 0) nextIndex = (currentIndex + by + matches.length) % matches.length;
-    const next = matches[nextIndex];
-    if (next.cardId !== (focus?.owner === 'find' ? focus.cardId : undefined)) select(next);
+  const select = (match: FindMatch) => {
+    if (focus?.owner === 'find' && focus.cardId === match.cardId) {
+      showProjectText();
+      return;
+    }
+    showMatch(matches.indexOf(match));
   };
 
   return (
@@ -307,36 +318,9 @@ function CombinedFindPanel() {
           ))}
         </div>
         {matches.length > 0 && (
-          <div className="tw:flex tw:items-center tw:justify-between tw:gap-2">
-            <span className="tw:truncate tw:text-sm tw:text-muted-foreground">
-              {STRINGS.resultCount(matches.length)}
-            </span>
-            <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1">
-              <span className="tw:text-sm tw:text-muted-foreground tw:tabular-nums">
-                {STRINGS.countOfTotal(currentIndex >= 0 ? currentIndex : undefined, matches.length)}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="tw:size-7"
-                aria-label={STRINGS.previousResult}
-                title={STRINGS.previousResult}
-                onClick={() => step(-1)}
-              >
-                <ChevronUp className="tw:size-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="tw:size-7"
-                aria-label={STRINGS.nextResult}
-                title={STRINGS.nextResult}
-                onClick={() => step(1)}
-              >
-                <ChevronDown className="tw:size-4" />
-              </Button>
-            </div>
-          </div>
+          <p className="tw:truncate tw:text-sm tw:text-muted-foreground">
+            {STRINGS.resultCount(matches.length)}
+          </p>
         )}
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:px-3 tw:pb-3">
@@ -362,6 +346,7 @@ export const findBet: CombinedBet = {
   description:
     'Click a result in the Find tab: every verse outside it dims and the match is marked; a match ' +
     'that runs across a verse boundary (try “it was so. God called”) keeps both verses undimmed. ' +
+    'Previous result and Next result sit in the bar at the top of the project editor. ' +
     'Click into the project text to end the dimming — the result keeps a muted background as the ' +
     'last one selected. Changing the search goes back to the project text.',
   tabs: [

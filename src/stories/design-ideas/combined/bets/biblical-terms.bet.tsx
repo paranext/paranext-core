@@ -22,7 +22,7 @@ export const biblicalTermsBet: CombinedBet = {
   tabs: [
     {
       column: 'resources',
-      isFirst: true,
+      isLast: true,
       tab: {
         id: TAB_ID,
         tabTitle: 'Biblical terms',

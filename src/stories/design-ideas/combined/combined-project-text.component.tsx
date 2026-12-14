@@ -295,7 +295,28 @@ export function CombinedProjectText() {
 }
 
 function ProjectTextOrTakeover() {
-  const { takeover, showProjectText } = useCombinedEditor();
+  const { takeover, focus, showProjectText } = useCombinedEditor();
+  if (!takeover && focus?.toolbar)
+    return (
+      <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5">
+          <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
+            {focus.toolbar}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="tw:size-7"
+            aria-label={STRINGS.backToProjectText}
+            title={STRINGS.backToProjectText}
+            onClick={showProjectText}
+          >
+            <X className="tw:size-4" />
+          </Button>
+        </div>
+        <ChapterWithFocus />
+      </div>
+    );
   if (!takeover) return <ChapterWithFocus />;
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">

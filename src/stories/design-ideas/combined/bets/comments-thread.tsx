@@ -1,13 +1,17 @@
 /**
- * The parts of a comment thread the Comments list and the comment window share: the tag icon, the
- * header (icon, reference, author, assignee, the anchored words in context), the comments, a
- * conflict's choice, the assignee picker and the Save button with its "Save and resolve" menu.
+ * The parts of a comment thread the Comments list, the cards in the text and the thread dialog
+ * share: the tag icon, the header (icon, reference, author, assignee, the anchored words in
+ * context), the comments, a conflict's choice, the assignee picker and the Save button with its
+ * "Save and resolve" menu.
  */
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
   Label,
   RadioGroup,
@@ -21,8 +25,17 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { ChevronDown, Circle, CircleCheck, CircleHelp, Flag, TriangleAlert } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import {
+  ChevronDown,
+  Circle,
+  CircleCheck,
+  CircleHelp,
+  Flag,
+  GitCompare,
+  Palette,
+  TriangleAlert,
+} from 'lucide-react';
+import { type ReactNode, useState, useSyncExternalStore } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
 import {
@@ -35,6 +48,8 @@ import {
   conflictState,
   conflictVersion,
   creatorOf,
+  DIFF_STYLES,
+  type DiffStyle,
   historyText,
   ME,
   refLabel,
@@ -43,8 +58,12 @@ import {
   type TagIconName,
   tagOf,
   type Thread,
+  TAGS,
   wordDiff,
 } from './comments-data';
+
+/** A field whose unsent text holds the editor where it is. */
+export const WARNING_BORDER = 'tw:border-warning tw:ring-2 tw:ring-warning/30';
 
 const STRINGS = {
   conflict: 'Conflict',
@@ -74,6 +93,13 @@ const STRINGS = {
   reopenRefused:
     'This choice can’t be reopened, because the verse was edited after the choice was made. To go back to an earlier version, use Verse history.',
   history: 'History:',
+  changeTag: 'Change comment tag (Alt+T)',
+  showChanges: (isShown: boolean) =>
+    `${isShown ? 'Hide' : 'Show'} changes since this comment was created`,
+  displayStyle: 'Change display style',
+  displayChangesAs: 'Display changes as',
+  old: 'old',
+  new: 'new',
 };
 
 const TAG_ICONS: Record<TagIconName, typeof Flag> = {
@@ -123,6 +149,70 @@ export function ThreadIcon({
   );
 }
 
+/** A dropdown of the project's tags (icon and name) on `children`, its trigger. */
+export function TagMenu({
+  onPick,
+  isOpen,
+  onOpenChange,
+  children,
+}: {
+  onPick: (tagId: number) => void;
+  isOpen?: boolean;
+  onOpenChange?: (isOpen: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu open={isOpen} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {TAGS.map((tag) => (
+          <DropdownMenuItem key={tag.id} onSelect={() => onPick(tag.id)}>
+            <TagIcon tag={tag} />
+            {tag.name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * A comment's icon that is also its tag picker: clicking it lists the tags. With a `reason` the tag
+ * can't be changed; the icon then only explains why.
+ */
+export function TagIconPicker({
+  icon,
+  reason,
+  onPick,
+}: {
+  icon: ReactNode;
+  reason?: string;
+  onPick: (tagId: number) => void;
+}) {
+  if (reason)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="tw:inline-flex">{icon}</span>
+        </TooltipTrigger>
+        <TooltipContent>{reason}</TooltipContent>
+      </Tooltip>
+    );
+  return (
+    <TagMenu onPick={onPick}>
+      <button
+        type="button"
+        aria-label={STRINGS.changeTag}
+        title={STRINGS.changeTag}
+        className="tw:-m-0.5 tw:inline-flex tw:items-center tw:gap-0.5 tw:rounded-sm tw:p-0.5 tw:hover:bg-muted tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none"
+      >
+        {icon}
+        <ChevronDown className="tw:size-3 tw:text-muted-foreground" aria-hidden />
+      </button>
+    </TagMenu>
+  );
+}
+
 /** The anchored words in their context, as the list and the window show them. */
 export function AnchorContext({
   before,
@@ -149,10 +239,13 @@ export function AnchorContext({
 export function ThreadHeader({
   thread,
   isContextShown = true,
+  icon,
   children,
 }: {
   thread: Thread;
   isContextShown?: boolean;
+  /** In place of the thread's icon, such as a {@link TagIconPicker}. */
+  icon?: ReactNode;
   children?: ReactNode;
 }) {
   const { goTo } = useCombinedEditor();
@@ -161,16 +254,18 @@ export function ThreadHeader({
   return (
     <div className="tw:space-y-1">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-1 tw:text-sm">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="tw:inline-flex">
-              <ThreadIcon thread={thread} />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>
-            {thread.type === 'Conflict' ? STRINGS.conflict : tag.name}
-          </TooltipContent>
-        </Tooltip>
+        {icon ?? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="tw:inline-flex">
+                <ThreadIcon thread={thread} />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {thread.type === 'Conflict' ? STRINGS.conflict : tag.name}
+            </TooltipContent>
+          </Tooltip>
+        )}
         <button
           type="button"
           title={STRINGS.goToVerse}
@@ -203,7 +298,11 @@ export function ThreadHeader({
   );
 }
 
-/** Each comment: its icon (tag, resolved), author, date, assignment and text. */
+/**
+ * Each comment: author, date, assignment and text, starting at the left edge of the content. A tag
+ * or resolved icon shows only where it says something (a changed tag, resolved, reopened), inline
+ * before the author.
+ */
 export function CommentRows({
   thread,
   conflictBody,
@@ -222,8 +321,8 @@ export function CommentRows({
   // every comment's text starts at the same place.
   const columns = hasAuthorColumn
     ? {
-        list: 'tw:@lg:grid tw:@lg:grid-cols-[1rem_fit-content(10rem)_minmax(0,1fr)] tw:@lg:gap-x-2 tw:@lg:space-y-0',
-        row: 'tw:@lg:col-span-3 tw:@lg:grid tw:@lg:grid-cols-subgrid',
+        list: 'tw:@lg:grid tw:@lg:grid-cols-[fit-content(10rem)_minmax(0,1fr)] tw:@lg:gap-x-3 tw:@lg:space-y-0',
+        row: 'tw:@lg:col-span-2 tw:@lg:grid tw:@lg:grid-cols-subgrid',
         content: 'tw:@lg:contents',
         meta: 'tw:@lg:flex-col tw:@lg:items-start tw:@lg:gap-0',
       }
@@ -238,21 +337,24 @@ export function CommentRows({
         return (
           <div
             key={comment.id}
-            className={`tw:flex tw:gap-2 tw:border-t tw:pt-2 tw:first:border-t-0 tw:first:pt-0 ${columns.row}`}
+            className={`tw:border-t tw:pt-2 tw:first:border-t-0 tw:first:pt-0 ${columns.row}`}
           >
-            <span className="tw:w-4 tw:shrink-0 tw:pt-0.5">
-              {comment.status === 'Resolved' && (
-                <CircleCheck className="tw:size-4 tw:text-muted-foreground" aria-hidden />
-              )}
-              {comment.status !== 'Resolved' && (changedTag || comment.status === 'Todo') && (
-                <TagIcon tag={tagOf(comment.tagAdded ?? thread.tagId)} />
-              )}
-            </span>
-            <div className={`tw:min-w-0 tw:flex-1 tw:space-y-1 ${columns.content}`}>
+            <div className={`tw:min-w-0 tw:space-y-1 ${columns.content}`}>
               <div
                 className={`tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2 tw:text-xs tw:text-muted-foreground ${columns.meta}`}
               >
-                <span className="tw:font-medium tw:text-foreground">{comment.user}</span>
+                <span className="tw:inline-flex tw:items-center tw:gap-1 tw:font-medium tw:text-foreground">
+                  {comment.status === 'Resolved' && (
+                    <CircleCheck className="tw:size-3.5 tw:text-muted-foreground" aria-hidden />
+                  )}
+                  {comment.status !== 'Resolved' && (changedTag || comment.status === 'Todo') && (
+                    <TagIcon
+                      tag={tagOf(comment.tagAdded ?? thread.tagId)}
+                      className="tw:size-3.5"
+                    />
+                  )}
+                  {comment.user}
+                </span>
                 <span>{shortDate(comment.date)}</span>
                 {comment.assignedUser !== undefined && index > 0 && (
                   <span>{`${STRINGS.assignedTo} ${assigneeLabel(comment.assignedUser)}`}</span>
@@ -261,7 +363,23 @@ export function CommentRows({
               <div className="tw:min-w-0 tw:space-y-1">
                 {index === 0 && conflictBody}
                 {comment.contents && (
-                  <p className="tw:text-sm tw:whitespace-pre-wrap">{comment.contents}</p>
+                  <p
+                    className="tw:text-sm tw:whitespace-pre-wrap"
+                    lang={comment.language === 'Hunde' ? 'hnf' : undefined}
+                  >
+                    {comment.rich
+                      ? comment.rich.map((run, runIndex) => (
+                          <span
+                            // Runs never move or change once saved, so their position keys them.
+                            // eslint-disable-next-line react/no-array-index-key
+                            key={runIndex}
+                            className={`${run.isBold ? 'tw:font-bold' : ''} ${run.isItalic ? 'tw:italic' : ''}`}
+                          >
+                            {run.text}
+                          </span>
+                        ))
+                      : comment.contents}
+                  </p>
                 )}
                 {statusLine && !comment.contents && (
                   <p className="tw:text-sm tw:text-muted-foreground tw:italic">{statusLine}</p>
@@ -277,7 +395,109 @@ export function CommentRows({
   return hasAuthorColumn ? <div className="tw:@container">{list}</div> : list;
 }
 
-/** One version of a verse as its differences from another: insertions and deletions tinted. */
+// How changed words show, and whether a comment's changes since it was made show: one setting for
+// every diff, as Paratext's paintbrush is, so the thread dialog and a conflict's versions agree.
+let diffOptions: { style: DiffStyle; isChangesShown: boolean } = {
+  style: 'greenRed',
+  isChangesShown: false,
+};
+const diffOptionListeners = new Set<() => void>();
+function setDiffOptions(patch: Partial<typeof diffOptions>) {
+  diffOptions = { ...diffOptions, ...patch };
+  diffOptionListeners.forEach((listener) => listener());
+}
+function subscribeToDiffOptions(listener: () => void) {
+  diffOptionListeners.add(listener);
+  return () => {
+    diffOptionListeners.delete(listener);
+  };
+}
+export function useDiffOptions() {
+  return useSyncExternalStore(subscribeToDiffOptions, () => diffOptions);
+}
+
+const DIFF_CLASSES: Record<DiffStyle, { ins: string; del: string }> = {
+  greenRed: {
+    ins: 'tw:rounded-sm tw:bg-green-500/25 tw:no-underline',
+    del: 'tw:rounded-sm tw:bg-red-500/25 tw:no-underline',
+  },
+  blueGray: {
+    ins: 'tw:rounded-sm tw:bg-sky-500/30 tw:no-underline',
+    del: 'tw:rounded-sm tw:bg-muted tw:text-muted-foreground tw:no-underline',
+  },
+  underlineStrike: {
+    ins: 'tw:underline',
+    del: 'tw:text-destructive tw:line-through',
+  },
+  underlineSuper: {
+    ins: 'tw:underline',
+    del: 'tw:align-super tw:text-[0.7em] tw:text-destructive tw:no-underline',
+  },
+};
+
+/** Show changes (since the comment was made) and the display style of every diff. */
+export function DiffOptions() {
+  const { style, isChangesShown } = useDiffOptions();
+  return (
+    <div className="tw:inline-flex">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant={isChangesShown ? 'secondary' : 'outline'}
+            size="icon"
+            className="tw:size-8 tw:rounded-e-none"
+            aria-label={STRINGS.showChanges(isChangesShown)}
+            aria-pressed={isChangesShown}
+            onClick={() => setDiffOptions({ isChangesShown: !isChangesShown })}
+          >
+            <GitCompare />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{STRINGS.showChanges(isChangesShown)}</TooltipContent>
+      </Tooltip>
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                className="tw:size-8 tw:rounded-s-none tw:border-s-0"
+                aria-label={STRINGS.displayStyle}
+              >
+                <Palette />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{STRINGS.displayStyle}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="start">
+          <DropdownMenuLabel>{STRINGS.displayChangesAs}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={style}
+            onValueChange={(value) =>
+              setDiffOptions({
+                style: DIFF_STYLES.find((option) => option.id === value)?.id ?? 'greenRed',
+              })
+            }
+          >
+            {DIFF_STYLES.map((option) => (
+              <DropdownMenuRadioItem key={option.id} value={option.id}>
+                <span>
+                  <del className={DIFF_CLASSES[option.id].del}>{STRINGS.old}</del>{' '}
+                  <ins className={DIFF_CLASSES[option.id].ins}>{STRINGS.new}</ins>
+                </span>
+                <span className="tw:ms-2">{option.label}</span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/** One version of a verse as its differences from another, in the chosen display style. */
 export function DiffText({
   before,
   after,
@@ -288,6 +508,7 @@ export function DiffText({
   /** Show only what that side has: 'after' drops deletions, 'before' drops insertions. */
   side?: 'before' | 'after';
 }) {
+  const classes = DIFF_CLASSES[useDiffOptions().style];
   let offset = 0;
   return (
     <p className="tw:font-serif tw:text-sm tw:leading-6">
@@ -306,12 +527,12 @@ export function DiffText({
           if (part.kind === 'same') return <span key={key}>{part.text}</span>;
           if (part.kind === 'ins')
             return (
-              <ins key={key} className="tw:rounded-sm tw:bg-green-500/25 tw:no-underline">
+              <ins key={key} className={classes.ins}>
                 {part.text}
               </ins>
             );
           return (
-            <del key={key} className="tw:rounded-sm tw:bg-red-500/25 tw:no-underline">
+            <del key={key} className={classes.del}>
               {part.text}
             </del>
           );

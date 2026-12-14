@@ -12,8 +12,8 @@ export type BetTab = {
   tab: CurrentAppShellTab;
   /** The web view type of an existing tab this one replaces, in that tab's place. */
   replacesWebViewType?: string;
-  /** Inserted before the first tab instead of after the last. */
-  isFirst?: boolean;
+  /** Placed after every other tab of the column, bets' tabs included, in the bets' order. */
+  isLast?: boolean;
   /**
    * With `replacesWebViewType`: keep the replaced tab (its id, title and icon) and swap only its
    * content.

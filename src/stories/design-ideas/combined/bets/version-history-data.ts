@@ -1,7 +1,9 @@
 /**
- * Sample history of the Genesis draft for the Version history bet: eight versions over seven weeks
- * by three people, each a small edit to a few verses, mostly in chapter 1. The newest version's
- * chapter 1 is the draft as `combined-text.data.ts` has it; older versions are built back from it.
+ * Sample history of the Genesis draft for the Version history bet: twelve versions over eight weeks
+ * by three people, each a small edit to a few verses. Eight touch chapter 1 (or nothing); four
+ * touch only later chapters, so the book's list is visibly longer than chapter 1's. The newest
+ * version's chapter 1 is the draft as `combined-text.data.ts` has it; older versions are built back
+ * from it.
  */
 import { COMBINED_BOOK, DRAFT_GENESIS_1, GENESIS_VERSE_COUNTS } from '../combined-text.data';
 
@@ -69,6 +71,15 @@ const now = (verse: number) => DRAFT_GENESIS_1[verse - 1];
 const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<string, string> })[] = [
   { time: '2026-10-19 09:12', user: 'Donna', name: 'Genesis 1 first draft', edits: {} },
   {
+    time: '2026-10-23 15:20',
+    user: 'Samuel',
+    edits: {
+      '12:1':
+        'The Lord said to Abram, “Leave your country, your relatives and your father’s family, and go to the land I will show you.',
+      '12:2': 'I will make you into a great nation, and I will bless you.',
+    },
+  },
+  {
     time: '2026-10-27 14:40',
     user: 'Grace',
     edits: {
@@ -91,6 +102,14 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<stri
         'God blessed the seventh day and made it holy, because on it he rested from all his work of creating.',
     },
   },
+  {
+    time: '2026-11-06 13:45',
+    user: 'Grace',
+    edits: {
+      '50:26':
+        'So Joseph died at the age of a hundred and ten. They embalmed him and placed him in a coffin in Egypt.',
+    },
+  },
   { time: '2026-11-10 16:30', user: 'Grace', name: 'Team check, round 1', edits: {} },
   {
     time: '2026-11-18 11:02',
@@ -100,6 +119,16 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<stri
       '1:12': now(12),
       '2:2':
         'By the seventh day God had finished his work, so on the seventh day he rested from all the work he had done.',
+    },
+  },
+  {
+    time: '2026-11-21 10:40',
+    user: 'Samuel',
+    edits: {
+      '2:5':
+        'No bush of the field had yet appeared on the earth, and no plant had yet sprouted, because the Lord God had not sent rain.',
+      '2:7':
+        'Then the Lord God formed the man from the dust of the ground and breathed the breath of life into his nose, and the man became a living being.',
     },
   },
   {
@@ -117,6 +146,15 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters'> & { edits: Record<stri
       '2:3':
         'Then God blessed the seventh day and made it holy, because on that day he rested from all the work he had done in creation.',
       '3:1': 'Now the snake was more clever than any of the wild animals the Lord God had made.',
+    },
+  },
+  {
+    time: '2026-12-05 14:15',
+    user: 'Grace',
+    edits: {
+      '12:1':
+        'The Lord said to Abram, “Leave your country, your relatives and your father’s household, and go to the land I will show you.',
+      '3:2': 'The woman said to the snake, “We may eat fruit from the trees in the garden.',
     },
   },
   {

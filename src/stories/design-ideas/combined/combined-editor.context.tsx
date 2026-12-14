@@ -63,6 +63,12 @@ export type EditorFocus = {
   /** Shown as a block under the range's last verse (the Checking Assistant's question). */
   annotation?: ReactNode;
   /**
+   * Controls for a bar at the top of the project editor while the focus shows, as a takeover has
+   * (such as Previous and Next): they stay put however tall the annotation is. The bar ends with a
+   * button back to the project text.
+   */
+  toolbar?: ReactNode;
+  /**
    * `false` keeps the verses outside the range undimmed: only the marks show, as for the words a
    * new comment will be anchored to. Defaults to dimming them.
    */
