@@ -84,6 +84,7 @@ import {
   tabButton,
   waitForFirstLayoutLoad,
 } from '../../../fixtures/dock-tab-helpers';
+import type { PapiWindow } from '../web-view-lifecycle/web-view-lifecycle.util';
 
 /** Titles long enough that every header cuts them short at the same floor */
 const LONG_TITLES = [
@@ -99,16 +100,6 @@ const LONG_TITLES = [
 
 /** A title shorter than the floor, which its header shows whole */
 const SHORT_TITLE = 'Find';
-
-/** The renderer globals these specs call; untyped in the Playwright context */
-type PapiWindow = {
-  papi: {
-    webViews: {
-      openWebView: (type: string, layout?: unknown) => Promise<string | undefined>;
-    };
-  };
-  updateWebViewDefinitionById: (id: string, update: { title?: string }) => boolean;
-};
 
 /** The widest the floating group is made; every test's tabs fit at this width or overflow */
 const WIDE_PX = 900;

@@ -29,7 +29,7 @@ vi.mock('rc-dock', async (importOriginal) => {
 vi.mock('@renderer/hooks/papi-hooks', () => ({ useLocalizedStrings: vi.fn() }));
 
 /** The localized strings the hook answers with, unless a test sets others */
-const LOCALIZED_STRINGS = { '%tab_overflowList_button_ariaLabel%': 'More tabs: {count}' };
+const LOCALIZED_STRINGS = { '%tab_overflowList_button_label%': 'More tabs: {count}' };
 
 /** Makes the localized-strings hook answer with `strings` from its next call on */
 function mockLocalizedStrings(strings: Record<string, string>) {
@@ -83,7 +83,11 @@ function renderStrip(
   const onTabClick = vi.fn();
   /** Keys that reached the bar's own key handler, which rc-dock's `DockTabBar` puts there */
   const keysReachingBar: string[] = [];
-  const dockContext = createDockContext({ find: vi.fn(() => undefined), ...context });
+  // Every tab can be closed, as rc-dock's tab data says unless a test says otherwise
+  const dockContext = createDockContext({
+    find: vi.fn((key: string) => createTab({ id: key, closable: true })),
+    ...context,
+  });
   const element = (overrides: Partial<PowerTabNavListProps> = {}) =>
     createElement(
       DockContextType.Provider,
@@ -424,6 +428,31 @@ describe('PowerTabNavList', () => {
     // Four inactive floors fit beside both buttons; an active tab's close-button room would not
     navWidth = PLUS_BUTTON + MORE_BUTTON + 4 * FLOOR + 5;
     const { container } = renderStrip({ activeKey: 'gone' });
+
+    expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+  });
+
+  it('reserves no close-button room for an active tab that cannot be closed', () => {
+    // Four floors fit beside both buttons, but not with the active tab's close-button room
+    navWidth = PLUS_BUTTON + MORE_BUTTON + 4 * FLOOR + 10;
+
+    const closable = renderStrip();
+    expect(barKeys(closable.container)).toEqual(['t1', 't2', 't3']);
+    closable.unmount();
+
+    const { container } = renderStrip(
+      {},
+      { find: vi.fn((key: string) => createTab({ id: key, closable: false })) },
+    );
+    expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
+  });
+
+  it('reserves no close-button room for an active tab whose closable is unset', () => {
+    navWidth = PLUS_BUTTON + MORE_BUTTON + 4 * FLOOR + 10;
+    const { container } = renderStrip(
+      {},
+      { find: vi.fn((key: string) => createTab({ id: key, closable: undefined })) },
+    );
 
     expect(barKeys(container)).toEqual(['t1', 't2', 't3', 't4']);
   });

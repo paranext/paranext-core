@@ -497,16 +497,13 @@ $power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
     display: block;
     grid-row: 1;
     grid-column: 2;
-    max-width: $power-tab-title-text-min-width;
+    // The title, from an attribute rather than as text: see the tab title component
+    @include tab-bar-metrics.title-floor-from-data-title;
+
     height: 0;
     white-space: nowrap;
     visibility: hidden;
     pointer-events: none;
-
-    // The title, from an attribute rather than as text: see the tab title component
-    &::after {
-      content: attr(data-title);
-    }
   }
 }
 
@@ -543,7 +540,7 @@ $power-tab-close-button-room: tab-bar-metrics.$power-tab-close-button-room;
     // The CONTROLS region's base rule sets the physical `right`; clear it, or in a right-to-left
     // layout the button would get both insets and stretch across the header
     right: auto;
-    inset-inline-end: 0.5rem;
+    inset-inline-end: tab-bar-metrics.$tab-header-padding-inline;
     background-color: var(--tab-close-cover);
     box-shadow: -0.375rem 0 0.375rem var(--tab-close-cover);
 

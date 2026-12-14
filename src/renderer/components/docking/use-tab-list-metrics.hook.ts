@@ -123,15 +123,21 @@ export function useTabListMetrics({ tabKeys, titles }: { tabKeys: string[]; titl
     // The "+" area's fixed part counts against the room, so a change to it is a change of room
     if (extra) observer.observe(extra);
     return () => observer.disconnect();
-    // `measure` is an effect event: it always reads the latest state and is not a dependency
+    // `measure` is an effect event: it always reads the latest state and is not a dependency.
+    // eslint-plugin-react-hooks 5.2.0 does not know `useEffectEvent` and would ask for it, but its
+    // result must not be listed as a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Only a change sets state, so this settles at once.
   const measuredContent = `${tabKeys.join('\n')}\u0000${titles.join('\n')}`;
-  // `measure` is an effect event, so only the content is a dependency
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => measure(), [measuredContent]);
+  useLayoutEffect(
+    () => measure(),
+    // Only the content is a dependency: `measure` is an effect event, which eslint-plugin-react-hooks
+    // 5.2.0 does not know, and its result must not be listed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [measuredContent],
+  );
 
   return { metrics, refs, elements };
 }

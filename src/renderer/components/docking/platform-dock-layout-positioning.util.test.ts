@@ -15,6 +15,7 @@ import {
   TAB_GROUP_RESOURCES,
 } from './platform-dock-layout-positioning.util';
 import { createDockContext, createPanel } from './__tests__/rc-dock.test-utils';
+import { PowerTabNavList } from './power-tab-nav-list.component';
 
 /** Minimal WebView {@link TabInfo} fixture for `getTabGroup` tests. */
 function makeWebViewTabInfo(webViewType: string, isClosable?: boolean): TabInfo {
@@ -70,6 +71,16 @@ describe('Dock Layout Component', () => {
         expect(groups[groupKey].floatable).toBe(false);
         expect(groups[groupKey].disableDock).toBe(true);
       });
+    });
+
+    it('power mode: the tab group draws its tabs with the never-scrolling tab list', () => {
+      expect(getGroups(true)[TAB_GROUP].tabNavList).toBe(PowerTabNavList);
+    });
+
+    it("simple mode: no group replaces rc-dock's tab list", () => {
+      const groups = Object.values(getGroups(false));
+      expect(groups.length).toBeGreaterThan(0);
+      groups.forEach((group) => expect(group.tabNavList).toBeUndefined());
     });
 
     it('power mode: panelExtra renders the new-tab button, then the tab-bar drop zone, and no visible center join zone outside a drag', () => {

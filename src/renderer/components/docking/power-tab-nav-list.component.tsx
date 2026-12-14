@@ -11,9 +11,11 @@ import {
 import { DockContextType } from 'rc-dock';
 import { formatReplacementString, isLocalizeKey, LocalizeKey } from 'platform-bible-utils';
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
-import { PowerTabOverflowMenu, stopArrowKeys } from './power-tab-overflow-menu.component';
+import { PowerTabOverflowMenu } from './power-tab-overflow-menu.component';
+import { PaneTab } from './power-tab.types';
+import { stopArrowKeys } from './power-tab-key-events.util';
 import { useTabListMetrics } from './use-tab-list-metrics.hook';
-import { PaneTab, useTabRun } from './use-tab-run.hook';
+import { useTabRun } from './use-tab-run.hook';
 import './power-tab-nav-list.component.scss';
 
 /**
@@ -39,7 +41,7 @@ export type PowerTabNavListProps = {
   rtl?: boolean;
 };
 
-const OVERFLOW_BUTTON_LABEL_KEY: LocalizeKey = '%tab_overflowList_button_ariaLabel%';
+const OVERFLOW_BUTTON_LABEL_KEY: LocalizeKey = '%tab_overflowList_button_label%';
 
 /**
  * Frames a keyboard-activated tab's focus request keeps trying after the first, while rc-dock has
@@ -112,14 +114,20 @@ export function PowerTabNavList({
   );
 
   const foundActiveIndex = tabs.findIndex((tab) => tab.key === activeKey);
+  // With no active tab among them (briefly, while tabs change), the run is decided from the first
+  // tab
   const activeIndex = Math.max(0, foundActiveIndex);
 
   const { metrics, refs, elements } = useTabListMetrics({
     tabKeys: tabs.map((tab) => tab.key),
     titles,
   });
-  // The active tab's close button takes room only while a tab is active
-  const run = useTabRun({ tabs, activeKey, metrics, reserveCloseRoom: foundActiveIndex >= 0 });
+  // The active tab's close button takes room only while a tab is active and rc-dock draws one,
+  // which it does for any truthy `closable`
+  const activeData = dockContext.find(activeKey ?? '');
+  const reserveCloseRoom =
+    foundActiveIndex >= 0 && !!activeData && 'closable' in activeData && !!activeData.closable;
+  const run = useTabRun({ tabs, activeIndex, metrics, reserveCloseRoom });
   const { isOverflowing } = run;
 
   const shownTabs = tabs.slice(run.start, run.end);

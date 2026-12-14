@@ -1,38 +1,29 @@
-import { ReactNode, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
+import { PaneTab } from './power-tab.types';
 import { computeTabRun, TabRunAnchor, TabRunResult } from './tab-run.util';
 import { TabListMetrics } from './use-tab-list-metrics.hook';
-
-/** A tab of the group: its key and rc-dock's header for it */
-export type PaneTab = { key: string; header: ReactNode };
 
 /**
  * Decides which contiguous run of the group's tabs the bar draws, from the measured widths, and
  * keeps the run steady between renders.
  *
  * @param tabs The group's tabs, in order
- * @param activeKey Key of the active tab
+ * @param activeIndex Index of the active tab in `tabs`; the first tab while none is active
  * @param metrics The measured widths, or `undefined` until measured
  * @param reserveCloseRoom Whether the active tab's floor includes room for its close button
  * @returns The run: which tabs are drawn, and whether any are left for the overflow list
  */
 export function useTabRun({
   tabs,
-  activeKey,
+  activeIndex,
   metrics,
   reserveCloseRoom,
 }: {
   tabs: PaneTab[];
-  activeKey?: string;
+  activeIndex: number;
   metrics?: TabListMetrics;
   reserveCloseRoom: boolean;
 }): TabRunResult {
-  // With no active tab among them (briefly, while tabs change), the run is decided from the first
-  // tab
-  const activeIndex = Math.max(
-    0,
-    tabs.findIndex((tab) => tab.key === activeKey),
-  );
-
   const previousRunRef = useRef<TabRunAnchor | undefined>(undefined);
   // The last measured run, while it overflowed: how many tabs it showed from which first tab
   const lastOverflowingRunRef = useRef<

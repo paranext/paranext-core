@@ -25,10 +25,23 @@ $tab-bar-height: calc($panel-button-size + 2 * var(--tab-header-to-content-gap))
 // row (power-tab-nav-list.component.scss) caps its title copies at the same width.
 $power-tab-title-text-min-width: 4.75em;
 
+// A copy of a tab's title capped at the floor's length, drawn from the element's `data-title`
+// attribute. The tab title's floor copy (dock-layout-wrapper.component.scss) and the measuring row's
+// copy (power-tab-nav-list.component.scss) both use it, so the two cannot differ.
+@mixin title-floor-from-data-title {
+  max-width: $power-tab-title-text-min-width;
+
+  // A mixin's `&` is the including rule's selector, which this file cannot see
+  // stylelint-disable-next-line nesting-selector-no-missing-scoping-root
+  &::after {
+    content: attr(data-title);
+  }
+}
+
 // A tab's close button: its icon, and the padding around it (the CONTROLS region of
 // dock-layout-wrapper.component.scss draws it)
 $tab-close-icon-size: 16px;
-$tab-close-padding: 2px;
+$tab-close-padding: vars.$space--xxs;
 
 // The room a header keeps for its close button: the gap before it and the button itself
 $power-tab-close-button-room: calc(

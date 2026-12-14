@@ -1,12 +1,4 @@
-import {
-  CSSProperties,
-  Fragment,
-  KeyboardEvent,
-  ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { CSSProperties, Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { addDragStateListener, removeDragStateListener } from 'rc-dock';
 import {
   DropdownMenu,
@@ -18,17 +10,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { PaneTab } from './use-tab-run.hook';
-
-/**
- * Keeps an arrow key from bubbling on. Menus this list renders in a portal (the overflow list, a
- * tab header's right-click menu) still bubble their key events through React to rc-dock's tab bar,
- * whose handler takes every arrow key as a move to another tab or tab group. Their own handlers sit
- * deeper and have already run, so only the bubbling stops.
- */
-export function stopArrowKeys(event: KeyboardEvent) {
-  if (event.key.startsWith('Arrow')) event.stopPropagation();
-}
+import { PaneTab } from './power-tab.types';
+import { stopArrowKeys } from './power-tab-key-events.util';
 
 type PowerTabOverflowMenuProps = {
   /** The tabs the bar does not draw, in the group's order */
@@ -122,6 +105,8 @@ export function PowerTabOverflowMenu({
           <Tooltip open={isTooltipOpen && !isListOpen} onOpenChange={onTooltipOpenChange}>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
+                {/* A plain button, not the library's: the measuring row copies its box through
+                    `.power-tab-overflow-button-layout`, and it is the Radix trigger */}
                 <button
                   type="button"
                   className="dock-nav-more power-tab-overflow-button"
