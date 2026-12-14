@@ -86,7 +86,7 @@ function FocusNote({
       <Button
         variant="outline"
         size="sm"
-        onClick={() => showTakeover(occurrencesTakeover(lemmaId, sense))}
+        onClick={() => showTakeover(occurrencesTakeover(lemmaId, sense, showTakeover))}
       >
         <ArrowLeft className="tw:size-4" />
         {STRINGS.backToOccurrences}
@@ -259,8 +259,25 @@ function ScopeToggle() {
 }
 
 /** The project window's takeover for one sense of an entry, or for all of them. */
-export function occurrencesTakeover(lemmaId: string, sense: number | undefined): EditorTakeover {
+export function occurrencesTakeover(
+  lemmaId: string,
+  sense: number | undefined,
+  show: (takeover: EditorTakeover) => void,
+): EditorTakeover {
+  const senseCount = LEXICON[lemmaId].senses.length;
+  // Previous and Next go through the entry's senses, as its sense cards are listed.
+  const neighbour = (by: number) => {
+    if (sense === undefined) return undefined;
+    const target = sense + by;
+    if (target < 1 || target > senseCount) return undefined;
+    return () => show(occurrencesTakeover(lemmaId, target, show));
+  };
   return {
+    // All senses at once has no neighbours to step to.
+    ...(sense !== undefined && {
+      previous: { label: 'Previous sense', onSelect: neighbour(-1) },
+      next: { label: 'Next sense', onSelect: neighbour(1) },
+    }),
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
     title: STRINGS.title(LEXICON[lemmaId], sense),

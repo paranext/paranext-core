@@ -698,7 +698,8 @@ function RestoreDialog({
           </DialogTitle>
           <DialogDescription className="tw:sr-only">{STRINGS.restoreDescription}</DialogDescription>
         </DialogHeader>
-        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-s-[3px] tw:border-b tw:border-s-primary tw:bg-primary/10 tw:px-2 tw:py-1.5">
+        {/* A container, so the step buttons show their labels when there is room. */}
+        <div className="tw:@container tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-s-[3px] tw:border-b tw:border-s-primary tw:bg-primary/10 tw:px-2 tw:py-1.5">
           <StepVersionButton versionId={versionId} direction={1} onStep={stepTo} />
           <VersionSummary version={version} />
           <StepVersionButton versionId={versionId} direction={-1} onStep={stepTo} />

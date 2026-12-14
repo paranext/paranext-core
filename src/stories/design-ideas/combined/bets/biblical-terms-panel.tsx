@@ -357,7 +357,16 @@ export function BiblicalTermsPanel() {
   const current = focus ?? takeover;
   const activeTermId = current?.owner === BIBLICAL_TERMS_OWNER ? current.cardId : undefined;
 
-  const openTerm = (termId: string) =>
+  const openTerm = (termId: string): void => {
+    const index = BIBLICAL_TERMS.findIndex((term) => term.id === termId);
+    const neighbour = (by: number) => {
+      const term = BIBLICAL_TERMS[index + by];
+      if (!term) return undefined;
+      return () => {
+        setCursorId(term.id);
+        openTerm(term.id);
+      };
+    };
     showTakeover({
       owner: BIBLICAL_TERMS_OWNER,
       cardId: termId,
@@ -365,8 +374,11 @@ export function BiblicalTermsPanel() {
       actions: <OccurrencesActions termId={termId} />,
       closeLabel: 'Close occurrences',
       isCloseLabelShown: true,
+      previous: { label: 'Previous term', onSelect: neighbour(-1) },
+      next: { label: 'Next term', onSelect: neighbour(1) },
       content: <BiblicalTermOccurrences key={termId} termId={termId} />,
     });
+  };
 
   const toggleTerm = (termId: string) => {
     setCursorId(termId);

@@ -14,7 +14,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { ChevronLeft, ChevronRight, RotateCcw, Tag } from 'lucide-react';
+import { History, RotateCcw, Tag } from 'lucide-react';
 import { Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
@@ -44,13 +44,9 @@ import {
 } from './version-history-store';
 
 export const VERSION_HISTORY_STRINGS = {
-  previousVersion: 'Previous version',
   newerVersion: 'Newer version',
   olderVersion: 'Older version',
   closeVersionHistory: 'Close version history',
-  nextVersion: 'Next version',
-  noEarlierVersion: 'No earlier version in the list',
-  noLaterVersion: 'No later version in the list',
   currentVersion: 'Current version',
   added: 'Added:',
   deleted: 'Deleted:',
@@ -73,13 +69,22 @@ export const VERSION_HISTORY_STRINGS = {
   modes: {
     current: 'Current',
     since: 'Since this version',
-    version: 'This version',
-    change: 'This change',
+    // Shown after the history icon, which stands for "this".
+    version: 'Version',
+    change: 'Change',
   } satisfies Record<ViewMode, string>,
 };
 const STRINGS = VERSION_HISTORY_STRINGS;
 
 const MODES: readonly ViewMode[] = ['current', 'since', 'version', 'change'];
+
+/** The full names of the view modes, for the toggle buttons' tooltips. */
+const MODE_TOOLTIPS: Record<ViewMode, string> = {
+  current: 'Current',
+  since: 'Since this version',
+  version: 'This version',
+  change: 'This change',
+};
 
 const MARK_CLASS: Record<Segment['kind'], string> = {
   same: '',
@@ -370,8 +375,8 @@ export function useSelectVersion() {
 }
 
 /**
- * A big arrow beside a version line, among the versions the list shows: the right arrow steps back
- * to the older version, the left arrow forward to the newer one.
+ * The Restore dialog's step buttons, the same as the takeover header's: "Newer version" on the
+ * left, "Older version" on the right, among the versions the list shows.
  */
 export function StepVersionButton({
   versionId,
@@ -385,30 +390,13 @@ export function StepVersionButton({
   const history = useHistoryState();
   const { location } = useCombinedEditor();
   const neighbor = neighborVersion(history, location.chapter, versionId, direction);
-  const label = direction < 0 ? STRINGS.previousVersion : STRINGS.nextVersion;
-  let tip = direction < 0 ? STRINGS.noEarlierVersion : STRINGS.noLaterVersion;
-  if (neighbor) tip = `${label}: ${formatWhen(neighbor.time)}`;
-  // Older versions are to the right, newer to the left.
-  const Icon = direction < 0 ? ChevronRight : ChevronLeft;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        {/* The span keeps the tooltip working while the button is disabled at either end. */}
-        <span className="tw:inline-flex tw:shrink-0 tw:self-center">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="tw:size-10"
-            aria-label={label}
-            disabled={!neighbor}
-            onClick={() => neighbor && onStep(neighbor)}
-          >
-            <Icon className="tw:size-6" />
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{tip}</TooltipContent>
-    </Tooltip>
+    <BarStepButton
+      direction={direction > 0 ? 'previous' : 'next'}
+      label={direction > 0 ? STRINGS.newerVersion : STRINGS.olderVersion}
+      isDisabled={!neighbor}
+      onClick={() => neighbor && onStep(neighbor)}
+    />
   );
 }
 
@@ -656,7 +644,8 @@ function VersionText({ versionId }: { versionId: string }) {
           className="tw:flex-wrap"
         >
           {MODES.map((key) => (
-            <ToggleGroupItem key={key} value={key}>
+            <ToggleGroupItem key={key} value={key} title={MODE_TOOLTIPS[key]}>
+              {(key === 'version' || key === 'change') && <History />}
               {STRINGS.modes[key]}
             </ToggleGroupItem>
           ))}

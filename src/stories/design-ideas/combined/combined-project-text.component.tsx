@@ -391,8 +391,28 @@ function ProjectTextOrTakeover() {
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
       <div className={BAR_CLASS_NAME}>
-        <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{takeover.title}</div>
+        {takeover.previous && (
+          <BarStepButton
+            direction="previous"
+            label={takeover.previous.label}
+            isDisabled={!takeover.previous.onSelect}
+            onClick={() => takeover.previous?.onSelect?.()}
+          />
+        )}
+        <div
+          className={`tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium ${takeover.previous || takeover.next ? 'tw:text-center' : ''}`}
+        >
+          {takeover.title}
+        </div>
         {takeover.actions}
+        {takeover.next && (
+          <BarStepButton
+            direction="next"
+            label={takeover.next.label}
+            isDisabled={!takeover.next.onSelect}
+            onClick={() => takeover.next?.onSelect?.()}
+          />
+        )}
         <BarCloseButton label={takeover.closeLabel} isLabelShown={takeover.isCloseLabelShown} />
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>

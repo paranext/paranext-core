@@ -99,7 +99,7 @@ function SenseCard({
       aria-pressed={selection === 'active'}
       onClick={() => {
         if (takeover?.owner === 'exegetical' && takeover.cardId === cardId) showProjectText();
-        else showTakeover(occurrencesTakeover(lemmaId, sense));
+        else showTakeover(occurrencesTakeover(lemmaId, sense, showTakeover));
       }}
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
     >
@@ -142,7 +142,7 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
       className={`tw:h-7 ${cardSelectionClassName(selection)}`}
       onClick={() => {
         if (takeover?.owner === 'exegetical' && takeover.cardId === cardId) showProjectText();
-        else showTakeover(occurrencesTakeover(lemmaId, undefined));
+        else showTakeover(occurrencesTakeover(lemmaId, undefined, showTakeover));
       }}
     >
       <ListTree className="tw:size-4" />

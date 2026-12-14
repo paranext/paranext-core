@@ -85,6 +85,9 @@ export type EditorFocus = {
   endsOnClick: 'anywhere' | 'outsideRange';
 };
 
+/** Previous or Next in a takeover's bar: its label, and what it opens (none at the list's end). */
+export type TakeoverStep = { label: string; onSelect: (() => void) | undefined };
+
 /** Other content replaces the project text until closed. */
 export type EditorTakeover = {
   owner: BetId;
@@ -97,6 +100,9 @@ export type EditorTakeover = {
   closeLabel?: string;
   /** When the bar is wide enough, the ✕ shows `closeLabel` as its text too. */
   isCloseLabelShown?: boolean;
+  /** Previous and Next at the bar's ends, around the title, as in the other bars. */
+  previous?: TakeoverStep;
+  next?: TakeoverStep;
   content: ReactNode;
 };
 
