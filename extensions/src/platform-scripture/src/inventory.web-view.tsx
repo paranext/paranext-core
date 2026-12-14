@@ -212,11 +212,8 @@ global.webViewComponent = function InventoryWebView({
       return { ...INVENTORY_TYPE_CONFIG[webViewType], titleKey: INVENTORY_TITLE_KEYS[webViewType] };
     }, [webViewType]);
 
-  const tabTitle = useLocalizedProjectTitle({ localizeKey: titleKey, projectId });
   // The provider sets the title only on open, possibly from the saved title
-  useEffect(() => {
-    if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
-  }, [tabTitle, updateWebViewDefinition]);
+  useLocalizedProjectTitle({ localizeKey: titleKey, projectId, updateWebViewDefinition });
 
   // Resolve the shared inventory strings plus the rendered type's table-header strings (lifted out
   // of the per-type components so they no longer import `@papi`).

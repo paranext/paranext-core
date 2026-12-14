@@ -150,34 +150,31 @@ afterEach(() => {
 });
 
 describe('tab title', () => {
-  it("sets the tab title from the project's localized title, with the provider's key and base title", () => {
+  it("has the tab titled from the provider's key and base title", () => {
     vi.mocked(useLocalizedStrings).mockImplementation(() => [
       { '%webView_legacyCommentManager_commentList_title%': 'Comments' },
       false,
     ]);
-    mocks.useLocalizedProjectTitle.mockImplementation(
-      ({ replacements }) => `${replacements?.commentListTitle}: WEB`,
-    );
     const updateWebViewDefinition = vi.fn();
 
     renderList(updateWebViewDefinition);
 
-    expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Comments: WEB' });
     expect(mocks.useLocalizedProjectTitle).toHaveBeenCalledWith({
       localizeKey: '%webView_legacyCommentManager_commentList_titleWithProject%',
       projectId: 'project-1',
       replacements: { commentListTitle: 'Comments' },
+      updateWebViewDefinition,
     });
   });
 
-  it('keeps the current title while the base title loads', () => {
+  it('holds the title while the base title loads', () => {
     vi.mocked(useLocalizedStrings).mockImplementation(() => [{}, true]);
-    mocks.useLocalizedProjectTitle.mockReturnValue('undefined: WEB');
-    const updateWebViewDefinition = vi.fn();
 
-    renderList(updateWebViewDefinition);
+    renderList();
 
-    expect(updateWebViewDefinition).not.toHaveBeenCalled();
+    expect(mocks.useLocalizedProjectTitle).toHaveBeenCalledWith(
+      expect.objectContaining({ replacements: { commentListTitle: undefined } }),
+    );
   });
 });
 

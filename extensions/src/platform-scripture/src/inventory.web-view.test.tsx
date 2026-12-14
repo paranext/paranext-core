@@ -170,25 +170,15 @@ describe('inventory web view tab title', () => {
     await import('./inventory.web-view');
   });
 
-  it("sets the tab title from the project's localized title, with the provider's key", () => {
-    mockUseLocalizedProjectTitle.mockReturnValue('Character Inventory: WEB');
+  it("has the tab titled from the provider's key and the web view's project", () => {
     const updateWebViewDefinition = vi.fn();
 
     renderInventory(updateWebViewDefinition);
 
-    expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Character Inventory: WEB' });
     expect(mockUseLocalizedProjectTitle).toHaveBeenCalledWith({
       localizeKey: '%webView_characterInventory_title%',
       projectId: 'P1',
+      updateWebViewDefinition,
     });
-  });
-
-  it('keeps the current title while the localized title loads', () => {
-    mockUseLocalizedProjectTitle.mockReturnValue(undefined);
-    const updateWebViewDefinition = vi.fn();
-
-    renderInventory(updateWebViewDefinition);
-
-    expect(updateWebViewDefinition).not.toHaveBeenCalled();
   });
 });

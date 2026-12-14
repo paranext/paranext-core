@@ -199,17 +199,17 @@ global.webViewComponent = function CommentListWebView({
   projectId,
   updateWebViewDefinition,
 }: WebViewProps) {
-  // Same replacement as the provider in `main.ts`, so the title keeps its shape
+  // The provider sets the title only on open, possibly from the saved title. Same replacement as
+  // the provider in `main.ts`, so the title keeps its shape.
   const [baseTitleStrings, isBaseTitleLoading] = useLocalizedStrings(COMMENT_LIST_TITLE_KEYS);
-  const tabTitle = useLocalizedProjectTitle({
+  useLocalizedProjectTitle({
     localizeKey: COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
     projectId,
-    replacements: { commentListTitle: baseTitleStrings[COMMENT_LIST_TITLE_KEY] },
+    replacements: {
+      commentListTitle: isBaseTitleLoading ? undefined : baseTitleStrings[COMMENT_LIST_TITLE_KEY],
+    },
+    updateWebViewDefinition,
   });
-  // The provider sets the title only on open, possibly from the saved title
-  useEffect(() => {
-    if (!isBaseTitleLoading && tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
-  }, [isBaseTitleLoading, tabTitle, updateWebViewDefinition]);
 
   const [localizedStrings] = useLocalizedStrings(
     useMemo(() => {

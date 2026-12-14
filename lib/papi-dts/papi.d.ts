@@ -12771,12 +12771,17 @@ declare module 'renderer/hooks/papi-hooks/use-localized-strings-hook' {
   export default useLocalizedStrings;
 }
 declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
+  import type { UpdateWebViewDefinition } from 'shared/models/web-view.model';
   import type { LocalizedProjectTitleOptions } from 'shared/services/localization.service-model';
   /**
    * Builds a localized title for something scoped to one project, such as a WebView's tab, and keeps
    * it up to date as the project's short name (its `platform.name` setting) or the interface language
    * changes. `{projectName}` in the localized format is replaced with the project's short name, or
    * with the project id when the name cannot be read or is blank.
+   *
+   * Pass the WebView's `updateWebViewDefinition` to have the hook set the tab's title whenever it
+   * changes. Leave it out to set the title yourself, for example to add to it or to update other
+   * properties in the same call.
    *
    * This is the WebView counterpart of `papi.localization.getLocalizedProjectTitle`, which a WebView
    * provider uses to give the tab its title on open. It takes the same options, except `locales` (the
@@ -12789,18 +12794,16 @@ declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
    *
    * ```tsx
    * // With `"%myExtension_tabTitle%": "My Tool: {projectName}"` contributed
-   * const tabTitle = useLocalizedProjectTitle({
+   * useLocalizedProjectTitle({
    *   localizeKey: '%myExtension_tabTitle%',
    *   projectId,
+   *   updateWebViewDefinition,
    * });
-   * useEffect(() => {
-   *   if (tabTitle === undefined) return;
-   *   updateWebViewDefinition({ title: hasUnsavedChanges ? `${tabTitle} ●` : tabTitle });
-   * }, [tabTitle, hasUnsavedChanges, updateWebViewDefinition]);
    * ```
    *
    * @param options What to title; see `LocalizedProjectTitleOptions`. With no `projectId` there is no
-   *   title. The options need not be stable: changing `replacements` triggers no lookups.
+   *   title. A replacement whose value is `undefined` counts as still loading, so there is no title
+   *   until it arrives. The options need not be stable: changing `replacements` triggers no lookups.
    * @returns The formatted title, or `undefined` while loading or with no `projectId`; keep the
    *   current title until it is defined.
    */
@@ -12808,8 +12811,11 @@ declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
     localizeKey,
     projectId,
     replacements,
+    updateWebViewDefinition,
   }: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales' | 'savedWebView'> & {
     projectId: string | undefined;
+    /** The WebView's `updateWebViewDefinition`, to set its tab's title to this one */
+    updateWebViewDefinition?: UpdateWebViewDefinition;
   }): string | undefined;
   export default useLocalizedProjectTitle;
 }

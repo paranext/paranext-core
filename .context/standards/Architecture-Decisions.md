@@ -10015,8 +10015,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   blank short name still shows the id. A saved title can be out of date until the WebView mounts;
   that is accepted, since it is usually the name and the id never is. Every provider that falls
   back must have a WebView that keeps its title current, or the stale title is saved again with the
-  layout. A WebView whose own lookup also fails still shows the id until the hook can retry
-  (PT-4515).
+  layout; `useLocalizedProjectTitle` does that itself when given the WebView's
+  `updateWebViewDefinition`. A WebView whose own lookup also fails still shows the id until the
+  hook can retry (PT-4515).
 
 ## adr-provider-lookup-is-a-fan-out: A project data provider lookup is a cross-process fan-out; reactive consumers diff and cache, they never look up per item per change
 

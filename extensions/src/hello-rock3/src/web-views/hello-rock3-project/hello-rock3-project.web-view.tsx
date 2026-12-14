@@ -24,14 +24,12 @@ globalThis.webViewComponent = function HelloRock3ProjectWebView({
   useWebViewState,
   updateWebViewDefinition,
 }: WebViewProps) {
-  const tabTitle = useLocalizedProjectTitle({
+  // The provider sets the title only on open, possibly from the saved title
+  useLocalizedProjectTitle({
     localizeKey: '%helloRock3_project_titleWithProject%',
     projectId,
+    updateWebViewDefinition,
   });
-  // The provider sets the title only on open, possibly from the saved title
-  useEffect(() => {
-    if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
-  }, [tabTitle, updateWebViewDefinition]);
 
   const [focusedName, setFocusedName] = useWebViewState('focusedName', '');
 

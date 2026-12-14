@@ -7,7 +7,7 @@ import {
 } from '@papi/frontend/react';
 import { Button } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
-import { CSSProperties, useEffect, useMemo } from 'react';
+import { CSSProperties, useMemo } from 'react';
 import { useHelloRock3ProjectSettings } from './use-hello-rock3-project-settings.hook';
 import { HELLO_ROCK_3_PROJECT_WEB_VIEW_TYPE } from '../../util';
 
@@ -18,14 +18,12 @@ globalThis.webViewComponent = function HelloRock3ProjectViewer({
   useWebViewState,
   updateWebViewDefinition,
 }: WebViewProps) {
-  const tabTitle = useLocalizedProjectTitle({
+  // The provider sets the title only on open, possibly from the saved title
+  useLocalizedProjectTitle({
     localizeKey: '%helloRock3_projectViewer_titleWithProject%',
     projectId,
+    updateWebViewDefinition,
   });
-  // The provider sets the title only on open, possibly from the saved title
-  useEffect(() => {
-    if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
-  }, [tabTitle, updateWebViewDefinition]);
 
   const [callerWebViewId] = useWebViewState<string | undefined>('callerWebViewId', undefined);
 
