@@ -11,6 +11,7 @@ import {
   formatProjectTitle,
   getErrorMessage,
   getLocalizedIdFromBookNumber,
+  getSavedProjectTitle,
 } from 'platform-bible-utils';
 import { get as getProjectDataProvider } from '@shared/services/project-data-provider.service';
 import { logger } from '@shared/services/logger.service';
@@ -69,8 +70,8 @@ export const localizationService = createSyncProxyForAsyncObject<ILocalizationSe
       ]);
 
       // A blank name is the project's own answer, so only a failed read falls back to the saved title
-      if (!nameLookup && savedWebView?.projectId === projectId && savedWebView.title?.trim())
-        return savedWebView.title;
+      const savedTitle = nameLookup ? undefined : getSavedProjectTitle(savedWebView, projectId);
+      if (savedTitle) return savedTitle;
 
       return formatProjectTitle(titleFormat, projectId, nameLookup?.projectName, replacements);
     },

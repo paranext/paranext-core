@@ -38,12 +38,11 @@ import { ScriptureTextGridWebViewFactory } from './scripture-text-grid-web-view.
 import {
   convertScriptureRangeToEditorRange,
   finalizeProjectSwitch,
-  formatEditorTitle,
   getEditorTabIconName,
+  getEditorTabTitle,
   getEditorTitleEditability,
   isProjectPublished,
   buildScriptureEditorWebViewState,
-  getTabTitleProjectName,
   openCommentListAndSelectThread,
   type OpenEditorDispatch,
   openOrUpdateRelatedPanels,
@@ -651,13 +650,13 @@ class ScriptureEditorWebViewFactory extends WebViewFactory<typeof SCRIPTURE_EDIT
 
     const isResource = await isResourcePromise;
 
-    const title = await formatEditorTitle(
+    const title = await getEditorTabTitle(papi, {
       unformattedTitle,
       projectId,
-      getEditorTitleEditability(isResource, isReadOnlyForTitle),
-      async (projectIdFormat) => getTabTitleProjectName(papi, projectIdFormat),
-      papi.localization.getLocalizedStrings,
-    );
+      editability: getEditorTitleEditability(isResource, isReadOnlyForTitle),
+      savedWebView,
+      isTitleFromOptions: optionsTitle !== undefined,
+    });
 
     const webViewState = await webViewStatePromise;
 

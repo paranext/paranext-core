@@ -20,6 +20,7 @@ import {
   findEditorUsjNotes,
   finalizeProjectSwitch,
   formatEditorTitle,
+  getEditorTabTitle,
   getEditorTitleEditability,
   getEditorTabIconName,
   isProjectPublished,
@@ -6723,13 +6724,93 @@ describe('getTabTitleProjectName', () => {
     expect(await getTabTitleProjectName(papi, 'project-1')).toBe('project-1');
   });
 
-  it('falls back to the project id and warns when the lookup fails', async () => {
+  it('gives undefined and warns when the lookup fails', async () => {
     const { papi, mockGet, mockWarn } = papiWithSettings({});
     mockGet.mockRejectedValue(new Error('provider unavailable'));
 
-    expect(await getTabTitleProjectName(papi, 'project-1')).toBe('project-1');
+    expect(await getTabTitleProjectName(papi, 'project-1')).toBeUndefined();
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('provider unavailable'));
   });
+});
+
+describe('getEditorTabTitle', () => {
+  const TITLE_FORMAT_KEY = '%webView_platformScriptureEditor_title_format_2%';
+  const SAVED_WEB_VIEW = { projectId: 'project-1', title: 'WEB (Editable)' };
+
+  /** A PAPI whose `platform.base` lookup gives `projectName`, or fails when it is an `Error`. */
+  function papiWithProjectName(projectName: string | Error) {
+    const mockGet =
+      projectName instanceof Error
+        ? vi.fn().mockRejectedValue(projectName)
+        : vi.fn().mockResolvedValue({ getSetting: vi.fn().mockResolvedValue(projectName) });
+    // Mocking just the part of the PAPI that we need for these tests
+    // eslint-disable-next-line no-type-assertion/no-type-assertion
+    return {
+      projectDataProviders: { get: mockGet },
+      logger: { warn: vi.fn() },
+      localization: {
+        getLocalizedStrings: vi.fn().mockResolvedValue({
+          '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+          '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+          [TITLE_FORMAT_KEY]: '{projectName} {editable}',
+        }),
+      },
+    } as unknown as typeof PapiBackend;
+  }
+
+  it("formats the title with the project's name when it can be read", async () => {
+    const title = await getEditorTabTitle(papiWithProjectName('WEB2'), {
+      unformattedTitle: TITLE_FORMAT_KEY,
+      projectId: 'project-1',
+      editability: 'readOnly',
+      savedWebView: SAVED_WEB_VIEW,
+      isTitleFromOptions: false,
+    });
+
+    expect(title).toBe('WEB2 (Read-only)');
+  });
+
+  it("keeps the saved title when the project's name cannot be read", async () => {
+    const title = await getEditorTabTitle(papiWithProjectName(new Error('not up yet')), {
+      unformattedTitle: TITLE_FORMAT_KEY,
+      projectId: 'project-1',
+      editability: 'editable',
+      savedWebView: SAVED_WEB_VIEW,
+      isTitleFromOptions: false,
+    });
+
+    expect(title).toBe('WEB (Editable)');
+  });
+
+  it('shows the id for a blank name, not the saved title', async () => {
+    const title = await getEditorTabTitle(papiWithProjectName(''), {
+      unformattedTitle: TITLE_FORMAT_KEY,
+      projectId: 'project-1',
+      editability: 'editable',
+      savedWebView: SAVED_WEB_VIEW,
+      isTitleFromOptions: false,
+    });
+
+    expect(title).toBe('project-1 (Editable)');
+  });
+
+  it.each([
+    ['saved for another project', { ...SAVED_WEB_VIEW, projectId: 'project-2' }, false],
+    ['replaced by a title from the options', SAVED_WEB_VIEW, true],
+  ])(
+    'shows the id when the lookup fails and the saved title is %s',
+    async (_description, savedWebView, isTitleFromOptions) => {
+      const title = await getEditorTabTitle(papiWithProjectName(new Error('not up yet')), {
+        unformattedTitle: TITLE_FORMAT_KEY,
+        projectId: 'project-1',
+        editability: 'editable',
+        savedWebView,
+        isTitleFromOptions,
+      });
+
+      expect(title).toBe('project-1 (Editable)');
+    },
+  );
 });
 
 describe('isProjectPublished', () => {

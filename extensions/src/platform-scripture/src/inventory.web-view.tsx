@@ -1,6 +1,11 @@
 import { WebViewProps } from '@papi/core';
 import { logger } from '@papi/frontend';
-import { useLocalizedStrings, useProjectData, useProjectSetting } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useLocalizedStrings,
+  useProjectData,
+  useProjectSetting,
+} from '@papi/frontend/react';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import { INVENTORY_STRING_KEYS, Scope } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
@@ -46,27 +51,35 @@ type InventoryItemOccurrence = {
   text: string;
 };
 
-/** Configuration mapping web view types to their corresponding components and check IDs */
+/**
+ * Configuration mapping web view types to their corresponding components and check IDs. Each
+ * `titleKey` is the one `main.ts` gives that type's `InventoryWebViewProvider`, so the tab keeps
+ * its title's shape when the web view takes it over.
+ */
 const INVENTORY_TYPE_CONFIG = {
   'platformScripture.characterInventory': {
+    titleKey: '%webView_characterInventory_title%',
     checkId: 'Character' satisfies CheckType,
     validItemsSetting: 'platformScripture.validCharacters',
     invalidItemsSetting: 'platformScripture.invalidCharacters',
     typeStringKeys: CHARACTER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.repeatedWordsInventory': {
+    titleKey: '%webView_repeatedWordsInventory_title%',
     checkId: 'RepeatedWord' satisfies CheckType,
     validItemsSetting: 'platformScripture.repeatableWords',
     invalidItemsSetting: 'platformScripture.nonRepeatableWords',
     typeStringKeys: REPEATED_WORDS_INVENTORY_STRING_KEYS,
   },
   'platformScripture.markersInventory': {
+    titleKey: '%webView_markersInventory_title%',
     checkId: 'Marker' satisfies CheckType,
     validItemsSetting: 'platformScripture.validMarkers',
     invalidItemsSetting: 'platformScripture.invalidMarkers',
     typeStringKeys: MARKER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.punctuationInventory': {
+    titleKey: '%webView_punctuationInventory_title%',
     checkId: 'Punctuation' satisfies CheckType,
     validItemsSetting: 'platformScripture.validPunctuation',
     invalidItemsSetting: 'platformScripture.invalidPunctuation',
@@ -183,6 +196,7 @@ global.webViewComponent = function InventoryWebView({
   projectId,
   useWebViewState,
   useWebViewScrollGroupScrRef,
+  updateWebViewDefinition,
 }: WebViewProps) {
   const isMounted = useRef(false);
   useEffect(() => {
@@ -196,13 +210,22 @@ global.webViewComponent = function InventoryWebView({
   const [verseRef, setVerseRef] = useWebViewScrollGroupScrRef();
   const [scope, setScope] = useState<Scope>('chapter');
 
-  const { checkId, validItemsSetting, invalidItemsSetting, typeStringKeys } = useMemo(() => {
-    // Validate and get inventory configuration
-    if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
-      throw new Error(`"${webViewType}" is not a valid inventory type`);
-    }
-    return INVENTORY_TYPE_CONFIG[webViewType];
-  }, [webViewType]);
+  const { checkId, validItemsSetting, invalidItemsSetting, typeStringKeys, titleKey } =
+    useMemo(() => {
+      // Validate and get inventory configuration
+      if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
+        throw new Error(`"${webViewType}" is not a valid inventory type`);
+      }
+      return INVENTORY_TYPE_CONFIG[webViewType];
+    }, [webViewType]);
+
+  // The provider titles the tab only when it opens, possibly from its saved title before the
+  // project's name can be read; this keeps it current with the project's name and the interface
+  // language
+  const tabTitle = useLocalizedProjectTitle({ localizeKey: titleKey, projectId });
+  useEffect(() => {
+    if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
+  }, [tabTitle, updateWebViewDefinition]);
 
   // Resolve the shared inventory strings plus the rendered type's table-header strings (lifted out
   // of the per-type components so they no longer import `@papi`).

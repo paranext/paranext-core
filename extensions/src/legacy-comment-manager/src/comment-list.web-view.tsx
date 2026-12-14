@@ -16,6 +16,7 @@ import {
 } from 'platform-bible-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  useLocalizedProjectTitle,
   useLocalizedStrings,
   useProjectData,
   useProjectDataProvider,
@@ -26,6 +27,7 @@ import {
   getProjectOpenBlockedReasonKey,
   isPlatformError,
   LegacyCommentThread,
+  LocalizeKey,
   notifyProjectOpenBlocked,
   NotifyProjectOpenBlockedDependencies,
   serialize,
@@ -185,11 +187,28 @@ function applyStickyHeaderScrollPadding(): void {
     document.documentElement.style.scrollPaddingTop = `${stickyHeader.getBoundingClientRect().height}px`;
 }
 
+const COMMENT_LIST_BASE_TITLE_KEY = '%webView_legacyCommentManager_commentList_title%';
+const COMMENT_LIST_BASE_TITLE_KEYS: LocalizeKey[] = [COMMENT_LIST_BASE_TITLE_KEY];
+
 global.webViewComponent = function CommentListWebView({
   useWebViewScrollGroupScrRef,
   useWebViewState,
   projectId,
+  updateWebViewDefinition,
 }: WebViewProps) {
+  // The provider titles the tab only when it opens, possibly from its saved title before the
+  // project's name can be read; this keeps it current with the project's name and the interface
+  // language. Same keys and replacement as the provider in `main.ts`, so the title keeps its shape.
+  const [baseTitleStrings, isBaseTitleLoading] = useLocalizedStrings(COMMENT_LIST_BASE_TITLE_KEYS);
+  const tabTitle = useLocalizedProjectTitle({
+    localizeKey: '%webView_legacyCommentManager_commentList_titleWithProject%',
+    projectId,
+    replacements: { commentListTitle: baseTitleStrings[COMMENT_LIST_BASE_TITLE_KEY] },
+  });
+  useEffect(() => {
+    if (!isBaseTitleLoading && tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
+  }, [isBaseTitleLoading, tabTitle, updateWebViewDefinition]);
+
   const [localizedStrings] = useLocalizedStrings(
     useMemo(() => {
       return [

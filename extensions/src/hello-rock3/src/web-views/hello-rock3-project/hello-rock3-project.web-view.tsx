@@ -1,6 +1,10 @@
 import { WebViewProps } from '@papi/core';
 import { logger } from '@papi/frontend';
-import { useProjectData, useProjectDataProvider } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useProjectData,
+  useProjectDataProvider,
+} from '@papi/frontend/react';
 import { useCallback, useEffect, useMemo } from 'react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
 import { ProjectSettingsEditor } from './project-settings-editor.component';
@@ -18,7 +22,18 @@ const testExtensionDataScope = {
 globalThis.webViewComponent = function HelloRock3ProjectWebView({
   projectId,
   useWebViewState,
+  updateWebViewDefinition,
 }: WebViewProps) {
+  // The provider titles the tab only when it opens, possibly from its saved title before the
+  // project's name can be read; this keeps it current
+  const tabTitle = useLocalizedProjectTitle({
+    localizeKey: '%helloRock3_project_titleWithProject%',
+    projectId,
+  });
+  useEffect(() => {
+    if (tabTitle !== undefined) updateWebViewDefinition({ title: tabTitle });
+  }, [tabTitle, updateWebViewDefinition]);
+
   const [focusedName, setFocusedName] = useWebViewState('focusedName', '');
 
   useEffect(() => {

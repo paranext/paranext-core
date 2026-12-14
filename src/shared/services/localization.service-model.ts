@@ -179,12 +179,15 @@ export type LocalizedProjectTitleOptions = {
   /**
    * The saved WebView a provider's `getWebView` is titling, as it received it. If the project's
    * name cannot be read, the saved `title` is used in place of the id-based one, provided it was
-   * saved for this same `projectId`. A WebView restored before its project's data provider is up
-   * then keeps the title it showed last session, which is usually the project's name, rather than
-   * the id.
+   * saved for this same `projectId` (see `getSavedProjectTitle` in `platform-bible-utils`). A
+   * WebView restored before its project's data provider is up then keeps the title it showed last
+   * session, which is usually the project's name, rather than the id.
    *
    * The saved title is used as is, so it can be out of date (an old name, an earlier language)
-   * until the WebView sets its own title.
+   * until the WebView sets its own title, as `useLocalizedProjectTitle` lets it. A WebView that
+   * never sets its own title keeps the saved one until a later `getWebView` can read the name, and
+   * the saved title is saved again with the layout, so pass this only for a WebView that sets its
+   * own title.
    */
   savedWebView?: Pick<SavedWebViewDefinition, 'projectId' | 'title'>;
 };

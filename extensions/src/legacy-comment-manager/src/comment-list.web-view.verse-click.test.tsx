@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UseWebViewScrollGroupScrRefHook, UseWebViewStateHook } from '@papi/core';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import type { LegacyCommentThread } from 'platform-bible-utils';
+import { useLocalizedStrings } from '@papi/frontend/react';
 
 const mocks = vi.hoisted(() => {
   const commentThreads: LegacyCommentThread[] = [];
@@ -14,7 +15,9 @@ const mocks = vi.hoisted(() => {
     onVerseRefClick?: (thread: LegacyCommentThread) => void;
     selectRange: ReturnType<typeof vi.fn>;
   } = { selectRange: vi.fn() };
-  return { commentThreads, state };
+  const useLocalizedProjectTitle =
+    vi.fn<(options: { replacements?: { [key: string]: unknown } }) => string | undefined>();
+  return { commentThreads, state, useLocalizedProjectTitle };
 });
 
 vi.mock('@papi/frontend', () => ({
@@ -26,6 +29,7 @@ vi.mock('@papi/frontend', () => ({
 }));
 
 vi.mock('@papi/frontend/react', () => ({
+  useLocalizedProjectTitle: mocks.useLocalizedProjectTitle,
   useLocalizedStrings: vi.fn(() => [{}]),
   useProjectData: vi.fn(() => ({
     CommentThreads: () => [mocks.commentThreads, vi.fn(), false],
@@ -110,7 +114,7 @@ function makeUseWebViewState(seed: Record<string, unknown>): UseWebViewStateHook
   };
 }
 
-function renderList() {
+function renderList(updateWebViewDefinition = vi.fn()) {
   const setScrRefCalls: SerializedVerseRef[] = [];
   const useScrRef: UseWebViewScrollGroupScrRefHook = () => {
     const [scrRef] = useState<SerializedVerseRef>({ book: 'GEN', chapterNum: 1, verseNum: 1 });
@@ -132,7 +136,7 @@ function renderList() {
       projectId="project-1"
       useWebViewState={makeUseWebViewState({ editorWebViewId: 'editor-1' })}
       useWebViewScrollGroupScrRef={useScrRef}
-      updateWebViewDefinition={vi.fn()}
+      updateWebViewDefinition={updateWebViewDefinition}
     />,
   );
   return setScrRefCalls;
@@ -141,6 +145,40 @@ function renderList() {
 afterEach(() => {
   cleanup();
   mocks.state.selectRange.mockReset();
+  mocks.useLocalizedProjectTitle.mockReset();
+  vi.mocked(useLocalizedStrings).mockImplementation(() => [{}, false]);
+});
+
+describe('tab title', () => {
+  it("sets the tab title from the project's localized title, with the provider's key and base title", () => {
+    vi.mocked(useLocalizedStrings).mockImplementation(() => [
+      { '%webView_legacyCommentManager_commentList_title%': 'Comments' },
+      false,
+    ]);
+    mocks.useLocalizedProjectTitle.mockImplementation(
+      ({ replacements }) => `${replacements?.commentListTitle}: WEB`,
+    );
+    const updateWebViewDefinition = vi.fn();
+
+    renderList(updateWebViewDefinition);
+
+    expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Comments: WEB' });
+    expect(mocks.useLocalizedProjectTitle).toHaveBeenCalledWith({
+      localizeKey: '%webView_legacyCommentManager_commentList_titleWithProject%',
+      projectId: 'project-1',
+      replacements: { commentListTitle: 'Comments' },
+    });
+  });
+
+  it('keeps the current title while the base title loads', () => {
+    vi.mocked(useLocalizedStrings).mockImplementation(() => [{}, true]);
+    mocks.useLocalizedProjectTitle.mockReturnValue('undefined: WEB');
+    const updateWebViewDefinition = vi.fn();
+
+    renderList(updateWebViewDefinition);
+
+    expect(updateWebViewDefinition).not.toHaveBeenCalled();
+  });
 });
 
 describe('handleVerseRefClick', () => {
