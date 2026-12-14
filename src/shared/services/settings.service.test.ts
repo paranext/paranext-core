@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataProviderService } from '@shared/services/data-provider.service';
+import { setRequestTimeout } from '@shared/services/network.service';
 import { settingsService } from '@shared/services/settings.service';
 
 vi.mock('@shared/services/logger.service', () => ({
@@ -71,6 +72,9 @@ describe('settingsService', () => {
       'platform.requestTimeout',
       expect.any(Function),
     );
+    const [, onRequestTimeoutChange] = second.provider.subscribe.mock.calls[0];
+    onRequestTimeoutChange(30);
+    expect(setRequestTimeout).toHaveBeenCalledWith(30);
   });
 
   it('drops a request-timeout subscription that resolves after its provider was disposed', async () => {

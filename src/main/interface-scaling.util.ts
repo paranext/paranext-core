@@ -156,8 +156,7 @@ export function createInterfaceScaling(setting: ZoomFactorSetting) {
     },
     /**
      * Follow the setting now, and again whenever the settings provider is announced: it lives in
-     * another process, which can start after this one. A replaced provider is not recovered from
-     * yet (PT-4807).
+     * another process, which can start after this one or be replaced while this one runs.
      *
      * Following it now succeeds only if the provider is already registered. Until it is, that
      * attempt spends the whole RPC retry budget failing, and the re-subscribe an announcement

@@ -160,6 +160,12 @@ describe('provider re-arm', () => {
     await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
       'first',
     );
+    // A resolved provider stays cached until it is disposed
+    await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
+      'first',
+    );
+    expect(dataProviderService.get).toHaveBeenCalledTimes(1);
+
     disposeResolvedProvider?.();
 
     await expect(localizationService.getLocalizedString({ localizeKey: '%a%' })).resolves.toBe(
