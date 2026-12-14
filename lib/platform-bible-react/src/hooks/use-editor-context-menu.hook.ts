@@ -131,11 +131,12 @@ const KEYBOARD_FALLBACK_INSET = 8;
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta']);
 
 /**
- * Whether a keydown is one of the keys that raise a context menu (the Menu key, Shift+F10). Held
- * down, they repeat after the `contextmenu` they raised, and must not cancel that menu's request.
+ * Whether a keydown is an auto-repeat of one of the keys that raise a context menu (the Menu key,
+ * Shift+F10). Held down, they repeat after the `contextmenu` they raised, and must not cancel that
+ * menu's request. A fresh press is like any other key: its own `contextmenu` asks again.
  */
-function isContextMenuKey(event: KeyboardEvent): boolean {
-  return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+function isContextMenuKeyRepeat(event: KeyboardEvent): boolean {
+  return event.repeat && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey));
 }
 
 function isQuietError(error: unknown): boolean {
@@ -242,10 +243,11 @@ function getKeyboardPosition(container: HTMLElement): { x: number; y: number } {
  * claims). Not a `scroll` listener: opening the menu blurs the editor, which can scroll the frame
  * by itself and would close the menu the moment it opens.
  *
- * A key pressed in the frame while a request is still being prepared drops the request the same
- * way, without preventing the key: the editor acts on the key, and the menu does not open after it.
- * A modifier key alone (Shift, Control, Alt, AltGraph, Meta) and a repeat of the keys that raise
- * the menu (the Menu key, Shift+F10) keep the request.
+ * A key pressed in the frame while a request is open drops the request the same way, without
+ * preventing the key: the editor acts on the key, and the menu does not open after it. A modifier
+ * key alone (Shift, Control, Alt, AltGraph, Meta) and an auto-repeat of the keys that raise the
+ * menu (the Menu key, Shift+F10) keep the request. Keys the app handles before any web view sees
+ * them (its global shortcuts) do not reach the frame and so do not drop it.
  *
  * A pick that resolves after `dismiss()`, after a pointer-down or key drop, or after unmount is
  * ignored.
@@ -397,11 +399,11 @@ export function useEditorContextMenu(
 
     const handleKeyDown = (event: KeyboardEvent) => {
       // A key typed before the menu takes the keyboard goes to the editor as if there were no menu,
-      // so the menu must not open on top of what it did. The key itself is never prevented or
-      // stopped. Once the menu is shown it holds the keyboard in the app window, so no keydown
-      // reaches this frame while it is open.
+      // so the menu must not open on top of what it did, and one that has just appeared closes.
+      // The key itself is never prevented or stopped. Once the menu has taken the keyboard, keys
+      // go to the app window and no longer reach this frame.
       if (openRequestsRef.current.size === 0) return;
-      if (MODIFIER_KEYS.has(event.key) || isContextMenuKey(event)) return;
+      if (MODIFIER_KEYS.has(event.key) || isContextMenuKeyRepeat(event)) return;
       dropOpenRequests();
     };
 

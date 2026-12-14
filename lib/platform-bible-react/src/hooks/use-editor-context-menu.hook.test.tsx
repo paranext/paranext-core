@@ -507,6 +507,22 @@ describe('useEditorContextMenu', () => {
       expect(dismissMenu).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['the Menu key', 'ContextMenu', {}],
+      ['Shift+F10', 'F10', { shiftKey: true }],
+    ])(
+      'cancels the pending request on a fresh press of %s: its own contextmenu asks again',
+      (_name, key, init) => {
+        const { dismissMenu, getApi, getByTestId } = renderPending();
+        rightClick(getByTestId('text'));
+
+        keydown(key, init);
+
+        expect(dismissMenu).toHaveBeenCalledTimes(1);
+        expect(getApi().isPending()).toBe(false);
+      },
+    );
+
     it('ignores keys while nothing is pending', () => {
       const { dismissMenu, getByTestId } = renderPending();
 
