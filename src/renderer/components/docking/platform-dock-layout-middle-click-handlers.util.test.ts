@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import type { BoxData, PanelData, TabData } from 'rc-dock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installMiddleClickTabBarHandlers } from './platform-dock-layout-middle-click-handlers.util';
+import { installTabBarPressHandlers } from './platform-dock-layout-middle-click-handlers.util';
 
 /**
  * Builds a simplified stand-in for the dock layout's DOM: a `root` holding rc-dock's `.dock-bar`
@@ -23,6 +23,7 @@ function buildDockLayoutTree() {
   function buildTabHeader(id: string) {
     const header = document.createElement('div');
     header.setAttribute('role', 'tab');
+    header.className = 'dock-tab';
     const title = document.createElement('div');
     title.className = 'platform-tab-title';
     title.dataset.tabHeaderId = id;
@@ -88,6 +89,10 @@ function findTab(tabId: string) {
   return dockItems.get(tabId);
 }
 
+function dispatchTouchStart(target: Element) {
+  return target.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }));
+}
+
 function dispatchMouseDown(target: Element, button: number) {
   return target.dispatchEvent(
     new MouseEvent('mousedown', { bubbles: true, cancelable: true, button }),
@@ -101,21 +106,21 @@ function dispatchAuxClick(target: Element, button: number, screenX = 0, screenY 
 }
 
 /**
- * Every `installMiddleClickTabBarHandlers` call an `it` makes, tracked so `afterEach` can uninstall
- * it — otherwise a listener a test forgets to clean up stays attached to the real, shared
- * `document` (jsdom doesn't reset it between tests, only `document.body.innerHTML` below does) and
- * would go on intercepting every later test's events.
+ * Every `installTabBarPressHandlers` call an `it` makes, tracked so `afterEach` can uninstall it —
+ * otherwise a listener a test forgets to clean up stays attached to the real, shared `document`
+ * (jsdom doesn't reset it between tests, only `document.body.innerHTML` below does) and would go on
+ * intercepting every later test's events.
  */
 let installedCleanups: (() => void)[] = [];
 
 /** Installs the handlers on `document` and tracks the cleanup for `afterEach` to run. */
 function install(onCloseTab: (tabId: string) => void = vi.fn()) {
-  const removeHandlers = installMiddleClickTabBarHandlers(document, { findTab, onCloseTab });
+  const removeHandlers = installTabBarPressHandlers(document, { findTab, onCloseTab });
   installedCleanups.push(removeHandlers);
   return removeHandlers;
 }
 
-describe('installMiddleClickTabBarHandlers', () => {
+describe('installTabBarPressHandlers', () => {
   afterEach(() => {
     installedCleanups.forEach((removeHandlers) => removeHandlers());
     installedCleanups = [];
@@ -179,6 +184,84 @@ describe('installMiddleClickTabBarHandlers', () => {
       const notPrevented = dispatchMouseDown(tree.closableTab.title, 0);
 
       expect(notPrevented).toBe(true);
+      expect(onBubble).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('close-button press guard', () => {
+    it('blocks a primary press on a tab’s close button from reaching rc-dock', () => {
+      const tree = buildDockLayoutTree();
+      const onBubble = vi.fn();
+      tree.closableTab.header.addEventListener('mousedown', onBubble);
+      install();
+
+      const notPrevented = dispatchMouseDown(tree.closableTab.closeButton, 0);
+
+      expect(notPrevented).toBe(false);
+      expect(onBubble).not.toHaveBeenCalled();
+    });
+
+    it('blocks a primary press on a close button in the overflow dropdown', () => {
+      const tree = buildDockLayoutTree();
+      const onBubble = vi.fn();
+      tree.dropdownTab.header.addEventListener('mousedown', onBubble);
+      install();
+
+      const notPrevented = dispatchMouseDown(tree.dropdownTab.closeButton, 0);
+
+      expect(notPrevented).toBe(false);
+      expect(onBubble).not.toHaveBeenCalled();
+    });
+
+    it('blocks a touch start on a close button without cancelling it', () => {
+      const tree = buildDockLayoutTree();
+      const onBubble = vi.fn();
+      tree.closableTab.header.addEventListener('touchstart', onBubble);
+      install();
+
+      const notPrevented = dispatchTouchStart(tree.closableTab.closeButton);
+
+      expect(notPrevented).toBe(true);
+      expect(onBubble).not.toHaveBeenCalled();
+    });
+
+    it('leaves the maximized panel’s close-all button alone', () => {
+      const tree = buildDockLayoutTree();
+      const closeAll = document.createElement('div');
+      closeAll.className = 'dock-tab-close-btn';
+      tree.dockBar.appendChild(closeAll);
+      const onBubble = vi.fn();
+      tree.dockBar.addEventListener('mousedown', onBubble);
+      install();
+
+      const notPrevented = dispatchMouseDown(closeAll, 0);
+
+      expect(notPrevented).toBe(true);
+      expect(onBubble).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a primary press elsewhere on the tab alone', () => {
+      const tree = buildDockLayoutTree();
+      const onBubble = vi.fn();
+      tree.closableTab.header.addEventListener('mousedown', onBubble);
+      install();
+
+      const notPrevented = dispatchMouseDown(tree.closableTab.title, 0);
+
+      expect(notPrevented).toBe(true);
+      expect(onBubble).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops guarding once the handlers are removed', () => {
+      const tree = buildDockLayoutTree();
+      const onBubble = vi.fn();
+      tree.closableTab.header.addEventListener('mousedown', onBubble);
+      const removeHandlers = install();
+      removeHandlers();
+
+      dispatchMouseDown(tree.closableTab.closeButton, 0);
+      dispatchTouchStart(tree.closableTab.closeButton);
+
       expect(onBubble).toHaveBeenCalledTimes(1);
     });
   });

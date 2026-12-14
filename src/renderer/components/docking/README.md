@@ -205,8 +205,7 @@ in "rc-dock internals we depend on".
 
 The patch edits rc-dock's `es/` build (the one webpack bundles). Vitest loads `lib/`, so unit
 tests don't see an `es/`-only hunk unless they import `rc-dock/es/...` directly
-(`rc-dock-tab-cache-patch.test.ts` and `rc-dock-dock-move-patch.test.tsx` do). The close-button
-hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself, pins it.
+(`rc-dock-tab-cache-patch.test.ts` and `rc-dock-dock-move-patch.test.tsx` do).
 
 - `DockLayout.dockMove`: looks the source and target up by id in the current layout before moving,
   and treats a drop onto itself, or a whole tab group dropped next to one of its own tabs, as a
@@ -229,14 +228,6 @@ hunk edits both builds, so the DOM-contract test, which renders `rc-dock` itself
   row) instead, and a floated tab is sized from its panel found by id. Without it a drag from a
   list row would throw (`rc-dock-tab-drag-start-patch.test.ts`). The list stays mounted, hidden,
   while such a drag runs, because unmounting the row would cancel it.
-- `DockTabs` close button (`es/` and `lib/`): carries `drag-ignore`, rc-dock's own opt-out, so a
-  press on a tab's "x" (in the bar or in the overflow list) never arms a drag of the tab or its
-  group, and a click whose pointer moves a little still closes the tab. It also cancels its press's
-  default, so the press moves no focus: a focused tab is scrolled into view by rc-tabs, which for a
-  tab cut off at the bar's edge would move the "x" out from under the pointer before the release
-  (`platform-dock-layout-middle-click.dom-contract.test.tsx`). This hunk applies to every tab
-  group, Simple mode included: there it reaches the tabs that have an "x" in Simple mode, which are
-  floating tabs and dialogs (the tabs pinned in Simple mode's columns are not closable).
 
 Policy: patch rc-dock to fix its bugs, not to add features; build features app-side (see
 `adr-tab-bar-drop-zone-app-side-target` in `.context/standards/Architecture-Decisions.md`). The
@@ -270,6 +261,14 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   direct parent element of its children, so a split's indicator is drawn `depth` `parentElement`
   steps above the tab group, as `DockDropEdge` does (both pinned against a real rc-dock render by
   `cross-window-drop-target.dom-contract.test.tsx`).
+- **Drag arming:** `DragDropDiv` arms a drag only from React `onMouseDown(Capture)` /
+  `onTouchStart(Capture)` and checks `drag-ignore` on the pressed element. The press guard in
+  `platform-dock-layout-middle-click-handlers.util.ts` relies on that: its document-capture
+  listeners run before React's root listener, so a press on a tab's close "x" never reaches
+  `DragDropDiv`. It is app-side rather than a patch hunk so an upgrade carries one hunk fewer and the
+  guard also works on an install whose patch is stale. (`.dock-tab .dock-tab-close-btn` and
+  `.dock-dropdown .dock-tab-close-btn` are the selectors; the maximized panel's "close all" button
+  shares the class and is left alone.)
 - **APIs:** `DragDropDiv` (`getRef`, `onDragOverT`/`onDragLeaveT`/`onDropT`; `reject()` lets the
   hit-test walk keep going up, `accept('')` stops it); `DragState.getData('tab' | 'panel', dockId)`;
   `addDragStateListener`/`removeDragStateListener` (called with the drag's scope at start and `null`
