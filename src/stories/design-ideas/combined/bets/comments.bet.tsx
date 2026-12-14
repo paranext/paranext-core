@@ -709,12 +709,17 @@ function CommentsController() {
       resolve,
     });
 
-  /** Save and resolve: puts the chosen version in the verse and records the decision. */
+  /**
+   * Save and resolve: puts the chosen version in the verse. The conflict's History records the
+   * decision only when it differs from the last one, and the thread gets no comment row for it.
+   */
   const saveChoice = (threadId: string, choice: ConflictChoice) => {
     const thread = threads.find((candidate) => candidate.id === threadId);
     if (!thread?.conflict || conflictState(thread, verses) !== 'open') return;
     const date = nowIso();
     const decision = { choice, who: ME, date };
+    const lastDecided = thread.conflict.history.findLast((entry) => entry.type === 'decided');
+    const isChange = lastDecided?.type !== 'decided' || lastDecided.choice !== choice;
     setVerseText(thread.verse, conflictVersion(thread.conflict, choice));
     setThreads((current) =>
       current.map((candidate) =>
@@ -726,24 +731,24 @@ function CommentsController() {
               conflict: {
                 ...candidate.conflict,
                 decision,
-                history: [...candidate.conflict.history, { type: 'decided', ...decision }],
+                history: isChange
+                  ? [...candidate.conflict.history, { type: 'decided', ...decision }]
+                  : candidate.conflict.history,
               },
-              comments: [
-                ...candidate.comments,
-                { id: newId('c'), user: ME, date, contents: '', status: 'Resolved' },
-              ],
             }
           : candidate,
       ),
     );
   };
 
-  /** Reopen: brings the choice back, and the automatic result (A) back into the verse. */
+  /**
+   * Reopen: brings the choice back, and the automatic result (A) back into the verse. Not recorded
+   * anywhere — only a changed decision is.
+   */
   const reopen = (threadId: string) => {
     const thread = threads.find((candidate) => candidate.id === threadId);
     const conflict = thread?.conflict;
     if (!thread || !conflict?.decision || conflictState(thread, verses) !== 'decided') return;
-    const date = nowIso();
     if (conflict.decision.choice !== 'A') setVerseText(thread.verse, conflict.a);
     setThreads((current) =>
       current.map((candidate) =>
@@ -751,23 +756,15 @@ function CommentsController() {
           ? {
               ...candidate,
               status: 'Todo',
-              conflict: {
-                ...conflict,
-                decision: undefined,
-                history: [...conflict.history, { type: 'reopened', who: ME, date }],
-              },
-              comments: [
-                ...candidate.comments,
-                { id: newId('c'), user: ME, date, contents: '', status: 'Todo' },
-              ],
+              conflict: { ...conflict, decision: undefined },
             }
           : candidate,
       ),
     );
   };
 
-  // Requests from other bets, and Insert comment…'s shortcut, run against the current state. The
-  // tab is always mounted (hidden while another tab is in front), so it always hears them.
+  // Requests from other bets, and Insert comment…'s shortcut, run against the current state. This
+  // runs in the overlay, so it hears them whether or not the tab was ever shown.
   const handleRequest = (request: CommentRequest) => {
     activateTab(COMMENTS_TAB_ID);
     if (request.kind === 'new')

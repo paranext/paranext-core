@@ -532,9 +532,13 @@ export function ConflictBody({
       <div>
         <p className="tw:text-muted-foreground">{STRINGS.history}</p>
         <ul className="tw:list-disc tw:ps-5">
-          {conflict.history.map((entry) => (
+          {conflict.history.map((entry, index) => (
             <li key={`${entry.type}-${'date' in entry ? entry.date : ''}`}>
-              {historyText(entry, isSuperseded)}
+              {historyText(
+                entry,
+                isSuperseded,
+                conflict.history.slice(0, index).some((earlier) => earlier.type === 'decided'),
+              )}
             </li>
           ))}
         </ul>

@@ -30,8 +30,7 @@ export type ConflictChoice = 'A' | 'B' | 'Combine';
 
 export type ConflictHistoryEntry =
   | { type: 'auto' }
-  | { type: 'decided'; choice: ConflictChoice; who: string; date: string }
-  | { type: 'reopened'; who: string; date: string };
+  | { type: 'decided'; choice: ConflictChoice; who: string; date: string };
 
 export type ThreadComment = {
   id: string;
@@ -435,7 +434,6 @@ export function sampleThreads(): Thread[] {
           date: '2026-12-05T10:15:00',
           contents: '',
           assignedUser: ME,
-          status: 'Resolved',
         },
       ],
     },
@@ -708,10 +706,14 @@ const CHOICE_NAME: Record<ConflictChoice, string> = {
 
 export const CHOOSE_CHANGE = 'Choose which change to keep.';
 
-export function historyText(entry: ConflictHistoryEntry, isSuperseded: boolean) {
+/**
+ * One line of a conflict's History. A reopen is not an entry; a later decision is one only when it
+ * changes the choice (`isChange`).
+ */
+export function historyText(entry: ConflictHistoryEntry, isSuperseded: boolean, isChange: boolean) {
   if (entry.type === 'auto') return 'System kept change A automatically';
-  if (entry.type === 'reopened')
-    return `${entry.who} reopened the choice — ${shortDate(entry.date)}`;
+  if (isChange)
+    return `${entry.who} changed the decision to keep ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`;
   return isSuperseded
     ? `${entry.who} decided to keep ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`
     : `${entry.who} resolved the comment, keeping ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`;
