@@ -195,6 +195,13 @@ type CombinedEditorState = {
   textDecorations: Partial<Record<BetId, readonly TextDecoration[]>>;
   /** Replaces a bet's decorations in the project text. */
   setTextDecorations: (owner: BetId, decorations: readonly TextDecoration[]) => void;
+  /**
+   * Set while a bet spotlights the editor's current verse: with no focus or takeover, the other
+   * verses are dimmed, as around a focus.
+   */
+  isVerseSpotlit: boolean;
+  /** Turns a bet's spotlight on the current verse on or off. */
+  setVerseSpotlight: (owner: BetId, isOn: boolean) => void;
   /** Brings a dock tab to the front, by its id, as opening a tool from another one does. */
   activateTab: (tabId: string) => void;
   /**
@@ -360,6 +367,16 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setAllTextDecorations((all) => ({ ...all, [owner]: decorations })),
     [],
   );
+  const [spotlightOwners, setSpotlightOwners] = useState<readonly BetId[]>([]);
+  const setVerseSpotlight = useCallback(
+    (owner: BetId, isOn: boolean) =>
+      setSpotlightOwners((owners) => {
+        if (owners.includes(owner) === isOn) return owners;
+        return isOn ? [...owners, owner] : owners.filter((other) => other !== owner);
+      }),
+    [],
+  );
+  const isVerseSpotlit = spotlightOwners.length > 0;
 
   const remember = useCallback((selection: { owner: BetId; cardId: string } | undefined) => {
     if (!selection) return;
@@ -435,6 +452,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setEditorActions,
       textDecorations,
       setTextDecorations,
+      isVerseSpotlit,
+      setVerseSpotlight,
       activateTab,
       onMainMenuCommand,
       setMainMenuItems,
@@ -460,6 +479,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setEditorActions,
       textDecorations,
       setTextDecorations,
+      isVerseSpotlit,
+      setVerseSpotlight,
       activateTab,
       onMainMenuCommand,
       setMainMenuItems,

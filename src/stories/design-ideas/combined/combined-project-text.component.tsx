@@ -158,7 +158,13 @@ function ChapterWithFocus() {
     scrollRequest,
     followVerse,
     editorActions,
+    isVerseSpotlit,
+    takeover,
   } = useCombinedEditor();
+  // A spotlight on the current verse dims the others, the way a focus does, while nothing else
+  // holds the editor; a dimmed verse shows undimmed under the pointer, and clicking it moves there.
+  const isSpotlightDimmed = (verse: number) =>
+    isVerseSpotlit && !focus && !takeover && verse !== location.verse;
   const actions = Object.values(editorActions).flat();
   const actionTargetRef = useRef<EditorActionTarget | undefined>(undefined);
   const decorationsInChapter = Object.values(textDecorations)
@@ -221,7 +227,8 @@ function ChapterWithFocus() {
             </span>
             {verses.map((text, index) => {
               const verse = index + 1;
-              const isDimmed = isDimmedVerse(verse, focus);
+              const isSpotlightOnly = isSpotlightDimmed(verse);
+              const isDimmed = isDimmedVerse(verse, focus) || isSpotlightOnly;
               const isOutsideRange = !isInRange(verse, focus);
               const marks = focus?.marks?.filter((mark) => mark.verse === verse) ?? [];
               const decorations = decorationsInChapter.filter(
@@ -240,7 +247,7 @@ function ChapterWithFocus() {
                     }}
                     className={
                       isDimmed
-                        ? `tw:opacity-50 tw:transition-opacity ${focus?.isUndimmedOnHover ? 'tw:hover:opacity-100' : ''}`
+                        ? `tw:opacity-50 tw:transition-opacity ${focus?.isUndimmedOnHover || isSpotlightOnly ? 'tw:hover:opacity-100' : ''}`
                         : 'tw:transition-opacity'
                     }
                   >

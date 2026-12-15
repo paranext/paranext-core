@@ -3,6 +3,7 @@
  * other tools know about the editor's current verse — its Biblical terms, its source-language
  * words, its comments and its check results. Each row opens the way the row in its own tool does.
  */
+import { useEffect, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
@@ -21,14 +22,41 @@ const STRINGS = {
 };
 
 /**
+ * Spotlights the editor's current verse while the tab is shown. rc-dock hides an inactive tab with
+ * `display: none`, so the tab's own box stops intersecting the viewport: an observer on it tells
+ * shown from hidden, and the spotlight goes off on unmount.
+ */
+function useSpotlightWhileShown(element: HTMLElement | undefined) {
+  const { setVerseSpotlight } = useCombinedEditor();
+  useEffect(() => {
+    if (!element) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      const latest = entries[entries.length - 1];
+      if (latest) setVerseSpotlight('verseOverview', latest.isIntersecting);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      setVerseSpotlight('verseOverview', false);
+    };
+  }, [element, setVerseSpotlight]);
+}
+
+/**
  * Hidden case: the tab only reads the editor's location and the bets' stores, so it re-renders from
  * them whether shown or not, and a tab rc-dock has not mounted yet reads them fresh when first
- * shown. Nothing here depends on layout.
+ * shown. The spotlight on the verse follows the tab being shown (see useSpotlightWhileShown).
  */
 function VerseOverviewTab() {
   const { location } = useCombinedEditor();
+  // The element in state, so the observer starts once the tab's box exists.
+  const [element, setElement] = useState<HTMLDivElement | undefined>(undefined);
+  useSpotlightWhileShown(element);
   return (
-    <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
+    <div
+      ref={(node) => setElement(node ?? undefined)}
+      className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground"
+    >
       <div className="tw:shrink-0 tw:border-b tw:px-3 tw:py-2">
         <div className="tw:text-sm tw:font-semibold">
           {STRINGS.reference(location.book, location.chapter, location.verse)}
