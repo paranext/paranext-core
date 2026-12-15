@@ -20,6 +20,7 @@ import {
   GENESIS_VERSE_COUNTS,
 } from './combined-text.data';
 import {
+  type BarTab,
   type EditorActionTarget,
   type EditorFocus,
   type TextDecoration,
@@ -301,6 +302,33 @@ const STEP_SHORTCUT = {
 } as const;
 
 /**
+ * The text between a bar's buttons as a ghost button that brings the tab it came from forward, e.g.
+ * the Find tab from "3 of 12".
+ */
+export function BarTitleButton({
+  tab,
+  className = '',
+  children,
+}: {
+  tab: BarTab;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { activateTab } = useCombinedEditor();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      title={`Open ${tab.label}`}
+      className={`tw:h-auto tw:min-h-7 tw:min-w-0 tw:flex-1 tw:justify-start tw:px-2 tw:py-0.5 tw:text-start tw:font-normal tw:whitespace-normal ${className}`}
+      onClick={() => activateTab(tab.tabId)}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/**
  * Previous or Next in a bar at the top of the project editor (or a dialog's header): an outline
  * button with an up or down arrow, whose text hides when the bar is narrow. Alt+Up and Alt+Down
  * press it, except while a dialog it is not in is open.
@@ -415,12 +443,6 @@ function ProjectTextOrTakeover() {
             onClick={() => takeover.previous?.onSelect?.()}
           />
         )}
-        <div
-          className={`tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium ${takeover.previous || takeover.next ? 'tw:text-center' : ''}`}
-        >
-          {takeover.title}
-        </div>
-        {takeover.actions}
         {takeover.next && (
           <BarStepButton
             direction="next"
@@ -430,6 +452,14 @@ function ProjectTextOrTakeover() {
             onClick={() => takeover.next?.onSelect?.()}
           />
         )}
+        {takeover.openTab ? (
+          <BarTitleButton tab={takeover.openTab} className="tw:text-sm tw:font-medium">
+            {takeover.title}
+          </BarTitleButton>
+        ) : (
+          <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{takeover.title}</div>
+        )}
+        {takeover.actions}
         <BarCloseButton label={takeover.closeLabel} />
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>

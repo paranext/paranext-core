@@ -47,6 +47,7 @@ import { commentsBet } from './combined/bets/comments.bet';
 import { printExportBet } from './combined/bets/print-export.bet';
 import { autoUpdateBet } from './combined/bets/auto-update.bet';
 import { newProjectBet } from './combined/bets/new-project.bet';
+import { verseOverviewBet } from './combined/bets/verse-overview.bet';
 
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
@@ -58,6 +59,7 @@ const ALL_BETS: readonly CombinedBet[] = [
   printExportBet,
   autoUpdateBet,
   newProjectBet,
+  verseOverviewBet,
 ];
 
 const PANEL_ID_BY_COLUMN: Record<SimpleColumn, string> = {
@@ -389,3 +391,4 @@ export const Comments: Story = betStory(commentsBet);
 export const PrintAndExport: Story = betStory(printExportBet);
 export const AutomaticUpdates: Story = betStory(autoUpdateBet);
 export const NewProject: Story = betStory(newProjectBet);
+export const VerseOverview: Story = betStory(verseOverviewBet);

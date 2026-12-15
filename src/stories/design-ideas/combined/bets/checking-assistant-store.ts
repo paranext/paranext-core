@@ -97,6 +97,30 @@ export function useCheckingState(store: CheckingStore): CheckingState {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
+let mountedStore: CheckingStore | undefined;
+const mountedStoreListeners = new Set<() => void>();
+
+/**
+ * For the Checking Assistant tab: the store it owns while mounted, so other tabs read and answer
+ * the same results. Pass `undefined` when the tab unmounts.
+ */
+export function publishMountedCheckingStore(store: CheckingStore | undefined) {
+  mountedStore = store;
+  mountedStoreListeners.forEach((listener) => listener());
+}
+
+function subscribeToMountedStore(listener: () => void) {
+  mountedStoreListeners.add(listener);
+  return () => {
+    mountedStoreListeners.delete(listener);
+  };
+}
+
+/** The Checking Assistant tab's store while the tab is mounted, otherwise `undefined`. */
+export function useMountedCheckingStore(): CheckingStore | undefined {
+  return useSyncExternalStore(subscribeToMountedStore, () => mountedStore);
+}
+
 /** Records a change for "Changes to checking", newest first. */
 export function withChange(
   state: CheckingState,

@@ -39,7 +39,8 @@ export type BetId =
   | 'comments'
   | 'printExport'
   | 'autoUpdate'
-  | 'newProject';
+  | 'newProject'
+  | 'verseOverview';
 
 /** Where the project editor is: the title bar's book, chapter and verse. */
 export type EditorLocation = { book: string; chapter: number; verse: number };
@@ -106,8 +107,13 @@ export type EditorTakeover = {
   /** Previous and Next at the bar's ends, around the title, as in the other bars. */
   previous?: TakeoverStep;
   next?: TakeoverStep;
+  /** The tab the takeover came from: the bar's title is then a button that brings it forward. */
+  openTab?: BarTab;
   content: ReactNode;
 };
+
+/** A dock tab, by its id, and its name for the "Open …" tooltip. */
+export type BarTab = { tabId: string; label: string };
 
 /**
  * Something a bet draws in the project text whether or not a card is selected, such as a comment's

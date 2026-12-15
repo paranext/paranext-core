@@ -36,7 +36,7 @@ import {
   withChange,
   withoutKey,
 } from './checking-assistant-store';
-import { BarStepButton } from '../combined-project-text.component';
+import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
 
 /** The Checking Assistant tab's id, which the Comments tab's Back button returns to. */
 export const CHECKING_ASSISTANT_TAB_ID = 'combined-checking-assistant-tab';
@@ -168,14 +168,6 @@ function CheckingResultToolbar({
         disabledReason={STRINGS.noOtherResults}
         onClick={() => previous && open(previous)}
       />
-      <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center">
-        <span className="tw:text-sm tw:font-medium">
-          {verseRef(result.verse)} · {source}
-        </span>
-        <span className="tw:ms-2 tw:text-xs tw:text-muted-foreground">
-          {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
-        </span>
-      </span>
       <BarStepButton
         direction="next"
         label={STRINGS.next}
@@ -183,6 +175,16 @@ function CheckingResultToolbar({
         disabledReason={STRINGS.noOtherResults}
         onClick={() => next && open(next)}
       />
+      <BarTitleButton tab={{ tabId: CHECKING_ASSISTANT_TAB_ID, label: 'Checking Assistant' }}>
+        <span className="tw:min-w-0 tw:truncate">
+          <span className="tw:text-sm tw:font-medium">
+            {verseRef(result.verse)} · {source}
+          </span>
+          <span className="tw:ms-2 tw:text-xs tw:text-muted-foreground">
+            {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
+          </span>
+        </span>
+      </BarTitleButton>
     </>
   );
 }

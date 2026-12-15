@@ -18,7 +18,7 @@ const STRINGS = {
 const DICTIONARY_WEB_VIEW_TYPE = 'platformLexicalTools.dictionary';
 const MODEL_TEXT_WEB_VIEW_TYPE = 'platformScriptureEditor.modelText';
 const SOURCE_TAB_ID = 'combined-exegetical-source-tab';
-const DICTIONARY_TAB_ID = 'combined-exegetical-dictionary-tab';
+export const DICTIONARY_TAB_ID = 'combined-exegetical-dictionary-tab';
 
 export const exegeticalBet: CombinedBet = {
   id: 'exegetical',

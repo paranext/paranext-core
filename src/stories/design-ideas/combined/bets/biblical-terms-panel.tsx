@@ -385,7 +385,7 @@ function TermName({
   );
 }
 
-function Renderings({
+export function Renderings({
   renderings,
   isGuessed,
 }: {
@@ -704,6 +704,7 @@ export function BiblicalTermsPanel() {
       title: <OccurrencesTitle termId={termId} />,
       actions: <OccurrencesActions termId={termId} />,
       closeLabel: 'Close occurrences',
+      openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
       previous: {
         label: 'Previous term',
         onSelect: neighbour(-1),

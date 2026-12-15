@@ -41,6 +41,7 @@ import {
   createCheckingStore,
   isOpenResult,
   openSetupIssues,
+  publishMountedCheckingStore,
   useCheckingLists,
   useCheckingState,
   waitingChecks,
@@ -333,6 +334,11 @@ function CheckingAssistantPanel() {
   const [store] = useState(createCheckingStore);
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);
+
+  useEffect(() => {
+    publishMountedCheckingStore(store);
+    return () => publishMountedCheckingStore(undefined);
+  }, [store]);
   const { lastCardIds, forgetLastCard } = useCombinedEditor();
   const [isSetupMessageClosed, setIsSetupMessageClosed] = useState(false);
   const setupIssueCount = openSetupIssues(state).length;

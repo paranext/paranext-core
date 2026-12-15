@@ -28,7 +28,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { COMBINED_BOOK, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
-import { BarStepButton } from '../combined-project-text.component';
+import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
 import {
   FindFiltersPopover,
   FindScopePopover,
@@ -46,6 +46,8 @@ import {
 } from './find-search';
 
 type FindMode = 'find' | 'replace';
+
+const FIND_TAB_ID = 'combined-find-tab';
 
 const STRINGS = {
   tabTitle: '%webView_find_title%',
@@ -284,10 +286,13 @@ function CombinedFindPanel() {
             label={STRINGS.previousResult}
             onClick={() => step(-1)}
           />
-          <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
-            {STRINGS.countOfTotal(index, list.length)}
-          </span>
           <BarStepButton direction="next" label={STRINGS.nextResult} onClick={() => step(1)} />
+          <BarTitleButton
+            tab={{ tabId: FIND_TAB_ID, label: 'Find' }}
+            className="tw:text-xs tw:text-muted-foreground tw:tabular-nums"
+          >
+            {STRINGS.countOfTotal(index, list.length)}
+          </BarTitleButton>
         </>
       ),
       closeLabel: 'Close find result',
@@ -486,8 +491,6 @@ function CombinedFindPanel() {
     </div>
   );
 }
-
-const FIND_TAB_ID = 'combined-find-tab';
 
 export const findBet: CombinedBet = {
   id: 'find',

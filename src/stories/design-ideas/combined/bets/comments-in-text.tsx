@@ -37,7 +37,10 @@ import {
   WARNING_BORDER,
   WithReason,
 } from './comments-thread';
-import { BarStepButton } from '../combined-project-text.component';
+import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
+
+/** The Comments tab, which the editor bar's title brings forward. */
+const COMMENTS_TAB = { tabId: 'combined-comments-tab', label: 'Comments' };
 
 const STRINGS = {
   open: 'Open',
@@ -87,9 +90,6 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         disabledReason={disabledReason}
         onClick={() => step(-1)}
       />
-      <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-center tw:text-xs tw:text-muted-foreground tw:tabular-nums">
-        {at >= 0 && STRINGS.position(at + 1, listedIds.length)}
-      </span>
       <BarStepButton
         direction="next"
         label={STRINGS.next}
@@ -97,13 +97,23 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         disabledReason={disabledReason}
         onClick={() => step(1)}
       />
+      <BarTitleButton
+        tab={COMMENTS_TAB}
+        className="tw:text-xs tw:text-muted-foreground tw:tabular-nums"
+      >
+        {at >= 0 && STRINGS.position(at + 1, listedIds.length)}
+      </BarTitleButton>
     </>
   );
 }
 
 /** The editor bar's title while a new comment is written. */
 export function NewCommentTitle({ chapter, verse }: { chapter: number; verse: number }) {
-  return <span className="tw:text-sm tw:font-medium">{STRINGS.newComment(chapter, verse)}</span>;
+  return (
+    <BarTitleButton tab={COMMENTS_TAB} className="tw:text-sm tw:font-medium">
+      {STRINGS.newComment(chapter, verse)}
+    </BarTitleButton>
+  );
 }
 
 /**

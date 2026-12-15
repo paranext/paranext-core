@@ -18,7 +18,7 @@ import { History, RotateCcw, Tag } from 'lucide-react';
 import { Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
-import { BarStepButton } from '../combined-project-text.component';
+import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
 import {
   type BookChange,
   bookChangesOf,
@@ -403,7 +403,7 @@ export function StepVersionButton({
   );
 }
 
-/** The takeover's heading: the selected version between the two big arrows. */
+/** The takeover's heading: the two big arrows, then the selected version. */
 function VersionHeadline({ versionId }: { versionId: string }) {
   const history = useHistoryState();
   const { location } = useCombinedEditor();
@@ -421,8 +421,6 @@ function VersionHeadline({ versionId }: { versionId: string }) {
         disabledReason={STRINGS.newestVersion}
         onClick={() => newer && selectVersion(newer.id)}
       />
-      <HeadlineSummary version={version} />
-      <VersionActions versionId={versionId} isIconOnly />
       <BarStepButton
         direction="next"
         label={STRINGS.olderVersion}
@@ -430,6 +428,10 @@ function VersionHeadline({ versionId }: { versionId: string }) {
         disabledReason={STRINGS.oldestVersion}
         onClick={() => older && selectVersion(older.id)}
       />
+      <BarTitleButton tab={{ tabId: 'combined-version-history-tab', label: 'History' }}>
+        <HeadlineSummary version={version} />
+      </BarTitleButton>
+      <VersionActions versionId={versionId} isIconOnly />
     </div>
   );
 }
