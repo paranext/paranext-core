@@ -38,7 +38,11 @@
  */
 import type { FrameLocator, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/cdp.fixture';
-import { sendOpenMarkersChecklistCommand, waitForAppReady } from '../../fixtures/helpers';
+import {
+  openWebViewTabMenu,
+  sendOpenMarkersChecklistCommand,
+  waitForAppReady,
+} from '../../fixtures/helpers';
 
 // The suite's layout is written for Power mode, and the editor menu hides the Markers Checklist item
 // in both modes, so the checklist is opened by command.
@@ -118,9 +122,10 @@ function checklistFrame(page: Page): FrameLocator {
 }
 
 /**
- * Open the Marker Settings dialog via the web-view's `View Info` hamburger menu → `Settings…` item.
- * The hamburger lives INSIDE the Markers Checklist iframe (Platform.Bible renders `topMenu`
- * contributions there). Matches the navigation used by the UI-PKG-003 functional tests.
+ * Open the Marker Settings dialog via the web-view's left `Project` hamburger menu → `Settings`
+ * item. The hamburger button lives inside the Markers Checklist iframe (Platform.Bible renders
+ * `topMenu` contributions there); its menu opens in the main window's document. Matches the
+ * navigation used by the UI-PKG-003 functional tests.
  */
 async function openMarkerSettingsDialog(page: Page): Promise<FrameLocator> {
   const tab = page.locator('.dock-tab').filter({ hasText: WEBVIEW_IFRAME_TITLE_RE });
@@ -130,11 +135,15 @@ async function openMarkerSettingsDialog(page: Page): Promise<FrameLocator> {
   }
 
   const frame = page.frameLocator('iframe[title*="Markers Checklist"]');
-  await frame.locator("button[aria-label='View Info']").first().click();
+  // The hamburger sits in the iframe; its menu opens in the main window's document.
+  const tabMenu = await openWebViewTabMenu(
+    page,
+    frame.locator("button[aria-label='Project']").first(),
+  );
 
-  // Settings... menu item. Matched exactly so it cannot match the default contributions'
+  // Settings menu item. Matched exactly so it cannot match the default contributions'
   // "Project settings" item.
-  await frame.getByRole('menuitem', { name: 'Settings...', exact: true }).click();
+  await tabMenu.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 
   await expect(
     frame

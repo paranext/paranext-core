@@ -72,7 +72,7 @@ describe('Dock Layout Component', () => {
       });
     });
 
-    it('power mode: panelExtra renders both the new-tab button and the tab-bar drop zone, in that order', () => {
+    it('power mode: panelExtra renders the new-tab button, then the tab-bar drop zone, and no visible center join zone outside a drag', () => {
       const { panelExtra } = getGroups(true)[TAB_GROUP];
       if (!panelExtra) throw new Error('Expected power mode TAB_GROUP to define panelExtra');
 
@@ -81,6 +81,9 @@ describe('Dock Layout Component', () => {
       const dropZone = container.querySelector('.platform-tab-bar-drop-zone');
       if (!newTabButton || !dropZone)
         throw new Error('Expected both the "+" button and the drop zone to render');
+      // `TabGroupJoinDropZone` is part of panelExtra too, but mounts (into the tab group, not the
+      // tab bar) only during a drag; see tab-group-join-drop-zone.component.test.tsx.
+      expect(container.children).toHaveLength(2);
 
       // Outside a drag both keep their default flex order, so this DOM order is what actually
       // positions "+" before the drop zone at rest (only the drag-time CSS rule in

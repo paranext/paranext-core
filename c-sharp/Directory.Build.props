@@ -3,7 +3,8 @@
     Code analysis for every project under c-sharp/: the .NET analyzers at the Recommended level, the
     custom Paranext analyzers (PNX rules), and the severity overrides in analyzers.globalconfig.
     Their findings are warnings, so they show in the IDE and the build output but never fail a
-    build. TODO(PT-5126): Fix the existing warnings, then make CI treat them as errors.
+    local build. CI fails on any of them (the "check .NET analyzer warnings" step in
+    .github/workflows/test.yml); compiler (CS) and NuGet (NU) warnings do not fail it.
   -->
 
   <PropertyGroup>

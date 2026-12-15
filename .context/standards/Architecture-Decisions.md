@@ -2293,6 +2293,112 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   accepted as a consequence of this decision, not a defect in it, until PT-4031 lands.
 - **Source:** external code review, finding 16.
 
+## adr-cross-window-tab-drag-coordinated-by-main: A tab drag that leaves its window is coordinated by the main process; each window computes its own placement
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** PT-5131 (tear-off: release a dragged tab outside every window to open it in a new
+  window) and PT-5132 (drop a dragged tab into another window, with that window's drop indicator)
+  need one tab drag to span several windows. rc-dock's drag runs inside one document: its drag
+  data is module-level per document, it hit-tests with `elementFromPoint`, and its drag image is
+  clipped at the window's edge. `adr-main-orchestrates-real-windows` already rejected rc-dock's own
+  windowbox route for dragging a tab out of a window. A spike (Electron 45.3.0, real OS input on
+  Windows 11 and X11) established what the platform gives: the source document keeps receiving
+  `mousemove` and `mouseup` while the button is held outside its window (rc-dock's own drag ends
+  normally on such a release); `screen.getCursorScreenPoint()` in main agrees with the renderer's
+  `screenX`/`screenY` to the pixel, across two displays at 100 % and 125 %; no other window of the
+  app gets a pointer event during the drag, and the window on top at the release point gets one
+  1–6 ms after it — none when another application's window covers that point; after Alt+Tab
+  mid-drag, Windows delivers the release to no window at all; and on native Wayland a window
+  cannot learn its own screen position. Electron has no API for the window at a screen point or for
+  window z-order.
+- **Decision:** One mechanism, owned by the main process (`tab-drag-session.util.ts`, wired in
+  `tab-drag-session.service.ts`). The source window's renderer tells main when a single web-view
+  tab starts and stops being dragged (`installTabDragTracker`; internal request types
+  `tabDrag:begin` / `tabDrag:end`, renderer-only callers). While the drag lasts main reads the
+  pointer itself, every 8 ms, so screen coordinates, display scaling and interface scaling are
+  never a renderer's to reconcile. It picks the window under the pointer (most recently focused
+  first, since z-order is unknowable), tells that window where the pointer is in its own document
+  coordinates, and shows a floating label (a focus-less, click-through window) outside the source
+  window. Whether the release was inside the source window's page viewport, the source window
+  says: its tracker reads the `mouseup` or `touchend` rc-dock ends the drag on and sends the answer
+  with the end request, since the pointer main reads when that request arrives can have crossed
+  the window's edge by then. A release inside the viewport is rc-dock's. For a release outside it
+  main reads the pointer (tearing off there should it be back over the source window), asks the
+  window under the pointer where the tab lands and whether an OS pointer event reached it since
+  the drag began; if one did, the tab moves there, otherwise (another application covers the
+  point, or no window of the app is there) it is torn off. Each window computes its own placement
+  from its own dock (`resolveTabDrop` on the internal `WebViewServiceShard`), expressed as a
+  `TabDropPlacement` that the target docks with the same rc-dock `dockMove` an in-window drop
+  makes. Both outcomes end in the existing `moveWebView`, extended with a placement; there is no
+  second move path. The drag ends without moving anything
+  on Escape, when the source window loses focus, closes, reloads or crashes, when the target window
+  closes, and after two minutes at most. All of it stays off `papi.d.ts`; the wire-visible request
+  types and shard methods carry `'x-experimental': true`.
+- **Alternatives:**
+  - The renderer tracks the pointer and reports screen points — rejected: its `screenX`/`screenY`
+    are in CSS px of a document that interface scaling zooms, and every window would need to agree
+    on display scaling that only main sees whole.
+  - Patch rc-dock to drag across documents — rejected by `adr-tab-bar-drop-zone-app-side-target`
+    (patch rc-dock for bugs, build features in the app), and its drag data is per document anyway.
+  - Express the placement with the public `Layout` model (`PanelLayout` with `left`/`right`/`top`/
+    `bottom`, `before-tab`/`after-tab`) — rejected: `PanelLayout`'s sides are in reading order, so
+    they are mirrored in a right-to-left interface, while a drop is physical; it adds the tab to a
+    neighbouring tab group on that side when one can take it, where a drop always opens a new one;
+    and it redirects a floating or maximized target to the dock's reading-end edge. Each makes a tab
+    dropped from another window land somewhere other than the same drop inside the window would.
+  - Main waits for the target to arm a listener before asking about the pointer — rejected: the OS
+    event can arrive before main's request does. Each window records its last pointer event
+    always, and main asks about events since the drag began, which no event during the drag can
+    satisfy.
+  - The source window sends the release point itself — rejected: a point outside the window,
+    converted from the source document's CSS px with that window's bounds and zoom, is wrong on a
+    display whose scale factor differs from the source window's, which is where a tear-off often
+    lands. The source window sends only whether the release was inside it, which needs no
+    conversion.
+  - Cancel only on Escape and a source-window close, relying on the release — rejected: Windows
+    never delivers the release after Alt+Tab, which would leave the pointer poll and the label
+    running.
+  - No feedback outside the source window, or rc-dock's own drag image — rejected: with no label
+    nothing shows that a drag outside the window is still going, and rc-dock's drag image is an
+    element of the source window's document, clipped at that window's edge, so it vanishes exactly
+    where the tear-off happens.
+- **Consequences:** Native Wayland is unverified. A Wayland client cannot read its own screen
+  position, so the drag is expected not to follow the pointer out of its window there, and what a
+  release then does has not been measured. Since Electron 38 an app started in a Wayland session
+  runs natively on Wayland unless it is launched with `--ozone-platform=x11`, and this app sets no
+  such flag, so a Wayland desktop takes that path; nothing refuses the drag there. That no pointer
+  event reaches another window during a drag was measured on Windows and X11 with a mouse; macOS,
+  pen and touch are unverified. A release where another application's
+  window covers one of this app's windows tears off rather than dropping into the covered window.
+  The begin request is renderer-only but names its source window itself (main's request handlers
+  cannot tell which window sent a request), so main accepts it only from the focused window; a
+  renderer naming the focused window as its source is trusted, and a new begin replaces a drag
+  still tracked. A release over another window counts its OS pointer event, so a synthetic
+  pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
+  stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
+  poll, and by releasing Playwright's mouse past the page's edge (the page still gets that
+  release, as it gets a real one outside the window); a cross-window drop is verified live.
+  DevTools docked in the source window lie outside its page's viewport, so a release over them
+  counts as outside the window and can tear the tab off; accepted, as DevTools are a developer
+  tool. A split near an outer edge reaches an enclosing box, as rc-dock's in-window "depth" split
+  does: the placement stays anchored on one tab group and carries how many boxes above it to split
+  (`depth`), so it still resolves after the adopt. The
+  floating label costs a window of its own: a new focus-less window for each drag, destroyed when
+  the drag ends rather than kept hidden for the next one, because a hidden window still counts as
+  open and would keep the app running after the user closed every other window. It is created with
+  DevTools disabled: a dev build opens DevTools for every new window, and that DevTools window would
+  take focus and end the drag as a blur of its source window. Revisit if Electron gains a way to
+  read z-order or the window at a point. A window's only tab tears off only from the primary window,
+  the rule the tab menu's "Move tab to new window" follows: any other window closes once emptied,
+  so a tear-off would only replace it. Main decides that itself (`isPrimaryWindow`); only the tab
+  count comes from the renderer. For such a tab the label shows only over another window of the
+  app, not over no window, where a release does nothing. It still shows where another
+  application's window covers one of the app's, though a release there is refused too: it counts
+  as a tear-off.
+- **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
+  its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
+
 ## adr-data-provider-waits-for-settings-service: The .NET data provider waits, bounded, for the settings service before reading persisted settings
 
 - **Date:** 2026-10-19
@@ -6268,13 +6374,20 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   marking open PRs pending; a PR can merge in that window, the final check on `main` goes red, and
   it is fixed by hand with a rebuild PR. A PR whose check run is still running when a library change
   lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
-  fail, and any later error (no check run for its head commit, a cancel that does not finish, a
+  fail, and any later error (check runs that cannot be listed, a cancel that does not finish, a
   refused re-run) marks it failed with "push a commit to run the check again", so an error never
-  leaves a success checked against the old base tip. If the re-check job itself dies (timeout,
-  cancellation, lost runner), a follow-up job fails every PR still showing its pending status. A commit status belongs to a commit, not a PR,
-  so one head commit open as PRs into two bases shares one status, and the last check to finish sets
-  it for both; the re-check re-runs each PR's own run. Builds must be byte-identical on
-  every OS, or the check fails for developers on another OS; the determinism workflow watches this.
+  leaves a success checked against the old base tip. A PR with no usable check run at its head
+  commit is not a re-check error and does not fail the re-check job, but it is still marked failed
+  ("Not checked yet; merge the base branch (resolving any conflicts) or push a commit to run the
+  check"). This case is permanent, not only a leftover from heads pushed before the check existed:
+  GitHub starts no `pull_request` workflow while a PR has a merge conflict or for a `[skip ci]`
+  commit, so a conflicted PR is not checked until its conflicts are resolved. Failing the job here
+  would turn the re-check on `main` red whenever any library PR has a conflict. If the re-check job
+  itself dies (timeout, cancellation, lost runner), a follow-up job fails every PR still showing its
+  pending status. A commit status belongs to a commit, not a PR, so one head commit open as PRs into two
+  bases shares one status, and the last check to finish sets it for both; the re-check re-runs each
+  PR's own run. Builds must be byte-identical on every OS, or the check fails for developers on
+  another OS; the determinism workflow watches this.
   Transition: landing the new output rewrote every file in both `dist/` folders, so a branch open at
   that moment with `dist/` changes conflicts once; its author deletes `dist/`, runs
   `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
@@ -9498,7 +9611,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
 
 - **Date:** 2026-11-24
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-07 — CI now enforces both checks on every file in scope
 - **Context:** The stricter checks were tied to `ai/*` branch names: `.husky/pre-commit` ran an
   extra set of checks only on `ai/*` branches, and `c-sharp/Directory.Build.props` switched the C#
   analyzers on only when `.git/HEAD` named an `ai/` branch (which never matched in a git worktree,
@@ -9545,6 +9658,38 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   when the existing violations are fixed (open work: PT-5126): then the strict ESLint rules can
   cover the whole repository, and CI can treat the analyzer warnings as errors.
 - **Source:** PT-5035.
+- **Amended 2026-12-07 (PT-5126, enforcement):** with the existing violations fixed, CI enforces
+  both checks, still as steps in the Linux build job.
+  - **Strict ESLint:** the step runs `npm run lint:strict` on every TypeScript file outside `lib/`,
+    on pull requests and on pushes to `main`, `release-prep` and `hotfix-*`, instead of only on the
+    files a pull request changes. Errors fail it; warnings do not. `extensions/` is in scope with no
+    rules or extensions deferred. The root `.eslintignore` skips it, so a second pass lints it with
+    `extensions/.eslintignore` instead, run from the repository root: ESLint resolves the `files`
+    globs of a `--config` file against the working directory, so from inside `extensions/` none of
+    the config's `extensions/src/**` overrides would apply. Measured on Windows in December 2026,
+    the two passes took 4 min 41 s and 2 min with no `--cache`, about as long as the whole
+    `npm run lint` step takes on CI's Linux runner (6 min 48 s), so the step is expected to stay
+    under the 10 minutes PT-5126 allowed before a faster setup (`--cache`, or a separate job) had to
+    be discussed. A separate job is still rejected, for the ruleset reason above.
+  - **`lib/` stays out.** The rules are written for app and extension code. `platform-bible-react`'s
+    overlay components use shadows by design, and its components take their user-facing strings
+    from their callers, so the localization rules would flag its defaults. Measured on 2026-12-07,
+    the `paranext/*` rules report 59 errors in `lib/`: 20 shadow errors in `platform-bible-react`
+    (14 in its shadcn-ui overlays), 38 color errors there (21 in Storybook files), and one string
+    comparison in `platform-bible-utils` (a `'[object RegExp]'` type tag). The library packages
+    also lint with their own ESLint setup; a strict run from the root uses the root setup instead,
+    which reports 888 more errors there from `import/*` rules, none of them real. Revisit if the
+    library wants the color rule for its own components, run with each package's own setup.
+  - **C# analyzers:** the "check .NET analyzer warnings" step builds the three projects under
+    `c-sharp/` and fails on any CA, IDE or PNX warning in the output. The projects still report them
+    as warnings, so local and IDE builds succeed, and compiler (CS) and NuGet (NU) warnings do not
+    fail the step. `c-sharp-tests/` stays out of scope, as before. Rejected: `error` severities in
+    `analyzers.globalconfig`, which would fail local builds too, and Paratext 10 Studio's, whose
+    repo patches add C# files to core's data provider; MSBuild's `WarningsAsErrors`,
+    which takes no wildcards, so every CA, IDE and PNX ID would need listing and a new one would
+    slip through; and `CodeAnalysisTreatWarningsAsErrors`, which covers only the CA rules.
+    `IDE0076` is on as a warning, so a `[SuppressMessage]` whose `Target` no longer names a member
+    fails the step too.
 
 ## adr-primary-window-owns-app-lifetime: The primary window's close decides whether the app quits; the role stays a role
 
@@ -11465,6 +11610,44 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
 
+## adr-shipped-audit-queries-bulk-advisory-endpoint: `audit:shipped` sends every shipped row to npm's bulk advisory endpoint in one query, not through `npm audit`
+
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** `npm run audit:shipped` (`.erb/scripts/audit-shipped.util.ts`) checks the npm
+  packages the installers ship: the notices lock's npm rows plus Electron. Core's check ran
+  `npm audit` on core's lockfile and kept the advisories on shipped rows. The check was extended to
+  the extension zips paratext-10-studio packs from other repositories, whose packages exist here
+  only as `name@version` lists in Studio's rendered notices, with no lockfile for `npm audit` to
+  read. `npm audit` itself sends a lockfile's packages to the registry's bulk advisory endpoint
+  (`/-/npm/v1/security/advisories/bulk`), which takes `{ name: [versions] }`.
+- **Decision:** One direct POST to that endpoint covers core's rows and every zip's rows, and each
+  target reports the advisories on its own rows. An empty answer must not read as clean, so the
+  query is guarded by:
+  - a canary row (`minimist@1.2.5`) whose long-published advisory must come back;
+  - a 60 s timeout;
+  - strict parsing of the answer, so any other shape fails the run.
+- **Alternatives:** **Keep `npm audit` for core and query directly only for the zips** — two code
+  paths with different failure modes feeding one report; one query gives the check one way of
+  failing. **Build a synthetic lockfile so `npm audit` can read the zips' lists** — built first and
+  then replaced: a lockfile holds one version of a name per folder, so a second version needed a
+  placeholder holder package and reserved names, all to reach the endpoint the script can query
+  directly.
+- **Consequences:**
+  - npm's registry, proxy and certificate settings don't apply to the query. Behind a proxy, set
+    `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`.
+  - The run exits 2 whenever the check can't be completed or trusted, which the direct query
+    gives new ways to happen: for example, the canary's advisory doesn't come back, the query
+    times out, or the endpoint can't be reached or answers with an error or an unexpected shape.
+    It also exits 2 when something is not covered.
+  - A prerelease, or a version `semver.valid` rejects, is listed as not audited and doesn't change
+    the exit code: the endpoint leaves prereleases outside ordinary advisory ranges and can answer a
+    version it can't parse with nothing. Other versions are sent as `semver.valid` writes them.
+  - The scripture-editors packages core links are checked by name and version like any other row;
+    `npm audit` on core's lockfile skipped them as links.
+  - **Revisit** if npm changes or retires the bulk advisory endpoint, or withdraws or re-keys the
+    canary's advisory (then pick another long-published advisory and update `CANARY`).
+
 ## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
 
 - **Date:** 2026-11-18
@@ -11928,6 +12111,71 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **What covers this ground instead:** `adr-scroll-group-hosted-in-main` and
   `adr-theme-hosted-in-main`.
 
+## adr-snap-excludes-build-machine-icu: The Linux snap leaves out the build machine's ICU, so the runner's Ubuntu version is free of the snap base
+
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** GitHub removes the `ubuntu-22.04` runner image on 2027-04-17, with announced
+  outages from 2027-03-23. Until now every snap-building workflow had to run on the Ubuntu release
+  matching `snap.base` (`core22`, so `ubuntu-22.04`), and a test enforced it. The reason was one
+  leak: `ParanextDataProvider.csproj` copies the build machine's `libicu*.so` into the publish
+  folder, and `linux.extraResources` packed that whole folder into the snap. electron-builder
+  cannot build a `core26` snap (as of 2026-12-09 its newest base is `core24`), so matching the base
+  to a 26.04 runner was not available. Measured on a trial branch that day: a `core22` snap built
+  on `ubuntu-26.04` builds and passes every existing check, but carries ICU 78, and the data
+  provider exits at startup with `GLIBC_2.38 not found (required by libicuuc.so.78)` — a green
+  build and a broken app.
+- **Decision:** Keep the ICU copy in the project, and leave `libicu*` out when the publish folder
+  is packed into the snap (`filter` on the `linux.extraResources` entry in
+  `electron-builder.json5`). Inside the snap the data provider then loads ICU 70 from the GNOME
+  platform snap the app already mounts (`gnome-42-2204` carries
+  `usr/lib/x86_64-linux-gnu/libicuuc.so.70`, checked in revision 263) — the version the snap
+  shipped before, so collation and Unicode behaviour do not change. Bundling ICU has not been needed
+  inside the snap since #2747 (PT-4496) mounted `gnome-42-2204`. With the build machine's ICU out
+  of the snap, the workflows pin one explicit runner, `ubuntu-26.04`, and `snap.base` stays
+  `core22`. Three checks hold it. `.erb/scripts/electron-builder-snap-config.test.ts` asserts the
+  filter and that all three snap-building workflows use the same explicit `ubuntu-NN.NN` label.
+  `.erb/scripts/assert-generated-snap-metadata.ts` fails a build whose snap has `libicu*` in the
+  data provider's folder, or any x86-64 native file that needs a newer `GLIBC_`, `GLIBCXX_` or
+  `CXXABI_` version than the base provides (`SYSTEM_LIBRARY_LIMITS_BY_BASE` in
+  `.erb/scripts/snap-platform-pairing.ts`) — that keeps the coupling the runner-equals-base rule
+  used to prevent from coming back through any other native file, such as a native npm module
+  rebuilt on the runner. And `.erb/scripts/start-snap-and-wait-for-data-provider.sh`, run in
+  `test.yml` on every pull request and in `package-main.yml`, installs the built snap and fails
+  unless the data provider logs that it is ready, which is the only check that the platform snap
+  still supplies a usable ICU.
+- **Alternatives:** Remove the copy from the project — rejected, measured: the C# tests then fail
+  at startup in `Icu.NativeMethods.u_init`, on Ubuntu 24.04 and 26.04 alike, and pass
+  again with the copy restored. The cause was not found; the packaged data provider does not hit
+  it (below). Stage `libicu70` through
+  `snap.stagePackages` — tried; the built snap contained no ICU files under either variant, and the
+  app worked the same with and without it, so it added nothing. Move the base to `core24` and the
+  runners to `ubuntu-24.04` — a larger change to what runs on users' machines (PT-4525), and it
+  would tie the runner to the base again at the next image retirement. `ubuntu-latest` — rejected:
+  it moves to the next release with no commit here, and the snap and end-to-end jobs are the ones
+  an operating system change breaks.
+- **Consequences:** The snap now depends on the GNOME platform snap for ICU. A base change
+  (PT-4525) must confirm that the platform snap paired with the new base carries an ICU that
+  icu.net accepts, before relying on it, and add the new base's row to
+  `SYSTEM_LIBRARY_LIMITS_BY_BASE`. Retiring a runner image is a one-line change per workflow, plus
+  a ruleset change: the job name carries the runner label, so a repository admin must rename the
+  `Build on <ubuntu version>` check that the `main-requirements` and `ai-main` rulesets require, at
+  merge time. A native file that a future change builds or copies on the runner and that needs a newer glibc,
+  libstdc++ or C++ ABI version than the base fails the build rather than the app. One that needs a
+  newer version of another library (libgcc_s's `GCC_*` versions are not checked) or a library the
+  base lacks altogether is caught only if it loads at start-up, by the start check.
+  The filter applies to the unpacked build electron-builder makes the snap from
+  (`release/build/linux-unpacked`) as well, since the snap is that folder. Started directly, outside
+  a snap, that build's data provider loads the system's ICU: measured on Ubuntu 24.04 (2026-12-10),
+  it logged that it was ready with `/usr/lib/x86_64-linux-gnu/libicuuc.so.74` loaded. icu.net
+  accepts ICU 44 to 90 once `ICUDllLocator.Initialize` has run, so 26.04's ICU 78 is in range (not
+  measured there).
+  The snap's `LD_LIBRARY_PATH` no longer appends `.`: it existed so the packed ICU could load its
+  sibling libraries, and with ICU gone nothing in the data provider's folder needs it
+  (`libmscordbi.so`, the one library there that loads a sibling, finds it through its own `$ORIGIN`
+  run path), while it made every snap process search its current directory for libraries.
+- **Source:** PT-5148.
+
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config
 
 - **Date:** 2026-09-02
@@ -11985,6 +12233,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   but "no companion studio change" no longer holds: a patch-package file name carries the package
   version, so every `app-builder-lib` version change also needs paratext-10-studio to rename its
   patch, and to update the `notices/policy.json` evidence entry and `LICENSING.md` that name it.
+- **Amended 2026-12-09 (PT-5148):** the workflow runners are no longer tied to `base`; see
+  `adr-snap-excludes-build-machine-icu`. `electron-builder-snap-config.test.ts` still enforces the
+  pairing with the GNOME platform snap.
 - **Source:** PT-4496. PR #2747 review raised the upgrade path, which the original cold-install
   diagnosis had not considered; its re-review then established the sequenced-patch mechanism above,
   correcting an earlier belief that patch-package allows only one patch per package+version and that
@@ -12662,6 +12913,59 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   rc-dock's own per-tab target. Revisit if rc-dock gains a native bar-level drop target, or
   when the PT-3330 follow-up reshapes tab-bar dropping.
 - **Source:** Reported defect PT-3288; implemented in PR #2767 and its review.
+
+## adr-tab-group-center-join-app-side-target: The center of a tab group's content joins the group through an app-portalled drop target stacked above rc-dock's edge layer
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** In Power mode (`dropMode="edge"`, every group `floatable: false`), rc-dock's
+  `DockDropEdge` offers only splits: past its 30% split threshold `getDirection` answers `'float'`,
+  and with floating disabled the center of a tab group fell through to the nearest edge. The tab bar
+  was the only way to add a tab to an existing tab group (PT-3330). The same join/split decision is
+  also needed for a drag that arrives from another window, where rc-dock is not running the drag;
+  that caller applies its own "no bands" rule for floating and maximized tab groups.
+- **Decision:**
+  - **Rule:** `getTabGroupDropRegion`
+    (`src/renderer/components/docking/tab-group-drop-region.util.ts`) is a pure function of the tab
+    group's content rect and the pointer, returning `'join'` or a side. Its bands copy rc-dock's
+    rule (30% of the side, normalized by at most 500 px, so at most 150 px deep) and a grid test
+    pins its agreement with rc-dock's own `getDirection`.
+  - **Target:** the in-window target is `TabGroupJoinDropZone`, rendered through
+    `TabGroup.panelExtra` (Power mode only) and, for the length of a tab or tab-group drag,
+    portalled into the tab group's `.dock-panel` as a sibling of rc-dock's `.dock-drop-edge`. Its
+    frame covers the edge layer's rect, the target is inset from it by CSS `min(30%, 150px)` fed
+    from the function's constants, and it is stacked one above the edge layer's z-index, so
+    rc-dock's topmost-element hit test finds it in the center and the edge layer in the bands.
+  - **Refuses:** what `resolveTabBarDropZoneSource` refuses, plus a tab over its own tab group
+    (reordering within a group stays the tab bar's job) and a floating tab group being moved (a
+    float would otherwise dock at the first center it passes over; it docks only through a tab
+    bar), both decided 2026-12-03.
+  - **Drop:** `dockMove(source, panel, 'middle')`, which appends the tab as the last one and selects
+    it, the same as the tab-bar drop zone, overriding PT-3330's "front of the tab group".
+  - **No patch:** rc-dock is not patched (`adr-tab-bar-drop-zone-app-side-target`: patch for bugs,
+    build features app-side).
+- **Alternatives:** Patch `DockDropEdge.getDirection` to answer `'middle'` past the threshold —
+  rejected: a feature patch carried across every upgrade. Turn on `floatable` and intercept the
+  float drop — rejected: the center would then promise a float, and the drop handler is rc-dock's.
+  Portal the target into `.dock-drop-edge` itself, so a rejection falls through to the split —
+  rejected: rc-dock mounts and unmounts that layer per panel as the pointer moves, so the target
+  would have to follow it with a mutation observer. Render it inside the tab content — rejected: the
+  content can form its own stacking context, which would trap it below the edge layer. Size the
+  target in JavaScript at drag start — rejected: CSS percentages track a resize mid-drag for free.
+- **Consequences:** The app depends on `.dock-drop-edge`'s z-index (100) and rect, on
+  `DockPanel` rendering its drop layer last, and on `getDirection`'s rule; the docking README lists
+  them for upgrades, and the grid test fails if rc-dock's rule changes. A refused center drop (a tab
+  or tab group over its own tab group) shows no indicator, does nothing rather than splitting, and
+  shows rc-dock's not-allowed badge, because the hit test never reaches the edge layer beside the
+  target; a moved float passes through silently and keeps moving. Any tab over its own tab group's
+  center is refused, even one the tab bar's empty space would move to the end, so the center and
+  the tab bar answer a self-drop differently on purpose. The function decides the side only:
+  rc-dock's near-edge "depth" (splitting an ancestor row or column) stays in-window behaviour and
+  is not modelled for cross-window drops. A floating tab group gets the center target too, covering
+  its whole content, so a single tab dropped anywhere on a float joins it (rc-dock mounts no edge
+  layer in a float, so it has no bands to keep). Simple mode has no `panelExtra`, so no target.
+- **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by center drop,
+  tear-off, cross-window drag).
 
 ## adr-tab-menu-channel-and-window-naming: The tab context menu is a contribution channel, and a window is named by its content
 
@@ -13954,6 +14258,97 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   anchors for the patch. Any core change touching a file the patch edits requires regenerating the
   Paratext 10 patch.
 - **Source:** PT-4558 (PR #2855).
+
+## adr-usersnap-report-details-consent: "Report a problem" always sends non-identifying details, and sends personal details and logs only after a per-report consent dialog
+
+- **Date:** 2026-12-04
+- **Status:** Accepted
+- **Context:** Support triages Paratext 10 problem reports in the Helpdesk, which Usersnap feeds.
+  A report carried only the app name, the environment and `main.log`, and the user typed their
+  email by hand, so a typo left Support no way to reply. Paratext 9 reports carried who sent them,
+  their organization area, and the app and machine details. Product asked for transparency: say
+  what is sent, ask whether the user is OK sharing it, say the data may leave EU servers and that
+  deletion can be requested. Registration details, the computer name, the open project and the
+  logs (file paths, project names) identify a person, a machine or a project.
+- **Decision:** Details split into two groups, on the same line `analytics-enrichment.ts` draws for
+  analytics. **Always sent:** what identifies no person, machine, project or location (app and OS
+  versions, architecture, graphics, display scale, memory, UI language, selected Paratext server and
+  internet permission, feedback type, date). **Only with consent:** registration name and
+  supporter, computer name, current project and reference, and the logs (`main.log`,
+  `main.old-1.log`). The registration email is in neither group: it is never put in the hidden
+  data (see the reply email below).
+  - **Asked every time.** Before the form opens, a dialog shows the actual values and offers
+    Include details, Continue without details and Cancel. There is no "Don't ask again".
+  - **The reply email is its own required choice** (UX-approved). The dialog asks "How
+    can we reply to you?" with two options and nothing pre-selected: an editable address (the
+    registration email for a registered user, otherwise the address the user last typed on a form,
+    or empty) or "Don't reply to me". Either continue button with no choice shows an error instead
+    of submitting, and a chosen address must pass a basic shape check. The chosen address fills the
+    form's email field whether or not the user included their details; "Don't reply to me" leaves
+    it empty even when they did.
+  - **Area is asked, not derived.** The user picks it from PT9's fixed list in the same dialog;
+    each area is shown in the user's language but sent in English, so it matches Support's records.
+    The choice is remembered in a setting. Working it out from the Registry or the
+    organization id is not done.
+  - **The email is unverified and editable.** Usersnap has no read-only option, so a pre-filled
+    address can be changed.
+  - **The app sets Usersnap's email field on every form open, for both forms**, and never relies
+    on Usersnap's own memory of it (`useLocalStorage`). On a report it holds the reply address
+    chosen in the dialog, or is empty. On an idea, and on a report whose dialog could not be shown,
+    it holds the last address the user typed by hand (recorded from the `submit` event, only when it
+    differs from the registration email) or is empty, never the registration email. A user who
+    typed their registration email by hand on an idea has to type it again.
+  - **Logs are read only after consent, and sent as text** in hidden data: Usersnap's JavaScript
+    API has no file attachment. Each log is cut to its last 1 MB at a line start, so the two logs
+    add at most about 2 MB, less than the single whole `main.log` (up to 3 MB) reports carried
+    before.
+  - **One report flow at a time.** A second "Report a problem" while one is pending is ignored.
+    Pending hidden data is kept per form (by Usersnap project key) and cleared when that form
+    closes, so an idea and a report cannot pick up each other's data. "Submit an idea" sends only
+    the always-sent group.
+  - **The dialog shows in the widget's window,** through a window-local dialog call rather than the
+    routed dialog service, which can pick a different window. Cancel, dismissal, or the overlay
+    refusing or replacing the dialog count as Cancel and open nothing.
+  - **Main-process access is split by what each command returns.**
+    `platform.getFeedbackSystemDetails` returns only the always-sent system fields, so "Submit an
+    idea" never receives anything personal. `platform.getFeedbackComputerName` (for the consent
+    dialog) and `platform.getFeedbackLogs` (called only after consent) return the personal items.
+    All three are restricted to renderer callers in the request-access table. Renderer callers
+    include any WebView in the app's windows, so extension WebView code can call them: the same
+    exposure as `platform.getLogFileContent`, which is unchanged. **Consent is therefore enforced
+    by the Usersnap flow only, not by the command surface:** the access rule keeps out the extension
+    host, not extension WebViews. A real boundary needs the network layer to tell WebView callers
+    apart from the app's own renderer code, for these commands and `platform.getLogFileContent`
+    alike (open work: PT-5147).
+- **Alternatives:** **Consent checkbox and Area dropdown inside the Usersnap form** — rejected:
+  the wording is not ours to localize or control, the user cannot see what is sent, and whether
+  code can read those field values before submit is undocumented. **The generic confirm dialog
+  with a long prompt** — rejected: no Area dropdown, and only two outcomes, so "Continue without
+  details" is lost. **A one-time remembered consent** — rejected: the user is asked for each report
+  (a goal of this feature; product asked for a popup). **Relying on Usersnap's remembered email** — rejected: it remembers an address
+  whether the app or the user filled it, so a registration email from a consented report could
+  reappear on a report the user declined. **Tying the reply email to Include details** (sending the
+  registration email in the hidden data and filling the field only on a consented report) —
+  rejected: it mixes two questions, so a user who wants a reply but not to share their details has
+  to type their address, and one who shares their details cannot decline a reply. **Pre-selecting a
+  reply option** — rejected (author and UX): the user makes the reply choice themselves.
+  **Rejecting WebView callers of the personal commands** — not done here: the network layer cannot
+  yet tell a WebView from the app's own renderer code, and `platform.getLogFileContent` has the
+  same gap (see the access bullet above).
+- **Consequences:** Known limitations, none verified from code:
+  - Usersnap's widget adds its own metadata whatever the app puts in hidden data: the page address
+    (in the packaged app an install path that, for a per-user install, can include the Windows user
+    name), browser and client details, and console output if a Usersnap admin has console recording
+    on. The dialog says the feedback service also records where the app is installed instead of
+    claiming its list is complete.
+  - Whether Usersnap passes the hidden data on to the Helpdesk is unknown.
+  - Whether the Helpdesk keeps a field holding up to 1 MB of log text is unknown; PT-5136 checks
+    what reaches it.
+  - The widget behaviours the unit tests mock (`setValue('visitor', …)`, `open` firing on every
+    form) need a check in a real Paratext 10 build.
+
+  Revisit when the Registry can supply a verified email or Area.
+- **Source:** PT-4983.
 
 ## adr-usj-location-types-come-from-scripture-utilities: `platform-bible-utils` re-exports the USJ document-location types instead of declaring its own copy
 

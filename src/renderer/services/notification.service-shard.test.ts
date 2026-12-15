@@ -86,6 +86,18 @@ describe('notification service shard', () => {
     await startNotificationServiceShard();
   });
 
+  // The e2e toast recorder (`e2e-tests/fixtures/toast-recorder.ts`) dismisses notifications by the
+  // ids it parses from this line, including the ids of notices that update a toast in place.
+  it('logs each notification it receives, with its caller-given id, in the form the e2e toast recorder parses', async () => {
+    await capturedService.send({ message: 'test', severity: 'info', notificationId: 'fixed-id' });
+
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Notification service shard received notification: \{.*"notificationId":"fixed-id".*\}/,
+      ),
+    );
+  });
+
   describe('send with duration', () => {
     it('uses the provided duration when specified', async () => {
       const notification: PlatformNotification = {

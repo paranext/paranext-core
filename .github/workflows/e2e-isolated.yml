@@ -56,8 +56,8 @@ on:
 
 jobs:
   run:
-    name: ubuntu-22.04
-    runs-on: ubuntu-22.04
+    name: ubuntu-26.04
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ inputs.timeout_minutes }}
     # With `report_only`, a failure anywhere in the job keeps the workflow run green. A spec failure
     # shows only as a warning (the step-level `continue-on-error` on "Run the specs"); a setup

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Paranext.DataProvider.ParatextUtils;
 using Paratext.Data;
 using PtxUtils;
@@ -54,6 +56,10 @@ public static class CreateBooksOrchestrator
     // Format placeholder: {0} = book id (e.g., "GEN").
     private const string TeamMemberCannotEditBookFallback =
         "Cannot create book {0}: you don't have permission to edit it";
+
+    private static readonly CompositeFormat TeamMemberCannotEditBookFormat = CompositeFormat.Parse(
+        TeamMemberCannotEditBookFallback
+    );
 
     // === PORTED FROM PT9 ===
     // Source: PT9/Paratext/ToolsMenu/CreateBooksForm.cs:152, 169-183
@@ -124,7 +130,11 @@ public static class CreateBooksOrchestrator
                 string bookId = Canon.BookNumberToId(bookNum);
                 domainErrors.Add(
                     new AlertEntry(
-                        string.Format(TeamMemberCannotEditBookFallback, bookId),
+                        string.Format(
+                            CultureInfo.CurrentCulture,
+                            TeamMemberCannotEditBookFormat,
+                            bookId
+                        ),
                         "CreateBooks",
                         AlertLevel.Error
                     )

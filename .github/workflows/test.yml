@@ -49,8 +49,11 @@ jobs:
             # A trial image gets its own artifact name, so it never replaces the branch's real
             # macOS build.
             artifact_name: app-macos-test${{ inputs.macos_runner && format('-{0}', inputs.macos_runner) || '' }}
-          # The Ubuntu version must align with the "core" version in electron-builder.json5
-          - os: ubuntu-22.04
+          # One explicit Ubuntu version for every Linux job. It need not match `snap.base` in
+          # electron-builder.json5: the runner's ICU is kept out of the snap, and the snap check
+          # (assert:snap-metadata) fails any native file that needs a newer glibc, libstdc++ or
+          # C++ ABI version than the base.
+          - os: ubuntu-26.04
             artifact_name: app-linux-test
 
     steps:
@@ -377,6 +380,27 @@ jobs:
           dotnet tool restore
           dotnet csharpier --check .
 
+      # Fails on any .NET analyzer warning (CA, IDE and the custom PNX rules) in the projects under
+      # c-sharp/. Their builds report these as warnings (Directory.Build.props), so local and IDE
+      # builds still succeed; only this step makes them fail. Compiler (CS) and NuGet (NU) warnings
+      # don't fail it. The two builds cover all three projects under c-sharp/ (the analyzer tests
+      # reference the analyzers) and leave out c-sharp-tests, which the analyzers don't cover.
+      # --no-incremental, because an up-to-date project prints no warnings.
+      - name: check .NET analyzer warnings
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/dotnet-analyzer-build.log"
+          for project in c-sharp/ParanextDataProvider.csproj c-sharp/Paranext.Analyzers.Tests/Paranext.Analyzers.Tests.csproj; do
+            dotnet build "$project" --no-incremental -tl:off -clp:NoSummary 2>&1 | tee -a "$log"
+          done
+          if grep -E ': warning (CA|IDE|PNX)[0-9]+:' "$log" | sort -u | grep .; then
+            echo "::error::Fix the .NET analyzer warnings above, or suppress each at its site with a reason."
+            exit 1
+          fi
+          echo "No .NET analyzer warnings"
+
       - name: check JS/TS formatting
         if: ${{ runner.os == 'Linux' }}
         run: npm run format:check
@@ -385,30 +409,12 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         run: npm run lint
 
-      # The stricter .eslintrc.strict.js rules, on the TypeScript files this pull request adds or
-      # changes outside lib/ and extensions/ (the pathspec below leaves those out). Only changed
-      # files, because the rest of the repository still has violations.
-      # TODO(PT-5126): Lint every file in scope once the existing violations are fixed.
-      #
-      # A pull_request run checks out the merge commit, so its first parent is the base the merge
-      # was built on. Diffing against that, not github.event.pull_request.base.sha, keeps files
-      # that main gained after the event out of the list.
-      - name: check strict lint rules on changed files
-        if: ${{ runner.os == 'Linux' && github.event_name == 'pull_request' }}
-        env:
-          NODE_ENV: development
-        run: |
-          git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
-          # Into a variable first, so a git failure stops the step (bash -e cannot see one inside a
-          # process substitution); quotePath off, so a non-ASCII name reaches ESLint unescaped.
-          changed=$(git -c core.quotePath=false diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- '*.ts' '*.tsx' ':!lib/**' ':!extensions/**')
-          if [ -z "$changed" ]; then
-            echo "No TypeScript files changed outside lib/ and extensions/"
-            exit 0
-          fi
-          mapfile -t files <<< "$changed"
-          printf '%s\n' "${files[@]}"
-          npx eslint --config .eslintrc.strict.js "${files[@]}"
+      # The stricter .eslintrc.strict.js rules, on every TypeScript file outside lib/, extensions
+      # included. Errors fail the step; warnings don't. Scope and the lib/ decision:
+      # adr-pre-commit-runs-only-fast-staged-checks in .context/standards/Architecture-Decisions.md.
+      - name: check strict lint rules
+        if: ${{ runner.os == 'Linux' }}
+        run: npm run lint:strict
 
       - name: check packaging
         id: packaging
@@ -428,7 +434,10 @@ jobs:
       # on every platform, macOS included: unlike the E2E step, it has not been flaky there. No
       # timeout-minutes: the script bounds itself (about 4 minutes at most), and step caps in the
       # snap-building workflows are pinned to one shared value by
-      # electron-builder-snap-config.test.ts.
+      # electron-builder-snap-config.test.ts. On Linux it runs release/build/linux-unpacked, which
+      # has no ICU of its own, so its data provider uses the runner's; the probes test the extension
+      # host, and a green result here does not show that the data provider started. The snap start
+      # check below is what shows that, for the snap users install.
       - name: check packaged extension sandbox
         id: packaged-sandbox
         shell: bash
@@ -447,6 +456,17 @@ jobs:
         id: snap-metadata
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.packaging.outcome == 'success' }}
         run: npm run assert:snap-metadata
+
+      # The step above reads what is IN the snap; this one installs and starts it, and fails unless
+      # the data provider comes up. The script says why that needs a check of its own; Package runs
+      # the same script after merge. Same run condition as the step above, so one failure does not
+      # hide the other. Unlike the sandbox check it carries `timeout-minutes`, because installing
+      # the snap downloads its base and GNOME platform snap from the snap store.
+      - name: Start the snap and wait for the data provider
+        id: snap-start
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.packaging.outcome == 'success' }}
+        timeout-minutes: 90
+        run: ./.erb/scripts/start-snap-and-wait-for-data-provider.sh
 
       # Best-effort housekeeping, one step for every leg so the failure policy cannot drift between
       # them: `continue-on-error` turns any list or delete failure into an annotation rather than a
@@ -549,16 +569,16 @@ jobs:
             echo "Renamed $file to $newName"
           done
 
-      # `!cancelled()` means this uploads snaps from a failed packaging step, sandbox check or
-      # metadata check as well as passing ones, so the name states which it is: `app-linux-test`
-      # passed, `app-linux-test-failed-check` did not. Download the plain name when you want a
-      # working snap, the suffixed one when you want to unsquash the build that failed.
+      # `!cancelled()` means this uploads snaps from a failed packaging step, sandbox check, metadata
+      # check or start check as well as passing ones, so the name states which it is:
+      # `app-linux-test` passed, `app-linux-test-failed-check` did not. Download the plain name when
+      # you want a working snap, the suffixed one when you want to unsquash the build that failed.
       - name: Upload Linux artifacts
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 90
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}${{ (steps.packaging.outcome == 'failure' || steps.packaged-sandbox.outcome == 'failure' || steps.snap-metadata.outcome == 'failure') && '-failed-check' || '' }}
+          name: ${{ matrix.artifact_name }}${{ (steps.packaging.outcome == 'failure' || steps.packaged-sandbox.outcome == 'failure' || steps.snap-metadata.outcome == 'failure' || steps.snap-start.outcome == 'failure') && '-failed-check' || '' }}
           retention-days: 14
           path: |
             ./release/build/*.snap
@@ -602,7 +622,7 @@ jobs:
   # what it saves through), and on every run that is not a pull request.
   e2e-core-selection:
     name: E2E core, pick the spec lists
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 180
     # Reads the pull request's changed files and nothing else; it does not check out the repository.
     permissions:

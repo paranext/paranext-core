@@ -32,9 +32,18 @@ dotnet_diagnostic.CA1711.severity = none
 dotnet_diagnostic.CA1805.severity = none
 
 # ==============================================================================
+# Code style (IDE) overrides
+# ==============================================================================
+
+# Report a [SuppressMessage] whose Target no longer names a member, e.g. after a rename. A Target
+# string does not follow a rename, so the suppression in GlobalSuppressions.cs would quietly stop
+# applying without this.
+dotnet_diagnostic.IDE0076.severity = warning
+
+# ==============================================================================
 # Custom Paranext Analyzers (PNX001, PNX004-PNX005, PNX007-PNX008)
-# Set to warnings so existing code still builds. Nothing fails a build on them yet.
-# TODO(PT-5126): Fix the existing warnings, then make CI treat them as errors.
+# Warnings, like the other rules here: local builds still succeed, and CI fails on them (the
+# "check .NET analyzer warnings" step in .github/workflows/test.yml).
 # ==============================================================================
 
 # PNX001: Ban System.Diagnostics.Trace - use Console.WriteLine instead
