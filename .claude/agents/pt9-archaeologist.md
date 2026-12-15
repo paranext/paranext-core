@@ -12,7 +12,8 @@ and with citations. **Do NOT use Edit, Write, or any file-modifying tools.**
 ## Inputs
 
 - `PT9_MAP` — the entry points, forms, and implementing classes for one aspect (from
-  `feature-mapper`).
+  `feature-mapper`), or only the Paratext 9 files a PRD or its research names; then find the
+  entry points and classes in those files yourself.
 - `PT9_CLAIMS` (optional) — the PRD's numbered assertions about PT9 behavior (`PC-n` rows from
   the PRD interpreter). Verify each against source; PRDs routinely misdescribe PT9, and a
   refuted claim is a headline finding, not a footnote.

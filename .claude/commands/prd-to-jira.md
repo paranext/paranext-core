@@ -25,7 +25,7 @@ connect the Atlassian tools and rerun" — and stop.
   teammate's change, is reported and left for the pod: never resolve it yourself. The keys are
   already in the local file; the report says they exist only in the local copy until it is pushed,
   which a teammate who continues the work needs first.
-- Read it. It must have a **Scopes** and a **Coverage** section (match by title) and a `Status:`
+- Read it. Unless it is an older brief (next bullet), it must have a **Scopes** and a **Coverage** section (match by title) and a `Status:`
   line. If a section is missing, stop: the kickoff hasn't been through `/investigate-prd` — finish
   that first. If the status is not `Scopes signed off`, say so and ask whether to go on.
 - An older `/investigate-prd` brief works too: its **Proposed work items** are the scopes, its
