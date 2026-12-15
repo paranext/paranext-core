@@ -27,7 +27,7 @@ on:
         'src/shared/data/themes.data.json',
       ]
   pull_request:
-    branches: ['main', 'release-prep', 'hotfix-*', 'ai/main']
+    branches: ['main', 'release-prep', 'hotfix-*']
     paths:
       [
         'package-lock.json',

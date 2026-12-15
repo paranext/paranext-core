@@ -12175,6 +12175,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`libmscordbi.so`, the one library there that loads a sibling, finds it through its own `$ORIGIN`
   run path), while it made every snap process search its current directory for libraries.
 - **Source:** PT-5148.
+- **Amended 2026-12-15:** the `ai-main` ruleset was deleted along with the retired `ai/main`
+  branch, so only `main-requirements` requires the `Build on <ubuntu version>` check now.
 
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config
 
