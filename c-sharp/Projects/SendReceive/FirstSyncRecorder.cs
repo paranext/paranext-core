@@ -18,7 +18,8 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// A run in which any project fails ends <see cref="SyncOutcome.Failed"/> and does not count, even
 /// when other projects synced. So a project that keeps failing (for example one that is not
 /// upgraded yet) keeps the first sync unrecorded until a run without it succeeds, such as a
-/// single-project Send/Receive from Home.
+/// single-project Send/Receive from Home. A project skipped because it is on another server is not
+/// such a failure, unless the run skipped every project.
 /// </para>
 /// <para>
 /// This writes a user setting, not project data, so it does not take the Send/Receive write gate.

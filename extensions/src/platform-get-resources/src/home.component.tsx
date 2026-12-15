@@ -12,6 +12,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -49,6 +50,7 @@ import {
 } from 'platform-bible-utils';
 import { withoutSyncBusyMarker } from 'platform-bible-utils/experimental';
 import type { EditedStatus, SharedProjectsInfo } from 'platform-scripture';
+import type { ServerType } from 'paratext-registration';
 import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HomeItemDropdownMenu } from './home-item-menu';
 import { getRowSyncState, type RowSyncState } from './home-sync-queue.util';
@@ -89,6 +91,7 @@ export const HOME_STRING_KEYS = Object.freeze([
   '%resources_noResourcesFound%',
   '%resources_noSearchResults%',
   '%resources_open%',
+  '%resources_otherServer_syncBlocked%',
   '%resources_paratextProjectReadOnly_tooltip%',
   '%resources_paratextProject_tooltip%',
   '%resources_paratextProjects_label%',
@@ -165,6 +168,7 @@ export const SYNC_RUNNING_ANNOUNCEMENT_DELAY_MS = 1000;
  */
 export const ROW_CLICK_SETTLE_MS = 500;
 const NO_LOCALIZED_UNSUPPORTED_REASONS: LanguageStrings = {};
+const NO_LOCALIZED_SERVER_NAMES: Partial<Record<ServerType, string>> = {};
 
 export type SortConfig = {
   key: 'shortName' | 'fullName' | 'language' | 'activity' | 'action';
@@ -274,15 +278,21 @@ export type MergedProjectInfo = {
   lastSendReceiveDate?: string;
   /** Localize key; absent means the project can be opened. See `ProjectMetadata.unsupportedReason`. */
   unsupportedReason?: string;
+  /**
+   * The server the project was last seen on when it is not on the connected one. Such a row has no
+   * server copy to be out of step with, so it is never marked edited.
+   */
+  otherServer?: ServerType;
 };
 
 /**
  * Whether a project is out of step with the server: the shared-project list reports it as edited
  * (`editedStatus`), or it is in the live set of projects with changes to send or receive. A marked
- * row shows the dot and, when it can be synced, offers Sync before Open.
+ * row shows the dot and, when it can be synced, offers Sync before Open. A project last seen on
+ * another server is never marked, even with unsynced local changes.
  */
 const isEdited = (project: MergedProjectInfo) =>
-  project.editedStatus === 'edited' || !!project.hasUnsyncedChanges;
+  !project.otherServer && (project.editedStatus === 'edited' || !!project.hasUnsyncedChanges);
 
 export type HomeProps = {
   /**
@@ -388,6 +398,11 @@ export type HomeProps = {
    */
   localizedUnsupportedReasons?: LanguageStrings;
   /**
+   * Localized display name for each server a project can have been last seen on. A server with no
+   * entry is shown by its raw name.
+   */
+  localizedServerNames?: Partial<Record<ServerType, string>>;
+  /**
    * Content for the header, e.g. <><HomeIcon
    * size={36}/><CardTitle>{localizedDialogTitleText}</CardTitle></>
    */
@@ -424,6 +439,8 @@ export type HomeProps = {
  * @param {isSyncQueueKnown} - Whether the queue has reported yet.
  * @param {localizedUnsupportedReasons} - Localized text for each `unsupportedReason` key in the
  *   list, plus `%project_unsupported_generic%` for a reason that cannot be shown itself.
+ * @param {localizedServerNames} - Localized name for each server a project was last seen on, shown
+ *   in the other-server badge.
  * @param {headerContent} - Content for the header, e.g. <><HomeIcon
  *   size={36}/><CardTitle>{localizedDialogTitleText}</CardTitle></>
  * @returns
@@ -450,6 +467,7 @@ export function Home({
   waitingProjectIds = NO_WAITING_PROJECTS,
   isSyncQueueKnown = true,
   localizedUnsupportedReasons = NO_LOCALIZED_UNSUPPORTED_REASONS,
+  localizedServerNames = NO_LOCALIZED_SERVER_NAMES,
   headerContent,
 }: HomeProps) {
   const getLocalizedString = (localizeKey: HomeLocalizedStringKey) => {
@@ -546,6 +564,9 @@ export function Home({
   const resourcesText: string = getLocalizedString('%resources_resources_label%');
   const searchedForText: string = getLocalizedString('%resources_searchedFor%');
   const syncText: string = getLocalizedString('%resources_sync%');
+  const otherServerSyncBlockedFormat: string = getLocalizedString(
+    '%resources_otherServer_syncBlocked%',
+  );
   // Specific title for failed sync/get attempts — the alert is only shown for that flow, so a
   // contextual title ("Sync failed") communicates what failed better than the generic "Error".
   const syncFailedTitleText: string = getLocalizedString('%resources_syncFailed_title%');
@@ -662,6 +683,7 @@ export function Home({
           // The server's answer covers a project that is not downloaded yet; the local one covers a
           // server that does not report it. `||` so an empty reason never masks a real one.
           unsupportedReason: sharedProject.unsupportedReason || localProject?.unsupportedReason,
+          otherServer: sharedProject.otherServer,
         });
       });
     }
@@ -933,8 +955,29 @@ export function Home({
   };
 
   /**
+   * How the badge and the Sync note name a server: its localized name, or the raw server type when
+   * no localized name is given.
+   */
+  const getServerDisplayName = (server: ServerType) => localizedServerNames[server] ?? server;
+
+  /**
+   * The text explaining why Sync is blocked for a project last synced with another server, or
+   * `undefined` when the project has no other server.
+   */
+  const getOtherServerSyncBlockedText = (project: MergedProjectInfo): string | undefined => {
+    if (!project.otherServer) return undefined;
+    // A format that is still a localize key has no translation yet, so it is not shown verbatim
+    if (isLocalizeKey(otherServerSyncBlockedFormat)) return undefined;
+    return formatReplacementString(otherServerSyncBlockedFormat, {
+      server: getServerDisplayName(project.otherServer),
+    });
+  };
+
+  /**
    * The row's icon and short name, with its full name, language and kind in a tooltip. The icon is
-   * named by its kind too, so the kind does not depend on seeing the icon or hovering the row.
+   * named by its kind too, so the kind does not depend on seeing the icon or hovering the row. For
+   * a project last synced with another server, the tooltip also names that server and says why the
+   * project cannot sync here, since the server badge is hidden below `sm`.
    *
    * The trigger is a button so the keyboard reaches it: the table is a composite widget where ←/→
    * move between the controls in a row, and at narrow widths this tooltip is the only place the
@@ -943,6 +986,7 @@ export function Home({
    */
   const renderNameWithDetails = (project: MergedProjectInfo) => {
     const { Icon, isReadOnly, label } = getRowKind(project);
+    const otherServerNote = getOtherServerSyncBlockedText(project);
     return (
       <Tooltip>
         <TooltipTrigger className={TOOLTIP_TRIGGER_BUTTON_CLASS}>
@@ -960,6 +1004,17 @@ export function Home({
               </span>
             </span>
             <span className="tw:whitespace-nowrap">{project.name}</span>
+            {/* Hidden below `sm`, like the Language column: a long server name cannot shrink in this
+                table, so it would make the list scroll sideways. The tooltip names the server. */}
+            {project.otherServer && (
+              <Badge
+                variant="secondary"
+                className="tw:max-sm:hidden"
+                data-testid="home-project-other-server-badge"
+              >
+                {getServerDisplayName(project.otherServer)}
+              </Badge>
+            )}
           </span>
         </TooltipTrigger>
         {/* Capped to the room beside the trigger, so a long full name wraps rather than clipping. */}
@@ -976,6 +1031,7 @@ export function Home({
             {/* The tooltip is inverted (`bg-foreground`), so its caption dims the tooltip's own
                 text color rather than using `muted-foreground`, which is meant for the page. */}
             <div className="tw:text-background/80">{label}</div>
+            {otherServerNote && <div>{otherServerNote}</div>}
           </div>
         </TooltipContent>
       </Tooltip>
@@ -1044,10 +1100,11 @@ export function Home({
   };
 
   /**
-   * A menu item for an action a project's `unsupportedReason` can block. The reason is written
-   * inside the item, since a menu item cannot show a hover tooltip. The item is `aria-disabled`
-   * rather than Radix-`disabled` so keyboard navigation still reaches it and the reason is read as
-   * part of its accessible name; selecting it does nothing.
+   * A menu item for an action that can be blocked for a project: by its `unsupportedReason`, or,
+   * for Sync, by its `otherServer`. The reason is written inside the item, since a menu item cannot
+   * show a hover tooltip. The item is `aria-disabled` rather than Radix-`disabled` so keyboard
+   * navigation still reaches it and the reason is read as part of its accessible name; selecting it
+   * does nothing.
    */
   const blockableMenuItem = ({
     label,
@@ -1095,8 +1152,8 @@ export function Home({
   );
 
   /**
-   * Wraps a button for an action a project's `unsupportedReason` can block in a tooltip that shows
-   * the reason. The button keeps its own props, including `disabled`.
+   * Wraps a button for an action that can be blocked for a project (see `blockableMenuItem`) in a
+   * tooltip that shows the reason. The button keeps its own props, including `disabled`.
    */
   const blockableTooltip = (
     isBlocked: boolean,
@@ -1147,8 +1204,11 @@ export function Home({
     // that becomes openable (removed from `ScrTextExtensions.GetOpenBlockedReason`) stops being
     // blocked here automatically; a type that stays unopenable but should be syncable needs its own
     // check instead of `unsupportedReason`.
-    const isBlocked = !!project.unsupportedReason;
-    const unsupportedReasonText = getUnsupportedReasonText(project);
+    // A project last synced with another server cannot sync with the connected one, so Sync is
+    // blocked for it too (Get never applies: such a project is already on this computer).
+    const isBlocked = !!project.unsupportedReason || !!project.otherServer;
+    const blockedReasonText =
+      getUnsupportedReasonText(project) ?? getOtherServerSyncBlockedText(project);
     // Never disabled for a running sync, this project's or another's: the click is queued, and one
     // made while this project runs asks for its next run. Only a repeat click before the queue has
     // reported the first one as waiting, sending or running is ignored (see `sendReceiveProject`).
@@ -1158,7 +1218,7 @@ export function Home({
       return blockableMenuItem({
         label: getSendReceiveButtonContent(project),
         isBlocked,
-        reasonText: unsupportedReasonText,
+        reasonText: blockedReasonText,
         // The spinner has no text, so the item keeps its name while it shows.
         ariaLabel: isRunning ? sendReceiveLabel : undefined,
         isBusy: isRunning,
@@ -1176,7 +1236,7 @@ export function Home({
     // tooltip says.
     return blockableTooltip(
       isBlocked,
-      unsupportedReasonText,
+      blockedReasonText,
       // The delay of the list's other tooltips: `blockableTooltip` wraps this in a provider whose
       // default delay would otherwise apply.
       <Tooltip delayDuration={TOOLTIP_DELAY_MS}>
@@ -1421,9 +1481,14 @@ export function Home({
                               if (project.unsupportedReason) return;
                               if (project.isLocallyAvailable) {
                                 handleOpenProject(project);
-                              } else if (getProjectSyncState(project.projectId) === 'idle') {
+                              } else if (
+                                !project.otherServer &&
+                                getProjectSyncState(project.projectId) === 'idle'
+                              ) {
                                 // Only an idle row: a double-click must not queue a project for
-                                // another run, nor take one out of the queue.
+                                // another run, nor take one out of the queue. A project from
+                                // another server is on this computer even before the local list
+                                // has loaded, and its Get is blocked like its Sync.
                                 handleSendReceiveProject(project);
                               }
                             }}
@@ -1453,8 +1518,12 @@ export function Home({
                                    * enabled.
                                    */}
                                   <HomeItemDropdownMenu ellipsisButtonClassName="tw:h-6">
+                                    {/* The blocked Sync item of a project on another server is
+                                        shown for its note: the badge is hidden at this width. */}
                                     {project.isSendReceivable &&
-                                      (!project.isLocallyAvailable || isEdited(project)) &&
+                                      (!project.isLocallyAvailable ||
+                                        isEdited(project) ||
+                                        !!project.otherServer) &&
                                       syncOrGetButton(project, true)}
                                     {project.isLocallyAvailable && openButton(project, true)}
                                   </HomeItemDropdownMenu>
