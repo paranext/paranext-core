@@ -3782,10 +3782,10 @@ declare module 'papi-shared-types' {
     /**
      * The project ID of the project this project is based on (e.g. the project a back translation
      * or daughter translates), as named in the `TranslationInfo` field of `Settings.xml`. Empty
-     * string when the project's `platformScripture.paratextProjectType` is not a derived type (such
-     * as `BackTranslation`, `Daughter`, or `Transliteration`), or when `TranslationInfo` names the
-     * base only by its short name. The base project might not be available on this machine.
-     * Read-only through the settings surface.
+     * string when the project's type has no base project (only derived types such as
+     * `BackTranslation`, `Daughter`, and `Transliteration` have one), or when `TranslationInfo`
+     * names the base only by its short name. The base project might not be available on this
+     * machine. Read-only through the settings surface.
      *
      * This is the GUID alone. ParatextData's own "derived from" test (`IsDerivedFrom`, which
      * Paratext 9's interlinear setup uses) also requires the short name `TranslationInfo` stores to
