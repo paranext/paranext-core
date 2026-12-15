@@ -129,9 +129,20 @@ Dispatch `prd-interpreter` (`subagent_type: "prd-interpreter"`, `PRD_PATH:` the 
 get the PRD's status and APM, the must-haves as `NN-n` and nice-to-haves as `NTH-n` (the IDs every
 later table uses), the no-gos, the aspect breakdown, its claims about Paratext 9 (`PC-n`), the
 decisions already made in its decision log (a later row overrides an earlier one), its open points
-and open technical questions, and `CLARIFICATION` items for gaps. If the status is not Approved,
-say so: the kickoff then rests on a PRD that can still move, and the kickoff file says so at the
-top.
+and open technical questions, and `CLARIFICATION` items for gaps.
+
+**Is the bet approved?** Approval is recorded on the bet's Jira item, and the PRD page can go on
+saying Draft after it. So look in Jira first, reading only: the item the PRD, the pod's notes or
+the pod names, or else a search of the `SHAPE` and `PT` projects for the bet's name. As of
+December 2026, an approved bet moves from `SHAPE` to `PT` as an epic whose description holds a
+"Shaping record" with who approved it and when; its old `SHAPE` key still finds it.
+
+- **Jira records the approval** (that record, or a `SHAPE` item with status Approved): the bet is
+  approved. If the page says otherwise, mention it in one line, not as a warning.
+- **Jira shows the bet still in shaping:** say so. The kickoff then rests on a PRD that can still
+  move, and the kickoff file says so at the top.
+- **No Jira tools, or no item that is clearly this bet:** go by the page's status, with the same
+  warning when it is not Approved, and say that the approval was not checked in Jira.
 
 **Keep the IDs stable.** Tickets, `Waits on:` lines and the APM's answers cite `NN-n`, `NTH-n`
 and `Q-n`, and the PRD gains and loses items during the build, so the interpreter's numbers are
@@ -305,7 +316,7 @@ from them:
 ```markdown
 # {Bet name}: kickoff
 
-PRD: {link}, status {status}  APM: {name}
+PRD: {link}, status {status, and where it was read: the Jira key or the PRD page}  APM: {name}
 Problem: "{the PRD's problem statement, in its exact words}"
 Status: {Draft — not signed off | Scopes signed off <date> by <names>}
 Answered by: {who answered the grilling}
