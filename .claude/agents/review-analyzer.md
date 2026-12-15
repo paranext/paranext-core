@@ -37,7 +37,7 @@ Use these consistently across all findings:
 
 **Priority 1 — API Changes**
 
-Analyze public API surfaces: `lib/platform-bible-react/`, `lib/platform-bible-utils/`, `papi.d.ts`, and extensions' type declaration files (`extensions/src/*/src/types/*.d.ts`).
+Analyze public API surfaces: `lib/platform-bible-react/`, `lib/platform-bible-utils/`, `papi.d.ts`, and extensions' type declaration files (`extensions/src/*/src/types/*.d.ts`). For the experimental check below, also read the registration documentation for those surfaces (TypeScript command/network object documentation objects, C# method documentation) and changed menu contributions (`extensions/src/*/contributions/menus.json`, `src/extension-host/data/menu.data.json`) for new extensible menu points.
 
 The goal is not "no breaking changes" but "breaking changes are either avoided or clearly called out." For any breaking change, suggest a non-breaking alternative if one exists.
 
@@ -56,7 +56,9 @@ Steps:
 - Changed behavior for existing valid inputs (even if signature unchanged)
 - Non-backward-compatible default value changes
 
-**Non-breaking** (no flag needed):
+Removing or reshaping API that is marked experimental (see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis)) is not breaking: flag it as Minor, only so consumers in other repos can be told. A parameter counts as experimental when its `@param` text or its wire `summary` (`[EXPERIMENTAL] ` prefix) marks it; on existing API, an `@experimental` note on the function that names one parameter is also accepted and covers that parameter only. Exception: a symbol graduated to `src/index.ts` while dropped from `src/experimental.ts` in the same change, instead of kept there for the transition the standard describes, is Important.
+
+**Non-breaking** (no breaking-change flag; still subject to the experimental check below):
 
 - Adding an optional parameter whose default preserves existing behavior
 - Widening a parameter type
@@ -65,6 +67,7 @@ Steps:
 **Other concerns** (flag as Important or Minor):
 
 - New APIs: review for necessity, clarity, duplication of existing APIs
+- New APIs — including a new member or parameter on an existing stable declaration — not marked experimental in the form their surface takes, without a stated reason the author is very confident in them (Important) — new API is experimental by default; see [Experimental APIs](../../.context/standards/Paranext-Core-Patterns.md#experimental-apis) for each surface's marker. A new member or parameter on a stable surface marked with a container-wide or method-wide marker — a function-level `@experimental` or method-wide `'x-experimental'` for a new parameter, an object-wide `'x-experimental'` for a new method or data type, a whole-PDP flag for a new `projectInterface`, a container-level `@experimental` for a new member — is the wrong form (Important): the IDE/TypeDoc badge and the OpenRPC flag tell consumers the whole stable API is experimental
 - APIs that should be deprecated (with JSDoc `@deprecated`) rather than deleted
 
 **Priority 2 — Correctness**

@@ -2293,6 +2293,112 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   accepted as a consequence of this decision, not a defect in it, until PT-4031 lands.
 - **Source:** external code review, finding 16.
 
+## adr-cross-window-tab-drag-coordinated-by-main: A tab drag that leaves its window is coordinated by the main process; each window computes its own placement
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** PT-5131 (tear-off: release a dragged tab outside every window to open it in a new
+  window) and PT-5132 (drop a dragged tab into another window, with that window's drop indicator)
+  need one tab drag to span several windows. rc-dock's drag runs inside one document: its drag
+  data is module-level per document, it hit-tests with `elementFromPoint`, and its drag image is
+  clipped at the window's edge. `adr-main-orchestrates-real-windows` already rejected rc-dock's own
+  windowbox route for dragging a tab out of a window. A spike (Electron 45.3.0, real OS input on
+  Windows 11 and X11) established what the platform gives: the source document keeps receiving
+  `mousemove` and `mouseup` while the button is held outside its window (rc-dock's own drag ends
+  normally on such a release); `screen.getCursorScreenPoint()` in main agrees with the renderer's
+  `screenX`/`screenY` to the pixel, across two displays at 100 % and 125 %; no other window of the
+  app gets a pointer event during the drag, and the window on top at the release point gets one
+  1–6 ms after it — none when another application's window covers that point; after Alt+Tab
+  mid-drag, Windows delivers the release to no window at all; and on native Wayland a window
+  cannot learn its own screen position. Electron has no API for the window at a screen point or for
+  window z-order.
+- **Decision:** One mechanism, owned by the main process (`tab-drag-session.util.ts`, wired in
+  `tab-drag-session.service.ts`). The source window's renderer tells main when a single web-view
+  tab starts and stops being dragged (`installTabDragTracker`; internal request types
+  `tabDrag:begin` / `tabDrag:end`, renderer-only callers). While the drag lasts main reads the
+  pointer itself, every 8 ms, so screen coordinates, display scaling and interface scaling are
+  never a renderer's to reconcile. It picks the window under the pointer (most recently focused
+  first, since z-order is unknowable), tells that window where the pointer is in its own document
+  coordinates, and shows a floating label (a focus-less, click-through window) outside the source
+  window. Whether the release was inside the source window's page viewport, the source window
+  says: its tracker reads the `mouseup` or `touchend` rc-dock ends the drag on and sends the answer
+  with the end request, since the pointer main reads when that request arrives can have crossed
+  the window's edge by then. A release inside the viewport is rc-dock's. For a release outside it
+  main reads the pointer (tearing off there should it be back over the source window), asks the
+  window under the pointer where the tab lands and whether an OS pointer event reached it since
+  the drag began; if one did, the tab moves there, otherwise (another application covers the
+  point, or no window of the app is there) it is torn off. Each window computes its own placement
+  from its own dock (`resolveTabDrop` on the internal `WebViewServiceShard`), expressed as a
+  `TabDropPlacement` that the target docks with the same rc-dock `dockMove` an in-window drop
+  makes. Both outcomes end in the existing `moveWebView`, extended with a placement; there is no
+  second move path. The drag ends without moving anything
+  on Escape, when the source window loses focus, closes, reloads or crashes, when the target window
+  closes, and after two minutes at most. All of it stays off `papi.d.ts`; the wire-visible request
+  types and shard methods carry `'x-experimental': true`.
+- **Alternatives:**
+  - The renderer tracks the pointer and reports screen points — rejected: its `screenX`/`screenY`
+    are in CSS px of a document that interface scaling zooms, and every window would need to agree
+    on display scaling that only main sees whole.
+  - Patch rc-dock to drag across documents — rejected by `adr-tab-bar-drop-zone-app-side-target`
+    (patch rc-dock for bugs, build features in the app), and its drag data is per document anyway.
+  - Express the placement with the public `Layout` model (`PanelLayout` with `left`/`right`/`top`/
+    `bottom`, `before-tab`/`after-tab`) — rejected: `PanelLayout`'s sides are in reading order, so
+    they are mirrored in a right-to-left interface, while a drop is physical; it adds the tab to a
+    neighbouring tab group on that side when one can take it, where a drop always opens a new one;
+    and it redirects a floating or maximized target to the dock's reading-end edge. Each makes a tab
+    dropped from another window land somewhere other than the same drop inside the window would.
+  - Main waits for the target to arm a listener before asking about the pointer — rejected: the OS
+    event can arrive before main's request does. Each window records its last pointer event
+    always, and main asks about events since the drag began, which no event during the drag can
+    satisfy.
+  - The source window sends the release point itself — rejected: a point outside the window,
+    converted from the source document's CSS px with that window's bounds and zoom, is wrong on a
+    display whose scale factor differs from the source window's, which is where a tear-off often
+    lands. The source window sends only whether the release was inside it, which needs no
+    conversion.
+  - Cancel only on Escape and a source-window close, relying on the release — rejected: Windows
+    never delivers the release after Alt+Tab, which would leave the pointer poll and the label
+    running.
+  - No feedback outside the source window, or rc-dock's own drag image — rejected: with no label
+    nothing shows that a drag outside the window is still going, and rc-dock's drag image is an
+    element of the source window's document, clipped at that window's edge, so it vanishes exactly
+    where the tear-off happens.
+- **Consequences:** Native Wayland is unverified. A Wayland client cannot read its own screen
+  position, so the drag is expected not to follow the pointer out of its window there, and what a
+  release then does has not been measured. Since Electron 38 an app started in a Wayland session
+  runs natively on Wayland unless it is launched with `--ozone-platform=x11`, and this app sets no
+  such flag, so a Wayland desktop takes that path; nothing refuses the drag there. That no pointer
+  event reaches another window during a drag was measured on Windows and X11 with a mouse; macOS,
+  pen and touch are unverified. A release where another application's
+  window covers one of this app's windows tears off rather than dropping into the covered window.
+  The begin request is renderer-only but names its source window itself (main's request handlers
+  cannot tell which window sent a request), so main accepts it only from the focused window; a
+  renderer naming the focused window as its source is trusted, and a new begin replaces a drag
+  still tracked. A release over another window counts its OS pointer event, so a synthetic
+  pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
+  stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
+  poll, and by releasing Playwright's mouse past the page's edge (the page still gets that
+  release, as it gets a real one outside the window); a cross-window drop is verified live.
+  DevTools docked in the source window lie outside its page's viewport, so a release over them
+  counts as outside the window and can tear the tab off; accepted, as DevTools are a developer
+  tool. A split near an outer edge reaches an enclosing box, as rc-dock's in-window "depth" split
+  does: the placement stays anchored on one tab group and carries how many boxes above it to split
+  (`depth`), so it still resolves after the adopt. The
+  floating label costs a window of its own: a new focus-less window for each drag, destroyed when
+  the drag ends rather than kept hidden for the next one, because a hidden window still counts as
+  open and would keep the app running after the user closed every other window. It is created with
+  DevTools disabled: a dev build opens DevTools for every new window, and that DevTools window would
+  take focus and end the drag as a blur of its source window. Revisit if Electron gains a way to
+  read z-order or the window at a point. A window's only tab tears off only from the primary window,
+  the rule the tab menu's "Move tab to new window" follows: any other window closes once emptied,
+  so a tear-off would only replace it. Main decides that itself (`isPrimaryWindow`); only the tab
+  count comes from the renderer. For such a tab the label shows only over another window of the
+  app, not over no window, where a release does nothing. It still shows where another
+  application's window covers one of the app's, though a release there is refused too: it counts
+  as a tear-off.
+- **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
+  its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
+
 ## adr-data-provider-waits-for-settings-service: The .NET data provider waits, bounded, for the settings service before reading persisted settings
 
 - **Date:** 2026-10-19
@@ -2999,7 +3105,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-e2e-core-set-per-pull-request: Pull requests run a small report-only set of isolated e2e specs; the full isolated suite runs nightly and fails on a flaky test
 
 - **Date:** 2026-11-17
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-12-14 (see the amendment at the end). Part (1)'s report-only
+  clause in the Decision, and the report-only reasoning in Alternatives and Consequences, no longer
+  hold: a failing `e2e-core` spec now fails its check. The `TODO(PT-5088)` in Consequences is met
+  except for adding the check to the required status checks for `main`, an admin step.
 - **Context:** The isolated e2e suite (`e2e-tests/tests/isolated/`) took about an hour on a
   developer machine and ran in no CI job, so a break in a feature's end-to-end behavior was noticed
   only when someone ran it by hand. Each spec starts its own copy of the app, so adding specs to
@@ -3034,6 +3143,58 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   upkeep as the editor's dependencies move. Revisit once the job has proven stable: TODO(PT-5088)
   makes it a required check.
 - **Source:** PT-5015.
+- **Amended 2026-12-14 (PT-5088):** The `e2e-core` job is no longer report-only: a failing spec
+  fails its check (`test.yml` no longer passes `report_only`; the input stays in `e2e-isolated.yml`
+  as the switch back). The bar for the switch was three days in a row on which no `e2e-core` run on
+  a push to `main` reported a failing spec, met 2026-12-09 to 2026-12-11. It replaced an earlier bar
+  of about two weeks without a pull request failing for a reason it did not cause: while the check
+  was optional, pull requests kept merging over a failing core set, so it never had a long clean
+  stretch to measure. A test that passes only on its retry still warns rather than fails on a pull
+  request. Making the check block the merge is a separate step, tracked on PT-5088: an admin adds
+  it to the required status checks for `main`. `core-specs.test.ts` pins the check's name, which
+  that required check refers to.
+
+## adr-e2e-health-follows-each-test: The health of the end-to-end suite is judged per test from a kept history, and failures are attributed to the changes merged in between
+
+- **Date:** 2026-12-09
+- **Status:** Proposed
+- **Context:** The nightly end-to-end run (`adr-e2e-core-set-per-pull-request`) failed every night
+  from its first run. A run that is already red cannot show which change broke which test, nobody
+  was told about a red run, and the per-test results expired with the run's artifacts after seven
+  days. Naming an owner for a red test by hand meant reading job logs night by night.
+- **Decision:** `.github/workflows/e2e-health.yml` runs after every nightly run. (1) It reduces the
+  run's Playwright JSON reports to one small run record and keeps it, as one file per run, on the
+  branch `e2e-health-data`; only runs that tested a commit of the default branch are recorded. (2)
+  From that history, `e2e-tests/health/` gives every test a state: passing, failing (since which
+  run, traced through the whole history), flaky (it passed only on a retry, differed on one commit,
+  or flipped three times in the newest 14 runs) or parked (`test.fixme`, `test.skip`, `test.fail`,
+  with the ticket its reason names). (3) Failing tests that share their last passing and first
+  failing run form one group; the changes on the main line between those two commits are ranked as
+  suspects by what they touched, using `tests/isolated/subset-sources.json`
+  (`adr-e2e-recommendations-source-map`), and commits on a dependency built from a moving branch are
+  listed with them. (4) It plans one GitHub issue per group and one per flaky test, found again by a
+  hidden marker in the body, and writes a board (the `README.md` on the data branch, which is the
+  only board) and a short chat summary. The workflow is two jobs: the one that runs the tooling can
+  only read; the one that pushes the data branch runs only git, curl and jq. Issues are planned and
+  shown in the job summary and the run's artifact, but nothing carries them out yet: that is left to
+  later work.
+- **Alternatives:** A hosted test-analytics service (Currents, Trunk, Codecov Test Analytics) —
+  deferred: one suite of about 160 tests on one platform does not need one yet, and two of them
+  are free for public repositories if this tooling becomes a burden. One issue per failing test, as
+  the large open-source projects do — rejected for now: one change here breaks many tests at once,
+  and one issue per group is what its author needs. Re-running the failing spec on every commit of
+  the range to prove the cause — deferred: ranges hold one to six changes and the ranking was right
+  on the history it was tried on. Keeping the history in workflow artifacts — rejected: artifacts
+  expire, and a history is only useful when it outlives the failure. A separate private repository
+  for the data — not needed for this repository, whose results are public anyway; a board that
+  also shows private repositories belongs in one.
+- **Consequences:** A red test gets a named place to look the morning after. The ranking reads
+  which files a change touched, never what the change did, so it is a place to start and not a
+  verdict; an issue mentions an author only when the change is the only one in the range or touched
+  what the failing tests are about. The suspect ranking is only as good as
+  `subset-sources.json`. The data branch grows by one small file a night. The tooling cannot read
+  Jira, so it cannot tell whether a parked test's ticket is being worked on.
+- **Source:** Pull request #3100.
 
 ## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
 
@@ -7407,6 +7568,41 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   for a typed surface rather than a state key.
 - **Source:** PT-4346, global BCV control showing books from open resources.
 
+## adr-new-api-experimental-by-default: New public API is experimental unless the author is very confident in it
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** Most new public API is written for one feature, often with AI help, and has met only
+  one caller when it lands, so its shape is a guess. The guidance in `Paranext-Core-Patterns.md`
+  asked authors to mark an API experimental when it was not a confident, general-purpose contract,
+  which left unmarked as the default: an author who did not stop to weigh the criteria shipped a
+  stable API. A stable API can only be removed or reshaped through a deprecation cycle, because
+  extensions in other repos may depend on it. The Biblica model-text picker plumbing shows the cost:
+  it shipped unmarked in v0.6.0 (2026-11-05), and a month later PT-5108 (PR #3074, merged
+  2026-12-02) removed it as a deliberate breaking change with no deprecation period; see the
+  2026-12-01 amendment to `adr-biblica-license-notice-computed-setting`.
+- **Decision:** Every new public API is experimental by default: `@experimental` plus
+  `'x-experimental': true` on its registration, or an export from the `./experimental` entry point
+  in `platform-bible-react` and `platform-bible-utils` (or `@experimental` on an `index.ts` export
+  used only by a new experimental member of a stable export). That covers a new member or parameter
+  on an existing stable declaration, too; a new parameter is marked in its own `@param` text and
+  wire `summary`, because a method-wide marker would mark the stable method experimental. An author leaves the marker off only when very confident the
+  contract will hold, and says why in the PR description. Reviewers (`pr-reviewer-contracts`,
+  `review-analyzer`) flag an unmarked addition with no stated reason.
+- **Alternatives:** **Keep the criteria-based rule** — rejected: it relies on every author judging
+  every addition, and the default when nobody judges is the expensive one. **Mark only AI-authored
+  API** — rejected: authorship is not visible in the code, and the problem is untested shape, not
+  who wrote it.
+- **Consequences:** More of the surface is experimental, so extension authors get fewer stability
+  guarantees until APIs graduate. No regular review graduates APIs yet; each graduation is a
+  deliberate change of its own, made when the API has a settled shape, tests and real callers. A
+  `platform-bible-react` / `platform-bible-utils` symbol graduates by being exported from both entry
+  points for at least a release, so `/experimental` importers in other repos do not break on the
+  day it is declared stable.
+  **Revisit** when there is a cadence for graduating APIs, or if extension authors report that too
+  little is stable to build on.
+- **Source:** TJ Couch's direction to the team; PR #3074 review (PT-5108).
+
 ## adr-nfd-search-drops-partial-character-matches: Ignore-diacritics search drops matches that start or end inside a character
 
 - **Date:** 2026-10-29
@@ -9502,6 +9698,45 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   than checked inline, or Simple and Power will drift apart.
 - **Source:** PT-4777.
 
+## adr-prd-commands-serve-the-pod-kickoff: The PRD commands serve the pod at kickoff — scopes, grilling, and tickets in the shape the pod picks
+
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** From January 2027 the team builds in Shape Up cycles. PRDs are made as pages by the
+  `paratext-bet-pitch` skill, which researches Paratext 9 and Paratext 10 from source; the Tech
+  Lead's technical review checks each fits its appetite and lists rabbit holes. A pod of developers
+  owns each approved PRD — its scopes, cuts, status and testing (the Lead Engineer's Paratext 10
+  Build Cycles page, https://claude.ai/artifact/SGEu3xtLb7HptatoawaD4x) — slices it into scopes that each work end to end, and writes "How you'd know
+  it works" notes at kickoff. Epic Leads and Product Owners became Associate Product Managers (APMs); there is no separate
+  Implementation Owner. `/refine-prd` coached
+  an Epic Lead through a hand-written PRD, `/investigate-prd` split work along architectural seams
+  for a product owner and an implementation owner, and `/prd-to-jira` made a new Combined parent
+  with a Sub-task per work item. None of that matched, and the October 2026 retrospective named
+  "Jira issues multiplying" as a problem.
+- **Decision:** `/refine-prd` is retired. `/investigate-prd` becomes the pod's kickoff: it reads the
+  approved PRD page and the Tech Lead's notes, checks only what they leave open (plus existing `PT`
+  tickets), grills itself and then the pod in rounds on the engineering decisions (Matt Pocock's
+  `grilling` method; terms that settle go into the bet's glossary, in the `domain-modeling` style),
+  rules only what checked facts decide and has the pod sign off those rulings, slices scopes by
+  `to-tickets`' tracer-bullet rules, records decisions in `to-spec`'s implementation and testing
+  form, and writes everything to the pod's own notes folder,
+  including a questionnaire (`to-questionnaire` form) for the product decisions only the APM can
+  make. `/prd-to-jira` makes one ticket per scope, under a parent the pod picks each run — the bet's
+  existing epic or ticket, or a new Combined under an epic — keeping the `jira-creation` rules.
+- **Alternatives:** **Replace the commands with Matt Pocock's skill chain** (`grill-with-docs`,
+  `to-spec`, `to-tickets`) — rejected: those skills can only be typed by a user, publish to
+  GitHub, Linear or local files rather than Jira with our rules, and have no Paratext 9 or 10
+  checks or existing-ticket search. **One kickoff command with Jira as its last step** — rejected:
+  tickets are optional and often wanted later. **Keep `/refine-prd` for APMs** — rejected: the
+  PRD skill and the technical review already cover its checks. **A fixed ticket shape** —
+  rejected while who makes tickets and how cycles show on the Jira board are still open.
+- **Consequences:** The kickoff file and glossary live with the pod, not in this repo; the "How
+  you'd know it works" notes stay out of Jira because testers write their own criteria without
+  seeing them. Older briefs under `.context/research/investigations/` are history; `/prd-to-jira`
+  still reads one. Revisit when the team settles who turns an approved PRD into tickets and how
+  cycles show on the board, and if `paratext-bet-pitch` changes what a PRD page holds.
+- **Source:** PR #3121 (decisions by Rolf Heij, 2026-12-14).
+
 ## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
 
 - **Date:** 2026-11-24
@@ -9830,7 +10065,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-project-selector-stays-experimental: ProjectSelector keeps its experimental entry point while its shape is still moving
 
 - **Date:** 2026-09-10
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-11 — the rejected deprecated re-export is now the
+  graduation path; keeping `ProjectSelector` on `experimental` stands
 - **Context:** `ProjectSelector` is the platform's shared project/resource picker, and the picker
   lane adds capabilities to it across several consecutive work items — a row type indicator and
   per-bucket row order here, an "All projects…" footer affordance and further consumers after. The
@@ -9866,6 +10102,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   and should be settled before promotion: read-only is consumer-derived through
   `renderProjectIndicator`, which leaves the row tooltip unable to explain the padlock to sighted
   pointer users.
+- **Amended 2026-12-11 (`adr-new-api-experimental-by-default`):** the second rejected alternative
+  is now the graduation path, and neither of its rejection reasons holds. The kept `/experimental`
+  export buys importers in other repos a release to move instead of breaking on the day the API is
+  declared stable. The library build puts a module both entry points use in a shared chunk, so
+  exporting it from both does not duplicate its runtime code; only its `.d.ts` declaration is
+  repeated. When `ProjectSelector` is promoted, it is exported from both entry points for at least a
+  release. Keeping it on `experimental` until its shape settles is unchanged.
 
 ## adr-project-titles-from-one-formatter: Per-project titles are built by one shared formatter, reached through a papi resolver and a matching hook
 
@@ -11504,6 +11747,44 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
 
+## adr-shipped-audit-queries-bulk-advisory-endpoint: `audit:shipped` sends every shipped row to npm's bulk advisory endpoint in one query, not through `npm audit`
+
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** `npm run audit:shipped` (`.erb/scripts/audit-shipped.util.ts`) checks the npm
+  packages the installers ship: the notices lock's npm rows plus Electron. Core's check ran
+  `npm audit` on core's lockfile and kept the advisories on shipped rows. The check was extended to
+  the extension zips paratext-10-studio packs from other repositories, whose packages exist here
+  only as `name@version` lists in Studio's rendered notices, with no lockfile for `npm audit` to
+  read. `npm audit` itself sends a lockfile's packages to the registry's bulk advisory endpoint
+  (`/-/npm/v1/security/advisories/bulk`), which takes `{ name: [versions] }`.
+- **Decision:** One direct POST to that endpoint covers core's rows and every zip's rows, and each
+  target reports the advisories on its own rows. An empty answer must not read as clean, so the
+  query is guarded by:
+  - a canary row (`minimist@1.2.5`) whose long-published advisory must come back;
+  - a 60 s timeout;
+  - strict parsing of the answer, so any other shape fails the run.
+- **Alternatives:** **Keep `npm audit` for core and query directly only for the zips** — two code
+  paths with different failure modes feeding one report; one query gives the check one way of
+  failing. **Build a synthetic lockfile so `npm audit` can read the zips' lists** — built first and
+  then replaced: a lockfile holds one version of a name per folder, so a second version needed a
+  placeholder holder package and reserved names, all to reach the endpoint the script can query
+  directly.
+- **Consequences:**
+  - npm's registry, proxy and certificate settings don't apply to the query. Behind a proxy, set
+    `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`.
+  - The run exits 2 whenever the check can't be completed or trusted, which the direct query
+    gives new ways to happen: for example, the canary's advisory doesn't come back, the query
+    times out, or the endpoint can't be reached or answers with an error or an unexpected shape.
+    It also exits 2 when something is not covered.
+  - A prerelease, or a version `semver.valid` rejects, is listed as not audited and doesn't change
+    the exit code: the endpoint leaves prereleases outside ordinary advisory ranges and can answer a
+    version it can't parse with nothing. Other versions are sent as `semver.valid` writes them.
+  - The scripture-editors packages core links are checked by name and version like any other row;
+    `npm audit` on core's lockfile skipped them as links.
+  - **Revisit** if npm changes or retires the bulk advisory endpoint, or withdraws or re-keys the
+    canary's advisory (then pick another long-published advisory and update `CANARY`).
+
 ## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
 
 - **Date:** 2026-11-18
@@ -11967,6 +12248,71 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **What covers this ground instead:** `adr-scroll-group-hosted-in-main` and
   `adr-theme-hosted-in-main`.
 
+## adr-snap-excludes-build-machine-icu: The Linux snap leaves out the build machine's ICU, so the runner's Ubuntu version is free of the snap base
+
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** GitHub removes the `ubuntu-22.04` runner image on 2027-04-17, with announced
+  outages from 2027-03-23. Until now every snap-building workflow had to run on the Ubuntu release
+  matching `snap.base` (`core22`, so `ubuntu-22.04`), and a test enforced it. The reason was one
+  leak: `ParanextDataProvider.csproj` copies the build machine's `libicu*.so` into the publish
+  folder, and `linux.extraResources` packed that whole folder into the snap. electron-builder
+  cannot build a `core26` snap (as of 2026-12-09 its newest base is `core24`), so matching the base
+  to a 26.04 runner was not available. Measured on a trial branch that day: a `core22` snap built
+  on `ubuntu-26.04` builds and passes every existing check, but carries ICU 78, and the data
+  provider exits at startup with `GLIBC_2.38 not found (required by libicuuc.so.78)` — a green
+  build and a broken app.
+- **Decision:** Keep the ICU copy in the project, and leave `libicu*` out when the publish folder
+  is packed into the snap (`filter` on the `linux.extraResources` entry in
+  `electron-builder.json5`). Inside the snap the data provider then loads ICU 70 from the GNOME
+  platform snap the app already mounts (`gnome-42-2204` carries
+  `usr/lib/x86_64-linux-gnu/libicuuc.so.70`, checked in revision 263) — the version the snap
+  shipped before, so collation and Unicode behaviour do not change. Bundling ICU has not been needed
+  inside the snap since #2747 (PT-4496) mounted `gnome-42-2204`. With the build machine's ICU out
+  of the snap, the workflows pin one explicit runner, `ubuntu-26.04`, and `snap.base` stays
+  `core22`. Three checks hold it. `.erb/scripts/electron-builder-snap-config.test.ts` asserts the
+  filter and that all three snap-building workflows use the same explicit `ubuntu-NN.NN` label.
+  `.erb/scripts/assert-generated-snap-metadata.ts` fails a build whose snap has `libicu*` in the
+  data provider's folder, or any x86-64 native file that needs a newer `GLIBC_`, `GLIBCXX_` or
+  `CXXABI_` version than the base provides (`SYSTEM_LIBRARY_LIMITS_BY_BASE` in
+  `.erb/scripts/snap-platform-pairing.ts`) — that keeps the coupling the runner-equals-base rule
+  used to prevent from coming back through any other native file, such as a native npm module
+  rebuilt on the runner. And `.erb/scripts/start-snap-and-wait-for-data-provider.sh`, run in
+  `test.yml` on every pull request and in `package-main.yml`, installs the built snap and fails
+  unless the data provider logs that it is ready, which is the only check that the platform snap
+  still supplies a usable ICU.
+- **Alternatives:** Remove the copy from the project — rejected, measured: the C# tests then fail
+  at startup in `Icu.NativeMethods.u_init`, on Ubuntu 24.04 and 26.04 alike, and pass
+  again with the copy restored. The cause was not found; the packaged data provider does not hit
+  it (below). Stage `libicu70` through
+  `snap.stagePackages` — tried; the built snap contained no ICU files under either variant, and the
+  app worked the same with and without it, so it added nothing. Move the base to `core24` and the
+  runners to `ubuntu-24.04` — a larger change to what runs on users' machines (PT-4525), and it
+  would tie the runner to the base again at the next image retirement. `ubuntu-latest` — rejected:
+  it moves to the next release with no commit here, and the snap and end-to-end jobs are the ones
+  an operating system change breaks.
+- **Consequences:** The snap now depends on the GNOME platform snap for ICU. A base change
+  (PT-4525) must confirm that the platform snap paired with the new base carries an ICU that
+  icu.net accepts, before relying on it, and add the new base's row to
+  `SYSTEM_LIBRARY_LIMITS_BY_BASE`. Retiring a runner image is a one-line change per workflow, plus
+  a ruleset change: the job name carries the runner label, so a repository admin must rename the
+  `Build on <ubuntu version>` check that the `main-requirements` and `ai-main` rulesets require, at
+  merge time. A native file that a future change builds or copies on the runner and that needs a newer glibc,
+  libstdc++ or C++ ABI version than the base fails the build rather than the app. One that needs a
+  newer version of another library (libgcc_s's `GCC_*` versions are not checked) or a library the
+  base lacks altogether is caught only if it loads at start-up, by the start check.
+  The filter applies to the unpacked build electron-builder makes the snap from
+  (`release/build/linux-unpacked`) as well, since the snap is that folder. Started directly, outside
+  a snap, that build's data provider loads the system's ICU: measured on Ubuntu 24.04 (2026-12-10),
+  it logged that it was ready with `/usr/lib/x86_64-linux-gnu/libicuuc.so.74` loaded. icu.net
+  accepts ICU 44 to 90 once `ICUDllLocator.Initialize` has run, so 26.04's ICU 78 is in range (not
+  measured there).
+  The snap's `LD_LIBRARY_PATH` no longer appends `.`: it existed so the packed ICU could load its
+  sibling libraries, and with ICU gone nothing in the data provider's folder needs it
+  (`libmscordbi.so`, the one library there that loads a sibling, finds it through its own `$ORIGIN`
+  run path), while it made every snap process search its current directory for libraries.
+- **Source:** PT-5148.
+
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config
 
 - **Date:** 2026-09-02
@@ -12024,6 +12370,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   but "no companion studio change" no longer holds: a patch-package file name carries the package
   version, so every `app-builder-lib` version change also needs paratext-10-studio to rename its
   patch, and to update the `notices/policy.json` evidence entry and `LICENSING.md` that name it.
+- **Amended 2026-12-09 (PT-5148):** the workflow runners are no longer tied to `base`; see
+  `adr-snap-excludes-build-machine-icu`. `electron-builder-snap-config.test.ts` still enforces the
+  pairing with the GNOME platform snap.
 - **Source:** PT-4496. PR #2747 review raised the upgrade path, which the original cold-install
   diagnosis had not considered; its re-review then established the sequenced-patch mechanism above,
   correcting an earlier belief that patch-package allows only one patch per package+version and that
@@ -12090,6 +12439,63 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   join core in the hard-coupled class and would then need its lockfile kept in sync.
 - **Source:** PT-4500, review of #2745.
 
+## adr-stale-value-ownership-by-identity: A panel learns whose answer it holds by recording the resource at each change of value identity
+
+- **Date:** 2026-09-14
+- **Status:** Accepted
+- **Context:** `adr-stale-value-survives-resubscription` established that a held value must be
+  checked against the read now in flight, and gave `resolveResourceContentState` `isUsjSettled` to do
+  it. That covers a reference change and a retry, but not a **resource** change. Switching the
+  resource in the Bible texts / Commentaries panel leaves no signal at all: the data layer preserves
+  its value across a source change; the `ChapterUSJ` selector is memoized on book/chapter/
+  versification, so it does not change when only the resource does; and `useProjectDataProvider`
+  resolves the new provider asynchronously while `usePromise` (`preserveValue` defaults to `true`)
+  hands back the OLD provider for the whole lookup — so the subscription memo in
+  `create-use-data-hook.util.ts` never re-runs and `isLoading` never re-arms. A valid USJ also
+  carries no book or project of its own, which is why the missing-book ERROR path was already immune:
+  the error names both, and the identity comparison already in the function catches it. The defect
+  lived precisely where there was no identity to compare, and showed one resource's scripture under
+  another resource's name for ~150ms.
+- **Decision:** The panel records which resource was in effect at each change of the held value's
+  IDENTITY, and `resolveResourceContentState` takes that as `isAnswerCurrent`, reporting `'loading'`
+  when the value in hand belongs to another resource. Ordered ahead of the error branches — whose
+  answer it is outranks what it says — but behind the `undefined` branch, because a delivered
+  `undefined` produces no identity change when the held value is already `undefined` and would
+  otherwise pin the panel on a spinner forever. The record is only written once the picker row has
+  resolved to a project, and is adjusted during render (state adjusted during render, not a ref
+  written during render) so no stale frame is committed.
+- **Alternatives:** **Feed the hook's loading flag into the content state** — rejected by
+  measurement: the flag does not rise on a resource switch, for the reasons above. **A keyed
+  data-host component that remounts per resource** — worked, but considerably larger than the
+  problem. **A per-delivery sequence number from the data layer** — the general fix; deferred because it is a change to the data hook's
+  contract for every consumer, not something to introduce from inside one panel's bug fix (the same
+  reasoning that deferred resetting `data` on resubscribe in the sibling entry).
+- **Relationship to `adr-stale-value-survives-resubscription`:** that entry rejected "compare value
+  identity across renders" on the grounds that a provider free to re-deliver an equal object makes
+  identity unreliable. This entry narrows rather than overturns it. Identity is trusted here only
+  because every value reaching this panel crosses the network-object RPC boundary and is
+  deserialized per delivery, so a fresh object arrives even when the bytes match. That is a property
+  of the delivery contract, not a general one — the original objection still stands for any consumer
+  not behind that boundary.
+- **Consequences:** The mechanism breaks silently, in one direction, if anything ever hands back the
+  same object identity on repeated reads — a cache between provider and panel, or a provider
+  mutating a live object in place. The failure mode is a spinner that never clears, so such a layer
+  must either copy before delivering or this check must be replaced with a delivery counter.
+  Attribution uses the resource of the current render, so a delivery from the still-live outgoing
+  subscription inside the provider lookup window (a chapter change there re-reads from it) is not
+  recorded while `useIsProjectDataLoading` reports the subscription has not yet loaded from a new
+  provider (or, on a return to the resource last seen loaded, until the cached provider that
+  resource was loaded from is served again, since its lookup never yields a different one). A held `undefined` produces no identity change, so it is covered by that same project-aware
+  `isChapterTextLoading` instead: the panel folds it into `isUsjSettled` and its blank-chapter check,
+  so the outgoing resource's empty chapter is not reported under the incoming one's name. **Replacing
+  the identity record with that flag alone** was considered and does not work: the flag also rises on
+  every chapter change, and with a valid USJ in hand the panel deliberately keeps showing the current
+  chapter until the next arrives, which only the identity record can tell apart from a resource
+  switch. Platform.Bible now has two mechanisms for this question — `ModelTextPanel`
+  keys on its own `requestKey`/`loadedRequestKey` because it issues the fetch, and this panel compares
+  identity because it does not; a surface that owns its request should prefer the former.
+- **Source:** PT-4350, epic PT-4336 non-negotiable 5B.
+
 ## adr-stale-value-survives-resubscription: A value held across a resubscription is not the current read's answer
 
 - **Date:** 2026-09-13
@@ -12118,7 +12524,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   — rejected: it answers only the retry case, leaving the identical staleness on ordinary
   navigation, and puts a second source of truth beside `isLoading`. **Compare value identity across
   renders** — rejected: a provider free to re-deliver an equal object makes identity an unreliable
-  proxy for freshness.
+  proxy for freshness. **Amended 2026-09-14:** narrowed, not overturned, by
+  `adr-stale-value-ownership-by-identity` — identity is a sound freshness proxy for a consumer behind
+  the network-object RPC boundary, which deserializes every delivery; the objection still holds
+  elsewhere.
 - **Consequences:** Terminal states arrive one render later than the value that triggers them, since
   `isLoading` is re-armed from an effect. That window is invisible where the held value is USJ or
   `undefined`, and shows the old failure for a single render where it is an error. Any new surface
@@ -12536,6 +12945,76 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   a busy streak stays waiting until accepted) and `runningProjectIds`, and a run is announced only
   once the backend accepted it; consent applies to automatic callers except the Simple to Power
   switch.
+
+## adr-sync-server-recorded-per-project: Each local project remembers which Send/Receive server last had it, and a project on another server is skipped and labelled, not synced
+
+- **Date:** 2026-12-14
+- **Status:** Accepted.
+- **Context:** A developer can point Send/Receive at a different server (Development, Test, Quality
+  Assurance or Production). Local projects from the other server then looked edited in Home (their
+  status came from "the server has no repository for this local project"), and syncing one failed
+  with the generic "your permissions may have changed" message. Nothing recorded which server a
+  local project belonged to, so the app could not tell "on another server" from "removed from this
+  one".
+- **Decision:**
+  - **Record:** the backend keeps a per-user record of project id → server name
+    (`InternetAccess.SelectedServers.ToString()`, the same names as the `ServerType` union). It
+    lives in the PtxUtils memento under `PlatformBibleLastSyncedServers` (`LastSyncedServerStore`,
+    in the Send/Receive service that paratext-10-studio patches in). It is a user setting, not
+    project data, so it takes no `SendReceiveWriteLock` scope. It is written whenever the current
+    server's project list contains a local project, and whenever a share succeeds (which covers a
+    first send).
+  - **One mismatch rule:** a project is on another server when it is local, the current server has
+    no repository for it, and the recorded server differs from the current one. Keying on "no
+    repository" keeps projects on both servers, and the registry the Development, Test and Quality
+    Assurance servers share, out of it. An unreadable current server or record means "unknown",
+    never "mismatch".
+  - **Contract:** `SharedProjectInfo.otherServer` and the result fields `otherServer` and
+    `notFoundOnServer` are optional and omitted when unset, so old and new builds of core, the
+    patch and the Send/Receive extension mix safely. For an `otherServer` row, an `editedStatus`
+    of `'edited'` becomes empty (`''`); `'new'` and `'unregistered'` are kept. All three fields are
+    `@experimental`.
+  - **Sync:** a known mismatch is skipped with no server call and reported as a failed result with
+    `otherServer` and `notFoundOnServer`. A failed project that synced before and that the server
+    has no repository for gets `notFoundOnServer`, so the user sees "was not found on the server"
+    instead of the permissions message.
+  - **Outcome of the run:** a skipped project is not a failure of the run. When the run covered any
+    other project, how those went decides the failure notification, the sync-activity outcome (and
+    so the first-sync record) and the toolbar's verdict. A run that skipped every project it was
+    asked for is failed, even when their connected projects synced: none of what was asked for
+    synced, so it must not count as the first successful sync. Only `otherServer` rows are
+    left out; a row with `notFoundOnServer` alone was shared and refused, which is a failure.
+  - **Home:** an `otherServer` row shows a server badge and no unsynced marker, even with local
+    changes, and its Sync item is disabled with a note naming the server, using the same
+    blockable-action path as `unsupportedReason` (`adr-sba-not-syncable-from-dialog-or-home`). The
+    badge is hidden below the `sm` breakpoint, like the Language column, because a table cell
+    cannot shrink a long server name and the list would scroll sideways; the row's name tooltip and
+    its ⋯ menu, at every width, repeat the note, which names the server.
+- **Alternatives:**
+  - **Store the server in the project's own settings** — rejected: that is project data. It would
+    need the write gate, travel with Send/Receive to other users, and be wrong on every other
+    computer.
+  - **Offer a one-click server switch on the error** — rejected by the product owner: switching
+    servers is for developers, and offering it would confuse ordinary users.
+  - **Record only on a successful sync** — rejected: projects already on disk before this record
+    existed would stay unknown until their next successful sync, which on another server never
+    comes.
+  - **Try the sync and translate the server's error** — rejected: it costs a server call that
+    cannot succeed, and the error does not say which server has the project.
+- **Consequences:**
+  - There is no way out of a mismatch from the app: the record changes only when a server lists the
+    project or a share succeeds. A developer who wants to send a project recorded against another
+    server as new must first connect to that server, or clear the record.
+  - The sync status toolbar's unsynced-changes count still includes an `otherServer` project that
+    has local changes; only Home hides its marker. The count comes from the backend's
+    `UnsyncedChangesTracker`, which reads only local repositories, so applying the mismatch rule
+    there needs the current server's project list, not just the record. Open work: PT-5155.
+  - Scheduled syncs, and the syncs run when switching projects, still include such a project:
+    nothing filters it out by `editedStatus` or `otherServer`, so the backend's skip is what keeps it
+    from being sent. It gets the skipped result with no server call. When the run covers no other project, a
+    caller that notifies shows the generic "Sync failed." notification; the specific message appears
+    only in the results dialog and the sync status view. Open work: PT-5158.
+- **Source:** PT-4695 and PT-4995.
 
 ## adr-sync-surface-per-interface-mode: Each sync gets one persistent progress surface per interface mode, chosen by its caller
 
@@ -13987,6 +14466,97 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   anchors for the patch. Any core change touching a file the patch edits requires regenerating the
   Paratext 10 patch.
 - **Source:** PT-4558 (PR #2855).
+
+## adr-usersnap-report-details-consent: "Report a problem" always sends non-identifying details, and sends personal details and logs only after a per-report consent dialog
+
+- **Date:** 2026-12-04
+- **Status:** Accepted
+- **Context:** Support triages Paratext 10 problem reports in the Helpdesk, which Usersnap feeds.
+  A report carried only the app name, the environment and `main.log`, and the user typed their
+  email by hand, so a typo left Support no way to reply. Paratext 9 reports carried who sent them,
+  their organization area, and the app and machine details. Product asked for transparency: say
+  what is sent, ask whether the user is OK sharing it, say the data may leave EU servers and that
+  deletion can be requested. Registration details, the computer name, the open project and the
+  logs (file paths, project names) identify a person, a machine or a project.
+- **Decision:** Details split into two groups, on the same line `analytics-enrichment.ts` draws for
+  analytics. **Always sent:** what identifies no person, machine, project or location (app and OS
+  versions, architecture, graphics, display scale, memory, UI language, selected Paratext server and
+  internet permission, feedback type, date). **Only with consent:** registration name and
+  supporter, computer name, current project and reference, and the logs (`main.log`,
+  `main.old-1.log`). The registration email is in neither group: it is never put in the hidden
+  data (see the reply email below).
+  - **Asked every time.** Before the form opens, a dialog shows the actual values and offers
+    Include details, Continue without details and Cancel. There is no "Don't ask again".
+  - **The reply email is its own required choice** (UX-approved). The dialog asks "How
+    can we reply to you?" with two options and nothing pre-selected: an editable address (the
+    registration email for a registered user, otherwise the address the user last typed on a form,
+    or empty) or "Don't reply to me". Either continue button with no choice shows an error instead
+    of submitting, and a chosen address must pass a basic shape check. The chosen address fills the
+    form's email field whether or not the user included their details; "Don't reply to me" leaves
+    it empty even when they did.
+  - **Area is asked, not derived.** The user picks it from PT9's fixed list in the same dialog;
+    each area is shown in the user's language but sent in English, so it matches Support's records.
+    The choice is remembered in a setting. Working it out from the Registry or the
+    organization id is not done.
+  - **The email is unverified and editable.** Usersnap has no read-only option, so a pre-filled
+    address can be changed.
+  - **The app sets Usersnap's email field on every form open, for both forms**, and never relies
+    on Usersnap's own memory of it (`useLocalStorage`). On a report it holds the reply address
+    chosen in the dialog, or is empty. On an idea, and on a report whose dialog could not be shown,
+    it holds the last address the user typed by hand (recorded from the `submit` event, only when it
+    differs from the registration email) or is empty, never the registration email. A user who
+    typed their registration email by hand on an idea has to type it again.
+  - **Logs are read only after consent, and sent as text** in hidden data: Usersnap's JavaScript
+    API has no file attachment. Each log is cut to its last 1 MB at a line start, so the two logs
+    add at most about 2 MB, less than the single whole `main.log` (up to 3 MB) reports carried
+    before.
+  - **One report flow at a time.** A second "Report a problem" while one is pending is ignored.
+    Pending hidden data is kept per form (by Usersnap project key) and cleared when that form
+    closes, so an idea and a report cannot pick up each other's data. "Submit an idea" sends only
+    the always-sent group.
+  - **The dialog shows in the widget's window,** through a window-local dialog call rather than the
+    routed dialog service, which can pick a different window. Cancel, dismissal, or the overlay
+    refusing or replacing the dialog count as Cancel and open nothing.
+  - **Main-process access is split by what each command returns.**
+    `platform.getFeedbackSystemDetails` returns only the always-sent system fields, so "Submit an
+    idea" never receives anything personal. `platform.getFeedbackComputerName` (for the consent
+    dialog) and `platform.getFeedbackLogs` (called only after consent) return the personal items.
+    All three are restricted to renderer callers in the request-access table. Renderer callers
+    include any WebView in the app's windows, so extension WebView code can call them: the same
+    exposure as `platform.getLogFileContent`, which is unchanged. **Consent is therefore enforced
+    by the Usersnap flow only, not by the command surface:** the access rule keeps out the extension
+    host, not extension WebViews. A real boundary needs the network layer to tell WebView callers
+    apart from the app's own renderer code, for these commands and `platform.getLogFileContent`
+    alike (open work: PT-5147).
+- **Alternatives:** **Consent checkbox and Area dropdown inside the Usersnap form** — rejected:
+  the wording is not ours to localize or control, the user cannot see what is sent, and whether
+  code can read those field values before submit is undocumented. **The generic confirm dialog
+  with a long prompt** — rejected: no Area dropdown, and only two outcomes, so "Continue without
+  details" is lost. **A one-time remembered consent** — rejected: the user is asked for each report
+  (a goal of this feature; product asked for a popup). **Relying on Usersnap's remembered email** — rejected: it remembers an address
+  whether the app or the user filled it, so a registration email from a consented report could
+  reappear on a report the user declined. **Tying the reply email to Include details** (sending the
+  registration email in the hidden data and filling the field only on a consented report) —
+  rejected: it mixes two questions, so a user who wants a reply but not to share their details has
+  to type their address, and one who shares their details cannot decline a reply. **Pre-selecting a
+  reply option** — rejected (author and UX): the user makes the reply choice themselves.
+  **Rejecting WebView callers of the personal commands** — not done here: the network layer cannot
+  yet tell a WebView from the app's own renderer code, and `platform.getLogFileContent` has the
+  same gap (see the access bullet above).
+- **Consequences:** Known limitations, none verified from code:
+  - Usersnap's widget adds its own metadata whatever the app puts in hidden data: the page address
+    (in the packaged app an install path that, for a per-user install, can include the Windows user
+    name), browser and client details, and console output if a Usersnap admin has console recording
+    on. The dialog says the feedback service also records where the app is installed instead of
+    claiming its list is complete.
+  - Whether Usersnap passes the hidden data on to the Helpdesk is unknown.
+  - Whether the Helpdesk keeps a field holding up to 1 MB of log text is unknown; PT-5136 checks
+    what reaches it.
+  - The widget behaviours the unit tests mock (`setValue('visitor', …)`, `open` firing on every
+    form) need a check in a real Paratext 10 build.
+
+  Revisit when the Registry can supply a verified email or Area.
+- **Source:** PT-4983.
 
 ## adr-usj-location-types-come-from-scripture-utilities: `platform-bible-utils` re-exports the USJ document-location types instead of declaring its own copy
 

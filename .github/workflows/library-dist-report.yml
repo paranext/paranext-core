@@ -22,7 +22,7 @@ jobs:
     # status it had until the check runs again. A skipped run is a pull request edit that did not
     # change the base, so there is nothing to report.
     if: github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.conclusion != 'skipped'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     steps:
       # Runs only this repository's default-branch code; the artifact is untrusted data.
       - uses: actions/checkout@v4

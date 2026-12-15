@@ -1490,14 +1490,20 @@ See `adr-chapter-marker-repair-at-the-save-boundary` for the why and the alterna
 
 ## Experimental APIs
 
-The `@experimental` marker applies to any PAPI surface — whether built into the platform or contributed by an extension. Mark an API experimental when it is not a confident, solid, general-purpose contract. Common cases:
+The `@experimental` marker applies to any PAPI surface — whether built into the platform or contributed by an extension.
+
+**New API is experimental by default.** Mark every new public API experimental — a new command, data provider, network object or event, settings key, exported type, function, component or hook, and a new member or parameter added to an existing stable declaration. Leave the marker off only when you are very confident the contract is solid, general-purpose and will hold, and say why in the PR description so the reviewer can weigh that call. Removing or reshaping a stable API is a breaking change that needs a deprecation cycle (see [API Surface TSDoc Requirements](Code-Style-Guide.md#api-surface-tsdoc-requirements)); an experimental one can change without one. Most new API fits at least one of these:
 
 - APIs designed for one particular UI or use case rather than a broad audience.
 - APIs whose shape is likely to change as you learn how they're used.
 - APIs added to unblock a feature without long-term-suitability review.
 - APIs not yet covered by tests in a meaningful way.
 
-Two complementary places apply the marker. Use both when you can.
+In `platform-bible-react` and `platform-bible-utils`, export a new symbol from the `./experimental` entry point (`src/experimental.ts`), not `src/index.ts`; that entry point is itself the marker. The exception is a symbol used only by a new experimental member of a stable export, such as the type of a new experimental prop on a stable component: export it from `src/index.ts` beside that export and put `@experimental` on its declaration. A symbol that a stable declaration depends on — a type a stable type extends, or a stable prop's type — is stable in effect, because a stable type must not inherit from the no-guarantees tier (see the `PaletteItem` comment in `platform-bible-utils`'s `src/experimental.ts`); it has to meet the very-confident bar instead.
+
+On every surface, a new member on a declaration that is already stable gets `@experimental` on the member itself. A new parameter cannot carry its own tag, and `@experimental` on the function would badge the whole stable function, so say it in the parameter's `@param` text instead, for example ``@param waitMs Experimental: may change or disappear without notice. The longest to wait…``. The wire marker is per method, so `'x-experimental': true` would mark the whole stable method experimental too: leave it off, and start the parameter's `summary` with `[EXPERIMENTAL] ` instead (`EXPERIMENTAL_OPENRPC_PREFIX`, the prefix the platform puts on experimental methods' summaries). Set the method's flag only when the method itself is new. For a C#-registered method, `ExperimentalMethodDocumentation` always sets the flag, so build its `OpenRpcSingleMethodDocumentation` directly with `Experimental` unset and the note in the parameter's summary.
+
+Outside `platform-bible-react` and `platform-bible-utils`, for everything else, mark both places below when you can.
 
 ### TSDoc (for IDE/type consumers)
 
@@ -1515,11 +1521,12 @@ Pass `'x-experimental': true` in the registration's documentation object. The ma
 |---|---|---|
 | Commands | `CommandHandlers` entry in `papi-shared-types` augmentation | `commandDocs.method['x-experimental']: true` |
 | Network objects | (TSDoc on the interface + each experimental method) | Whole object: `networkObjectService.set(..., { 'x-experimental': true })` (5th-param documentation object; fans out to every method). Only specific methods: give the 5th-param documentation a `methods: [{ name, 'x-experimental': true, params, result }]` entry per method — a per-method value wins over the object-level default, so omit the top-level flag to mark a subset of an otherwise-stable object. |
-| Data providers | (TSDoc on the data type interface) | `dataProviderService.registerEngine(..., { 'x-experimental': true })` (5th param) |
+| Data providers | (TSDoc on the data type interface) | Whole provider: `dataProviderService.registerEngine(..., { 'x-experimental': true })` (5th param, a `NetworkObjectDocumentation`). Only some methods (for example, one new data type's): give that documentation a `methods` entry per method instead, as for network objects. |
 | WebView providers | (TSDoc on the provider type) | `webViewProviderService.registerWebViewProvider(..., undefined, { 'x-experimental': true })` |
-| Project data providers | `ProjectDataProviderInterfaces` entry; factory return envelope | `registerProjectDataProviderEngineFactory(..., undefined, { 'x-experimental': true })` |
+| Project data providers | `ProjectDataProviderInterfaces` entry | Each PDP: return `{ projectDataProviderEngine, documentation: { 'x-experimental': true } }` from `createProjectDataProviderEngine`. Only some methods: `methods` entries in that envelope `documentation` instead, as for network objects. `registerProjectDataProviderEngineFactory(..., undefined, { 'x-experimental': true })` marks only the factory's own methods, not its PDPs'; those are the platform-defined `getAvailableProjects` / `getProjectDataProviderId`, so the factory needs no marker of its own. |
 | Network events | `NetworkEvents` entry in `papi-shared-types` augmentation | `createNetworkEventEmitterAsync(name, { notification: { 'x-experimental': true } })` |
 | Menus (extension points) | (none — JSON contribution) | `"isExperimental": true` next to `"isExtensible": true` |
+| Settings / project settings | `SettingTypes` / `ProjectSettingTypes` entry in `papi-shared-types` augmentation | (none — settings contributions have no experimental field) |
 
 The wire-field column above shows the **TypeScript** registration functions. Network
 objects, data providers, and project data providers registered from the **.NET data
@@ -1599,7 +1606,11 @@ The `@experimental` marker is **informational only** — experimental APIs behav
 
 ### Graduating out of experimental
 
-Once an API has a settled shape, meaningful test coverage, and has been validated against real use cases, remove the `@experimental` TSDoc tag and the `'x-experimental': true` field from its registration. No other changes are required.
+Once an API has a settled shape, meaningful test coverage, and has been validated against real use cases, remove the `@experimental` TSDoc tag and the `'x-experimental': true` field from its registration; for a parameter, remove the experimental note from its `@param` text and its `summary`. When the change touches anything `papi.d.ts` is generated from, regenerate it (`npm run build:types`).
+
+In `platform-bible-react` and `platform-bible-utils`, add the export to `src/index.ts` and **keep** it in `src/experimental.ts` for a transition, so code in other repos that imports it from `/experimental` keeps compiling until it moves. In the same change, move the in-repo importers to the main entry point and rebuild the committed `dist` (for a `platform-bible-utils` symbol, `platform-bible-react`'s too, since its bundle embeds the code it imports through `platform-bible-utils/experimental`). Comment the kept export with the Platform.Bible release after which it goes, and remove it in a later change, at least one release on. Exporting from both entry points costs little: the library build puts a module both entry points use in a shared chunk, so exporting from both does not duplicate its runtime code; only the declaration is repeated, once in each entry point's `.d.ts`. That repetition matters only for a class with `private`, `protected` or `#private` members (or a type containing one), whose two declarations are not assignable to each other — keep the transition short for one of those.
+
+As of 2026-12, there is no scheduled review that graduates APIs; graduate one deliberately, in its own change, when it meets that bar.
 
 ### Deprecation note for events
 

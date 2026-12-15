@@ -2453,10 +2453,10 @@ for declared identifiers".
 ### libicu (Linux and macOS)
 
 - **Platforms:** Linux and macOS
-- **Copied by:** ParanextDataProvider.csproj, which copies `/usr/lib/x86_64-linux-gnu/libicu*.so.??` on Linux and `libicu*.??.dylib` from MacPorts or Homebrew on macOS into the publish output
+- **Copied by:** ParanextDataProvider.csproj, which copies `/usr/lib/x86_64-linux-gnu/libicu*.so.??` on Linux and `libicu*.??.dylib` from MacPorts or Homebrew on macOS into the publish output. On macOS the whole publish output is packed into the installer. On Linux `electron-builder.json5` leaves the `libicu*` files out of the snap (the `linux.extraResources` filter), because a copy from the build machine loads only on a snap base at least as new as that machine; inside the snap the data provider loads the ICU of the GNOME platform snap instead, which this build does not redistribute. Linux stays named here because the publish output still holds the copy
 - **Terms:** Unicode-3.0, Unicode-DFS-2016
 
-ICU is published under the Unicode license, which requires its copyright and permission notice to travel with copies. Both identifiers are listed because the version comes from the build machine and ICU moved from the Unicode License Agreement for Data Files and Software (Unicode-DFS-2016) to the Unicode License v3 (Unicode-3.0) at ICU 74 - a build on Ubuntu 22.04 copies ICU 70 and a build on current Homebrew copies ICU 74 or later, and this document cannot know which produced a given installer. The Windows copy is the Microsoft.ICU.ICU4C.Runtime package instead, which has a row of its own in the NuGet table.
+ICU is published under the Unicode license, which requires its copyright and permission notice to travel with copies. Both identifiers are listed because the version comes from the build machine and ICU moved from the Unicode License Agreement for Data Files and Software (Unicode-DFS-2016) to the Unicode License v3 (Unicode-3.0) at ICU 74 - an older Homebrew or MacPorts install copies a version before 74 and a current one copies 74 or later, and this document cannot know which produced a given installer. The Windows copy is the Microsoft.ICU.ICU4C.Runtime package instead, which has a row of its own in the NuGet table.
 
 ## .NET data provider (NuGet)
 
