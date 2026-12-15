@@ -12747,7 +12747,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     nothing filters it out by `editedStatus` or `otherServer`, so the backend's skip is what keeps it
     from being sent. It gets the skipped result with no server call. When the run covers no other project, a
     caller that notifies shows the generic "Sync failed." notification; the specific message appears
-    only in the results dialog and the sync status view.
+    only in the results dialog and the sync status view. Open work: PT-5158.
 - **Source:** PT-4695 and PT-4995.
 
 ## adr-sync-surface-per-interface-mode: Each sync gets one persistent progress surface per interface mode, chosen by its caller
