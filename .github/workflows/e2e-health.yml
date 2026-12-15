@@ -45,7 +45,7 @@ jobs:
     name: Analyze
     outputs:
       recorded: ${{ steps.record.outputs.recorded }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -238,7 +238,7 @@ jobs:
     needs: analyze
     # Also when the analysis failed part-way: whatever it recorded is still published
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       # Pushes the history and the board to the data branch
