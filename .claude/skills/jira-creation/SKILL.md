@@ -107,8 +107,7 @@ The field to write depends on the issue type, not on where the template landed:
 | Issue type | Write the body to | Leave alone |
 |---|---|---|
 | **Bug** | `customfield_10116` ("Bug Task Description") | `description` |
-| Usability Defect | Ask the user first which field its page shows (see below) | — |
-| Every other type | `description` | `customfield_10116` |
+| Every other type, including Usability Defect | `description` | `customfield_10116` |
 
 - **A Bug's page does not show `description`.** It was removed from Bugs on 2026-12-03, right
   after a one-time migration copied every existing Bug's text into "Bug Task Description" (the
@@ -123,10 +122,8 @@ The field to write depends on the issue type, not on where the template landed:
 - **On other types `customfield_10116` carries an unfilled Bug template.** That is normal. Those
   types also have a "Dev Task Description", "UX Task Description" or "Combined Task Description"
   field; as of 2026-12-15 their bodies are still kept in `description`.
-- **Usability Defect** has "Bug Task Description" and no `description` on its create screen, like
-  Bug, but no ticket of that type existed on 2026-12-15 to check. Ask only before writing to one.
-  When reading one, don't ask: its body is whichever of the two fields has text other than the
-  unfilled template, or both if both do.
+- **A Usability Defect's page shows `description`**, not "Bug Task Description" (confirmed
+  2026-12-15), even though its `PT` create screen, like Bug's, offers only "Bug Task Description".
 - **Custom fields come back only when named.** Ask for `customfield_10116` in `fields`; v2 returns
   it under `fields.customFields`, keyed by its name — `"Bug Task Description": { "id":
   "customfield_10116", "value": … }`, with `value` missing when the field is empty. The responses
@@ -392,8 +389,6 @@ decline rule above.
 - Make the edit right after the conversion is confirmed, and verify it in `description` as in
   Process step 11.
 - If `customfield_10116` has no text of its own, there is nothing to move.
-- All of this applies to a Usability Defect whose text is in `customfield_10116` too. Don't ask which
-  field its page shows: the edit goes to the Sub-task's `description`.
 
 **Link direction.** `createJiraIssueLink` (through `discover` → `executeWrite`) takes `linkType`,
 `inwardIssue` and `outwardIssue`, and reads *inwardIssue — outward wording — outwardIssue*:
@@ -471,7 +466,7 @@ the heading and write the closest thing you have under it.
 | Project key | `PT` |
 | Work-item types | Initiative, Epic, Combined (shared UX+Dev item), Dev Task, UX Task, Sub-task, Bug, Usability Defect, User Snap — re-verify with `listJiraProjectIssueTypesMetadata` |
 | Parenting | The create call's parent — a Sub-task's parent, or the epic above a Combined (e.g. PT-3846). Which type takes which children, by `issuetype.hierarchyLevel`: `1` (Epic) takes Combined and other standard issues; `0` (Combined, Dev Task, UX Task, Bug) takes Sub-tasks; of the tickets this skill creates, only an Epic or a standard-level ticket takes children, and a Sub-task never does (an Initiative sits above Epics and is not a parent for tickets created here). As team policy, a ticket in the Done status category is not offered as a parent. A Sub-task cannot be moved under an Epic |
-| Body fields | Bug: `customfield_10116` ("Bug Task Description"). Other types: `description`, with Usability Defect unconfirmed. See [Which field holds the body](#which-field-holds-the-body) |
+| Body fields | Bug: `customfield_10116` ("Bug Task Description"). Every other type, including Usability Defect: `description`. See [Which field holds the body](#which-field-holds-the-body) |
 | Custom fields | Set at create time per the create tool's schema, e.g. `customfield_10553: { id: "10505" }` (Sub Team → Simple); read back under `fields.customFields` — confirm IDs with `getJiraIssueTypeMetaWithFields` |
 | Deleting | Not possible via MCP — ask a human |
 
