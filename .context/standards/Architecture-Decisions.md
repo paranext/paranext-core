@@ -12079,8 +12079,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Alternatives:** **Feed the hook's loading flag into the content state** — rejected by
   measurement: the flag does not rise on a resource switch, for the reasons above. **A keyed
   data-host component that remounts per resource** — worked, but considerably larger than the
-  problem. **A per-delivery sequence number from the data layer** — the general fix, and the one
-  that would close the residual case below; deferred because it is a change to the data hook's
+  problem. **A per-delivery sequence number from the data layer** — the general fix; deferred because it is a change to the data hook's
   contract for every consumer, not something to introduce from inside one panel's bug fix (the same
   reasoning that deferred resetting `data` on resubscribe in the sibling entry).
 - **Relationship to `adr-stale-value-survives-resubscription`:** that entry rejected "compare value
@@ -12097,10 +12096,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   Attribution uses the resource of the current render, so a delivery from the still-live outgoing
   subscription inside the provider lookup window (a chapter change there re-reads from it) is not
   recorded while `useIsProjectDataLoading` reports the subscription has not yet loaded from a new
-  provider. One residual stale case is accepted and documented at its site: a resource whose chapter
-  delivered `undefined` keeps its empty-chapter message under the incoming resource's name across a
-  switch (the `undefined` branch answers before currency is consulted); it needs the deferred
-  sequence number to close. Platform.Bible now has two mechanisms for this question — `ModelTextPanel`
+  provider. A held `undefined` produces no identity change, so it is covered by that same project-aware
+  `isChapterTextLoading` instead: the panel folds it into `isUsjSettled` and its blank-chapter check,
+  so the outgoing resource's empty chapter is not reported under the incoming one's name. **Replacing
+  the identity record with that flag alone** was considered and does not work: the flag also rises on
+  every chapter change, and with a valid USJ in hand the panel deliberately keeps showing the current
+  chapter until the next arrives, which only the identity record can tell apart from a resource
+  switch. Platform.Bible now has two mechanisms for this question — `ModelTextPanel`
   keys on its own `requestKey`/`loadedRequestKey` because it issues the fetch, and this panel compares
   identity because it does not; a surface that owns its request should prefer the former.
 - **Source:** PT-4350, epic PT-4336 non-negotiable 5B.

@@ -14,9 +14,10 @@ export type ProjectDataSource = {
  *
  * - On the render that changes `selector`, until an effect has seen it.
  * - After `source.projectId` changes, until the subscription has been seen loading from a provider
- *   other than the one served before the project changed. `useProjectDataProvider` keeps serving
- *   the previous project's provider until the new one resolves, and a request still in flight on it
- *   settles as if it were the new project's data.
+ *   other than the last one served before the project changed (a stretch with no project, and so no
+ *   provider, does not count as one). `useProjectDataProvider` keeps serving the previous project's
+ *   provider until the new one resolves, and a request still in flight on it settles as if it were
+ *   the new project's data.
  *
  * @param selector The memoized selector the data is fetched with. Compared by identity, as
  *   `useProjectData` compares it.
@@ -45,10 +46,13 @@ export function useIsProjectDataLoading(
     previousProvider: unknown;
     hasSeenLoading: boolean;
   }>({ projectId, previousProvider: undefined, hasSeenLoading: true });
+  // A render with no provider (no project to look up) is not a provider to compare against: keep
+  // the one served before it, which `useProjectDataProvider` serves again once a project is named
+  // and while that project's lookup is in flight.
   if (projectLoadRef.current.projectId !== projectId)
     projectLoadRef.current = {
       projectId,
-      previousProvider: lastRenderProviderRef.current,
+      previousProvider: lastRenderProviderRef.current ?? projectLoadRef.current.previousProvider,
       hasSeenLoading: false,
     };
   if (isLoading && dataProvider !== projectLoadRef.current.previousProvider)

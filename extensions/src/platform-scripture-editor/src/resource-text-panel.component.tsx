@@ -477,6 +477,12 @@ export function ResourceTextPanel({
 
   const usjFromPdp = !isPlatformError(usjPossiblyError) ? usjPossiblyError : undefined;
 
+  // Whether the read has settled for the resource on screen. `isUsjLoading` alone is not enough:
+  // after a switch, the data layer keeps serving the PREVIOUS resource's provider until the new
+  // one's lookup resolves, and that subscription reads settled while it still holds the previous
+  // resource's answer.
+  const isChapterTextSettled = !isUsjLoading && !isChapterTextLoading;
+
   // A chapter the resource HAS but with nothing in it. Gated on the load having finished because
   // the data layer doesn't reset to its default when the reference changes — it keeps the PREVIOUS
   // chapter's USJ until the new subscription's first update lands. Without the gate the panel would
@@ -499,17 +505,17 @@ export function ResourceTextPanel({
   // Keyed on `usjPossiblyError`, NOT on `usjFromPdp`: the latter is also `undefined` when the read
   // failed, so using it would report a genuine error as an empty chapter and swallow the failure.
   //
-  // Deliberately NOT gated on `isAnswerCurrent`, unlike `contentState`: a held `undefined` never
-  // changes identity, so nothing is ever recorded as its owner and gating here would suppress the
-  // ordinary empty-chapter message rather than only a misattributed one. The stale case that leaves
-  // open is described on `resolveResourceContentState`. `renderContent` below tests `'loading'`
-  // before this, which is what keeps the message off a switch in every other case — keep that order.
+  // Gated on `isChapterTextSettled` rather than `isAnswerCurrent`, unlike `contentState`: a held
+  // `undefined` never changes identity, so nothing is ever recorded as its owner and gating on
+  // `isAnswerCurrent` would suppress the ordinary empty-chapter message. `isChapterTextSettled`
+  // still reads unsettled across a resource switch, so the previous resource's empty chapter is not
+  // reported under the new one's name.
   const isBlankChapter = useMemo(
     () =>
-      !isUsjLoading &&
+      isChapterTextSettled &&
       (isBlankChapterOnScreen(usjFromPdp, scrRef.chapterNum) ||
         (usjPossiblyError === undefined && scrRef.chapterNum > 0)),
-    [usjFromPdp, usjPossiblyError, isUsjLoading, scrRef.chapterNum],
+    [usjFromPdp, usjPossiblyError, isChapterTextSettled, scrRef.chapterNum],
   );
 
   // Which resource the value in hand answers for. Why no signal already reaching this panel can
@@ -571,10 +577,10 @@ export function ResourceTextPanel({
         resourceProjectId,
         usjPossiblyError,
         currentBookNum: Canon.bookIdToNumber(scrRef.book),
-        isUsjSettled: !isUsjLoading,
+        isUsjSettled: isChapterTextSettled,
         isAnswerCurrent,
       }),
-    [resourceProjectId, usjPossiblyError, scrRef.book, isUsjLoading, isAnswerCurrent],
+    [resourceProjectId, usjPossiblyError, scrRef.book, isChapterTextSettled, isAnswerCurrent],
   );
 
   // A chapter read that fails is otherwise invisible outside the UI, and the state it produces — a

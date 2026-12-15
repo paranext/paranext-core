@@ -58,6 +58,34 @@ describe('useIsProjectDataLoading', () => {
     expect(result.current).toBe(false);
   });
 
+  it('reports loading when a project change passes through no project and the outgoing provider is served again', () => {
+    // No project means no provider. Once the next project is named, `useProjectDataProvider` serves
+    // the provider it last resolved (project-a's) until project-b's lookup resolves, and
+    // `useProjectData` resubscribes to it, so it loads and delivers project-a's data again.
+    const selector = { book: 'GEN', chapterNum: 1 };
+    type Props = {
+      projectId: string | undefined;
+      dataProvider: string | undefined;
+      isLoading: boolean;
+    };
+    const initialProps: Props = { projectId: 'project-a', dataProvider: 'pdp-a', isLoading: false };
+    const { result, rerender } = renderHook(
+      ({ projectId, dataProvider, isLoading }: Props) =>
+        useIsProjectDataLoading(selector, isLoading, { projectId, dataProvider }),
+      { initialProps },
+    );
+
+    rerender({ projectId: undefined, dataProvider: undefined, isLoading: true });
+    rerender({ projectId: 'project-b', dataProvider: 'pdp-a', isLoading: false });
+    rerender({ projectId: 'project-b', dataProvider: 'pdp-a', isLoading: true });
+    rerender({ projectId: 'project-b', dataProvider: 'pdp-a', isLoading: false });
+    expect(result.current).toBe(true);
+
+    rerender({ projectId: 'project-b', dataProvider: 'pdp-b', isLoading: true });
+    rerender({ projectId: 'project-b', dataProvider: 'pdp-b', isLoading: false });
+    expect(result.current).toBe(false);
+  });
+
   it('reports loading after the project changes when its provider arrives on the same render', () => {
     const selector = { book: 'GEN', chapterNum: 1 };
     type Props = { projectId: string; dataProvider: string; isLoading: boolean };

@@ -3558,9 +3558,10 @@ export type ResourceContentState = 'loading' | 'bookNotAvailable' | 'failed' | '
  *   takes.
  * @param options.currentBookNum The book number the panel is currently displaying. A value of 0 or
  *   less means the panel has no book it can name, so no claim is made about one.
- * @param options.isUsjSettled Whether the chapter subscription has stopped loading. Answers "is the
- *   value in hand the CURRENT read's?", which both terminal branches need, because the data layer
- *   holds the last delivered value across a resubscription — it resets `isLoading`, never `data`.
+ * @param options.isUsjSettled Whether the chapter subscription has stopped loading, and is no
+ *   longer reading from the previous resource's provider after a switch. Answers "is the value in
+ *   hand the CURRENT read's?", which both terminal branches need, because the data layer holds the
+ *   last delivered value across a resubscription — it resets `isLoading`, never `data`.
  *
  *   Escalating out of `'loading'`: distinguishes an `undefined` that has not arrived yet from one
  *   that IS the answer — the data type's `getData` is `Usj | undefined` and the extender PDP
@@ -3613,15 +3614,11 @@ export function resolveResourceContentState({
   // the held value is already `undefined` — so it reads stale here and would pin this case on
   // `'loading'` forever, which is the symptom this branch exists to remove.
   //
-  // That precedence leaves one stale case uncovered, rather than none. A resource whose chapter
-  // delivered `undefined` puts `undefined` in hand, and it survives a switch to another resource:
-  // this branch answers before the currency check is consulted, so the panel reports the OUTGOING
-  // resource's blank chapter under the incoming one's name until the new data provider resolves and
-  // re-arms loading. Gating the caller's blank-chapter branch on `isAnswerCurrent` does not fix it —
-  // a held `undefined` never changed identity, so nothing was ever recorded for it and the flag
-  // reads stale even for the resource that really did deliver it. Closing the gap needs a signal
-  // this function is not given; it is left open deliberately, because the orderings available here
-  // trade this narrow case against a spinner that can never resolve.
+  // That precedence means a held `undefined` is never checked for currency here, so the caller's
+  // `isUsjSettled` has to cover a resource switch on its own: it must read unsettled while the value
+  // in hand may still be the PREVIOUS resource's (the resource panel folds in the project-aware
+  // `isChapterTextLoading`). Otherwise the outgoing resource's blank chapter is reported under the
+  // incoming one's name.
   if (usjPossiblyError === undefined) return isUsjSettled ? 'failed' : 'loading';
 
   // Whose answer this is outranks what it says. A resource switch leaves the PREVIOUS resource's
