@@ -622,6 +622,38 @@ describe('useSyncStatus', () => {
     expect(result.current.status).toBe('failed');
   });
 
+  it.each([
+    {
+      name: 'synced when the only project that did not sync is on another server',
+      otherStatus: 'succeeded',
+      expected: 'synced',
+    },
+    {
+      name: 'failed when a project failed beside one on another server',
+      otherStatus: 'failed',
+      expected: 'failed',
+    },
+    {
+      name: 'failed when every project is on another server',
+      otherStatus: undefined,
+      expected: 'failed',
+    },
+  ])('reports $name', async ({ otherStatus, expected }) => {
+    commands.mockGetSyncState(
+      completedStateWithResults({
+        ...(otherStatus ? { PROJ1: { id: 'PROJ1', resultStatus: otherStatus } } : {}),
+        PROJ2: { id: 'PROJ2', resultStatus: 'failed', otherServer: 'Development' },
+      }),
+    );
+
+    const { result } = renderHook(() => useSyncStatus());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(result.current.status).toBe(expected);
+  });
+
   it('reports unknown for a completed sync that carries no per-project outcomes', async () => {
     // An empty results map satisfies `every` vacuously, so reading it as a success would put a green
     // check on a sync that reported nothing whatsoever about what happened to any project.

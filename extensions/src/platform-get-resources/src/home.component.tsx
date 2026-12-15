@@ -977,8 +977,7 @@ export function Home({
    * The row's icon and short name, with its full name, language and kind in a tooltip. The icon is
    * named by its kind too, so the kind does not depend on seeing the icon or hovering the row. For
    * a project last synced with another server, the tooltip also names that server and says why the
-   * project cannot sync here, since narrow widths hide both the server badge and the ⋯ menu item
-   * that says so.
+   * project cannot sync here, since the server badge is hidden below `sm`.
    *
    * The trigger is a button so the keyboard reaches it: the table is a composite widget where ←/→
    * move between the controls in a row, and at narrow widths this tooltip is the only place the
@@ -1519,8 +1518,12 @@ export function Home({
                                    * enabled.
                                    */}
                                   <HomeItemDropdownMenu ellipsisButtonClassName="tw:h-6">
+                                    {/* The blocked Sync item of a project on another server is
+                                        shown for its note: the badge is hidden at this width. */}
                                     {project.isSendReceivable &&
-                                      (!project.isLocallyAvailable || isEdited(project)) &&
+                                      (!project.isLocallyAvailable ||
+                                        isEdited(project) ||
+                                        !!project.otherServer) &&
                                       syncOrGetButton(project, true)}
                                     {project.isLocallyAvailable && openButton(project, true)}
                                   </HomeItemDropdownMenu>

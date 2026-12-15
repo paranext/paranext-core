@@ -314,6 +314,14 @@ function hasKnownResultStatus(result: unknown): result is { resultStatus: Result
 }
 
 /**
+ * Whether a per-project result is for a project the sync skipped because it is on another server.
+ * Its `resultStatus` is `failed`.
+ */
+function isSkippedForOtherServer(result: unknown): boolean {
+  return typeof result === 'object' && !!result && 'otherServer' in result && !!result.otherServer;
+}
+
+/**
  * What a completed sync's per-project results say happened, or `undefined` when they do not say.
  *
  * Every rejection here is a case where `every`-style reasoning would otherwise manufacture a
@@ -330,11 +338,18 @@ function hasKnownResultStatus(result: unknown): result is { resultStatus: Result
  *
  * A cancelled sync lands on `failed`: send/receive reports the projects it did not finish with a
  * non-success `resultStatus` rather than reporting the cancellation itself.
+ *
+ * A project skipped because it is on another server does not decide the verdict while the sync
+ * covered any other project; a sync that skipped every project is `failed`. The backend derives its
+ * `SyncOutcome` by the same rule, so a run both signals describe gets one verdict (see
+ * `adr-sync-server-recorded-per-project`).
  */
 function deriveOutcomeFromResults(resultsInfo: unknown): 'synced' | 'failed' | undefined {
   if (typeof resultsInfo !== 'object' || !resultsInfo) return undefined;
-  const results: unknown[] = Object.values(resultsInfo);
-  if (results.length === 0) return undefined;
+  const allResults: unknown[] = Object.values(resultsInfo);
+  if (allResults.length === 0) return undefined;
+  const sharedResults = allResults.filter((result) => !isSkippedForOtherServer(result));
+  const results = sharedResults.length > 0 ? sharedResults : allResults;
   const knownResults = results.filter(hasKnownResultStatus);
   if (knownResults.some((result) => FAILED_RESULT_STATUSES.has(result.resultStatus)))
     return 'failed';

@@ -12713,12 +12713,17 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `otherServer` and `notFoundOnServer`. A failed project that synced before and that the server
     has no repository for gets `notFoundOnServer`, so the user sees "was not found on the server"
     instead of the permissions message.
+  - **Outcome of the run:** a skipped project is not a failure of the run. When the run covered any
+    other project, how those went decides the failure notification, the sync-activity outcome (and
+    so the first-sync record) and the toolbar's verdict. A run that skipped every project is failed:
+    nothing synced, so it must not count as the first successful sync. Only `otherServer` rows are
+    left out; a row with `notFoundOnServer` alone was shared and refused, which is a failure.
   - **Home:** an `otherServer` row shows a server badge and no unsynced marker, even with local
     changes, and its Sync item is disabled with a note naming the server, using the same
     blockable-action path as `unsupportedReason` (`adr-sba-not-syncable-from-dialog-or-home`). The
     badge is hidden below the `sm` breakpoint, like the Language column, because a table cell
-    cannot shrink a long server name and the list would scroll sideways; the row's name tooltip
-    repeats the note, which names the server, so narrow widths lose neither.
+    cannot shrink a long server name and the list would scroll sideways; the row's name tooltip and
+    its ⋯ menu, at every width, repeat the note, which names the server.
 - **Alternatives:**
   - **Store the server in the project's own settings** — rejected: that is project data. It would
     need the write gate, travel with Send/Receive to other users, and be wrong on every other
@@ -12738,10 +12743,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     has local changes; only Home hides its marker. The count comes from the backend's
     `UnsyncedChangesTracker`, which reads only local repositories, so applying the mismatch rule
     there needs the current server's project list, not just the record. Open work: PT-5155.
-  - Scheduled syncs, and the sync Simple mode runs when a project is opened, still include such a
-    project: it gets the skipped result with no server call, and a caller that notifies shows the
-    generic "Sync failed." notification. The specific message appears only in the results dialog and
-    the sync status view.
+  - Scheduled syncs, and the syncs run when switching projects, still include such a project:
+    nothing filters it out by `editedStatus` or `otherServer`, so the backend's skip is what keeps it
+    from being sent. It gets the skipped result with no server call. When the run covers no other project, a
+    caller that notifies shows the generic "Sync failed." notification; the specific message appears
+    only in the results dialog and the sync status view.
 - **Source:** PT-4695 and PT-4995.
 
 ## adr-sync-surface-per-interface-mode: Each sync gets one persistent progress surface per interface mode, chosen by its caller

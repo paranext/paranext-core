@@ -2780,7 +2780,9 @@ declare module 'platform-scripture' {
    * In what state the project to S/R is
    *
    * - `undefined` or `''` = project has not been edited
-   * - `edited` = project has been edited
+   * - `edited` = project has been edited. Never reported for a project whose
+   *   {@link SharedProjectInfo.otherServer} is set: it is reported as `''` even when it has local
+   *   changes. `new` and `unregistered` are reported as usual
    * - `new` = project not present on the system and available for download
    */
   export type EditedStatus = undefined | '' | 'edited' | 'new' | 'unregistered';
@@ -2791,6 +2793,10 @@ declare module 'platform-scripture' {
     name: string;
     fullName: string;
     language: string;
+    /**
+     * See {@link EditedStatus}. An empty status does not by itself mean the project can sync: check
+     * {@link otherServer} too.
+     */
     editedStatus: EditedStatus;
     lastSendReceiveDate: string;
     /** Names of admins on this project. Only filled if project is new */
@@ -2814,7 +2820,7 @@ declare module 'platform-scripture' {
      * edited then (`edited` becomes empty; `new` and `unregistered` are kept). Absent when the
      * project is on the connected server, or when no other server is known for it.
      *
-     * @experimental This type is unstable and may change shape or disappear without notice
+     * @experimental This type is unstable and may change or disappear without notice
      */
     otherServer?: ServerType;
   };

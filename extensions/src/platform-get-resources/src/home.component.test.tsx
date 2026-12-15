@@ -1614,13 +1614,17 @@ describe('Home projects last seen on another server', () => {
     expect(screen.queryByTestId('home-project-other-server-badge')).toBeNull();
   });
 
-  /** Opens the ⋯ menu of the row's action cell and finds its Sync item. */
-  async function findSyncMenuItem(rowName: string) {
+  /**
+   * Opens a ⋯ menu of the row and finds its Sync item: the action cell's menu, or the name cell's
+   * compact one, which replaces it at 300px and narrower.
+   */
+  async function findSyncMenuItem(rowName: string, menu: 'action' | 'compact' = 'action') {
     const row = screen.getByText(rowName).closest('tr');
     if (!row) throw new Error(`expected a table row for ${rowName}`);
     const cells = within(row).getAllByRole('cell');
-    const trigger = cells[cells.length - 1].querySelector('[aria-haspopup="menu"]');
-    if (!(trigger instanceof HTMLElement)) throw new Error('expected a ⋯ menu in the last cell');
+    const cell = menu === 'compact' ? cells[0] : cells[cells.length - 1];
+    const trigger = cell.querySelector('[aria-haspopup="menu"]');
+    if (!(trigger instanceof HTMLElement)) throw new Error(`expected a ⋯ menu (${menu})`);
     await userEvent.setup().click(trigger);
     return screen.findByRole('menuitem', { name: /^Sync/ });
   }
@@ -1635,6 +1639,25 @@ describe('Home projects last seen on another server', () => {
     });
 
     const syncItem = await findSyncMenuItem('SHR');
+
+    expect(syncItem).toHaveAttribute('aria-disabled', 'true');
+    expect(syncItem.textContent).toContain(
+      'Last synced with another server (Development server). It can only be synced while connected to that server.',
+    );
+    await userEvent.setup().click(syncItem);
+    expect(onSendReceiveProject).not.toHaveBeenCalled();
+  });
+
+  it('shows the blocked Sync item and its note in the compact menu of the narrowest widths', async () => {
+    const onSendReceiveProject = vi.fn(async () => {});
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+      localizedServerNames: { Development: 'Development server' },
+      onSendReceiveProject,
+    });
+
+    const syncItem = await findSyncMenuItem('SHR', 'compact');
 
     expect(syncItem).toHaveAttribute('aria-disabled', 'true');
     expect(syncItem.textContent).toContain(
