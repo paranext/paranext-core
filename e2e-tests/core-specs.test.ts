@@ -4,7 +4,8 @@
  * The `e2e-core` job in `.github/workflows/test.yml` hands each listed path to Playwright as a
  * filter, and a filter that matches nothing is silently ignored while the other entries still run.
  * So a spec renamed or deleted without updating these lists would drop out of the job with no
- * error, and the job only reports. This test fails on the pull request that makes the list stale.
+ * error, and the job would stay green without it. This test fails on the pull request that makes
+ * the list stale.
  */
 import { execFileSync } from 'child_process';
 import fs from 'fs';
@@ -69,8 +70,8 @@ describe('the editor list trigger in test.yml', () => {
   });
 
   // An entry that matches no file silently stops triggering the editor list — after a rename, for
-  // instance — and the job only reports, so nothing else would notice. Each entry names one thing,
-  // so this checks every one of them.
+  // instance — and the job stays green without it, so nothing else would notice. Each entry names
+  // one thing, so this checks every one of them.
   it.each(entries)('%s matches a file in the repository', (entry) => {
     const entryPattern = new RegExp(`^(${entry})`);
     // Compared as text, so that a failure prints the fix.
@@ -161,4 +162,45 @@ describe.each(SPEC_LISTS)('%s', (listName) => {
 it('lists no spec twice across the core lists', () => {
   const all = SPEC_LISTS.flatMap((listName) => readSpecList(path.join(__dirname, listName)));
   expect(new Set(all).size).toBe(all.length);
+});
+
+/**
+ * The name GitHub gives the `e2e-core` job's check: the job's own name in test.yml, then the name
+ * of the job it calls in e2e-isolated.yml. A required status check on `main` refers to the check by
+ * this name, so a pull request that changes it must rename that required check in the same step;
+ * update this constant only together with it.
+ */
+const E2E_CORE_CHECK_NAME = 'E2E core / ubuntu-26.04';
+
+/** A job's `name:` value as written in a workflow, without surrounding quotes. */
+function unquotedName(match: RegExpExecArray | null, where: string): string {
+  if (!match)
+    throw new Error(
+      `Could not find the job name in ${where}; update this test's pattern to the workflow's layout.`,
+    );
+  return match[1].trim().replace(/^(['"])(.*)\1$/, '$2');
+}
+
+it(`keeps the e2e-core check named "${E2E_CORE_CHECK_NAME}"`, () => {
+  // A job's `name:` is the first key under it in both workflows; comment lines may come first.
+  const callerName = unquotedName(
+    /\n {2}e2e-core:\r?\n(?: {4}#.*\r?\n)* {4}name: (.+)/.exec(readWorkflow(REPOSITORY_ROOT)),
+    'the e2e-core job of .github/workflows/test.yml',
+  );
+  const calledWorkflow = fs.readFileSync(
+    path.join(REPOSITORY_ROOT, '.github', 'workflows', 'e2e-isolated.yml'),
+    'utf8',
+  );
+  const calledName = unquotedName(
+    /\njobs:\r?\n {2}run:\r?\n(?: {4}#.*\r?\n)* {4}name: (.+)/.exec(calledWorkflow),
+    'the run job of .github/workflows/e2e-isolated.yml',
+  );
+  // Compared as text, so that a failure prints the fix.
+  expect(
+    `${callerName} / ${calledName}` === E2E_CORE_CHECK_NAME
+      ? 'unchanged'
+      : `The e2e-core check is now named "${callerName} / ${calledName}", not "${E2E_CORE_CHECK_NAME}". ` +
+          'Rename it in the required status checks for main in the same step (a repository admin ' +
+          'can), then update E2E_CORE_CHECK_NAME in e2e-tests/core-specs.test.ts.',
+  ).toBe('unchanged');
 });

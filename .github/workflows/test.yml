@@ -654,10 +654,10 @@ jobs:
           #   renders: the footnote editor, the marker menu and palette helpers, the editor keyboard
           #   shortcuts, and the demo editor stylesheets the extension imports by path. Other shared
           #   components, hooks and primitives it uses do not trigger the editor list.
-          # The list over-matches on purpose, since over-running a report-only job is the safe
-          # direction: test and story files in the listed folders count too, the project data
-          # provider folder also holds the finder's model, and the C# project file changes for any
-          # dependency.
+          # The list over-matches on purpose: running the editor list when it was not needed costs
+          # only time, while skipping it lets an editor break through unchecked. So test and story
+          # files in the listed folders count too, the project data provider folder also holds the
+          # finder's model, and the C# project file changes for any dependency.
           editor_paths=()
           editor_paths+=('extensions/src/platform-scripture-editor/')
           editor_paths+=('dev-packages\.json$')
@@ -699,9 +699,11 @@ jobs:
           echo "spec_lists=$spec_lists" >> "$GITHUB_OUTPUT"
 
   # The isolated end-to-end specs that guard data loss and core flows, on every pull request. A
-  # job of its own beside the builds, so it adds no waiting time. It reports without blocking.
-  # TODO(PT-5088): make it blocking (drop `report_only`) and a required check once it has run for
-  # about two weeks without failing a pull request that did not cause the failure.
+  # job of its own beside the builds, so it adds no waiting time. A failing spec fails the job and
+  # turns its check red; a test that passes only on its retry still only warns. Whether the red
+  # check also blocks the merge is decided by the required status checks in the repository's rules
+  # for `main`, which only an admin can change. The check's name includes the runner in
+  # `e2e-isolated.yml`; see the comment there before changing either name.
   e2e-core:
     name: E2E core
     needs: e2e-core-selection
@@ -711,6 +713,5 @@ jobs:
     uses: ./.github/workflows/e2e-isolated.yml
     with:
       spec_lists: ${{ needs.e2e-core-selection.outputs.spec_lists }}
-      report_only: true
       timeout_minutes: 75
       artifact_name: playwright-results-e2e-core

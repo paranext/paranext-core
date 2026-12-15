@@ -1495,8 +1495,7 @@ e2e-tests/run-e2e-wsl.sh --wrap npx playwright test e2e-tests/tests/isolated/{fe
 the only place that would notice Chromium no longer firing `unload` in web view iframes: the React
 web view bootstrap unmounts a replaced document's root on `unload`, and the teardown-listener step
 of `stale-root-unmount.spec.ts` goes red if it stops. CI's `e2e-core` job runs that spec on every
-pull request, but only reports a failure as a warning, so read its result on the upgrade's pull
-request rather than relying on a red check.
+pull request, and its check goes red if the spec fails.
 
 ### Manually Testing the First-Run Wizard
 

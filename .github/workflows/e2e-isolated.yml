@@ -35,7 +35,9 @@ on:
         required: false
         default: ''
       report_only:
-        description: 'A failing spec raises a warning and leaves the job green.'
+        description:
+          'A failing spec raises a warning and leaves the job green. Kept as the switch back to a
+          warnings-only check for a caller whose blocking run turns out to be unreliable.'
         type: boolean
         required: false
         default: false
@@ -61,6 +63,10 @@ on:
 
 jobs:
   run:
+    # A calling job's check is named "<caller's job name> / <this name>", e.g. "E2E core /
+    # ubuntu-26.04". Once that check is a required status check on `main`, renaming this (with a
+    # runner change) needs the required check renamed in the same step, or every pull request waits
+    # for a check that never reports. `e2e-tests/core-specs.test.ts` fails on a rename as a reminder.
     name: ubuntu-26.04
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ inputs.timeout_minutes }}
