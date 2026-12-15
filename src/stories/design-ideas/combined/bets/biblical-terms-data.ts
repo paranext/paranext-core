@@ -56,7 +56,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     definition: 'to create; only God is its subject.',
     category: 'Actions',
     verses: [1, 21, 27],
-    renderings: ['created'],
+    renderings: ['wen make'],
   },
   {
     id: 'shamayim',
@@ -128,7 +128,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     definition: 'kind, species: a group of plants or animals that reproduce together.',
     category: 'Creation',
     verses: [11, 12, 21, 24, 25],
-    renderings: ['kind', 'kinds'],
+    renderings: ['kine'],
     isGuessed: true,
   },
   {
@@ -139,7 +139,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     definition: 'living being, creature that breathes.',
     category: 'Animals',
     verses: [20, 21, 24, 30],
-    renderings: ['living creatures'],
+    renderings: ['living tings'],
   },
   {
     id: 'barak',
@@ -149,7 +149,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     definition: 'to bless: to give good things, fruitfulness and life.',
     category: 'Actions',
     verses: [22, 28],
-    renderings: ['blessed'],
+    renderings: ['bless'],
     isGuessed: true,
   },
   {
@@ -160,7 +160,7 @@ export const BIBLICAL_TERMS: readonly BiblicalTerm[] = [
     definition: 'image, likeness; a statue that represents someone.',
     category: 'Concepts',
     verses: [26, 27],
-    renderings: ['image'],
+    renderings: ['look jalike'],
     isGuessed: true,
     hasNote: true,
   },

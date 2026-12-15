@@ -1,6 +1,7 @@
 /**
- * The project text every combined-design bet works on: a plain-English draft of Genesis 1, the
- * chapter the Simple window's project editor shows.
+ * The project text every combined-design bet works on: a Hawaiʻi Pidgin (Hawaiʻi Creole English)
+ * draft of Genesis 1, the chapter the Simple window's project editor shows. It is the sketch's own
+ * wording, written in everyday Pidgin spelling ("da", "wen", "an", "fo", "kine").
  *
  * The draft carries a few deliberate slips for the Checking Assistant and basic checks to find
  * (they are listed in {@link DRAFT_SLIPS}); keep them when editing the text, or update that list.
@@ -13,37 +14,37 @@ export const COMBINED_CHAPTER = 1;
 
 /** Genesis 1:1–31, verse 1 first. */
 export const DRAFT_GENESIS_1: readonly string[] = [
-  'In the beginning God created the heavens and the earth.',
-  'The earth was without shape and empty, and darkness was over the surface of the deep water. The Spirit of God was moving over the surface of the water.',
-  'Then God said, “Let there be light.” And there was light.',
-  'God saw that the light was good, and he separated the light from the the darkness.',
-  'God called the light “day,” and the darkness he called “night.” There was evening and there was morning, the first day.',
-  'Then God said, “Let there be a dome in the middle of the waters to separate water from water.',
-  'So God made the dome and separated the water under the dome from the water above it. And it was so.',
-  'God called the dome “sky.” There was evening and there was morning, the second day.',
-  'Then God said, “Let the water under the sky be gathered into one place, and let dry ground appear.” And it was so.',
-  'God called the dry ground “land,” and the gathered waters he called “seas.” And God saw that it was good.',
-  'Then god said, “Let the land produce plants: plants that make seed and trees that bear fruit with seed in it, each according to its kind.” And it was so.',
-  'The land produced plants: plants making seed according to their kinds and trees bearing fruit with seed in it according to their kinds. And God saw that it was good.',
-  'There was evening and there was morning, the third day.',
-  'Then God said, “Let there be lights in the dome of the sky to separate the day from the night. Let them be signs to mark seasons, days and years ,',
-  'and let them be lights in the dome of the sky to give light on the earth.” And it was so.',
-  'God made the two great lights — the greater light to rule the day and the lesser light to rule the night. He also made the stars.',
-  'God put them in the dome of the sky to give light on the earth,',
-  'to rule over the day and over the night, and to separate the light from the darkness. And God saw that it was good.',
-  'There was evening and there was morning, the fourth day.',
-  'Then God said, “Let the waters swarm with living creatures, and let birds fly above the earth across the dome of the sky.”',
-  'So God created the great sea creatures and every living thing that moves in the water, according to their kinds, and every bird with wings according to its kind. And God saw that it was good.',
-  'God blessed them and said, “Be fruitful and multiply and fill the water in the seas, and let the birds multiply on the earth.”',
-  'There was evening and there was morning, the fifth day.',
-  'Then God said, “Let the land bring out living creatures according to their kinds: livestock, creeping things and wild animals, each according to its kind.” And it was so.',
-  'God made the wild animals according to their kinds, the livestock according to their kinds, and every creature that creeps on the ground according to its kind. And God saw that it was good.',
-  'Then God said, “Let us make people in our image, to be like us. Let them rule over the fish of the sea, the birds of the sky, the livestock, all the earth, and every creature that creeps on the earth.”',
-  'So God created people in his own image; in the image of God he created them; male and female he created them.',
-  'God blessed them and said to them, “Be fruitful and multiply. Fill the earth and bring it under control. Rule over the fish of the sea, the birds of the sky and every living thing that moves on the earth.”',
-  'Then God said, “Look! I have given you every plant that makes seed on the face of all the earth, and every tree that has fruit with seed in it. They will be your food.',
-  'And to every animal of the earth, every bird of the sky and every creature that creeps on the earth — everything that has the breath of life in it — I give every green plant for food.” And it was so.',
-  'God saw everything that he had made, and it was very good. There was evening and there was morning, the sixth day.',
+  'Da time wen everyting wen start, God wen make da heavens an da earth.',
+  'Da earth neva get shape an was empty, an was dark all ova da top of da deep watta. God’s Spirit was moving ova da top of da watta.',
+  'Den God wen say, “Make get light.” An had light.',
+  'God wen see dat da light was good, an he wen separate da light from da da dark.',
+  'God wen call da light “day,” an da dark he wen call “night.” Had evening an had morning, da first day.',
+  'Den God wen say, “Make get one roof in da middle of da watta, fo separate watta from watta.',
+  'So God wen make da roof an separate da watta undah da roof from da watta on top. An dass wat wen happen.',
+  'God wen call da roof “sky.” Had evening an had morning, da second day.',
+  'Den God wen say, “Make da watta undah da sky come togedda in one place, an make da dry groun show up.” An dass wat wen happen.',
+  'God wen call da dry groun “land,” an da watta dat wen come togedda he wen call “ocean.” An God wen see dat was good.',
+  'Den god wen say, “Make da land grow plants: plants dat make seed an trees dat get fruit wit seed inside, each one jalike its own kine.” An dass wat wen happen.',
+  'Da land wen grow plants: plants dat make seed, each one jalike dea own kine, an trees dat get fruit wit seed inside, each one jalike dea own kine. An God wen see dat was good.',
+  'Had evening an had morning, da third day.',
+  'Den God wen say, “Make get lights in da roof of da sky fo separate da day from da night. Make dem be signs fo show da seasons, da days an da years ,',
+  'an make dem be lights in da roof of da sky fo shine light on da earth.” An dass wat wen happen.',
+  'God wen make da two big lights — da bigga light fo rule da day an da smalla light fo rule da night. He wen make da stars too.',
+  'God wen put dem in da roof of da sky fo shine light on da earth,',
+  'fo rule ova da day an ova da night, an fo separate da light from da dark. An God wen see dat was good.',
+  'Had evening an had morning, da fourth day.',
+  'Den God wen say, “Make da watta come full wit living tings, an make da birds fly ova da earth, across da roof of da sky.”',
+  'So God wen make da big sea creatures an every living ting dat move around in da watta, each one jalike dea own kine, an every bird wit wings, each one jalike its own kine. An God wen see dat was good.',
+  'God wen bless dem an say, “Make plenny babies an come plenny, an fill up da watta in da ocean, an make da birds come plenny on da earth.”',
+  'Had evening an had morning, da fifth day.',
+  'Den God wen say, “Make da land bring out living tings, each one jalike dea own kine: animals fo raise, tings dat crawl, an wild animals, each one jalike its own kine.” An dass wat wen happen.',
+  'God wen make da wild animals, each one jalike dea own kine, da animals fo raise, each one jalike dea own kine, an every creature dat crawl on da groun, each one jalike its own kine. An God wen see dat was good.',
+  'Den God wen say, “Us go make people fo look jalike us, fo be like us. Let dem be in charge ova da fish in da ocean, da birds in da sky, da animals fo raise, all da earth, an every creature dat crawl on da earth.”',
+  'So God wen make people fo look jalike him; fo look jalike God, he wen make dem; male an female he wen make dem.',
+  'God wen bless dem an tell dem, “Make plenny babies an come plenny. Fill up da earth an make um come undah control. Be in charge ova da fish in da ocean, da birds in da sky an every living ting dat move on da earth.”',
+  'Den God wen say, “Look! I wen give you every plant dat make seed all ova da earth, an every tree dat get fruit wit seed inside. Dey going be yoa food.',
+  'An to every animal on da earth, every bird in da sky an every creature dat crawl on da earth — everyting dat get da breath of life inside — I give every green plant fo food.” An dass wat wen happen.',
+  'God wen see everyting he wen make, an was real good. Had evening an had morning, da sixth day.',
 ];
 
 /**
@@ -56,7 +57,7 @@ export type DraftParagraph =
 
 /** The paragraphs of {@link DRAFT_GENESIS_1}, in order; together they hold every verse once. */
 export const DRAFT_GENESIS_1_PARAGRAPHS: readonly DraftParagraph[] = [
-  { marker: 's1', heading: 'The creation of the world' },
+  { marker: 's1', heading: 'God wen make everyting' },
   { marker: 'p', startVerse: 1, endVerse: 2 },
   { marker: 'p', startVerse: 3, endVerse: 5 },
   { marker: 'p', startVerse: 6, endVerse: 8 },
@@ -70,8 +71,8 @@ export const DRAFT_GENESIS_1_PARAGRAPHS: readonly DraftParagraph[] = [
 
 /** The slips planted in {@link DRAFT_GENESIS_1}, by verse, with the exact text that is wrong. */
 export const DRAFT_SLIPS = [
-  { verse: 4, text: 'the the', kind: 'repeatedWord' },
-  { verse: 6, text: 'water from water.', kind: 'unclosedQuote' },
+  { verse: 4, text: 'da da', kind: 'repeatedWord' },
+  { verse: 6, text: 'watta from watta.', kind: 'unclosedQuote' },
   { verse: 11, text: 'god', kind: 'capitalization' },
   { verse: 14, text: 'years ,', kind: 'spaceBeforePunctuation' },
 ] as const;

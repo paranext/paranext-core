@@ -13,8 +13,16 @@ import {
   findPhrase,
   LEXICON,
   type LexicalEntry,
+  SOURCE_VERSES,
+  wordAt,
+  type WordLocation,
 } from './exegetical-hebrew.data';
-import { type OccurrenceScope, setOccurrenceScope, useExegeticalState } from './exegetical-store';
+import {
+  type OccurrenceScope,
+  selectWord,
+  setOccurrenceScope,
+  useExegeticalState,
+} from './exegetical-store';
 
 const STRINGS = {
   title: (entry: LexicalEntry, sense: number | undefined) =>
@@ -245,51 +253,87 @@ export function occurrencesTitle(lemmaId: string, sense: number | undefined) {
 }
 
 /**
+ * A verse's words that have an entry, one per entry (its first in the verse), as the Dictionary
+ * tab's word buttons list them.
+ */
+export function entryWordsInVerse(verse: number): WordLocation[] {
+  const words = SOURCE_VERSES.find((candidate) => candidate.verse === verse)?.words ?? [];
+  const seen = new Set<string>();
+  return words.flatMap((word, index) => {
+    if (!word.lemmaId || seen.has(word.lemmaId)) return [];
+    seen.add(word.lemmaId);
+    return [{ verse, index }];
+  });
+}
+
+/** The Dictionary's words through the chapter: each verse's {@link entryWordsInVerse}, in order. */
+function dictionaryWords(): WordLocation[] {
+  return SOURCE_VERSES.flatMap(({ verse }) => entryWordsInVerse(verse));
+}
+
+/**
  * The project text's highlight of one sense's Genesis 1 occurrences, or of all of an entry's
  * senses, with the rendering of each marked in the draft (`verses`). The Dictionary tab lists them
  * in its drawer while it shows.
+ *
+ * `word` is the word the Dictionary shows the entry for: its occurrence is the selected match, and
+ * Previous and Next step from it through the Dictionary's words (selecting each in the Dictionary
+ * tab), showing all of the next word's senses.
  */
 export function occurrencesHighlight(
   lemmaId: string,
   sense: number | undefined,
   show: (highlight: EditorHighlight) => void,
   verses: readonly string[],
+  word: WordLocation | undefined,
 ): EditorHighlight {
-  const senseCount = LEXICON[lemmaId].senses.length;
-  // Previous and Next go through the entry's senses, as its sense cards are listed.
+  const words = dictionaryWords();
+  const at = word
+    ? words.findIndex(
+        (candidate) =>
+          candidate.verse === word.verse && wordAt(candidate)?.lemmaId === wordAt(word)?.lemmaId,
+      )
+    : -1;
   const neighbour = (by: number) => {
-    if (sense === undefined) return undefined;
-    const target = sense + by;
-    if (target < 1 || target > senseCount) return undefined;
-    return () => show(occurrencesHighlight(lemmaId, target, show, verses));
+    const target = at < 0 ? undefined : words[at + by];
+    const targetLemmaId = wordAt(target)?.lemmaId;
+    if (!target || !targetLemmaId) return undefined;
+    return () => {
+      selectWord(target);
+      show(occurrencesHighlight(targetLemmaId, undefined, show, verses, target));
+    };
   };
-  const matches = listedChapterOccurrences(lemmaId, sense).map((occurrence) => {
+  const listed = listedChapterOccurrences(lemmaId, sense);
+  const matches = listed.map((occurrence) => {
     const text = verses[occurrence.verse - 1] ?? '';
     const range = occurrence.word.draft ? findPhrase(text, occurrence.word.draft) : undefined;
     return range
       ? { verse: occurrence.verse, text: text.slice(range.start, range.end), start: range.start }
       : { verse: occurrence.verse };
   });
+  const wordMatch = word
+    ? listed.findIndex(
+        (occurrence) => occurrence.verse === word.verse && occurrence.index === word.index,
+      )
+    : -1;
   return {
-    // All senses at once has no neighbours to step to.
-    ...(sense !== undefined && {
-      previous: {
-        label: 'Previous sense',
-        onSelect: neighbour(-1),
-        disabledReason: 'This is the entry’s first sense',
-      },
-      next: {
-        label: 'Next sense',
-        onSelect: neighbour(1),
-        disabledReason: 'This is the entry’s last sense',
-      },
-    }),
+    previous: {
+      label: 'Previous word',
+      onSelect: neighbour(-1),
+      disabledReason: 'This is the first word with an entry in Genesis 1',
+    },
+    next: {
+      label: 'Next word',
+      onSelect: neighbour(1),
+      disabledReason: 'This is the last word with an entry in Genesis 1',
+    },
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
     title: occurrencesTitle(lemmaId, sense),
     actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
+    selectedMatch: wordMatch >= 0 ? wordMatch : undefined,
   };
 }
 

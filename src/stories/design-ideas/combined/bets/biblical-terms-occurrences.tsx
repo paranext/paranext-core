@@ -115,8 +115,8 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
 }
 
 /**
- * Approve guessed renderings (while the term has guesses) and Add rendering, in the project
- * editor's bar while the term's occurrences are highlighted.
+ * Approve guessed renderings (while the term has guesses) and Add rendering, over the occurrences
+ * whose words Add rendering takes: in the tab's drawer, and in the full-screen dialog's header.
  */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();

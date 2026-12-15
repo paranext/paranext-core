@@ -640,8 +640,8 @@ export function BarTitleButton({
 
 /**
  * Previous or Next in a bar at the top of the project editor (or a dialog's header): an outline
- * button with an up or down arrow, whose text hides when the bar is narrow. Alt+Up and Alt+Down
- * press it, except while a dialog it is not in is open.
+ * button with an up or down arrow, whose text hides unless the bar is wide; its tooltip keeps the
+ * label. Alt+Up and Alt+Down press it, except while a dialog it is not in is open.
  */
 export function BarStepButton({
   direction,
@@ -678,7 +678,8 @@ export function BarStepButton({
   }, [isDisabled, shortcut.key]);
 
   const tooltip = `${label} (${shortcut.label})`;
-  const text = <span className="tw:hidden tw:@lg:inline">{label}</span>;
+  // The bar holds a title and actions too: the label shows only where the bar is wide (56rem).
+  const text = <span className="tw:hidden tw:@min-[56rem]:inline">{label}</span>;
   const Icon = direction === 'previous' ? ArrowUp : ArrowDown;
   return (
     // A disabled button gets no pointer events, so the span carries the tooltip then.
@@ -705,22 +706,34 @@ export function BarStepButton({
 }
 
 /**
- * The button at the very start of the editor bar: "Back to text" (`isBackToText`, a primary button)
- * in a takeover's or highlight's bar, which ends it and any focus; "Close" in a focus's bar, which
- * ends the focus only. Its text hides when the bar is narrow, leaving the icon.
+ * The button at the very start of the editor bar, by what it ends:
+ *
+ * - `'takeover'`: "← Back to text", a primary button, for content that covers the text;
+ * - `'highlight'`: "Close", a primary text-only button, for a highlight over the text;
+ * - `'focus'`: "✕ Close", a ghost button that ends the focus only.
+ *
+ * The first two end the takeover or highlight and any focus. An icon button's text hides when the
+ * bar is narrow, leaving the icon.
  */
-function BarEndButton({ isBackToText }: { isBackToText: boolean }) {
+function BarEndButton({ ends }: { ends: 'takeover' | 'highlight' | 'focus' }) {
   const { showProjectText, endFocus } = useCombinedEditor();
-  const label = isBackToText ? STRINGS.backToText : STRINGS.close;
-  const Icon = isBackToText ? ArrowLeft : X;
+  if (ends === 'highlight')
+    return (
+      <Button size="sm" className="tw:h-7 tw:shrink-0 tw:px-3" onClick={showProjectText}>
+        {STRINGS.close}
+      </Button>
+    );
+  const isTakeover = ends === 'takeover';
+  const label = isTakeover ? STRINGS.backToText : STRINGS.close;
+  const Icon = isTakeover ? ArrowLeft : X;
   return (
     <Button
-      variant={isBackToText ? 'default' : 'ghost'}
+      variant={isTakeover ? 'default' : 'ghost'}
       size="sm"
       className="tw:h-7 tw:shrink-0 tw:gap-1.5 tw:px-2"
       aria-label={label}
       title={label}
-      onClick={isBackToText ? showProjectText : endFocus}
+      onClick={isTakeover ? showProjectText : endFocus}
     >
       <Icon className="tw:size-4" />
       <span className="tw:hidden tw:@lg:inline">{label}</span>
@@ -763,11 +776,14 @@ function BarTitle({ bar }: { bar: EditorBar }) {
   return <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{bar.title}</div>;
 }
 
-/** A takeover's or highlight's bar: back to the text, its title, its actions, Previous and Next. */
-function TakeoverBar({ bar }: { bar: EditorBar }) {
+/**
+ * A takeover's or highlight's bar (`ends`): the button that ends it, its title, its actions,
+ * Previous and Next.
+ */
+function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highlight' }) {
   return (
     <div className={BAR_CLASS_NAME}>
-      <BarEndButton isBackToText />
+      <BarEndButton ends={ends} />
       <BarTitle bar={bar} />
       {bar.actions}
       {bar.previous && (
@@ -802,14 +818,14 @@ function ProjectTextOrTakeover() {
   const bar = takeover ?? highlight;
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-      {bar && <TakeoverBar bar={bar} />}
+      {bar && <TakeoverBar bar={bar} ends={takeover ? 'takeover' : 'highlight'} />}
       {takeover ? (
         <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
       ) : (
         <>
           {focus?.toolbar && (
             <div className={BAR_CLASS_NAME}>
-              <BarEndButton isBackToText={false} />
+              <BarEndButton ends="focus" />
               <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
                 {focus.toolbar}
               </div>

@@ -35,11 +35,11 @@ export type OtherBooks = Readonly<Record<string, readonly string[]>>;
 export const OTHER_BOOK_NAMES: Record<string, string> = { RUT: 'Ruth' };
 
 const RUTH_1: readonly string[] = [
-  'In the days when the judges led Israel, there was no food in the land. A man from Bethlehem in Judah went to live in Moab with his wife and his two sons.',
-  'The man was Elimelech, his wife was Naomi, and his sons were Mahlon and Kilion.',
-  'Then Elimelech died, and Naomi was left with her two sons.',
-  'They married women from Moab, one named Orpah and the other Ruth.',
-  'After about ten years both sons died too, and Naomi was alone.',
+  'Da time wen da judges was leading Israel, neva had food in da land. One guy from Betlehem in Judah wen go live in Moab wit his wife an his two boys.',
+  'Da guy was Elimelech, his wife was Naomi, an his boys was Mahlon an Kilion.',
+  'Den Elimelech wen mahke, an Naomi was left wit her two boys.',
+  'Dey wen marry wahines from Moab, one name Orpah an da odda one Ruth.',
+  'Bout ten years afta dat, both boys wen mahke too, an Naomi was all by herself.',
 ];
 
 /** A verse of Genesis. */
@@ -63,21 +63,21 @@ export type Version = {
 
 /** The first draft's wording, where it differs from the current draft (by verse number). */
 const FIRST_DRAFT: Record<number, string> = {
-  2: 'The earth had no form and was empty, and darkness covered the deep water. The Spirit of God was moving over the water.',
-  4: DRAFT_GENESIS_1[3].replace('the the', 'the'),
+  2: 'Da earth neva get shape an was empty, an dark wen cova da deep watta. God’s Spirit was moving ova da watta.',
+  4: DRAFT_GENESIS_1[3].replace('da da', 'da'),
   6: `${DRAFT_GENESIS_1[5]}”`,
   8: DRAFT_GENESIS_1[7].replace('“sky.”', '“heaven.”'),
-  11: 'Then God said, “Let the land produce vegetation: plants that make seed and trees that bear fruit with seed in it, each according to its kind.” And it was so.',
-  12: DRAFT_GENESIS_1[11].replace('produced plants:', 'produced vegetation:'),
+  11: 'Den God wen say, “Make da land grow green stuffs: plants dat make seed an trees dat get fruit wit seed inside, each one jalike its own kine.” An dass wat wen happen.',
+  12: DRAFT_GENESIS_1[11].replace('wen grow plants:', 'wen grow green stuffs:'),
   14: DRAFT_GENESIS_1[13].replace('years ,', 'years,'),
-  16: DRAFT_GENESIS_1[15].replace('made the two great', 'made two great'),
-  20: DRAFT_GENESIS_1[19].replace('swarm with', 'be filled with'),
+  16: DRAFT_GENESIS_1[15].replace('wen make da two big', 'wen make two big'),
+  20: DRAFT_GENESIS_1[19].replace('come full wit', 'get plenny'),
   26: DRAFT_GENESIS_1[25]
-    .replace('make people in our image', 'make man in our image')
-    .replace('Let them rule', 'Let him rule'),
-  27: 'So God created man in his own image; in the image of God he created him; male and female he created them.',
+    .replace('Us go make people', 'Us go make man')
+    .replace('Let dem be in charge', 'Let him be in charge'),
+  27: 'So God wen make man fo look jalike him; fo look jalike God, he wen make him; male an female he wen make dem.',
   29: DRAFT_GENESIS_1[28].replace('“Look!', '“See!'),
-  31: DRAFT_GENESIS_1[30].replace('God saw everything that', 'God saw all that'),
+  31: DRAFT_GENESIS_1[30].replace('God wen see everyting', 'God wen see all da tings'),
 };
 
 /** The current draft's wording of a verse of chapter 1. */
@@ -99,8 +99,8 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
     user: 'Samuel',
     edits: {
       '12:1':
-        'The Lord said to Abram, “Leave your country, your relatives and your father’s family, and go to the land I will show you.',
-      '12:2': 'I will make you into a great nation, and I will bless you.',
+        'Da Lord wen tell Abram, “Go leave yoa country, yoa ohana an yoa fadda’s family, an go da land I going show you.',
+      '12:2': 'I going make you one big nation, an I going bless you.',
     },
   },
   {
@@ -108,7 +108,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
     user: 'Grace',
     edits: {
       '1:2':
-        'The earth was without shape and empty, and darkness was over the deep water. The Spirit of God was moving over the water.',
+        'Da earth neva get shape an was empty, an was dark ova da deep watta. God’s Spirit was moving ova da watta.',
       '1:26': now(26),
       '1:27': now(27),
     },
@@ -126,11 +126,11 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
     edits: {
       '1:4': now(4),
       '1:16': now(16),
-      '2:1': 'So the heavens and the earth were finished, and everything in them.',
+      '2:1': 'So da heavens an da earth wen pau, an everyting inside dem.',
       '2:2':
-        'By the seventh day God had finished the work he had been doing, so on the seventh day he rested from all his work.',
+        'By da seventh day God wen pau da work he was doing, so on da seventh day he wen rest from all his work.',
       '2:3':
-        'God blessed the seventh day and made it holy, because on it he rested from all his work of creating.',
+        'God wen bless da seventh day an make um holy, cuz dat day he wen rest from all his work of making everyting.',
     },
   },
   {
@@ -138,7 +138,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
     user: 'Grace',
     edits: {
       '50:26':
-        'So Joseph died at the age of a hundred and ten. They embalmed him and placed him in a coffin in Egypt.',
+        'So Joseph wen mahke wen he was one hundred an ten years old. Dey wen put da special oil on him an put him in one coffin in Egypt.',
     },
   },
   { time: '2026-11-10 16:30', user: 'Grace', name: 'Team check, round 1', edits: {} },
@@ -149,7 +149,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
       '1:11': now(11),
       '1:12': now(12),
       '2:2':
-        'By the seventh day God had finished his work, so on the seventh day he rested from all the work he had done.',
+        'By da seventh day God wen pau his work, so on da seventh day he wen rest from all da work he wen do.',
     },
   },
   {
@@ -157,9 +157,9 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
     user: 'Samuel',
     edits: {
       '2:5':
-        'No bush of the field had yet appeared on the earth, and no plant had yet sprouted, because the Lord God had not sent rain.',
+        'Neva had bushes in da field on da earth yet, an no plants wen come up yet, cuz da Lord God neva send rain yet.',
       '2:7':
-        'Then the Lord God formed the man from the dust of the ground and breathed the breath of life into his nose, and the man became a living being.',
+        'Den da Lord God wen make da man from da dirt on da groun an wen blow da breath of life inside his nose, an da man wen come alive.',
     },
   },
   {
@@ -175,8 +175,8 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
       '1:6': now(6),
       '1:8': now(8),
       '2:3':
-        'Then God blessed the seventh day and made it holy, because on that day he rested from all the work he had done in creation.',
-      '3:1': 'Now the snake was more clever than any of the wild animals the Lord God had made.',
+        'Den God wen bless da seventh day an make um holy, cuz on dat day he wen rest from all da work he wen do fo make everyting.',
+      '3:1': 'Da snake was mo akamai den all da wild animals da Lord God wen make.',
     },
   },
   {
@@ -184,8 +184,8 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
     user: 'Grace',
     edits: {
       '12:1':
-        'The Lord said to Abram, “Leave your country, your relatives and your father’s household, and go to the land I will show you.',
-      '3:2': 'The woman said to the snake, “We may eat fruit from the trees in the garden.',
+        'Da Lord wen tell Abram, “Go leave yoa country, yoa ohana an yoa fadda’s house, an go da land I going show you.',
+      '3:2': 'Da wahine wen tell da snake, “We can eat fruit from da trees in da garden.',
     },
   },
   {
@@ -202,7 +202,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
       '1:2': now(2),
       '1:29': now(29),
       '1:31': now(31),
-      '2:4': 'This is the account of the heavens and the earth when they were created.',
+      '2:4': 'Dis da story of da heavens an da earth, wen dey wen get made.',
     },
   },
 ];

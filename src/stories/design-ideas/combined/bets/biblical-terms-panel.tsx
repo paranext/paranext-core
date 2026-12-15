@@ -696,9 +696,9 @@ export function BiblicalTermsPanel() {
   const cursorTerm = BIBLICAL_TERMS.find((term) => term.id === cursorTermId);
 
   /**
-   * Highlights a term's occurrences in the project text, under a bar with the term, its actions and
-   * Previous and Next term, and lists them in the tab's drawer. `selectedMatch` keeps an occurrence
-   * selected, as when the occurrences change while the term shows.
+   * Highlights a term's occurrences in the project text, under a bar with the term and Previous and
+   * Next term, and lists them in the tab's drawer with their actions. `selectedMatch` keeps an
+   * occurrence selected, as when the occurrences change while the term shows.
    */
   const openTerm = (termId: string, selectedMatch?: number): void => {
     const index = shown.findIndex((term) => term.id === termId);
@@ -728,7 +728,6 @@ export function BiblicalTermsPanel() {
       selectedMatch:
         selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
       title: <OccurrencesTitle termId={termId} />,
-      actions: <OccurrencesActions termId={termId} />,
       openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
       previous: {
         label: 'Previous term',
@@ -1128,6 +1127,7 @@ export function BiblicalTermsPanel() {
       {highlightedTermId && (
         <TabDrawer
           title={<OccurrencesTitle termId={highlightedTermId} />}
+          actions={<OccurrencesActions termId={highlightedTermId} />}
           onClose={showProjectText}
         >
           <BiblicalTermOccurrences key={highlightedTermId} termId={highlightedTermId} />

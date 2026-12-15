@@ -81,7 +81,7 @@ const STRINGS = {
 const DEFAULT_QUERY = 'light';
 
 /** Queries worth trying; the last two find matches that run across a verse boundary. */
-const SUGGESTED_QUERIES = ['light', 'years , and let them', 'it was so. God called'];
+const SUGGESTED_QUERIES = ['light', 'years , an make dem', 'dass wat wen happen. God wen call'];
 
 /** How many words of context a result card shows on each side of the match. */
 const CONTEXT_WORDS = 8;
@@ -583,7 +583,7 @@ export const findBet: CombinedBet = {
   description:
     'Run a search or click a result in the Find tab: every match in the chapter is marked at once, ' +
     'verses without one dim, and the selected result is emphasised; a match that runs across a ' +
-    'verse boundary (try “it was so. God called”) marks both verses. Previous result and Next ' +
+    'verse boundary (try “dass wat wen happen. God wen call”) marks both verses. Previous result and Next ' +
     'result in the bar at the top of the project editor step through the results, and the tab’s ' +
     'list follows. ' +
     'Switch to Replace for a replace field, Preserve case, Replace (the shown result, then on to ' +

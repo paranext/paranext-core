@@ -91,6 +91,7 @@ function SenseCard({
   isNumbered: boolean;
 }) {
   const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
+  const { selectedWord } = useExegeticalState();
   const cardId = occurrencesCardId(lemmaId, sense);
   const selection = useCardSelection('exegetical', cardId);
   const data = LEXICON[lemmaId].senses[sense - 1];
@@ -106,7 +107,8 @@ function SenseCard({
       aria-pressed={selection === 'active'}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, sense, showHighlight, verses));
+        else
+          showHighlight(occurrencesHighlight(lemmaId, sense, showHighlight, verses, selectedWord));
       }}
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
     >
@@ -138,6 +140,7 @@ function SenseCard({
 
 function AllSensesButton({ lemmaId }: { lemmaId: string }) {
   const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
+  const { selectedWord } = useExegeticalState();
   const cardId = occurrencesCardId(lemmaId, undefined);
   const selection = useCardSelection('exegetical', cardId);
   return (
@@ -149,7 +152,10 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
       className={`tw:h-7 ${cardSelectionClassName(selection)}`}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, undefined, showHighlight, verses));
+        else
+          showHighlight(
+            occurrencesHighlight(lemmaId, undefined, showHighlight, verses, selectedWord),
+          );
       }}
     >
       <ListTree className="tw:size-4" />

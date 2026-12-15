@@ -542,7 +542,7 @@ export const checkingAssistantBet: CombinedBet = {
   description:
     'Click a result in the Checking Assistant tab: every other verse dims and the question shows ' +
     'under its verse in the project editor; point at a dimmed verse to read it undimmed. Answer ' +
-    'there or apply the fix (try “the the” in 1:4), then Next. Click the result again, or a dimmed ' +
+    'there or apply the fix (try “da da” in 1:4), then Next. Click the result again, or a dimmed ' +
     'verse, to go back to the project text; the result keeps a muted background. Review issues / ' +
     'Configure Basic Checks opens the settings window: switch a check off under Checks to run and ' +
     'its results leave the list.',
