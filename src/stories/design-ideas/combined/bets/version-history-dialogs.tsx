@@ -717,9 +717,9 @@ function RestoreDialog({
         </DialogHeader>
         {/* A container, so the step buttons show their labels when there is room. */}
         <div className="tw:@container tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-s-[3px] tw:border-b tw:border-s-primary tw:bg-primary/10 tw:px-2 tw:py-1.5">
+          <VersionSummary version={version} />
           <StepVersionButton versionId={versionId} direction={1} onStep={stepTo} />
           <StepVersionButton versionId={versionId} direction={-1} onStep={stepTo} />
-          <VersionSummary version={version} />
         </div>
         <div className="tw:flex tw:min-h-0 tw:flex-1">
           <nav

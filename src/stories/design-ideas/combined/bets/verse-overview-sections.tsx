@@ -1,8 +1,9 @@
 /**
- * The four sections of the "This verse" tab: the Biblical terms, the source-language words, the
- * comments and the check results of the editor's current verse. Each reads the store its own bet
- * keeps and opens a card the way that bet's tab does, so a card opened here shows as selected (or
- * last selected) there too.
+ * The body of the "This verse" tab: the plan-stage filter row, then the sections of the editor's
+ * current verse — Biblical terms, source-language words, comments and check results. With the
+ * filter on, the stage's sections come first with only the entries its work is about; the others
+ * follow collapsed. Clicking an entry shows it in context in the project text (see
+ * `useOpenVerseEntry`); clicking it again goes back to the text.
  */
 import { Badge, Button } from 'platform-bible-react';
 import {
@@ -11,101 +12,153 @@ import {
   ChevronRight,
   CircleCheck,
   CircleX,
+  ListFilter,
   MessageSquare,
   MessageSquarePlus,
+  X,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import {
-  type CommentThreadSummary,
-  requestComments,
-  threadsOnVerse,
-  useCommentSummaries,
-} from '../combined-comments.store';
+import { requestComments } from '../combined-comments.store';
 import {
   cardSelectionClassName,
   type EditorLocation,
   useCardSelection,
-  useCombinedEditor,
 } from '../combined-editor.context';
-import { COMBINED_CHAPTER } from '../combined-text.data';
-import {
-  BIBLICAL_TERMS,
-  BIBLICAL_TERMS_OWNER,
-  type BiblicalTerm,
-  occurrenceStatus,
-  type OccurrenceStatus,
-  useTermsStore,
-} from './biblical-terms-data';
-import {
-  BiblicalTermOccurrences,
-  OccurrencesActions,
-  OccurrencesTitle,
-} from './biblical-terms-occurrences';
 import { Renderings } from './biblical-terms-panel';
-import type { CheckingResult } from './checking-assistant-results.data';
-import {
-  createCheckingStore,
-  currentResults,
-  type CheckingStore,
-  useCheckingState,
-  useMountedCheckingStore,
-} from './checking-assistant-store';
-import { AnswerChip, ResultChip, useCheckingSelection } from './checking-assistant-question-card';
-import { creatorOf, shortDate, type Thread } from './comments-data';
-import { useCommentsLive } from './comments-live.store';
+import type { OccurrenceStatus } from './biblical-terms-data';
+import { AnswerChip, ResultChip } from './checking-assistant-question-card';
+import { creatorOf, shortDate } from './comments-data';
 import { ThreadIcon } from './comments-thread';
-import { DICTIONARY_TAB_ID } from './exegetical.bet';
-import { LEXICON, SOURCE_VERSES } from './exegetical-hebrew.data';
-import { selectWord, useExegeticalState } from './exegetical-store';
+import { LEXICON } from './exegetical-hebrew.data';
+import {
+  type CheckEntry,
+  type CommentEntry,
+  type TermEntry,
+  useOpenVerseEntry,
+  useVerseOverview,
+  type VerseEntry,
+  type VerseSection,
+  type WordEntry,
+} from './verse-overview-entries';
+import type { VerseSectionId } from './verse-overview-plan.data';
+import {
+  setIsStageFiltered,
+  VERSE_OVERVIEW_TAB_ID,
+  VERSE_OVERVIEW_TAB_LABEL,
+} from './verse-overview-store';
 
 const STRINGS = {
+  stage: (name: string) => `Stage: ${name}`,
+  clearStage: (name: string) => `Clear the ${name} filter and show everything in this verse`,
+  filterByStage: (name: string) => `Filter by ${name}`,
+  filterByStageTitle: (name: string) => `Show only what the ${name} stage is about`,
+  allShown: 'Showing everything',
+  projectPlan: 'Project plan',
+  notInSketch: 'Not part of this design sketch',
+  sectionTitles: {
+    terms: 'Biblical terms',
+    dictionary: 'Dictionary',
+    comments: 'Comments',
+    checks: 'Check results',
+  } satisfies Record<VerseSectionId, string>,
   none: 'None in this verse',
+  noneForStage: (name: string, hidden: number) =>
+    `Nothing for ${name} here · ${hidden} more without the filter`,
+  notInStage: (name: string) => `Not in ${name}`,
+  partCount: (shown: number, all: number) => `${shown} of ${all}`,
   expand: (title: string) => `Show ${title}`,
   collapse: (title: string) => `Hide ${title}`,
-  terms: 'Biblical terms',
-  termTitle: 'Show this term’s occurrences in the project window',
+  entryTitle: 'Show in the verse',
   status: {
     found: 'Rendering found in this verse',
     missing: 'Rendering missing in this verse',
     denied: 'Denied: this verse doesn’t need the term',
   } satisfies Record<OccurrenceStatus, string>,
-  previousTerm: 'Previous term',
-  nextTerm: 'Next term',
-  firstTerm: 'This is the first term in this verse',
-  lastTerm: 'This is the last term in this verse',
-  closeOccurrences: 'Close occurrences',
-  dictionary: 'Dictionary',
-  wordTitle: 'Open this word’s entry in the Dictionary tab',
   senseInVerse: (sense: number, gloss: string) => `Here: sense ${sense}, ${gloss}`,
-  comments: 'Comments',
   addComment: 'Add comment',
-  openThread: 'Open this comment',
   resolved: 'Resolved',
   commentOnVerse: 'Comment on this verse',
-  checks: 'Check results',
-  resultTitle: 'Show this result in the project text',
 };
+
+const ROW_CLASS =
+  'tw:block tw:w-full tw:rounded-md tw:px-2 tw:py-1.5 tw:text-start tw:hover:bg-muted/50 tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none';
+
+// #region filter row
+
+/**
+ * The plan-stage filter: a chip with ✕ while on, a way to put it back once cleared, and the way to
+ * the project plan (not part of this sketch).
+ */
+function StageFilterRow({ stageName, isFiltered }: { stageName: string; isFiltered: boolean }) {
+  return (
+    <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1.5">
+      {isFiltered ? (
+        <span className="tw:inline-flex tw:h-6 tw:items-center tw:gap-1 tw:rounded-full tw:border tw:border-primary tw:bg-primary/10 tw:ps-2.5 tw:pe-0.5 tw:text-xs tw:font-medium">
+          <ListFilter className="tw:size-3.5" />
+          {STRINGS.stage(stageName)}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="tw:size-5 tw:rounded-full"
+            aria-label={STRINGS.clearStage(stageName)}
+            title={STRINGS.clearStage(stageName)}
+            onClick={() => setIsStageFiltered(false)}
+          >
+            <X className="tw:size-3" />
+          </Button>
+        </span>
+      ) : (
+        <span className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground">
+          {STRINGS.allShown} ·
+          <Button
+            variant="link"
+            className="tw:h-auto tw:p-0 tw:text-xs"
+            title={STRINGS.filterByStageTitle(stageName)}
+            onClick={() => setIsStageFiltered(true)}
+          >
+            {STRINGS.filterByStage(stageName)}
+          </Button>
+        </span>
+      )}
+      {/* A disabled button gets no pointer events, so the span carries the tooltip. */}
+      <span className="tw:ms-auto tw:inline-flex" title={STRINGS.notInSketch}>
+        <Button variant="ghost" size="sm" className="tw:h-6 tw:px-2 tw:text-xs" disabled>
+          {STRINGS.projectPlan}
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+// #endregion
 
 // #region section shell
 
 /**
- * A section of the tab: a muted header bar (chevron, title, count) that collapses and expands its
- * body, and "None in this verse" when it has nothing to show.
+ * A section: a muted header bar (chevron, title, count) that collapses and expands its body. A
+ * section outside the stage starts collapsed and says so; one whose entries the stage filters out
+ * says how many more there are without the filter.
  */
 function OverviewSection({
-  title,
-  count,
+  section,
+  stageName,
   action,
-  children,
+  renderEntry,
 }: {
-  title: string;
-  count: number;
-  /** A control at the header's end, such as Add comment. */
+  section: VerseSection;
+  stageName: string | undefined;
   action?: ReactNode;
-  children: ReactNode;
+  renderEntry: (entry: VerseEntry) => ReactNode;
 }) {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(section.isInStage);
+  const title = STRINGS.sectionTitles[section.id];
+  const listed = section.isInStage ? section.shown : section.all;
+  const isPart = section.isInStage && section.shown.length < section.all.length;
   const Chevron = isOpen ? ChevronDown : ChevronRight;
+  let empty: string | undefined;
+  if (section.all.length === 0) empty = STRINGS.none;
+  else if (listed.length === 0 && stageName)
+    empty = STRINGS.noneForStage(stageName, section.all.length);
   return (
     <section className="tw:border-b">
       <div className="tw:flex tw:min-h-8 tw:items-center tw:gap-2 tw:bg-muted/60 tw:pe-2">
@@ -117,62 +170,81 @@ function OverviewSection({
           className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-1.5 tw:self-stretch tw:ps-2 tw:text-start tw:text-xs tw:font-semibold tw:text-muted-foreground tw:hover:text-foreground"
         >
           <Chevron className="tw:size-4 tw:shrink-0" />
-          <span className="tw:truncate">{title}</span>
+          <span className="tw:shrink-0">{title}</span>
           <Badge variant="muted" className="tw:h-4 tw:px-1.5 tw:text-[11px] tw:tabular-nums">
-            {count}
+            {isPart
+              ? STRINGS.partCount(section.shown.length, section.all.length)
+              : section.all.length}
           </Badge>
+          {section.task && (
+            <span className="tw:min-w-0 tw:truncate tw:font-normal">{section.task}</span>
+          )}
+          {!section.isInStage && stageName && (
+            <span className="tw:min-w-0 tw:truncate tw:font-normal tw:italic">
+              {STRINGS.notInStage(stageName)}
+            </span>
+          )}
         </button>
         {action}
       </div>
       {isOpen &&
-        (count === 0 ? (
-          <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-xs tw:text-muted-foreground">
-            {STRINGS.none}
-          </p>
+        (empty ? (
+          <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-xs tw:text-muted-foreground">{empty}</p>
         ) : (
-          <div className="tw:space-y-1 tw:p-1.5">{children}</div>
+          <div className="tw:space-y-1 tw:p-1.5">{listed.map(renderEntry)}</div>
         ))}
     </section>
   );
 }
 
-const ROW_CLASS =
-  'tw:block tw:w-full tw:rounded-md tw:px-2 tw:py-1.5 tw:text-start tw:hover:bg-muted/50 tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none';
-
-// #endregion
-
-// #region Biblical terms
-
-function TermStatusIcon({ status }: { status: OccurrenceStatus }) {
-  const className = 'tw:mt-0.5 tw:size-4 tw:shrink-0';
-  if (status === 'found') return <CircleCheck className={`${className} tw:text-green-700`} />;
-  if (status === 'denied') return <Ban className={`${className} tw:text-muted-foreground`} />;
-  return <CircleX className={`${className} tw:text-destructive`} />;
-}
-
-function TermRow({
-  term,
-  status,
+/** A clickable entry: selected while it shows in the verse, muted once it was the last one shown. */
+function EntryButton({
+  entry,
   onToggle,
+  className = '',
+  children,
 }: {
-  term: BiblicalTerm;
-  status: OccurrenceStatus;
-  onToggle: () => void;
+  entry: VerseEntry;
+  onToggle: (entry: VerseEntry) => void;
+  className?: string;
+  children: ReactNode;
 }) {
-  const snap = useTermsStore();
-  const selection = useCardSelection(BIBLICAL_TERMS_OWNER, term.id);
+  const selection = useCardSelection(entry.owner, entry.cardId);
   return (
     <button
       type="button"
-      title={STRINGS.termTitle}
+      title={STRINGS.entryTitle}
       aria-pressed={selection === 'active'}
-      onClick={onToggle}
-      className={`${ROW_CLASS} tw:flex tw:gap-2 ${cardSelectionClassName(selection)}`}
+      onClick={() => onToggle(entry)}
+      className={`${ROW_CLASS} ${className} ${cardSelectionClassName(selection)}`}
     >
-      <span title={STRINGS.status[status]} className="tw:inline-flex">
-        <TermStatusIcon status={status} />
-        <span className="tw:sr-only">{STRINGS.status[status]}</span>
-      </span>
+      {children}
+    </button>
+  );
+}
+
+// #endregion
+
+// #region rows
+
+function TermStatusIcon({ status }: { status: OccurrenceStatus }) {
+  const className = 'tw:mt-0.5 tw:size-4 tw:shrink-0';
+  let icon = <CircleX className={`${className} tw:text-destructive`} />;
+  if (status === 'found') icon = <CircleCheck className={`${className} tw:text-green-700`} />;
+  if (status === 'denied') icon = <Ban className={`${className} tw:text-muted-foreground`} />;
+  return (
+    <span title={STRINGS.status[status]} className="tw:inline-flex">
+      {icon}
+      <span className="tw:sr-only">{STRINGS.status[status]}</span>
+    </span>
+  );
+}
+
+function TermRow({ entry }: { entry: TermEntry }) {
+  const { term } = entry;
+  return (
+    <span className="tw:flex tw:gap-2">
+      <TermStatusIcon status={entry.status} />
       <span className="tw:min-w-0 tw:flex-1">
         <span className="tw:flex tw:min-w-0 tw:items-baseline tw:gap-2">
           <span
@@ -185,151 +257,41 @@ function TermRow({
           <span className="tw:truncate tw:text-[13px] tw:text-muted-foreground">{term.gloss}</span>
         </span>
         <span className="tw:block tw:text-[13px] tw:leading-snug tw:break-words">
-          <Renderings
-            renderings={snap.renderings[term.id] ?? []}
-            isGuessed={snap.guessedTermIds.includes(term.id)}
-          />
+          <Renderings renderings={entry.renderings} isGuessed={entry.isGuessed} />
         </span>
       </span>
-    </button>
+    </span>
   );
 }
 
-export function VerseTermsSection({ location }: { location: EditorLocation }) {
-  const { verses, takeover, showTakeover, showProjectText } = useCombinedEditor();
-  const snap = useTermsStore();
-  const terms =
-    location.chapter === COMBINED_CHAPTER
-      ? BIBLICAL_TERMS.filter((term) => term.verses.includes(location.verse))
-      : [];
-  const verseText = verses[location.verse - 1] ?? '';
-
-  // The same occurrences the Biblical terms tab shows, with Previous and Next stepping through this
-  // verse's terms.
-  const openTerm = (termId: string): void => {
-    const index = terms.findIndex((term) => term.id === termId);
-    const neighbour = (by: number) => {
-      const term = index < 0 ? undefined : terms[index + by];
-      return term ? () => openTerm(term.id) : undefined;
-    };
-    showTakeover({
-      owner: BIBLICAL_TERMS_OWNER,
-      cardId: termId,
-      title: <OccurrencesTitle termId={termId} />,
-      actions: <OccurrencesActions termId={termId} />,
-      closeLabel: STRINGS.closeOccurrences,
-      openTab: { tabId: 'combined-verse-overview-tab', label: 'This verse' },
-      previous: {
-        label: STRINGS.previousTerm,
-        onSelect: neighbour(-1),
-        disabledReason: STRINGS.firstTerm,
-      },
-      next: { label: STRINGS.nextTerm, onSelect: neighbour(1), disabledReason: STRINGS.lastTerm },
-      content: <BiblicalTermOccurrences key={termId} termId={termId} />,
-    });
-  };
-  const toggleTerm = (termId: string) => {
-    if (takeover?.owner === BIBLICAL_TERMS_OWNER && takeover.cardId === termId) showProjectText();
-    else openTerm(termId);
-  };
-
+function WordRow({ entry }: { entry: WordEntry }) {
+  const lexical = LEXICON[entry.lemmaId];
+  const sense = lexical.senses[entry.word.sense - 1];
   return (
-    <OverviewSection title={STRINGS.terms} count={terms.length}>
-      {terms.map((term) => (
-        <TermRow
-          key={term.id}
-          term={term}
-          status={occurrenceStatus(snap, term.id, location.verse, verseText)}
-          onToggle={() => toggleTerm(term.id)}
-        />
-      ))}
-    </OverviewSection>
+    <>
+      <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-2">
+        <span dir="rtl" lang="he" className="tw:font-serif tw:text-base">
+          {lexical.lemma}
+        </span>
+        <span className="tw:text-[13px] tw:italic">{lexical.transliteration}</span>
+        <span className="tw:min-w-0 tw:truncate tw:text-[13px] tw:text-muted-foreground">
+          {lexical.senses[0].gloss}
+        </span>
+      </span>
+      {entry.word.sense > 1 && sense && (
+        <span className="tw:block tw:text-xs tw:text-muted-foreground">
+          {STRINGS.senseInVerse(entry.word.sense, sense.gloss)}
+        </span>
+      )}
+    </>
   );
 }
 
-// #endregion
-
-// #region Dictionary
-
-export function VerseDictionarySection({ location }: { location: EditorLocation }) {
-  const { activateTab } = useCombinedEditor();
-  const { selectedWord } = useExegeticalState();
-  const source =
-    location.chapter === COMBINED_CHAPTER
-      ? SOURCE_VERSES.find((candidate) => candidate.verse === location.verse)
-      : undefined;
-  const selectedLemmaId =
-    selectedWord?.verse === location.verse ? source?.words[selectedWord.index]?.lemmaId : undefined;
-  // One row per entry, at the word that first uses it, as the Dictionary's word buttons do.
-  const seen = new Set<string>();
-  const words = (source?.words ?? []).flatMap((word, index) => {
-    if (!word.lemmaId || seen.has(word.lemmaId)) return [];
-    seen.add(word.lemmaId);
-    return [{ word, index, lemmaId: word.lemmaId }];
-  });
-
-  return (
-    <OverviewSection title={STRINGS.dictionary} count={words.length}>
-      {words.map(({ word, index, lemmaId }) => {
-        const entry = LEXICON[lemmaId];
-        const sense = entry.senses[word.sense - 1];
-        const isSelected = lemmaId === selectedLemmaId;
-        return (
-          <button
-            key={lemmaId}
-            type="button"
-            title={STRINGS.wordTitle}
-            aria-pressed={isSelected}
-            onClick={() => {
-              selectWord({ verse: location.verse, index });
-              activateTab(DICTIONARY_TAB_ID);
-            }}
-            className={`${ROW_CLASS} ${isSelected ? 'tw:bg-muted' : ''}`}
-          >
-            <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-2">
-              <span dir="rtl" lang="he" className="tw:font-serif tw:text-base">
-                {entry.lemma}
-              </span>
-              <span className="tw:text-[13px] tw:italic">{entry.transliteration}</span>
-              <span className="tw:min-w-0 tw:truncate tw:text-[13px] tw:text-muted-foreground">
-                {entry.senses[0].gloss}
-              </span>
-            </span>
-            {word.sense > 1 && sense && (
-              <span className="tw:block tw:text-xs tw:text-muted-foreground">
-                {STRINGS.senseInVerse(word.sense, sense.gloss)}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </OverviewSection>
-  );
-}
-
-// #endregion
-
-// #region Comments
-
-/** A thread as the section lists it: with its text when the Comments bet has published it. */
-type VerseThread = { summary: CommentThreadSummary; thread?: Thread };
-
-function ThreadRow({ summary, thread }: VerseThread) {
+function CommentRow({ entry }: { entry: CommentEntry }) {
+  const { thread, summary } = entry;
   const first = thread?.comments.find((comment) => comment.contents) ?? thread?.comments[0];
   return (
-    <button
-      type="button"
-      title={STRINGS.openThread}
-      onClick={() =>
-        requestComments({
-          kind: 'dialog',
-          chapter: summary.chapter,
-          verse: summary.verse,
-          threadId: summary.id,
-        })
-      }
-      className={`${ROW_CLASS} tw:flex tw:gap-2`}
-    >
+    <span className="tw:flex tw:gap-2">
       <span className="tw:mt-0.5 tw:shrink-0">
         {thread ? (
           <ThreadIcon thread={thread} />
@@ -359,97 +321,84 @@ function ThreadRow({ summary, thread }: VerseThread) {
           </span>
         )}
       </span>
-    </button>
+    </span>
   );
 }
 
-export function VerseCommentsSection({ location }: { location: EditorLocation }) {
-  const summaries = useCommentSummaries();
-  // The Comments bet publishes its threads' text while it is in the window; without it only the
-  // summaries are known.
-  const live = useCommentsLive();
-  const threads: VerseThread[] = threadsOnVerse(summaries, location.chapter, location.verse).map(
-    (summary) => ({
-      summary,
-      thread: live?.threads.find((candidate) => candidate.id === summary.id),
-    }),
-  );
+function CheckRow({ entry }: { entry: CheckEntry }) {
   return (
-    <OverviewSection
-      title={STRINGS.comments}
-      count={threads.length}
-      action={
-        <Button
-          variant="ghost"
-          size="sm"
-          className="tw:h-6 tw:gap-1 tw:px-1.5 tw:text-xs"
-          onClick={() =>
-            requestComments({
-              kind: 'dialog',
-              chapter: location.chapter,
-              verse: location.verse,
-              isNew: true,
-            })
-          }
-        >
-          <MessageSquarePlus className="tw:size-3.5" />
-          {STRINGS.addComment}
-        </Button>
-      }
-    >
-      {threads.map(({ summary, thread }) => (
-        <ThreadRow key={summary.id} summary={summary} thread={thread} />
-      ))}
-    </OverviewSection>
-  );
-}
-
-// #endregion
-
-// #region Check results
-
-function ResultRow({ store, result }: { store: CheckingStore; result: CheckingResult }) {
-  const state = useCheckingState(store);
-  const { toggle } = useCheckingSelection(store);
-  const selection = useCardSelection('checkingAssistant', result.id);
-  return (
-    <button
-      type="button"
-      title={STRINGS.resultTitle}
-      aria-pressed={selection === 'active'}
-      onClick={() => toggle(result)}
-      className={`${ROW_CLASS} tw:space-y-1 ${cardSelectionClassName(selection)}`}
-    >
+    <span className="tw:block tw:space-y-1">
       <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
-        <ResultChip result={result} />
+        <ResultChip result={entry.result} />
         <span className="tw:flex-1" />
-        <AnswerChip answer={state.answers[result.id]} />
+        <AnswerChip answer={entry.answer} />
       </span>
-      <span className="tw:block tw:text-[13px] tw:leading-snug">{result.question}</span>
-    </button>
-  );
-}
-
-export function VerseChecksSection({ location }: { location: EditorLocation }) {
-  const { verses } = useCombinedEditor();
-  // The Checking Assistant tab owns the results' store while it is mounted, so answers given from
-  // here show in its list. Until it mounts (or without that bet) a store of this tab's own stands
-  // in, starting from the same results.
-  const mounted = useMountedCheckingStore();
-  const [ownStore] = useState(createCheckingStore);
-  const store = mounted ?? ownStore;
-  const state = useCheckingState(store);
-  const results =
-    location.chapter === COMBINED_CHAPTER
-      ? currentResults(verses, state).filter((result) => result.verse === location.verse)
-      : [];
-  return (
-    <OverviewSection title={STRINGS.checks} count={results.length}>
-      {results.map((result) => (
-        <ResultRow key={result.id} store={store} result={result} />
-      ))}
-    </OverviewSection>
+      <span className="tw:block tw:text-[13px] tw:leading-snug">{entry.result.question}</span>
+    </span>
   );
 }
 
 // #endregion
+
+/**
+ * The filter row and the sections for the editor's current verse. Each section's collapsed state
+ * starts again when the filter is cleared or put back, so the stage's sections open and the others
+ * close.
+ */
+export function VerseOverviewSections({ location }: { location: EditorLocation }) {
+  const overview = useVerseOverview();
+  const { toggle } = useOpenVerseEntry(overview.checkingStore);
+  const { stage, isFiltered, sections } = overview;
+  const stageName = isFiltered ? stage?.name : undefined;
+
+  const renderEntry = (entry: VerseEntry) => {
+    let row: ReactNode;
+    if (entry.kind === 'term') row = <TermRow entry={entry} />;
+    else if (entry.kind === 'word') row = <WordRow entry={entry} />;
+    else if (entry.kind === 'comment') row = <CommentRow entry={entry} />;
+    else row = <CheckRow entry={entry} />;
+    return (
+      <EntryButton key={entry.key} entry={entry} onToggle={toggle}>
+        {row}
+      </EntryButton>
+    );
+  };
+
+  return (
+    <>
+      {stage && <StageFilterRow stageName={stage.name} isFiltered={isFiltered} />}
+      <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">
+        {sections.map((section) => (
+          <OverviewSection
+            key={`${section.id}-${isFiltered}`}
+            section={section}
+            stageName={stageName}
+            renderEntry={renderEntry}
+            action={
+              section.id === 'comments' ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="tw:h-6 tw:gap-1 tw:px-1.5 tw:text-xs"
+                  onClick={() =>
+                    // The new comment's card shows under the verse; the Comments tab offers a way
+                    // back here.
+                    requestComments({
+                      kind: 'new',
+                      chapter: location.chapter,
+                      verse: location.verse,
+                      returnTo: { tabId: VERSE_OVERVIEW_TAB_ID, label: VERSE_OVERVIEW_TAB_LABEL },
+                    })
+                  }
+                >
+                  <MessageSquarePlus className="tw:size-3.5" />
+                  {STRINGS.addComment}
+                </Button>
+              ) : undefined
+            }
+          />
+        ))}
+      </div>
+    </>
+  );
+}

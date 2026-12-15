@@ -173,7 +173,7 @@ export function BiblicalTermsFullScreen({
                       <OccurrencesActions termId={termId} />
                     </div>
                     <div className="tw:min-h-0 tw:flex-1">
-                      <BiblicalTermOccurrences key={termId} termId={termId} />
+                      <BiblicalTermOccurrences key={termId} termId={termId} canDrillIn={false} />
                     </div>
                   </div>
                 ) : (

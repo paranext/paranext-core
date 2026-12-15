@@ -74,7 +74,7 @@ function initialState(): HistoryState {
     when: 'any',
     query: '',
     mode: 'change',
-    isHidingUnchanged: false,
+    isHidingUnchanged: true,
     dialog: undefined,
   };
 }

@@ -12,6 +12,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Label,
   RadioGroup,
@@ -27,15 +28,27 @@ import {
   TooltipTrigger,
 } from 'platform-bible-react';
 import {
+  Asterisk,
   ChevronDown,
   Circle,
+  CircleAlert,
   CircleCheck,
   CircleHelp,
+  Diamond,
   Flag,
   GitCompare,
+  Lock,
+  Luggage,
+  MessagesSquare,
   Palette,
   Pencil,
+  Recycle,
+  RectangleHorizontal,
+  Square,
+  Star,
+  Tag,
   Trash2,
+  Triangle,
   TriangleAlert,
 } from 'lucide-react';
 import {
@@ -68,9 +81,9 @@ import {
   type TagIconName,
   tagOf,
   type RichRun,
+  PROJECT_TAGS,
   type Thread,
   type ThreadComment,
-  TAGS,
   wordDiff,
 } from './comments-data';
 import { useCommentsLive } from './comments-live.store';
@@ -146,25 +159,48 @@ const STRINGS = {
   typeFirst: 'Type a comment first.',
   cancel: 'Cancel',
   assignTo: 'Assign to',
+  tagsSetByAdmin: 'Tags are set by your project administrator',
 };
 
-const TAG_ICONS: Record<TagIconName, typeof Flag> = {
-  flag: Flag,
-  question: CircleHelp,
-  conflict: TriangleAlert,
+/** Each tag icon: a lucide outline icon, turned where the standard icon points another way. */
+const TAG_ICONS: Record<TagIconName, { Icon: typeof Flag; turn?: string }> = {
+  flag: { Icon: Flag },
+  discuss: { Icon: MessagesSquare },
+  circle: { Icon: Circle },
+  lock: { Icon: Lock },
+  rectangle: { Icon: RectangleHorizontal },
+  square: { Icon: Square },
+  exclamation: { Icon: CircleAlert },
+  triangleDown: { Icon: Triangle, turn: 'tw:rotate-180' },
+  question: { Icon: CircleHelp },
+  diamond: { Icon: Diamond },
+  asterisk: { Icon: Asterisk },
+  star: { Icon: Star },
+  tag: { Icon: Tag },
+  recycle: { Icon: Recycle },
+  luggage: { Icon: Luggage },
+  conflict: { Icon: TriangleAlert },
 };
 
-/** Tag colours are project data (the colour each tag is given): red or light blue. */
+/**
+ * Tag colours are project data (the colour each tag is given): red for tags that should be
+ * resolved, purple for those that can stay open. Icons are outlines in the colour, never filled, so
+ * they stay readable on dimmed text.
+ */
 const TAG_COLOR_CLASS: Record<CommentTag['color'], string> = {
   red: 'tw:text-destructive',
-  blue: 'tw:text-sky-600 tw:dark:text-sky-400',
+  purple: 'tw:text-purple-600 tw:dark:text-purple-400',
 };
 
+function TagGlyph({ tag, className }: { tag: CommentTag; className: string }) {
+  const { Icon, turn = '' } = TAG_ICONS[tag.icon];
+  return <Icon className={`${className} ${turn}`} strokeWidth={2.25} aria-hidden />;
+}
+
 export function TagIcon({ tag, className = 'tw:size-4' }: { tag: CommentTag; className?: string }) {
-  const Icon = TAG_ICONS[tag.icon];
   return (
     <span className={`tw:inline-flex tw:items-center ${TAG_COLOR_CLASS[tag.color]}`}>
-      <Icon className={`${className} tw:fill-current/30`} aria-hidden />
+      <TagGlyph tag={tag} className={className} />
     </span>
   );
 }
@@ -185,17 +221,19 @@ export function ThreadIcon({
   const tag = tagOf(thread.type === 'Conflict' ? -1 : thread.tagId);
   const isOthers =
     !!thread.assignedUser && thread.assignedUser !== ME && thread.assignedUser !== TEAM;
-  const Icon = TAG_ICONS[tag.icon];
   return (
     <span
       className={`tw:inline-flex tw:items-center tw:rounded-sm ${isOthers ? 'tw:text-muted-foreground' : TAG_COLOR_CLASS[tag.color]} ${thread.isRead ? '' : 'tw:bg-yellow-300/60 tw:ring-1 tw:ring-foreground tw:dark:bg-yellow-600/60'}`}
     >
-      <Icon className={`${className} tw:fill-current/30`} aria-hidden />
+      <TagGlyph tag={tag} className={className} />
     </span>
   );
 }
 
-/** A dropdown of the project's tags (icon and name) on `children`, its trigger. */
+/**
+ * A dropdown of the tags the project administrator enabled (icon, name and what each is for) on
+ * `children`, its trigger. Users pick from these; they cannot add or change tags.
+ */
 export function TagMenu({
   onPick,
   isOpen,
@@ -210,13 +248,22 @@ export function TagMenu({
   return (
     <DropdownMenu open={isOpen} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        {TAGS.map((tag) => (
-          <DropdownMenuItem key={tag.id} onSelect={() => onPick(tag.id)}>
-            <TagIcon tag={tag} />
-            {tag.name}
+      <DropdownMenuContent align="start" className="tw:max-h-[70vh] tw:max-w-sm tw:overflow-auto">
+        {PROJECT_TAGS.map((tag) => (
+          <DropdownMenuItem key={tag.id} className="tw:items-start" onSelect={() => onPick(tag.id)}>
+            <span className="tw:pt-0.5">
+              <TagIcon tag={tag} />
+            </span>
+            <span className="tw:flex tw:min-w-0 tw:flex-col">
+              <span>{tag.name}</span>
+              <span className="tw:text-xs tw:text-muted-foreground">{tag.description}</span>
+            </span>
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <p className="tw:px-2 tw:py-1 tw:text-xs tw:text-muted-foreground">
+          {STRINGS.tagsSetByAdmin}
+        </p>
       </DropdownMenuContent>
     </DropdownMenu>
   );

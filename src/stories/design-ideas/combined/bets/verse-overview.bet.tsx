@@ -1,22 +1,17 @@
 /**
  * The "This verse" bet: one tab at the end of Simple's third column that brings together what the
  * other tools know about the editor's current verse — its Biblical terms, its source-language
- * words, its comments and its check results. Each row opens the way the row in its own tool does.
+ * words, its comments and its check results, filtered by the chapter's project plan stage. Each
+ * entry opens in context: marked in the verse, with its card under the verse.
  */
 import { useEffect, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import { useCombinedEditor } from '../combined-editor.context';
-import {
-  VerseChecksSection,
-  VerseCommentsSection,
-  VerseDictionarySection,
-  VerseTermsSection,
-} from './verse-overview-sections';
-
-const TAB_ID = 'combined-verse-overview-tab';
+import { VerseOverviewSections } from './verse-overview-sections';
+import { VERSE_OVERVIEW_TAB_ID, VERSE_OVERVIEW_TAB_LABEL } from './verse-overview-store';
 
 const STRINGS = {
-  tabTitle: 'This verse',
+  tabTitle: VERSE_OVERVIEW_TAB_LABEL,
   reference: (book: string, chapter: number, verse: number) => `${book} ${chapter}:${verse}`,
   description: 'Biblical terms, dictionary words, comments and check results for this verse.',
 };
@@ -68,12 +63,7 @@ function VerseOverviewTab() {
           {STRINGS.description}
         </div>
       </div>
-      <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">
-        <VerseTermsSection location={location} />
-        <VerseDictionarySection location={location} />
-        <VerseCommentsSection location={location} />
-        <VerseChecksSection location={location} />
-      </div>
+      <VerseOverviewSections location={location} />
     </div>
   );
 }
@@ -82,20 +72,21 @@ export const verseOverviewBet: CombinedBet = {
   id: 'verseOverview',
   name: 'This verse',
   description:
-    'The last tab of the right-hand column, “This verse”, follows the editor’s current verse (move ' +
-    'with the title bar or click a verse) and lists its Biblical terms, its Hebrew words, its ' +
-    'comments and its check results, each section collapsible. Click a term to see its ' +
-    'occurrences where the project text was; a Hebrew word to open its entry in the Dictionary ' +
-    'tab; a comment to open it in the comment dialog, or Add comment to start one; a check result ' +
-    'to show its question under the verse. Try GEN 1:2, 1:3 or 1:4. Comments list ' +
-    'only when the Comments bet is in the window, and a word opens the Dictionary tab only with ' +
-    'the Exegetical research bet, as in the Default story.',
+    'The last tab of the right-hand column, “This verse”, follows the editor’s current verse and ' +
+    'lists its Biblical terms, Hebrew words, comments and check results. It opens filtered by the ' +
+    'project plan stage of Genesis 1, Draft: only renderings still to do, open comments and Basic ' +
+    'checks to answer, with the Dictionary collapsed as not part of drafting. ✕ on “Stage: Draft” ' +
+    'shows everything; “Filter by Draft” puts it back. Click an entry to see it in the verse: its ' +
+    'words marked and its card under the verse (a term, a dictionary entry, the comment thread or ' +
+    'the check’s question); Previous and Next in the bar step through the verse’s entries, and ' +
+    '“This verse · n of m” brings the tab back. Click the entry again to go back to the text. Try ' +
+    'GEN 1:3 and 1:4.',
   tabs: [
     {
       column: 'resources',
       isLast: true,
       tab: {
-        id: TAB_ID,
+        id: VERSE_OVERVIEW_TAB_ID,
         tabTitle: STRINGS.tabTitle,
         tabIconName: 'file-text',
         tabTooltip: STRINGS.tabTitle,
@@ -103,5 +94,5 @@ export const verseOverviewBet: CombinedBet = {
       },
     },
   ],
-  initialActiveTabIds: [TAB_ID],
+  initialActiveTabIds: [VERSE_OVERVIEW_TAB_ID],
 };

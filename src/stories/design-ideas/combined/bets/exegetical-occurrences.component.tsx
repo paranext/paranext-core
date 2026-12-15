@@ -291,7 +291,6 @@ export function occurrencesTakeover(
     title: STRINGS.title(LEXICON[lemmaId], sense),
     actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
-    closeLabel: 'Close occurrences',
     content: <OccurrenceList lemmaId={lemmaId} sense={sense} />,
   };
 }

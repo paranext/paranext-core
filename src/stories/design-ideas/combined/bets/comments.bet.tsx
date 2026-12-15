@@ -85,7 +85,8 @@ import {
   sampleThreads,
   type SortOrder,
   SORTS,
-  TAGS,
+  PROJECT_TAGS,
+  hasOwnText,
   tagOf,
   type Thread,
   type ThreadComment,
@@ -472,7 +473,7 @@ function CommentsController() {
   const [newComment, setNewComment] = useState<NewCommentDraft>();
   /** A comment of the user's own being edited in place, in the card or the thread dialog. */
   const [edit, setEdit] = useState<CommentEdit>();
-  const [lastTagId, setLastTagId] = useState(TAGS[0].id);
+  const [lastTagId, setLastTagId] = useState(PROJECT_TAGS[0].id);
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
   /** Where a request from another bet came from, until the user moves on in the list. */
   const [returnTo, setReturnTo] = useState<CommentsReturnTo>();
@@ -509,7 +510,8 @@ function CommentsController() {
   // move; this bet's own moves check `heldRef` first, since its own focus is never refused. The
   // ref is cleared at once when a save or cancel discards the text, so a move in the same handler
   // goes through.
-  const hasDraftText = Object.values(drafts).some((draft) => !!draft.text.trim());
+  // A box holding only its tag's template is not unsaved work.
+  const hasDraftText = Object.values(drafts).some((draft) => hasOwnText(draft.text, draft.tagId));
   const isNewCommentTyped =
     !!newComment &&
     !!newComment.text.trim() &&
@@ -642,7 +644,6 @@ function CommentsController() {
           <InTextThreadCard key={`${thread.id}-${Date.now()}`} threadId={thread.id} />
         ) : undefined,
         toolbar: isInText ? <ThreadStepper threadId={thread.id} /> : undefined,
-        closeLabel: 'Close comment',
         isUndimmedOnHover: true,
         // Replying in the thread under the verse is work inside the range.
         endsOnClick: isInText ? 'outsideRange' : 'anywhere',
@@ -706,7 +707,6 @@ function CommentsController() {
       // A new key each time: the comment box takes the focus afresh.
       annotation: <InTextNewCommentCard key={Date.now()} />,
       toolbar: <NewCommentTitle chapter={chapter} verse={verse} />,
-      closeLabel: 'Close new comment',
       isOutsideDimmed: false,
       endsOnClick: 'outsideRange',
     });
@@ -1022,7 +1022,7 @@ function CommentsController() {
   const saveNewFromDialog = (resolve: boolean) => {
     const draft = drafts[NEW_DIALOG_DRAFT_ID];
     const anchor = draft?.reattach ?? dialog?.anchor;
-    if (!anchor || !draft?.text.trim()) return;
+    if (!anchor || !draft || !hasOwnText(draft.text, draft.tagId)) return;
     createThread(anchor, {
       text: draft.text.trim(),
       rich: draft.rich,
@@ -1335,7 +1335,7 @@ function CommentsListPanel() {
                   notesItem({ kind: 'preset', id: preset.id }, preset.label, preset.id),
                 )}
                 <DropdownMenuSeparator />
-                {TAGS.map((tag) =>
+                {PROJECT_TAGS.map((tag) =>
                   notesItem(
                     { kind: 'tag', tagId: tag.id },
                     <>

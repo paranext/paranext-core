@@ -46,6 +46,28 @@ export const DRAFT_GENESIS_1: readonly string[] = [
   'God saw everything that he had made, and it was very good. There was evening and there was morning, the sixth day.',
 ];
 
+/**
+ * A paragraph of the combined chapter: a heading with its own text (no verses), or a run of verses.
+ * `marker` is its USFM paragraph marker, as the editor's gutter shows it.
+ */
+export type DraftParagraph =
+  | { marker: string; heading: string }
+  | { marker: string; startVerse: number; endVerse: number };
+
+/** The paragraphs of {@link DRAFT_GENESIS_1}, in order; together they hold every verse once. */
+export const DRAFT_GENESIS_1_PARAGRAPHS: readonly DraftParagraph[] = [
+  { marker: 's1', heading: 'The creation of the world' },
+  { marker: 'p', startVerse: 1, endVerse: 2 },
+  { marker: 'p', startVerse: 3, endVerse: 5 },
+  { marker: 'p', startVerse: 6, endVerse: 8 },
+  { marker: 'p', startVerse: 9, endVerse: 13 },
+  { marker: 'p', startVerse: 14, endVerse: 19 },
+  { marker: 'p', startVerse: 20, endVerse: 23 },
+  { marker: 'p', startVerse: 24, endVerse: 26 },
+  { marker: 'q1', startVerse: 27, endVerse: 27 },
+  { marker: 'p', startVerse: 28, endVerse: 31 },
+];
+
 /** The slips planted in {@link DRAFT_GENESIS_1}, by verse, with the exact text that is wrong. */
 export const DRAFT_SLIPS = [
   { verse: 4, text: 'the the', kind: 'repeatedWord' },

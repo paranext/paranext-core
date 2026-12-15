@@ -69,8 +69,6 @@ export type EditorFocus = {
    * button back to the project text.
    */
   toolbar?: ReactNode;
-  /** The bar's ✕ tooltip, "Close …" (e.g. "Close comment"). Defaults to "Close". */
-  closeLabel?: string;
   /**
    * `false` keeps the verses outside the range undimmed: only the marks show, as for the words a
    * new comment will be anchored to. Defaults to dimming them.
@@ -102,9 +100,7 @@ export type EditorTakeover = {
   title: ReactNode;
   /** Optional controls at the bar's end, before its close button. */
   actions?: ReactNode;
-  /** The bar's ✕ tooltip, "Close …" (e.g. "Close occurrences"). Defaults to "Close". */
-  closeLabel?: string;
-  /** Previous and Next at the bar's ends, around the title, as in the other bars. */
+  /** Previous and Next at the bar's end, after the title and actions, as in the other bars. */
   previous?: TakeoverStep;
   next?: TakeoverStep;
   /** The tab the takeover came from: the bar's title is then a button that brings it forward. */

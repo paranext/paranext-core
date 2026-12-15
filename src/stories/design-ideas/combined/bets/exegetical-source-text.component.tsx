@@ -107,13 +107,16 @@ type Shown = 'source' | 'both' | 'english';
 const SELECTED_WORD_CLASS = 'tw:bg-accent tw:text-accent-foreground tw:ring-1 tw:ring-ring';
 
 /**
- * Opens a word's entry in the Dictionary and moves the editor to the word's verse. The entry opens
- * even when the move is refused (an unsent comment holds the editor where it is).
+ * Opens a word's entry in the Dictionary, bringing its tab forward, and moves the editor to the
+ * word's verse. The entry opens even when the move is refused (an unsent comment holds the editor
+ * where it is).
  */
 function useOpenWord() {
-  const { goTo } = useCombinedEditor();
+  const { goTo, activateTab } = useCombinedEditor();
   return (location: WordLocation) => {
     selectWord(location);
+    // The Dictionary tab's id, spelled out: importing it from the bet would be a circular import.
+    activateTab('combined-exegetical-dictionary-tab');
     goTo({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: location.verse });
   };
 }
@@ -494,7 +497,7 @@ export function ExegeticalSourceTextPanel({
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <style>{ROLE_CSS}</style>
-      <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2">
+      <div className="tw:flex tw:h-[42px] tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2">
         <ToggleGroup
           type="single"
           size="sm"

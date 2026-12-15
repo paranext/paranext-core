@@ -1,8 +1,8 @@
 /**
  * Version history bet: the project's versions as a tab in Simple's third column, for the editor's
  * chapter or all of Genesis. Selecting a version shows the chapter (or the book) at that version in
- * the project editor, read-only, with a switch for what to show and big arrows to step to the newer
- * (left) or older (right) version; Restore… restores the project to it or undoes only its change.
+ * the project editor, read-only, with a switch for what to show and up/down arrows to step to the
+ * newer or older version; Restore… restores the project to it or undoes only its change.
  */
 import {
   Button,
@@ -397,7 +397,7 @@ export const versionHistoryBet: CombinedBet = {
   id: 'versionHistory',
   name: 'Version history',
   description:
-    'Click a version in the Version history tab (or move through the list with the Up and Down keys): the editor shows the chapter at that version, read-only (a toast says so), with a switch for Current, Diff to current, Version and Change, and Hide unchanged verses. Switch the tab between Genesis 1 and Genesis to see the versions of the chapter or of the whole book; in book mode the editor shows all of Genesis. The edited chapters in each row are links to that chapter (its first changed verse) at that version. The big arrows beside the version step to the newer (left) or older (right) version. Restore… restores the project to that version or undoes only its change; in the dialog, the arrows and "Go to previous version" step to another version without closing it. Click the version again, or close the bar, to go back to the project text.',
+    'Click a version in the Version history tab (or move through the list with the Up and Down keys): the editor shows the chapter at that version, read-only (a toast says so), with a switch for Current, Diff to current, Version and Change, and Hide unchanged verses. Switch the tab between Genesis 1 and Genesis to see the versions of the chapter or of the whole book; in book mode the editor shows all of Genesis. The edited chapters in each row are links to that chapter (its first changed verse) at that version. The up and down arrows at the end of the bar step to the newer or older version. Restore… restores the project to that version or undoes only its change; in the dialog, the arrows and "Go to previous version" step to another version without closing it. Click the version again, or Back to text, to go back to the project text.',
   tabs: [
     {
       column: 'resources',

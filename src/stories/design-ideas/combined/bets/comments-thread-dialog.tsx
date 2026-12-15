@@ -49,6 +49,7 @@ import {
   contextAt,
   DEFAULT_LANGUAGE,
   hasVerseChanged,
+  hasOwnText,
   LANGUAGES,
   ME,
   PROJECT,
@@ -191,7 +192,7 @@ export function CommentThreadDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hasText = !!draft?.text.trim();
+  const hasText = hasOwnText(draft?.text, draft?.tagId);
   const isResolved = thread.status === 'Resolved';
   const tagId = draft?.tagId ?? thread.tagId;
   const tagReason = isNew ? undefined : tagChangeReason(thread);

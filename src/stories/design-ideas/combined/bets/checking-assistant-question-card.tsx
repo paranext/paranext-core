@@ -116,7 +116,6 @@ export function useCheckingSelection(store: CheckingStore) {
         marks: [{ verse: result.verse, text: result.mark }],
         annotation: <CheckingQuestionCard store={store} resultId={result.id} />,
         toolbar: <CheckingResultToolbar store={store} result={result} />,
-        closeLabel: 'Close check result',
         isUndimmedOnHover: true,
         endsOnClick: 'outsideRange',
       }),
@@ -161,6 +160,16 @@ function CheckingResultToolbar({
   const source = result.kind === 'basic' ? basicCheckName(result.check) : result.lens;
   return (
     <>
+      <BarTitleButton tab={{ tabId: CHECKING_ASSISTANT_TAB_ID, label: 'Checking Assistant' }}>
+        <span className="tw:min-w-0 tw:truncate">
+          <span className="tw:text-sm tw:font-medium">
+            {verseRef(result.verse)} · {source}
+          </span>
+          <span className="tw:ms-2 tw:text-xs tw:text-muted-foreground">
+            {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
+          </span>
+        </span>
+      </BarTitleButton>
       <BarStepButton
         direction="previous"
         label={STRINGS.previous}
@@ -175,16 +184,6 @@ function CheckingResultToolbar({
         disabledReason={STRINGS.noOtherResults}
         onClick={() => next && open(next)}
       />
-      <BarTitleButton tab={{ tabId: CHECKING_ASSISTANT_TAB_ID, label: 'Checking Assistant' }}>
-        <span className="tw:min-w-0 tw:truncate">
-          <span className="tw:text-sm tw:font-medium">
-            {verseRef(result.verse)} · {source}
-          </span>
-          <span className="tw:ms-2 tw:text-xs tw:text-muted-foreground">
-            {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
-          </span>
-        </span>
-      </BarTitleButton>
     </>
   );
 }
@@ -214,7 +213,13 @@ function Block({ children, className }: { children: ReactNode; className?: strin
   return <span className={`tw:block ${className ?? ''}`}>{children}</span>;
 }
 
-function CheckingQuestionCard({ store, resultId }: { store: CheckingStore; resultId: string }) {
+export function CheckingQuestionCard({
+  store,
+  resultId,
+}: {
+  store: CheckingStore;
+  resultId: string;
+}) {
   const { verses, setVerseText } = useCombinedEditor();
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);

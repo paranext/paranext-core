@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
   canResolve,
+  hasOwnText,
   hasVerseChanged,
   ME,
   PROJECT,
@@ -83,6 +84,12 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
   };
   return (
     <>
+      <BarTitleButton
+        tab={COMMENTS_TAB}
+        className="tw:text-xs tw:text-muted-foreground tw:tabular-nums"
+      >
+        {at >= 0 && STRINGS.position(at + 1, listedIds.length)}
+      </BarTitleButton>
       <BarStepButton
         direction="previous"
         label={STRINGS.previous}
@@ -97,12 +104,6 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         disabledReason={disabledReason}
         onClick={() => step(1)}
       />
-      <BarTitleButton
-        tab={COMMENTS_TAB}
-        className="tw:text-xs tw:text-muted-foreground tw:tabular-nums"
-      >
-        {at >= 0 && STRINGS.position(at + 1, listedIds.length)}
-      </BarTitleButton>
     </>
   );
 }
@@ -194,7 +195,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   const draft = live.drafts[thread.id];
   const isResolved = thread.status === 'Resolved';
   const hasReply = !isResolved || !!draft;
-  const hasText = !!draft?.text.trim();
+  const hasText = hasOwnText(draft?.text, draft?.tagId);
   /** An unsent reply or an edit holds the thread here: Open is disabled. */
   const isHeld = hasText || !!live.edit;
   let resolveReason: string | undefined;

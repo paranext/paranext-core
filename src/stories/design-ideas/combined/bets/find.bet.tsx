@@ -281,21 +281,20 @@ function CombinedFindPanel() {
       endsOnClick: 'anywhere',
       toolbar: (
         <>
-          <BarStepButton
-            direction="previous"
-            label={STRINGS.previousResult}
-            onClick={() => step(-1)}
-          />
-          <BarStepButton direction="next" label={STRINGS.nextResult} onClick={() => step(1)} />
           <BarTitleButton
             tab={{ tabId: FIND_TAB_ID, label: 'Find' }}
             className="tw:text-xs tw:text-muted-foreground tw:tabular-nums"
           >
             {STRINGS.countOfTotal(index, list.length)}
           </BarTitleButton>
+          <BarStepButton
+            direction="previous"
+            label={STRINGS.previousResult}
+            onClick={() => step(-1)}
+          />
+          <BarStepButton direction="next" label={STRINGS.nextResult} onClick={() => step(1)} />
         </>
       ),
-      closeLabel: 'Close find result',
     });
   }
 

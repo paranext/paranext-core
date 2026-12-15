@@ -486,6 +486,25 @@ export function useTermsStore(): TermsSnapshot {
 
 // #endregion
 
+// #region reopening a term
+
+let openTermHandler: ((termId: string) => void) | undefined;
+
+/**
+ * For the Biblical terms tab: how a term's occurrences take over the project editor's place, with
+ * Previous and Next term from its list. The tab sets it while it is mounted.
+ */
+export function setOpenTermHandler(handler: ((termId: string) => void) | undefined) {
+  openTermHandler = handler;
+}
+
+/** Shows a term's occurrences again, as the tab does (Back to occurrences, from a verse). */
+export function requestOpenTerm(termId: string) {
+  openTermHandler?.(termId);
+}
+
+// #endregion
+
 /** Found when a rendering is in the verse; otherwise denied or missing. */
 export function occurrenceStatus(
   snap: TermsSnapshot,

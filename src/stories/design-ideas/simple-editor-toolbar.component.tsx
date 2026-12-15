@@ -110,7 +110,8 @@ const NEW_TEAM_LAYOUT_LABEL = 'New team layout';
 
 /** The hamburger's menu. Empty: only the button is part of this design idea. */
 
-const PARAGRAPH_MARKERS: MarkerMenuItem[] = [
+/** The paragraph-style menu's markers. Their actions do nothing. */
+export const PARAGRAPH_MARKERS: readonly MarkerMenuItem[] = [
   {
     marker: 'p',
     title: 'Paragraph',
@@ -374,6 +375,7 @@ export function SimpleEditorToolbar({
   extraMenuItems,
   hiddenMenuColumns,
   onMenuCommand,
+  hasParagraphStyle = true,
 }: {
   /** Power adds the book and chapter control and the scroll group, and uses Power's menu. */
   interfaceMode?: 'simple' | 'power';
@@ -401,6 +403,8 @@ export function SimpleEditorToolbar({
   onMenuCommand?: (command: string) => void;
   /** Columns of the Project menu to leave out, such as Tools and resources. */
   hiddenMenuColumns?: readonly ReferencedItem[];
+  /** Without it, as when a design story shows paragraph styles in the text, there is no trigger. */
+  hasParagraphStyle?: boolean;
 } = {}) {
   // Starts protected, as a Simple-mode project does. The lock also disables the paragraph-style
   // trigger, as in the editor. Power has no lock, so its structure is always editable.
@@ -411,7 +415,7 @@ export function SimpleEditorToolbar({
     hasBlockMarker: true,
     notifyStructureProtected: doNothing,
   });
-  const markerMenuItems = useMemo(() => PARAGRAPH_MARKERS, []);
+  const markerMenuItems = useMemo(() => [...PARAGRAPH_MARKERS], []);
   const isPower = interfaceMode === 'power';
   const [scrRef, setScrRef] = useState(GENESIS_1_1);
   const [scrollGroupId, setScrollGroupId] = useState<ScrollGroupId | undefined>(
@@ -476,16 +480,18 @@ export function SimpleEditorToolbar({
                   canRedo={false}
                   localizedStrings={LOCALIZED_STRINGS}
                 />
-                <ParagraphStyleTrigger
-                  blockMarker="p"
-                  styleName="Paragraph"
-                  isStructureProtected={isStructureProtected}
-                  markerMenuItems={markerMenuItems}
-                  localizedStrings={LOCALIZED_STRINGS}
-                  isMenuOpen={isMenuOpen}
-                  onMenuOpenChange={setIsMenuOpen}
-                  onReturnFocusToEditor={doNothing}
-                />
+                {hasParagraphStyle && (
+                  <ParagraphStyleTrigger
+                    blockMarker="p"
+                    styleName="Paragraph"
+                    isStructureProtected={isStructureProtected}
+                    markerMenuItems={markerMenuItems}
+                    localizedStrings={LOCALIZED_STRINGS}
+                    isMenuOpen={isMenuOpen}
+                    onMenuOpenChange={setIsMenuOpen}
+                    onReturnFocusToEditor={doNothing}
+                  />
+                )}
               </>
             )}
           </>

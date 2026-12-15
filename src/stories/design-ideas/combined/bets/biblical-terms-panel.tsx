@@ -68,6 +68,7 @@ import {
   COMPARATIVE_TEXTS,
   type ComparativeText,
   findRenderings,
+  setOpenTermHandler,
   termCounts,
   termsStore,
   type TermsSnapshot,
@@ -703,7 +704,6 @@ export function BiblicalTermsPanel() {
       cardId: termId,
       title: <OccurrencesTitle termId={termId} />,
       actions: <OccurrencesActions termId={termId} />,
-      closeLabel: 'Close occurrences',
       openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
       previous: {
         label: 'Previous term',
@@ -718,6 +718,12 @@ export function BiblicalTermsPanel() {
       content: <BiblicalTermOccurrences key={termId} termId={termId} />,
     });
   };
+
+  // Back to occurrences, from a verse shown in the text, opens the term as the list does.
+  useEffect(() => {
+    setOpenTermHandler(openTerm);
+    return () => setOpenTermHandler(undefined);
+  });
 
   const toggleTerm = (termId: string) => {
     setCursorId(termId);

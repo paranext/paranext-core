@@ -34,16 +34,32 @@ import {
   useScrollGroupScrRef,
 } from '@renderer/hooks/papi-hooks';
 import { INTERFACE_MODE_CACHE_KEY } from '@renderer/hooks/use-interface-mode.hook';
-import { availableScrollGroupIds } from '@renderer/services/scroll-group.service';
+import {
+  availableScrollGroupIds,
+  getReferenceHistorySync,
+  navigateReferenceHistorySync,
+  onDidChangeReferenceHistory,
+} from '@renderer/services/scroll-group.service';
 import { TAB_TYPE_WEBVIEW, type TabInfo } from '@shared/models/docking-framework.model';
-import type { ScrollGroupScrRef } from '@shared/services/scroll-group.service-model';
-import { Bookmark, HomeIcon } from 'lucide-react';
+import type {
+  ReferenceHistory,
+  ScrollGroupScrRef,
+} from '@shared/services/scroll-group.service-model';
+import { ArrowLeft, ArrowRight, Bookmark, ChevronDown, HomeIcon } from 'lucide-react';
 import {
   Badge,
   BOOK_CHAPTER_CONTROL_STRING_KEYS,
   BookChapterControl,
   Button,
   cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
   ScrollGroupSelector,
   Toolbar,
   ToolbarCompoundLabel,
@@ -52,6 +68,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  useEvent,
 } from 'platform-bible-react';
 import {
   ProjectSelector,
@@ -61,6 +78,7 @@ import {
 import {
   formatScrRef,
   getLocalizeKeysForScrollGroupIds,
+  type ScrollGroupId,
   type Localized,
   type LocalizeKey,
   type MenuItemContainingCommand,
@@ -378,6 +396,125 @@ const HISTORY_BUTTONS_BOOKMARKED_CSS = `
 [data-history-buttons-bookmarked] svg.lucide-arrow-left { mask: ${bookmarkArrowMask('left')} center / contain no-repeat; }
 [data-history-buttons-bookmarked] svg.lucide-arrow-right { mask: ${bookmarkArrowMask('right')} center / contain no-repeat; }`;
 
+/** How many past places the history menu's Recent group lists. */
+const HISTORY_MENU_RECENT_LIMIT = 8;
+
+/**
+ * Design idea: the reference history as a bookmark dropdown beside the book/chapter/verse control,
+ * holding Back, Forward and the recent places. Reads and moves the scroll group's real history, as
+ * `ReferenceHistoryButtons` does. Alt+←/→ is handled by the main process in the app, so the menu
+ * only shows the hint.
+ */
+function HistoryBookmarkMenu({
+  scrollGroupId,
+  isDisabled,
+  disabledReason,
+}: {
+  scrollGroupId: ScrollGroupId;
+  isDisabled: boolean;
+  disabledReason?: string;
+}) {
+  const [history, setHistory] = useState<ReferenceHistory>(() =>
+    getReferenceHistorySync(scrollGroupId),
+  );
+  useEvent(
+    onDidChangeReferenceHistory,
+    useCallback(
+      (update) => {
+        if (update.scrollGroupId === scrollGroupId) setHistory(update.history);
+      },
+      [scrollGroupId],
+    ),
+  );
+  const navigate = useCallback(
+    (offset: number) => {
+      if (navigateReferenceHistorySync(scrollGroupId, offset))
+        setHistory(getReferenceHistorySync(scrollGroupId));
+    },
+    [scrollGroupId],
+  );
+
+  // Nearest first; a place visited more than once is listed once, at its nearest offset.
+  const recentPlaces = useMemo(() => {
+    const seen = new Set<string>();
+    if (history.current) seen.add(formatScrRef(history.current.scrRef, 'English'));
+    return history.back.flatMap((entry, index) => {
+      const label = formatScrRef(entry.scrRef, 'English');
+      if (seen.has(label)) return [];
+      seen.add(label);
+      return [{ label, offset: -(index + 1) }];
+    });
+  }, [history]);
+
+  return (
+    <DropdownMenu>
+      <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="tw:h-8 tw:gap-0.5 tw:px-1.5"
+                aria-label="History"
+                data-testid="toolbar-history-bookmark-menu"
+              >
+                <Bookmark className="tw:size-4" aria-hidden />
+                <ChevronDown className="tw:size-3 tw:opacity-50" aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>History</p>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <DropdownMenuContent align="start" className="tw:min-w-56">
+        {isDisabled && disabledReason && (
+          <DropdownMenuLabel className="tw:max-w-64 tw:font-normal tw:text-muted-foreground">
+            {disabledReason}
+          </DropdownMenuLabel>
+        )}
+        <DropdownMenuItem
+          disabled={isDisabled || history.back.length === 0}
+          onSelect={() => navigate(-1)}
+        >
+          <ArrowLeft />
+          Back
+          <DropdownMenuShortcut>Alt+←</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={isDisabled || history.forward.length === 0}
+          onSelect={() => navigate(1)}
+        >
+          <ArrowRight />
+          Forward
+          <DropdownMenuShortcut>Alt+→</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="tw:text-xs tw:font-normal tw:text-muted-foreground">
+            Recent
+          </DropdownMenuLabel>
+          {recentPlaces.length === 0 ? (
+            <DropdownMenuItem disabled>No recent places</DropdownMenuItem>
+          ) : (
+            recentPlaces.slice(0, HISTORY_MENU_RECENT_LIMIT).map((place) => (
+              <DropdownMenuItem
+                key={place.offset}
+                disabled={isDisabled}
+                onSelect={() => navigate(place.offset)}
+              >
+                {place.label}
+              </DropdownMenuItem>
+            ))
+          )}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** What the back/forward buttons read as the interface mode when they take Power's look. */
 const POWER_MODE_FOR_HISTORY_BUTTONS = { mode: 'power' as const, setMode: () => {} };
 
@@ -399,6 +536,7 @@ export function CurrentAppToolbar({
   isBookChapterControlBookmarked = false,
   isHistoryButtonsPowerStyle = false,
   isHistoryButtonsBookmarked = false,
+  isHistoryInBookmarkMenu = false,
   isUserMenuIconPerMode = false,
   referenceControlsSlot,
   extraMainMenuItems,
@@ -442,6 +580,12 @@ export function CurrentAppToolbar({
   isHistoryButtonsPowerStyle?: boolean;
   /** Design idea: the back/forward buttons show a bookmark with a left or right arrow in it. */
   isHistoryButtonsBookmarked?: boolean;
+  /**
+   * Design idea: the reference history moves into a bookmark dropdown beside the book/chapter/verse
+   * control (Back, Forward and the recent places), replacing the back/forward buttons. The control
+   * then shows the whole reference with no history of its own.
+   */
+  isHistoryInBookmarkMenu?: boolean;
   /** Interface mode to draw. */
   mode: CurrentAppMode;
   /** Replaces the app icon at the title bar's start, for a design story's own logo. */
@@ -457,6 +601,7 @@ export function CurrentAppToolbar({
   onOpenHome?: () => void;
 }) {
   const isPowerMode = mode === 'power';
+  const isReferenceOutlined = isBookChapterControlBookmarked || isHistoryInBookmarkMenu;
   const menuData = useMemo(() => {
     const menu = getCurrentAppMainMenu(mode);
     return extraMainMenuItems ? { ...menu, items: [...menu.items, ...extraMainMenuItems] } : menu;
@@ -545,22 +690,32 @@ export function CurrentAppToolbar({
         )}
         {!isPowerMode && (projectPickerSlot ?? <CurrentAppProjectPicker />)}
         {referenceControlsSlot}
-        {!referenceControlsSlot && typeof scrollGroupId === 'number' && (
-          <span
-            data-history-buttons-bookmarked={isHistoryButtonsBookmarked || undefined}
-            className="tw:contents"
-          >
-            {isHistoryButtonsBookmarked && <style>{HISTORY_BUTTONS_BOOKMARKED_CSS}</style>}
-            {isHistoryButtonsPowerStyle && !isPowerMode ? (
-              // The buttons choose their look from the interface mode, so they are told it is Power.
-              <InterfaceModeMockContext.Provider value={POWER_MODE_FOR_HISTORY_BUTTONS}>
-                <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
-              </InterfaceModeMockContext.Provider>
-            ) : (
-              <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
-            )}
-          </span>
+        {!referenceControlsSlot && typeof scrollGroupId === 'number' && isHistoryInBookmarkMenu && (
+          <HistoryBookmarkMenu
+            key={scrollGroupId}
+            scrollGroupId={scrollGroupId}
+            isDisabled={isScrRefDisabled}
+            disabledReason={scrRefDisabledReason}
+          />
         )}
+        {!referenceControlsSlot &&
+          typeof scrollGroupId === 'number' &&
+          !isHistoryInBookmarkMenu && (
+            <span
+              data-history-buttons-bookmarked={isHistoryButtonsBookmarked || undefined}
+              className="tw:contents"
+            >
+              {isHistoryButtonsBookmarked && <style>{HISTORY_BUTTONS_BOOKMARKED_CSS}</style>}
+              {isHistoryButtonsPowerStyle && !isPowerMode ? (
+                // The buttons choose their look from the interface mode, so they are told it is Power.
+                <InterfaceModeMockContext.Provider value={POWER_MODE_FOR_HISTORY_BUTTONS}>
+                  <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
+                </InterfaceModeMockContext.Provider>
+              ) : (
+                <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
+              )}
+            </span>
+          )}
         {!referenceControlsSlot && (
           // A disabled control gets no pointer events, so the span carries its tooltip.
           <span
@@ -573,17 +728,20 @@ export function CurrentAppToolbar({
               disabled={isScrRefDisabled}
               className={cn(
                 isPowerMode ? 'tw:w-96' : 'tw:w-fit',
-                // Wide enough for the whole reference, which the bookmark design shows in Simple too.
-                isBookChapterControlBookmarked &&
-                  !isPowerMode &&
-                  'tw:max-w-none tw:min-w-40 tw:shrink-0',
+                // Wide enough for the whole reference, which the bookmark designs show in Simple too.
+                isReferenceOutlined && !isPowerMode && 'tw:max-w-none tw:min-w-40 tw:shrink-0',
               )}
-              triggerVariant={isPowerMode || isBookChapterControlBookmarked ? undefined : 'ghost'}
-              showTriggerChevron={!isPowerMode && !isBookChapterControlBookmarked}
+              triggerVariant={isPowerMode || isReferenceOutlined ? undefined : 'ghost'}
+              showTriggerChevron={!isPowerMode && !isReferenceOutlined}
               triggerContent={
-                isBookChapterControlBookmarked ? (
+                isReferenceOutlined ? (
                   <>
-                    <Bookmark className="tw:me-2 tw:size-4 tw:shrink-0 tw:opacity-50" aria-hidden />
+                    {isBookChapterControlBookmarked && !isHistoryInBookmarkMenu && (
+                      <Bookmark
+                        className="tw:me-2 tw:size-4 tw:shrink-0 tw:opacity-50"
+                        aria-hidden
+                      />
+                    )}
                     <ToolbarCompoundLabel
                       primary={formatScrRef(scrRef, 'English')}
                       fullText={formatScrRef(scrRef, 'English')}
@@ -592,8 +750,9 @@ export function CurrentAppToolbar({
                 ) : undefined
               }
               localizedStrings={bookChapterControlLocalizedStrings}
-              recentSearches={recentScriptureRefs}
-              onAddRecentSearch={addRecentScriptureRef}
+              // The bookmark menu holds the history, so the control keeps no recent list of its own.
+              recentSearches={isHistoryInBookmarkMenu ? undefined : recentScriptureRefs}
+              onAddRecentSearch={isHistoryInBookmarkMenu ? undefined : addRecentScriptureRef}
             />
           </span>
         )}
@@ -644,6 +803,8 @@ export type CurrentAppShellProps = {
   isHistoryButtonsPowerStyle?: boolean;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isHistoryButtonsBookmarked?: boolean;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  isHistoryInBookmarkMenu?: boolean;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isUserMenuIconPerMode?: boolean;
   /**
@@ -715,6 +876,7 @@ function ShellBody({
   isBookChapterControlBookmarked = false,
   isHistoryButtonsPowerStyle = false,
   isHistoryButtonsBookmarked = false,
+  isHistoryInBookmarkMenu = false,
   isUserMenuIconPerMode = false,
   sidebarExtra,
   toolbar = 'composed',
@@ -822,6 +984,7 @@ function ShellBody({
             isBookChapterControlBookmarked={isBookChapterControlBookmarked}
             isHistoryButtonsPowerStyle={isHistoryButtonsPowerStyle}
             isHistoryButtonsBookmarked={isHistoryButtonsBookmarked}
+            isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
             isUserMenuIconPerMode={isUserMenuIconPerMode}
             extraMainMenuItems={extraMainMenuItems}
             onSelectMainMenuItem={onSelectMainMenuItem}

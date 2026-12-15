@@ -1,8 +1,8 @@
 /**
  * What the Version history bet shows in the project editor while a version is selected: the version
- * line with big arrows to step to the newer (left) or older (right) version, the Restore… action,
- * and the chapter — or in book scope all of Genesis — at that version, read-only, under a switch
- * for what to show (Current, Diff to current, Version, Change).
+ * line with its Restore… action and up/down arrows to step to the newer or older version, and the
+ * chapter — or in book scope all of Genesis — at that version, read-only, under a switch for what
+ * to show (Current, Diff to current, Version, Change).
  */
 import {
   Button,
@@ -48,7 +48,6 @@ export const VERSION_HISTORY_STRINGS = {
   newestVersion: 'This is the newest version in the list',
   oldestVersion: 'This is the oldest version in the list',
   olderVersion: 'Older version',
-  closeVersionHistory: 'Close version history',
   currentVersion: 'Current version',
   added: 'Added:',
   deleted: 'Deleted:',
@@ -64,7 +63,6 @@ export const VERSION_HISTORY_STRINGS = {
   nameThisVersion: 'Name this version',
   whatTheEditorShows: 'What the editor shows',
   hideUnchanged: 'Hide unchanged verses',
-  closeHistoryView: 'Close history view',
   unchangedHidden: 'Unchanged verses hidden',
   noChangedVerses: (where: string) => `No changed verses in ${where}.`,
   openRef: (ref: string) => `Show this version at ${ref}`,
@@ -367,9 +365,8 @@ export function useSelectVersion() {
       showTakeover({
         owner: 'versionHistory',
         cardId: versionId,
-        // The headline holds the version's actions itself, between the version and the right arrow.
+        // The headline holds the version's actions itself, between the version and the arrows.
         title: <VersionHeadline versionId={versionId} />,
-        closeLabel: STRINGS.closeVersionHistory,
         content: <VersionText versionId={versionId} />,
       }),
     [showTakeover],
@@ -403,7 +400,7 @@ export function StepVersionButton({
   );
 }
 
-/** The takeover's heading: the two big arrows, then the selected version. */
+/** The takeover's heading: the selected version, its actions, then the two big arrows. */
 function VersionHeadline({ versionId }: { versionId: string }) {
   const history = useHistoryState();
   const { location } = useCombinedEditor();
@@ -414,6 +411,10 @@ function VersionHeadline({ versionId }: { versionId: string }) {
   const older = neighborVersion(history, location.chapter, versionId, -1);
   return (
     <div className="tw:flex tw:w-full tw:items-center tw:gap-2">
+      <BarTitleButton tab={{ tabId: 'combined-version-history-tab', label: 'History' }}>
+        <HeadlineSummary version={version} />
+      </BarTitleButton>
+      <VersionActions versionId={versionId} isIconOnly />
       <BarStepButton
         direction="previous"
         label={STRINGS.newerVersion}
@@ -428,10 +429,6 @@ function VersionHeadline({ versionId }: { versionId: string }) {
         disabledReason={STRINGS.oldestVersion}
         onClick={() => older && selectVersion(older.id)}
       />
-      <BarTitleButton tab={{ tabId: 'combined-version-history-tab', label: 'History' }}>
-        <HeadlineSummary version={version} />
-      </BarTitleButton>
-      <VersionActions versionId={versionId} isIconOnly />
     </div>
   );
 }
@@ -592,7 +589,7 @@ function ChapterText({
  */
 function VersionText({ versionId }: { versionId: string }) {
   const history = useHistoryState();
-  const { showProjectText, location } = useCombinedEditor();
+  const { location } = useCombinedEditor();
   const current = useCurrentBook();
   // React refs passed to DOM elements must be initialized with null, not undefined.
   // eslint-disable-next-line no-null/no-null
@@ -657,11 +654,7 @@ function VersionText({ versionId }: { versionId: string }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {mode === 'current' ? (
-          <Button size="sm" onClick={showProjectText}>
-            {STRINGS.closeHistoryView}
-          </Button>
-        ) : (
+        {mode !== 'current' && (
           <div className="tw:flex tw:items-center tw:gap-2">
             <Checkbox
               id="combined-version-history-hide-unchanged"

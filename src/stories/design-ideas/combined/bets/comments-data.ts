@@ -9,14 +9,34 @@
 import type { EditorLocation } from '../combined-editor.context';
 import { COMBINED_BOOK, DRAFT_GENESIS_1 } from '../combined-text.data';
 
-export type TagIconName = 'flag' | 'question' | 'conflict';
+export type TagIconName =
+  | 'flag'
+  | 'discuss'
+  | 'circle'
+  | 'lock'
+  | 'rectangle'
+  | 'square'
+  | 'exclamation'
+  | 'triangleDown'
+  | 'question'
+  | 'diamond'
+  | 'asterisk'
+  | 'star'
+  | 'tag'
+  | 'recycle'
+  | 'luggage'
+  | 'conflict';
 
-/** A comment tag: its icon, colour and whether only a comment's creator may resolve it. */
+/**
+ * A comment tag: its icon and colour (red: should be resolved; purple: can stay open), what it is
+ * for, and whether only a comment's creator may resolve it.
+ */
 export type CommentTag = {
   id: number;
   name: string;
   icon: TagIconName;
-  color: 'red' | 'blue';
+  color: 'red' | 'purple';
+  description: string;
   restricted: boolean;
   /** Text a new comment with this tag starts with. */
   template: string;
@@ -93,22 +113,178 @@ const USERS = ['Anna', 'Daniel', 'Mei', ME];
 /** Everyone a comment can be assigned to; the empty string is "unassigned". */
 export const ASSIGNEES = [...USERS, TEAM, ''];
 
+/** The standard set of comment tags, in the order they are offered. */
 export const TAGS: readonly CommentTag[] = [
-  { id: 1, name: 'To Do', icon: 'flag', color: 'red', restricted: false, template: '' },
+  {
+    id: 1,
+    name: 'To do',
+    icon: 'flag',
+    color: 'red',
+    description: 'A team member specifies a task to be done or a question for the team to answer.',
+    restricted: false,
+    template: 'TASK: \nQ: ',
+  },
+  {
+    id: 3,
+    name: 'To discuss',
+    icon: 'discuss',
+    color: 'red',
+    description:
+      'An issue that can only be resolved after the team has discussed it; the decision may affect other verses too.',
+    restricted: false,
+    template: 'SUMMARY: \nAFFECTS: ',
+  },
+  {
+    id: 4,
+    name: 'Small issue',
+    icon: 'circle',
+    color: 'red',
+    description: 'A small problem to be fixed.',
+    restricted: false,
+    template: 'PUNCTUATION: \nMARKUP: ',
+  },
+  {
+    id: 5,
+    name: 'Permanent note',
+    icon: 'lock',
+    color: 'purple',
+    description:
+      'Important information, such as a difficult choice between translation options. Read before suggesting changes; typically not resolved.',
+    restricted: false,
+    template: 'DECISION: \nRATIONALE: ',
+  },
   {
     id: 2,
-    name: 'Check with consultant',
-    icon: 'question',
-    color: 'blue',
+    name: 'For consultant',
+    icon: 'rectangle',
+    color: 'purple',
+    description:
+      'Information for the consultant (such as a back translation of an idiom), or a question for them.',
+    restricted: false,
+    template: 'BACK TRANSLATION: \nQ: ',
+  },
+  {
+    id: 6,
+    name: 'Feedback from consultant',
+    icon: 'square',
+    color: 'red',
+    description:
+      'A consultant’s suggestion or question for the team to respond to; the consultant resolves it.',
     restricted: true,
-    template: 'Consultant question: ',
+    template: 'COMMENT: \nSUGGESTION: ',
+  },
+  {
+    id: 7,
+    name: 'Exegetical issue',
+    icon: 'exclamation',
+    color: 'red',
+    description:
+      'The translation seems to be based on a misunderstanding of the original text; the note’s creator resolves it.',
+    restricted: true,
+    template: 'COMMENT: \nSUGGESTION: ',
+  },
+  {
+    id: 8,
+    name: 'Community question',
+    icon: 'triangleDown',
+    color: 'red',
+    description:
+      'A question to ask the language community; replies are labelled with the respondent’s name.',
+    restricted: false,
+    template: 'Q: ',
+  },
+  {
+    id: 9,
+    name: 'Checking question',
+    icon: 'question',
+    color: 'purple',
+    description: 'A comprehension question for a native speaker; responses are entered as replies.',
+    restricted: false,
+    template: 'Q: ',
+  },
+  {
+    id: 10,
+    name: 'Feedback from checking',
+    icon: 'diamond',
+    color: 'red',
+    description: 'Comments or suggestions a native speaker volunteered during a checking session.',
+    restricted: false,
+    template: 'SUMMARY: \nCLEAR: \nUNCLEAR: ',
+  },
+  {
+    id: 11,
+    name: 'Discourse/naturalness issue',
+    icon: 'asterisk',
+    color: 'red',
+    description: 'A possible problem with the structure or word choices.',
+    restricted: false,
+    template: 'CONNECTIVES: \nGRAMMAR: \nWORD CHOICE: ',
+  },
+  {
+    id: 12,
+    name: 'Good translation',
+    icon: 'star',
+    color: 'purple',
+    description: 'A positive example of how to translate well into this language.',
+    restricted: false,
+    template: 'Good/interesting because: ',
+  },
+  {
+    id: 13,
+    name: 'Dialect issue',
+    icon: 'tag',
+    color: 'red',
+    description: 'The translation is problematic for speakers of at least one dialect.',
+    restricted: false,
+    template:
+      'SUMMARY: Selected text is not clear in all dialects.\nCLEAR IN: \nUNCLEAR IN: \nBECAUSE: ',
+  },
+  {
+    id: 14,
+    name: 'Back translation issue',
+    icon: 'recycle',
+    color: 'red',
+    description: 'A possible issue with the back translation (inaccurate or out of sync).',
+    restricted: false,
+    template: '',
+  },
+  {
+    id: 15,
+    name: 'Use of Biblical term',
+    icon: 'luggage',
+    color: 'red',
+    description:
+      'A Biblical term is possibly missing or misused in this verse. To discuss the term itself, add a note in Biblical terms instead.',
+    restricted: false,
+    template: 'MISSING TERM: \nMISUSED TERM: ',
   },
 ];
+
+/**
+ * The tags the project administrator enabled for this project: the only ones a user picks from.
+ * Users cannot add or change tags.
+ */
+export const PROJECT_ENABLED_TAG_IDS: readonly number[] = [1, 3, 4, 5, 2, 6, 7, 12, 13, 15];
+export const PROJECT_TAGS: readonly CommentTag[] = TAGS.filter((tag) =>
+  PROJECT_ENABLED_TAG_IDS.includes(tag.id),
+);
+
+/**
+ * Whether `text` is more than the template `tagId`'s tag puts in an untouched box: unsaved work.
+ * Without a tag, any text is.
+ */
+export function hasOwnText(text: string | undefined, tagId?: number) {
+  const trimmed = text?.trim() ?? '';
+  if (!trimmed) return false;
+  return tagId === undefined || trimmed !== tagOf(tagId).template.trim();
+}
+
 const CONFLICT_TAG: CommentTag = {
   id: -1,
   name: 'Conflict',
   icon: 'conflict',
   color: 'red',
+  description: 'Paratext could not merge two changes to the verse.',
   restricted: false,
   template: '',
 };
@@ -293,16 +469,16 @@ export function sampleThreads(): Thread[] {
       type: 'Normal',
       assignedUser: 'Anna',
       isRead: true,
-      tagId: 1,
+      tagId: 15,
       comments: [
         {
           id: 'c2',
           user: ME,
           date: '2026-11-28T14:05:00',
           contents:
-            'Should this be “sky”? Our key terms list says “heavens” only for God’s dwelling.',
+            'MISUSED TERM: “heavens”. Should this be “sky”? Our key terms list says “heavens” only for God’s dwelling.',
           assignedUser: 'Anna',
-          tagAdded: 1,
+          tagAdded: 15,
         },
       ],
     },
@@ -313,7 +489,7 @@ export function sampleThreads(): Thread[] {
       type: 'Normal',
       assignedUser: TEAM,
       isRead: true,
-      tagId: 1,
+      tagId: 5,
       comments: [
         {
           id: 'c3',
@@ -321,7 +497,7 @@ export function sampleThreads(): Thread[] {
           date: '2026-11-20T10:30:00',
           contents: 'I changed “divided” to “separated”. Does this read naturally?',
           assignedUser: TEAM,
-          tagAdded: 1,
+          tagAdded: 5,
         },
         {
           id: 'c4',
@@ -381,8 +557,27 @@ export function sampleThreads(): Thread[] {
           id: 'c9',
           user: 'Anna',
           date: '2026-11-26T15:40:00',
-          contents: 'Consultant question: the Hebrew word for “expanse”: “space” or “dome”?',
+          contents: 'Q: The Hebrew word for “expanse”: “space” or “dome”?',
           tagAdded: 2,
+        },
+      ],
+    },
+    {
+      id: 't-good',
+      ...anchored(9, 'dry ground'),
+      status: 'Todo',
+      type: 'Normal',
+      assignedUser: '',
+      isRead: true,
+      tagId: 12,
+      comments: [
+        {
+          id: 'c90',
+          user: 'Daniel',
+          date: '2026-12-01T11:20:00',
+          contents:
+            'Good/interesting because: “dry ground” is how people here talk about land that is not swamp, so it reads naturally.',
+          tagAdded: 12,
         },
       ],
     },
@@ -393,7 +588,7 @@ export function sampleThreads(): Thread[] {
       type: 'Normal',
       assignedUser: ME,
       isRead: true,
-      tagId: 1,
+      tagId: 3,
       comments: [
         {
           id: 'c26',
@@ -401,7 +596,7 @@ export function sampleThreads(): Thread[] {
           date: '2026-11-29T10:10:00',
           contents: 'Is “people” too general? The Hebrew is “adam”, a human being.',
           assignedUser: 'Mei',
-          tagAdded: 1,
+          tagAdded: 3,
         },
         {
           id: 'c27',
@@ -503,15 +698,16 @@ export function sampleThreads(): Thread[] {
       type: 'Normal',
       assignedUser: ME,
       isRead: false,
-      tagId: 1,
+      tagId: 13,
       comments: [
         {
           id: 'c13b',
           user: 'Anna',
           date: '2026-12-03T09:30:00',
-          contents: 'Is “finished” clear here, or would “complete” read better?',
+          contents:
+            'SUMMARY: Selected text is not clear in all dialects.\nCLEAR IN: North\nUNCLEAR IN: South\nBECAUSE: “finished” can mean “ruined” there.',
           assignedUser: ME,
-          tagAdded: 1,
+          tagAdded: 13,
         },
       ],
     },
@@ -526,14 +722,14 @@ export function sampleThreads(): Thread[] {
       type: 'Normal',
       assignedUser: '',
       isRead: true,
-      tagId: 1,
+      tagId: 7,
       comments: [
         {
           id: 'c14',
           user: 'Daniel',
           date: '2026-11-24T10:00:00',
           contents: 'Does “rested” suggest God was tired? Consider “stopped”.',
-          tagAdded: 1,
+          tagAdded: 7,
         },
       ],
     },

@@ -1,9 +1,10 @@
 /**
  * The left column with the Source Language Tools: the source text on top, then the two reference
  * texts, Base text and Model text, as the Two Reference Texts sketch has them. The reference texts
- * sit one above the other or side by side; dividers resize every part. View options in the top
- * part's ⋮ menu show or hide each text (one always stays), switch the reference texts' layout and
- * label them Base and Model.
+ * sit one above the other or side by side, with dividers resizing every part, or every text shown
+ * becomes a tab at the top of the column. View options in the top part's ⋮ menu (in the tab row, as
+ * tabs) show or hide each text (one always stays), switch the layout and label the texts Base and
+ * Model.
  */
 import {
   Button,
@@ -20,7 +21,7 @@ import {
   ResizablePanelGroup,
 } from 'platform-bible-react';
 import { Columns2, EllipsisVertical, Rows2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { ModelTextPanel, ModelTextPanelOptionsContext } from '../../unified-designs.stories';
 import { BaseTextPanel, TextLabel } from './exegetical-base-text-panel';
 import { BASE_TEXTS } from './exegetical-base-text.data';
@@ -36,7 +37,12 @@ const STRINGS = {
   referenceTexts: 'Base and Model text',
   stacked: 'One above the other',
   sideBySide: 'Side by side',
+  asTabs: 'As tabs',
   needsBothReferenceTexts: 'Show both Base text and Model text to arrange them',
+  needsTwoTexts: 'Show at least two texts to show them as tabs',
+  sourceTab: 'Source (Hebrew)',
+  modelTab: 'Model text',
+  texts: 'Texts',
   labels: 'Label the texts Base and Model',
   toStacked: 'Show reference texts one above the other',
   toSideBySide: 'Show reference texts side by side',
@@ -44,7 +50,7 @@ const STRINGS = {
 
 type TextKey = 'source' | 'base' | 'model';
 type Shown = Readonly<Record<TextKey, boolean>>;
-type ReferenceLayout = 'stacked' | 'sideBySide';
+type ReferenceLayout = 'stacked' | 'sideBySide' | 'tabs';
 
 const TEXT_KEYS: readonly TextKey[] = ['source', 'base', 'model'];
 const TEXT_NAMES: Readonly<Record<TextKey, string>> = {
@@ -97,25 +103,33 @@ function ReferenceTextItems({
   onLabelsShownChange,
 }: Omit<ColumnOptions, 'onShownChange'>) {
   const canArrange = shown.base && shown.model;
+  const canShowTabs = TEXT_KEYS.filter((key) => shown[key]).length > 1;
   return (
     <>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{STRINGS.referenceTexts}</DropdownMenuLabel>
-      <span className="tw:block" title={canArrange ? undefined : STRINGS.needsBothReferenceTexts}>
-        <DropdownMenuRadioGroup
-          value={referenceLayout}
-          onValueChange={(value) => {
-            if (value === 'stacked' || value === 'sideBySide') onReferenceLayoutChange(value);
-          }}
-        >
+      <DropdownMenuRadioGroup
+        value={referenceLayout}
+        onValueChange={(value) => {
+          if (value === 'stacked' || value === 'sideBySide' || value === 'tabs')
+            onReferenceLayoutChange(value);
+        }}
+      >
+        {/* Each span carries its item's reason while the item is disabled. */}
+        <span className="tw:block" title={canArrange ? undefined : STRINGS.needsBothReferenceTexts}>
           <DropdownMenuRadioItem value="stacked" disabled={!canArrange}>
             {STRINGS.stacked}
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="sideBySide" disabled={!canArrange}>
             {STRINGS.sideBySide}
           </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </span>
+        </span>
+        <span className="tw:block" title={canShowTabs ? undefined : STRINGS.needsTwoTexts}>
+          <DropdownMenuRadioItem value="tabs" disabled={!canShowTabs}>
+            {STRINGS.asTabs}
+          </DropdownMenuRadioItem>
+        </span>
+      </DropdownMenuRadioGroup>
       <DropdownMenuCheckboxItem
         checked={areLabelsShown}
         onCheckedChange={(checked) => onLabelsShownChange(checked === true)}
@@ -126,7 +140,10 @@ function ReferenceTextItems({
   );
 }
 
-/** The column's ⋮ menu, for a reference text's row when the source text above is hidden. */
+/**
+ * The column's ⋮ menu, for a reference text's row when the source text above is hidden, or the tab
+ * row.
+ */
 function ColumnMenu(options: ColumnOptions) {
   return (
     <DropdownMenu>
@@ -175,6 +192,7 @@ export function ExegeticalModelTextColumn() {
   const [referenceLayout, setReferenceLayout] = useState<ReferenceLayout>('stacked');
   const [areLabelsShown, setAreLabelsShown] = useState(false);
   const [baseTextId, setBaseTextId] = useState(BASE_TEXTS[0].id);
+  const [activeTab, setActiveTab] = useState<TextKey>('source');
 
   const options: ColumnOptions = useMemo(
     () => ({
@@ -187,11 +205,14 @@ export function ExegeticalModelTextColumn() {
     }),
     [shown, referenceLayout, areLabelsShown],
   );
-  const areBothReferenceTextsShown = shown.base && shown.model;
+  const shownKeys = TEXT_KEYS.filter((key) => shown[key]);
+  const isTabs = referenceLayout === 'tabs' && shownKeys.length > 1;
+  const areBothReferenceTextsShown = shown.base && shown.model && !isTabs;
   const isSideBySide = areBothReferenceTextsShown && referenceLayout === 'sideBySide';
   // The ⋮ menu goes in the top part's row; the layout switch, on the first reference text while
   // they are stacked and on the second while side by side, as in the sketch.
-  const menuOwner = TEXT_KEYS.find((key) => shown[key]);
+  // As tabs, the tab row carries it instead.
+  const menuOwner = isTabs ? undefined : shownKeys[0];
   const layoutToggle = areBothReferenceTextsShown ? (
     <LayoutToggle referenceLayout={referenceLayout} onReferenceLayoutChange={setReferenceLayout} />
   ) : undefined;
@@ -235,13 +256,74 @@ export function ExegeticalModelTextColumn() {
     </ModelTextPanelOptionsContext.Provider>
   );
 
+  const sourcePanel = (
+    <ExegeticalSourceTextPanel
+      columnViewItems={<ColumnShowItems {...options} />}
+      columnBottomViewItems={<ReferenceTextItems {...options} />}
+    />
+  );
+
+  if (isTabs) {
+    const shownTab = shown[activeTab] ? activeTab : shownKeys[0];
+    const baseName = BASE_TEXTS.find((text) => text.id === baseTextId)?.name ?? STRINGS.baseText;
+    const tabLabels: Readonly<Record<TextKey, string>> = {
+      source: STRINGS.sourceTab,
+      base: baseName,
+      model: STRINGS.modelTab,
+    };
+    const tabPanels: Readonly<Record<TextKey, ReactNode>> = {
+      source: sourcePanel,
+      base: basePanel,
+      model: modelPanel,
+    };
+    return (
+      <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background">
+        <div className="tw:flex tw:h-[42px] tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2">
+          <div role="tablist" aria-label={STRINGS.texts} className="tw:flex tw:min-w-0 tw:gap-1">
+            {shownKeys.map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={`exegetical-tab-${key}`}
+                aria-selected={key === shownTab}
+                aria-controls={`exegetical-tabpanel-${key}`}
+                onClick={() => setActiveTab(key)}
+                className={`tw:h-8 tw:truncate tw:rounded-md tw:px-2.5 tw:text-sm ${
+                  key === shownTab
+                    ? 'tw:bg-muted tw:font-medium tw:text-foreground'
+                    : 'tw:text-muted-foreground tw:hover:bg-muted/50 tw:hover:text-foreground'
+                }`}
+              >
+                {tabLabels[key]}
+              </button>
+            ))}
+          </div>
+          <div className="tw:ms-auto tw:shrink-0">
+            <ColumnMenu {...options} />
+          </div>
+        </div>
+        {/* Every tab stays mounted, so each text keeps its own options while another shows. */}
+        {shownKeys.map((key) => (
+          <div
+            key={key}
+            role="tabpanel"
+            id={`exegetical-tabpanel-${key}`}
+            aria-labelledby={`exegetical-tab-${key}`}
+            hidden={key !== shownTab}
+            className="tw:min-h-0 tw:flex-1"
+          >
+            {tabPanels[key]}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   const parts = [
     shown.source && (
       <ResizablePanel key="source" id="source-text" defaultSize={50} minSize={15}>
-        <ExegeticalSourceTextPanel
-          columnViewItems={<ColumnShowItems {...options} />}
-          columnBottomViewItems={<ReferenceTextItems {...options} />}
-        />
+        {sourcePanel}
       </ResizablePanel>
     ),
     isSideBySide && (

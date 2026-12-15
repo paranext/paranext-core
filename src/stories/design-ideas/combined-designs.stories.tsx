@@ -296,7 +296,10 @@ function ConnectedUnifiedDesignsApp({
         onDockReady={setDock}
         isScrRefDisabled={isNavigationLocked}
         scrRefDisabledReason={navigationLockReason}
+        // The history lives in a bookmark menu beside the reference.
+        isHistoryInBookmarkMenu
         projectEditorMenu={projectEditorMenu}
+        hasProjectEditorParagraphStyle={false}
       />
       <TooltipProvider>
         {bets.map(
