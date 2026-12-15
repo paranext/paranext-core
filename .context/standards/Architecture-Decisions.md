@@ -9885,12 +9885,16 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   source project, as Paratext 9 does. Extensions had no way to learn a project's type or which
   project it is based on. Settings.xml stores both in one `TranslationInfo` value, so no Paratext
   setting name maps to either alone. Paratext 9's picker (`InterlinearSetupForm.GetDestinations`
-  and `CorrectType`) also filters on more than type and base: it lists only editable projects, so
-  published back translations and daughters are left out; for the back translation task with a
-  model text, it requires the project's language to match the model's; and it leaves out a project
-  another interlinear setup already exports to. Editability and language are already on
-  `ProjectMetadata` (`platform.isEditable`, `platform.languageTag`), and the last check is the
-  Interlinearizer's own state.
+  and `CorrectType`) also filters on more than type and base: it leaves out published projects and
+  ones with an inaccessible license (`IncludeProjects.AllEditable`), so published back translations
+  and daughters are not listed; for the back translation task with a model text, it requires the
+  language part of the project's language tag to match the model's (`en` matches `en-GB`); and it
+  leaves out a project another interlinear setup already exports to. Whether a project is published
+  and its language tag are already on `ProjectMetadata` (`platform.isPublished`,
+  `platform.languageTag`), and the last check is the Interlinearizer's own state.
+  `platform.isEditable` is stricter than Paratext 9's filter, since it also drops a project whose
+  `Editable` setting is off, but it is the right filter for a consumer that writes to the project,
+  because ParatextData refuses edits to those projects.
 - **Decision:** The Paratext project data provider computes two hidden, read-only project
   settings from `TranslationInfo`: `platformScripture.paratextProjectType` (the type's internal
   value, with ParatextData's `Resource` reported as `Standard`, since `platform.isPublished` marks
@@ -9903,7 +9907,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `@experimental`. `SetProjectSetting` rejects both, like the other computed settings. The id is
   the stored GUID alone; it does not apply ParatextData's `IsDerivedFrom`, which also matches the
   stored base short name. A consumer matching Paratext 9 combines these settings with
-  `platform.isEditable` and `platform.languageTag`.
+  `platform.isPublished` (or `platform.isEditable`, if it writes to the project) and the language
+  part of `platform.languageTag`.
 - **Alternatives:**
   - A call that lists a project's derived projects with their types: one request instead of a read
     per project, but a new API for core to own. Worth adding if the per-project reads prove slow.
@@ -9919,7 +9924,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   project (`adr-provider-lookup-is-a-fan-out`). Manage Books measured that per-project fan-out: its
   `loadProjects` comment says it "scales linearly with project count and makes the initial load
   slow". So a picker narrows the candidates first from one `getMetadataForAllProjects` call
-  (editable, and the model's language where it applies), and reads type and base only for those.
+  (not published, or editable for a consumer that writes; the same language part as the model where
+  it applies), and reads type and base only for those.
   The list call becomes necessary if that narrowed set is still large enough to make the picker
   slow to open, or if a consumer has to keep the list current as projects change, since a reactive
   consumer must not repeat the fan-out on every change. A consumer cannot reproduce Paratext 9's

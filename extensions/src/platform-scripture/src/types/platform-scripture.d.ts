@@ -3793,11 +3793,14 @@ declare module 'papi-shared-types' {
      * count. When the base is installed as a published resource, its project ID can differ from
      * this value: ParatextData gives a published resource the stored GUID with a resource suffix.
      *
-     * To list the projects Paratext 9's interlinear setup offers as destinations, a consumer also
-     * keeps only editable projects (`platform.isEditable`) and, for a back translation with a model
-     * text, those whose `platform.languageTag` matches the model's. Both are on `ProjectMetadata`,
-     * so narrowing the candidates with one `getMetadataForAllProjects` call first saves reading
-     * these settings from every project.
+     * To list export destinations as Paratext 9's interlinear setup does, a consumer also leaves
+     * out published projects (`platform.isPublished`) and, for a back translation with a model
+     * text, projects in a different language from the model's. Paratext 9 compares only the
+     * language part of the tag, so `en` matches `en-GB`. A consumer that writes to the project
+     * should filter on `platform.isEditable` instead of `platform.isPublished`: it also leaves out
+     * projects that can't be edited. All three are on `ProjectMetadata`, so narrowing the
+     * candidates with one `getMetadataForAllProjects` call first saves reading these settings from
+     * every project.
      *
      * @experimental
      */
