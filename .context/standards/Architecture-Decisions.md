@@ -12715,8 +12715,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     instead of the permissions message.
   - **Outcome of the run:** a skipped project is not a failure of the run. When the run covered any
     other project, how those went decides the failure notification, the sync-activity outcome (and
-    so the first-sync record) and the toolbar's verdict. A run that skipped every project is failed:
-    nothing synced, so it must not count as the first successful sync. Only `otherServer` rows are
+    so the first-sync record) and the toolbar's verdict. A run that skipped every project it was
+    asked for is failed, even when their connected projects synced: none of what was asked for
+    synced, so it must not count as the first successful sync. Only `otherServer` rows are
     left out; a row with `notFoundOnServer` alone was shared and refused, which is a failure.
   - **Home:** an `otherServer` row shows a server badge and no unsynced marker, even with local
     changes, and its Sync item is disabled with a note naming the server, using the same
