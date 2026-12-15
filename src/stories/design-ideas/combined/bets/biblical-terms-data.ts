@@ -497,6 +497,33 @@ export function occurrenceStatus(
   return snap.denied.includes(`${termId}:${verse}`) ? 'denied' : 'missing';
 }
 
+/**
+ * One occurrence of a term in the chapter: each rendering found in a verse (`start` and `end` in
+ * the verse's text), or the verse itself when none is found there (missing, or denied).
+ */
+export type TermOccurrence = {
+  verse: number;
+  status: OccurrenceStatus;
+  start?: number;
+  end?: number;
+};
+
+/** A term's occurrences in its verses' order, each found rendering on its own. */
+export function termOccurrences(
+  snap: TermsSnapshot,
+  term: BiblicalTerm,
+  verses: readonly string[],
+): TermOccurrence[] {
+  const renderings = snap.renderings[term.id] ?? [];
+  return term.verses.flatMap((verse) => {
+    const text = verses[verse - 1] ?? '';
+    const spans = findRenderings(text, renderings);
+    if (spans.length > 0)
+      return spans.map((span) => ({ verse, status: 'found' as const, ...span }));
+    return [{ verse, status: occurrenceStatus(snap, term.id, verse, text) }];
+  });
+}
+
 /** Verses with a rendering or denied, out of all the term's verses. */
 export function termCounts(
   snap: TermsSnapshot,

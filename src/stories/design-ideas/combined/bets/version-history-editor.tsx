@@ -357,9 +357,10 @@ export function useSelectVersion() {
       showTakeover({
         owner: 'versionHistory',
         cardId: versionId,
-        // The headline holds the version's actions itself, between the version and the arrows.
         title: <VersionHeadline versionId={versionId} />,
         content: <VersionText versionId={versionId} />,
+        // The history has its own switch row; the project's toolbar would edit text it doesn't show.
+        hidesProjectToolbar: true,
       }),
     [showTakeover],
   );
@@ -537,7 +538,11 @@ function ChapterText({
         return (
           <Fragment key={row.verse}>
             {hasGapBefore && <Gap />}
-            <span data-ref={`${chapter}:${row.verse}`} className={hasText ? '' : 'tw:me-3'}>
+            {/* The scroll margin keeps a verse scrolled to the top clear of the sticky switch row. */}
+            <span
+              data-ref={`${chapter}:${row.verse}`}
+              className={`tw:scroll-mt-24 ${hasText ? '' : 'tw:me-3'}`}
+            >
               {/* Every verse shows its number, so the text reads the same with unchanged verses hidden. */}
               <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>
               <SegmentsText segments={row.segments} />
@@ -619,7 +624,8 @@ function VersionText({ versionId }: { versionId: string }) {
 
   return (
     <div ref={rootRef} className="tw:flex tw:min-h-full tw:flex-col">
-      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2 tw:border-b tw:px-4 tw:py-2">
+      {/* Sticky, so the view switch stays at hand while the text scrolls under it. */}
+      <div className="tw:sticky tw:top-0 tw:z-10 tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2 tw:border-b tw:bg-background tw:px-4 tw:py-2">
         <ToggleGroup
           type="single"
           variant="outline"

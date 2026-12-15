@@ -22,8 +22,6 @@ export type ReplyDraft = {
   language?: string;
   /** The words the thread moves to when the reply is saved. */
   reattach?: CommentAnchor;
-  /** A resolved thread is reopened when the reply is saved. */
-  isUnresolved?: boolean;
 };
 
 /** A new comment being written under its verse. */
@@ -55,9 +53,13 @@ export type CommentRequestToSave = {
 };
 
 /** What the cards and the bar can do; each runs against the bet's current state. */
+/** What saving a reply also does to its thread. */
+export type ReplyOutcome = 'resolve' | 'reopen';
+
 export type CommentsActions = {
   setDraft: (threadId: string, draft: ReplyDraft | undefined) => void;
-  saveReply: (thread: Thread, resolve: boolean) => void;
+  /** Saves the reply (if any); `outcome` also resolves or reopens the thread. */
+  saveReply: (thread: Thread, outcome?: ReplyOutcome) => void;
   saveChoice: (threadId: string, choice: ConflictChoice) => void;
   reopen: (threadId: string) => void;
   /** Moves the thread out of the text into the thread dialog. */

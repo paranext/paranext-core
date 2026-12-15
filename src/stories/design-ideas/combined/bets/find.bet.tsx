@@ -1,8 +1,8 @@
 /**
- * The Find bet: Simple's Find tab with the real Find web view's Replace and filters. Clicking a
- * result dims (disabled style) every verse outside the result — one verse, or the two a match runs
- * across — and marks the match in the project text. Clicking into the project text ends the
- * dimming; the result keeps a muted background as the last one selected.
+ * The Find bet: Simple's Find tab with the real Find web view's Replace and filters. Running a
+ * search, or clicking a result, highlights every match in the chapter at once: verses with a match
+ * stay undimmed with the match marked, the others dim, and the selected result is emphasised. The
+ * bar's Previous and Next step through the results, and the tab's list follows.
  */
 import { FIND_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import {
@@ -22,13 +22,12 @@ import { ArrowRight, Info, Replace, ReplaceAll, TextSearch, X } from 'lucide-rea
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import {
+  type CardSelection,
   cardSelectionClassName,
-  type TextMark,
-  useCardSelection,
+  type HighlightMatch,
   useCombinedEditor,
 } from '../combined-editor.context';
 import { COMBINED_BOOK, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
-import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
 import {
   FindFiltersPopover,
   FindScopePopover,
@@ -67,7 +66,10 @@ const STRINGS = {
   replacedToast: (count: number) => `Replaced ${count} in ${COMBINED_BOOK} ${COMBINED_CHAPTER}`,
   tryLabel: 'Try:',
   resultCount: (count: number) => `${count} ${count === 1 ? 'result' : 'results'}`,
-  countOfTotal: (index: number, total: number) => `${index + 1} of ${total}`,
+  resultsFor: (total: number, query: string) =>
+    `${total} ${total === 1 ? 'result' : 'results'} for “${query}”`,
+  resultOfTotalFor: (index: number, total: number, query: string) =>
+    `${index + 1} of ${total} for “${query}”`,
   previousResult: 'Previous result',
   nextResult: 'Next result',
   noResults: 'No results',
@@ -92,7 +94,7 @@ const DEFAULT_OPTIONS: FindSearchOptions = {
 };
 
 /** The editor's mark for a match's part in one verse, at its exact offset. */
-function markFor(text: string, part: VersePart): TextMark {
+function markFor(text: string, part: VersePart): HighlightMatch {
   return { verse: part.verse, text: text.slice(part.start, part.end), start: part.start };
 }
 
@@ -171,20 +173,21 @@ function ResultSnippet({
 function FindResultCard({
   verses,
   match,
+  selection,
   replacement,
   onSelect,
 }: {
   verses: readonly string[];
   match: FindMatch;
+  selection: CardSelection;
   replacement?: string;
   onSelect: (match: FindMatch) => void;
 }) {
-  const selection = useCardSelection('find', match.cardId);
   const [element, setElement] = useState<HTMLButtonElement>();
   const first = match.parts[0].verse;
   const last = match.parts[match.parts.length - 1].verse;
 
-  // Keeps the active result in view when the arrows move through the results. While the tab is
+  // Keeps the active result in view when the bar's Previous and Next move through the results. While the tab is
   // hidden this does nothing, which is fine: the card is where the user left it when they return.
   useEffect(() => {
     if (selection === 'active') element?.scrollIntoView({ block: 'nearest' });
@@ -227,9 +230,62 @@ function ReasonedButton({
 const TOGGLE_ITEM_CLASS_NAME =
   'tw:h-7 tw:border tw:border-transparent tw:px-3 tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground';
 
+/**
+ * A search's results as a highlight's matches: one per verse a result covers, so a result that runs
+ * across a verse boundary marks its words in both verses.
+ */
+type HighlightPlan = {
+  matches: HighlightMatch[];
+  /** The result each highlight match belongs to. */
+  resultOfMatch: number[];
+  /** Each result's first highlight match, the one selecting the result emphasises. */
+  firstMatchOfResult: number[];
+};
+
+function highlightPlan(results: readonly FindMatch[], text: readonly string[]): HighlightPlan {
+  const plan: HighlightPlan = { matches: [], resultOfMatch: [], firstMatchOfResult: [] };
+  results.forEach((result, resultIndex) => {
+    plan.firstMatchOfResult.push(plan.matches.length);
+    result.parts.forEach((part) => {
+      plan.matches.push(markFor(text[part.verse - 1], part));
+      plan.resultOfMatch.push(resultIndex);
+    });
+  });
+  return plan;
+}
+
+/** The bar's title: the search, and which result is selected. */
+function FindBarTitle({
+  query,
+  total,
+  resultOfMatch,
+}: {
+  query: string;
+  total: number;
+  resultOfMatch: readonly number[];
+}) {
+  const { highlight } = useCombinedEditor();
+  const selected = highlight?.selectedMatch;
+  const index = selected === undefined ? undefined : resultOfMatch[selected];
+  return (
+    <span className="tw:tabular-nums">
+      {index === undefined
+        ? STRINGS.resultsFor(total, query)
+        : STRINGS.resultOfTotalFor(index, total, query)}
+    </span>
+  );
+}
+
 function CombinedFindPanel() {
-  const { verses, setVerseText, focus, showFocus, showProjectText, lastCardIds, forgetLastCard } =
-    useCombinedEditor();
+  const {
+    verses,
+    setVerseText,
+    highlight,
+    showHighlight,
+    selectHighlightMatch,
+    showProjectText,
+    lastCardIds,
+  } = useCombinedEditor();
   const [mode, setMode] = useState<FindMode>('find');
   const [query, setQuery] = useState(DEFAULT_QUERY);
   const [replaceTerm, setReplaceTerm] = useState('');
@@ -245,65 +301,97 @@ function CombinedFindPanel() {
     () => findMatches(verses, query, options, searchKey),
     [verses, query, options, searchKey],
   );
+  const plan = useMemo(() => highlightPlan(matches, verses), [matches, verses]);
   const replaceOptions: ReplaceOptions = {
     replaceTerm,
     isRegexAllowed: options.isRegexAllowed,
     preserveCase,
   };
 
-  // A new search takes the user away from the result they were looking at.
+  /** The highlight is the search's card: a new search is a new highlight. */
+  const highlightCardId = `find:${searchKey}`;
+  const isHighlightShowing = highlight?.owner === 'find' && highlight.cardId === highlightCardId;
+  const selectedMatch = isHighlightShowing ? highlight.selectedMatch : undefined;
+  const activeIndex = selectedMatch === undefined ? undefined : plan.resultOfMatch[selectedMatch];
+  const currentMatch = activeIndex === undefined ? undefined : matches[activeIndex];
+
+  // The result last selected keeps a muted background once the editor is back to project text.
+  const [lastResultId, setLastResultId] = useState<string>();
+  useEffect(() => {
+    if (currentMatch) setLastResultId(currentMatch.cardId);
+  }, [currentMatch]);
+  const selectionOf = (match: FindMatch, index: number): CardSelection => {
+    if (isHighlightShowing) return index === activeIndex ? 'active' : undefined;
+    return lastCardIds.find === highlightCardId && lastResultId === match.cardId
+      ? 'last'
+      : undefined;
+  };
+
+  /**
+   * Previous and Next result, as the bar's buttons run them. The bar keeps the functions it was
+   * given, so they go through this ref to step with the results and selection of the latest
+   * render.
+   */
+  const stepRef = useRef<(by: number) => void>(() => {});
+  stepRef.current = (by: number) => {
+    if (!isHighlightShowing || matches.length === 0) return;
+    // All of the sample's results are in Genesis 1, so stepping wraps around within the chapter.
+    let next = by > 0 ? 0 : matches.length - 1;
+    if (activeIndex !== undefined) next = (activeIndex + by + matches.length) % matches.length;
+    selectHighlightMatch(plan.firstMatchOfResult[next]);
+  };
+
+  /**
+   * Highlights all of a search's results in the chapter, with `selectedResult` emphasised. Takes
+   * the results and text it belongs to, so a replace can show them before its edit renders.
+   */
+  function showResults(
+    list: readonly FindMatch[],
+    text: readonly string[],
+    selectedResult: number | undefined,
+  ) {
+    const next = highlightPlan(list, text);
+    showHighlight({
+      owner: 'find',
+      cardId: highlightCardId,
+      matches: next.matches,
+      selectedMatch:
+        selectedResult === undefined ? undefined : next.firstMatchOfResult[selectedResult],
+      title: <FindBarTitle query={query} total={list.length} resultOfMatch={next.resultOfMatch} />,
+      openTab: { tabId: FIND_TAB_ID, label: STRINGS.tabTooltip },
+      previous: { label: STRINGS.previousResult, onSelect: () => stepRef.current(-1) },
+      next: { label: STRINGS.nextResult, onSelect: () => stepRef.current(1) },
+    });
+  }
+
+  // Running a search highlights its results; one with none goes back to the project text. Only a
+  // change runs it, so opening the window leaves the editor to whichever bet the user picks.
   const previousSearchKey = useRef(searchKey);
   useEffect(() => {
     if (previousSearchKey.current === searchKey) return;
     previousSearchKey.current = searchKey;
-    if (focus?.owner === 'find') showProjectText();
-  }, [searchKey, focus, showProjectText]);
+    if (matches.length > 0) showResults(matches, verses, undefined);
+    else if (highlight?.owner === 'find') showProjectText();
+    // Only a new search calls for it; `showResults` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchKey]);
 
-  // The last result stays marked only while the results still contain it.
-  const lastFindCardId = lastCardIds.find;
+  // An edit to the text (a replace, or typing in the editor) changes the results: the highlight
+  // follows, keeping the selected result.
+  const resultsKey = JSON.stringify(plan.matches);
   useEffect(() => {
-    if (lastFindCardId && !matches.some((match) => match.cardId === lastFindCardId))
-      forgetLastCard('find');
-  }, [matches, lastFindCardId, forgetLastCard]);
-
-  /**
-   * Shows a result, with Previous and Next in the bar at the top of the project editor. Takes the
-   * results and text it belongs to, so a replace can show the next result before its edit renders.
-   */
-  function showMatch(list: readonly FindMatch[], index: number, text: readonly string[]) {
-    const match = list[index];
-    const step = (by: number) => showMatch(list, (index + by + list.length) % list.length, text);
-    showFocus({
-      owner: 'find',
-      cardId: match.cardId,
-      range: { start: match.parts[0].verse, end: match.parts[match.parts.length - 1].verse },
-      marks: match.parts.map((part) => markFor(text[part.verse - 1], part)),
-      endsOnClick: 'anywhere',
-      toolbar: (
-        <>
-          <BarTitleButton
-            tab={{ tabId: FIND_TAB_ID, label: 'Find' }}
-            className="tw:text-xs tw:text-muted-foreground tw:tabular-nums"
-          >
-            {STRINGS.countOfTotal(index, list.length)}
-          </BarTitleButton>
-          <BarStepButton
-            direction="previous"
-            label={STRINGS.previousResult}
-            onClick={() => step(-1)}
-          />
-          <BarStepButton direction="next" label={STRINGS.nextResult} onClick={() => step(1)} />
-        </>
-      ),
-    });
-  }
+    if (!isHighlightShowing) return;
+    if (matches.length === 0) showProjectText();
+    else showResults(matches, verses, activeIndex);
+    // Only a change in the results calls for it; `showResults` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultsKey]);
 
   const select = (match: FindMatch) => {
-    if (focus?.owner === 'find' && focus.cardId === match.cardId) {
-      showProjectText();
-      return;
-    }
-    showMatch(matches, matches.indexOf(match), verses);
+    const index = matches.indexOf(match);
+    if (isHighlightShowing && index === activeIndex) showProjectText();
+    else if (isHighlightShowing) selectHighlightMatch(plan.firstMatchOfResult[index]);
+    else showResults(matches, verses, index);
   };
 
   /** Writes the changed verses back to the project. */
@@ -312,10 +400,7 @@ function CombinedFindPanel() {
       if (text !== verses[index]) setVerseText(index + 1, text);
     });
 
-  const currentMatch =
-    focus?.owner === 'find' ? matches.find((match) => match.cardId === focus.cardId) : undefined;
-
-  /** Replaces the shown result and moves on to the next one, as the real Find does. */
+  /** Replaces the selected result and moves on to the next one, as the real Find does. */
   const replaceCurrent = () => {
     if (!currentMatch) return;
     const nextVerses = applyReplacements(verses, [currentMatch], replaceOptions);
@@ -324,13 +409,13 @@ function CombinedFindPanel() {
     const resumeAt = currentMatch.from + replacementFor(currentMatch, replaceOptions).length;
     const nextIndex = next.findIndex((match) => match.from >= resumeAt);
     if (next.length === 0) showProjectText();
-    else showMatch(next, Math.max(nextIndex, 0), nextVerses);
+    else showResults(next, nextVerses, Math.max(nextIndex, 0));
   };
 
   const replaceAll = () => {
     if (matches.length === 0) return;
     commit(applyReplacements(verses, matches, replaceOptions));
-    if (focus?.owner === 'find') showProjectText();
+    if (highlight?.owner === 'find') showProjectText();
     sonner.success(STRINGS.replacedToast(matches.length));
   };
 
@@ -472,11 +557,12 @@ function CombinedFindPanel() {
             {emptyMessage}
           </p>
         ) : (
-          matches.map((match) => (
+          matches.map((match, index) => (
             <FindResultCard
               key={match.cardId}
               verses={verses}
               match={match}
+              selection={selectionOf(match, index)}
               replacement={
                 mode === 'replace' && (replaceTerm || preserveCase)
                   ? replacementFor(match, replaceOptions)
@@ -495,9 +581,11 @@ export const findBet: CombinedBet = {
   id: 'find',
   name: 'Find',
   description:
-    'Click a result in the Find tab: every verse outside it dims and the match is marked; a match ' +
-    'that runs across a verse boundary (try “it was so. God called”) keeps both verses undimmed. ' +
-    'Previous result and Next result sit in the bar at the top of the project editor. ' +
+    'Run a search or click a result in the Find tab: every match in the chapter is marked at once, ' +
+    'verses without one dim, and the selected result is emphasised; a match that runs across a ' +
+    'verse boundary (try “it was so. God called”) marks both verses. Previous result and Next ' +
+    'result in the bar at the top of the project editor step through the results, and the tab’s ' +
+    'list follows. ' +
     'Switch to Replace for a replace field, Preserve case, Replace (the shown result, then on to ' +
     'the next) and Replace all; the results preview each replacement. The filters button holds ' +
     'the real Find’s options — match content in, match boundaries, match case, whitespace ' +

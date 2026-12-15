@@ -109,6 +109,7 @@ import {
   type NewCommentDraft,
   publishCommentsLive,
   type ReplyDraft,
+  type ReplyOutcome,
 } from './comments-live.store';
 
 const STRINGS = {
@@ -452,14 +453,13 @@ function CommentsController() {
   const [sort, setSort] = useState<SortOrder>('verse');
   const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({});
   /**
-   * The thread dialog: the thread "Open" shows, or one another bet asked for (`isFromRequest`:
-   * closing it leaves the user where they were), or a new comment on `anchor` another bet asked
-   * for.
+   * The thread dialog: the thread "Open" shows, or one another bet asked for, or a new comment on
+   * `anchor` another bet asked for. It opens over whatever the text shows and leaves it as it was
+   * when it closes.
    */
   const [dialog, setDialog] = useState<{
     threadId: string;
     key: number;
-    isFromRequest?: boolean;
     anchor?: CommentAnchor;
   }>();
   /**
@@ -728,10 +728,21 @@ function CommentsController() {
     if (thread) select(thread);
   };
 
-  /** "Open": the thread in the thread dialog, still selected, no longer under its verse. */
-  const openThread = (thread: Thread) => {
+  /**
+   * "Open" in the list: the thread in the thread dialog only. The text is left as it is, and the
+   * list marks the thread as the one open.
+   */
+  const openThreadFromList = (thread: Thread) => {
     if (isHeld()) return;
-    select(thread, false);
+    setSelectedElsewhereId(thread.id);
+    setDialog({ threadId: thread.id, key: Date.now() });
+  };
+
+  /**
+   * "Open" on the card under a verse: the thread in the thread dialog, its card still under the
+   * verse behind it and after it closes. The card shares the reply draft with the dialog.
+   */
+  const openThreadFromCard = (thread: Thread) => {
     setDialog({ threadId: thread.id, key: Date.now() });
   };
 
@@ -859,7 +870,7 @@ function CommentsController() {
     if (dialog?.threadId === threadId) setDialog(undefined);
   };
 
-  const saveListReply = (thread: Thread, resolve: boolean) => {
+  const saveListReply = (thread: Thread, outcome?: ReplyOutcome) => {
     const draft = drafts[thread.id];
     saveReply(thread.id, {
       text: draft?.text.trim() ?? '',
@@ -867,9 +878,9 @@ function CommentsController() {
       language: draft?.language,
       assign: draft?.assign ?? thread.assignedUser,
       tagId: draft?.tagId ?? thread.tagId,
-      resolve,
+      resolve: outcome === 'resolve',
       reattach: draft?.reattach,
-      isUnresolved: draft?.isUnresolved,
+      isUnresolved: outcome === 'reopen',
     });
   };
 
@@ -1006,7 +1017,7 @@ function CommentsController() {
       onVerse.find((candidate) => candidate.id === request.threadId) ??
       (request.isNew ? undefined : onVerse[0]);
     if (thread) {
-      setDialog({ threadId: thread.id, key: Date.now(), isFromRequest: true });
+      setDialog({ threadId: thread.id, key: Date.now() });
       return;
     }
     const verseText = request.chapter === 1 ? (verses[request.verse - 1] ?? '') : '';
@@ -1024,7 +1035,6 @@ function CommentsController() {
     setDialog({
       threadId: NEW_DIALOG_DRAFT_ID,
       key: Date.now(),
-      isFromRequest: true,
       anchor: { chapter: request.chapter, verse: request.verse, start, text },
     });
   };
@@ -1078,7 +1088,7 @@ function CommentsController() {
     saveReply: saveListReply,
     saveChoice,
     reopen,
-    popOut: openThread,
+    popOut: openThreadFromCard,
     select: (thread) => {
       select(thread);
       scrollToThread(thread.id);
@@ -1226,7 +1236,7 @@ function CommentsController() {
     selectedElsewhereId,
     selectedThread,
     toggleSelect: movingOn(toggleSelect),
-    openThread: movingOn(openThread),
+    openThread: movingOn(openThreadFromList),
     returnTo,
     goBack: () => {
       if (!returnTo || isHeld()) return;
@@ -1250,18 +1260,14 @@ function CommentsController() {
       isNew={isNewInDialog}
       draft={drafts[dialogThread.id]}
       onDraft={(draft) => setDraft(dialogThread.id, draft)}
-      onSave={(resolve) =>
-        isNewInDialog ? saveNewFromDialog(resolve) : saveListReply(dialogThread, resolve)
+      onSave={(outcome) =>
+        isNewInDialog ? saveNewFromDialog(false) : saveListReply(dialogThread, outcome)
       }
       onSaveChoice={(choice) => saveChoice(dialogThread.id, choice)}
       onReopen={() => reopen(dialogThread.id)}
       onClose={() => {
         setDialog(undefined);
         if (isNewInDialog) setDraft(NEW_DIALOG_DRAFT_ID, undefined);
-        // Asked for by another bet: the user stays where they were. Opened from here: back to the
-        // thread under its verse, not the plain text; a discarded reply has just been dropped, so
-        // the move is not checked for one.
-        if (!dialog.isFromRequest && dialogThread.chapter === 1) showThread(dialogThread, true);
       }}
     />
   );
@@ -1526,9 +1532,9 @@ export const commentsBet: CombinedBet = {
   description:
     'The Comments tab as the Comments list: filters in its caption (after a change, “Back to previous filter” undoes it), ' +
     'search and ⋮. Click a comment, or its icon in the text: the whole thread shows under its ' +
-    'verse, as a checking question does — reply, assign or Save and resolve there; ✕ or clicking ' +
+    'verse, as a checking question does — reply, assign, Save or Resolve there; ✕ or clicking ' +
     'the card again goes back to the text. Try the conflict on 1:3 (choose A, B or Combine: the ' +
-    'verse changes), “Open” for the whole thread in a dialog, the “waiting for you in other chapters” link, ' +
+    'verse changes), “Open” for the whole thread in a dialog (from the list it leaves the text as it is; from a card the card stays), the “waiting for you in other chapters” link, ' +
     'and a new comment: select a word in the text and press Ctrl+Shift+N.',
   tabs: [
     {

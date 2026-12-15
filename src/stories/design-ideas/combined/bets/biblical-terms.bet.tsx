@@ -22,12 +22,14 @@ export const biblicalTermsBet: CombinedBet = {
     'rendering discussion in a comment dialog and Edit opens Edit renderings: text buttons under ' +
     'the selected term in a narrow column, icon buttons at the start of each row in the table ' +
     '(the comment icon is filled when the term has comments). Click a term (or use the arrow ' +
-    'keys and Enter) to see its verses in a drawer over the project text (drag its left ' +
-    'edge to resize it); click the term again, press Escape or use Back to text to return. In the occurrences, select words in a verse and click Add ' +
-    'rendering, approve a term’s guessed renderings (try “day” or “bless”), click a red cross to ' +
-    'deny that a verse needs the term (try “living creature” and “earth, land”), or click a ' +
-    'verse to see it in the project text, with the drawer narrowed but still open beside it. Widen the right-hand column past 560px to see the terms as a ' +
-    'table. Right-clicking a verse in the occurrences opens Comments on that verse.',
+    'keys and Enter) to highlight its occurrences in the project text, every verse that has ' +
+    'one undimmed, with the term and Previous and Next term in the bar above the text, and to ' +
+    'list them, one row per occurrence, in a drawer over the tab. Click the term again, press ' +
+    'Escape, close the drawer or use Back to text to return. In the occurrences, select words ' +
+    'in a verse and click Add rendering, approve a term’s guessed renderings (try “day” or ' +
+    '“bless”), click a red cross to deny that a verse needs the term (try “living creature” and ' +
+    '“earth, land”), or click an occurrence to scroll the text to it and outline it there. ' +
+    'Widen the right-hand column past 560px to see the terms as a table. Right-clicking a verse in the occurrences opens Comments on that verse.',
   tabs: [
     {
       column: 'resources',

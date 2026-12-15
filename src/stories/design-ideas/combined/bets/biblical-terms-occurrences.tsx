@@ -1,9 +1,10 @@
 /**
- * A Biblical term's occurrences, shown in a drawer over the project text: each verse of the chapter
- * that has the term, with its status (rendering found, missing, or denied), its reference and its
- * text with the renderings marked. Words selected in a verse can be added as a rendering, and a
- * missing verse can be denied as not needing the term. Right-clicking a verse inserts a note on it,
- * or shows its comments, in Comments.
+ * A Biblical term's occurrences, listed in a drawer over the Biblical terms tab while the project
+ * text highlights them: each rendering found in the chapter on its own row, and each verse with no
+ * rendering (missing, or denied), with its status, its reference and its text with that occurrence
+ * marked. Words selected in a verse can be added as a rendering, and a missing verse can be denied
+ * as not needing the term. Right-clicking a verse inserts a note on it, or shows its comments, in
+ * Comments.
  */
 import {
   Badge,
@@ -15,7 +16,7 @@ import {
   sonner,
 } from 'platform-bible-react';
 import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
@@ -23,9 +24,8 @@ import {
   BIBLICAL_TERMS_OWNER,
   findRenderings,
   findTerm,
-  occurrenceStatus,
   openVerseComments,
-  termCounts,
+  termOccurrences,
   termsStore,
   type TermsSnapshot,
   useTermsStore,
@@ -33,9 +33,9 @@ import {
 
 const STRINGS = {
   occurrences: 'Occurrences',
-  summary: '{count} {verses} in {book} {chapter} · {ok} with a rendering',
-  verse: 'verse',
-  verses: 'verses',
+  summary: '{count} {occurrences} in {book} {chapter} · {ok} with a rendering',
+  occurrence: 'occurrence',
+  occurrencesCount: 'occurrences',
   missingCount: ' · {count} missing',
   renderingsLabel: ' · Renderings: ',
   noRenderingsYet: 'none yet',
@@ -53,10 +53,9 @@ const STRINGS = {
   noLongerDenied: '{ref} no longer denied.',
   goToVerse: 'Show {ref} in the text',
   help:
-    'Click a verse to select it, or use the arrow keys. Select words in a verse, then Add ' +
-    'rendering. A red cross marks a verse with no rendering; click it to deny that the verse ' +
-    'needs the term, and click again to undo. Click a reference to go to that verse in the text. ' +
-    'Right-click a verse to insert a note on it.',
+    'Click an occurrence, or use the arrow keys, to show it in the text. Select words in a verse, ' +
+    'then Add rendering. A red cross marks a verse with no rendering; click it to deny that the ' +
+    'verse needs the term, and click again to undo. Right-click a verse to insert a note on it.',
   approveGuessed: 'Approve guessed renderings',
   approveGuessedTooltip:
     'Approves all of this term’s guessed renderings. Guesses can’t be approved one at a time.',
@@ -69,25 +68,18 @@ const STRINGS = {
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
 
-/** The verse text with each rendering in a `mark`. */
-function MarkedVerse({ text, renderings }: { text: string; renderings: readonly string[] }) {
-  const spans = findRenderings(text, renderings);
-  const parts: ReactNode[] = [];
-  let at = 0;
-  spans.forEach((span) => {
-    if (span.start > at) parts.push(text.slice(at, span.start));
-    parts.push(
-      <mark
-        key={span.start}
-        className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60"
-      >
-        {text.slice(span.start, span.end)}
-      </mark>,
-    );
-    at = span.end;
-  });
-  if (at < text.length) parts.push(text.slice(at));
-  return parts;
+/** The verse text with one occurrence's rendering, if it has one, in a `mark`. */
+function MarkedVerse({ text, start, end }: { text: string; start?: number; end?: number }) {
+  if (start === undefined || end === undefined) return text;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
+        {text.slice(start, end)}
+      </mark>
+      {text.slice(end)}
+    </>
+  );
 }
 
 /**
@@ -108,7 +100,7 @@ export function addPendingRendering(snap: TermsSnapshot, termId: string) {
   sonner(fill(STRINGS.renderingAdded, { text, gloss: term.gloss }));
 }
 
-/** The occurrences drawer's heading for a term. */
+/** The heading for a term's occurrences, in the editor's bar and the tab's drawer. */
 export function OccurrencesTitle({ termId }: { termId: string }) {
   const term = findTerm(termId);
   if (!term) return undefined;
@@ -123,8 +115,8 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
 }
 
 /**
- * Approve guessed renderings (while the term has guesses) and Add rendering, in the bar over the
- * occurrences drawer.
+ * Approve guessed renderings (while the term has guesses) and Add rendering, in the project
+ * editor's bar while the term's occurrences are highlighted.
  */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();
@@ -185,57 +177,6 @@ function selectedVerseWords(): string {
     .trim();
 }
 
-/**
- * Shown under the verse while the project text is focused on one occurrence: the term and the
- * verse's status, with the deny control while no rendering is found.
- */
-function TermFocusNote({ termId, verse }: { termId: string; verse: number }) {
-  const { verses } = useCombinedEditor();
-  const snap = useTermsStore();
-  const term = findTerm(termId);
-  if (!term) return undefined;
-  const status = occurrenceStatus(snap, termId, verse, verses[verse - 1] ?? '');
-  let statusIcon = <CircleCheck className="tw:size-4 tw:text-green-700" />;
-  if (status === 'missing') statusIcon = <CircleX className="tw:size-4 tw:text-destructive" />;
-  if (status === 'denied') statusIcon = <Ban className="tw:size-4 tw:text-muted-foreground" />;
-  return (
-    <span className="tw:flex tw:items-center tw:gap-3 tw:rounded-lg tw:border tw:bg-muted/40 tw:px-3 tw:py-2 tw:font-sans">
-      {status === 'found' ? (
-        <span
-          className="tw:flex tw:size-8 tw:shrink-0 tw:items-center tw:justify-center"
-          role="img"
-          aria-label={STRINGS.found}
-          title={STRINGS.found}
-        >
-          {statusIcon}
-        </span>
-      ) : (
-        <Button
-          variant="outline"
-          size="icon"
-          className="tw:size-8 tw:shrink-0"
-          aria-label={STRINGS[status]}
-          title={STRINGS[status]}
-          onClick={(event) => {
-            // The click must not reach the project text, where it would end the focus.
-            event.stopPropagation();
-            termsStore.toggleDenied(termId, verse);
-          }}
-        >
-          {statusIcon}
-        </Button>
-      )}
-      <span lang="hbo" dir="rtl" className="tw:text-lg tw:font-semibold">
-        {term.lemma}
-      </span>
-      <span className="tw:min-w-0 tw:flex-1 tw:text-muted-foreground">
-        {term.transliteration} · {term.gloss}
-        {status === 'denied' && ` · ${STRINGS.deniedTag}`}
-      </span>
-    </span>
-  );
-}
-
 /** The occurrences list for one term. Mount it with `key={termId}` so each term starts fresh. */
 export function BiblicalTermOccurrences({
   termId,
@@ -243,15 +184,15 @@ export function BiblicalTermOccurrences({
 }: {
   termId: string;
   /**
-   * Whether clicking a verse (or its reference, or Enter) shows it in the project text. The
-   * full-screen dialog turns it off: the project text is behind the dialog there.
+   * Whether selecting an occurrence (a click, or the arrow keys) shows it in the project text's
+   * highlight. The full-screen dialog turns it off: the project text is behind the dialog there.
    */
   canDrillIn?: boolean;
 }) {
-  const { verses, showProjectText, showFocus } = useCombinedEditor();
+  const { verses, highlight, showProjectText, selectHighlightMatch } = useCombinedEditor();
   const snap = useTermsStore();
   const term = findTerm(termId);
-  const [currentVerse, setCurrentVerse] = useState(term?.verses[0] ?? 1);
+  const [localIndex, setLocalIndex] = useState(0);
   const commentSummaries = useCommentSummaries();
   // The words selected in the verse that was right-clicked, for its new note.
   const [noteAnchor, setNoteAnchor] = useState('');
@@ -271,38 +212,21 @@ export function BiblicalTermOccurrences({
 
   if (!term) return undefined;
   const renderings = snap.renderings[term.id] ?? [];
-  const counts = termCounts(snap, term, verses);
-  const missingCount = counts.all - counts.ok;
+  const occurrences = termOccurrences(snap, term, verses);
+  const okCount = occurrences.filter((occurrence) => occurrence.status !== 'missing').length;
+  const missingCount = occurrences.length - okCount;
+  // In the tab, the selected occurrence is the one emphasised in the project text's highlight.
+  const isHighlighted = highlight?.owner === BIBLICAL_TERMS_OWNER && highlight.cardId === term.id;
+  let currentIndex = localIndex;
+  if (canDrillIn) currentIndex = isHighlighted ? (highlight.selectedMatch ?? -1) : -1;
 
-  const selectVerse = (verse: number, shouldScroll: boolean) => {
-    setCurrentVerse(verse);
+  const select = (index: number, shouldScroll: boolean) => {
+    if (canDrillIn) selectHighlightMatch(index);
+    else setLocalIndex(index);
     if (shouldScroll)
       listRef.current
-        ?.querySelector(`[data-occurrence="${verse}"]`)
+        ?.querySelector(`[data-occurrence-index="${index}"]`)
         ?.scrollIntoView({ block: 'nearest' });
-  };
-
-  /**
-   * Drills into the project text beside the drawer, as the dictionary's occurrences do: the verse
-   * in context with the renderings marked, and a note under it with the term and the verse's
-   * status.
-   */
-  const drillIn = (verse: number) => {
-    if (!canDrillIn) return;
-    const text = verses[verse - 1] ?? '';
-    showFocus({
-      owner: BIBLICAL_TERMS_OWNER,
-      cardId: term.id,
-      range: { start: verse, end: verse },
-      marks: findRenderings(text, renderings).map((span) => ({
-        verse,
-        text: text.slice(span.start, span.end),
-        start: span.start,
-      })),
-      annotation: <TermFocusNote termId={term.id} verse={verse} />,
-      isUndimmedOnHover: true,
-      endsOnClick: 'anywhere',
-    });
   };
 
   const toggleDenied = (verse: number) => {
@@ -322,22 +246,13 @@ export function BiblicalTermOccurrences({
       showProjectText();
       return;
     }
-    if (event.key === 'Enter' && event.target === event.currentTarget) {
-      event.preventDefault();
-      drillIn(currentVerse);
-      return;
-    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
-    const index = term.verses.indexOf(currentVerse);
-    const next =
-      index < 0
-        ? 0
-        : Math.max(
-            0,
-            Math.min(term.verses.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)),
-          );
-    selectVerse(term.verses[next], true);
+    const next = Math.max(
+      0,
+      Math.min(occurrences.length - 1, currentIndex + (event.key === 'ArrowDown' ? 1 : -1)),
+    );
+    select(next, true);
   };
 
   return (
@@ -347,27 +262,29 @@ export function BiblicalTermOccurrences({
         role="listbox"
         tabIndex={0}
         aria-label={STRINGS.occurrences}
-        aria-activedescendant={`biblical-terms-occurrence-${currentVerse}`}
+        aria-activedescendant={
+          currentIndex >= 0 ? `biblical-terms-occurrence-${currentIndex}` : undefined
+        }
         onKeyDown={handleKeyDown}
         className="tw:group/occurrences tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
       >
         <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-1 tw:px-3 tw:py-3">
           <p className="tw:m-0 tw:px-3 tw:pb-2 tw:text-xs tw:text-muted-foreground">
             {fill(STRINGS.summary, {
-              count: term.verses.length,
-              verses: term.verses.length === 1 ? STRINGS.verse : STRINGS.verses,
+              count: occurrences.length,
+              occurrences: occurrences.length === 1 ? STRINGS.occurrence : STRINGS.occurrencesCount,
               book: COMBINED_BOOK_NAME,
               chapter: COMBINED_CHAPTER,
-              ok: counts.ok,
+              ok: okCount,
             })}
             {missingCount > 0 && fill(STRINGS.missingCount, { count: missingCount })}
             {STRINGS.renderingsLabel}
             {renderings.length ? renderings.join('; ') : STRINGS.noRenderingsYet}
           </p>
-          {term.verses.map((verse) => {
+          {occurrences.map((occurrence, index) => {
+            const { verse, status } = occurrence;
             const text = verses[verse - 1] ?? '';
-            const status = occurrenceStatus(snap, term.id, verse, text);
-            const isCurrent = verse === currentVerse;
+            const isCurrent = index === currentIndex;
             const ref = verseRef(verse);
             let statusIcon = <CircleCheck className="tw:size-4 tw:text-green-700" />;
             if (status === 'missing')
@@ -377,22 +294,22 @@ export function BiblicalTermOccurrences({
             const threadCount = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse).length;
             const renderingInVerse = findRenderings(text, renderings)[0];
             return (
-              <ContextMenu key={verse}>
+              <ContextMenu key={`${verse}:${occurrence.start ?? 'verse'}`}>
                 <ContextMenuTrigger asChild>
-                  {/* Keyboard selection is the listbox's (arrow keys); a click selects the verse too. */}
+                  {/* Keyboard selection is the listbox's (arrow keys); a click selects the occurrence too. */}
                   {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
                   <div
-                    id={`biblical-terms-occurrence-${verse}`}
+                    id={`biblical-terms-occurrence-${index}`}
                     data-occurrence={verse}
+                    data-occurrence-index={index}
                     role="option"
                     tabIndex={-1}
                     aria-selected={isCurrent}
-                    // A click shows the verse in the project text; words selected by dragging stay
-                    // for Add rendering instead.
+                    // A click shows the occurrence in the project text; words selected by dragging
+                    // stay for Add rendering instead.
                     onClick={() => {
                       if (!document.getSelection()?.isCollapsed) return;
-                      selectVerse(verse, false);
-                      drillIn(verse);
+                      select(index, false);
                     }}
                     onContextMenu={(event) => {
                       const selection = document.getSelection();
@@ -400,32 +317,29 @@ export function BiblicalTermOccurrences({
                         !!selection?.anchorNode &&
                         event.currentTarget.contains(selection.anchorNode);
                       setNoteAnchor(isInThisVerse ? selectedVerseWords() : '');
-                      setCurrentVerse(verse);
                     }}
                     title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
-                    className={`tw:flex tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 ${
-                      canDrillIn ? 'tw:cursor-pointer' : ''
-                    } ${
+                    className={`tw:flex tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 ${
                       isCurrent
-                        ? 'tw:bg-muted tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring/60 tw:group-focus-within/occurrences:ring-inset'
+                        ? 'tw:bg-muted tw:ring-1 tw:ring-ring/60 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-inset'
                         : 'tw:hover:bg-muted/60'
                     }`}
                   >
-                    <span className="tw:w-20 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground">
+                    <span className="tw:w-16 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground">
                       {ref}
                     </span>
                     <p
                       data-occurrence-text
                       className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
                     >
-                      <MarkedVerse text={text} renderings={renderings} />
+                      <MarkedVerse text={text} start={occurrence.start} end={occurrence.end} />
                       {status === 'denied' && (
                         <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
                           {STRINGS.deniedTag}
                         </Badge>
                       )}
                     </p>
-                    {/* A found verse can't be denied: its ✓ is a status, in the same box as the
+                    {/* A found occurrence can't be denied: its ✓ is a status, in the same box as the
                         outline deny buttons so the column stays aligned. */}
                     {status === 'found' ? (
                       <span
@@ -446,7 +360,6 @@ export function BiblicalTermOccurrences({
                         onClick={(event) => {
                           // The deny button is the verse's own control, not a way into the text.
                           event.stopPropagation();
-                          setCurrentVerse(verse);
                           toggleDenied(verse);
                         }}
                       >

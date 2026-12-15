@@ -1040,15 +1040,21 @@ export type ProjectEditorMenu = {
 
 const ProjectEditorMenuContext = createContext<ProjectEditorMenu | undefined>(undefined);
 
-/** Whether the project editor's toolbar has its paragraph-style trigger. */
-const ProjectEditorParagraphStyleContext = createContext(true);
+/**
+ * The project editor's toolbar: whether it has its paragraph-style trigger, and whether it is
+ * hidden, as while a design shows other content in the editor.
+ */
+const ProjectEditorToolbarOptionsContext = createContext({
+  hasParagraphStyle: true,
+  isToolbarHidden: false,
+});
 
 /** Column 2: the editor follows the title bar's project picker, under the editor's own toolbar. */
 function CurrentProjectEditorPanel() {
   const { currentProject, openTeamLayout, openProjectPickerThenHome } = useSelection();
   const projectEditorBody = useContext(ProjectEditorBodyContext);
   const projectEditorMenu = useContext(ProjectEditorMenuContext);
-  const hasParagraphStyle = useContext(ProjectEditorParagraphStyleContext);
+  const { hasParagraphStyle, isToolbarHidden } = useContext(ProjectEditorToolbarOptionsContext);
   // No project on this computer yet, as after a setup that synced nothing.
   if (!currentProject)
     return (
@@ -1071,20 +1077,22 @@ function CurrentProjectEditorPanel() {
       projectName={currentProject?.shortName}
       body={projectEditorBody}
       toolbar={
-        <SimpleEditorToolbar
-          // Only an administrator of a project on the Send/Receive server can give it a team layout.
-          onEditTeamLayout={
-            currentProject?.isAdmin && !currentProject.isLocalOnly ? openTeamLayout : undefined
-          }
-          hasTeamLayout={currentProject?.hasTeamLayout ?? false}
-          isTeamLayoutPostponed={currentProject?.isTeamLayoutPostponed}
-          teamLayoutNotSentTooltip={teamLayoutNotSentTooltip(currentProject)}
-          extraMenuItems={projectEditorMenu?.items}
-          extraMenuGroups={projectEditorMenu?.groups}
-          onMenuCommand={projectEditorMenu?.onSelect}
-          hiddenMenuColumns={projectEditorMenu?.hiddenColumns}
-          hasParagraphStyle={hasParagraphStyle}
-        />
+        !isToolbarHidden && (
+          <SimpleEditorToolbar
+            // Only an administrator of a project on the Send/Receive server can give it a team layout.
+            onEditTeamLayout={
+              currentProject?.isAdmin && !currentProject.isLocalOnly ? openTeamLayout : undefined
+            }
+            hasTeamLayout={currentProject?.hasTeamLayout ?? false}
+            isTeamLayoutPostponed={currentProject?.isTeamLayoutPostponed}
+            teamLayoutNotSentTooltip={teamLayoutNotSentTooltip(currentProject)}
+            extraMenuItems={projectEditorMenu?.items}
+            extraMenuGroups={projectEditorMenu?.groups}
+            onMenuCommand={projectEditorMenu?.onSelect}
+            hiddenMenuColumns={projectEditorMenu?.hiddenColumns}
+            hasParagraphStyle={hasParagraphStyle}
+          />
+        )
       }
     />
   );
@@ -2343,6 +2351,11 @@ type UnifiedDesignsAppProps = {
    * project text shows paragraph styles itself.
    */
   hasProjectEditorParagraphStyle?: boolean;
+  /**
+   * Hides the project editor's toolbar, as while a design story shows content there that is not the
+   * project text.
+   */
+  isProjectEditorToolbarHidden?: boolean;
   /** Design-story entries for the title bar's main menu, after the window's own. */
   extraMainMenuItems?: Localized<MenuItemContainingCommand>[];
   /** Runs for a main menu entry the window itself does not handle. */
@@ -2543,6 +2556,7 @@ export function UnifiedDesignsApp({
   isHistoryInBookmarkMenu = false,
   projectEditorMenu,
   hasProjectEditorParagraphStyle = true,
+  isProjectEditorToolbarHidden = false,
   onDockReady,
 }: UnifiedDesignsAppProps) {
   const mainMenuItems = useMemo(
@@ -3475,10 +3489,17 @@ export function UnifiedDesignsApp({
     };
   })();
 
+  const projectEditorToolbarOptions = useMemo(
+    () => ({
+      hasParagraphStyle: hasProjectEditorParagraphStyle,
+      isToolbarHidden: isProjectEditorToolbarHidden,
+    }),
+    [hasProjectEditorParagraphStyle, isProjectEditorToolbarHidden],
+  );
   return (
     <ProjectEditorBodyContext.Provider value={projectEditorBody}>
       <ProjectEditorMenuContext.Provider value={projectEditorMenu}>
-        <ProjectEditorParagraphStyleContext.Provider value={hasProjectEditorParagraphStyle}>
+        <ProjectEditorToolbarOptionsContext.Provider value={projectEditorToolbarOptions}>
           <ModelTextNamingContext.Provider value={modelTextNaming}>
             <SelectionContext.Provider value={state}>
               <PickerListContext.Provider value={pickerList}>
@@ -3763,7 +3784,7 @@ export function UnifiedDesignsApp({
               </PickerListContext.Provider>
             </SelectionContext.Provider>
           </ModelTextNamingContext.Provider>
-        </ProjectEditorParagraphStyleContext.Provider>
+        </ProjectEditorToolbarOptionsContext.Provider>
       </ProjectEditorMenuContext.Provider>
     </ProjectEditorBodyContext.Provider>
   );

@@ -60,6 +60,7 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
+import { TabDrawer } from '../combined-tab-drawer.component';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
   BIBLICAL_TERMS,
@@ -68,7 +69,9 @@ import {
   COMPARATIVE_TEXTS,
   type ComparativeText,
   findRenderings,
+  findTerm,
   termCounts,
+  termOccurrences,
   termsStore,
   type TermsSnapshot,
   useTermsStore,
@@ -623,7 +626,8 @@ function useIsWide(ref: RefObject<HTMLElement | null>) {
 }
 
 export function BiblicalTermsPanel() {
-  const { verses, location, focus, takeover, showTakeover, showProjectText } = useCombinedEditor();
+  const { verses, location, focus, takeover, highlight, showHighlight, showProjectText } =
+    useCombinedEditor();
   const snap = useTermsStore();
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
@@ -646,8 +650,11 @@ export function BiblicalTermsPanel() {
   const [isFullScreen, setIsFullScreen] = useState(false);
   const commentSummaries = useCommentSummaries();
 
-  const current = focus ?? takeover;
+  const current = focus ?? takeover ?? highlight;
   const activeTermId = current?.owner === BIBLICAL_TERMS_OWNER ? current.cardId : undefined;
+  // The term whose occurrences the project text highlights; the tab lists them in its drawer.
+  const highlightedTermId =
+    highlight?.owner === BIBLICAL_TERMS_OWNER ? highlight.cardId : undefined;
 
   const comparativeTexts = comparativeNames
     .map((name) => COMPARATIVE_TEXTS.find((text) => text.shortName === name))
@@ -688,7 +695,12 @@ export function BiblicalTermsPanel() {
   const cursorTermId = shown.some((term) => term.id === cursorId) ? cursorId : shown[0]?.id;
   const cursorTerm = BIBLICAL_TERMS.find((term) => term.id === cursorTermId);
 
-  const openTerm = (termId: string): void => {
+  /**
+   * Highlights a term's occurrences in the project text, under a bar with the term, its actions and
+   * Previous and Next term, and lists them in the tab's drawer. `selectedMatch` keeps an occurrence
+   * selected, as when the occurrences change while the term shows.
+   */
+  const openTerm = (termId: string, selectedMatch?: number): void => {
     const index = shown.findIndex((term) => term.id === termId);
     const neighbour = (by: number) => {
       const term = index < 0 ? undefined : shown[index + by];
@@ -698,10 +710,23 @@ export function BiblicalTermsPanel() {
         openTerm(term.id);
       };
     };
-    showTakeover({
+    const term = findTerm(termId);
+    const matches = term
+      ? termOccurrences(snap, term, verses).map((occurrence) => ({
+          verse: occurrence.verse,
+          ...(occurrence.start !== undefined &&
+            occurrence.end !== undefined && {
+              text: (verses[occurrence.verse - 1] ?? '').slice(occurrence.start, occurrence.end),
+              start: occurrence.start,
+            }),
+        }))
+      : [];
+    showHighlight({
       owner: BIBLICAL_TERMS_OWNER,
       cardId: termId,
-      presentation: 'drawer',
+      matches,
+      selectedMatch:
+        selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
       title: <OccurrencesTitle termId={termId} />,
       actions: <OccurrencesActions termId={termId} />,
       openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
@@ -715,9 +740,19 @@ export function BiblicalTermsPanel() {
         onSelect: neighbour(1),
         disabledReason: 'This is the last term in the list',
       },
-      content: <BiblicalTermOccurrences key={termId} termId={termId} />,
     });
   };
+
+  // An added rendering, a deny or an edited verse changes the occurrences: the highlight follows.
+  const highlightedTerm = highlightedTermId ? findTerm(highlightedTermId) : undefined;
+  const occurrenceKey = highlightedTerm
+    ? JSON.stringify(termOccurrences(snap, highlightedTerm, verses))
+    : '';
+  useEffect(() => {
+    if (highlightedTermId) openTerm(highlightedTermId, highlight?.selectedMatch);
+    // Only a change in the occurrences calls for it; `openTerm` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [occurrenceKey]);
 
   const toggleTerm = (termId: string) => {
     setCursorId(termId);
@@ -1088,8 +1123,16 @@ export function BiblicalTermsPanel() {
   };
 
   return (
-    <div ref={rootRef} className="tw:h-full tw:min-h-0">
+    <div ref={rootRef} className="tw:relative tw:h-full tw:min-h-0">
       {renderTerms(false)}
+      {highlightedTermId && (
+        <TabDrawer
+          title={<OccurrencesTitle termId={highlightedTermId} />}
+          onClose={showProjectText}
+        >
+          <BiblicalTermOccurrences key={highlightedTermId} termId={highlightedTermId} />
+        </TabDrawer>
+      )}
       <BiblicalTermsFullScreen
         isOpen={isFullScreen}
         onClose={() => setIsFullScreen(false)}

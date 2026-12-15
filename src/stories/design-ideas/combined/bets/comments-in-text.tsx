@@ -3,9 +3,10 @@
  * question.
  *
  * - A thread: its header with "Open" (moves it to the thread dialog), every comment (a conflict's
- *   choice in the first), and a reply box with Assign to and Save and resolve / Save. The anchored
- *   words are not quoted again (the text above shows them); when the verse has changed since the
- *   comment was made, "Show original text" reveals them as they were.
+ *   choice in the first), and a reply box with Resolve (Reopen when resolved), Assign to and Save.
+ *   Resolve and Reopen save a typed reply too. The anchored words are not quoted again (the text
+ *   above shows them); when the verse has changed since the comment was made, "Show original text"
+ *   reveals them as they were.
  * - A new comment: its tag, a comment box, Assign to, Cancel and Save.
  *
  * Previous / Next comment, and the way back to the project text, are in the bar the project editor
@@ -16,7 +17,6 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
-  canResolve,
   hasOwnText,
   hasVerseChanged,
   ME,
@@ -31,7 +31,8 @@ import {
   AssignSelect,
   CommentRows,
   ConflictBody,
-  SaveSplit,
+  ResolveButton,
+  SaveButton,
   TagIcon,
   TagIconPicker,
   ThreadHeader,
@@ -50,9 +51,6 @@ const STRINGS = {
   openTooltip: 'Open the thread in a dialog',
   comment: 'Comment',
   cancel: 'Cancel',
-  alreadyResolved: 'This comment is already resolved.',
-  conflictResolve: 'A conflict is resolved by choosing which change to keep.',
-  restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
   showOriginal: 'Show original text',
   originalText: 'Original text:',
   originalTooltip: 'The verse has changed since this comment was made',
@@ -122,8 +120,7 @@ export function NewCommentTitle({ chapter, verse }: { chapter: number; verse: nu
 
 /**
  * A new comment under its verse, its words marked in the text above: its icon, which picks the tag
- * (a tag's template fills an untouched box), the comment, Assign to, Cancel and Save / Save and
- * resolve.
+ * (a tag's template fills an untouched box), the comment, Assign to, Cancel and Save.
  */
 export function InTextNewCommentCard() {
   const live = useCommentsLive();
@@ -174,14 +171,7 @@ export function InTextNewCommentCard() {
           <Button variant="outline" size="sm" className="tw:h-7" onClick={actions.cancelNew}>
             {STRINGS.cancel}
           </Button>
-          <SaveSplit
-            isSmall
-            isResolveFirst={false}
-            saveReason={emptyReason}
-            resolveReason={emptyReason}
-            onSave={() => actions.saveNew(false)}
-            onSaveResolve={() => actions.saveNew(true)}
-          />
+          <SaveButton isSmall reason={emptyReason} onSave={() => actions.saveNew(false)} />
         </div>
       </div>
     </div>
@@ -197,15 +187,9 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   if (!live || !thread) return undefined;
   const { actions } = live;
   const draft = live.drafts[thread.id];
-  const isResolved = thread.status === 'Resolved';
-  const hasReply = !isResolved || !!draft;
   const hasText = hasOwnText(draft?.text, draft?.tagId);
   /** An unsent reply or an edit holds the thread here: Open is disabled. */
   const isHeld = hasText || !!live.edit;
-  let resolveReason: string | undefined;
-  if (isResolved) resolveReason = STRINGS.alreadyResolved;
-  else if (thread.type === 'Conflict') resolveReason = STRINGS.conflictResolve;
-  else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
   const isOriginalShown = originalShownFor === thread.id;
   /** Picking a tag for the reply puts its template in an untouched reply box. */
   const pickReplyTag = (next: number) => {
@@ -306,53 +290,48 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           ) : undefined
         }
       />
-      {hasReply && (
-        <div className="tw:space-y-2 tw:border-t tw:pt-2">
-          <Textarea
-            aria-label={STRINGS.comment}
-            className={`tw:min-h-16 tw:bg-background tw:text-sm ${hasText ? WARNING_BORDER : ''}`}
-            value={draft?.text ?? ''}
-            onChange={(event) =>
-              actions.setDraft(thread.id, { ...draft, text: event.target.value })
+      <div className="tw:space-y-2 tw:border-t tw:pt-2">
+        <Textarea
+          aria-label={STRINGS.comment}
+          className={`tw:min-h-16 tw:bg-background tw:text-sm ${hasText ? WARNING_BORDER : ''}`}
+          value={draft?.text ?? ''}
+          onChange={(event) => actions.setDraft(thread.id, { ...draft, text: event.target.value })}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.altKey) && event.key === 'Enter') {
+              event.preventDefault();
+              actions.saveReply(thread);
             }
-            onKeyDown={(event) => {
-              if ((event.ctrlKey || event.altKey) && event.key === 'Enter') {
-                event.preventDefault();
-                actions.saveReply(thread, false);
-              }
-            }}
+          }}
+        />
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">
+          <ResolveButton
+            isSmall
+            thread={thread}
+            onResolve={() => actions.saveReply(thread, 'resolve')}
+            onReopen={() => actions.saveReply(thread, 'reopen')}
           />
-          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">
-            <AssignSelect
-              isLabelHiddenWhenNarrow
-              id={`comments-in-text-assign-${thread.id}`}
-              value={draft?.assign ?? thread.assignedUser}
-              onChange={(assign) =>
-                actions.setDraft(thread.id, { text: draft?.text ?? '', assign })
-              }
-              isSmall
-            />
-            <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-2">
-              {hasText && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="tw:h-7"
-                  onClick={() => actions.setDraft(thread.id, undefined)}
-                >
-                  {STRINGS.cancel}
-                </Button>
-              )}
-              <SaveSplit
-                isSmall
-                resolveReason={resolveReason}
-                onSave={() => actions.saveReply(thread, false)}
-                onSaveResolve={() => actions.saveReply(thread, true)}
-              />
-            </div>
+          <AssignSelect
+            isLabelHiddenWhenNarrow
+            id={`comments-in-text-assign-${thread.id}`}
+            value={draft?.assign ?? thread.assignedUser}
+            onChange={(assign) => actions.setDraft(thread.id, { text: draft?.text ?? '', assign })}
+            isSmall
+          />
+          <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+            {hasText && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="tw:h-7"
+                onClick={() => actions.setDraft(thread.id, undefined)}
+              >
+                {STRINGS.cancel}
+              </Button>
+            )}
+            <SaveButton isSmall onSave={() => actions.saveReply(thread)} />
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

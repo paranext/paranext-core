@@ -1,7 +1,7 @@
 /**
  * The combined design's project text: Simple's middle column under its editor toolbar. It shows the
- * draft chapter, dimmed around an {@link EditorFocus}, and a bet's {@link EditorTakeover} in its
- * place or, as a drawer, over its end.
+ * draft chapter, dimmed around an {@link EditorFocus} or an {@link EditorHighlight}'s matches, or a
+ * bet's {@link EditorTakeover} in its place.
  */
 import {
   Button,
@@ -17,7 +17,6 @@ import { ArrowDown, ArrowLeft, ArrowUp, X } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -44,8 +43,8 @@ import {
 import {
   type BarTab,
   type EditorActionTarget,
+  type EditorBar,
   type EditorFocus,
-  type EditorTakeover,
   type TextDecoration,
   type TextMark,
   useCombinedEditor,
@@ -54,7 +53,6 @@ import {
 const STRINGS = {
   backToText: 'Back to text',
   close: 'Close',
-  resizeDrawer: 'Drag to resize',
   onlyGenesis: 'This sample project has text only in Genesis and Exodus.',
   styleMenu: 'Styles',
 };
@@ -199,16 +197,22 @@ function rangeOf(text: string, run: { text: string; start?: number }): TextRange
 
 const covers = (range: TextRange, at: number) => at >= range.start && at < range.end;
 
+/** A run of words to mark; an emphasised one (a highlight's selected match) is outlined too. */
+type VerseMark = TextMark & { isEmphasised?: boolean };
+
 /**
  * Draws a verse with its marks (highlighted) and decorations (an icon button before the anchored
  * words, which get a dashed underline). Marks and decorations may overlap.
  */
 function renderVerse(
   text: string,
-  marks: readonly TextMark[],
+  marks: readonly VerseMark[],
   decorations: readonly TextDecoration[],
 ): ReactNode {
-  const markRanges = marks.flatMap((mark) => rangeOf(text, mark) ?? []);
+  const markRanges = marks.flatMap((mark) => {
+    const range = rangeOf(text, mark);
+    return range ? [{ ...range, isEmphasised: !!mark.isEmphasised }] : [];
+  });
   const decorated = decorations.flatMap((decoration) => {
     const range = rangeOf(text, decoration);
     return range ? [{ decoration, range }] : [];
@@ -252,9 +256,16 @@ function renderVerse(
           {run}
         </span>
       );
-    if (markRanges.some((range) => covers(range, at)))
+    const coveringMarks = markRanges.filter((range) => covers(range, at));
+    if (coveringMarks.length > 0)
       run = (
-        <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
+        <mark
+          className={`tw:rounded-sm tw:px-0.5 tw:text-inherit ${
+            coveringMarks.some((range) => range.isEmphasised)
+              ? 'tw:bg-yellow-300 tw:outline-2 tw:outline-offset-1 tw:outline-ring tw:dark:bg-yellow-600'
+              : 'tw:bg-yellow-200 tw:dark:bg-yellow-700/60'
+          }`}
+        >
           {run}
         </mark>
       );
@@ -309,6 +320,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const {
     verses,
     focus,
+    highlight,
     endFocus,
     location,
     textDecorations,
@@ -317,10 +329,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     editorActions,
     isVerseSpotlit,
   } = useCombinedEditor();
-  // A spotlight on the current verse dims the others, the way a focus does, while no focus holds
-  // the editor (a drawer over the text does not count); a dimmed verse shows undimmed under the
-  // pointer, and clicking it moves there.
-  const isSpotlightDimmed = (verse: number) => isVerseSpotlit && !focus && verse !== location.verse;
+  // A spotlight on the current verse dims the others, the way a focus does, while no focus or
+  // highlight holds the editor; a dimmed verse shows undimmed under the pointer, and clicking it
+  // moves there.
+  const isSpotlightDimmed = (verse: number) =>
+    isVerseSpotlit && !focus && !highlight && verse !== location.verse;
+  const selectedMatch =
+    highlight?.selectedMatch === undefined ? undefined : highlight.matches[highlight.selectedMatch];
   const actions = Object.values(editorActions).flat();
   const actionTargetRef = useRef<EditorActionTarget | undefined>(undefined);
   const decorationsInChapter = Object.values(textDecorations)
@@ -424,10 +439,23 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const isDrafted = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
   /** A verse of the draft, a direct child of the chapter's element, with its focus annotation. */
   const renderVerseSpan = (text: string, verse: number, paragraphMarker: string) => {
-    const isSpotlightOnly = isSpotlightDimmed(verse);
-    const isDimmed = isDimmedVerse(verse, focus) || isSpotlightOnly;
+    // A verse dimmed by a highlight or a spotlight shows undimmed under the pointer.
+    const isUndimmedOnHover =
+      isSpotlightDimmed(verse) ||
+      (!!highlight && !highlight.matches.some((match) => match.verse === verse));
+    const isDimmed = isDimmedVerse(verse, focus) || isUndimmedOnHover;
     const isOutsideRange = !isInRange(verse, focus);
-    const marks = focus?.marks?.filter((mark) => mark.verse === verse) ?? [];
+    const highlightMarks: VerseMark[] = (highlight?.matches ?? []).flatMap((match) =>
+      match.verse === verse && match.text
+        ? [{ verse, text: match.text, start: match.start, isEmphasised: match === selectedMatch }]
+        : [],
+    );
+    const marks: readonly VerseMark[] = [
+      ...(focus?.marks?.filter((mark) => mark.verse === verse) ?? []),
+      ...highlightMarks,
+    ];
+    // A selected match with no words to mark outlines its whole verse instead.
+    const isVerseEmphasised = selectedMatch?.verse === verse && !selectedMatch.text;
     const decorations = decorationsInChapter.filter((decoration) => decoration.verse === verse);
     return (
       <Fragment key={verse}>
@@ -441,9 +469,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           }}
           className={`${poetryIndentClassName(paragraphMarker)} ${
             isDimmed
-              ? `tw:opacity-50 tw:transition-opacity ${focus?.isUndimmedOnHover || isSpotlightOnly ? 'tw:hover:opacity-100' : ''}`
+              ? `tw:opacity-50 tw:transition-opacity ${focus?.isUndimmedOnHover || isUndimmedOnHover ? 'tw:hover:opacity-100' : ''}`
               : 'tw:transition-opacity'
-          }`}
+          } ${isVerseEmphasised ? 'tw:rounded-sm tw:outline-2 tw:outline-offset-2 tw:outline-ring' : ''}`}
         >
           {verse > 1 && (
             <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
@@ -677,22 +705,22 @@ export function BarStepButton({
 }
 
 /**
- * The button at the very start of the editor bar: "Back to text" in a takeover's bar (covering or
- * drawer), which ends the takeover and any focus; "Close" in a focus's bar, which ends the focus
- * only (a drawer stays). Its text hides when the bar is narrow, leaving the icon.
+ * The button at the very start of the editor bar: "Back to text" (`isBackToText`, a primary button)
+ * in a takeover's or highlight's bar, which ends it and any focus; "Close" in a focus's bar, which
+ * ends the focus only. Its text hides when the bar is narrow, leaving the icon.
  */
-function BarEndButton({ isCoveringText }: { isCoveringText: boolean }) {
+function BarEndButton({ isBackToText }: { isBackToText: boolean }) {
   const { showProjectText, endFocus } = useCombinedEditor();
-  const label = isCoveringText ? STRINGS.backToText : STRINGS.close;
-  const Icon = isCoveringText ? ArrowLeft : X;
+  const label = isBackToText ? STRINGS.backToText : STRINGS.close;
+  const Icon = isBackToText ? ArrowLeft : X;
   return (
     <Button
-      variant="ghost"
+      variant={isBackToText ? 'default' : 'ghost'}
       size="sm"
       className="tw:h-7 tw:shrink-0 tw:gap-1.5 tw:px-2"
       aria-label={label}
       title={label}
-      onClick={isCoveringText ? showProjectText : endFocus}
+      onClick={isBackToText ? showProjectText : endFocus}
     >
       <Icon className="tw:size-4" />
       <span className="tw:hidden tw:@lg:inline">{label}</span>
@@ -724,200 +752,70 @@ function useParagraphStyles(): ParagraphStyles {
   );
 }
 
-/** A takeover's heading: a button to the tab it came from, or plain text. */
-function TakeoverTitle({ takeover }: { takeover: EditorTakeover }) {
-  if (takeover.openTab)
+/** A bar's heading: a button to the tab its content came from, or plain text. */
+function BarTitle({ bar }: { bar: EditorBar }) {
+  if (bar.openTab)
     return (
-      <BarTitleButton tab={takeover.openTab} className="tw:text-sm tw:font-medium">
-        {takeover.title}
+      <BarTitleButton tab={bar.openTab} className="tw:text-sm tw:font-medium">
+        {bar.title}
       </BarTitleButton>
     );
-  return <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{takeover.title}</div>;
+  return <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{bar.title}</div>;
 }
 
-/** A takeover's Previous and Next, where it has them. */
-function TakeoverSteps({ takeover }: { takeover: EditorTakeover }) {
-  return (
-    <>
-      {takeover.previous && (
-        <BarStepButton
-          direction="previous"
-          label={takeover.previous.label}
-          isDisabled={!takeover.previous.onSelect}
-          disabledReason={takeover.previous.disabledReason}
-          onClick={() => takeover.previous?.onSelect?.()}
-        />
-      )}
-      {takeover.next && (
-        <BarStepButton
-          direction="next"
-          label={takeover.next.label}
-          isDisabled={!takeover.next.onSelect}
-          disabledReason={takeover.next.disabledReason}
-          onClick={() => takeover.next?.onSelect?.()}
-        />
-      )}
-    </>
-  );
-}
-
-/** A takeover's bar: back to the text, its title, its actions, then Previous and Next. */
-function TakeoverBar({ takeover }: { takeover: EditorTakeover }) {
+/** A takeover's or highlight's bar: back to the text, its title, its actions, Previous and Next. */
+function TakeoverBar({ bar }: { bar: EditorBar }) {
   return (
     <div className={BAR_CLASS_NAME}>
-      <BarEndButton isCoveringText />
-      <TakeoverTitle takeover={takeover} />
-      {takeover.actions}
-      <TakeoverSteps takeover={takeover} />
-    </div>
-  );
-}
-
-/** A drawer's least width, in pixels, and its greatest, as a share of the text's width. */
-const DRAWER_MIN_PX = 240;
-const DRAWER_MAX_SHARE = 0.95;
-/** A drawer's width when it opens, as a share of the text's width. */
-const DRAWER_SHARE = 0.8;
-/** A drawer's width while its bet's focus shows in the text beside it, as a share. */
-const DRAWER_PEEK_SHARE = 0.4;
-
-function clampDrawerWidth(share: number, containerWidth: number) {
-  return Math.min(
-    Math.max(share * containerWidth, DRAWER_MIN_PX),
-    DRAWER_MAX_SHARE * containerWidth,
-  );
-}
-
-/** An element's width, kept as it was while the element measures 0 wide (a hidden dock tab). */
-function useElementWidth(element: HTMLElement | undefined) {
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    if (!element) return undefined;
-    const update = (next: number) => {
-      if (next > 0) setWidth(next);
-    };
-    update(element.offsetWidth);
-    const observer = new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? 0));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element]);
-  return width;
-}
-
-/**
- * The project text, and over its end a drawer takeover's content: a panel styled as the
- * platform-bible-react drawer (`direction="right"`), positioned in the text's area under the bars.
- * It is not that drawer itself: Vaul opens it as a modal Radix dialog whatever its `modal` setting,
- * which turns off pointer events on the page, hides the rest of it from assistive technology and
- * traps focus, so the uncovered text would not be usable. Its start edge drags to resize it.
- *
- * While the drawer's bet shows a focus, the drawer narrows to its peek width and the text rewraps
- * in the strip beside it, so the verse in context can be read; it widens again when the focus ends.
- * Each width is kept as a share of the text's width, and resizing changes the one showing.
- */
-function TextWithDrawer({
-  drawer,
-  styles,
-}: {
-  drawer: EditorTakeover | undefined;
-  styles: ParagraphStyles;
-}) {
-  const { focus, showProjectText } = useCombinedEditor();
-  const [container, setContainer] = useState<HTMLDivElement>();
-  const containerWidth = useElementWidth(container);
-  const [share, setShare] = useState(DRAWER_SHARE);
-  const [peekShare, setPeekShare] = useState(DRAWER_PEEK_SHARE);
-  const isPeeking = !!drawer && focus?.owner === drawer.owner;
-  const width = clampDrawerWidth(isPeeking ? peekShare : share, containerWidth);
-
-  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!container) return;
-    event.preventDefault();
-    const grip = event.currentTarget;
-    grip.setPointerCapture(event.pointerId);
-    const setWidthShare = isPeeking ? setPeekShare : setShare;
-    const move = (moveEvent: PointerEvent) => {
-      const box = container.getBoundingClientRect();
-      if (box.width > 0) setWidthShare((box.right - moveEvent.clientX) / box.width);
-    };
-    const end = () => {
-      grip.removeEventListener('pointermove', move);
-      grip.removeEventListener('pointerup', end);
-      grip.removeEventListener('pointercancel', end);
-    };
-    grip.addEventListener('pointermove', move);
-    grip.addEventListener('pointerup', end);
-    grip.addEventListener('pointercancel', end);
-  };
-
-  return (
-    <div
-      // A callback ref: the drawer's width follows this element's, measured once it exists.
-      ref={(element) => setContainer(element ?? undefined)}
-      className="tw:relative tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:overflow-hidden"
-    >
-      {/* Isolated, so the text's own layers (the floating style menu) stay under the drawer. */}
-      <div
-        className="tw:isolate tw:flex tw:min-h-0 tw:flex-1 tw:flex-col"
-        style={{ paddingRight: isPeeking ? width : undefined }}
-      >
-        <ChapterWithFocus styles={styles} />
-      </div>
-      {drawer && (
-        // Escape anywhere in the drawer closes it; the drawer itself takes no input.
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-        <aside
-          data-slot="drawer-content"
-          // The platform-bible-react drawer's own classes for a right-hand drawer, positioned in
-          // this area instead of the window.
-          className="tw:absolute tw:inset-y-0 tw:right-0 tw:flex tw:animate-in tw:flex-col tw:rounded-l-xl tw:border-l tw:bg-popover tw:text-sm tw:text-popover-foreground tw:shadow-lg tw:duration-200 tw:slide-in-from-right"
-          style={{ width }}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || event.defaultPrevented) return;
-            event.preventDefault();
-            showProjectText();
-          }}
-        >
-          {/* The drawer's start edge: drag it to resize the drawer. */}
-          {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-          <div
-            onPointerDown={startResize}
-            title={STRINGS.resizeDrawer}
-            className="tw:absolute tw:inset-y-0 tw:left-0 tw:z-10 tw:w-2 tw:-translate-x-1 tw:cursor-col-resize tw:hover:bg-ring/30"
-          />
-          <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto tw:rounded-l-xl">
-            {drawer.content}
-          </div>
-        </aside>
+      <BarEndButton isBackToText />
+      <BarTitle bar={bar} />
+      {bar.actions}
+      {bar.previous && (
+        <BarStepButton
+          direction="previous"
+          label={bar.previous.label}
+          isDisabled={!bar.previous.onSelect}
+          disabledReason={bar.previous.disabledReason}
+          onClick={() => bar.previous?.onSelect?.()}
+        />
+      )}
+      {bar.next && (
+        <BarStepButton
+          direction="next"
+          label={bar.next.label}
+          isDisabled={!bar.next.onSelect}
+          disabledReason={bar.next.disabledReason}
+          onClick={() => bar.next?.onSelect?.()}
+        />
       )}
     </div>
   );
 }
 
 /**
- * The project text with a takeover's bar and then the focus's bar over it, a covering takeover in
- * its place, or a drawer takeover's content over its end.
+ * The project text under a highlight's bar, then the focus's bar, or a takeover in its place under
+ * the takeover's bar.
  */
 function ProjectTextOrTakeover() {
-  const { takeover, focus } = useCombinedEditor();
+  const { takeover, highlight, focus } = useCombinedEditor();
   const styles = useParagraphStyles();
-  const drawer = takeover?.presentation === 'drawer' ? takeover : undefined;
+  const bar = takeover ?? highlight;
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-      {takeover && <TakeoverBar takeover={takeover} />}
-      {takeover && !drawer ? (
+      {bar && <TakeoverBar bar={bar} />}
+      {takeover ? (
         <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
       ) : (
         <>
           {focus?.toolbar && (
             <div className={BAR_CLASS_NAME}>
-              <BarEndButton isCoveringText={false} />
+              <BarEndButton isBackToText={false} />
               <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
                 {focus.toolbar}
               </div>
             </div>
           )}
-          <TextWithDrawer drawer={drawer} styles={styles} />
+          <ChapterWithFocus styles={styles} />
         </>
       )}
     </div>

@@ -1,8 +1,8 @@
 /**
  * The parts of a comment thread the Comments list, the cards in the text and the thread dialog
  * share: the tag icon, the header (icon, reference, author, assignee, the anchored words in
- * context), the comments, a conflict's choice, the assignee picker and the Save button with its
- * "Save and resolve" menu.
+ * context), the comments, a conflict's choice, the assignee picker, and the Save and Resolve (or
+ * Reopen) buttons.
  */
 import {
   Button,
@@ -44,6 +44,7 @@ import {
   Palette,
   Pencil,
   Recycle,
+  RotateCcw,
   RectangleHorizontal,
   Square,
   Star,
@@ -66,6 +67,7 @@ import {
   ASSIGNEES,
   assigneeLabel,
   canActOnConflict,
+  canResolve,
   CHOOSE_CHANGE,
   type CommentTag,
   type ConflictChoice,
@@ -123,7 +125,10 @@ const STRINGS = {
   assignToTooltip: 'Assign this comment to a user',
   save: 'Save',
   saveAndResolve: 'Save and resolve',
-  saveKeepOpen: 'Save (keep open)',
+  resolve: 'Resolve',
+  reopenThread: 'Reopen',
+  conflictResolve: 'A conflict is resolved by choosing which change to keep.',
+  restrictedResolve: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
   moreWaysToSave: 'More ways to save',
   conflictingChanges: 'Conflicting changes',
   resolvedAutomatically: ' · resolved automatically',
@@ -1203,81 +1208,64 @@ export function AssignSelect({
   );
 }
 
-/**
- * "Save and resolve", with "Save" behind its chevron (or the other way round); a reason disables
- * the one it names.
- */
-export function SaveSplit({
-  saveReason,
-  resolveReason,
+/** Save, disabled with its `reason`. */
+export function SaveButton({
+  reason,
   onSave,
-  onSaveResolve,
   isSmall = false,
-  isResolveFirst = true,
 }: {
-  saveReason?: string;
-  resolveReason?: string;
+  reason?: string;
   onSave: () => void;
-  onSaveResolve: () => void;
   isSmall?: boolean;
-  /**
-   * "Save and resolve" is the button and "Save" is behind its chevron (a reply). False keeps "Save"
-   * first (a new comment, which is not resolved as it is made).
-   */
-  isResolveFirst?: boolean;
 }) {
-  const height = isSmall ? 'tw:h-7' : '';
-  // Where only resolving is refused, a plain Save: there is no other way to save to offer.
-  if (resolveReason && !saveReason && isResolveFirst)
-    return (
-      <Button size="sm" className={height} onClick={onSave}>
+  return (
+    <WithReason reason={reason}>
+      <Button size="sm" className={isSmall ? 'tw:h-7' : ''} disabled={!!reason} onClick={onSave}>
         {STRINGS.save}
       </Button>
+    </WithReason>
+  );
+}
+
+/**
+ * Resolve, at the left of a thread's footer: resolves the thread, saving a typed reply with it. A
+ * resolved thread offers Reopen instead (also saving a typed reply). A conflict is resolved by its
+ * choice, and a restricted tag only by the thread's creator; the button says why it is disabled.
+ */
+export function ResolveButton({
+  thread,
+  onResolve,
+  onReopen,
+  isSmall = false,
+}: {
+  thread: Thread;
+  onResolve: () => void;
+  onReopen: () => void;
+  isSmall?: boolean;
+}) {
+  const height = isSmall ? 'tw:h-7' : '';
+  if (thread.type !== 'Conflict' && thread.status === 'Resolved')
+    return (
+      <Button variant="outline" size="sm" className={height} onClick={onReopen}>
+        <RotateCcw />
+        {STRINGS.reopenThread}
+      </Button>
     );
-  const primary = isResolveFirst
-    ? { label: STRINGS.saveAndResolve, reason: resolveReason, run: onSaveResolve }
-    : { label: STRINGS.save, reason: saveReason, run: onSave };
+  let reason: string | undefined;
+  if (thread.type === 'Conflict') reason = STRINGS.conflictResolve;
+  else if (!canResolve(thread)) reason = STRINGS.restrictedResolve(tagOf(thread.tagId).name);
   return (
-    <div role="group" aria-label={STRINGS.save} className="tw:flex">
-      <WithReason reason={primary.reason}>
-        <Button
-          size="sm"
-          className={`tw:rounded-e-none ${height}`}
-          disabled={!!primary.reason}
-          onClick={primary.run}
-        >
-          {primary.label}
-        </Button>
-      </WithReason>
-      <DropdownMenu>
-        <WithReason reason={saveReason && resolveReason ? saveReason : undefined}>
-          <DropdownMenuTrigger asChild disabled={!!saveReason && !!resolveReason}>
-            <Button
-              size="sm"
-              className={`tw:rounded-s-none tw:border-s tw:border-s-primary-foreground/30 tw:px-1.5 ${height}`}
-              aria-label={STRINGS.moreWaysToSave}
-              title={STRINGS.moreWaysToSave}
-            >
-              <ChevronDown className="tw:size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-        </WithReason>
-        <DropdownMenuContent collisionPadding={8} align="end">
-          {isResolveFirst ? (
-            <WithReason reason={saveReason} className="tw:block">
-              <DropdownMenuItem disabled={!!saveReason} onSelect={onSave}>
-                {STRINGS.saveKeepOpen}
-              </DropdownMenuItem>
-            </WithReason>
-          ) : (
-            <WithReason reason={resolveReason} className="tw:block">
-              <DropdownMenuItem disabled={!!resolveReason} onSelect={onSaveResolve}>
-                {STRINGS.saveAndResolve}
-              </DropdownMenuItem>
-            </WithReason>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+    <WithReason reason={reason}>
+      <Button
+        variant="outline"
+        size="sm"
+        className={height}
+        disabled={!!reason}
+        onClick={onResolve}
+      >
+        <CircleCheck />
+        {STRINGS.resolve}
+      </Button>
+    </WithReason>
   );
 }

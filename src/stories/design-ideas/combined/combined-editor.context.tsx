@@ -3,17 +3,18 @@
  * column).
  *
  * A bet's tab lists cards — Find results, Checking Assistant results, senses, terms, versions.
- * Clicking a card does one of two things to the project editor:
+ * Clicking a card does one of three things to the project editor:
  *
  * - **Focus** ({@link EditorFocus}): the editor keeps the project text but dims (disabled style) every
  *   verse outside the card's range, marks the card's words, and may show a block under the range's
  *   last verse (the Checking Assistant's question). Find and the Checking Assistant use this.
+ * - **Highlight** ({@link EditorHighlight}): the editor keeps the project text, readable and editable,
+ *   with every verse of the chapter that has a match undimmed and its words marked, and the other
+ *   verses dimmed, under a bar like a takeover's. A term's or a sense's occurrences use this.
  * - **Takeover** ({@link EditorTakeover}): the editor shows other content in place of the project text
- *   — an earlier version — under a bar with a close button that brings the project text back. A
- *   takeover can instead be a drawer over the text's end, under the bar (occurrences of a sense or
- *   a term): its owner's focus then shows in the text while the drawer stays open.
+ *   — an earlier version — under a bar with a close button that brings the project text back.
  *
- * Either way, once the editor is back to plain project text the card stays marked as the last one
+ * Each way, once the editor is back to plain project text the card stays marked as the last one
  * selected (a muted background, {@link cardSelectionClassName}), so the user can see where they
  * were.
  */
@@ -90,7 +91,10 @@ export type EditorFocus = {
   endsOnClick: 'anywhere' | 'outsideRange';
 };
 
-/** Previous or Next in a takeover's bar: its label, and what it opens (none at the list's end). */
+/**
+ * Previous or Next in a takeover's or highlight's bar: its label, and what it opens (none at the
+ * list's end).
+ */
 export type TakeoverStep = {
   label: string;
   onSelect: (() => void) | undefined;
@@ -99,29 +103,59 @@ export type TakeoverStep = {
 };
 
 /**
- * Other content replaces the project text until closed: covering it, or in a drawer over its end
- * (see {@link EditorTakeover.presentation}).
+ * The bar at the top of the project editor while a takeover or a highlight shows: Back to text, the
+ * title, the actions, then Previous and Next.
  */
-export type EditorTakeover = {
-  owner: BetId;
-  cardId: string;
-  /**
-   * `'cover'` (the default) shows the content in the project text's place. `'drawer'` shows it in a
-   * resizable drawer over the text's end, under the bar, with the uncovered text still usable, so
-   * the user can move between a list and the text: a focus from the same bet then shows in the text
-   * (the drawer narrowing to let it be read) without closing the drawer.
-   */
-  presentation?: 'cover' | 'drawer';
+export type EditorBar = {
   /** The bar's heading, e.g. "Occurrences of ‘create’ (sense 1)". */
   title: ReactNode;
-  /** Optional controls at the bar's end, before its close button. */
+  /** Optional controls after the title, before Previous and Next. */
   actions?: ReactNode;
   /** Previous and Next at the bar's end, after the title and actions, as in the other bars. */
   previous?: TakeoverStep;
   next?: TakeoverStep;
-  /** The tab the takeover came from: the bar's title is then a button that brings it forward. */
+  /** The tab the bar's content came from: its title is then a button that brings it forward. */
   openTab?: BarTab;
+};
+
+/** Other content replaces the project text until closed. */
+export type EditorTakeover = EditorBar & {
+  owner: BetId;
+  cardId: string;
+  /**
+   * Hides the project editor's own toolbar (☰, undo, redo, layout, lock, ⋮) while the takeover
+   * shows, as for content that is not the project text and that its tools cannot act on.
+   */
+  hidesProjectToolbar?: boolean;
   content: ReactNode;
+};
+
+/**
+ * A verse with a match in a highlight: the verse stays undimmed, and `text` (at character offset
+ * `start` in the verse, or its first occurrence) is marked. Without `text` only the verse shows.
+ */
+export type HighlightMatch = { verse: number; text?: string; start?: number };
+
+/**
+ * Many matches in the current chapter at once, as a list of results shows them: every verse with a
+ * match stays undimmed with its words marked, the other verses are dimmed (undimmed under the
+ * pointer), and the text stays readable and editable. There is no annotation; the bar
+ * ({@link EditorBar}) carries the title, the actions and Previous and Next.
+ *
+ * Show one with {@link CombinedEditorState.showHighlight}; it ends with Back to text
+ * ({@link CombinedEditorState.showProjectText}), or when a focus or a takeover replaces it. A click
+ * in the text does not end it. Selecting one match
+ * ({@link CombinedEditorState.selectHighlightMatch}), as clicking it in the bet's list does, scrolls
+ * the text to it and outlines it while the others stay marked.
+ */
+export type EditorHighlight = EditorBar & {
+  owner: BetId;
+  /** The card that asked for it, e.g. a term; it shows as selected while the highlight lasts. */
+  cardId: string;
+  /** The matches, in the chapter shown in the editor (the draft of Genesis 1). */
+  matches: readonly HighlightMatch[];
+  /** The emphasised match, by its index in {@link EditorHighlight.matches}. */
+  selectedMatch?: number;
 };
 
 /** A dock tab, by its id, and its name for the "Open …" tooltip. */
@@ -168,14 +202,27 @@ type CombinedEditorState = {
   setVerseText: (verse: number, text: string) => void;
   focus: EditorFocus | undefined;
   takeover: EditorTakeover | undefined;
+  highlight: EditorHighlight | undefined;
   showFocus: (focus: EditorFocus) => void;
   showTakeover: (takeover: EditorTakeover) => void;
-  /** Back to plain project text: ends the focus and the takeover, keeping the card as the last one. */
-  showProjectText: () => void;
   /**
-   * Ends the focus only, as a click in the text or the focus bar's Close does: a drawer stays open.
-   * With no drawer it is the same as {@link CombinedEditorState.showProjectText}.
+   * Shows a highlight in place of any focus, takeover or other highlight, and moves the editor to
+   * its selected match (or its first), as {@link CombinedEditorState.goTo} does. Showing the
+   * highlight's own card again updates it, as when its matches change, without moving the editor
+   * unless the selected match changes.
    */
+  showHighlight: (highlight: EditorHighlight) => void;
+  /**
+   * Emphasises one match of the highlight showing, by its index (`undefined` for none), and moves
+   * the editor to it. Only the highlight's owner may call it while the editor is locked.
+   */
+  selectHighlightMatch: (index: number | undefined) => void;
+  /**
+   * Back to plain project text: ends the focus, the takeover or the highlight, keeping the card as
+   * the last one.
+   */
+  showProjectText: () => void;
+  /** Ends the focus only, as a click in the text or the focus bar's Close does. */
   endFocus: () => void;
   /**
    * Closes the focus's annotation only, as a card's own close button does: the marks, the dimming
@@ -218,8 +265,8 @@ type CombinedEditorState = {
   /** Replaces a bet's decorations in the project text. */
   setTextDecorations: (owner: BetId, decorations: readonly TextDecoration[]) => void;
   /**
-   * Set while a bet spotlights the editor's current verse: with no focus or takeover, the other
-   * verses are dimmed, as around a focus.
+   * Set while a bet spotlights the editor's current verse: with no focus, highlight or takeover,
+   * the other verses are dimmed, as around a focus.
    */
   isVerseSpotlit: boolean;
   /** Turns a bet's spotlight on the current verse on or off. */
@@ -380,6 +427,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
   }, []);
   const [focus, setFocus] = useState<EditorFocus | undefined>(undefined);
   const [takeover, setTakeover] = useState<EditorTakeover | undefined>(undefined);
+  const [highlight, setHighlight] = useState<EditorHighlight | undefined>(undefined);
   const [lastCardIds, setLastCardIds] = useState<Partial<Record<BetId, string>>>({});
   const [textDecorations, setAllTextDecorations] = useState<
     Partial<Record<BetId, readonly TextDecoration[]>>
@@ -405,17 +453,22 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     setLastCardIds((ids) => ({ ...ids, [selection.owner]: selection.cardId }));
   }, []);
 
+  /** Moves the editor and the title bar to a verse of the draft, and scrolls the text there. */
+  const moveToDraftVerse = useCallback((verse: number) => {
+    const next = { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse };
+    setLocation(next);
+    setTitleBarRequest({ ...next });
+    setScrollRequest((count) => count + 1);
+  }, []);
   const showFocus = useCallback(
     (next: EditorFocus) => {
       if (isRefused(next.owner)) return;
       // A card from another bet replaces this one: the replaced card stays marked as last.
       if (focus && focus.owner !== next.owner) remember(focus);
-      // The bet's own drawer stays open beside its focus; anything else gives way to it.
-      const isKeptDrawer = takeover?.presentation === 'drawer' && takeover.owner === next.owner;
-      if (takeover && !isKeptDrawer) {
-        remember(takeover);
-        setTakeover(undefined);
-      }
+      if (takeover) remember(takeover);
+      if (highlight) remember(highlight);
+      setTakeover(undefined);
+      setHighlight(undefined);
       setFocus({ ...next, isAnnotationHidden: false });
       setLocation({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: next.range.start });
       setTitleBarRequest({
@@ -424,25 +477,56 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
         verse: next.range.start,
       });
     },
-    [focus, takeover, remember, isRefused],
+    [focus, takeover, highlight, remember, isRefused],
   );
   const showTakeover = useCallback(
     (next: EditorTakeover) => {
       if (isRefused(next.owner)) return;
       if (takeover && takeover.owner !== next.owner) remember(takeover);
       if (focus) remember(focus);
+      if (highlight) remember(highlight);
       setFocus(undefined);
+      setHighlight(undefined);
       setTakeover(next);
     },
-    [focus, takeover, remember, isRefused],
+    [focus, takeover, highlight, remember, isRefused],
+  );
+  const showHighlight = useCallback(
+    (next: EditorHighlight) => {
+      if (isRefused(next.owner)) return;
+      if (highlight && highlight.owner !== next.owner) remember(highlight);
+      if (focus) remember(focus);
+      if (takeover) remember(takeover);
+      setFocus(undefined);
+      setTakeover(undefined);
+      setHighlight(next);
+      // The same card again is an update, as when its matches change: the editor stays put unless
+      // the selected match changes.
+      const isUpdate = highlight?.owner === next.owner && highlight.cardId === next.cardId;
+      if (isUpdate && next.selectedMatch === highlight.selectedMatch) return;
+      const target = next.matches[next.selectedMatch ?? 0];
+      if (target) moveToDraftVerse(target.verse);
+    },
+    [focus, takeover, highlight, remember, isRefused, moveToDraftVerse],
+  );
+  const selectHighlightMatch = useCallback(
+    (index: number | undefined) => {
+      if (!highlight || isRefused(highlight.owner)) return;
+      setHighlight({ ...highlight, selectedMatch: index });
+      const target = index === undefined ? undefined : highlight.matches[index];
+      if (target) moveToDraftVerse(target.verse);
+    },
+    [highlight, isRefused, moveToDraftVerse],
   );
   const showProjectText = useCallback(() => {
     if (isRefused()) return;
     remember(focus);
     remember(takeover);
+    remember(highlight);
     setFocus(undefined);
     setTakeover(undefined);
-  }, [focus, takeover, remember, isRefused]);
+    setHighlight(undefined);
+  }, [focus, takeover, highlight, remember, isRefused]);
   const endFocus = useCallback(() => {
     if (!focus) return;
     if (isRefused()) return;
@@ -473,8 +557,11 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setVerseText,
       focus,
       takeover,
+      highlight,
       showFocus,
       showTakeover,
+      showHighlight,
+      selectHighlightMatch,
       showProjectText,
       endFocus,
       hideFocusAnnotation,
@@ -502,8 +589,11 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setVerseText,
       focus,
       takeover,
+      highlight,
       showFocus,
       showTakeover,
+      showHighlight,
+      selectHighlightMatch,
       showProjectText,
       endFocus,
       hideFocusAnnotation,
@@ -564,8 +654,8 @@ export function useCombinedEditor(): CombinedEditorState {
  * (`'last'`), or neither.
  */
 export function useCardSelection(owner: BetId, cardId: string): CardSelection {
-  const { focus, takeover, lastCardIds } = useCombinedEditor();
-  const current = focus ?? takeover;
+  const { focus, takeover, highlight, lastCardIds } = useCombinedEditor();
+  const current = focus ?? takeover ?? highlight;
   if (current?.owner === owner) return current.cardId === cardId ? 'active' : undefined;
   return lastCardIds[owner] === cardId ? 'last' : undefined;
 }

@@ -249,7 +249,7 @@ function ConnectedUnifiedDesignsApp({
     (scrRef: SerializedVerseRef) => setLocationFromTitleBar(toLocation(scrRef)),
     [setLocationFromTitleBar],
   );
-  const { mainMenuItemsByBet, editorActions, location } = useCombinedEditor();
+  const { mainMenuItemsByBet, editorActions, location, takeover } = useCombinedEditor();
   const betKey = bets.map((bet) => bet.id).join('|');
   const projectEditorMenu = useMemo<ProjectEditorMenu>(() => {
     const actions = Object.values(editorActions).flat();
@@ -302,6 +302,7 @@ function ConnectedUnifiedDesignsApp({
         isHistoryInBookmarkMenu
         projectEditorMenu={projectEditorMenu}
         hasProjectEditorParagraphStyle={false}
+        isProjectEditorToolbarHidden={!!takeover?.hidesProjectToolbar}
         // The project plan belongs to the This verse bet: its stage filter follows the plan.
         titleBarAfterMenusSlot={
           bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined

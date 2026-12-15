@@ -1,8 +1,8 @@
 /**
  * Column 3's Dictionary tab in the Exegetical research bet: the entry of the word clicked in the
  * Source Language Tools, with the senses this verse uses marked "This verse" and the others dimmed.
- * Clicking a sense lists its occurrences in the project window; "All senses" lists every sense's
- * occurrences, grouped by sense.
+ * Clicking a sense highlights its occurrences in the project text and lists them in a drawer over
+ * the tab; "All senses" does so for every sense's occurrences, grouped by sense.
  */
 import { Badge, Button, Separator } from 'platform-bible-react';
 import { ListTree } from 'lucide-react';
@@ -20,7 +20,14 @@ import {
   wordAt,
   type WordLocation,
 } from './exegetical-hebrew.data';
-import { occurrencesCardId, occurrencesTakeover } from './exegetical-occurrences.component';
+import { TabDrawer } from '../combined-tab-drawer.component';
+import {
+  OccurrenceList,
+  occurrencesCardId,
+  occurrencesHighlight,
+  occurrencesTitle,
+  parseOccurrencesCardId,
+} from './exegetical-occurrences.component';
 import { selectWord, useExegeticalState } from './exegetical-store';
 
 const STRINGS = {
@@ -29,10 +36,10 @@ const STRINGS = {
   noEntry: (gloss: string) => `(“${gloss}”) is a small word with no dictionary entry.`,
   senses: 'Senses',
   allSenses: 'All senses',
-  allSensesTitle: 'List the occurrences of every sense in the project window',
+  allSensesTitle: 'Highlight the occurrences of every sense in the project text',
   thisVerse: 'This verse',
   possibleHere: 'Possible here',
-  senseTitle: 'List this sense’s occurrences in the project window',
+  senseTitle: 'Highlight this sense’s occurrences in the project text',
   occurrenceCounts: (inChapter: number, elsewhere: number) =>
     `${inChapter} in Genesis 1 · ${elsewhere} elsewhere`,
   sampleNote: 'Sample entries, simplified for this design.',
@@ -83,7 +90,7 @@ function SenseCard({
   verse: number;
   isNumbered: boolean;
 }) {
-  const { takeover, showTakeover, showProjectText } = useCombinedEditor();
+  const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
   const cardId = occurrencesCardId(lemmaId, sense);
   const selection = useCardSelection('exegetical', cardId);
   const data = LEXICON[lemmaId].senses[sense - 1];
@@ -98,8 +105,8 @@ function SenseCard({
       title={STRINGS.senseTitle}
       aria-pressed={selection === 'active'}
       onClick={() => {
-        if (takeover?.owner === 'exegetical' && takeover.cardId === cardId) showProjectText();
-        else showTakeover(occurrencesTakeover(lemmaId, sense, showTakeover));
+        if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
+        else showHighlight(occurrencesHighlight(lemmaId, sense, showHighlight, verses));
       }}
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
     >
@@ -130,7 +137,7 @@ function SenseCard({
 }
 
 function AllSensesButton({ lemmaId }: { lemmaId: string }) {
-  const { takeover, showTakeover, showProjectText } = useCombinedEditor();
+  const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
   const cardId = occurrencesCardId(lemmaId, undefined);
   const selection = useCardSelection('exegetical', cardId);
   return (
@@ -141,8 +148,8 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
       aria-pressed={selection === 'active'}
       className={`tw:h-7 ${cardSelectionClassName(selection)}`}
       onClick={() => {
-        if (takeover?.owner === 'exegetical' && takeover.cardId === cardId) showProjectText();
-        else showTakeover(occurrencesTakeover(lemmaId, undefined, showTakeover));
+        if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
+        else showHighlight(occurrencesHighlight(lemmaId, undefined, showHighlight, verses));
       }}
     >
       <ListTree className="tw:size-4" />
@@ -211,12 +218,21 @@ function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
 
 export function ExegeticalDictionaryPanel() {
   const { selectedWord } = useExegeticalState();
+  const { highlight, showProjectText } = useCombinedEditor();
+  // The occurrences the project text highlights, listed in a drawer over the tab.
+  const listed =
+    highlight?.owner === 'exegetical' ? parseOccurrencesCardId(highlight.cardId) : undefined;
   return (
-    <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
+    <div className="tw:relative tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       {selectedWord && <VerseWords selected={selectedWord} />}
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-3">
         <SelectedWord selected={selectedWord} />
       </div>
+      {listed && (
+        <TabDrawer title={occurrencesTitle(listed.lemmaId, listed.sense)} onClose={showProjectText}>
+          <OccurrenceList lemmaId={listed.lemmaId} sense={listed.sense} />
+        </TabDrawer>
+      )}
     </div>
   );
 }

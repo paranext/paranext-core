@@ -7,10 +7,10 @@
  *
  * The body scrolls: the thread's anchored words in context (the text is behind the dialog), the
  * original text when the verse has changed, every comment and a conflict's choice, the words a
- * reattach moves it to, and the reply. The footer has Unresolve (a resolved thread), Assign to,
- * Close and Save and resolve / Save. The reply is the same draft the thread's card in the text
- * uses, so it holds the editor where it is until it is saved or discarded; closing with one asks to
- * keep editing or discard it.
+ * reattach moves it to, and the reply. The footer has Resolve (Reopen on a resolved thread) at its
+ * left, then Assign to, Close and Save; Resolve and Reopen save a typed reply too. The reply is the
+ * same draft the thread's card in the text uses, so it holds the editor where it is until it is
+ * saved or discarded; closing with one asks to keep editing or discard it.
  */
 import {
   Button,
@@ -44,7 +44,6 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
   anchorStart,
-  canResolve,
   type ConflictChoice,
   contextAt,
   DEFAULT_LANGUAGE,
@@ -58,7 +57,7 @@ import {
   tagOf,
   type Thread,
 } from './comments-data';
-import { type ReplyDraft, useCommentsLive } from './comments-live.store';
+import { type ReplyDraft, type ReplyOutcome, useCommentsLive } from './comments-live.store';
 import { ReattachDialog } from './comments-reattach';
 import {
   AnchorContext,
@@ -68,7 +67,8 @@ import {
   DiffOptions,
   DiffText,
   readRuns,
-  SaveSplit,
+  ResolveButton,
+  SaveButton,
   TagIcon,
   TagMenu,
   ThreadHeader,
@@ -82,9 +82,6 @@ const STRINGS = {
   originalText: 'Original text:',
   comment: 'Comment',
   close: 'Close',
-  alreadyResolved: 'This comment is already resolved.',
-  conflictResolve: 'A conflict is resolved by choosing which change to keep.',
-  restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
   discardLabel: 'Discard',
   newComment: 'New comment',
   typeFirst: 'Type a comment first.',
@@ -104,7 +101,6 @@ const STRINGS = {
   reattachConflict: 'Conflicts can’t be reattached.',
   reattachNoText: 'Only Genesis 1 has text in this sample.',
   reattachedTo: 'Reattached to:',
-  unresolve: 'Unresolve',
   noOriginal: 'Original verse text not available',
   replyPlaceholder: 'Reply',
 };
@@ -165,7 +161,8 @@ export function CommentThreadDialog({
   isNew?: boolean;
   draft: ReplyDraft | undefined;
   onDraft: (draft: ReplyDraft | undefined) => void;
-  onSave: (resolve: boolean) => void;
+  /** Saves the reply (if any); `outcome` also resolves or reopens the thread. */
+  onSave: (outcome?: ReplyOutcome) => void;
   onSaveChoice: (choice: ConflictChoice) => void;
   onReopen: () => void;
   onClose: () => void;
@@ -193,15 +190,9 @@ export function CommentThreadDialog({
   }, []);
 
   const hasText = hasOwnText(draft?.text, draft?.tagId);
-  const isResolved = thread.status === 'Resolved';
   const tagId = draft?.tagId ?? thread.tagId;
   const tagReason = isNew ? undefined : tagChangeReason(thread);
   const saveReason = isNew && !hasText ? STRINGS.typeFirst : undefined;
-  let resolveReason: string | undefined;
-  if (isNew) resolveReason = saveReason;
-  else if (isResolved) resolveReason = STRINGS.alreadyResolved;
-  else if (thread.type === 'Conflict') resolveReason = STRINGS.conflictResolve;
-  else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
   let reattachReason: string | undefined;
   if (thread.type === 'Conflict') reattachReason = STRINGS.reattachConflict;
   else if (thread.chapter !== 1) reattachReason = STRINGS.reattachNoText;
@@ -342,7 +333,7 @@ export function CommentThreadDialog({
         onKeyDown={(event) => {
           if ((event.ctrlKey || event.altKey) && event.key === 'Enter') {
             event.preventDefault();
-            onSave(false);
+            onSave();
           } else if (event.altKey && event.key.toLowerCase() === 't') {
             event.preventDefault();
             setIsTagMenuOpen(true);
@@ -464,15 +455,12 @@ export function CommentThreadDialog({
           </DialogFooter>
         ) : (
           <DialogFooter className="tw:m-0 tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-t tw:px-3 tw:py-2 tw:sm:justify-start">
-            {isResolved && (
-              <Button
-                variant={draft?.isUnresolved ? 'secondary' : 'outline'}
-                size="sm"
-                aria-pressed={!!draft?.isUnresolved}
-                onClick={() => onDraft({ text: '', ...draft, isUnresolved: !draft?.isUnresolved })}
-              >
-                {STRINGS.unresolve}
-              </Button>
+            {!isNew && (
+              <ResolveButton
+                thread={thread}
+                onResolve={() => onSave('resolve')}
+                onReopen={() => onSave('reopen')}
+              />
             )}
             <AssignSelect
               id={`comments-dialog-assign-${thread.id}`}
@@ -483,13 +471,7 @@ export function CommentThreadDialog({
               <Button variant="outline" size="sm" onClick={requestClose}>
                 {STRINGS.close}
               </Button>
-              <SaveSplit
-                isResolveFirst={!isNew}
-                saveReason={saveReason}
-                resolveReason={resolveReason}
-                onSave={() => onSave(false)}
-                onSaveResolve={() => onSave(true)}
-              />
+              <SaveButton reason={saveReason} onSave={() => onSave()} />
             </div>
           </DialogFooter>
         )}
