@@ -34,8 +34,11 @@ jobs:
           # The label after `||` is the default image: push runs have no inputs, and a dispatch
           # with `macos_runner` left empty falls through to it too.
           - ${{ inputs.macos_runner || 'macos-15' }}
-          # The Ubuntu version must align with the "core" version in electron-builder.json5
-          - ubuntu-22.04
+          # One explicit Ubuntu version for every Linux job. It need not match `snap.base` in
+          # electron-builder.json5: the runner's ICU is kept out of the snap, and the snap check
+          # (assert:snap-metadata) fails any native file that needs a newer glibc, libstdc++ or
+          # C++ ABI version than the base.
+          - ubuntu-26.04
 
     steps:
       - name: Check the dispatched macOS runner label
@@ -203,6 +206,15 @@ jobs:
           # a bad one should fail here rather than be published as a build someone can install.
           npm run assert:snap-metadata
 
+      # The step above reads what is IN the snap; this one installs and starts it, and fails unless
+      # the data provider comes up. The script says why that needs a check of its own. test.yml runs
+      # the same script on pull requests.
+      - name: Start the snap and wait for the data provider
+        id: snap-start
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 90
+        run: ./.erb/scripts/start-snap-and-wait-for-data-provider.sh
+
       # The Linux failures worth debugging leave their evidence outside the build's own
       # output: snapcraft's log holds the real mksquashfs error rather than the bare
       # "mksquashfs call failed:" that reaches the console, and if the kernel ever kills
@@ -287,14 +299,16 @@ jobs:
 
       # `!cancelled()` means this uploads snaps from failed runs as well as passing ones, so the name
       # states which it is: `app-linux` is the build to install, `app-linux-failed` is one to
-      # investigate. Named for the step rather than the check because that step both builds and
-      # checks, so it can also fail before a snap exists — in which case the artifact is empty.
+      # investigate. `-failed` follows two steps. The build step both builds and checks, so it can
+      # fail before a snap exists, and then the artifact is empty. The start step fails when the
+      # snap exists but its data provider never came up -- or, despite its retries, when the snap
+      # store would not supply what installing it needs.
       - name: Upload Linux artifacts
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 90
         uses: actions/upload-artifact@v4
         with:
-          name: app-linux${{ steps.linux-build.outcome == 'failure' && '-failed' || '' }}
+          name: app-linux${{ (steps.linux-build.outcome == 'failure' || steps.snap-start.outcome == 'failure') && '-failed' || '' }}
           path: |
             ./release/build/*.snap
 
