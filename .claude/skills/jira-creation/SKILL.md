@@ -1,6 +1,6 @@
 ---
 name: jira-creation
-description: "[Paratext PT Jira ONLY] Use when creating or drafting a work item (Combined, Sub-task, Dev Task, UX Task, Bug, Epic) in the Paratext `PT` project on paratextstudio.atlassian.net — including writing its title and description so teammates can read it — when searching `PT` for existing, related or duplicate tickets before proposing or creating new ones, or when a newly created issue's description shows empty template headings instead of the text that was written for it. NOT for other Jira sites or projects."
+description: "[Paratext PT Jira ONLY] Use when creating or drafting a work item (Combined, Sub-task, Dev Task, UX Task, Bug, Epic) in the Paratext `PT` project on paratextstudio.atlassian.net — including writing its title and description so teammates can read it — when searching `PT` for existing, related or duplicate tickets before proposing or creating new ones, or when a newly created issue's description shows empty template headings instead of the text that was written for it, or a Bug looks blank in Jira although its text was saved. NOT for other Jira sites or projects."
 allowed-tools: mcp__atlassian__searchJiraIssuesUsingJql, mcp__atlassian__getJiraIssue, mcp__atlassian__discover, mcp__atlassian__executeRead
 ---
 
@@ -135,8 +135,9 @@ Combined have no `description` there either, yet their pages show it. If the use
 ticket that looks blank although its text was saved, the layout has changed again: stop and ask
 which field the page shows.
 
-Never overwrite a body field that already holds text other than the unfilled template; stop and
-report instead. Wherever this skill speaks of an existing ticket's description, on a Bug that means
+Never overwrite a body field that already holds text other than the unfilled template unless the
+user approved that exact edit; otherwise stop and report. Wherever this skill, or a command or
+agent that uses it, speaks of an existing ticket's description, on a Bug that means
 `customfield_10116`.
 
 ## Process
@@ -146,13 +147,14 @@ report instead. Wherever this skill speaks of an existing ticket's description, 
    propose. Then look for **your own recent tickets** — an earlier, interrupted run may have left
    some whose titles no phrase search matches: run
    `project = PT AND reporter = currentUser() AND created >= -14d ORDER BY created DESC` with the
-   same fields, and read each hit. Drop the unrelated ones, as with any noise, but always keep a
+   same fields, and read each hit with `getJiraIssue`, naming both `description` and
+   `customfield_10116` in `fields`. Drop the unrelated ones, as with any noise, but always keep a
    **leftover** — a hit whose body field (see [Which field holds the
    body](#which-field-holds-the-body)) is empty or still an unfilled template. For a Bug that is
    `customfield_10116`, whatever its `description` holds. If a leftover Bug's `description` has
-   the text, propose copying it into `customfield_10116` unchanged. Any other leftover
-   has no body to compare, so match it to a draft by its title and its parent; if no draft clearly
-   matches, show it at the approval step as unmatched and ask. Pick an action for each kept hit from
+   the text, propose copying it into `customfield_10116` unchanged. Any other leftover has no body
+   to compare, so match it to a draft by its title and its parent; if no draft clearly matches,
+   show it at the approval step as unmatched and ask. Pick an action for each kept hit from
    [Acting on what the search found](#acting-on-what-the-search-found).
 2. **Draft the full ticket locally**, before any create call, following
    [Writing tickets people can read](#writing-tickets-people-can-read): plain title, a top
@@ -293,9 +295,11 @@ open, in progress, or done. Read-only throughout.
 - **Follow parents down.** A hit on a Combined or Epic makes its children candidates too:
   `project = PT AND parent = PT-XXXX`.
 - **Read before calling a duplicate.** `text ~` also matches a passing mention in a comment.
-  Open each plausible hit with `getJiraIssue` and compare its scope before classifying it; for its
-  links to other tickets, read it through `executeRead` with `view: "evidence"`, which returns
-  `fields.issuelinks`.
+  Open each plausible hit with `getJiraIssue`, naming both `description` and `customfield_10116`
+  in `fields` — a Bug's text is in the second, and its `description` can be an empty template (see
+  [Which field holds the body](#which-field-holds-the-body)) — and compare its scope before
+  classifying it; for its links to other tickets, read it through `executeRead` with
+  `view: "evidence"`, which returns `fields.issuelinks`.
 - **Classify every kept hit** against the tickets you're proposing (a search made before any are
   drafted, like the `pt10-reuse-scout` sweep, records what each hit covers instead):
   - **duplicate** or **overlap** — an *open* ticket (To Do or In Progress) with the same scope as
@@ -326,8 +330,9 @@ the existing ticket, and ask what they want.
 | What the search found | Action |
 | --- | --- |
 | Related, overlapping, or prior work | Link it — `Relates`, or `Blocks` when one has to land first — and also name it in the ticket text, under Dependencies or the closest heading, saying what it is. |
-| A ticket already under the chosen parent that matches a draft | It is that work item's ticket. Nothing to move or create; if it is a leftover (Process step 1), see the next row. |
-| A leftover (Process step 1) matching a draft — typically left by an earlier run that stopped between create and fill | **Fill it** instead of creating a twin: propose the cold-read draft as an edit of that ticket, shown in full at the approval step, and fill it as Process steps 8–11 describe once the user says yes. If it sits under a different parent than the chosen one — say the user turned down the earlier run's parent — propose moving it as well, in the same row. Show who created it and when, so the user can tell their own leftover from a teammate's ticket. |
+| A ticket already under the chosen parent that matches a draft | It is that work item's ticket. Nothing to move or create; if it is a leftover (Process step 1), see the next two rows. |
+| A leftover Bug (Process step 1) whose text is in `description` but missing from `customfield_10116` | **Copy its own text** into `customfield_10116` unchanged; never replace it with a draft. Show the text, who created the ticket and when at the approval step, and verify the copy as in Process step 11. If it matches a draft, it is that work item's ticket: create no twin, and propose any facts the draft adds as a separate edit. |
+| Any other leftover (Process step 1) matching a draft — typically left by an earlier run that stopped between create and fill | **Fill it** instead of creating a twin: propose the cold-read draft as an edit of that ticket, shown in full at the approval step, and fill it as Process steps 8–11 describe once the user says yes. If it sits under a different parent than the chosen one — say the user turned down the earlier run's parent — propose moving it as well, in the same row. Show who created it and when, so the user can tell their own leftover from a teammate's ticket. |
 | An open duplicate in the To Do category, unassigned, that is already a Sub-task | **Move** it under the new parent instead of creating a twin: `editJiraIssue` setting its parent, then re-read its parent to confirm. If Jira refuses or the parent didn't change, show the user and ask. |
 | An open duplicate in the To Do category, unassigned, that is a standard issue (Combined, Dev Task, Bug, …) | **Convert** it into a Sub-task under the new parent — see [Converting a duplicate](#converting-a-duplicate). It keeps its key, text, comments, history, watchers and links, and becomes that work item's ticket. |
 | An open duplicate that is in progress or assigned to someone | Never move work someone owns. Create no ticket for that work: link the existing ticket to the new parent with `Relates`, flag it in the approval table, and treat it as that work's ticket. The user may still choose to move it. |
@@ -369,9 +374,11 @@ lacks, propose an edit of its description at the approval step: the complete new
 the [writing rules](#writing-tickets-people-can-read), keeping everything the ticket already says.
 It is a separate item the user approves on its own.
 
-**A converted Bug needs its text moved.** A Sub-task's page shows `description`, but the Bug's text
-is in `customfield_10116`. Propose, at the approval step, an edit that copies it into
-`description`, and make that edit right after the conversion is confirmed.
+**A converted Bug needs its text moved.** A Sub-task's page shows `description`, but the Bug's
+current text is in `customfield_10116`. At the approval step, propose one edit of `description`:
+the `customfield_10116` text plus any facts the draft adds. A Bug created before 2026-12-03 also has
+text in `description`, which may be out of date: compare the two and show the user any difference.
+Make the edit right after the conversion is confirmed.
 
 **Link direction.** `createJiraIssueLink` (through `discover` → `executeWrite`) takes `linkType`,
 `inwardIssue` and `outwardIssue`, and reads *inwardIssue — outward wording — outwardIssue*:
