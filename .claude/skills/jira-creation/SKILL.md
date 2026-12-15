@@ -107,11 +107,12 @@ The field to write depends on the issue type, not on where the template landed:
 | Issue type | Write the body to | Leave alone |
 |---|---|---|
 | **Bug** | `customfield_10116` ("Bug Task Description") | `description` |
-| Usability Defect | Ask the user which field its page shows (see below) | — |
+| Usability Defect | Ask the user first which field its page shows (see below) | — |
 | Every other type | `description` | `customfield_10116` |
 
 - **A Bug's page does not show `description`.** It was removed from Bugs on 2026-12-03, right
-  after a one-time migration copied every existing Bug's text into "Bug Task Description". Nothing
+  after a one-time migration copied every existing Bug's text into "Bug Task Description" (the
+  changelog of an older Bug, such as PT-5036, shows "Automation for Jira" making the copy). Nothing
   copies it for new Bugs, so a Bug whose text is only in `description` looks blank to the team even
   though the text was saved.
 - **On a Bug created through the API, the template still lands in `description`**, and
@@ -123,7 +124,9 @@ The field to write depends on the issue type, not on where the template landed:
   types also have a "Dev Task Description", "UX Task Description" or "Combined Task Description"
   field; as of 2026-12-15 their bodies are still kept in `description`.
 - **Usability Defect** has "Bug Task Description" and no `description` on its create screen, like
-  Bug, but no ticket of that type existed on 2026-12-15 to check.
+  Bug, but no ticket of that type existed on 2026-12-15 to check. Ask only before writing to one.
+  When reading one, don't ask: its body is whichever of the two fields has text other than the
+  unfilled template, or both if both do.
 - **Custom fields come back only when named.** Ask for `customfield_10116` in `fields`; v2 returns
   it under `fields.customFields`, keyed by its name — `"Bug Task Description": { "id":
   "customfield_10116", "value": … }`, with `value` missing when the field is empty. The responses
@@ -137,8 +140,9 @@ which field the page shows.
 
 Never overwrite a body field that already holds text other than the unfilled template unless the
 user approved that exact edit; otherwise stop and report. Wherever this skill, or a command or
-agent that uses it, speaks of an existing ticket's description, on a Bug that means
-`customfield_10116`.
+agent that uses it, speaks of an existing ticket's description, on a ticket that stays a Bug that
+means `customfield_10116`. The exception is a Bug being converted into a Sub-task: see
+[Converting a duplicate](#converting-a-duplicate).
 
 ## Process
 
@@ -177,8 +181,9 @@ agent that uses it, speaks of an existing ticket's description, on a Bug that me
      and a final yes will follow — and any proposed edit of its description in full.
 
    Get an explicit yes before any write, and a separate yes for each conversion and each edit of
-   someone else's ticket — a general go-ahead covers neither. These post to the team's board under
-   the user's name, and MCP cannot delete them.
+   someone else's ticket — a general go-ahead covers neither. The yes to converting a Bug also
+   covers moving its text (see [Converting a duplicate](#converting-a-duplicate)). These post to the
+   team's board under the user's name, and MCP cannot delete them.
 5. **Resolve the target.** Pass `cloudId: "paratextstudio.atlassian.net"` (the hostname is
    accepted; don't hard-code a UUID). Confirm the issue type name with
    `listJiraProjectIssueTypesMetadata` for project `PT`, and the fields you may set at create
@@ -374,11 +379,21 @@ lacks, propose an edit of its description at the approval step: the complete new
 the [writing rules](#writing-tickets-people-can-read), keeping everything the ticket already says.
 It is a separate item the user approves on its own.
 
-**A converted Bug needs its text moved.** A Sub-task's page shows `description`, but the Bug's
-current text is in `customfield_10116`. At the approval step, propose one edit of `description`:
-the `customfield_10116` text plus any facts the draft adds. A Bug created before 2026-12-03 also has
-text in `description`, which may be out of date: compare the two and show the user any difference.
-Make the edit right after the conversion is confirmed.
+**Converting a Bug includes moving its text.** A Sub-task's page shows `description`, but the Bug's
+current text is in `customfield_10116`, so without the move the Sub-task looks blank or shows
+out-of-date text. Show the conversion and the complete new `description` together, and ask for one
+yes that covers both. **If the user declines moving the text, don't convert**: apply the
+decline rule above.
+
+- The new `description` is the `customfield_10116` text. A Bug created before 2026-12-03 also has
+  text in `description`, which may be out of date: compare the two and show the user any difference.
+- Facts the draft adds still need their own yes. If the user approves them, put them in the same
+  edit; if not, move the text without them.
+- Make the edit right after the conversion is confirmed, and verify it in `description` as in
+  Process step 11.
+- If `customfield_10116` has no text of its own, there is nothing to move.
+- All of this applies to a Usability Defect whose text is in `customfield_10116` too. Don't ask which
+  field its page shows: the edit goes to the Sub-task's `description`.
 
 **Link direction.** `createJiraIssueLink` (through `discover` → `executeWrite`) takes `linkType`,
 `inwardIssue` and `outwardIssue`, and reads *inwardIssue — outward wording — outwardIssue*:
