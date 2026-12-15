@@ -483,6 +483,8 @@ global.webViewComponent = function ManageBooksWebView({
   // Keep the dock-tab title (and projectId) in step with the selected project.
   // Built from the same localize key `manage-books.web-view-provider.ts` uses for
   // the initial title, so the title does not change shape on a project switch.
+  // The effect sets the title, rather than the hook, so that `projectId` changes in the same
+  // update and a failed update is logged.
   const tabTitle = useLocalizedProjectTitle({
     localizeKey: MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY,
     projectId,

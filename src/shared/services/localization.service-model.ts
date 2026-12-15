@@ -168,8 +168,7 @@ export type LocalizedProjectTitleOptions = {
   projectId: string;
   /**
    * Values for any other `{key}` placeholders in the format. A `projectName` entry is ignored in
-   * favor of the project's name. `useLocalizedProjectTitle` treats an `undefined` value as still
-   * loading and gives no title until it arrives.
+   * favor of the project's name.
    */
   replacements?: { [key: string]: unknown };
   /**

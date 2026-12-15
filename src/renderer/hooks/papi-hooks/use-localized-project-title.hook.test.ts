@@ -132,18 +132,6 @@ describe('useLocalizedProjectTitle', () => {
     expect(result.current).toBeUndefined();
   });
 
-  it('returns undefined while a replacement is undefined', () => {
-    mockTitleFormat('{commentListTitle}: {projectName}');
-    const { result } = renderHook(() =>
-      useLocalizedProjectTitle({
-        localizeKey: TITLE_KEY,
-        projectId: 'abc123',
-        replacements: { commentListTitle: undefined },
-      }),
-    );
-    expect(result.current).toBeUndefined();
-  });
-
   it("sets the tab's title when given updateWebViewDefinition", () => {
     const updateWebViewDefinition = vi.fn(() => true);
     const { rerender } = renderHook(() =>
@@ -160,6 +148,20 @@ describe('useLocalizedProjectTitle', () => {
     expect(updateWebViewDefinition).toHaveBeenLastCalledWith({
       title: 'Character Inventory: WEB2',
     });
+  });
+
+  it("sets the tab's title to the project id when the project's data provider is unavailable", () => {
+    vi.mocked(useProjectDataProviderState).mockReturnValue({ status: 'unavailable' });
+    mockProjectName('', true);
+    const updateWebViewDefinition = vi.fn(() => true);
+    renderHook(() =>
+      useLocalizedProjectTitle({
+        localizeKey: TITLE_KEY,
+        projectId: 'abc123',
+        updateWebViewDefinition,
+      }),
+    );
+    expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Character Inventory: abc123' });
   });
 
   it("leaves the tab's title alone while the title loads", () => {

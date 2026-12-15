@@ -11,3 +11,6 @@ export const INVENTORY_TITLE_KEYS = {
   'platformScripture.markersInventory': '%webView_markersInventory_title%',
   'platformScripture.punctuationInventory': '%webView_punctuationInventory_title%',
 } as const satisfies Record<string, LocalizeKey>;
+
+/** The web view type of one of the inventories */
+export type InventoryWebViewType = keyof typeof INVENTORY_TITLE_KEYS;

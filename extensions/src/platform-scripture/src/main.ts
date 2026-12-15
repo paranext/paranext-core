@@ -26,7 +26,6 @@ import {
   notifyCheckResultsInvalidated,
 } from './checks/check-aggregator.service';
 import { checkHostingService } from './checks/extension-host-check-runner.service';
-import { INVENTORY_TITLE_KEYS } from './inventory.model';
 import { InventoryWebViewOptions, InventoryWebViewProvider } from './inventory.web-view-provider';
 import {
   MANAGE_BOOKS_CREATE_INTENT_FLOAT_SIZE,
@@ -660,19 +659,13 @@ export async function activate(context: ExecutionActivationContext) {
     );
 
   const characterInventoryWebViewProvider = new InventoryWebViewProvider(
-    INVENTORY_TITLE_KEYS[characterInventoryWebViewType],
     characterInventoryWebViewType,
   );
   const repeatedWordsInventoryWebViewProvider = new InventoryWebViewProvider(
-    INVENTORY_TITLE_KEYS[repeatedWordsInventoryWebViewType],
     repeatedWordsInventoryWebViewType,
   );
-  const markersInventoryWebViewProvider = new InventoryWebViewProvider(
-    INVENTORY_TITLE_KEYS[markersInventoryWebViewType],
-    markersInventoryWebViewType,
-  );
+  const markersInventoryWebViewProvider = new InventoryWebViewProvider(markersInventoryWebViewType);
   const punctuationInventoryWebViewProvider = new InventoryWebViewProvider(
-    INVENTORY_TITLE_KEYS[punctuationInventoryWebViewType],
     punctuationInventoryWebViewType,
   );
   const checksSidePanelWebViewProvider = new ChecksSidePanelWebViewProvider();

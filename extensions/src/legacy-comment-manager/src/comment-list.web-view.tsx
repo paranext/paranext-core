@@ -203,10 +203,9 @@ global.webViewComponent = function CommentListWebView({
   const [baseTitleStrings, isBaseTitleLoading] = useLocalizedStrings(COMMENT_LIST_TITLE_KEYS);
   useLocalizedProjectTitle({
     localizeKey: COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
-    projectId,
-    replacements: {
-      commentListTitle: isBaseTitleLoading ? undefined : baseTitleStrings[COMMENT_LIST_TITLE_KEY],
-    },
+    // Holds the title until the base title it contains has loaded
+    projectId: isBaseTitleLoading ? undefined : projectId,
+    replacements: { commentListTitle: baseTitleStrings[COMMENT_LIST_TITLE_KEY] },
     updateWebViewDefinition,
   });
 

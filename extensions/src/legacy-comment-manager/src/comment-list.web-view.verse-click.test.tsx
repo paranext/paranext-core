@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => {
     selectRange: ReturnType<typeof vi.fn>;
   } = { selectRange: vi.fn() };
   const useLocalizedProjectTitle =
-    vi.fn<(options: { replacements?: { [key: string]: unknown } }) => string | undefined>();
+    vi.fn<(options: { projectId: string | undefined }) => string | undefined>();
   return { commentThreads, state, useLocalizedProjectTitle };
 });
 
@@ -180,7 +180,7 @@ describe('tab title', () => {
     renderList();
 
     const [options] = mocks.useLocalizedProjectTitle.mock.calls[0];
-    expect(options.replacements).toHaveProperty('commentListTitle', undefined);
+    expect(options).toHaveProperty('projectId', undefined);
   });
 });
 

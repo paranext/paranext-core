@@ -12119,8 +12119,7 @@ declare module 'shared/services/localization.service-model' {
     projectId: string;
     /**
      * Values for any other `{key}` placeholders in the format. A `projectName` entry is ignored in
-     * favor of the project's name. `useLocalizedProjectTitle` treats an `undefined` value as still
-     * loading and gives no title until it arrives.
+     * favor of the project's name.
      */
     replacements?: {
       [key: string]: unknown;
@@ -12784,6 +12783,10 @@ declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
    * changes. Leave it out to set the title yourself, for example to add to it or to update other
    * properties in the same call.
    *
+   * If the first lookup of the project's data provider fails, the title shows the project id, even on
+   * a tab that was restored with a saved title. The lookup is not retried until the WebView reloads
+   * or its project changes (PT-4515).
+   *
    * This is the WebView counterpart of `papi.localization.getLocalizedProjectTitle`, which a WebView
    * provider uses to give the tab its title on open. It takes the same options, except `locales` (the
    * title follows the interface languages), `savedWebView` (a WebView reads its project's name live,
@@ -12803,8 +12806,8 @@ declare module 'renderer/hooks/papi-hooks/use-localized-project-title.hook' {
    * ```
    *
    * @param options What to title; see `LocalizedProjectTitleOptions`. With no `projectId` there is no
-   *   title. A replacement whose value is `undefined` counts as still loading, so there is no title
-   *   until it arrives. The options need not be stable: changing `replacements` triggers no lookups.
+   *   title, so leave it `undefined` while a replacement is still loading. The options need not be
+   *   stable: changing `replacements` triggers no lookups.
    * @returns The formatted title, or `undefined` while loading or with no `projectId`; keep the
    *   current title until it is defined.
    */
@@ -14759,6 +14762,7 @@ declare module '@papi/core' {
     GetWebViewOptions,
     OpenWebViewOptions,
     SavedWebViewDefinition,
+    UpdateWebViewDefinition,
     UseWebViewStateHook,
     UseWebViewScrollGroupScrRefHook,
     WebViewContentType,

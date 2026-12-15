@@ -16,6 +16,10 @@ import { useEffect, useMemo } from 'react';
  * changes. Leave it out to set the title yourself, for example to add to it or to update other
  * properties in the same call.
  *
+ * If the first lookup of the project's data provider fails, the title shows the project id, even on
+ * a tab that was restored with a saved title. The lookup is not retried until the WebView reloads
+ * or its project changes (PT-4515).
+ *
  * This is the WebView counterpart of `papi.localization.getLocalizedProjectTitle`, which a WebView
  * provider uses to give the tab its title on open. It takes the same options, except `locales` (the
  * title follows the interface languages), `savedWebView` (a WebView reads its project's name live,
@@ -35,8 +39,8 @@ import { useEffect, useMemo } from 'react';
  * ```
  *
  * @param options What to title; see `LocalizedProjectTitleOptions`. With no `projectId` there is no
- *   title. A replacement whose value is `undefined` counts as still loading, so there is no title
- *   until it arrives. The options need not be stable: changing `replacements` triggers no lookups.
+ *   title, so leave it `undefined` while a replacement is still loading. The options need not be
+ *   stable: changing `replacements` triggers no lookups.
  * @returns The formatted title, or `undefined` while loading or with no `projectId`; keep the
  *   current title until it is defined.
  */
@@ -60,13 +64,10 @@ export function useLocalizedProjectTitle({
   const [localizedStrings, isLocalizedStringsLoading] = useLocalizedStrings(localizeKeys);
   const titleFormat = localizedStrings[localizeKey];
 
-  const isReplacementLoading =
-    replacements !== undefined && Object.values(replacements).some((value) => value === undefined);
-
   let title: string | undefined;
   // `titleFormat` is missing for one render after `localizeKey` changes, while the strings still
   // belong to the previous key
-  if (projectId && titleFormat && !isLocalizedStringsLoading && !isReplacementLoading) {
+  if (projectId && titleFormat && !isLocalizedStringsLoading) {
     if (pdpState.status === 'unavailable')
       title = formatProjectTitle(titleFormat, projectId, undefined, replacements);
     else if (pdpState.status === 'ready' && !isProjectNameLoading)
