@@ -9,8 +9,8 @@
  * original text when the verse has changed, every comment and a conflict's choice, the words a
  * reattach moves it to, and the reply. The footer has Resolve (Reopen on a resolved thread) at its
  * left, then Assign to, Close and Save; Resolve and Reopen save a typed reply too. The reply is the
- * same draft the thread's card in the text uses, so it holds the editor where it is until it is
- * saved or discarded; closing with one asks to keep editing or discard it.
+ * same draft the thread's card in the text uses; closing with one asks to keep editing or discard
+ * it.
  */
 import {
   Button,
@@ -68,6 +68,7 @@ import {
   DiffText,
   readRuns,
   ResolveButton,
+  replySaveReason,
   SaveButton,
   TagIcon,
   TagMenu,
@@ -192,7 +193,9 @@ export function CommentThreadDialog({
   const hasText = hasOwnText(draft?.text, draft?.tagId);
   const tagId = draft?.tagId ?? thread.tagId;
   const tagReason = isNew ? undefined : tagChangeReason(thread);
-  const saveReason = isNew && !hasText ? STRINGS.typeFirst : undefined;
+  let saveReason: string | undefined;
+  if (isNew) saveReason = hasText ? undefined : STRINGS.typeFirst;
+  else saveReason = replySaveReason(thread, draft);
   let reattachReason: string | undefined;
   if (thread.type === 'Conflict') reattachReason = STRINGS.reattachConflict;
   else if (thread.chapter !== 1) reattachReason = STRINGS.reattachNoText;
@@ -333,7 +336,7 @@ export function CommentThreadDialog({
         onKeyDown={(event) => {
           if ((event.ctrlKey || event.altKey) && event.key === 'Enter') {
             event.preventDefault();
-            onSave();
+            if (!saveReason) onSave();
           } else if (event.altKey && event.key.toLowerCase() === 't') {
             event.preventDefault();
             setIsTagMenuOpen(true);

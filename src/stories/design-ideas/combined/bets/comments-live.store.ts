@@ -52,10 +52,10 @@ export type CommentRequestToSave = {
   isUnresolved?: boolean;
 };
 
-/** What the cards and the bar can do; each runs against the bet's current state. */
 /** What saving a reply also does to its thread. */
 export type ReplyOutcome = 'resolve' | 'reopen';
 
+/** What the cards and the bar can do; each runs against the bet's current state. */
 export type CommentsActions = {
   setDraft: (threadId: string, draft: ReplyDraft | undefined) => void;
   /** Saves the reply (if any); `outcome` also resolves or reopens the thread. */
@@ -88,8 +88,6 @@ export type CommentsLive = {
   newComment: NewCommentDraft | undefined;
   /** The comment being edited in place, if one is. */
   edit: CommentEdit | undefined;
-  /** Whether unsent text (a reply, a new comment or an edit) holds the editor where it is. */
-  isReplyPending: boolean;
   actions: CommentsActions;
 };
 

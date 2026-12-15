@@ -27,6 +27,7 @@ import {
   occurrencesHighlight,
   occurrencesTitle,
   parseOccurrencesCardId,
+  ScopeToggle,
 } from './exegetical-occurrences.component';
 import { selectWord, useExegeticalState } from './exegetical-store';
 
@@ -235,7 +236,11 @@ export function ExegeticalDictionaryPanel() {
         <SelectedWord selected={selectedWord} />
       </div>
       {listed && (
-        <TabDrawer title={occurrencesTitle(listed.lemmaId, listed.sense)} onClose={showProjectText}>
+        <TabDrawer
+          title={occurrencesTitle(listed.lemmaId, listed.sense)}
+          actions={<ScopeToggle />}
+          onClose={showProjectText}
+        >
           <OccurrenceList lemmaId={listed.lemmaId} sense={listed.sense} />
         </TabDrawer>
       )}

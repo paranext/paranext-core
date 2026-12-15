@@ -32,13 +32,13 @@ import {
   CommentRows,
   ConflictBody,
   ResolveButton,
+  replySaveReason,
   SaveButton,
   TagIcon,
   TagIconPicker,
   ThreadHeader,
   ThreadIcon,
   WARNING_BORDER,
-  WithReason,
 } from './comments-thread';
 import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
 
@@ -60,7 +60,6 @@ const STRINGS = {
   newComment: (chapter: number, verse: number) =>
     `New comment — ${PROJECT} ${refLabel(chapter, verse)}`,
   emptyNew: 'Type a comment first.',
-  replyPending: 'Save or clear your reply first.',
   noOtherComments: 'No other comments in this list.',
 };
 
@@ -73,8 +72,7 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
   // filter no longer lists (just resolved, say) steps to the list's ends.
   const at = listedIds.indexOf(threadId);
   let disabledReason: string | undefined;
-  if (live.isReplyPending) disabledReason = STRINGS.replyPending;
-  else if (listedIds.every((id) => id === threadId)) disabledReason = STRINGS.noOtherComments;
+  if (listedIds.every((id) => id === threadId)) disabledReason = STRINGS.noOtherComments;
   const isDisabled = !!disabledReason;
   const step = (by: 1 | -1) => {
     let index: number;
@@ -188,8 +186,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   const { actions } = live;
   const draft = live.drafts[thread.id];
   const hasText = hasOwnText(draft?.text, draft?.tagId);
-  /** An unsent reply or an edit holds the thread here: Open is disabled. */
-  const isHeld = hasText || !!live.edit;
+  const saveReason = replySaveReason(thread, draft);
   const isOriginalShown = originalShownFor === thread.id;
   /** Picking a tag for the reply puts its template in an untouched reply box. */
   const pickReplyTag = (next: number) => {
@@ -228,30 +225,25 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
         }
       >
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1">
-          <WithReason reason={isHeld ? STRINGS.replyPending : undefined}>
-            <button
-              type="button"
-              title={STRINGS.openTooltip}
-              disabled={isHeld}
-              className="tw:text-sm tw:text-primary tw:underline tw:underline-offset-2 tw:disabled:pointer-events-none tw:disabled:opacity-50"
-              onClick={() => actions.popOut(thread)}
-            >
-              {STRINGS.open}
-            </button>
-          </WithReason>
-          <WithReason reason={isHeld ? STRINGS.replyPending : undefined}>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="tw:size-6"
-              aria-label={STRINGS.close}
-              title={STRINGS.close}
-              disabled={isHeld}
-              onClick={hideFocusAnnotation}
-            >
-              <X className="tw:size-4" />
-            </Button>
-          </WithReason>
+          <Button
+            variant="outline"
+            size="sm"
+            className="tw:h-6 tw:px-2"
+            title={STRINGS.openTooltip}
+            onClick={() => actions.popOut(thread)}
+          >
+            {STRINGS.open}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="tw:size-6"
+            aria-label={STRINGS.close}
+            title={STRINGS.close}
+            onClick={hideFocusAnnotation}
+          >
+            <X className="tw:size-4" />
+          </Button>
         </span>
       </ThreadHeader>
       {hasVerseChanged(thread, verses) &&
@@ -299,7 +291,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.altKey) && event.key === 'Enter') {
               event.preventDefault();
-              actions.saveReply(thread);
+              if (!saveReason) actions.saveReply(thread);
             }
           }}
         />
@@ -328,7 +320,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
                 {STRINGS.cancel}
               </Button>
             )}
-            <SaveButton isSmall onSave={() => actions.saveReply(thread)} />
+            <SaveButton isSmall reason={saveReason} onSave={() => actions.saveReply(thread)} />
           </div>
         </div>
       </div>

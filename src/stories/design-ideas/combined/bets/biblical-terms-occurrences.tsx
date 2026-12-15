@@ -1,10 +1,10 @@
 /**
  * A Biblical term's occurrences, listed in a drawer over the Biblical terms tab while the project
  * text highlights them: each rendering found in the chapter on its own row, and each verse with no
- * rendering (missing, or denied), with its status, its reference and its text with that occurrence
- * marked. Words selected in a verse can be added as a rendering, and a missing verse can be denied
- * as not needing the term. Right-clicking a verse inserts a note on it, or shows its comments, in
- * Comments.
+ * rendering (missing, or denied), with its status, its reference and the words around that
+ * occurrence, marked. Words selected in a verse can be added as a rendering, and a missing verse
+ * can be denied as not needing the term. Right-clicking a verse inserts a note on it, or shows its
+ * comments, in Comments.
  */
 import {
   Badge,
@@ -18,6 +18,7 @@ import {
 import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
+import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
@@ -67,20 +68,6 @@ const STRINGS = {
 
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
-
-/** The verse text with one occurrence's rendering, if it has one, in a `mark`. */
-function MarkedVerse({ text, start, end }: { text: string; start?: number; end?: number }) {
-  if (start === undefined || end === undefined) return text;
-  return (
-    <>
-      {text.slice(0, start)}
-      <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
-        {text.slice(start, end)}
-      </mark>
-      {text.slice(end)}
-    </>
-  );
-}
 
 /**
  * Add rendering: the words selected in a verse of the occurrences become a rendering of the term,
@@ -266,7 +253,7 @@ export function BiblicalTermOccurrences({
           currentIndex >= 0 ? `biblical-terms-occurrence-${currentIndex}` : undefined
         }
         onKeyDown={handleKeyDown}
-        className="tw:group/occurrences tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
+        className="tw:group/occurrences tw:@container tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
       >
         <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-1 tw:px-3 tw:py-3">
           <p className="tw:m-0 tw:px-3 tw:pb-2 tw:text-xs tw:text-muted-foreground">
@@ -325,20 +312,27 @@ export function BiblicalTermOccurrences({
                         : 'tw:hover:bg-muted/60'
                     }`}
                   >
-                    <span className="tw:w-16 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground">
-                      {ref}
-                    </span>
-                    <p
-                      data-occurrence-text
-                      className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
-                    >
-                      <MarkedVerse text={text} start={occurrence.start} end={occurrence.end} />
-                      {status === 'denied' && (
-                        <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
-                          {STRINGS.deniedTag}
-                        </Badge>
-                      )}
-                    </p>
+                    {/* The reference stands above the text while the list is narrow. */}
+                    <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-0.5 tw:@min-[28rem]:flex-row tw:@min-[28rem]:gap-3">
+                      <span className="tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground tw:@min-[28rem]:w-16">
+                        {ref}
+                      </span>
+                      <p
+                        data-occurrence-text
+                        className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
+                      >
+                        <OccurrenceSnippet
+                          text={text}
+                          start={occurrence.start}
+                          end={occurrence.end}
+                        />
+                        {status === 'denied' && (
+                          <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
+                            {STRINGS.deniedTag}
+                          </Badge>
+                        )}
+                      </p>
+                    </div>
                     {/* A found occurrence can't be denied: its ✓ is a status, in the same box as the
                         outline deny buttons so the column stays aligned. */}
                     {status === 'found' ? (

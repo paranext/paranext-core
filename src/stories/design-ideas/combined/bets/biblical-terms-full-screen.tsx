@@ -16,7 +16,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from 'platform-bible-react';
-import { MessageSquarePlus } from 'lucide-react';
+import { MessageSquarePlus, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_CHAPTER, verseRef } from '../combined-text.data';
@@ -31,6 +31,8 @@ import {
 
 const STRINGS = {
   title: 'Biblical terms',
+  edit: 'Edit',
+  editTooltip: 'Edit renderings',
   description:
     'The terms table, the selected term’s occurrences below it and its rendering comments beside them.',
   comments: 'Rendering comments',
@@ -135,6 +137,7 @@ export function BiblicalTermsFullScreen({
   termsTable,
   onOpenThread,
   onAddComment,
+  onEdit,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -144,6 +147,8 @@ export function BiblicalTermsFullScreen({
   termsTable: ReactNode;
   onOpenThread: (verse: number, threadId: string) => void;
   onAddComment: () => void;
+  /** Opens Edit renderings for the selected term. */
+  onEdit: () => void;
 }) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -171,6 +176,16 @@ export function BiblicalTermsFullScreen({
                         <OccurrencesTitle termId={termId} />
                       </span>
                       <OccurrencesActions termId={termId} />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="tw:h-7"
+                        title={STRINGS.editTooltip}
+                        onClick={onEdit}
+                      >
+                        <Pencil />
+                        {STRINGS.edit}
+                      </Button>
                     </div>
                     <div className="tw:min-h-0 tw:flex-1">
                       <BiblicalTermOccurrences key={termId} termId={termId} canDrillIn={false} />

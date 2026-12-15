@@ -9,7 +9,7 @@ import { type PointerEvent, type ReactNode, useLayoutEffect, useState } from 're
 const STRINGS = { close: 'Close', resize: 'Drag to resize' };
 
 /** The drawer's width when it opens, as a share of the tab's width. */
-const DEFAULT_SHARE = 0.8;
+const DEFAULT_SHARE = 2 / 3;
 /** The drawer's least width, in pixels, and its greatest, as a share of the tab's width. */
 const MIN_PX = 240;
 const MAX_SHARE = 0.95;
@@ -32,7 +32,7 @@ function useParentWidth(element: HTMLElement | null) {
 }
 
 /**
- * Slides in from the tab's end edge over 4/5 of it, so the list under it shows where the user came
+ * Slides in from the tab's end edge over 2/3 of it, so the list under it shows where the user came
  * from; its start edge drags to resize it. Styled as the platform-bible-react drawer
  * (`direction="right"`), but positioned in the tab instead of the window and not modal: the project
  * text and the uncovered list stay usable. Render it last in an element with `tw:relative`.
@@ -57,7 +57,7 @@ export function TabDrawer({
   const [share, setShare] = useState(DEFAULT_SHARE);
   const width = tabWidth
     ? Math.min(Math.max(share * tabWidth, MIN_PX), MAX_SHARE * tabWidth)
-    : `${DEFAULT_SHARE * 100}%`;
+    : `${(DEFAULT_SHARE * 100).toFixed(2)}%`;
 
   const startResize = (event: PointerEvent<HTMLDivElement>) => {
     const parent = element?.parentElement;

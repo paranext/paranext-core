@@ -10,6 +10,8 @@ import { useCombinedEditor } from '../combined-editor.context';
 import { ExportPdfDialog } from './print-export-dialog';
 
 const OPEN_EXPORT_PDF_COMMAND = 'combinedPrintExport.openExportPdf';
+const PRINTER_ICON = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23525252' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2'/><path d='M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6'/><rect x='6' y='14' width='12' height='8' rx='1'/></svg>`;
+
 const EXPORT_SUBMENU_ID = 'combinedPrintExport.exportOrPrint';
 const EXPORT_SUBMENU_GROUP = 'combinedPrintExport.exportOrPrintItems';
 
@@ -47,13 +49,15 @@ export const printExportBet: CombinedBet = {
       id: EXPORT_SUBMENU_ID,
       label: STRINGS.submenuLabel,
       localizeNotes: STRINGS.submenuNotes,
-      iconNameBefore: 'printer',
       // The Project section, after Project settings (order 3).
       group: 'platform.projectTop',
       order: 4,
     },
     {
       label: STRINGS.menuLabel,
+      // Menus draw named icons only from a curated lucide set, which has no printer, and a submenu
+      // row draws named icons only; this command item shows lucide's `printer` as an image.
+      iconPathBefore: PRINTER_ICON,
       localizeNotes: STRINGS.menuNotes,
       group: EXPORT_SUBMENU_GROUP,
       order: 1,

@@ -47,7 +47,6 @@ import {
 } from 'lucide-react';
 import {
   type KeyboardEvent,
-  type MouseEvent,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -119,7 +118,6 @@ const STRINGS = {
   headTermGloss: 'Term · Gloss',
   headRenderings: 'Renderings',
   headComparative: 'Renderings {name}',
-  headActions: 'Comments and edit',
   comments: 'Comments ({count})',
   addComment: 'Add comment',
   editRenderingsTooltip: 'Edit renderings',
@@ -267,12 +265,6 @@ type RowProps = {
   onClick: () => void;
   /** Opens Edit renderings for the term. */
   onDoubleClick: () => void;
-  /** The comment threads on the term's rendering discussion verse. */
-  commentCount: number;
-  /** Opens the term's rendering discussion in a comment dialog. */
-  onComments: () => void;
-  /** Opens Edit renderings for the term. */
-  onEdit: () => void;
 };
 
 /**
@@ -284,88 +276,43 @@ function rowSelection(editorSelection: CardSelection, isSelected: boolean | unde
   return isSelected ? 'active' : undefined;
 }
 
-/** Keeps a click or double-click on a row's own button from reaching the row. */
-const stopAtButton = (event: MouseEvent) => event.stopPropagation();
-
 const CURSOR_RING =
   'tw:group-focus-within/terms:outline-2 tw:group-focus-within/terms:-outline-offset-2 tw:group-focus-within/terms:outline-ring';
 
 /**
- * Comments and Edit for a term: icon buttons at the start of each table row, text buttons under the
- * selected term in the narrow list.
+ * Comments and Edit for the open term, over its occurrences: the comments button is filled in the
+ * primary colour while the term has comments.
  */
-function RowActions({
+function TermActions({
   commentCount,
   onComments,
   onEdit,
-  isIconOnly,
-  className = '',
 }: {
   commentCount: number;
   onComments: () => void;
   onEdit: () => void;
-  isIconOnly: boolean;
-  className?: string;
 }) {
-  const commentsLabel = commentCount
-    ? fill(STRINGS.comments, { count: commentCount })
-    : STRINGS.addComment;
-  const actions = [
-    {
-      label: commentsLabel,
-      iconLabel: commentsLabel,
-      // Filled in the primary colour when the term has comments; the plain outline when it has none.
-      icon: commentCount ? (
-        <MessageSquare className="tw:fill-primary tw:text-primary" />
-      ) : (
-        <MessageSquare />
-      ),
-      onSelect: onComments,
-    },
-    {
-      label: STRINGS.edit,
-      iconLabel: STRINGS.editRenderingsTooltip,
-      icon: <Pencil />,
-      onSelect: onEdit,
-    },
-  ];
   return (
-    <span className={`tw:flex tw:items-center tw:gap-1 ${className}`}>
-      {actions.map((action) =>
-        isIconOnly ? (
-          // No tooltip: on every row of the table it would be more noise than help; the accessible
-          // name still says what the button does.
-          <Button
-            key={action.label}
-            variant="ghost"
-            size="icon"
-            className="tw:size-7"
-            aria-label={action.iconLabel}
-            onClick={(event) => {
-              event.stopPropagation();
-              action.onSelect();
-            }}
-            onDoubleClick={stopAtButton}
-          >
-            {action.icon}
-          </Button>
+    <>
+      <Button variant="outline" size="sm" className="tw:h-7" onClick={onComments}>
+        {commentCount ? (
+          <MessageSquare className="tw:fill-primary tw:text-primary" />
         ) : (
-          <Button
-            key={action.label}
-            variant="outline"
-            size="sm"
-            className="tw:h-7 tw:px-2 tw:text-xs"
-            onClick={(event) => {
-              event.stopPropagation();
-              action.onSelect();
-            }}
-            onDoubleClick={stopAtButton}
-          >
-            {action.label}
-          </Button>
-        ),
-      )}
-    </span>
+          <MessageSquare />
+        )}
+        {commentCount ? fill(STRINGS.comments, { count: commentCount }) : STRINGS.addComment}
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:h-7"
+        title={STRINGS.editRenderingsTooltip}
+        onClick={onEdit}
+      >
+        <Pencil />
+        {STRINGS.edit}
+      </Button>
+    </>
   );
 }
 
@@ -434,9 +381,6 @@ function NarrowTermRow({
   isCursor,
   onClick,
   onDoubleClick,
-  commentCount,
-  onComments,
-  onEdit,
 }: RowProps) {
   const selection = rowSelection(useCardSelection(BIBLICAL_TERMS_OWNER, term.id), isSelected);
   const counts = termCounts(snap, term, verses);
@@ -501,15 +445,6 @@ function NarrowTermRow({
           {comparativeRenderings(text, term.id)}
         </div>
       ))}
-      {(isCursor || selection === 'active') && (
-        <RowActions
-          className="tw:col-start-2 tw:mt-1"
-          isIconOnly={false}
-          commentCount={commentCount}
-          onComments={onComments}
-          onEdit={onEdit}
-        />
-      )}
     </div>
   );
 }
@@ -527,9 +462,6 @@ function WideTermRow({
   isCursor,
   onClick,
   onDoubleClick,
-  commentCount,
-  onComments,
-  onEdit,
 }: RowProps) {
   const selection = rowSelection(useCardSelection(BIBLICAL_TERMS_OWNER, term.id), isSelected);
   const counts = termCounts(snap, term, verses);
@@ -568,14 +500,6 @@ function WideTermRow({
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
       } ${isCursor ? CURSOR_RING : ''}`}
     >
-      <TableCell className="tw:w-[1%] tw:px-1 tw:py-0.5">
-        <RowActions
-          isIconOnly
-          commentCount={commentCount}
-          onComments={onComments}
-          onEdit={onEdit}
-        />
-      </TableCell>
       <TableCell className="tw:w-[1%] tw:px-2 tw:py-1 tw:text-center">{found}</TableCell>
       <TableCell className="tw:px-2 tw:py-1 tw:font-medium">
         <TermName term={term} isTransliterated={isTransliterated} />
@@ -830,9 +754,6 @@ export function BiblicalTermsPanel() {
       if (!isInFullScreen) openTerm(term.id);
       setEditTermId(term.id);
     },
-    commentCount: threadsOnVerse(commentSummaries, COMBINED_CHAPTER, term.verses[0]).length,
-    onComments: () => openTermComments(term),
-    onEdit: () => setEditTermId(term.id),
   });
 
   const rangeLabel = RANGES.find((range) => range.id === filters.range)?.label ?? '';
@@ -854,7 +775,8 @@ export function BiblicalTermsPanel() {
     const asTable = isInFullScreen || isWide;
     const { idPrefix } = rowProps(BIBLICAL_TERMS[0], isInFullScreen);
     return (
-      <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground">
+      // Isolated, so the table's sticky header stacks inside the list, under the occurrences drawer.
+      <div className="tw:isolate tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground">
         <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
           {/* The caption: the terms filter, the range and the biblical terms list as dropdowns, and
             Clear filters while they differ from the start. Narrow, it takes a row of its own. */}
@@ -1064,9 +986,6 @@ export function BiblicalTermsPanel() {
             >
               <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
                 <tr className="tw:border-b">
-                  <TableHead className="tw:h-8 tw:w-[1%] tw:px-1">
-                    <span className="tw:sr-only">{STRINGS.headActions}</span>
-                  </TableHead>
                   {[
                     STRINGS.headFound,
                     STRINGS.headTerm,
@@ -1127,7 +1046,21 @@ export function BiblicalTermsPanel() {
       {highlightedTermId && (
         <TabDrawer
           title={<OccurrencesTitle termId={highlightedTermId} />}
-          actions={<OccurrencesActions termId={highlightedTermId} />}
+          actions={
+            <>
+              <OccurrencesActions termId={highlightedTermId} />
+              {highlightedTerm && (
+                <TermActions
+                  commentCount={
+                    threadsOnVerse(commentSummaries, COMBINED_CHAPTER, highlightedTerm.verses[0])
+                      .length
+                  }
+                  onComments={() => openTermComments(highlightedTerm)}
+                  onEdit={() => setEditTermId(highlightedTerm.id)}
+                />
+              )}
+            </>
+          }
           onClose={showProjectText}
         >
           <BiblicalTermOccurrences key={highlightedTermId} termId={highlightedTermId} />
@@ -1142,6 +1075,7 @@ export function BiblicalTermsPanel() {
           requestComments({ kind: 'dialog', chapter: COMBINED_CHAPTER, verse, threadId })
         }
         onAddComment={() => cursorTerm && openTermComments(cursorTerm, true)}
+        onEdit={() => cursorTermId && setEditTermId(cursorTermId)}
       />
       <EditRenderingsDialog termId={editTermId} onClose={() => setEditTermId(undefined)} />
       <ComparativeTextsDialog

@@ -6,6 +6,7 @@
  */
 import { Badge, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
 import { type EditorHighlight, useCombinedEditor } from '../combined-editor.context';
+import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
   type ChapterOccurrence,
@@ -46,13 +47,11 @@ const STRINGS = {
 const cardIdFor = (lemmaId: string, sense: number | undefined) =>
   `sense:${lemmaId}:${sense ?? 'all'}`;
 
-function DraftMark({ text }: { text: string }) {
-  return (
-    <mark className="tw:rounded-sm tw:bg-yellow-200 tw:px-0.5 tw:text-inherit tw:dark:bg-yellow-700/60">
-      {text}
-    </mark>
-  );
-}
+/** A row's reference and text: the reference stands above the text while the list is narrow. */
+const ROW_BODY_CLASS_NAME =
+  'tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-0.5 tw:@min-[28rem]:flex-row tw:@min-[28rem]:gap-3';
+const ROW_REFERENCE_CLASS_NAME =
+  'tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground tw:@min-[28rem]:w-20';
 
 function HebrewForm({ occurrence }: { occurrence: ChapterOccurrence }) {
   return (
@@ -94,24 +93,16 @@ function ChapterOccurrenceRow({
           isSelected ? 'tw:bg-muted tw:ring-1 tw:ring-ring/60' : 'tw:hover:bg-muted/60'
         }`}
       >
-        <span className="tw:w-20 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground">
-          {verseRef(occurrence.verse)}
-        </span>
-        <span className="tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6">
-          {range ? (
-            <>
-              {text.slice(0, range.start)}
-              <DraftMark text={text.slice(range.start, range.end)} />
-              {text.slice(range.end)}
-            </>
-          ) : (
-            text
-          )}
-          {!occurrence.word.draft && (
-            <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
-              {STRINGS.notRendered}
-            </Badge>
-          )}
+        <span className={ROW_BODY_CLASS_NAME}>
+          <span className={ROW_REFERENCE_CLASS_NAME}>{verseRef(occurrence.verse)}</span>
+          <span className="tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6">
+            <OccurrenceSnippet text={text} start={range?.start} end={range?.end} />
+            {!occurrence.word.draft && (
+              <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
+                {STRINGS.notRendered}
+              </Badge>
+            )}
+          </span>
         </span>
         <HebrewForm occurrence={occurrence} />
       </button>
@@ -164,16 +155,16 @@ function SenseOccurrences({
         ))}
         {elsewhere.map((occurrence) => (
           <li key={occurrence.ref} className="tw:flex tw:items-start tw:gap-3 tw:px-3 tw:py-2">
-            <span className="tw:w-20 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground">
-              {occurrence.ref}
-            </span>
-            <span className="tw:min-w-0 tw:flex-1 tw:text-sm tw:leading-6">
-              <span className="tw:block tw:text-muted-foreground tw:italic">
-                {STRINGS.notDrafted}
-              </span>
-              <span className="tw:font-serif">
-                <span className="tw:me-1 tw:text-xs tw:text-muted-foreground">{STRINGS.bsb}</span>
-                {occurrence.text}
+            <span className={ROW_BODY_CLASS_NAME}>
+              <span className={ROW_REFERENCE_CLASS_NAME}>{occurrence.ref}</span>
+              <span className="tw:min-w-0 tw:flex-1 tw:text-sm tw:leading-6">
+                <span className="tw:block tw:text-muted-foreground tw:italic">
+                  {STRINGS.notDrafted}
+                </span>
+                <span className="tw:font-serif">
+                  <span className="tw:me-1 tw:text-xs tw:text-muted-foreground">{STRINGS.bsb}</span>
+                  {occurrence.text}
+                </span>
               </span>
             </span>
           </li>
@@ -203,7 +194,7 @@ export function OccurrenceList({ lemmaId, sense }: { lemmaId: string; sense: num
       .reduce((sum, number) => sum + chapterOccurrences(lemmaId, number).length, 0),
   );
   return (
-    <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-2 tw:px-3 tw:py-3">
+    <div className="tw:@container tw:mx-auto tw:max-w-[48rem] tw:space-y-2 tw:px-3 tw:py-3">
       {senses.map((number, at) => (
         <SenseOccurrences
           key={number}
@@ -219,7 +210,8 @@ export function OccurrenceList({ lemmaId, sense }: { lemmaId: string; sense: num
   );
 }
 
-function ScopeToggle() {
+/** Genesis 1 or All books: the occurrences the list shows. */
+export function ScopeToggle() {
   const { occurrenceScope } = useExegeticalState();
   return (
     <ToggleGroup
@@ -330,7 +322,6 @@ export function occurrencesHighlight(
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
     title: occurrencesTitle(lemmaId, sense),
-    actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
     selectedMatch: wordMatch >= 0 ? wordMatch : undefined,

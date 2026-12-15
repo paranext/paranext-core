@@ -17,7 +17,6 @@
  */
 import {
   Button,
-  sonner,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -43,7 +42,16 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { createPortal } from 'react-dom';
 import type { CombinedBet } from '../combined-bet.model';
 import {
   type CommentRequest,
@@ -55,13 +63,19 @@ import {
   cardSelectionClassName,
   type CardSelection,
   type EditorActionTarget,
-  NAVIGATION_LOCK_TOAST_ID,
   type TextDecoration,
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
-import { ConflictSummary, TagIcon, ThreadHeader, ThreadIcon, WithReason } from './comments-thread';
+import {
+  ConflictSummary,
+  TagIcon,
+  ThreadHeader,
+  ThreadIcon,
+  WARNING_BORDER,
+  WithReason,
+} from './comments-thread';
 import {
   anchorStart,
   type ConflictChoice,
@@ -113,7 +127,13 @@ import {
 } from './comments-live.store';
 
 const STRINGS = {
-  replyPending: 'Save or cancel your comment before you move to another verse.',
+  unsavedTab: (count: number) => `Comments, ${count} unsaved`,
+  unsavedReply: 'Unsaved reply',
+  unsavedEdit: 'Unsaved edit',
+  unsavedNew: (words: string) => `Unsaved comment on “${words}”`,
+  newCommentAt: (reference: string) => `New comment — ${reference}`,
+  save: 'Save',
+  cancel: 'Cancel',
   insertComment: 'Insert comment…',
   tabTitle: '%webView_legacyCommentManager_commentList_title%',
   tabTooltip: 'Comments (formerly called Notes)',
@@ -294,19 +314,86 @@ function SearchBox({ search, onSearch }: { search: string; onSearch: (search: st
   );
 }
 
+/**
+ * The Comments tab's warning dot while comments are unsaved. The tab's title is the app's own
+ * (plain text), so the dot is put into its header from here.
+ */
+function UnsavedTabDot({ count }: { count: number }) {
+  const [header, setHeader] = useState<Element>();
+  useEffect(() => {
+    if (count === 0) return undefined;
+    const find = () =>
+      setHeader(document.querySelector(`[data-tab-header-id="${COMMENTS_TAB_ID}"]`) ?? undefined);
+    find();
+    // The dock redraws its tab headers when tabs move; find the header again when it does.
+    const observer = new MutationObserver(find);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [count]);
+  if (count === 0 || !header) return undefined;
+  return createPortal(
+    <span
+      role="img"
+      aria-label={STRINGS.unsavedTab(count)}
+      title={STRINGS.unsavedTab(count)}
+      className="tw:ms-1 tw:inline-block tw:size-2 tw:shrink-0 tw:rounded-full tw:bg-warning"
+    />,
+    header,
+  );
+}
+
+/** Whether `element` is laid out: false while its dock tab is in the background. */
+function useIsShown(element: Element | undefined) {
+  const [isShown, setIsShown] = useState(false);
+  useEffect(() => {
+    if (!element) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      const latest = entries[entries.length - 1];
+      if (latest) setIsShown(latest.isIntersecting);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return isShown;
+}
+
+/** A thread's unsaved reply or edit in the list, or a new comment left unsaved: Save and Cancel. */
+function UnsavedBlock({ work }: { work: UnsavedWork }) {
+  return (
+    // Its buttons act on the work, not on the card around it.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <div
+      className={`tw:mt-1 tw:space-y-1 tw:rounded-md tw:border tw:p-2 ${WARNING_BORDER}`}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <p className="tw:text-xs tw:font-medium tw:text-muted-foreground">{work.label}</p>
+      <p className="tw:line-clamp-3 tw:text-sm tw:whitespace-pre-wrap">{work.text}</p>
+      <div className="tw:flex tw:justify-end tw:gap-2">
+        <Button variant="outline" size="sm" className="tw:h-6 tw:px-2" onClick={work.onCancel}>
+          {STRINGS.cancel}
+        </Button>
+        <Button size="sm" className="tw:h-6 tw:px-2" onClick={work.onSave}>
+          {STRINGS.save}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 type ListThreadProps = {
   thread: Thread;
   /** Selected while it has no project text to focus (another chapter). */
   isSelectedElsewhere: boolean;
   onSelect: (thread: Thread, isActive: boolean) => void;
   onOpen: (thread: Thread) => void;
+  unsaved: UnsavedWork | undefined;
 };
 
 /**
  * One thread in the Comments list: a card with its summary. Selecting it shows the whole thread in
  * the project text, so the card itself never expands.
  */
-function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen }: ListThreadProps) {
+function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen, unsaved }: ListThreadProps) {
   const editorSelection = useCardSelection(OWNER, thread.id);
   const selection: CardSelection = editorSelection ?? (isSelectedElsewhere ? 'active' : undefined);
   const isActive = selection === 'active';
@@ -330,16 +417,17 @@ function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen }: ListThrea
     >
       <ThreadHeader thread={thread}>
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-2 tw:whitespace-nowrap">
-          <button
-            type="button"
-            className="tw:text-sm tw:text-primary tw:underline tw:underline-offset-2"
+          <Button
+            variant="outline"
+            size="sm"
+            className="tw:h-6 tw:px-2"
             onClick={(event) => {
               event.stopPropagation();
               onOpen(thread);
             }}
           >
             {STRINGS.open}
-          </button>
+          </Button>
           <span className="tw:text-sm tw:text-muted-foreground" title={STRINGS.commentCount}>
             {thread.comments.length}
           </span>
@@ -351,6 +439,7 @@ function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen }: ListThrea
           {lastContents}
         </p>
       )}
+      {unsaved && <UnsavedBlock work={unsaved} />}
     </div>
   );
 }
@@ -392,7 +481,18 @@ type ListView = {
   /** The tab another bet sent the user here from, for the Back button. */
   returnTo: CommentsReturnTo | undefined;
   goBack: () => void;
+  unsavedCount: number;
+  /** A listed thread's unsaved reply or edit, with its Save and Cancel. */
+  unsavedOf: (thread: Thread) => UnsavedWork | undefined;
+  /** New comments the user left unsaved, listed under the "Unsaved comments" filter. */
+  leftNew: readonly (UnsavedWork & { id: string; reference: string; onResume: () => void })[];
+  /** The tab has just been shown. */
+  onShown: () => void;
 };
+
+type UnsavedWork = { label: string; text: string; onSave: () => void; onCancel: () => void };
+
+const UNSAVED_NOTES: NotesFilter = { kind: 'preset', id: 'unsaved' };
 
 let listView: ListView | undefined;
 const listViewListeners = new Set<() => void>();
@@ -425,9 +525,10 @@ function scrollListTo(threadId: string) {
 /**
  * Everything of the bet that must run whether or not the Comments tab was ever shown (rc-dock
  * mounts a tab only once it is shown): the threads and the list's state, the summaries other bets
- * read, the icons in the text, Insert comment…, the navigation lock, requests from other bets, the
- * shortcut, the thread or new comment under a verse, and the thread dialog. Rendered once in the
- * window as the bet's overlay; the tab only draws the list from {@link useListView}.
+ * read, the icons in the text, Insert comment…, the unsaved comments and the tab's dot, requests
+ * from other bets, the shortcut, the thread or new comment under a verse, and the thread dialog.
+ * Rendered once in the window as the bet's overlay; the tab only draws the list from
+ * {@link useListView}.
  */
 function CommentsController() {
   const {
@@ -441,7 +542,6 @@ function CommentsController() {
     goTo,
     activateTab,
     setTextDecorations,
-    setNavigationLock,
     setEditorActions,
   } = useCombinedEditor();
   const [threads, setThreads] = useState<Thread[]>(sampleThreads);
@@ -479,15 +579,29 @@ function CommentsController() {
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
   /** Where a request from another bet came from, until the user moves on in the list. */
   const [returnTo, setReturnTo] = useState<CommentsReturnTo>();
+  /**
+   * Unsaved work does not hold the editor: leaving a thread with an unsaved reply or edit (another
+   * verse, another thread, closing its card or the dialog) puts it in the "Unsaved comments" set,
+   * and leaving a typed new comment keeps it in `leftNew`. Saving or cancelling takes it out.
+   */
+  const [unsavedIds, setUnsavedIds] = useState<readonly string[]>([]);
+  const [leftNew, setLeftNew] = useState<readonly (NewCommentDraft & { id: string })[]>([]);
+  const unsavedCount = unsavedIds.length + leftNew.length;
+  const unsavedSet = useMemo(() => new Set(unsavedIds), [unsavedIds]);
+  /** When this bet last brought its own tab forward, so that is not taken as the user's. */
+  const activatedAtRef = useRef(0);
+  const activateCommentsTab = () => {
+    activatedAtRef.current = Date.now();
+    activateTab(COMMENTS_TAB_ID);
+  };
 
-  const draftIds = useMemo(() => new Set(Object.keys(drafts)), [drafts]);
   const listLocation = useMemo(
     () => (listPin ? { ...location, ...listPin.at } : location),
     [listPin, location],
   );
   const listed = useMemo(
-    () => listedThreads(threads, filter, sort, listLocation, verses, draftIds),
-    [threads, filter, sort, listLocation, verses, draftIds],
+    () => listedThreads(threads, filter, sort, listLocation, verses, unsavedSet),
+    [threads, filter, sort, listLocation, verses, unsavedSet],
   );
   const waiting = threads.filter(
     (thread) =>
@@ -508,41 +622,37 @@ function CommentsController() {
     : threads.find((thread) => thread.id === dialog?.threadId);
   const isNewCommentShown = focus?.owner === OWNER && focus.cardId === NEW_COMMENT_CARD_ID;
 
-  // An unsent reply or new comment holds the editor where it is. The core refuses every other
-  // move; this bet's own moves check `heldRef` first, since its own focus is never refused. The
-  // ref is cleared at once when a save or cancel discards the text, so a move in the same handler
-  // goes through.
-  // A box holding only its tag's template is not unsaved work.
-  const hasDraftText = Object.values(drafts).some((draft) => hasOwnText(draft.text, draft.tagId));
-  const isNewCommentTyped =
-    !!newComment &&
-    !!newComment.text.trim() &&
-    newComment.text.trim() !== tagOf(newComment.tagId).template.trim();
-  const isReplyPending = hasDraftText || isNewCommentTyped || !!edit;
-  const heldRef = useRef(false);
+  const isNewCommentTyped = !!newComment && hasOwnText(newComment.text, newComment.tagId);
+  /** The threads open for work: the one whose card is under its verse, the one in the dialog. */
+  const cardId = focus?.owner === OWNER && !focus.isAnnotationHidden ? focus.cardId : undefined;
+  const openKey = [cardId, dialog && !dialog.anchor ? dialog.threadId : undefined]
+    .filter((id) => !!id && id !== NEW_COMMENT_CARD_ID)
+    .join(' ');
+  const openIdsRef = useRef<readonly string[]>([]);
   useEffect(() => {
-    heldRef.current = isReplyPending;
-    setNavigationLock(OWNER, isReplyPending ? STRINGS.replyPending : undefined);
-  }, [isReplyPending, setNavigationLock]);
-  useEffect(() => () => setNavigationLock(OWNER, undefined), [setNavigationLock]);
-  /** Whether an unsent reply refuses this move; warns as the core does when it does. */
-  const isHeld = () => {
-    if (!heldRef.current) return false;
-    sonner.warning(STRINGS.replyPending, { id: NAVIGATION_LOCK_TOAST_ID });
-    return true;
-  };
-  /** The new comment is gone (saved or cancelled): only reply drafts still hold. */
-  const releaseNewComment = () => {
-    setNewComment(undefined);
-    if (hasDraftText) return;
-    heldRef.current = false;
-    setNavigationLock(OWNER, undefined);
+    const hasWork = (threadId: string) =>
+      hasOwnText(drafts[threadId]?.text, drafts[threadId]?.tagId) || edit?.threadId === threadId;
+    const openIds = openKey ? openKey.split(' ') : [];
+    const left = openIdsRef.current.filter((id) => !openIds.includes(id));
+    openIdsRef.current = openIds;
+    setUnsavedIds((ids) => {
+      const next = [...ids, ...left.filter((id) => !ids.includes(id))].filter(hasWork);
+      return next.length === ids.length && next.every((id, at) => id === ids[at]) ? ids : next;
+    });
+  }, [openKey, drafts, edit]);
+  /** Keeps a typed new comment that is being replaced or left. */
+  const keepNewComment = (draft: NewCommentDraft | undefined) => {
+    if (draft && hasOwnText(draft.text, draft.tagId))
+      setLeftNew((list) => [...list, { ...draft, id: newId('n') }]);
   };
 
-  // The new comment lasts as long as its focus: going back to the project text drops it.
+  // The new comment's card lasts as long as its focus; a typed one that is left stays unsaved.
   useEffect(() => {
-    if (!isNewCommentShown) setNewComment(undefined);
-  }, [isNewCommentShown]);
+    if (isNewCommentShown || !newComment) return;
+    if (hasOwnText(newComment.text, newComment.tagId))
+      setLeftNew((list) => [...list, { ...newComment, id: newId('n') }]);
+    setNewComment(undefined);
+  }, [isNewCommentShown, newComment]);
 
   // Other bets learn which verses have comments from the summaries.
   useEffect(() => {
@@ -626,7 +736,7 @@ function CommentsController() {
     // mounts later and scrolls to the selected thread itself.
     window.setTimeout(() => scrollListTo(threadId), 50);
 
-  /** Shows a thread as {@link select} does, without its check for an unsent reply. */
+  /** Shows a thread: see {@link select}. */
   const showThread = (thread: Thread, isInText: boolean) => {
     // The list keeps the reference it was filtered by, whatever the move does to the editor's.
     setListPin((pin) => ({
@@ -669,10 +779,7 @@ function CommentsController() {
    * the thread dialog shows it instead (`isInText` false), shows the thread under the verse with
    * Previous / Next comment in the editor's bar.
    */
-  const select = (thread: Thread, isInText = true) => {
-    if (isHeld()) return;
-    showThread(thread, isInText);
-  };
+  const select = (thread: Thread, isInText = true) => showThread(thread, isInText);
   const toggleSelect = (thread: Thread, isActive: boolean) => {
     if (!isActive) select(thread);
     else if (thread.chapter === 1) showProjectText();
@@ -680,7 +787,7 @@ function CommentsController() {
   };
 
   const cancelNew = () => {
-    releaseNewComment();
+    setNewComment(undefined);
     if (isNewCommentShown) showProjectText();
   };
 
@@ -690,7 +797,6 @@ function CommentsController() {
    * card in; elsewhere the editor only moves to the verse.
    */
   const openNew = (chapter: number, verse: number, anchorText?: string, draft?: string, at = 0) => {
-    if (isHeld()) return;
     const verseText = chapter === 1 ? (verses[verse - 1] ?? '') : '';
     let start = anchorText ? verseText.indexOf(anchorText) : -1;
     let text = anchorText ?? '';
@@ -703,6 +809,7 @@ function CommentsController() {
       goTo({ book: COMBINED_BOOK, chapter, verse });
       return;
     }
+    keepNewComment(newComment);
     setNewComment({
       anchor: { chapter, verse, start, text },
       text: draft ?? tagOf(lastTagId).template,
@@ -733,7 +840,6 @@ function CommentsController() {
    * list marks the thread as the one open.
    */
   const openThreadFromList = (thread: Thread) => {
-    if (isHeld()) return;
     setSelectedElsewhereId(thread.id);
     setDialog({ threadId: thread.id, key: Date.now() });
   };
@@ -751,7 +857,6 @@ function CommentsController() {
    * for, the verse's first) is selected; otherwise nothing is.
    */
   const showVerse = (chapter: number, verse: number, threadId?: string, selectFirst = false) => {
-    if (isHeld()) return;
     applyFilter({ notes: { kind: 'preset', id: 'all' }, verses: 'verse' });
     const onVerse = threads.filter(
       (thread) => thread.chapter === chapter && thread.verse === verse,
@@ -811,11 +916,34 @@ function CommentsController() {
       tagId: newComment.tagId,
       resolve,
     });
-    releaseNewComment();
+    setNewComment(undefined);
     // A new thread brings the Comments list forward with it selected.
-    activateTab(COMMENTS_TAB_ID);
+    activateCommentsTab();
     select(thread);
     scrollToThread(thread.id);
+  };
+
+  /**
+   * A status change that undoes the user's own change from the same day (resolved, then reopened,
+   * or the other way round) cancels it: neither is recorded. Returns the comments without the
+   * cancelled record (a comment that recorded only the status goes; one with text, an assignment or
+   * a tag keeps those), or undefined when there is nothing to cancel.
+   */
+  const cancelStatusChange = (thread: Thread, status: Thread['status'], date: string) => {
+    const index = thread.comments.findLastIndex((comment) => !!comment.status);
+    const last = thread.comments[index];
+    if (
+      !last ||
+      last.user !== ME ||
+      last.status === status ||
+      last.date.slice(0, 10) !== date.slice(0, 10)
+    )
+      return undefined;
+    const rest: ThreadComment = { ...last, status: undefined };
+    const isOnlyStatus = !rest.contents && rest.assignedUser === undefined && !rest.tagAdded;
+    return isOnlyStatus
+      ? thread.comments.filter((_, at) => at !== index)
+      : thread.comments.map((comment, at) => (at === index ? rest : comment));
   };
 
   const saveReply = (threadId: string, request: CommentRequestToSave) => {
@@ -830,11 +958,14 @@ function CommentsController() {
         const { reattach } = request;
         if (!request.text && !isAssignChanged && !isTagChanged && !status && !reattach)
           return { ...thread, isRead: true };
+        const date = nowIso();
+        const remaining = status ? cancelStatusChange(thread, status, date) : undefined;
+        const recordedStatus = remaining ? undefined : status;
         const isFormatted = !!request.rich?.some((run) => run.isBold || run.isItalic);
         const comment: ThreadComment = {
           id: newId('c'),
           user: ME,
-          date: nowIso(),
+          date,
           contents: request.text,
           ...(isFormatted ? { rich: request.rich } : {}),
           ...(request.text && request.language && request.language !== DEFAULT_LANGUAGE
@@ -842,8 +973,10 @@ function CommentsController() {
             : {}),
           ...(isAssignChanged ? { assignedUser: request.assign } : {}),
           ...(isTagChanged ? { tagAdded: request.tagId } : {}),
-          ...(status ? { status } : {}),
+          ...(recordedStatus ? { status: recordedStatus } : {}),
         };
+        const hasRecord =
+          !!request.text || isAssignChanged || isTagChanged || !!recordedStatus || !!reattach;
         // Reattaching moves the thread to the new words, its context taken from the verse as it
         // reads now.
         const anchor = reattach
@@ -858,7 +991,7 @@ function CommentsController() {
         return {
           ...thread,
           ...anchor,
-          comments: [...thread.comments, comment],
+          comments: [...(remaining ?? thread.comments), ...(hasRecord ? [comment] : [])],
           assignedUser: request.assign,
           tagId: request.tagId,
           status: status ?? thread.status,
@@ -1009,7 +1142,6 @@ function CommentsController() {
    * new comment there; the Comments tab and its filters stay as they are.
    */
   const openDialog = (request: Extract<CommentRequest, { kind: 'dialog' }>) => {
-    if (isHeld()) return;
     const onVerse = threads.filter(
       (thread) => thread.chapter === request.chapter && thread.verse === request.verse,
     );
@@ -1063,7 +1195,7 @@ function CommentsController() {
       return;
     }
     setReturnTo(request.returnTo);
-    activateTab(COMMENTS_TAB_ID);
+    activateCommentsTab();
     if (request.kind === 'new')
       openNew(request.chapter, request.verse, request.anchorText, request.draft);
     else showVerse(request.chapter, request.verse, request.threadId, request.selectFirst);
@@ -1144,10 +1276,9 @@ function CommentsController() {
       listedIds: listed.map((thread) => thread.id),
       newComment,
       edit,
-      isReplyPending,
       actions: liveActions,
     });
-  }, [threads, drafts, listed, newComment, edit, isReplyPending, liveActions]);
+  }, [threads, drafts, listed, newComment, edit, liveActions]);
   useEffect(() => () => publishCommentsLive(undefined), []);
   useEffect(
     () => subscribeToCommentRequests((request) => latest.current.handleRequest(request)),
@@ -1208,6 +1339,13 @@ function CommentsController() {
     return () => setEditorActions(OWNER, []);
   }, [setEditorActions]);
 
+  const isUnsavedFilter = sameFilter({ ...filter, notes: UNSAVED_NOTES }, filter);
+  // The last unsaved comment saved or cancelled: the list goes back to the filter before.
+  useEffect(() => {
+    if (unsavedCount > 0 || !isUnsavedFilter) return;
+    setFilters(({ previous }) => ({ current: previous ?? FIRST_FILTER }));
+  }, [unsavedCount, isUnsavedFilter]);
+
   /** Moving on in the list (filters, sort, another thread) drops the way back. */
   const movingOn =
     <Args extends unknown[]>(run: (...args: Args) => void) =>
@@ -1239,7 +1377,7 @@ function CommentsController() {
     openThread: movingOn(openThreadFromList),
     returnTo,
     goBack: () => {
-      if (!returnTo || isHeld()) return;
+      if (!returnTo) return;
       setReturnTo(undefined);
       // A comment shown in the text gives way, so what the other tab shows can take over.
       if (focus?.owner === OWNER) showProjectText();
@@ -1247,35 +1385,105 @@ function CommentsController() {
       activateTab(returnTo.tabId);
       returnTo.onReturn?.();
     },
+    unsavedCount,
+    unsavedOf: (thread) => {
+      if (!unsavedSet.has(thread.id)) return undefined;
+      if (edit?.threadId === thread.id)
+        return {
+          label: STRINGS.unsavedEdit,
+          text: edit.text,
+          onSave: saveEdit,
+          onCancel: () => setEdit(undefined),
+        };
+      return {
+        label: STRINGS.unsavedReply,
+        text: drafts[thread.id]?.text ?? '',
+        onSave: () => saveListReply(thread),
+        onCancel: () => setDraft(thread.id, undefined),
+      };
+    },
+    leftNew: leftNew.map((draft) => {
+      const drop = () => setLeftNew((list) => list.filter((entry) => entry.id !== draft.id));
+      return {
+        id: draft.id,
+        reference: refLabel(draft.anchor.chapter, draft.anchor.verse),
+        label: STRINGS.unsavedNew(draft.anchor.text),
+        text: draft.text,
+        onSave: () => {
+          createThread(draft.anchor, {
+            text: draft.text.trim(),
+            assign: draft.assign,
+            tagId: draft.tagId,
+            resolve: false,
+          });
+          drop();
+        },
+        onCancel: drop,
+        onResume: () => {
+          drop();
+          openNew(draft.anchor.chapter, draft.anchor.verse, draft.anchor.text, draft.text);
+          setNewComment(
+            (current) => current && { ...current, tagId: draft.tagId, assign: draft.assign },
+          );
+        },
+      };
+    }),
+    // Shown by the user while comments are unsaved: the list shows them, the filter before one
+    // step back. Not when this bet brought the tab forward itself (a save, a request).
+    onShown: () => {
+      if (Date.now() - activatedAtRef.current < 500) return;
+      if (unsavedCount === 0 || isUnsavedFilter) return;
+      setListPin(undefined);
+      setReturnTo(undefined);
+      applyFilter({ notes: UNSAVED_NOTES, verses: 'all', search: '' });
+    },
   };
   useEffect(() => publishListView(view));
   useEffect(() => () => publishListView(undefined), []);
 
-  if (!dialog || !dialogThread) return undefined;
-  const isNewInDialog = !!dialog.anchor;
+  const isNewInDialog = !!dialog?.anchor;
   return (
-    <CommentThreadDialog
-      key={dialog.key}
-      thread={dialogThread}
-      isNew={isNewInDialog}
-      draft={drafts[dialogThread.id]}
-      onDraft={(draft) => setDraft(dialogThread.id, draft)}
-      onSave={(outcome) =>
-        isNewInDialog ? saveNewFromDialog(false) : saveListReply(dialogThread, outcome)
-      }
-      onSaveChoice={(choice) => saveChoice(dialogThread.id, choice)}
-      onReopen={() => reopen(dialogThread.id)}
-      onClose={() => {
-        setDialog(undefined);
-        if (isNewInDialog) setDraft(NEW_DIALOG_DRAFT_ID, undefined);
-      }}
-    />
+    <>
+      <UnsavedTabDot count={unsavedCount} />
+      {dialog && dialogThread && (
+        <CommentThreadDialog
+          key={dialog.key}
+          thread={dialogThread}
+          isNew={isNewInDialog}
+          draft={drafts[dialogThread.id]}
+          onDraft={(draft) => setDraft(dialogThread.id, draft)}
+          onSave={(outcome) =>
+            isNewInDialog ? saveNewFromDialog(false) : saveListReply(dialogThread, outcome)
+          }
+          onSaveChoice={(choice) => saveChoice(dialogThread.id, choice)}
+          onReopen={() => reopen(dialogThread.id)}
+          onClose={() => {
+            setDialog(undefined);
+            if (isNewInDialog) setDraft(NEW_DIALOG_DRAFT_ID, undefined);
+          }}
+        />
+      )}
+    </>
   );
 }
 
 /** The Comments tab: the list, drawn from the state {@link CommentsController} keeps. */
 function CommentsListPanel() {
   const view = useListView();
+  const [panel, setPanel] = useState<HTMLDivElement>();
+  const panelRef = useCallback(
+    (element: HTMLDivElement | null) => setPanel(element ?? undefined),
+    [],
+  );
+  // Hidden case: the tab stays mounted in the background; showing it again counts as going to it.
+  const isShown = useIsShown(panel);
+  const onShownRef = useRef(view?.onShown);
+  useEffect(() => {
+    onShownRef.current = view?.onShown;
+  });
+  useEffect(() => {
+    if (isShown) onShownRef.current?.();
+  }, [isShown]);
   // Opened by a "show" request, the tab mounts with a thread already selected: bring it into view.
   useEffect(() => {
     const selectedId = view?.selectedId;
@@ -1299,7 +1507,11 @@ function CommentsListPanel() {
     openThread,
     returnTo,
     goBack,
+    unsavedCount,
+    unsavedOf,
+    leftNew,
   } = view;
+  const isUnsavedShown = sameFilter({ ...filter, notes: UNSAVED_NOTES }, filter);
   const isNotesFilter = (notes: NotesFilter) => sameFilter({ ...filter, notes }, filter);
   const notesItem = (notes: NotesFilter, label: ReactNode, key: string) => (
     <DropdownMenuItem key={key} onSelect={() => applyFilter({ notes })}>
@@ -1313,7 +1525,10 @@ function CommentsListPanel() {
   };
 
   return (
-    <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
+    <div
+      ref={panelRef}
+      className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground"
+    >
       <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
         {/* The caption: the verses and comments filters as dropdowns, and Clear filters while
             they differ from the start. Narrow, it takes a row of its own. */}
@@ -1349,7 +1564,9 @@ function CommentsListPanel() {
                 detail={STRINGS.listedCount(listed.length)}
               />
               <DropdownMenuContent collisionPadding={8} align="start">
-                {PRESETS.map((preset) =>
+                {PRESETS.filter(
+                  (preset) => preset.id !== 'unsaved' || unsavedCount > 0 || isUnsavedShown,
+                ).map((preset) =>
                   notesItem({ kind: 'preset', id: preset.id }, preset.label, preset.id),
                 )}
                 <DropdownMenuSeparator />
@@ -1468,6 +1685,7 @@ function CommentsListPanel() {
             className="tw:h-auto tw:p-0 tw:text-xs"
             onClick={restoreFilter}
           >
+            <ArrowLeft className="tw:size-3" />
             {STRINGS.backToPreviousFilter}
           </Button>
         </div>
@@ -1501,6 +1719,27 @@ function CommentsListPanel() {
         aria-label={STRINGS.comments}
         className="tw:flex-1 tw:overflow-auto tw:[scrollbar-gutter:stable]"
       >
+        {isUnsavedShown &&
+          leftNew.map((work) => (
+            <div
+              key={work.id}
+              role="option"
+              aria-selected={false}
+              tabIndex={0}
+              onClick={work.onResume}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  work.onResume();
+                }
+              }}
+              className="tw:cursor-pointer tw:border-b tw:px-3 tw:py-2 tw:outline-none tw:hover:bg-muted/30 tw:focus-visible:ring-1 tw:focus-visible:ring-ring"
+            >
+              <p className="tw:text-sm tw:font-medium">{STRINGS.newCommentAt(work.reference)}</p>
+              <UnsavedBlock work={work} />
+            </div>
+          ))}
         {listed.map((thread) => (
           <ListThread
             key={thread.id}
@@ -1508,9 +1747,10 @@ function CommentsListPanel() {
             isSelectedElsewhere={selectedElsewhereId === thread.id}
             onSelect={toggleSelect}
             onOpen={openThread}
+            unsaved={unsavedOf(thread)}
           />
         ))}
-        {listed.length === 0 && (
+        {listed.length === 0 && !(isUnsavedShown && leftNew.length > 0) && (
           <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noMatches}</p>
         )}
       </div>
@@ -1535,7 +1775,8 @@ export const commentsBet: CombinedBet = {
     'verse, as a checking question does — reply, assign, Save or Resolve there; ✕ or clicking ' +
     'the card again goes back to the text. Try the conflict on 1:3 (choose A, B or Combine: the ' +
     'verse changes), “Open” for the whole thread in a dialog (from the list it leaves the text as it is; from a card the card stays), the “waiting for you in other chapters” link, ' +
-    'and a new comment: select a word in the text and press Ctrl+Shift+N.',
+    'and a new comment: select a word in the text and press Ctrl+Shift+N. Unsaved comments never ' +
+    'block moving on: leave one and the Comments tab gets a dot; going to the tab lists them.',
   tabs: [
     {
       column: 'resources',

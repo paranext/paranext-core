@@ -6,7 +6,11 @@
 import {
   Button,
   MARKER_MENU_STRING_KEYS,
+  MarkerMenu,
   type MarkerMenuItem,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
@@ -25,10 +29,7 @@ import {
   useState,
 } from 'react';
 import { getLocalizedStrings } from '../../../../.storybook/localization.utils';
-import {
-  ParagraphStyleTrigger,
-  PARAGRAPH_STYLE_TRIGGER_STRING_KEYS,
-} from '../../../../extensions/src/platform-scripture-editor/src/paragraph-style-trigger.component';
+import { PARAGRAPH_STYLE_TRIGGER_STRING_KEYS } from '../../../../extensions/src/platform-scripture-editor/src/paragraph-style-trigger.component';
 import {
   CharacterMarkerControl,
   CHARACTER_MARKER_CONTROL_STRING_KEYS,
@@ -54,8 +55,12 @@ const STRINGS = {
   backToText: 'Back to text',
   close: 'Close',
   onlyGenesis: 'This sample project has text only in Genesis and Exodus.',
-  styleMenu: 'Styles',
+  paragraphStyle: (marker: string, styleName: string | undefined) =>
+    `Paragraph style: ${marker}${styleName ? ` - ${styleName}` : ''}`,
 };
+
+/** The paragraph-style menu's search placeholder, as the editor's paragraph-style trigger has it. */
+const PARAGRAPH_SEARCH_PLACEHOLDER_KEY = '%markerMenu_searchPlaceholder_paragraph%';
 
 const LOCALIZED_STRINGS = getLocalizedStrings([
   ...PARAGRAPH_STYLE_TRIGGER_STRING_KEYS,
@@ -63,7 +68,7 @@ const LOCALIZED_STRINGS = getLocalizedStrings([
   ...MARKER_MENU_STRING_KEYS,
 ]);
 
-/** The character styles the floating style menu offers, as the editor's character-marker menu. */
+/** The character styles the right gutter's control offers, as the editor's character-marker menu. */
 const CHARACTER_STYLES: readonly { marker: string; title: string }[] = [
   { marker: 'wj', title: 'Words of Jesus' },
   { marker: 'nd', title: 'Name of deity' },
@@ -77,7 +82,7 @@ const CHARACTER_STYLES: readonly { marker: string; title: string }[] = [
 type ParagraphStyles = {
   paragraphMarkers: readonly string[];
   setParagraphMarker: (index: number, marker: string) => void;
-  /** The character style picked in the floating menu. Picking one changes no text. */
+  /** The character style picked in the right gutter. Picking one changes no text. */
   characterMarker: string | undefined;
   setCharacterMarker: (marker: string | undefined) => void;
 };
@@ -87,58 +92,81 @@ type ParagraphStyles = {
  * `.psc-gutter-markers`).
  */
 const GUTTER_MARKER_CLASS_NAME =
-  'tw:pointer-events-none tw:absolute tw:end-full tw:top-0 tw:me-3 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none';
+  'tw:absolute tw:end-full tw:top-0 tw:me-2 tw:cursor-pointer tw:rounded-sm tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:hover:bg-muted tw:hover:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring tw:data-[state=open]:bg-muted';
 const GUTTER_MARKER_REST_CLASS_NAME = 'tw:font-normal tw:text-[rgba(196,149,106,0.45)]';
 const GUTTER_MARKER_CURRENT_CLASS_NAME = 'tw:font-bold tw:text-[#c4956a]';
 
 /**
- * A paragraph's marker in the gutter at the start of its first line, right-aligned against the
- * text, as the Simple editor draws it. The current paragraph's marker is bold in the full accent.
+ * A paragraph's marker in the left gutter at the start of its first line, right-aligned against the
+ * text, as the Simple editor draws it; the current paragraph's marker is bold in the full accent.
+ * Clicking it opens the paragraph-style menu for that paragraph.
  */
-function GutterMarker({ marker, isCurrent }: { marker: string; isCurrent: boolean }) {
-  return (
-    <span
-      aria-hidden
-      data-gutter-marker={marker}
-      className={`${GUTTER_MARKER_CLASS_NAME} ${isCurrent ? GUTTER_MARKER_CURRENT_CLASS_NAME : GUTTER_MARKER_REST_CLASS_NAME}`}
-    >
-      {marker}
-    </span>
-  );
-}
-
-/** Extra start indent for a poetry paragraph's verses, by marker. */
-function poetryIndentClassName(marker: string) {
-  if (marker === 'q1') return 'tw:block tw:ps-6';
-  if (marker === 'q2') return 'tw:block tw:ps-12';
-  return '';
-}
-
-/**
- * The small toolbar over the current verse: the paragraph style of the paragraph it is in, and the
- * character style, as the editor's paragraph-style trigger and character-marker control.
- */
-function FloatingStyleMenu({
+function GutterMarker({
   marker,
-  onParagraphMarkerChange,
-  characterMarker,
-  onCharacterMarkerChange,
+  isCurrent,
+  onMarkerChange,
 }: {
   marker: string;
-  onParagraphMarkerChange: (marker: string) => void;
-  characterMarker: string | undefined;
-  onCharacterMarkerChange: (marker: string | undefined) => void;
+  isCurrent: boolean;
+  onMarkerChange: (marker: string) => void;
 }) {
-  const [isParagraphMenuOpen, setIsParagraphMenuOpen] = useState(false);
-  const paragraphItems = useMemo<MarkerMenuItem[]>(
+  const [isOpen, setIsOpen] = useState(false);
+  const items = useMemo<MarkerMenuItem[]>(
     () =>
       PARAGRAPH_MARKERS.map((item) => ({
         ...item,
-        action: () => item.marker && onParagraphMarkerChange(item.marker),
+        action: () => {
+          if (item.marker) onMarkerChange(item.marker);
+          setIsOpen(false);
+        },
       })),
-    [onParagraphMarkerChange],
+    [onMarkerChange],
   );
-  const characterItems = useMemo<MarkerMenuItem[]>(
+  const label = STRINGS.paragraphStyle(
+    marker,
+    PARAGRAPH_MARKERS.find((item) => item.marker === marker)?.title,
+  );
+  return (
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-gutter-marker={marker}
+          aria-label={label}
+          title={label}
+          className={`${GUTTER_MARKER_CLASS_NAME} ${isCurrent ? GUTTER_MARKER_CURRENT_CLASS_NAME : GUTTER_MARKER_REST_CLASS_NAME}`}
+        >
+          {marker}
+        </button>
+      </PopoverTrigger>
+      {/* The editor's paragraph-style menu, as `ParagraphStyleTrigger` opens it. */}
+      <PopoverContent
+        align="start"
+        className="tw:w-96 tw:max-w-(--radix-popover-content-available-width) tw:p-0 tw:font-sans"
+      >
+        <MarkerMenu
+          localizedStrings={LOCALIZED_STRINGS}
+          markerMenuItems={items}
+          searchPlaceholder={LOCALIZED_STRINGS[PARAGRAPH_SEARCH_PLACEHOLDER_KEY]}
+          defaultHighlightedMarker={marker}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The right gutter's character-style control: an icon button that opens the editor's
+ * character-marker menu.
+ */
+function CharacterStyleControl({
+  characterMarker,
+  onCharacterMarkerChange,
+}: {
+  characterMarker: string | undefined;
+  onCharacterMarkerChange: (marker: string | undefined) => void;
+}) {
+  const items = useMemo<MarkerMenuItem[]>(
     () =>
       CHARACTER_STYLES.map((style) => ({
         marker: style.marker,
@@ -149,39 +177,38 @@ function FloatingStyleMenu({
       })),
     [characterMarker, onCharacterMarkerChange],
   );
-  const styleName = PARAGRAPH_MARKERS.find((item) => item.marker === marker)?.title;
   return (
-    <div
-      role="toolbar"
-      aria-label={STRINGS.styleMenu}
-      className="tw:flex tw:items-center tw:gap-1 tw:rounded-md tw:border tw:bg-popover tw:p-0.5 tw:font-sans tw:text-sm tw:leading-normal tw:shadow-md"
-    >
-      <ParagraphStyleTrigger
-        blockMarker={marker}
-        styleName={styleName}
-        isStructureProtected={false}
-        markerMenuItems={paragraphItems}
-        localizedStrings={LOCALIZED_STRINGS}
-        isMenuOpen={isParagraphMenuOpen}
-        onMenuOpenChange={setIsParagraphMenuOpen}
-        onReturnFocusToEditor={() => {}}
-      />
-      <CharacterMarkerControl
-        className="tw:h-8"
-        currentMarker={characterMarker}
-        currentMarkerLabel={
-          CHARACTER_STYLES.find((style) => style.marker === characterMarker)?.title
-        }
-        isMixed={false}
-        isSyncBlocked={false}
-        markerMenuItems={characterItems}
-        menuDirection="ltr"
-        onOpen={() => {}}
-        onClose={() => {}}
-        localizedStrings={LOCALIZED_STRINGS}
-      />
-    </div>
+    <CharacterMarkerControl
+      className="tw:h-7 tw:gap-0.5 tw:px-1 tw:font-sans"
+      isLabelHidden
+      currentMarker={characterMarker}
+      currentMarkerLabel={CHARACTER_STYLES.find((style) => style.marker === characterMarker)?.title}
+      isMixed={false}
+      isSyncBlocked={false}
+      markerMenuItems={items}
+      menuAlign="end"
+      menuDirection="ltr"
+      onOpen={() => {}}
+      onClose={() => {}}
+      localizedStrings={LOCALIZED_STRINGS}
+    />
   );
+}
+
+/**
+ * Where the current paragraph is in the text column, and the top of the current verse's first line,
+ * in pixels from the column's top-left corner.
+ */
+type CurrentPlace = { top: number; left: number; width: number; height: number; verseTop: number };
+
+/** How far the current paragraph's ring stands off its text, in pixels. */
+const RING_PADDING = { block: 4, inline: 8 };
+
+/** Extra start indent for a poetry paragraph's verses, by marker. */
+function poetryIndentClassName(marker: string) {
+  if (marker === 'q1') return 'tw:block tw:ps-6';
+  if (marker === 'q2') return 'tw:block tw:ps-12';
+  return '';
 }
 
 type TextRange = { start: number; end: number };
@@ -313,8 +340,9 @@ function UndraftedChapter({
 
 /**
  * The chapter the title bar points at; Genesis 1 is the draft, with the focus applied. Its
- * paragraphs' markers stand in a gutter at the text's start, and while nothing holds the editor a
- * style menu floats above the current verse.
+ * paragraphs' markers stand in a gutter at the text's start. Unless a focus holds the editor, the
+ * paragraph holding the current verse has a primary ring, and the character-style control stands in
+ * the gutter at the text's end, level with the current verse's first line.
  */
 function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const {
@@ -347,14 +375,12 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // React refs passed to DOM elements must be initialized with null, not undefined.
   // eslint-disable-next-line no-null/no-null
   const columnRef = useRef<HTMLDivElement>(null);
-  // React refs passed to DOM elements must be initialized with null, not undefined.
-  // eslint-disable-next-line no-null/no-null
-  const styleMenuRef = useRef<HTMLDivElement>(null);
-  const [styleMenuAt, setStyleMenuAt] = useState<{ top: number; left: number }>();
-  // Bumped when the column resizes, to measure the style menu's place again.
+  const [currentPlace, setCurrentPlace] = useState<CurrentPlace>();
+  // Bumped when the column resizes, to measure the current paragraph's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
   const isDraftShown = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
-  const hasStyleMenu = isDraftShown && !focus;
+  // A focus dims the text around its own range, so the ring and the control give way to it.
+  const isCurrentMarked = isDraftShown && !focus;
   const currentParagraphIndex = DRAFT_GENESIS_1_PARAGRAPHS.findIndex(
     (paragraph) =>
       'startVerse' in paragraph &&
@@ -362,7 +388,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
       location.verse <= paragraph.endVerse,
   );
 
-  // The text column rewraps as the panel resizes, which moves the current verse's first line.
+  // The text column rewraps as the panel resizes, which moves the current paragraph.
   useEffect(() => {
     const column = columnRef.current;
     if (!column) return undefined;
@@ -371,34 +397,54 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     return () => observer.disconnect();
   }, [isDraftShown]);
 
-  // The style menu sits just above the current verse's first line, from where that line starts,
-  // kept inside the column. Measured again whenever the text can have rewrapped.
+  // The paragraphs are runs of verse spans with no element of their own, so the ring is drawn over
+  // the current one from its start (its `data-paragraph-start` break) to its last verse's last line.
+  // Measured again whenever the text can have rewrapped.
   useLayoutEffect(() => {
     const column = columnRef.current;
-    const verseElement = column?.querySelector(`[data-verse="${location.verse}"]`);
-    const firstLine = verseElement?.getClientRects()[0];
-    if (!hasStyleMenu || !column || !firstLine) {
-      setStyleMenuAt(undefined);
+    const paragraph = DRAFT_GENESIS_1_PARAGRAPHS[currentParagraphIndex];
+    const verseRange = paragraph && 'startVerse' in paragraph ? paragraph : undefined;
+    const start = verseRange
+      ? column?.querySelector(`[data-paragraph-start="${verseRange.startVerse}"]`)
+      : undefined;
+    const lastLines = verseRange
+      ? column?.querySelector(`[data-verse="${verseRange.endVerse}"]`)?.getClientRects()
+      : undefined;
+    const lastLine = lastLines?.[lastLines.length - 1];
+    const verseLine = column
+      ?.querySelector(`[data-verse="${location.verse}"]`)
+      ?.getClientRects()[0];
+    if (!isCurrentMarked || !column || !start || !lastLine || !verseLine) {
+      setCurrentPlace(undefined);
       return;
     }
     const columnBox = column.getBoundingClientRect();
-    const menuWidth = styleMenuRef.current?.offsetWidth ?? 0;
-    const top = firstLine.top - columnBox.top;
-    const left = Math.max(
-      0,
-      Math.min(firstLine.left - columnBox.left, columnBox.width - menuWidth),
-    );
-    setStyleMenuAt((previous) =>
-      previous?.top === top && previous.left === left ? previous : { top, left },
+    const startBox = start.getBoundingClientRect();
+    const next: CurrentPlace = {
+      top: startBox.top - columnBox.top,
+      left: startBox.left - columnBox.left,
+      width: startBox.width,
+      height: lastLine.bottom - startBox.top,
+      verseTop: verseLine.top - columnBox.top,
+    };
+    setCurrentPlace((previous) =>
+      previous &&
+      previous.top === next.top &&
+      previous.left === next.left &&
+      previous.width === next.width &&
+      previous.height === next.height &&
+      previous.verseTop === next.verseTop
+        ? previous
+        : next,
     );
   }, [
-    hasStyleMenu,
+    isCurrentMarked,
+    currentParagraphIndex,
     location.verse,
     verses,
     textDecorations,
-    isVerseSpotlit,
+    highlight,
     styles.paragraphMarkers,
-    styles.characterMarker,
     layoutVersion,
   ]);
 
@@ -491,7 +537,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     <div ref={scrollRef} className="tw:flex-1 tw:overflow-auto">
       <div
         ref={columnRef}
-        className={`tw:relative tw:mx-auto tw:max-w-[42rem] tw:py-4 tw:pe-6 tw:font-serif tw:text-base tw:leading-7 ${isDrafted ? 'tw:ps-16' : 'tw:ps-6'}`}
+        className={`tw:relative tw:mx-auto tw:py-4 tw:font-serif tw:text-base tw:leading-7 ${isDrafted ? 'tw:max-w-[44.5rem] tw:ps-16 tw:pe-16' : 'tw:max-w-[42rem] tw:ps-6 tw:pe-6'}`}
       >
         <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{book.name}</h3>
         {!isDrafted && (
@@ -512,7 +558,11 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                     key={`paragraph-${paragraph.marker}-${paragraph.heading}`}
                     className="tw:relative tw:mt-2 tw:mb-1 tw:text-center tw:font-sans tw:font-semibold"
                   >
-                    <GutterMarker marker={marker} isCurrent={isCurrent} />
+                    <GutterMarker
+                      marker={marker}
+                      isCurrent={isCurrent}
+                      onMarkerChange={(next) => styles.setParagraphMarker(paragraphIndex, next)}
+                    />
                     {paragraph.heading}
                   </div>
                 );
@@ -528,7 +578,11 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                     data-paragraph-start={paragraph.startVerse}
                     className={`tw:relative tw:h-0 ${isFirstVerseParagraph ? '' : 'tw:mt-2'}`}
                   >
-                    <GutterMarker marker={marker} isCurrent={isCurrent} />
+                    <GutterMarker
+                      marker={marker}
+                      isCurrent={isCurrent}
+                      onMarkerChange={(next) => styles.setParagraphMarker(paragraphIndex, next)}
+                    />
                   </div>
                   {isFirstVerseParagraph && (
                     <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
@@ -545,28 +599,29 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
             })}
           </div>
         )}
-        {hasStyleMenu && currentParagraphIndex >= 0 && (
-          <div
-            ref={styleMenuRef}
-            className="tw:absolute tw:z-10 tw:-translate-y-full tw:pb-1"
-            style={{
-              top: styleMenuAt?.top ?? 0,
-              left: styleMenuAt?.left ?? 0,
-              visibility: styleMenuAt ? 'visible' : 'hidden',
-            }}
-          >
-            <FloatingStyleMenu
-              marker={
-                styles.paragraphMarkers[currentParagraphIndex] ??
-                DRAFT_GENESIS_1_PARAGRAPHS[currentParagraphIndex].marker
-              }
-              onParagraphMarkerChange={(marker) =>
-                styles.setParagraphMarker(currentParagraphIndex, marker)
-              }
-              characterMarker={styles.characterMarker}
-              onCharacterMarkerChange={styles.setCharacterMarker}
+        {currentPlace && (
+          <>
+            <div
+              aria-hidden
+              data-current-paragraph-ring
+              className="tw:pointer-events-none tw:absolute tw:rounded-md tw:ring-2 tw:ring-primary"
+              style={{
+                top: currentPlace.top - RING_PADDING.block,
+                left: currentPlace.left - RING_PADDING.inline,
+                width: currentPlace.width + 2 * RING_PADDING.inline,
+                height: currentPlace.height + 2 * RING_PADDING.block,
+              }}
             />
-          </div>
+            <div
+              className="tw:absolute tw:end-1 tw:flex tw:h-7 tw:items-center"
+              style={{ top: currentPlace.verseTop }}
+            >
+              <CharacterStyleControl
+                characterMarker={styles.characterMarker}
+                onCharacterMarkerChange={styles.setCharacterMarker}
+              />
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -745,7 +800,10 @@ function BarEndButton({ ends }: { ends: 'takeover' | 'highlight' | 'focus' }) {
 const BAR_CLASS_NAME =
   'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5';
 
-/** The styles picked in the floating style menu, kept while a takeover replaces the text. */
+/**
+ * The paragraph and character styles picked in the gutters, kept while a takeover replaces the
+ * text.
+ */
 function useParagraphStyles(): ParagraphStyles {
   const [paragraphMarkers, setParagraphMarkers] = useState<readonly string[]>(() =>
     DRAFT_GENESIS_1_PARAGRAPHS.map((paragraph) => paragraph.marker),

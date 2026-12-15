@@ -32,9 +32,9 @@ export const exegeticalBet: CombinedBet = {
     'or יוֹם in 1:5, which uses two senses). Click a sense to highlight its occurrences in the ' +
     'project text and list them in a drawer over the tab, or “All senses” to do so for every ' +
     'sense’s, grouped; Previous and Next word in the bar above the text step through the ' +
-    'Dictionary’s words, showing all of each word’s senses; switch to All books in ' +
-    'the bar. Click a Genesis 1 occurrence to scroll the text to it and outline it there. Back to ' +
-    'text, or closing the drawer, ends both, and the sense keeps a muted background.',
+    'Dictionary’s words, showing all of each word’s senses; switch to All books in the ' +
+    'drawer. Click a Genesis 1 occurrence to scroll the text to it and outline it there. Close, ' +
+    'or closing the drawer, ends both, and the sense keeps a muted background.',
   tabs: [
     {
       column: 'modelText',

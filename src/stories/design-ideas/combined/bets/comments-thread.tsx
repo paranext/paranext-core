@@ -85,11 +85,12 @@ import {
   tagOf,
   type RichRun,
   PROJECT_TAGS,
+  hasOwnText,
   type Thread,
   type ThreadComment,
   wordDiff,
 } from './comments-data';
-import { useCommentsLive } from './comments-live.store';
+import { type ReplyDraft, useCommentsLive } from './comments-live.store';
 
 /**
  * Gives a disabled control its reason as a tooltip: a disabled button gets no pointer events, so a
@@ -126,6 +127,7 @@ const STRINGS = {
   save: 'Save',
   saveAndResolve: 'Save and resolve',
   resolve: 'Resolve',
+  nothingToSave: 'Type a reply or change who it’s assigned to.',
   reopenThread: 'Reopen',
   conflictResolve: 'A conflict is resolved by choosing which change to keep.',
   restrictedResolve: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
@@ -1206,6 +1208,20 @@ export function AssignSelect({
       </Select>
     </>
   );
+}
+
+/**
+ * Why a reply cannot be saved yet: it changes nothing. A reply's text, a new assignee, a new tag or
+ * a reattach is a change (a tag's template alone is not text).
+ */
+export function replySaveReason(thread: Thread, draft: ReplyDraft | undefined) {
+  if (!draft) return STRINGS.nothingToSave;
+  const isChanged =
+    hasOwnText(draft.text, draft.tagId) ||
+    (draft.assign !== undefined && draft.assign !== thread.assignedUser) ||
+    (draft.tagId !== undefined && draft.tagId !== thread.tagId) ||
+    !!draft.reattach;
+  return isChanged ? undefined : STRINGS.nothingToSave;
 }
 
 /** Save, disabled with its `reason`. */
