@@ -14,12 +14,12 @@
  * Robust-by-construction rather than timing-racy: every assertion polls for a stable end state with
  * a generous timeout, so it does not depend on hitting the ~700ms debounce/echo window precisely.
  *
- * Also covers Home and Ctrl+Home on the `\id` line. The line starts with a read-only
- * `contenteditable="false"` glyph (`\id JON `), so the browser's own Home lands the caret on the
- * boundary BEFORE it and the editor has to move it past. Text typed in front of the glyph would
- * render there while the save — which never writes the glyph as its own node — puts it after the
- * book code, so the line would change shape on the next load. This drives the real keys in the real
- * browser, the only place that boundary placement happens.
+ * Also covers line start (Home) and document start (Ctrl+Home; Cmd+Up on macOS) on the `\id` line.
+ * The line starts with a read-only `contenteditable="false"` glyph (`\id JON `), so the browser's
+ * own Home lands the caret on the boundary BEFORE it and the editor has to move it past. Text typed
+ * in front of the glyph would render there while the save — which never writes the glyph as its own
+ * node — puts it after the book code, so the line would change shape on the next load. This drives
+ * the real keys in the real browser, the only place that boundary placement happens.
  *
  * One test() with test.step()s: the isolated fixture starts a new app for every test(), so the
  * sub-scenarios share one launch.
@@ -29,6 +29,7 @@
  */
 import type { Locator } from '@playwright/test';
 import { test, expect } from '../../../fixtures/isolated.fixture';
+import { DOC_START_KEY, LINE_END_KEY, LINE_START_KEY } from '../../../fixtures/caret-keys';
 import {
   makeSampleProjectEditable,
   navigateToolbarBcv,
@@ -49,7 +50,7 @@ test.use({
 const FIRST_BURST = 'TYPETHROUGHALPHA';
 const SECOND_BURST = 'TYPETHROUGHBETA';
 const HOME_TOKEN = 'HOMEKEYTOKEN';
-const CTRL_HOME_TOKEN = 'CTRLHOMETOKEN';
+const DOC_START_TOKEN = 'DOCSTARTTOKEN';
 
 // One cold start (Playwright's 3x "slow" budget on the config default) plus the config default for
 // each step that runs on the already-warm app after the first three.
@@ -85,7 +86,7 @@ test.describe('scripture editor type-through', () => {
 
       // Focus the editor and park the caret at the end of a line so typing appends into real text.
       await editorInput.click();
-      await editorInput.press('End');
+      await editorInput.press(LINE_END_KEY);
 
       // Type slowly enough (≈800ms of keystrokes) that the 700ms debounced PDP save fires and its
       // USFM-normalized echo returns; every character must still be present afterward.
@@ -120,7 +121,7 @@ test.describe('scripture editor type-through', () => {
     const idLine = editorInput.locator('.usfm_id').first();
     let originalContent = '';
 
-    await test.step('Home then typing lands after the \\id glyph', async () => {
+    await test.step('Line start then typing lands after the \\id glyph', async () => {
       await navigateToolbarBcv(mainPage, 'Jonah 1:1');
       await expect(idLine).toBeAttached({ timeout: 60_000 });
       const original = await lineText(idLine);
@@ -128,20 +129,20 @@ test.describe('scripture editor type-through', () => {
       originalContent = original.slice('\\id JON '.length);
 
       await idLine.click();
-      await editorInput.press('End');
-      await editorInput.press('Home');
+      await editorInput.press(LINE_END_KEY);
+      await editorInput.press(LINE_START_KEY);
       await editorInput.pressSequentially(HOME_TOKEN, { delay: 30 });
       await expect
         .poll(() => lineText(idLine), { timeout: 20_000 })
         .toBe(`\\id JON ${HOME_TOKEN}${originalContent}`);
     });
 
-    await test.step('Ctrl+Home then typing lands after the \\id glyph', async () => {
-      await editorInput.press('Control+Home');
-      await editorInput.pressSequentially(CTRL_HOME_TOKEN, { delay: 30 });
+    await test.step('Document start then typing lands after the \\id glyph', async () => {
+      await editorInput.press(DOC_START_KEY);
+      await editorInput.pressSequentially(DOC_START_TOKEN, { delay: 30 });
       await expect
         .poll(() => lineText(idLine), { timeout: 20_000 })
-        .toBe(`\\id JON ${CTRL_HOME_TOKEN}${HOME_TOKEN}${originalContent}`);
+        .toBe(`\\id JON ${DOC_START_TOKEN}${HOME_TOKEN}${originalContent}`);
     });
 
     await test.step('the saved line reads back the same', async () => {
@@ -152,7 +153,7 @@ test.describe('scripture editor type-through', () => {
       await navigateToolbarBcv(mainPage, 'Jonah 1:1');
       await expect
         .poll(() => lineText(idLine), { timeout: 20_000 })
-        .toBe(`\\id JON ${CTRL_HOME_TOKEN}${HOME_TOKEN}${originalContent}`);
+        .toBe(`\\id JON ${DOC_START_TOKEN}${HOME_TOKEN}${originalContent}`);
     });
   });
 });

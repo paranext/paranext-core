@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { logger } from '@papi/frontend';
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePauseEditing } from './use-pause-editing.hook';
@@ -168,6 +169,26 @@ describe('usePauseEditing', () => {
     const event = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
     sibling.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('logs the hold-off once per pause, without the key that was pressed', () => {
+    vi.mocked(logger.debug).mockClear();
+    const { rerender } = pause();
+
+    press('Q');
+    press('Q');
+    fire('paste');
+
+    expect(logger.debug).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.debug).mock.calls[0][0]).toBe(
+      'Held off a keydown in the editor while the chapter loads',
+    );
+
+    // A new pause logs again.
+    rerender({ paused: false });
+    rerender({ paused: true });
+    press('Q');
+    expect(logger.debug).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing while the editor has no root', () => {

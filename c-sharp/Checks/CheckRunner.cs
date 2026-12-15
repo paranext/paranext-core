@@ -162,7 +162,7 @@ internal sealed class CheckRunner : NetworkObjects.DataProvider
     {
         var job =
             (_activeCheckJobsByJobId.TryGetValue(jobId, out var x) ? x : null)
-            ?? throw new Exception($"No active check job with ID {jobId} (stop)");
+            ?? throw new KeyNotFoundException($"No active check job with ID {jobId} (stop)");
         job.StopRequested = true;
         if (_queuedCheckJobs.Contains(jobId) || job.Status != CheckJobStatus.Running)
             return true;
@@ -181,7 +181,7 @@ internal sealed class CheckRunner : NetworkObjects.DataProvider
     {
         var job =
             (_activeCheckJobsByJobId.TryGetValue(jobId, out var x) ? x : null)
-            ?? throw new Exception($"No active check job with ID {jobId} (abandon)");
+            ?? throw new KeyNotFoundException($"No active check job with ID {jobId} (abandon)");
         job.StopRequested = true;
         if (!_activeCheckJobsByJobId.TryRemove(jobId, out _))
             Console.WriteLine($"Failed to remove check job {jobId} from active jobs");
@@ -191,7 +191,7 @@ internal sealed class CheckRunner : NetworkObjects.DataProvider
     {
         var job =
             (_activeCheckJobsByJobId.TryGetValue(jobId, out var x) ? x : null)
-            ?? throw new Exception($"No active check job with ID {jobId} (update)");
+            ?? throw new KeyNotFoundException($"No active check job with ID {jobId} (update)");
         return job.GenerateStatusReport(maxResultsToInclude);
     }
 

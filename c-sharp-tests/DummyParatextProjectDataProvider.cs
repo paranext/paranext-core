@@ -32,6 +32,19 @@ namespace TestParanextDataProvider
         /// </summary>
         public List<string> GetStoredStreamNames() => [.. _inMemoryFiles.Keys];
 
+        /// <summary>
+        /// The exact bytes stored under <paramref name="streamName"/>, so tests can assert the
+        /// on-disk encoding.
+        /// </summary>
+        public byte[] GetStoredBytes(string streamName) => _inMemoryFiles[streamName];
+
+        /// <summary>
+        /// Stores <paramref name="bytes"/> under <paramref name="streamName"/> as they are, so tests
+        /// can read documents that no write through this provider would produce.
+        /// </summary>
+        public void SetStoredBytes(string streamName, byte[] bytes) =>
+            _inMemoryFiles[streamName] = bytes;
+
         protected override IProjectStreamManager CreateStreamManager(ProjectDetails projectDetails)
         {
             return new InMemoryStreamManager(this);

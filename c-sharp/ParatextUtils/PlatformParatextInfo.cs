@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Paranext.DataProvider.Users;
 using Paratext.Data;
@@ -277,8 +278,8 @@ internal sealed class PlatformParatextInfo : ParatextInfo
             )
             // Newest Paratext version first.
             .OrderByDescending(candidate =>
-                int.Parse(candidate.match.Groups[1].Value) * 10
-                + int.Parse(candidate.match.Groups[2].Value)
+                int.Parse(candidate.match.Groups[1].Value, CultureInfo.InvariantCulture) * 10
+                + int.Parse(candidate.match.Groups[2].Value, CultureInfo.InvariantCulture)
             )
             .Select(candidate => candidate.directory)
             .FirstOrDefault();

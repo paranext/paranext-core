@@ -128,14 +128,14 @@ test.describe('Manage Books Functional Tests (WP-001 — Unified Dialog Wiring)'
       projectName: ENTRY_PROJECT_NAME,
       menuItem: MENU_LABEL_REGEX,
       tabTitle: WEB_VIEW_TITLE_REGEX,
-      onMenuOpen: async (editorFrame) => {
+      onMenuOpen: async (_editorFrame, menu) => {
         // EVD-001: editor hamburger dropdown shows the Manage Books entry.
         await mainPage.screenshot({
           path: `${SCREENSHOT_BASE}/EVD-001-menu-open.png`,
         });
-        await expect(
-          editorFrame.getByRole('menuitem', { name: MENU_LABEL_REGEX }).first(),
-        ).toBeVisible({ timeout: 10_000 });
+        await expect(menu.getByRole('menuitem', { name: MENU_LABEL_REGEX }).first()).toBeVisible({
+          timeout: 10_000,
+        });
       },
     });
 

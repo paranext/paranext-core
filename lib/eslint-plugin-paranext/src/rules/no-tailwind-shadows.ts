@@ -1,95 +1,62 @@
 import { ESLintUtils, TSESTree } from '@typescript-eslint/utils';
+import { findPrefixedClasses, visitClassStrings } from '../utils/tailwind-classes';
+import { isColorOnlyShadowUtility } from '../utils/tailwind-colors';
 
 const createRule = ESLintUtils.RuleCreator(() => '');
 
-/** Pattern to detect shadow classes: tw-shadow, tw-shadow-sm, tw-shadow-lg, tw:shadow, etc. */
-const SHADOW_PATTERN = /^tw[:-]shadow(-[a-z]+)?$/;
-
-/** Check if a class string contains shadow classes */
-function findShadowClasses(classString: string): string[] {
-  return classString.split(/\s+/).filter((cls) => SHADOW_PATTERN.test(cls));
-}
+/**
+ * Shadow utilities: box (`shadow-md`), inset (`inset-shadow-sm`), filter (`drop-shadow-lg`) and
+ * text shadows, including sizes and arbitrary values (`shadow-[0_0_0_1px_red]`). `*-none`, which
+ * removes a shadow, is allowed, and so is a utility that sets only the shadow's color to a palette,
+ * keyword or arbitrary color (`shadow-red-500`, `shadow-transparent`), which adds no shadow;
+ * no-hardcoded-tailwind-colors checks that color. A theme-token color (`shadow-primary`) is
+ * reported: telling it apart from a shadow size would need the theme's token list, and nothing uses
+ * one.
+ */
+const SHADOW_UTILITY = /^(inset-|drop-|text-)?shadow(-.+)?$/;
+const NO_SHADOW_UTILITY = /^(inset-|drop-|text-)?shadow-none$/;
 
 /**
  * ESLint rule: paranext/no-tailwind-shadows
  *
- * Prevents shadow classes in Tailwind. Shadows are not used in Platform.Bible.
+ * Prevents shadow classes in Tailwind. App and extension code do not use shadows; only
+ * platform-bible-react's overlay components (popovers, menus and the like) do. Checks every class
+ * string in the file, whatever variants the class has (`tw:hover:shadow-md`).
  *
- * Bad: tw-shadow, tw-shadow-sm, tw-shadow-lg, tw-shadow-md, tw:shadow, tw:shadow-sm
+ * Bad: tw:shadow, tw:shadow-sm, tw:hover:shadow-md, tw:data-[state=on]:shadow-xs,
+ * tw:shadow-[inset_0_2px_0_0_red] Good: tw:shadow-none
  *
- * See: .context/standards/Code-Style-Guide.md "Theming Requirements" See:
- * .claude/agents/references/component-builder-patterns.md "PROHIBITED Styling Patterns"
+ * See: .context/standards/Component-Builder-Patterns.md "Styling Rules (Enforced by ESLint)"
  */
 export default createRule({
   name: 'no-tailwind-shadows',
   meta: {
     type: 'problem',
     docs: {
-      description: 'Disallow shadow classes in Tailwind; shadows are not used in Platform.Bible',
+      description:
+        "Disallow shadow classes in Tailwind; only platform-bible-react's overlay components use shadows",
       recommended: 'error',
     },
     schema: [],
     messages: {
       shadowClass:
-        "Shadow class '{{className}}' is not allowed. Shadows are not used in Platform.Bible UI",
+        "Shadow class '{{className}}' is not allowed. App and extension code do not use shadows; only platform-bible-react's overlay components do",
     },
   },
   defaultOptions: [],
 
   create(context) {
-    function checkClassValue(node: TSESTree.Node, value: string) {
-      findShadowClasses(value).forEach((violation) => {
-        context.report({
-          node,
-          messageId: 'shadowClass',
-          data: {
-            className: violation,
-          },
+    return visitClassStrings((node: TSESTree.Node, text: string) => {
+      findPrefixedClasses(text)
+        .filter(
+          ({ utility }) =>
+            SHADOW_UTILITY.test(utility) &&
+            !NO_SHADOW_UTILITY.test(utility) &&
+            !isColorOnlyShadowUtility(utility),
+        )
+        .forEach(({ className }) => {
+          context.report({ node, messageId: 'shadowClass', data: { className } });
         });
-      });
-    }
-
-    return {
-      // Check JSX className attributes
-      JSXAttribute(node: TSESTree.JSXAttribute) {
-        const attrName = node.name.type === 'JSXIdentifier' ? node.name.name : null;
-        if (attrName !== 'className' && attrName !== 'class') return;
-
-        if (node.value?.type === 'Literal' && typeof node.value.value === 'string') {
-          checkClassValue(node, node.value.value);
-        }
-
-        // Check template literals: className={`tw-shadow ${condition}`}
-        if (
-          node.value?.type === 'JSXExpressionContainer' &&
-          node.value.expression.type === 'TemplateLiteral'
-        ) {
-          node.value.expression.quasis.forEach((quasi) => {
-            checkClassValue(node, quasi.value.raw);
-          });
-        }
-      },
-
-      // Check cn() calls: cn('tw-shadow', condition && 'tw-shadow-lg')
-      CallExpression(node: TSESTree.CallExpression) {
-        if (
-          node.callee.type === 'Identifier' &&
-          (node.callee.name === 'cn' ||
-            node.callee.name === 'clsx' ||
-            node.callee.name === 'classNames')
-        ) {
-          node.arguments.forEach((arg) => {
-            if (arg.type === 'Literal' && typeof arg.value === 'string') {
-              checkClassValue(arg, arg.value);
-            }
-            if (arg.type === 'TemplateLiteral') {
-              arg.quasis.forEach((quasi) => {
-                checkClassValue(arg, quasi.value.raw);
-              });
-            }
-          });
-        }
-      },
-    };
+    });
   },
 });

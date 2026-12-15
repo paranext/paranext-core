@@ -431,11 +431,10 @@ internal static class ChecklistService
     // intersected with `[startRef.BookNum..endRef.BookNum]`. PT9's range filter
     // is inclusive on both sides.
     //
-    // Note: data-contracts.md §2.1 intentionally omits a request-level
-    // BookNumbers override (removed as speculative/unused — see revise round 1
-    // T-R-1 action 4). The iteration book list is derived entirely from the
-    // active project's BooksPresentSet filtered by the verse range.
-    private static IReadOnlyList<int> ResolveBookNumbers(
+    // There is no request-level BookNumbers override: the iteration book list
+    // is derived entirely from the active project's BooksPresentSet filtered by
+    // the verse range.
+    private static List<int> ResolveBookNumbers(
         ScrText mainScrText,
         VerseRef startRef,
         VerseRef endRef

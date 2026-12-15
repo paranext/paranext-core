@@ -363,8 +363,11 @@ export function ParagraphMarkerTooltipOverlay({ children, enabled = true }: Prop
                 paragraph here" and hide it — which re-exposes the paragraph beneath, so the next
                 hit-test finds it again and reshows it — a self-interference loop that pulsates the
                 tooltip on and off. pointer-events-none makes elementFromPoint skip straight through
-                to the paragraph, so this can't happen. */}
+                to the paragraph, so this can't happen. Radix's positioning wrapper around this
+                content takes the pointer too; `data-paragraph-marker-tooltip` is what the rule in
+                _editor-overrides.scss matches to let the pointer through that wrapper as well. */}
             <TooltipContent
+              data-paragraph-marker-tooltip=""
               side="top"
               align="start"
               showArrow={false}

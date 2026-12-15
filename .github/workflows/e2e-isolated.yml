@@ -35,7 +35,9 @@ on:
         required: false
         default: ''
       report_only:
-        description: 'A failing spec raises a warning and leaves the job green.'
+        description:
+          'A failing spec raises a warning and leaves the job green. Kept as the switch back to a
+          warnings-only check for a caller whose blocking run turns out to be unreliable.'
         type: boolean
         required: false
         default: false
@@ -53,11 +55,20 @@ on:
         description: 'Name of the uploaded Playwright results; unique within the calling run.'
         type: string
         required: true
+      keep_results:
+        description: 'Also upload the per-test results alone, as "<artifact_name>-results", kept for 90 days.'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   run:
-    name: ubuntu-22.04
-    runs-on: ubuntu-22.04
+    # A calling job's check is named "<caller's job name> / <this name>", e.g. "E2E core /
+    # ubuntu-26.04". Once that check is a required status check on `main`, renaming this (with a
+    # runner change) needs the required check renamed in the same step, or every pull request waits
+    # for a check that never reports. `e2e-tests/core-specs.test.ts` fails on a rename as a reminder.
+    name: ubuntu-26.04
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ inputs.timeout_minutes }}
     # With `report_only`, a failure anywhere in the job keeps the workflow run green. A spec failure
     # shows only as a warning (the step-level `continue-on-error` on "Run the specs"); a setup
@@ -246,4 +257,15 @@ jobs:
             e2e-tests/test-results/
             e2e-tests/playwright-report/
             e2e-tests/e2e-results.json
+          if-no-files-found: ignore
+
+      # The per-test results alone, small enough to keep for months and to download without the
+      # traces: what e2e-health.yml builds each test's history from.
+      - name: Upload the per-test results
+        if: ${{ !cancelled() && inputs.keep_results }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}-results
+          retention-days: 90
+          path: e2e-tests/e2e-results.json
           if-no-files-found: ignore

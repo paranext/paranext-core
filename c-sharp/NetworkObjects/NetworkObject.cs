@@ -28,7 +28,7 @@ internal abstract class NetworkObject
     /// or — with <see cref="NetworkObjectDocumentation.Experimental"/> unset — to mark only specific
     /// functions (e.g. one experimental projectInterface on a PDP that also exposes stable ones; the
     /// existence method then stays unmarked).</param>
-    /// <exception cref="Exception">Throws if the network object could not be registered properly</exception>
+    /// <exception cref="InvalidOperationException">This object is already registered on the network</exception>
     protected async Task RegisterNetworkObjectAsync(
         string networkObjectName,
         List<(string functionName, Delegate function)> functionsToRegister,
@@ -37,7 +37,9 @@ internal abstract class NetworkObject
     )
     {
         if (_registrationParameters != null)
-            throw new Exception($"{networkObjectName} has already been registered on the network");
+            throw new InvalidOperationException(
+                $"{networkObjectName} has already been registered on the network"
+            );
 
         var objectIsExperimental = documentation?.Experimental == true;
         var methodDocs = documentation?.Methods;

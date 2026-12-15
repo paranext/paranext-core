@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using Paratext.Data;
@@ -225,7 +226,10 @@ public static partial class BiblicaLicensing
                 match.Value.Select(digit => (int)char.GetNumericValue(digit))
             );
             // Other four-digit runs, such as catalogue numbers, are not copyright years
-            if (int.Parse(year) is >= 1900 and <= 2099 && !years.Contains(year))
+            if (
+                int.Parse(year, CultureInfo.InvariantCulture) is >= 1900 and <= 2099
+                && !years.Contains(year)
+            )
                 years.Add(year);
         }
         return string.Join(", ", years);

@@ -2293,6 +2293,112 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   accepted as a consequence of this decision, not a defect in it, until PT-4031 lands.
 - **Source:** external code review, finding 16.
 
+## adr-cross-window-tab-drag-coordinated-by-main: A tab drag that leaves its window is coordinated by the main process; each window computes its own placement
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** PT-5131 (tear-off: release a dragged tab outside every window to open it in a new
+  window) and PT-5132 (drop a dragged tab into another window, with that window's drop indicator)
+  need one tab drag to span several windows. rc-dock's drag runs inside one document: its drag
+  data is module-level per document, it hit-tests with `elementFromPoint`, and its drag image is
+  clipped at the window's edge. `adr-main-orchestrates-real-windows` already rejected rc-dock's own
+  windowbox route for dragging a tab out of a window. A spike (Electron 45.3.0, real OS input on
+  Windows 11 and X11) established what the platform gives: the source document keeps receiving
+  `mousemove` and `mouseup` while the button is held outside its window (rc-dock's own drag ends
+  normally on such a release); `screen.getCursorScreenPoint()` in main agrees with the renderer's
+  `screenX`/`screenY` to the pixel, across two displays at 100 % and 125 %; no other window of the
+  app gets a pointer event during the drag, and the window on top at the release point gets one
+  1–6 ms after it — none when another application's window covers that point; after Alt+Tab
+  mid-drag, Windows delivers the release to no window at all; and on native Wayland a window
+  cannot learn its own screen position. Electron has no API for the window at a screen point or for
+  window z-order.
+- **Decision:** One mechanism, owned by the main process (`tab-drag-session.util.ts`, wired in
+  `tab-drag-session.service.ts`). The source window's renderer tells main when a single web-view
+  tab starts and stops being dragged (`installTabDragTracker`; internal request types
+  `tabDrag:begin` / `tabDrag:end`, renderer-only callers). While the drag lasts main reads the
+  pointer itself, every 8 ms, so screen coordinates, display scaling and interface scaling are
+  never a renderer's to reconcile. It picks the window under the pointer (most recently focused
+  first, since z-order is unknowable), tells that window where the pointer is in its own document
+  coordinates, and shows a floating label (a focus-less, click-through window) outside the source
+  window. Whether the release was inside the source window's page viewport, the source window
+  says: its tracker reads the `mouseup` or `touchend` rc-dock ends the drag on and sends the answer
+  with the end request, since the pointer main reads when that request arrives can have crossed
+  the window's edge by then. A release inside the viewport is rc-dock's. For a release outside it
+  main reads the pointer (tearing off there should it be back over the source window), asks the
+  window under the pointer where the tab lands and whether an OS pointer event reached it since
+  the drag began; if one did, the tab moves there, otherwise (another application covers the
+  point, or no window of the app is there) it is torn off. Each window computes its own placement
+  from its own dock (`resolveTabDrop` on the internal `WebViewServiceShard`), expressed as a
+  `TabDropPlacement` that the target docks with the same rc-dock `dockMove` an in-window drop
+  makes. Both outcomes end in the existing `moveWebView`, extended with a placement; there is no
+  second move path. The drag ends without moving anything
+  on Escape, when the source window loses focus, closes, reloads or crashes, when the target window
+  closes, and after two minutes at most. All of it stays off `papi.d.ts`; the wire-visible request
+  types and shard methods carry `'x-experimental': true`.
+- **Alternatives:**
+  - The renderer tracks the pointer and reports screen points — rejected: its `screenX`/`screenY`
+    are in CSS px of a document that interface scaling zooms, and every window would need to agree
+    on display scaling that only main sees whole.
+  - Patch rc-dock to drag across documents — rejected by `adr-tab-bar-drop-zone-app-side-target`
+    (patch rc-dock for bugs, build features in the app), and its drag data is per document anyway.
+  - Express the placement with the public `Layout` model (`PanelLayout` with `left`/`right`/`top`/
+    `bottom`, `before-tab`/`after-tab`) — rejected: `PanelLayout`'s sides are in reading order, so
+    they are mirrored in a right-to-left interface, while a drop is physical; it adds the tab to a
+    neighbouring tab group on that side when one can take it, where a drop always opens a new one;
+    and it redirects a floating or maximized target to the dock's reading-end edge. Each makes a tab
+    dropped from another window land somewhere other than the same drop inside the window would.
+  - Main waits for the target to arm a listener before asking about the pointer — rejected: the OS
+    event can arrive before main's request does. Each window records its last pointer event
+    always, and main asks about events since the drag began, which no event during the drag can
+    satisfy.
+  - The source window sends the release point itself — rejected: a point outside the window,
+    converted from the source document's CSS px with that window's bounds and zoom, is wrong on a
+    display whose scale factor differs from the source window's, which is where a tear-off often
+    lands. The source window sends only whether the release was inside it, which needs no
+    conversion.
+  - Cancel only on Escape and a source-window close, relying on the release — rejected: Windows
+    never delivers the release after Alt+Tab, which would leave the pointer poll and the label
+    running.
+  - No feedback outside the source window, or rc-dock's own drag image — rejected: with no label
+    nothing shows that a drag outside the window is still going, and rc-dock's drag image is an
+    element of the source window's document, clipped at that window's edge, so it vanishes exactly
+    where the tear-off happens.
+- **Consequences:** Native Wayland is unverified. A Wayland client cannot read its own screen
+  position, so the drag is expected not to follow the pointer out of its window there, and what a
+  release then does has not been measured. Since Electron 38 an app started in a Wayland session
+  runs natively on Wayland unless it is launched with `--ozone-platform=x11`, and this app sets no
+  such flag, so a Wayland desktop takes that path; nothing refuses the drag there. That no pointer
+  event reaches another window during a drag was measured on Windows and X11 with a mouse; macOS,
+  pen and touch are unverified. A release where another application's
+  window covers one of this app's windows tears off rather than dropping into the covered window.
+  The begin request is renderer-only but names its source window itself (main's request handlers
+  cannot tell which window sent a request), so main accepts it only from the focused window; a
+  renderer naming the focused window as its source is trusted, and a new begin replaces a drag
+  still tracked. A release over another window counts its OS pointer event, so a synthetic
+  pointer in an end-to-end test cannot exercise that path: the e2e spec drives the tear-off by
+  stubbing the main process's `screen.getCursorScreenPoint`, which the drag session reads on every
+  poll, and by releasing Playwright's mouse past the page's edge (the page still gets that
+  release, as it gets a real one outside the window); a cross-window drop is verified live.
+  DevTools docked in the source window lie outside its page's viewport, so a release over them
+  counts as outside the window and can tear the tab off; accepted, as DevTools are a developer
+  tool. A split near an outer edge reaches an enclosing box, as rc-dock's in-window "depth" split
+  does: the placement stays anchored on one tab group and carries how many boxes above it to split
+  (`depth`), so it still resolves after the adopt. The
+  floating label costs a window of its own: a new focus-less window for each drag, destroyed when
+  the drag ends rather than kept hidden for the next one, because a hidden window still counts as
+  open and would keep the app running after the user closed every other window. It is created with
+  DevTools disabled: a dev build opens DevTools for every new window, and that DevTools window would
+  take focus and end the drag as a blur of its source window. Revisit if Electron gains a way to
+  read z-order or the window at a point. A window's only tab tears off only from the primary window,
+  the rule the tab menu's "Move tab to new window" follows: any other window closes once emptied,
+  so a tear-off would only replace it. Main decides that itself (`isPrimaryWindow`); only the tab
+  count comes from the renderer. For such a tab the label shows only over another window of the
+  app, not over no window, where a release does nothing. It still shows where another
+  application's window covers one of the app's, though a release there is refused too: it counts
+  as a tear-off.
+- **Source:** design `2026-12-03-pt-5131-tab-drag-across-windows-design.md` and
+  its spike, agreed with Rolf 2026-12-03; PT-5131, PT-5132.
+
 ## adr-data-provider-waits-for-settings-service: The .NET data provider waits, bounded, for the settings service before reading persisted settings
 
 - **Date:** 2026-10-19
@@ -2999,7 +3105,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-e2e-core-set-per-pull-request: Pull requests run a small report-only set of isolated e2e specs; the full isolated suite runs nightly and fails on a flaky test
 
 - **Date:** 2026-11-17
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-12-14 (see the amendment at the end). Part (1)'s report-only
+  clause in the Decision, and the report-only reasoning in Alternatives and Consequences, no longer
+  hold: a failing `e2e-core` spec now fails its check. The `TODO(PT-5088)` in Consequences is met
+  except for adding the check to the required status checks for `main`, an admin step.
 - **Context:** The isolated e2e suite (`e2e-tests/tests/isolated/`) took about an hour on a
   developer machine and ran in no CI job, so a break in a feature's end-to-end behavior was noticed
   only when someone ran it by hand. Each spec starts its own copy of the app, so adding specs to
@@ -3034,6 +3143,58 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   upkeep as the editor's dependencies move. Revisit once the job has proven stable: TODO(PT-5088)
   makes it a required check.
 - **Source:** PT-5015.
+- **Amended 2026-12-14 (PT-5088):** The `e2e-core` job is no longer report-only: a failing spec
+  fails its check (`test.yml` no longer passes `report_only`; the input stays in `e2e-isolated.yml`
+  as the switch back). The bar for the switch was three days in a row on which no `e2e-core` run on
+  a push to `main` reported a failing spec, met 2026-12-09 to 2026-12-11. It replaced an earlier bar
+  of about two weeks without a pull request failing for a reason it did not cause: while the check
+  was optional, pull requests kept merging over a failing core set, so it never had a long clean
+  stretch to measure. A test that passes only on its retry still warns rather than fails on a pull
+  request. Making the check block the merge is a separate step, tracked on PT-5088: an admin adds
+  it to the required status checks for `main`. `core-specs.test.ts` pins the check's name, which
+  that required check refers to.
+
+## adr-e2e-health-follows-each-test: The health of the end-to-end suite is judged per test from a kept history, and failures are attributed to the changes merged in between
+
+- **Date:** 2026-12-09
+- **Status:** Proposed
+- **Context:** The nightly end-to-end run (`adr-e2e-core-set-per-pull-request`) failed every night
+  from its first run. A run that is already red cannot show which change broke which test, nobody
+  was told about a red run, and the per-test results expired with the run's artifacts after seven
+  days. Naming an owner for a red test by hand meant reading job logs night by night.
+- **Decision:** `.github/workflows/e2e-health.yml` runs after every nightly run. (1) It reduces the
+  run's Playwright JSON reports to one small run record and keeps it, as one file per run, on the
+  branch `e2e-health-data`; only runs that tested a commit of the default branch are recorded. (2)
+  From that history, `e2e-tests/health/` gives every test a state: passing, failing (since which
+  run, traced through the whole history), flaky (it passed only on a retry, differed on one commit,
+  or flipped three times in the newest 14 runs) or parked (`test.fixme`, `test.skip`, `test.fail`,
+  with the ticket its reason names). (3) Failing tests that share their last passing and first
+  failing run form one group; the changes on the main line between those two commits are ranked as
+  suspects by what they touched, using `tests/isolated/subset-sources.json`
+  (`adr-e2e-recommendations-source-map`), and commits on a dependency built from a moving branch are
+  listed with them. (4) It plans one GitHub issue per group and one per flaky test, found again by a
+  hidden marker in the body, and writes a board (the `README.md` on the data branch, which is the
+  only board) and a short chat summary. The workflow is two jobs: the one that runs the tooling can
+  only read; the one that pushes the data branch runs only git, curl and jq. Issues are planned and
+  shown in the job summary and the run's artifact, but nothing carries them out yet: that is left to
+  later work.
+- **Alternatives:** A hosted test-analytics service (Currents, Trunk, Codecov Test Analytics) —
+  deferred: one suite of about 160 tests on one platform does not need one yet, and two of them
+  are free for public repositories if this tooling becomes a burden. One issue per failing test, as
+  the large open-source projects do — rejected for now: one change here breaks many tests at once,
+  and one issue per group is what its author needs. Re-running the failing spec on every commit of
+  the range to prove the cause — deferred: ranges hold one to six changes and the ranking was right
+  on the history it was tried on. Keeping the history in workflow artifacts — rejected: artifacts
+  expire, and a history is only useful when it outlives the failure. A separate private repository
+  for the data — not needed for this repository, whose results are public anyway; a board that
+  also shows private repositories belongs in one.
+- **Consequences:** A red test gets a named place to look the morning after. The ranking reads
+  which files a change touched, never what the change did, so it is a place to start and not a
+  verdict; an issue mentions an author only when the change is the only one in the range or touched
+  what the failing tests are about. The suspect ranking is only as good as
+  `subset-sources.json`. The data branch grows by one small file a night. The tooling cannot read
+  Jira, so it cannot tell whether a parked test's ticket is being worked on.
+- **Source:** Pull request #3100.
 
 ## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
 
@@ -3964,6 +4125,63 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   button sits beside `EmptyState` rather than inside `Empty`, because most of its callers show the
   sentence alone and it must look the same either way. The reasoning is in the 2026-10-22 amendment
   to `adr-resource-missing-book-message`.
+
+## adr-extension-data-is-strict-utf-8: Extension data that is not valid UTF-8 fails the read with `DATA_LOSS`; nothing is replaced with U+FFFD in either direction
+
+- **Date:** 2026-12-07
+- **Status:** Accepted
+- **Context:** `ParatextProjectDataProvider.GetExtensionData` decoded with `Encoding.UTF8`, which
+  turns invalid bytes into U+FFFD without a word. A caller could not tell a corrupt document from a
+  good one. The usual read-modify-write then saved the damaged text, and Send/Receive committed it
+  to every clone. The write side used the same encoding, which turns an unpaired surrogate into
+  U+FFFD the same way.
+- **Decision:** One strict encoding serves both directions:
+  `UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true)`.
+  - A read of bytes that are not valid UTF-8 throws an `InvalidDataException` carrying
+    `PlatformErrorCodes.DataLoss`, so a TypeScript caller gets a `PlatformError` with
+    `code: 'DATA_LOSS'` (`adr-platform-error-code-crosses-json-rpc`). The message names the
+    extension and data qualifier, never a file path.
+  - A write of text holding an unpaired surrogate throws an `ArgumentException` carrying
+    `InvalidArgument`. The text is encoded before the document is opened, so a refused write never
+    truncates what is stored.
+  - A write of `null` throws an `ArgumentNullException` carrying `InvalidArgument` instead of
+    clearing the document, because a JavaScript caller's `undefined` arrives as `null`. Passing ""
+    clears a document.
+  - An absent document still reads as "", and writes still start with a byte order mark.
+  - The extension host check runner treats a denied-results list that is rejected with `DATA_LOSS`
+    or is not valid JSON as "nothing marked denied" for the job and logs it once. A write cut off
+    partway leaves either kind, depending on whether the cut split a character. The runner caches
+    nothing for such a list, so a later deny or allow fails instead of saving a fresh list over the
+    unreadable one.
+  - That deny or allow rejects with `(DENIED_RESULTS_UNREADABLE)` in its message, and the checks
+    side panel shows a warning for it. A message marker is used because a code does not survive the
+    TypeScript handler hops (`adr-platform-error-code-crosses-json-rpc`).
+  - Any other failure to read that list fails the check as before. That failure may clear up on a
+    rerun, and treating it like a corrupt list would show denied results as active.
+- **Alternatives:**
+  - *A strict encoding without a byte order mark.* Rejected: `StreamReader`'s byte order mark
+    detection then swaps in the lenient `Encoding.UTF8` for any document that starts with the mark,
+    which is every document this provider has written.
+  - *Return the raw bytes, or a "corrupt" flag, instead of throwing.* Rejected: it changes the
+    method's type for every PDP, and a caller that ignores the flag is back to saving damage.
+  - *Turn off byte order mark detection.* It would make reads reject a document with a UTF-16 or
+    UTF-32 byte order mark too, but a valid UTF-16 document would then fail instead of reading
+    losslessly. Rejected; the docs state the exception instead.
+  - *Strict reads only.* Workable, since the writer's replacement always produced valid UTF-8, but
+    the writer would still silently replace characters. One encoding keeps reads and writes in step.
+- **Consequences:**
+  - Every `getExtensionData` caller must treat a rejection as "unknown contents", never as an empty
+    document to overwrite; the TypeScript docs say so.
+  - Recovering a corrupt document is left to the user or a future repair tool; the provider offers
+    no lenient read.
+  - Strict reads do not protect against a write cut off partway: `SetExtensionData` truncates the
+    file and rewrites it in place. A cut that splits a multi-byte character reads as `DATA_LOSS`;
+    any other cut reads as valid but truncated text. Atomic writes (a temporary file, then
+    `File.Replace`) are a separate change.
+  - A document starting with a UTF-16 or UTF-32 byte order mark is still decoded leniently in that
+    encoding, as before. This provider never writes one.
+  - An unpaired surrogate sent from TypeScript is refused earlier, when the JSON-RPC request is
+    deserialized. Only in-process C# callers reach the `InvalidArgument` write error.
 
 ## adr-extension-host-exits-on-lost-connection: The extension host exits when its connection to main dies; main relays the stop to every window, and the user restarts it
 
@@ -6137,6 +6355,100 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   blocks the certificates itself.
 - **Source:** PR #2938
 
+## adr-library-dist-merge-friendly: platform-bible-react/utils commit a merge-friendly dist, kept current by a check-only CI status
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** `platform-bible-react` and `platform-bible-utils` commit their built `dist/` because
+  eight consumer repos load it through `file:` links and through CI checkouts of `main`. Any two
+  branches that each rebuilt a library conflicted in `dist/` even when their source changes were
+  unrelated, for three reasons (measured 2026-11-19): the source maps were single lines of up to
+  1.3 MB, the `.cjs` output was minified, and chunk names carried a content hash, so two branches
+  added different files and deleted the same old one. In an experiment merging two independent
+  component changes, 16 `dist/` files conflicted with the old settings and none with merge-friendly
+  settings, and the merged `dist/` was byte-identical to a fresh build. `dist/` also shrank from
+  9.2-12 MB to about 2.8 MB. Nothing noticed a forgotten rebuild, so a source change could fail to
+  ship.
+- **Decision:** (1) Both builds emit line-by-line output: no minification (including Tailwind's own
+  CSS minification, set in pbr's `vite.config.ts`), pbr's injected CSS in import order (an in-repo
+  plugin, `scripts/inject-css.vite-plugin.ts`, replaced `@senojs/rollup-plugin-style-inject`, which
+  ordered stylesheets by which finished loading first, so builds differed under load; build-only, so
+  Storybook and Vitest keep their CSS), unhashed chunk
+  names
+  (`<name>.js` / `<name>.cjs`), real names for the exports shared between entries and chunks
+  (`minifyInternalExports: false`, so adding one does not rename the rest), and source maps generated by every build but gitignored
+  (`lib/platform-bible-*/dist/*.map`), so the committed files end with the same
+  `//# sourceMappingURL=` comment everywhere. (2) Core keeps loading the committed `dist/`; nothing
+  changes for consumers. (3) A check-only CI status, `Library dist current`, merges the PR into its
+  base tip, rebuilds both libraries, compares `dist/` and smoke-loads it. It reports only through the
+  commit status API (a same-named check run would make GitHub require both, and a pending status
+  would never clear). A separate workflow posts the status from default-branch code, and the check
+  itself runs PR code with a read-only token (`library-dist-check.yml`, `library-dist-report.yml`).
+  The split exists because: a fork PR always gets a read-only token, so a check that posted its own
+  status could never post one there and a required status would block every fork PR; the posting
+  workflow runs on `workflow_run`, which GitHub always runs from the default branch's copy, so a PR
+  cannot change what posts the status (and a PR that adds these workflows shows no status until
+  merge); and building PR code in a job holding a write token would hand that token to the PR's
+  code, so the build stays read-only and only its result file crosses over, treated as untrusted
+  data. It does not protect against same-repo PRs, which already run with a write token in
+  `test.yml` and could add a workflow of their own; their authors already have push access.
+  (4) After a library change lands on a base branch, every open library PR into it is marked pending
+  first, and then each one's own check run is re-run (`library-dist-recheck.yml`; the check re-resolves the base tip
+  when it starts), so PR code only ever runs in the PR's own `pull_request` run and never in the base
+  branch's context. Runs still in progress are all cancelled first and waited for together, and a PR
+  whose head moved since it was listed is skipped, since the new head's own run checks it. Check runs
+  are grouped per PR and head commit, so a newer run at the same commit replaces an older one but
+  nothing cancels a newer commit's check. Each run checks the commit it was started for, against the
+  base looked up when it starts; a run whose commit is no longer the PR's head stops without
+  building, and the report posts nothing for it, or, if that commit is the head again by then, a
+  failure asking for a re-run. Only a run that wrote a real result can post success. A "library change" is anything that can change the build output, fail the build or
+  change the check (`isLibraryPath`: the library folders, root build config, install inputs such as
+  `dev-packages.json` and `patches/`, `.gitignore` and `.gitattributes`, the generated
+  `themes.data.json`, and the check's own scripts and workflow), including a file moved out of a
+  library folder. Library builds may write outside `dist/` (pbr writes
+  `src/shared/data/themes.data.json`), and everything they write must be committed, so the comparison
+  covers every file the build changes anywhere in the working tree, not only `dist/`. The final check
+  on the branch itself goes red if its build output is stale. (5) `dist/` is marked `linguist-generated`, and a background workflow builds on
+  Windows, macOS and Linux and compares (`library-dist-determinism.yml`), after library changes
+  reach `main` and, not required, on PRs that change build tooling. Local check:
+  `npm run verify:library-dist`.
+- **Alternatives:** A pushing bot that rebuilds and commits `dist/` on PRs: deferred, since it needs
+  a GitHub App token and merge logic, and can be added on top of the check later. CI rebuilding and
+  committing `dist/` on `main` only: needs an identity able to push to protected `main`, and leaves
+  `main` stale for minutes after every merge. Untracked `dist/`: all eight consumer repos would have
+  to change. nx or build caching: does not fix conflicts by itself; moved to PT-2690. Building core
+  from the libraries' source through webpack aliases for hot reload: rejected (hot reload itself is
+  not; it stays open under PT-2631, planned as a library `vite build --watch` during `npm start`)
+  because core would
+  then run webpack's build while consumers run Vite's, so Vite-only problems (externals, CSS
+  injection order, chunk naming, `.cjs`) would no longer be exercised by core's app or e2e tests.
+- **Consequences:** Rebuilding and committing `dist/` stays a manual step; forgetting it fails the
+  check. Conflicts are reduced, not eliminated: changes landing close together in the output
+  (adjacent export names, the same component) still conflict and are resolved by deleting `dist/`,
+  rebuilding and committing. A race of a few seconds remains between a library merge and the re-check
+  marking open PRs pending; a PR can merge in that window, the final check on `main` goes red, and
+  it is fixed by hand with a rebuild PR. A PR whose check run is still running when a library change
+  lands has that run cancelled and re-run. The re-check marks a PR pending before anything that can
+  fail, and any later error (check runs that cannot be listed, a cancel that does not finish, a
+  refused re-run) marks it failed with "push a commit to run the check again", so an error never
+  leaves a success checked against the old base tip. A PR with no usable check run at its head
+  commit is not a re-check error and does not fail the re-check job, but it is still marked failed
+  ("Not checked yet; merge the base branch (resolving any conflicts) or push a commit to run the
+  check"). This case is permanent, not only a leftover from heads pushed before the check existed:
+  GitHub starts no `pull_request` workflow while a PR has a merge conflict or for a `[skip ci]`
+  commit, so a conflicted PR is not checked until its conflicts are resolved. Failing the job here
+  would turn the re-check on `main` red whenever any library PR has a conflict. If the re-check job
+  itself dies (timeout, cancellation, lost runner), a follow-up job fails every PR still showing its
+  pending status. A commit status belongs to a commit, not a PR, so one head commit open as PRs into two
+  bases shares one status, and the last check to finish sets it for both; the re-check re-runs each
+  PR's own run. Builds must be byte-identical on every OS, or the check fails for developers on
+  another OS; the determinism workflow watches this.
+  Transition: landing the new output rewrote every file in both `dist/` folders, so a branch open at
+  that moment with `dist/` changes conflicts once; its author deletes `dist/`, runs
+  `npm run build:pbu` then `npm run build:pbr`, and commits. Making `Library dist current` a required
+  check on `main` is a repository-settings change outside the code.
+- **Source:** PT-2631
+
 ## adr-library-string-keys-ship-in-shell-assets: `platform-bible-react` string-key values ship in the platform shell's locale assets by default
 
 - **Date:** 2026-09-10
@@ -6181,7 +6493,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   reads the committed `lib/platform-bible-react/dist/`, which no CI step rebuilds, so a newly
   exported array is covered only once the library is rebuilt and the rebuilt bundle committed —
   meaning a skipped fourth step can still reach main until that rebuild lands. Revisit if the
-  fixture becomes generated (alternative c), which would make most of the guard redundant.
+  fixture becomes generated (alternative c), which would make most of the guard redundant. The
+  committed `dist/` it reads is now kept current by the `Library dist current` check (see
+  `adr-library-dist-merge-friendly`).
 - **Source:** PR #2664
 
 ## adr-licensing-boundary: Platform.Bible is AGPL-3.0-or-later, with an MIT carve-out drawn by runtime linking
@@ -6336,6 +6650,64 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the four themes, so an inter-thread gap stops reading as separation and a divider becomes
   load-bearing. **Revisit** for any list row whose background already carries state — the same
   overload is the general case, not a comments-specific one.
+
+## adr-localized-string-resolution-helper: One predicate decides whether a localized value can be shown, and it lives in `platform-bible-utils`
+
+- **Date:** 2026-09-17
+- **Status:** Accepted (current approach)
+- **Context:** `useLocalizedStrings` seeds its state with `defaultState[key] = key`
+  (`src/renderer/hooks/papi-hooks/use-localized-strings-hook.ts`), returns that seed for the whole
+  first render pass, and returns it permanently if the localization provider errors. An unresolved
+  lookup is therefore the literal `'%some_key%'` — a defined, non-empty string — so the common
+  `localizedStrings[key] ?? 'Default'` idiom never falls back and renders the raw key at the user.
+  The predicate that catches this existed in three divergent copies: `resolveLocalizedString` in
+  `lib/platform-bible-react/src/utils/localization.util.ts`, `localizedOrEnglish` +
+  `createCrashedViewLocalizer` in `src/renderer/components/`, and a same-named but
+  different-signature `resolveLocalizedString(map, key)` in
+  `extensions/src/platform-scripture-editor/src/scripture-text-grid/view-options-notice.utils.ts`.
+  The hook is not the only producer of a raw key, and fixing it alone would not have worked:
+  `getLocalizedString`/`getLocalizedStrings` in
+  `src/extension-host/services/localization.service-host.ts` also return `localizeKey` itself when
+  nothing resolves in any requested or fallback language, and that is a pinned contract
+  (`localization.service-host.test.ts`, "Keys returned with localizeKeys that do not exist"). A raw
+  key therefore arrives from two independent layers, which is the strongest argument for judging the
+  *value* rather than patching a producer — and a maintainer who reads the seed as the whole root
+  cause will go fix the wrong layer.
+- **Decision:** One implementation in `lib/platform-bible-utils/src/localization.util.ts` —
+  `isResolvedLocalizedValue`, plus the two readers built on it: `resolveLocalizedString` (value +
+  fallback, for a caller that owns English text) and `localizedStringOrUndefined` (map + key, for a
+  caller with no fallback to offer that must pass the absence onward). Exported from the stable
+  `index.ts` and imported from there by every consumer, React and non-React alike.
+  `platform-bible-react/experimental` deliberately does NOT re-export them: a second import path for
+  the symbol whose whole purpose is one canonical home would have to be reasoned about on two
+  published surfaces at every future signature change, and would contradict the import path the lint
+  rule names. All three prior copies collapse onto these — including the `platform-scripture-editor`
+  helper whose name collided, which is deleted outright rather than renamed once its body became a
+  pass-through.
+- **Alternatives:** (a) keep it in `platform-bible-react/experimental` — rejected: the renderer and
+  any non-React consumer cannot reach it without inverting the workspace dependency
+  (`platform-bible-react` depends on `platform-bible-utils`, not the reverse). (b) Move it but leave
+  the private copies — rejected: three implementations of one rule drift, which is how the
+  signature collision arose. (c) Export from `platform-bible-utils/experimental` — rejected: the
+  lint rule names this import path in its message, and pointing contributors at a no-guarantees
+  tier is a bad trade for a one-boolean contract. (d) Fix it at the producer instead — have
+  `getLocalizedStrings` omit unresolved keys so absence becomes representable and `??` starts working
+  — rejected: it is a breaking change to a contract pinned by tests and relied on by callers that
+  expect every requested key present, it would not help the hook's own seed, and it trades a
+  value-shape test every consumer can apply locally for a cross-process behavior change. Worth
+  revisiting if the two-producer split ever becomes a maintenance problem in its own right.
+- **Consequences:** `platform-bible-utils` is the canonical import path, named by
+  `paranext/no-nullish-localized-fallback`. The collapsed copies widen their fallback path slightly:
+  they compared `value === key` (exact self-match), while `isResolvedLocalizedValue` rejects any
+  `%…%`-shaped value and any blank-or-whitespace string. `platform-bible-utils` and
+  `platform-bible-react` ship through committed `dist/`, and the root `npm run build` does not
+  rebuild either — a source change to this helper that is not accompanied by a rebuilt, committed
+  `dist/` does not ship. `platform-bible-react`'s bundle leaves `platform-bible-utils` external
+  (`import … from "platform-bible-utils"` in the `.js` bundles, `require("platform-bible-utils")` in
+  the `.cjs` twins, and a type import in `dist/index.d.ts`), so rebuilding utils does not by itself
+  require rebuilding react. **Revisit** if a consumer ever
+  needs to distinguish "absent" from "seeded with its key", which this predicate deliberately merges.
+- **Source:** PT-4673 / PR #2834, a follow-up from PR #2829 review finding 16.
 
 ## adr-log-file-writes-queued: Main's log file writes are queued and coalesced, trading tail durability for an event loop that never blocks on log disk I/O
 
@@ -7195,6 +7567,41 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   **Revisit** if a reader ever needs more than project ids from a declaring view, which would call
   for a typed surface rather than a state key.
 - **Source:** PT-4346, global BCV control showing books from open resources.
+
+## adr-new-api-experimental-by-default: New public API is experimental unless the author is very confident in it
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** Most new public API is written for one feature, often with AI help, and has met only
+  one caller when it lands, so its shape is a guess. The guidance in `Paranext-Core-Patterns.md`
+  asked authors to mark an API experimental when it was not a confident, general-purpose contract,
+  which left unmarked as the default: an author who did not stop to weigh the criteria shipped a
+  stable API. A stable API can only be removed or reshaped through a deprecation cycle, because
+  extensions in other repos may depend on it. The Biblica model-text picker plumbing shows the cost:
+  it shipped unmarked in v0.6.0 (2026-11-05), and a month later PT-5108 (PR #3074, merged
+  2026-12-02) removed it as a deliberate breaking change with no deprecation period; see the
+  2026-12-01 amendment to `adr-biblica-license-notice-computed-setting`.
+- **Decision:** Every new public API is experimental by default: `@experimental` plus
+  `'x-experimental': true` on its registration, or an export from the `./experimental` entry point
+  in `platform-bible-react` and `platform-bible-utils` (or `@experimental` on an `index.ts` export
+  used only by a new experimental member of a stable export). That covers a new member or parameter
+  on an existing stable declaration, too; a new parameter is marked in its own `@param` text and
+  wire `summary`, because a method-wide marker would mark the stable method experimental. An author leaves the marker off only when very confident the
+  contract will hold, and says why in the PR description. Reviewers (`pr-reviewer-contracts`,
+  `review-analyzer`) flag an unmarked addition with no stated reason.
+- **Alternatives:** **Keep the criteria-based rule** — rejected: it relies on every author judging
+  every addition, and the default when nobody judges is the expensive one. **Mark only AI-authored
+  API** — rejected: authorship is not visible in the code, and the problem is untested shape, not
+  who wrote it.
+- **Consequences:** More of the surface is experimental, so extension authors get fewer stability
+  guarantees until APIs graduate. No regular review graduates APIs yet; each graduation is a
+  deliberate change of its own, made when the API has a settled shape, tests and real callers. A
+  `platform-bible-react` / `platform-bible-utils` symbol graduates by being exported from both entry
+  points for at least a release, so `/experimental` importers in other repos do not break on the
+  day it is declared stable.
+  **Revisit** when there is a cadence for graduating APIs, or if extension authors report that too
+  little is stable to build on.
+- **Source:** TJ Couch's direction to the team; PR #3074 review (PT-5108).
 
 ## adr-nfd-search-drops-partial-character-matches: Ignore-diacritics search drops matches that start or end inside a character
 
@@ -9291,6 +9698,128 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   than checked inline, or Simple and Power will drift apart.
 - **Source:** PT-4777.
 
+## adr-prd-commands-serve-the-pod-kickoff: The PRD commands serve the pod at kickoff — scopes, grilling, and tickets in the shape the pod picks
+
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** From January 2027 the team builds in Shape Up cycles. PRDs are made as pages by the
+  `paratext-bet-pitch` skill, which researches Paratext 9 and Paratext 10 from source; the Tech
+  Lead's technical review checks each fits its appetite and lists rabbit holes. A pod of developers
+  owns each approved PRD — its scopes, cuts, status and testing (the Lead Engineer's Paratext 10
+  Build Cycles page, https://claude.ai/artifact/SGEu3xtLb7HptatoawaD4x) — slices it into scopes that each work end to end, and writes "How you'd know
+  it works" notes at kickoff. Epic Leads and Product Owners became Associate Product Managers (APMs); there is no separate
+  Implementation Owner. `/refine-prd` coached
+  an Epic Lead through a hand-written PRD, `/investigate-prd` split work along architectural seams
+  for a product owner and an implementation owner, and `/prd-to-jira` made a new Combined parent
+  with a Sub-task per work item. None of that matched, and the October 2026 retrospective named
+  "Jira issues multiplying" as a problem.
+- **Decision:** `/refine-prd` is retired. `/investigate-prd` becomes the pod's kickoff: it reads the
+  approved PRD page and the Tech Lead's notes, checks only what they leave open (plus existing `PT`
+  tickets), grills itself and then the pod in rounds on the engineering decisions (Matt Pocock's
+  `grilling` method; terms that settle go into the bet's glossary, in the `domain-modeling` style),
+  rules only what checked facts decide and has the pod sign off those rulings, slices scopes by
+  `to-tickets`' tracer-bullet rules, records decisions in `to-spec`'s implementation and testing
+  form, and writes everything to the pod's own notes folder,
+  including a questionnaire (`to-questionnaire` form) for the product decisions only the APM can
+  make. `/prd-to-jira` makes one ticket per scope, under a parent the pod picks each run — the bet's
+  existing epic or ticket, or a new Combined under an epic — keeping the `jira-creation` rules.
+- **Alternatives:** **Replace the commands with Matt Pocock's skill chain** (`grill-with-docs`,
+  `to-spec`, `to-tickets`) — rejected: those skills can only be typed by a user, publish to
+  GitHub, Linear or local files rather than Jira with our rules, and have no Paratext 9 or 10
+  checks or existing-ticket search. **One kickoff command with Jira as its last step** — rejected:
+  tickets are optional and often wanted later. **Keep `/refine-prd` for APMs** — rejected: the
+  PRD skill and the technical review already cover its checks. **A fixed ticket shape** —
+  rejected while who makes tickets and how cycles show on the Jira board are still open.
+- **Consequences:** The kickoff file and glossary live with the pod, not in this repo; the "How
+  you'd know it works" notes stay out of Jira because testers write their own criteria without
+  seeing them. Older briefs under `.context/research/investigations/` are history; `/prd-to-jira`
+  still reads one. Revisit when the team settles who turns an approved PRD into tickets and how
+  cycles show on the board, and if `paratext-bet-pitch` changes what a PRD page holds.
+- **Source:** PR #3121 (decisions by Rolf Heij, 2026-12-14).
+
+## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
+
+- **Date:** 2026-11-24
+- **Status:** Accepted, amended 2026-12-07 — CI now enforces both checks on every file in scope
+- **Context:** The stricter checks were tied to `ai/*` branch names: `.husky/pre-commit` ran an
+  extra set of checks only on `ai/*` branches, and `c-sharp/Directory.Build.props` switched the C#
+  analyzers on only when `.git/HEAD` named an `ai/` branch (which never matched in a git worktree,
+  where `.git` is a file). With `ai/main` merged into `main`, the branch names are retired, so the
+  checks had to either run everywhere or move. Measured on Windows in November 2026, the extra hook
+  checks added 53 s to a warm commit with one TypeScript and one C# file, 285 s cold, and 3–4
+  minutes of typecheck alone when a `lib/` file was staged (13 workspaces), on top of a hook that
+  already took over two minutes. Typecheck, the data provider build and its tests (`c-sharp-tests`),
+  formatting and the base ESLint config already run in CI (`.github/workflows/test.yml`). The
+  hook's `dotnet build` of `c-sharp/ParanextDataProvider.sln` was the only thing that compiled
+  `c-sharp/Paranext.Analyzers.Tests`, and nothing ran those tests. The hook's C# analyzer step
+  (`dotnet format analyzers … --verify-no-changes`) reported nothing even on files with known
+  analyzer warnings, so it enforced nothing.
+- **Decision:** The hook keeps only the two sub-second checks — localization keys and import
+  boundaries, in `.husky/lib/staged-file-checks.sh` — and runs them on every branch, on the lines a
+  commit adds rather than on whole files. A renamed file's unchanged lines do not count as added,
+  and neither do the lines a merge brings in from the other branch. The one exception: the boundary
+  check reads every line of a file moved into another process directory, since its imports are new
+  to that process. The localization check skips code that never ships (tests, test support,
+  Storybook) and comments, where placeholder keys are often made up. It counts a key as defined
+  where `shipped-locale-assets.test.ts` does (an English value, or a `fallbackKey` redirect onto
+  one), reading the staged string files, so a key must be committed with the code that uses it.
+  Whole files would block edits: as of 2026-11-24, 82 tracked files held `%…%` tokens with no defined key (mostly
+  placeholders in comments and tests) and 7 held imports the boundary check rejects. CI runs the
+  `.eslintrc.strict.js` rules on the TypeScript files a pull request changes outside `lib/` and
+  `extensions/` (the scope the hook used), and the analyzer tests, as steps in the Linux build job.
+  The C# analyzers (.NET Recommended, the PNX rules, `analyzers.globalconfig`) are on for every
+  build, as warnings.
+- **Alternatives:** Run all the extra checks in the hook on every branch — rejected: minutes per
+  commit, mostly repeating what CI already does. Keep the C# analyzers hook-only — rejected: the
+  hook step does not work, and the branch detection fails in worktrees. Run the `.eslintrc.strict.js`
+  rules on the whole repository in CI — rejected for now: existing violations would fail every
+  build (38 errors in 22 files outside `lib/` and `extensions/`, which were not counted), and
+  `src/` alone took 10 minutes locally. A separate CI job — rejected: a new check is not required
+  until a repository admin adds it to the ruleset, while a step in the existing Linux build job is
+  required already.
+- **Consequences:** Commits are no slower than before on most branches, and nothing depends on the
+  branch name. A pull request that touches a file with existing `.eslintrc.strict.js` errors must fix
+  them. The 94 existing C# analyzer warnings show in every build until they are fixed; nothing fails
+  a build on them yet. Since only added lines are read, a key renamed or removed in a string file is
+  not caught where an unchanged line still uses it; existing keys are deprecated rather than
+  removed (see "Existing Strings Are Immutable" in the Localization Guide), and
+  `shipped-locale-assets.test.ts` catches it for the keys `platform-bible-react` exports. Revisit
+  when the existing violations are fixed (open work: PT-5126): then the strict ESLint rules can
+  cover the whole repository, and CI can treat the analyzer warnings as errors.
+- **Source:** PT-5035.
+- **Amended 2026-12-07 (PT-5126, enforcement):** with the existing violations fixed, CI enforces
+  both checks, still as steps in the Linux build job.
+  - **Strict ESLint:** the step runs `npm run lint:strict` on every TypeScript file outside `lib/`,
+    on pull requests and on pushes to `main`, `release-prep` and `hotfix-*`, instead of only on the
+    files a pull request changes. Errors fail it; warnings do not. `extensions/` is in scope with no
+    rules or extensions deferred. The root `.eslintignore` skips it, so a second pass lints it with
+    `extensions/.eslintignore` instead, run from the repository root: ESLint resolves the `files`
+    globs of a `--config` file against the working directory, so from inside `extensions/` none of
+    the config's `extensions/src/**` overrides would apply. Measured on Windows in December 2026,
+    the two passes took 4 min 41 s and 2 min with no `--cache`, about as long as the whole
+    `npm run lint` step takes on CI's Linux runner (6 min 48 s), so the step is expected to stay
+    under the 10 minutes PT-5126 allowed before a faster setup (`--cache`, or a separate job) had to
+    be discussed. A separate job is still rejected, for the ruleset reason above.
+  - **`lib/` stays out.** The rules are written for app and extension code. `platform-bible-react`'s
+    overlay components use shadows by design, and its components take their user-facing strings
+    from their callers, so the localization rules would flag its defaults. Measured on 2026-12-07,
+    the `paranext/*` rules report 59 errors in `lib/`: 20 shadow errors in `platform-bible-react`
+    (14 in its shadcn-ui overlays), 38 color errors there (21 in Storybook files), and one string
+    comparison in `platform-bible-utils` (a `'[object RegExp]'` type tag). The library packages
+    also lint with their own ESLint setup; a strict run from the root uses the root setup instead,
+    which reports 888 more errors there from `import/*` rules, none of them real. Revisit if the
+    library wants the color rule for its own components, run with each package's own setup.
+  - **C# analyzers:** the "check .NET analyzer warnings" step builds the three projects under
+    `c-sharp/` and fails on any CA, IDE or PNX warning in the output. The projects still report them
+    as warnings, so local and IDE builds succeed, and compiler (CS) and NuGet (NU) warnings do not
+    fail the step. `c-sharp-tests/` stays out of scope, as before. Rejected: `error` severities in
+    `analyzers.globalconfig`, which would fail local builds too, and Paratext 10 Studio's, whose
+    repo patches add C# files to core's data provider; MSBuild's `WarningsAsErrors`,
+    which takes no wildcards, so every CA, IDE and PNX ID would need listing and a new one would
+    slip through; and `CodeAnalysisTreatWarningsAsErrors`, which covers only the CA rules.
+    `IDE0076` is on as a warning, so a `[SuppressMessage]` whose `Target` no longer names a member
+    fails the step too.
+
 ## adr-primary-window-owns-app-lifetime: The primary window's close decides whether the app quits; the role stays a role
 
 - **Date:** 2026-08-27
@@ -9397,8 +9926,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   exact list from these settings, because the stored base short name is not exposed; a project
   whose stored name no longer matches its base is listed where Paratext 9 would leave it out. A base
   installed as a published resource has the stored GUID plus a resource suffix as its project id,
-  so it does not equal `paratextBaseProjectId`. Both keys are `@experimental`, so they may still
-  be renamed without a deprecation cycle, in step with the Interlinearizer as the known consumer.
+  so it does not equal `paratextBaseProjectId`. Both keys are `@experimental`
+  (`adr-new-api-experimental-by-default`), so they may still be renamed without a deprecation cycle,
+  in step with the Interlinearizer as the known consumer.
 - **Source:** sillsdev/interlinearizer-extension#871; paranext-core PR #3094.
 
 ## adr-project-name-short-name-first: Project names lead with the short name, through one shared helper
@@ -9589,7 +10119,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-project-selector-stays-experimental: ProjectSelector keeps its experimental entry point while its shape is still moving
 
 - **Date:** 2026-09-10
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-11 — the rejected deprecated re-export is now the
+  graduation path; keeping `ProjectSelector` on `experimental` stands
 - **Context:** `ProjectSelector` is the platform's shared project/resource picker, and the picker
   lane adds capabilities to it across several consecutive work items — a row type indicator and
   per-bucket row order here, an "All projects…" footer affordance and further consumers after. The
@@ -9625,6 +10156,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   and should be settled before promotion: read-only is consumer-derived through
   `renderProjectIndicator`, which leaves the row tooltip unable to explain the padlock to sighted
   pointer users.
+- **Amended 2026-12-11 (`adr-new-api-experimental-by-default`):** the second rejected alternative
+  is now the graduation path, and neither of its rejection reasons holds. The kept `/experimental`
+  export buys importers in other repos a release to move instead of breaking on the day the API is
+  declared stable. The library build puts a module both entry points use in a shared chunk, so
+  exporting it from both does not duplicate its runtime code; only its `.d.ts` declaration is
+  repeated. When `ProjectSelector` is promoted, it is exported from both entry points for at least a
+  release. Keeping it on `experimental` until its shape settles is unchanged.
 
 ## adr-project-titles-from-one-formatter: Per-project titles are built by one shared formatter, reached through a papi resolver and a matching hook
 
@@ -11263,6 +11801,44 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Alternatives:** **Re-export from `platform-bible-utils`, source left in `src/shared/utils/`** — not available: the package is standalone and cannot import from core's `src/`. **Export through `@papi/core`** — that surface is types-only (an empty default object plus `export type` lines); a runtime function does not belong there. **Leave it core-internal and let each extension hand-roll it** — the zero-diff option, and it hands every extension the same promise-versus-value caching bug.
 - **Consequences:** Such a utility is now held to the `lib/platform-bible-utils/` API-surface TSDoc bar rather than core-internal expectations. Each further move costs a repoint of every core import plus a `papi.d.ts` regeneration, so batch them. A utility needing both extension reach and a core-only dependency cannot follow: nothing in `platform-bible-utils` can import from `src/`.
 
+## adr-shipped-audit-queries-bulk-advisory-endpoint: `audit:shipped` sends every shipped row to npm's bulk advisory endpoint in one query, not through `npm audit`
+
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** `npm run audit:shipped` (`.erb/scripts/audit-shipped.util.ts`) checks the npm
+  packages the installers ship: the notices lock's npm rows plus Electron. Core's check ran
+  `npm audit` on core's lockfile and kept the advisories on shipped rows. The check was extended to
+  the extension zips paratext-10-studio packs from other repositories, whose packages exist here
+  only as `name@version` lists in Studio's rendered notices, with no lockfile for `npm audit` to
+  read. `npm audit` itself sends a lockfile's packages to the registry's bulk advisory endpoint
+  (`/-/npm/v1/security/advisories/bulk`), which takes `{ name: [versions] }`.
+- **Decision:** One direct POST to that endpoint covers core's rows and every zip's rows, and each
+  target reports the advisories on its own rows. An empty answer must not read as clean, so the
+  query is guarded by:
+  - a canary row (`minimist@1.2.5`) whose long-published advisory must come back;
+  - a 60 s timeout;
+  - strict parsing of the answer, so any other shape fails the run.
+- **Alternatives:** **Keep `npm audit` for core and query directly only for the zips** — two code
+  paths with different failure modes feeding one report; one query gives the check one way of
+  failing. **Build a synthetic lockfile so `npm audit` can read the zips' lists** — built first and
+  then replaced: a lockfile holds one version of a name per folder, so a second version needed a
+  placeholder holder package and reserved names, all to reach the endpoint the script can query
+  directly.
+- **Consequences:**
+  - npm's registry, proxy and certificate settings don't apply to the query. Behind a proxy, set
+    `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`.
+  - The run exits 2 whenever the check can't be completed or trusted, which the direct query
+    gives new ways to happen: for example, the canary's advisory doesn't come back, the query
+    times out, or the endpoint can't be reached or answers with an error or an unexpected shape.
+    It also exits 2 when something is not covered.
+  - A prerelease, or a version `semver.valid` rejects, is listed as not audited and doesn't change
+    the exit code: the endpoint leaves prereleases outside ordinary advisory ranges and can answer a
+    version it can't parse with nothing. Other versions are sent as `semver.valid` writes them.
+  - The scripture-editors packages core links are checked by name and version like any other row;
+    `npm audit` on core's lockfile skipped them as links.
+  - **Revisit** if npm changes or retires the bulk advisory endpoint, or withdraws or re-keys the
+    canary's advisory (then pick another long-published advisory and update `CANARY`).
+
 ## adr-shortcut-keys-tooltip-from-platform-roots: Shortcut keycaps get their tooltip strings from the platform's roots, not from each caller
 
 - **Date:** 2026-11-18
@@ -11726,6 +12302,71 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **What covers this ground instead:** `adr-scroll-group-hosted-in-main` and
   `adr-theme-hosted-in-main`.
 
+## adr-snap-excludes-build-machine-icu: The Linux snap leaves out the build machine's ICU, so the runner's Ubuntu version is free of the snap base
+
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** GitHub removes the `ubuntu-22.04` runner image on 2027-04-17, with announced
+  outages from 2027-03-23. Until now every snap-building workflow had to run on the Ubuntu release
+  matching `snap.base` (`core22`, so `ubuntu-22.04`), and a test enforced it. The reason was one
+  leak: `ParanextDataProvider.csproj` copies the build machine's `libicu*.so` into the publish
+  folder, and `linux.extraResources` packed that whole folder into the snap. electron-builder
+  cannot build a `core26` snap (as of 2026-12-09 its newest base is `core24`), so matching the base
+  to a 26.04 runner was not available. Measured on a trial branch that day: a `core22` snap built
+  on `ubuntu-26.04` builds and passes every existing check, but carries ICU 78, and the data
+  provider exits at startup with `GLIBC_2.38 not found (required by libicuuc.so.78)` — a green
+  build and a broken app.
+- **Decision:** Keep the ICU copy in the project, and leave `libicu*` out when the publish folder
+  is packed into the snap (`filter` on the `linux.extraResources` entry in
+  `electron-builder.json5`). Inside the snap the data provider then loads ICU 70 from the GNOME
+  platform snap the app already mounts (`gnome-42-2204` carries
+  `usr/lib/x86_64-linux-gnu/libicuuc.so.70`, checked in revision 263) — the version the snap
+  shipped before, so collation and Unicode behaviour do not change. Bundling ICU has not been needed
+  inside the snap since #2747 (PT-4496) mounted `gnome-42-2204`. With the build machine's ICU out
+  of the snap, the workflows pin one explicit runner, `ubuntu-26.04`, and `snap.base` stays
+  `core22`. Three checks hold it. `.erb/scripts/electron-builder-snap-config.test.ts` asserts the
+  filter and that all three snap-building workflows use the same explicit `ubuntu-NN.NN` label.
+  `.erb/scripts/assert-generated-snap-metadata.ts` fails a build whose snap has `libicu*` in the
+  data provider's folder, or any x86-64 native file that needs a newer `GLIBC_`, `GLIBCXX_` or
+  `CXXABI_` version than the base provides (`SYSTEM_LIBRARY_LIMITS_BY_BASE` in
+  `.erb/scripts/snap-platform-pairing.ts`) — that keeps the coupling the runner-equals-base rule
+  used to prevent from coming back through any other native file, such as a native npm module
+  rebuilt on the runner. And `.erb/scripts/start-snap-and-wait-for-data-provider.sh`, run in
+  `test.yml` on every pull request and in `package-main.yml`, installs the built snap and fails
+  unless the data provider logs that it is ready, which is the only check that the platform snap
+  still supplies a usable ICU.
+- **Alternatives:** Remove the copy from the project — rejected, measured: the C# tests then fail
+  at startup in `Icu.NativeMethods.u_init`, on Ubuntu 24.04 and 26.04 alike, and pass
+  again with the copy restored. The cause was not found; the packaged data provider does not hit
+  it (below). Stage `libicu70` through
+  `snap.stagePackages` — tried; the built snap contained no ICU files under either variant, and the
+  app worked the same with and without it, so it added nothing. Move the base to `core24` and the
+  runners to `ubuntu-24.04` — a larger change to what runs on users' machines (PT-4525), and it
+  would tie the runner to the base again at the next image retirement. `ubuntu-latest` — rejected:
+  it moves to the next release with no commit here, and the snap and end-to-end jobs are the ones
+  an operating system change breaks.
+- **Consequences:** The snap now depends on the GNOME platform snap for ICU. A base change
+  (PT-4525) must confirm that the platform snap paired with the new base carries an ICU that
+  icu.net accepts, before relying on it, and add the new base's row to
+  `SYSTEM_LIBRARY_LIMITS_BY_BASE`. Retiring a runner image is a one-line change per workflow, plus
+  a ruleset change: the job name carries the runner label, so a repository admin must rename the
+  `Build on <ubuntu version>` check that the `main-requirements` and `ai-main` rulesets require, at
+  merge time. A native file that a future change builds or copies on the runner and that needs a newer glibc,
+  libstdc++ or C++ ABI version than the base fails the build rather than the app. One that needs a
+  newer version of another library (libgcc_s's `GCC_*` versions are not checked) or a library the
+  base lacks altogether is caught only if it loads at start-up, by the start check.
+  The filter applies to the unpacked build electron-builder makes the snap from
+  (`release/build/linux-unpacked`) as well, since the snap is that folder. Started directly, outside
+  a snap, that build's data provider loads the system's ICU: measured on Ubuntu 24.04 (2026-12-10),
+  it logged that it was ready with `/usr/lib/x86_64-linux-gnu/libicuuc.so.74` loaded. icu.net
+  accepts ICU 44 to 90 once `ICUDllLocator.Initialize` has run, so 26.04's ICU 78 is in range (not
+  measured there).
+  The snap's `LD_LIBRARY_PATH` no longer appends `.`: it existed so the packed ICU could load its
+  sibling libraries, and with ICU gone nothing in the data provider's folder needs it
+  (`libmscordbi.so`, the one library there that loads a sibling, finds it through its own `$ORIGIN`
+  run path), while it made every snap process search its current directory for libraries.
+- **Source:** PT-5148.
+
 ## adr-snap-gnome-plug-renamed-by-patch: The snap's GNOME platform plug is renamed by patching electron-builder's template, not overridden in config
 
 - **Date:** 2026-09-02
@@ -11783,6 +12424,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   but "no companion studio change" no longer holds: a patch-package file name carries the package
   version, so every `app-builder-lib` version change also needs paratext-10-studio to rename its
   patch, and to update the `notices/policy.json` evidence entry and `LICENSING.md` that name it.
+- **Amended 2026-12-09 (PT-5148):** the workflow runners are no longer tied to `base`; see
+  `adr-snap-excludes-build-machine-icu`. `electron-builder-snap-config.test.ts` still enforces the
+  pairing with the GNOME platform snap.
 - **Source:** PT-4496. PR #2747 review raised the upgrade path, which the original cold-install
   diagnosis had not considered; its re-review then established the sequenced-patch mechanism above,
   correcting an earlier belief that patch-package allows only one patch per package+version and that
@@ -12401,6 +13045,59 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   rc-dock's own per-tab target. Revisit if rc-dock gains a native bar-level drop target, or
   when the PT-3330 follow-up reshapes tab-bar dropping.
 - **Source:** Reported defect PT-3288; implemented in PR #2767 and its review.
+
+## adr-tab-group-center-join-app-side-target: The center of a tab group's content joins the group through an app-portalled drop target stacked above rc-dock's edge layer
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** In Power mode (`dropMode="edge"`, every group `floatable: false`), rc-dock's
+  `DockDropEdge` offers only splits: past its 30% split threshold `getDirection` answers `'float'`,
+  and with floating disabled the center of a tab group fell through to the nearest edge. The tab bar
+  was the only way to add a tab to an existing tab group (PT-3330). The same join/split decision is
+  also needed for a drag that arrives from another window, where rc-dock is not running the drag;
+  that caller applies its own "no bands" rule for floating and maximized tab groups.
+- **Decision:**
+  - **Rule:** `getTabGroupDropRegion`
+    (`src/renderer/components/docking/tab-group-drop-region.util.ts`) is a pure function of the tab
+    group's content rect and the pointer, returning `'join'` or a side. Its bands copy rc-dock's
+    rule (30% of the side, normalized by at most 500 px, so at most 150 px deep) and a grid test
+    pins its agreement with rc-dock's own `getDirection`.
+  - **Target:** the in-window target is `TabGroupJoinDropZone`, rendered through
+    `TabGroup.panelExtra` (Power mode only) and, for the length of a tab or tab-group drag,
+    portalled into the tab group's `.dock-panel` as a sibling of rc-dock's `.dock-drop-edge`. Its
+    frame covers the edge layer's rect, the target is inset from it by CSS `min(30%, 150px)` fed
+    from the function's constants, and it is stacked one above the edge layer's z-index, so
+    rc-dock's topmost-element hit test finds it in the center and the edge layer in the bands.
+  - **Refuses:** what `resolveTabBarDropZoneSource` refuses, plus a tab over its own tab group
+    (reordering within a group stays the tab bar's job) and a floating tab group being moved (a
+    float would otherwise dock at the first center it passes over; it docks only through a tab
+    bar), both decided 2026-12-03.
+  - **Drop:** `dockMove(source, panel, 'middle')`, which appends the tab as the last one and selects
+    it, the same as the tab-bar drop zone, overriding PT-3330's "front of the tab group".
+  - **No patch:** rc-dock is not patched (`adr-tab-bar-drop-zone-app-side-target`: patch for bugs,
+    build features app-side).
+- **Alternatives:** Patch `DockDropEdge.getDirection` to answer `'middle'` past the threshold —
+  rejected: a feature patch carried across every upgrade. Turn on `floatable` and intercept the
+  float drop — rejected: the center would then promise a float, and the drop handler is rc-dock's.
+  Portal the target into `.dock-drop-edge` itself, so a rejection falls through to the split —
+  rejected: rc-dock mounts and unmounts that layer per panel as the pointer moves, so the target
+  would have to follow it with a mutation observer. Render it inside the tab content — rejected: the
+  content can form its own stacking context, which would trap it below the edge layer. Size the
+  target in JavaScript at drag start — rejected: CSS percentages track a resize mid-drag for free.
+- **Consequences:** The app depends on `.dock-drop-edge`'s z-index (100) and rect, on
+  `DockPanel` rendering its drop layer last, and on `getDirection`'s rule; the docking README lists
+  them for upgrades, and the grid test fails if rc-dock's rule changes. A refused center drop (a tab
+  or tab group over its own tab group) shows no indicator, does nothing rather than splitting, and
+  shows rc-dock's not-allowed badge, because the hit test never reaches the edge layer beside the
+  target; a moved float passes through silently and keeps moving. Any tab over its own tab group's
+  center is refused, even one the tab bar's empty space would move to the end, so the center and
+  the tab bar answer a self-drop differently on purpose. The function decides the side only:
+  rc-dock's near-edge "depth" (splitting an ancestor row or column) stays in-window behaviour and
+  is not modelled for cross-window drops. A floating tab group gets the center target too, covering
+  its whole content, so a single tab dropped anywhere on a float joins it (rc-dock mounts no edge
+  layer in a float, so it has no bands to keep). Simple mode has no `panelExtra`, so no target.
+- **Source:** PT-3330; design agreed 2026-12-03 for the tab-drag work (join by center drop,
+  tear-off, cross-window drag).
 
 ## adr-tab-menu-channel-and-window-naming: The tab context menu is a contribution channel, and a window is named by its content
 
@@ -13288,6 +13985,78 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   element, which could not tell a click elsewhere from Escape.
 - **Source:** PT-2989 (PR #2963); related PT-2205, PT-4627; prototype PR #2887.
 
+## adr-type-aware-lint-rules: `paranext` ESLint rules may require type information, and one registration in `.eslintrc.js` reaches the whole repo
+
+- **Date:** 2026-09-17
+- **Status:** Accepted (current approach)
+- **Context:** `paranext/no-nullish-localized-fallback` has to recognize a localized-strings map
+  however it is spelled. Measured across the repo (136 unique sites: 24 in `src/renderer`, 45 in
+  `lib/platform-bible-react`, 67 across 49 files in `extensions`), the identifier holding one is
+  `localizedStrings` (80 sites), `strings` (31), `stringsBag` (6), and a tail including
+  `stringsMap`, `langStrings` and `localizedStringsDefaulted` — while unrelated maps (`widths`,
+  `scrRefs`, `listeners`, `acc`) share the same syntactic shape. No rule in
+  `lib/eslint-plugin-paranext` was type-aware, and its shared `ruleTester` (`src/test.utils.ts`)
+  configures no `project`, so it could not type-check fixtures. Separately: `.eslintrc.js` (what
+  CI's `npm run lint` runs) loads the `paranext` plugin but enabled only `require-disable-comment`;
+  every other plugin rule lived in `.eslintrc.ai.js`, run by `lint:ai-strict`, which no workflow in
+  `.github/` invokes. And `extensions/.eslintrc.cjs` sets no `root: true`, so ESLint cascades it
+  onto the top-level `.eslintrc.js` rather than replacing it. One registration in `.eslintrc.js`
+  therefore reaches all 136 sites, including the 67 in `extensions` and the most important known
+  instance, the `t` lookup callback in
+  `extensions/src/platform-scripture/src/manage-books-dialog/manage-books-dialog.component.tsx`.
+  Confirm this by resolved config rather than by reading: `eslint --print-config` on an extension
+  file shows `paranext/require-disable-comment`, which only the root config enables.
+- **Decision:** The rule keys on the *type* of the indexed object (assignable to `LanguageStrings`,
+  or indexed by `LocalizeKey`), making it the plugin's first type-aware rule. `src/test.utils.ts`
+  gains a `typeAwareRuleTester` alongside the existing untyped one, backed by a fixture tsconfig in
+  `src/fixtures/`. The rule is registered at `warn` in `.eslintrc.js` alone (not in
+  `.eslintrc.ai.js`), and `extensions/.eslintrc.cjs` is left untouched. The cascade carries the rule
+  and both its story/test overrides onto extension source unchanged. A second registration there
+  would be redundant, and would have to live outside that file's `#region shared with
+  …paranext-extension-template` — which opens at line 1 and closes at the last line, so every rule
+  block inside it is template-shared — because `paranext-extension-template` cannot resolve the
+  plugin. Registering once in the root config avoids that divergence entirely rather than managing
+  it. A type-aware rule also throws when `ESLintUtils.getParserServices` is called on a file linted
+  without type information, which ESLint turns into a rule-loading failure that aborts the entire
+  run rather than skipping the file; this broke `npm run lint` once the rule was registered, because
+  `lib/browserslist-config-detect-electron` nulls `parserOptions.project` for `*.js` in its own
+  override. The rule now stands down — registers no listeners and returns — whenever type
+  information is unavailable, which is the general shape any future type-aware rule in this plugin
+  needs, and also makes `configs.recommended` safe for a downstream repo that lints without type
+  information.
+- **Alternatives:** (a) identifier-name heuristic — rejected: needs a curated regex over ambiguous
+  names (`strings`), still misses aliases, and false-positives on the unrelated tail. (b) Register
+  in `.eslintrc.ai.js` beside the sibling localization rules — rejected: no workflow runs
+  `lint:ai-strict`, so the rule would have near-zero teeth. (c) Register at `error` immediately —
+  rejected: forces the full site sweep into the same change. (d) Register the rule a second time in
+  `extensions/.eslintrc.cjs` as insurance against that file gaining `root: true` later — rejected:
+  it changes nothing today, and the only place it could live is outside the template-shared region,
+  where it buys a permanent divergence against a hypothetical. If that file ever does become a root
+  config, the same `--print-config` check that establishes the cascade will show it.
+- **Consequences:** type-aware rules are now an available pattern here, at the cost of type
+  information during lint (already computed — `.eslintrc.js` sets `parserOptions.project:
+  './tsconfig.lint.json'`) and of a mandatory stand-down path for any file linted without a
+  type-checked program. `extensions/.eslintrc.cjs` is unchanged, so this rule raises no
+  template-propagation question at all. That matters because the file is marked at its own top as
+  shared with `paranext-extension-template`, which has no `eslint-plugin-paranext` — the plugin is a
+  root-only `file:./lib/eslint-plugin-paranext` dependency and is never published — and an
+  unresolvable `plugins` entry there is not a skipped rule but `Failed to load plugin 'paranext'`, a
+  hard failure that aborts the entire ESLint run for every file in that repo. Any future `paranext`
+  rule should likewise be registered in the root config only. Relatedly, a type-aware rule's own
+  tests must set `disallowAutomaticSingleRunInference` in the RuleTester's `parserOptions`: with
+  `CI` set, `typescript-estree` infers single-run mode and never type-checks RuleTester's in-memory
+  source, so type-dependent cases silently stop reporting and `valid` cases stop being able to fail.
+  `npm run lint`'s aggregate count for this rule (203) is inflated by the root `workspaces` array
+  (`["lib/*","extensions","extensions/src/*"]`), which lints extension source twice — a distortion
+  that affects every rule's aggregate, not just this one, and is worth remembering the next time a
+  lint count is read as a site count. The rule's warning count is the follow-up sweep's work list,
+  tracked as PT-4103. That ticket predates this rule: as first written it scoped itself to
+  `lib/platform-bible-react` alone and prescribed the `?? 'English'` idiom this entry's sibling
+  (`adr-localized-string-resolution-helper`) disproves, so it was rewritten around the shared reader
+  and widened to the repo. **Revisit** to escalate the rule to `error` once that count reaches zero,
+  and to reconsider whether `lint:ai-strict` should run in CI at all given nothing invokes it.
+- **Source:** PT-4673 / PR #2834, a follow-up from PR #2829 review finding 16.
+
 ## adr-unresolvable-spdx-operators-drop-the-dependency: A declaration carrying an SPDX operator this pipeline cannot resolve drops the dependency
 
 - **Date:** 2026-08-27
@@ -13621,6 +14390,97 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   anchors for the patch. Any core change touching a file the patch edits requires regenerating the
   Paratext 10 patch.
 - **Source:** PT-4558 (PR #2855).
+
+## adr-usersnap-report-details-consent: "Report a problem" always sends non-identifying details, and sends personal details and logs only after a per-report consent dialog
+
+- **Date:** 2026-12-04
+- **Status:** Accepted
+- **Context:** Support triages Paratext 10 problem reports in the Helpdesk, which Usersnap feeds.
+  A report carried only the app name, the environment and `main.log`, and the user typed their
+  email by hand, so a typo left Support no way to reply. Paratext 9 reports carried who sent them,
+  their organization area, and the app and machine details. Product asked for transparency: say
+  what is sent, ask whether the user is OK sharing it, say the data may leave EU servers and that
+  deletion can be requested. Registration details, the computer name, the open project and the
+  logs (file paths, project names) identify a person, a machine or a project.
+- **Decision:** Details split into two groups, on the same line `analytics-enrichment.ts` draws for
+  analytics. **Always sent:** what identifies no person, machine, project or location (app and OS
+  versions, architecture, graphics, display scale, memory, UI language, selected Paratext server and
+  internet permission, feedback type, date). **Only with consent:** registration name and
+  supporter, computer name, current project and reference, and the logs (`main.log`,
+  `main.old-1.log`). The registration email is in neither group: it is never put in the hidden
+  data (see the reply email below).
+  - **Asked every time.** Before the form opens, a dialog shows the actual values and offers
+    Include details, Continue without details and Cancel. There is no "Don't ask again".
+  - **The reply email is its own required choice** (UX-approved). The dialog asks "How
+    can we reply to you?" with two options and nothing pre-selected: an editable address (the
+    registration email for a registered user, otherwise the address the user last typed on a form,
+    or empty) or "Don't reply to me". Either continue button with no choice shows an error instead
+    of submitting, and a chosen address must pass a basic shape check. The chosen address fills the
+    form's email field whether or not the user included their details; "Don't reply to me" leaves
+    it empty even when they did.
+  - **Area is asked, not derived.** The user picks it from PT9's fixed list in the same dialog;
+    each area is shown in the user's language but sent in English, so it matches Support's records.
+    The choice is remembered in a setting. Working it out from the Registry or the
+    organization id is not done.
+  - **The email is unverified and editable.** Usersnap has no read-only option, so a pre-filled
+    address can be changed.
+  - **The app sets Usersnap's email field on every form open, for both forms**, and never relies
+    on Usersnap's own memory of it (`useLocalStorage`). On a report it holds the reply address
+    chosen in the dialog, or is empty. On an idea, and on a report whose dialog could not be shown,
+    it holds the last address the user typed by hand (recorded from the `submit` event, only when it
+    differs from the registration email) or is empty, never the registration email. A user who
+    typed their registration email by hand on an idea has to type it again.
+  - **Logs are read only after consent, and sent as text** in hidden data: Usersnap's JavaScript
+    API has no file attachment. Each log is cut to its last 1 MB at a line start, so the two logs
+    add at most about 2 MB, less than the single whole `main.log` (up to 3 MB) reports carried
+    before.
+  - **One report flow at a time.** A second "Report a problem" while one is pending is ignored.
+    Pending hidden data is kept per form (by Usersnap project key) and cleared when that form
+    closes, so an idea and a report cannot pick up each other's data. "Submit an idea" sends only
+    the always-sent group.
+  - **The dialog shows in the widget's window,** through a window-local dialog call rather than the
+    routed dialog service, which can pick a different window. Cancel, dismissal, or the overlay
+    refusing or replacing the dialog count as Cancel and open nothing.
+  - **Main-process access is split by what each command returns.**
+    `platform.getFeedbackSystemDetails` returns only the always-sent system fields, so "Submit an
+    idea" never receives anything personal. `platform.getFeedbackComputerName` (for the consent
+    dialog) and `platform.getFeedbackLogs` (called only after consent) return the personal items.
+    All three are restricted to renderer callers in the request-access table. Renderer callers
+    include any WebView in the app's windows, so extension WebView code can call them: the same
+    exposure as `platform.getLogFileContent`, which is unchanged. **Consent is therefore enforced
+    by the Usersnap flow only, not by the command surface:** the access rule keeps out the extension
+    host, not extension WebViews. A real boundary needs the network layer to tell WebView callers
+    apart from the app's own renderer code, for these commands and `platform.getLogFileContent`
+    alike (open work: PT-5147).
+- **Alternatives:** **Consent checkbox and Area dropdown inside the Usersnap form** — rejected:
+  the wording is not ours to localize or control, the user cannot see what is sent, and whether
+  code can read those field values before submit is undocumented. **The generic confirm dialog
+  with a long prompt** — rejected: no Area dropdown, and only two outcomes, so "Continue without
+  details" is lost. **A one-time remembered consent** — rejected: the user is asked for each report
+  (a goal of this feature; product asked for a popup). **Relying on Usersnap's remembered email** — rejected: it remembers an address
+  whether the app or the user filled it, so a registration email from a consented report could
+  reappear on a report the user declined. **Tying the reply email to Include details** (sending the
+  registration email in the hidden data and filling the field only on a consented report) —
+  rejected: it mixes two questions, so a user who wants a reply but not to share their details has
+  to type their address, and one who shares their details cannot decline a reply. **Pre-selecting a
+  reply option** — rejected (author and UX): the user makes the reply choice themselves.
+  **Rejecting WebView callers of the personal commands** — not done here: the network layer cannot
+  yet tell a WebView from the app's own renderer code, and `platform.getLogFileContent` has the
+  same gap (see the access bullet above).
+- **Consequences:** Known limitations, none verified from code:
+  - Usersnap's widget adds its own metadata whatever the app puts in hidden data: the page address
+    (in the packaged app an install path that, for a per-user install, can include the Windows user
+    name), browser and client details, and console output if a Usersnap admin has console recording
+    on. The dialog says the feedback service also records where the app is installed instead of
+    claiming its list is complete.
+  - Whether Usersnap passes the hidden data on to the Helpdesk is unknown.
+  - Whether the Helpdesk keeps a field holding up to 1 MB of log text is unknown; PT-5136 checks
+    what reaches it.
+  - The widget behaviours the unit tests mock (`setValue('visitor', …)`, `open` firing on every
+    form) need a check in a real Paratext 10 build.
+
+  Revisit when the Registry can supply a verified email or Area.
+- **Source:** PT-4983.
 
 ## adr-usj-location-types-come-from-scripture-utilities: `platform-bible-utils` re-exports the USJ document-location types instead of declaring its own copy
 

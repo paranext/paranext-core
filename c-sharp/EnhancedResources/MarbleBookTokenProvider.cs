@@ -21,8 +21,7 @@ internal sealed class MarbleBookTokenProvider : IMarbleBookTokenProvider
     public MarbleBookTokenProvider(IMarbleBookXmlSource xmlSource, int capacity)
     {
         _xmlSource = xmlSource ?? throw new ArgumentNullException(nameof(xmlSource));
-        if (capacity < 1)
-            throw new ArgumentOutOfRangeException(nameof(capacity));
+        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         _capacity = capacity;
     }
 

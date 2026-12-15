@@ -5,7 +5,7 @@
   },
   "include": [
     ".eslintrc.js",
-    ".eslintrc.ai.js",
+    ".eslintrc.strict.js",
     "*.ts",
     ".erb/configs",
     ".erb/mocks",
