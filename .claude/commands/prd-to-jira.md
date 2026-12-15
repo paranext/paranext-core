@@ -160,7 +160,8 @@ readable top is in addition to the detail below, never a replacement for it.
      asks what that scope gets instead.
 3. **Draft everything locally first**: the parent and every child, titles and full descriptions,
    per the target shape above, with the step 2 links and references folded in. Fill the
-   descriptions from the kickoff file — don't thin them out; the PT-4025…PT-4030 tickets show the
+   descriptions from the kickoff file — don't thin them out, except that nothing from its **How
+   you'd know it works** section goes into any ticket section; the PT-4025…PT-4030 tickets show the
    level of detail to match, but not the title style (their titles predate the plain-title rule).
 4. **Cold-read the drafts.** Run the skill's
    [cold-read check](../skills/jira-creation/SKILL.md#cold-read-check) over all the drafts in one
