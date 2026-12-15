@@ -1,9 +1,9 @@
 /**
- * A Biblical term's occurrences, shown in a drawer beside the project text: each verse of the
- * chapter that has the term, with its status (rendering found, missing, or denied), its reference
- * and its text with the renderings marked. Words selected in a verse can be added as a rendering,
- * and a missing verse can be denied as not needing the term. Right-clicking a verse inserts a note
- * on it, or shows its comments, in Comments.
+ * A Biblical term's occurrences, shown in a drawer over the project text: each verse of the chapter
+ * that has the term, with its status (rendering found, missing, or denied), its reference and its
+ * text with the renderings marked. Words selected in a verse can be added as a rendering, and a
+ * missing verse can be denied as not needing the term. Right-clicking a verse inserts a note on it,
+ * or shows its comments, in Comments.
  */
 import {
   Badge,
@@ -123,8 +123,8 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
 }
 
 /**
- * Approve guessed renderings (while the term has guesses) and Add rendering, in the occurrences
- * drawer's header.
+ * Approve guessed renderings (while the term has guesses) and Add rendering, in the bar over the
+ * occurrences drawer.
  */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();

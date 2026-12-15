@@ -2347,6 +2347,8 @@ type UnifiedDesignsAppProps = {
   extraMainMenuItems?: Localized<MenuItemContainingCommand>[];
   /** Runs for a main menu entry the window itself does not handle. */
   onMainMenuCommand?: (command: string) => void;
+  /** See `CurrentAppToolbar`'s `afterMenusSlot`: shown right after the title bar's main menus. */
+  titleBarAfterMenusSlot?: ReactNode;
   /** See `CurrentAppToolbar`'s prop of the same name. */
   scrRefRequest?: SerializedVerseRef;
   /** See `CurrentAppToolbar`'s prop of the same name. */
@@ -2533,6 +2535,7 @@ export function UnifiedDesignsApp({
   projectEditorBody,
   extraMainMenuItems,
   onMainMenuCommand,
+  titleBarAfterMenusSlot,
   scrRefRequest,
   onScrRefChange,
   isScrRefDisabled,
@@ -3537,6 +3540,7 @@ export function UnifiedDesignsApp({
                           }
                           extraMainMenuItems={mainMenuItems}
                           onSelectMainMenuItem={handleMainMenuCommand}
+                          toolbarAfterMenusSlot={titleBarAfterMenusSlot}
                           scrRefRequest={scrRefRequest}
                           onScrRefChange={onScrRefChange}
                           isScrRefDisabled={isScrRefDisabled}

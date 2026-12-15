@@ -48,6 +48,7 @@ import { printExportBet } from './combined/bets/print-export.bet';
 import { autoUpdateBet } from './combined/bets/auto-update.bet';
 import { newProjectBet } from './combined/bets/new-project.bet';
 import { verseOverviewBet } from './combined/bets/verse-overview.bet';
+import { ProjectPlanBadge } from './combined/bets/verse-overview-plan-dialog';
 
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
@@ -301,6 +302,10 @@ function ConnectedUnifiedDesignsApp({
         isHistoryInBookmarkMenu
         projectEditorMenu={projectEditorMenu}
         hasProjectEditorParagraphStyle={false}
+        // The project plan belongs to the This verse bet: its stage filter follows the plan.
+        titleBarAfterMenusSlot={
+          bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined
+        }
       />
       <TooltipProvider>
         {bets.map(

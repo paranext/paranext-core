@@ -17,7 +17,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
-import { COMBINED_CHAPTER } from '../combined-text.data';
+import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
   BIBLICAL_TERMS,
   type BiblicalTerm,
@@ -41,10 +41,11 @@ import { InTextThreadCard } from './comments-in-text';
 import { useCommentsLive } from './comments-live.store';
 import { findPhrase, type HebrewWord, SOURCE_VERSES } from './exegetical-hebrew.data';
 import { selectWord } from './exegetical-store';
-import { currentStage, type PlanStage, type VerseSectionId } from './verse-overview-plan.data';
+import type { PlanStage, VerseSectionId } from './verse-overview-plan.data';
 import {
   FALLBACK_CHECKING_STORE,
   useIsStageFiltered,
+  useStage,
   VERSE_OVERVIEW_TAB_ID,
   VERSE_OVERVIEW_TAB_LABEL,
 } from './verse-overview-store';
@@ -165,7 +166,7 @@ export function useVerseOverview(): VerseOverview {
   const checkingStore = useMountedCheckingStore() ?? FALLBACK_CHECKING_STORE;
   const checkingState = useCheckingState(checkingStore);
 
-  const isDrafted = location.chapter === COMBINED_CHAPTER;
+  const isDrafted = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
   const { verse } = location;
   const verseText = isDrafted ? (verses[verse - 1] ?? '') : '';
 
@@ -204,16 +205,17 @@ export function useVerseOverview(): VerseOverview {
     ];
   });
 
-  const comments: VerseEntry[] = threadsOnVerse(summaries, location.chapter, verse).map(
-    (summary) => ({
-      kind: 'comment',
-      key: keyOf('comments', summary.id),
-      owner: 'comments',
-      cardId: summary.id,
-      summary,
-      thread: live?.threads.find((candidate) => candidate.id === summary.id),
-    }),
-  );
+  // The sample comments are all in Genesis.
+  const genesisThreads =
+    location.book === COMBINED_BOOK ? threadsOnVerse(summaries, location.chapter, verse) : [];
+  const comments: VerseEntry[] = genesisThreads.map((summary) => ({
+    kind: 'comment',
+    key: keyOf('comments', summary.id),
+    owner: 'comments',
+    cardId: summary.id,
+    summary,
+    thread: live?.threads.find((candidate) => candidate.id === summary.id),
+  }));
 
   const checks: VerseEntry[] = isDrafted
     ? currentResults(verses, checkingState)
@@ -229,7 +231,7 @@ export function useVerseOverview(): VerseOverview {
         }))
     : [];
 
-  const stage = currentStage(location.book, location.chapter);
+  const stage = useStage(location.book, location.chapter);
   const isFiltered = isStageFiltered && !!stage;
   const all: Record<VerseSectionId, VerseEntry[]> = {
     terms,

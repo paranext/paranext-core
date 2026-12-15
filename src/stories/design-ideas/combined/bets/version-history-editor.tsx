@@ -4,16 +4,7 @@
  * chapter — or in book scope all of Genesis — at that version, read-only, under a switch for what
  * to show (Current, Diff to current, Version, Change).
  */
-import {
-  Button,
-  Checkbox,
-  Label,
-  ToggleGroup,
-  ToggleGroupItem,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from 'platform-bible-react';
+import { Button, Checkbox, Label, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
 import { History, RotateCcw, Tag } from 'lucide-react';
 import { Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
@@ -65,6 +56,7 @@ export const VERSION_HISTORY_STRINGS = {
   hideUnchanged: 'Hide unchanged verses',
   unchangedHidden: 'Unchanged verses hidden',
   noChangedVerses: (where: string) => `No changed verses in ${where}.`,
+  isCurrentVersion: 'This is the current version.',
   openRef: (ref: string) => `Show this version at ${ref}`,
   modes: {
     current: 'Current',
@@ -414,7 +406,6 @@ function VersionHeadline({ versionId }: { versionId: string }) {
       <BarTitleButton tab={{ tabId: 'combined-version-history-tab', label: 'History' }}>
         <HeadlineSummary version={version} />
       </BarTitleButton>
-      <VersionActions versionId={versionId} isIconOnly />
       <BarStepButton
         direction="previous"
         label={STRINGS.newerVersion}
@@ -433,56 +424,31 @@ function VersionHeadline({ versionId }: { versionId: string }) {
   );
 }
 
-/** A primary action button: icon and label, or icon only with the label as its tooltip. */
+/** A primary action button: icon and label. */
 function ActionButton({
   icon,
   label,
-  isIconOnly,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
-  isIconOnly: boolean;
   onClick: () => void;
 }) {
-  if (!isIconOnly)
-    return (
-      <Button
-        size="sm"
-        className="tw:h-7 tw:gap-1 tw:px-2 tw:text-xs"
-        aria-haspopup="dialog"
-        onClick={onClick}
-      >
-        {icon}
-        {label}
-      </Button>
-    );
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          size="icon"
-          className="tw:size-7"
-          aria-label={label}
-          aria-haspopup="dialog"
-          onClick={onClick}
-        >
-          {icon}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <Button
+      size="sm"
+      className="tw:h-7 tw:gap-1 tw:px-2 tw:text-xs"
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      {icon}
+      {label}
+    </Button>
   );
 }
 
 /** Restore… and, on an unnamed current version, Name this version. */
-export function VersionActions({
-  versionId,
-  isIconOnly = false,
-}: {
-  versionId: string;
-  isIconOnly?: boolean;
-}) {
+export function VersionActions({ versionId }: { versionId: string }) {
   const history = useHistoryState();
   const version = findVersion(history, versionId);
   if (!version) return undefined;
@@ -492,7 +458,6 @@ export function VersionActions({
       <ActionButton
         icon={<RotateCcw className="tw:size-3.5" />}
         label={STRINGS.restore}
-        isIconOnly={isIconOnly}
         onClick={() =>
           setHistoryState(() => ({
             dialog: { kind: 'restore', versionId, choice: undefined, isBookPicked: true },
@@ -503,7 +468,6 @@ export function VersionActions({
         <ActionButton
           icon={<Tag className="tw:size-3.5" />}
           label={STRINGS.nameThisVersion}
-          isIconOnly={isIconOnly}
           onClick={() => setHistoryState(() => ({ dialog: { kind: 'name', name: '' } }))}
         />
       )}
@@ -523,12 +487,16 @@ function rowsFor(
 ): VerseRow[] {
   const atVersion = version.chapters[chapter - 1] ?? [];
   const now = current[chapter - 1] ?? [];
-  const differsFromNow = new Set(changedRefs([atVersion], [now]).map((ref) => ref.verse));
+  // The Current and Version views show plain text; a verse counts as changed if this version's
+  // change touched it, so hiding unchanged verses keeps what this version did.
+  const changedHere = new Set(
+    changedRefs([previous?.chapters[chapter - 1] ?? []], [atVersion]).map((ref) => ref.verse),
+  );
   const plain = (texts: readonly string[]) =>
     texts.map((text, index) => ({
       verse: index + 1,
       segments: [{ text, kind: 'same' as const }],
-      isChanged: differsFromNow.has(index + 1),
+      isChanged: changedHere.has(index + 1),
     }));
   const diff = (before: readonly string[], after: readonly string[]) =>
     after.map((text, index) => {
@@ -617,16 +585,32 @@ function VersionText({ versionId }: { versionId: string }) {
   const previous = history.versions[history.versions.indexOf(version) - 1];
   const { mode, isHidingUnchanged } = history;
   const chapters = isBook ? version.chapters.map((_, index) => index + 1) : [location.chapter];
-  const shown = chapters
-    .map((chapter) => {
-      const all = rowsFor(mode, chapter, version, previous, current);
-      return {
-        chapter,
-        verseCount: all.length,
-        rows: isHidingUnchanged ? all.filter((row) => row.isChanged) : all,
-      };
-    })
-    .filter((chapter) => chapter.rows.length > 0);
+  const showChapters = (isHiding: boolean) =>
+    chapters
+      .map((chapter) => {
+        const all = rowsFor(mode, chapter, version, previous, current);
+        return {
+          chapter,
+          verseCount: all.length,
+          rows: isHiding ? all.filter((row) => row.isChanged) : all,
+        };
+      })
+      .filter((chapter) => chapter.rows.length > 0);
+  // Current and Version always show text: when this version changed nothing here, hiding
+  // unchanged verses would leave nothing, so they show the whole text instead.
+  const isPlainMode = mode === 'current' || mode === 'version';
+  let isHiding = isHidingUnchanged;
+  let shown = showChapters(isHiding);
+  if (shown.length === 0 && isHiding && isPlainMode) {
+    isHiding = false;
+    shown = showChapters(false);
+  }
+  const emptyMessage =
+    mode === 'since' && isLatestVersion(history, version)
+      ? STRINGS.isCurrentVersion
+      : STRINGS.noChangedVerses(
+          isBook ? COMBINED_BOOK_NAME : `${COMBINED_BOOK_NAME} ${location.chapter}`,
+        );
   // A version that changed only another book (adding or deleting one) shows that book instead.
   const otherBook =
     changesOf(history.versions, version).length === 0
@@ -654,20 +638,18 @@ function VersionText({ versionId }: { versionId: string }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {mode !== 'current' && (
-          <div className="tw:flex tw:items-center tw:gap-2">
-            <Checkbox
-              id="combined-version-history-hide-unchanged"
-              checked={isHidingUnchanged}
-              onCheckedChange={(checked) =>
-                setHistoryState(() => ({ isHidingUnchanged: checked === true }))
-              }
-            />
-            <Label htmlFor="combined-version-history-hide-unchanged" className="tw:font-normal">
-              {STRINGS.hideUnchanged}
-            </Label>
-          </div>
-        )}
+        <div className="tw:flex tw:items-center tw:gap-2">
+          <Checkbox
+            id="combined-version-history-hide-unchanged"
+            checked={isHidingUnchanged}
+            onCheckedChange={(checked) =>
+              setHistoryState(() => ({ isHidingUnchanged: checked === true }))
+            }
+          />
+          <Label htmlFor="combined-version-history-hide-unchanged" className="tw:font-normal">
+            {STRINGS.hideUnchanged}
+          </Label>
+        </div>
       </div>
       <div
         ref={textRef}
@@ -689,9 +671,7 @@ function VersionText({ versionId }: { versionId: string }) {
             </h3>
             {shown.length === 0 ? (
               <p className="tw:p-6 tw:text-center tw:font-sans tw:text-sm tw:text-muted-foreground">
-                {STRINGS.noChangedVerses(
-                  isBook ? COMBINED_BOOK_NAME : `${COMBINED_BOOK_NAME} ${location.chapter}`,
-                )}
+                {emptyMessage}
               </p>
             ) : (
               shown.map((chapter) => (
@@ -700,7 +680,7 @@ function VersionText({ versionId }: { versionId: string }) {
                   chapter={chapter.chapter}
                   rows={chapter.rows}
                   verseCount={chapter.verseCount}
-                  isHidingUnchanged={isHidingUnchanged}
+                  isHidingUnchanged={isHiding}
                 />
               ))
             )}
@@ -762,7 +742,11 @@ function OtherBookText({
       };
     },
   );
-  const rows = isHidingUnchanged ? all.filter((row) => row.isChanged) : all;
+  // As for Genesis: Current and Version show the whole text when hiding would leave nothing.
+  const changedRows = all.filter((row) => row.isChanged);
+  const isHiding =
+    isHidingUnchanged && (changedRows.length > 0 || (mode !== 'current' && mode !== 'version'));
+  const rows = isHiding ? changedRows : all;
   return (
     <>
       <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{name}</h3>
@@ -772,12 +756,7 @@ function OtherBookText({
         </p>
       )}
       {rows.length > 0 && (
-        <ChapterText
-          chapter={1}
-          rows={rows}
-          verseCount={all.length}
-          isHidingUnchanged={isHidingUnchanged}
-        />
+        <ChapterText chapter={1} rows={rows} verseCount={all.length} isHidingUnchanged={isHiding} />
       )}
     </>
   );

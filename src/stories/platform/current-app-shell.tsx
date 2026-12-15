@@ -539,6 +539,7 @@ export function CurrentAppToolbar({
   isHistoryInBookmarkMenu = false,
   isUserMenuIconPerMode = false,
   referenceControlsSlot,
+  afterMenusSlot,
   extraMainMenuItems,
   onSelectMainMenuItem,
   scrRefRequest,
@@ -562,6 +563,8 @@ export function CurrentAppToolbar({
    * draws its own.
    */
   referenceControlsSlot?: ReactNode;
+  /** Design-story content right after the title bar's main menus, such as a status badge. */
+  afterMenusSlot?: ReactNode;
   /** Design-story entries added to the title bar's main menu, after the app's own. */
   extraMainMenuItems?: Localized<MenuItemContainingCommand>[];
   /** Runs when a main menu entry is chosen; the story decides which commands do anything. */
@@ -640,7 +643,14 @@ export function CurrentAppToolbar({
         menubarVariant="muted"
         shouldUseAsAppDragArea
         appMenuAreaChildren={
-          appLogo ?? <img width={24} height={24} src={`${logo}`} alt="Application Logo" />
+          <>
+            {appLogo ?? <img width={24} height={24} src={`${logo}`} alt="Application Logo" />}
+            {/* The toolbar has no slot after its menubar; `order` moves this past it in the same
+              flex row, so it sits right after the menus. */}
+            {afterMenusSlot && (
+              <span className="tw:order-last tw:flex tw:items-center">{afterMenusSlot}</span>
+            )}
+          </>
         }
         configAreaChildren={
           <>
@@ -798,6 +808,8 @@ export type CurrentAppShellProps = {
   /** Replaces the title bar's app icon. Only used with `toolbar: 'composed'`. */
   toolbarAppLogo?: ReactNode;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  toolbarAfterMenusSlot?: ReactNode;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isBookChapterControlBookmarked?: boolean;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isHistoryButtonsPowerStyle?: boolean;
@@ -873,6 +885,7 @@ function ShellBody({
   groups,
   toolbarProjectPickerSlot,
   toolbarAppLogo,
+  toolbarAfterMenusSlot,
   isBookChapterControlBookmarked = false,
   isHistoryButtonsPowerStyle = false,
   isHistoryButtonsBookmarked = false,
@@ -978,6 +991,7 @@ function ShellBody({
           <CurrentAppToolbar
             mode={mode}
             projectPickerSlot={toolbarProjectPickerSlot}
+            afterMenusSlot={toolbarAfterMenusSlot}
             appLogo={toolbarAppLogo}
             versionLabel={versionLabel}
             onOpenHome={onOpenHome}

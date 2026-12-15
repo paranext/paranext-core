@@ -336,8 +336,9 @@ export function ExegeticalModelTextColumn() {
           <div className="tw:ms-auto tw:shrink-0">
             <ColumnMenu
               {...options}
-              sourceOptions={shown.source ? sourceOptions : undefined}
-              onCopyright={openCopyright}
+              // The source text's options and its copyright apply only on its own tab.
+              sourceOptions={shownTab === 'source' ? sourceOptions : undefined}
+              onCopyright={shownTab === 'source' ? openCopyright : undefined}
             />
           </div>
         </div>

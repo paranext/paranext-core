@@ -38,7 +38,6 @@ import {
   Flag,
   GitCompare,
   Lock,
-  Luggage,
   Mail,
   MailOpen,
   MessagesSquare,
@@ -183,7 +182,6 @@ const TAG_ICONS: Record<TagIconName, { Icon: typeof Flag; turn?: string }> = {
   star: { Icon: Star },
   tag: { Icon: Tag },
   recycle: { Icon: Recycle },
-  luggage: { Icon: Luggage },
   conflict: { Icon: TriangleAlert },
 };
 

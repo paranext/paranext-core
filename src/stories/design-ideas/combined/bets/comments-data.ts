@@ -24,7 +24,6 @@ export type TagIconName =
   | 'star'
   | 'tag'
   | 'recycle'
-  | 'luggage'
   | 'conflict';
 
 /**
@@ -251,7 +250,7 @@ export const TAGS: readonly CommentTag[] = [
   {
     id: 15,
     name: 'Use of Biblical term',
-    icon: 'luggage',
+    icon: 'diamond',
     color: 'red',
     description:
       'A Biblical term is possibly missing or misused in this verse. To discuss the term itself, add a note in Biblical terms instead.',

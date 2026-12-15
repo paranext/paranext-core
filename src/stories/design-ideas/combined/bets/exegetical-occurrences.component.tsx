@@ -1,6 +1,6 @@
 /**
  * The occurrences of a sense, or of every sense of an entry, as the Exegetical research bet shows
- * them in a drawer beside the project text: each verse of the project's draft with the rendering of
+ * them in a drawer over the project text: each verse of the project's draft with the rendering of
  * the Hebrew word marked, and the word itself. Clicking a Genesis 1 occurrence shows that verse in
  * the project text, with the drawer still open and the occurrence selected in it.
  */

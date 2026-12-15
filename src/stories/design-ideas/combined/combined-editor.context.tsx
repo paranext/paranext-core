@@ -10,8 +10,8 @@
  *   last verse (the Checking Assistant's question). Find and the Checking Assistant use this.
  * - **Takeover** ({@link EditorTakeover}): the editor shows other content in place of the project text
  *   — an earlier version — under a bar with a close button that brings the project text back. A
- *   takeover can instead be a drawer at the editor's end, beside the text (occurrences of a sense
- *   or a term): its owner's focus then shows in the text while the drawer stays open.
+ *   takeover can instead be a drawer over the text's end, under the bar (occurrences of a sense or
+ *   a term): its owner's focus then shows in the text while the drawer stays open.
  *
  * Either way, once the editor is back to plain project text the card stays marked as the last one
  * selected (a muted background, {@link cardSelectionClassName}), so the user can see where they
@@ -99,18 +99,17 @@ export type TakeoverStep = {
 };
 
 /**
- * Other content replaces the project text until closed: covering it, or in a drawer beside it (see
- * {@link EditorTakeover.presentation}).
+ * Other content replaces the project text until closed: covering it, or in a drawer over its end
+ * (see {@link EditorTakeover.presentation}).
  */
 export type EditorTakeover = {
   owner: BetId;
   cardId: string;
   /**
    * `'cover'` (the default) shows the content in the project text's place. `'drawer'` shows it in a
-   * panel at the editor's end with the text still beside it, so the user can move between a list
-   * and the text: a focus from the same bet then shows in the text without closing the drawer. A
-   * column too narrow for both shows the drawer as a cover, and a focus over it with a bar back to
-   * it.
+   * resizable drawer over the text's end, under the bar, with the uncovered text still usable, so
+   * the user can move between a list and the text: a focus from the same bet then shows in the text
+   * (the drawer narrowing to let it be read) without closing the drawer.
    */
   presentation?: 'cover' | 'drawer';
   /** The bar's heading, e.g. "Occurrences of ‘create’ (sense 1)". */

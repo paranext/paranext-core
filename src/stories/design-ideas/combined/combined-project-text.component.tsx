@@ -1,7 +1,7 @@
 /**
  * The combined design's project text: Simple's middle column under its editor toolbar. It shows the
  * draft chapter, dimmed around an {@link EditorFocus}, and a bet's {@link EditorTakeover} in its
- * place or, as a drawer, beside it.
+ * place or, as a drawer, over its end.
  */
 import {
   Button,
@@ -17,8 +17,8 @@ import { ArrowDown, ArrowLeft, ArrowUp, X } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type RefObject,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -36,11 +36,10 @@ import {
 } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-control/character-marker-control.component';
 import { PARAGRAPH_MARKERS } from '../simple-editor-toolbar.component';
 import {
+  bookInfo,
   COMBINED_BOOK,
-  COMBINED_BOOK_NAME,
   COMBINED_CHAPTER,
   DRAFT_GENESIS_1_PARAGRAPHS,
-  GENESIS_VERSE_COUNTS,
 } from './combined-text.data';
 import {
   type BarTab,
@@ -54,9 +53,9 @@ import {
 
 const STRINGS = {
   backToText: 'Back to text',
-  backToDrawer: 'Back to occurrences',
   close: 'Close',
-  onlyGenesis: 'This sample project has text only in Genesis.',
+  resizeDrawer: 'Drag to resize',
+  onlyGenesis: 'This sample project has text only in Genesis and Exodus.',
   styleMenu: 'Styles',
 };
 
@@ -319,7 +318,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     isVerseSpotlit,
   } = useCombinedEditor();
   // A spotlight on the current verse dims the others, the way a focus does, while no focus holds
-  // the editor (a drawer beside the text does not count); a dimmed verse shows undimmed under the
+  // the editor (a drawer over the text does not count); a dimmed verse shows undimmed under the
   // pointer, and clicking it moves there.
   const isSpotlightDimmed = (verse: number) => isVerseSpotlit && !focus && verse !== location.verse;
   const actions = Object.values(editorActions).flat();
@@ -415,13 +414,14 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     actionTargetRef.current = { chapter: location.chapter, verse, selectedText };
   };
 
-  if (location.book !== COMBINED_BOOK)
+  const book = bookInfo(location.book);
+  if (!book)
     return (
       <div className="tw:flex tw:flex-1 tw:items-center tw:justify-center tw:p-6 tw:text-sm tw:text-muted-foreground">
         {STRINGS.onlyGenesis}
       </div>
     );
-  const isDrafted = location.chapter === COMBINED_CHAPTER;
+  const isDrafted = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
   /** A verse of the draft, a direct child of the chapter's element, with its focus annotation. */
   const renderVerseSpan = (text: string, verse: number, paragraphMarker: string) => {
     const isSpotlightOnly = isSpotlightDimmed(verse);
@@ -465,11 +465,11 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         ref={columnRef}
         className={`tw:relative tw:mx-auto tw:max-w-[42rem] tw:py-4 tw:pe-6 tw:font-serif tw:text-base tw:leading-7 ${isDrafted ? 'tw:ps-16' : 'tw:ps-6'}`}
       >
-        <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{COMBINED_BOOK_NAME}</h3>
+        <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{book.name}</h3>
         {!isDrafted && (
           <UndraftedChapter
             chapter={location.chapter}
-            verseCount={GENESIS_VERSE_COUNTS[location.chapter - 1] ?? 0}
+            verseCount={book.verseCounts[location.chapter - 1] ?? 0}
             onVerseClick={followVerse}
           />
         )}
@@ -677,9 +677,9 @@ export function BarStepButton({
 }
 
 /**
- * The button at the very start of the editor bar: "Back to text" when a takeover covers the text,
- * which ends it; "Close" when a focus shows inside the text, which ends the focus only (a drawer
- * beside the text stays). Its text hides when the bar is narrow, leaving the icon.
+ * The button at the very start of the editor bar: "Back to text" in a takeover's bar (covering or
+ * drawer), which ends the takeover and any focus; "Close" in a focus's bar, which ends the focus
+ * only (a drawer stays). Its text hides when the bar is narrow, leaving the icon.
  */
 function BarEndButton({ isCoveringText }: { isCoveringText: boolean }) {
   const { showProjectText, endFocus } = useCombinedEditor();
@@ -724,29 +724,6 @@ function useParagraphStyles(): ParagraphStyles {
   );
 }
 
-/** Below this width the project editor shows a drawer takeover over the text, as a cover. */
-const DRAWER_MIN_COLUMN_PX = 640;
-
-/**
- * Whether the element is narrower than {@link DRAWER_MIN_COLUMN_PX}. A hidden dock tab measures 0
- * wide: the answer then stays as it was until the tab shows again.
- */
-function useIsNarrow(ref: RefObject<HTMLElement | null>) {
-  const [isNarrow, setIsNarrow] = useState(false);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return undefined;
-    const update = (width: number) => {
-      if (width > 0) setIsNarrow(width < DRAWER_MIN_COLUMN_PX);
-    };
-    update(element.offsetWidth);
-    const observer = new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? 0));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return isNarrow;
-}
-
 /** A takeover's heading: a button to the tab it came from, or plain text. */
 function TakeoverTitle({ takeover }: { takeover: EditorTakeover }) {
   if (takeover.openTab)
@@ -784,110 +761,164 @@ function TakeoverSteps({ takeover }: { takeover: EditorTakeover }) {
   );
 }
 
-/** A takeover in the project text's place, under a bar that brings the text back. */
-function CoveringTakeover({ takeover }: { takeover: EditorTakeover }) {
+/** A takeover's bar: back to the text, its title, its actions, then Previous and Next. */
+function TakeoverBar({ takeover }: { takeover: EditorTakeover }) {
   return (
-    <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-      <div className={BAR_CLASS_NAME}>
-        <BarEndButton isCoveringText />
-        <TakeoverTitle takeover={takeover} />
-        {takeover.actions}
-        <TakeoverSteps takeover={takeover} />
+    <div className={BAR_CLASS_NAME}>
+      <BarEndButton isCoveringText />
+      <TakeoverTitle takeover={takeover} />
+      {takeover.actions}
+      <TakeoverSteps takeover={takeover} />
+    </div>
+  );
+}
+
+/** A drawer's least width, in pixels, and its greatest, as a share of the text's width. */
+const DRAWER_MIN_PX = 240;
+const DRAWER_MAX_SHARE = 0.95;
+/** A drawer's width when it opens, as a share of the text's width. */
+const DRAWER_SHARE = 0.8;
+/** A drawer's width while its bet's focus shows in the text beside it, as a share. */
+const DRAWER_PEEK_SHARE = 0.4;
+
+function clampDrawerWidth(share: number, containerWidth: number) {
+  return Math.min(
+    Math.max(share * containerWidth, DRAWER_MIN_PX),
+    DRAWER_MAX_SHARE * containerWidth,
+  );
+}
+
+/** An element's width, kept as it was while the element measures 0 wide (a hidden dock tab). */
+function useElementWidth(element: HTMLElement | undefined) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!element) return undefined;
+    const update = (next: number) => {
+      if (next > 0) setWidth(next);
+    };
+    update(element.offsetWidth);
+    const observer = new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? 0));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return width;
+}
+
+/**
+ * The project text, and over its end a drawer takeover's content: a panel styled as the
+ * platform-bible-react drawer (`direction="right"`), positioned in the text's area under the bars.
+ * It is not that drawer itself: Vaul opens it as a modal Radix dialog whatever its `modal` setting,
+ * which turns off pointer events on the page, hides the rest of it from assistive technology and
+ * traps focus, so the uncovered text would not be usable. Its start edge drags to resize it.
+ *
+ * While the drawer's bet shows a focus, the drawer narrows to its peek width and the text rewraps
+ * in the strip beside it, so the verse in context can be read; it widens again when the focus ends.
+ * Each width is kept as a share of the text's width, and resizing changes the one showing.
+ */
+function TextWithDrawer({
+  drawer,
+  styles,
+}: {
+  drawer: EditorTakeover | undefined;
+  styles: ParagraphStyles;
+}) {
+  const { focus, showProjectText } = useCombinedEditor();
+  const [container, setContainer] = useState<HTMLDivElement>();
+  const containerWidth = useElementWidth(container);
+  const [share, setShare] = useState(DRAWER_SHARE);
+  const [peekShare, setPeekShare] = useState(DRAWER_PEEK_SHARE);
+  const isPeeking = !!drawer && focus?.owner === drawer.owner;
+  const width = clampDrawerWidth(isPeeking ? peekShare : share, containerWidth);
+
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!container) return;
+    event.preventDefault();
+    const grip = event.currentTarget;
+    grip.setPointerCapture(event.pointerId);
+    const setWidthShare = isPeeking ? setPeekShare : setShare;
+    const move = (moveEvent: PointerEvent) => {
+      const box = container.getBoundingClientRect();
+      if (box.width > 0) setWidthShare((box.right - moveEvent.clientX) / box.width);
+    };
+    const end = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', end);
+      grip.removeEventListener('pointercancel', end);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  };
+
+  return (
+    <div
+      // A callback ref: the drawer's width follows this element's, measured once it exists.
+      ref={(element) => setContainer(element ?? undefined)}
+      className="tw:relative tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:overflow-hidden"
+    >
+      {/* Isolated, so the text's own layers (the floating style menu) stay under the drawer. */}
+      <div
+        className="tw:isolate tw:flex tw:min-h-0 tw:flex-1 tw:flex-col"
+        style={{ paddingRight: isPeeking ? width : undefined }}
+      >
+        <ChapterWithFocus styles={styles} />
       </div>
-      <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
+      {drawer && (
+        // Escape anywhere in the drawer closes it; the drawer itself takes no input.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+        <aside
+          data-slot="drawer-content"
+          // The platform-bible-react drawer's own classes for a right-hand drawer, positioned in
+          // this area instead of the window.
+          className="tw:absolute tw:inset-y-0 tw:right-0 tw:flex tw:animate-in tw:flex-col tw:rounded-l-xl tw:border-l tw:bg-popover tw:text-sm tw:text-popover-foreground tw:shadow-lg tw:duration-200 tw:slide-in-from-right"
+          style={{ width }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            event.preventDefault();
+            showProjectText();
+          }}
+        >
+          {/* The drawer's start edge: drag it to resize the drawer. */}
+          {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+          <div
+            onPointerDown={startResize}
+            title={STRINGS.resizeDrawer}
+            className="tw:absolute tw:inset-y-0 tw:left-0 tw:z-10 tw:w-2 tw:-translate-x-1 tw:cursor-col-resize tw:hover:bg-ring/30"
+          />
+          <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto tw:rounded-l-xl">
+            {drawer.content}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
 
 /**
- * A drawer takeover at the editor's end, beside the text: its header has the title and a close
- * button, then the actions and Previous and Next on a row of their own, as the drawer is narrow.
- */
-function TakeoverDrawer({ takeover }: { takeover: EditorTakeover }) {
-  const { showProjectText } = useCombinedEditor();
-  const hasSecondRow = !!takeover.actions || !!takeover.previous || !!takeover.next;
-  return (
-    <aside className="tw:flex tw:w-2/5 tw:max-w-[36rem] tw:min-w-[280px] tw:shrink-0 tw:flex-col tw:border-s tw:bg-background">
-      <div className="tw:@container tw:flex tw:min-h-11 tw:shrink-0 tw:flex-col tw:justify-center tw:gap-1.5 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5">
-        <div className="tw:flex tw:items-center tw:gap-2">
-          <TakeoverTitle takeover={takeover} />
-          <Button
-            variant="ghost"
-            size="icon"
-            className="tw:size-7 tw:shrink-0"
-            aria-label={STRINGS.close}
-            title={STRINGS.close}
-            onClick={showProjectText}
-          >
-            <X className="tw:size-4" />
-          </Button>
-        </div>
-        {hasSecondRow && (
-          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-            {takeover.actions}
-            <div className="tw:ms-auto tw:flex tw:items-center tw:gap-2">
-              <TakeoverSteps takeover={takeover} />
-            </div>
-          </div>
-        )}
-      </div>
-      <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
-    </aside>
-  );
-}
-
-/**
- * The project text with the focus's bar over it, a covering takeover in its place, or a drawer
- * takeover beside it. A column too narrow for a drawer shows it as a cover; its bet's focus then
- * shows the text instead, under a bar whose first button goes back to the drawer's content.
+ * The project text with a takeover's bar and then the focus's bar over it, a covering takeover in
+ * its place, or a drawer takeover's content over its end.
  */
 function ProjectTextOrTakeover() {
-  const { takeover, focus, endFocus } = useCombinedEditor();
+  const { takeover, focus } = useCombinedEditor();
   const styles = useParagraphStyles();
-  // React refs passed to DOM elements must be initialized with null, not undefined.
-  // eslint-disable-next-line no-null/no-null
-  const rootRef = useRef<HTMLDivElement>(null);
-  const isNarrow = useIsNarrow(rootRef);
-  const isDrawer = takeover?.presentation === 'drawer';
-  const coveringTakeover = takeover && (!isDrawer || (isNarrow && !focus)) ? takeover : undefined;
-  const drawer = isDrawer && !isNarrow ? takeover : undefined;
-  let bar: ReactNode;
-  if (isDrawer && isNarrow && focus)
-    bar = (
-      <div className={BAR_CLASS_NAME}>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="tw:h-7 tw:shrink-0 tw:gap-1.5 tw:px-2"
-          aria-label={STRINGS.backToDrawer}
-          title={STRINGS.backToDrawer}
-          onClick={endFocus}
-        >
-          <ArrowLeft className="tw:size-4" />
-          <span className="tw:hidden tw:@lg:inline">{STRINGS.backToDrawer}</span>
-        </Button>
-        <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">{focus.toolbar}</div>
-      </div>
-    );
-  else if (focus?.toolbar)
-    bar = (
-      <div className={BAR_CLASS_NAME}>
-        <BarEndButton isCoveringText={false} />
-        <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">{focus.toolbar}</div>
-      </div>
-    );
+  const drawer = takeover?.presentation === 'drawer' ? takeover : undefined;
   return (
-    <div ref={rootRef} className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-      {coveringTakeover ? (
-        <CoveringTakeover takeover={coveringTakeover} />
+    <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+      {takeover && <TakeoverBar takeover={takeover} />}
+      {takeover && !drawer ? (
+        <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
       ) : (
-        <div className="tw:flex tw:min-h-0 tw:flex-1">
-          <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col">
-            {bar}
-            <ChapterWithFocus styles={styles} />
-          </div>
-          {drawer && <TakeoverDrawer takeover={drawer} />}
-        </div>
+        <>
+          {focus?.toolbar && (
+            <div className={BAR_CLASS_NAME}>
+              <BarEndButton isCoveringText={false} />
+              <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
+                {focus.toolbar}
+              </div>
+            </div>
+          )}
+          <TextWithDrawer drawer={drawer} styles={styles} />
+        </>
       )}
     </div>
   );

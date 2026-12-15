@@ -42,6 +42,7 @@ import {
 } from './verse-overview-entries';
 import type { VerseSectionId } from './verse-overview-plan.data';
 import {
+  setIsPlanOpen,
   setIsStageFiltered,
   VERSE_OVERVIEW_TAB_ID,
   VERSE_OVERVIEW_TAB_LABEL,
@@ -54,7 +55,7 @@ const STRINGS = {
   filterByStageTitle: (name: string) => `Show only what the ${name} stage is about`,
   allShown: 'Showing everything',
   projectPlan: 'Project plan',
-  notInSketch: 'Not part of this design sketch',
+  projectPlanTitle: 'Open the project plan for this chapter',
   sectionTitles: {
     terms: 'Biblical terms',
     dictionary: 'Dictionary',
@@ -87,7 +88,7 @@ const ROW_CLASS =
 
 /**
  * The plan-stage filter: a chip with ✕ while on, a way to put it back once cleared, and the way to
- * the project plan (not part of this sketch).
+ * the project plan.
  */
 function StageFilterRow({ stageName, isFiltered }: { stageName: string; isFiltered: boolean }) {
   return (
@@ -120,12 +121,15 @@ function StageFilterRow({ stageName, isFiltered }: { stageName: string; isFilter
           </Button>
         </span>
       )}
-      {/* A disabled button gets no pointer events, so the span carries the tooltip. */}
-      <span className="tw:ms-auto tw:inline-flex" title={STRINGS.notInSketch}>
-        <Button variant="ghost" size="sm" className="tw:h-6 tw:px-2 tw:text-xs" disabled>
-          {STRINGS.projectPlan}
-        </Button>
-      </span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="tw:ms-auto tw:h-6 tw:px-2 tw:text-xs"
+        title={STRINGS.projectPlanTitle}
+        onClick={() => setIsPlanOpen(true)}
+      >
+        {STRINGS.projectPlan}
+      </Button>
     </div>
   );
 }
