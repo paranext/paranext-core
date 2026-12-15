@@ -6,7 +6,8 @@ description: Pod kickoff for an approved PRD - scopes, "How you'd know it works"
 
 Turn the PRD in **$ARGUMENTS** into what a pod needs to start building: **scopes**, the **"How
 you'd know it works" notes**, the **decisions** the PRD leaves to engineering, and the
-**questions** only the APM, or someone else outside the pod, can answer. The heart of the run is
+**questions** only the Associate Product Manager (APM) who owns the bet, or someone else outside
+the pod, can answer. The heart of the run is
 a grilling: you grill yourself first, then the pod, a round at a time, on whatever the facts and
 the pod's own notes don't decide.
 

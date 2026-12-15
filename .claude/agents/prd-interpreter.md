@@ -34,7 +34,7 @@ Capture each section that is present:
   (links to the Feature Inventory taxonomy), complexity.
 - **The Problem** — customer pain, who has it, evidence, cost of inaction.
 - **Appetite & Boundaries** — the **must-haves / nice-to-haves / no-gos** (older PRDs call the
-  must-haves non-negotiables). The PRD does not number them: number them in PRD order — `NN-1…`
+  must-haves non-negotiables, which is where the `NN` prefix comes from). The PRD does not number them: number them in PRD order — `NN-1…`
   for must-haves, `NTH-1…` for nice-to-haves — and keep the PRD's own wording. These IDs are
   load-bearing: the kickoff's scopes, its coverage table and the Jira tickets all reference them.
   Your numbers are provisional: `/investigate-prd` maps them onto the IDs an earlier kickoff file

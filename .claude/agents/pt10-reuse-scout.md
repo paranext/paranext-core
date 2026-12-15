@@ -1,6 +1,6 @@
 ---
 name: pt10-reuse-scout
-description: "Read-only agent for /investigate-prd. Sweeps the Paratext 10 repo constellation (paranext-core, paratext-10-studio, paratext-bible-extensions, paratext-bible-internal-extensions) for existing related code, searches the PT Jira project for tickets that already cover the feature, decides where a feature should live, and classifies what to reuse vs build. Always runs; primary investigation for net-new aspects. Input: the PRD summary + aspect breakdown."
+description: "Read-only agent for /investigate-prd. Sweeps the Paratext 10 repo constellation (paranext-core, paratext-10-studio, paratext-bible-extensions, paratext-bible-internal-extensions) for existing related code, searches the PT Jira project for tickets that already cover the feature, decides where a feature should live, and classifies what to reuse vs build. Always runs; primary investigation for net-new aspects. Inputs: the PRD summary + aspect breakdown; optional ROOT, rough slices, and an already-established list."
 tools: Task, Bash, Read, Grep, Glob, mcp__atlassian__searchJiraIssuesUsingJql, mcp__atlassian__getJiraIssue, mcp__atlassian__discover, mcp__atlassian__executeRead
 ---
 

@@ -9617,7 +9617,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   Lead's technical review checks each fits its appetite and lists rabbit holes. A pod of developers
   owns each approved PRD — its scopes, cuts, status and testing (the Lead Engineer's Paratext 10
   Build Cycles page, https://claude.ai/artifact/SGEu3xtLb7HptatoawaD4x) — slices it into scopes that each work end to end, and writes "How you'd know
-  it works" notes at kickoff. Epic Leads and Product Owners became APMs; there is no separate
+  it works" notes at kickoff. Epic Leads and Product Owners became Associate Product Managers (APMs); there is no separate
   Implementation Owner. `/refine-prd` coached
   an Epic Lead through a hand-written PRD, `/investigate-prd` split work along architectural seams
   for a product owner and an implementation owner, and `/prd-to-jira` made a new Combined parent

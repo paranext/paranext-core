@@ -30,7 +30,8 @@ connect the Atlassian tools and rerun" — and stop.
   that first. If the status is not `Scopes signed off`, say so and ask whether to go on.
 - An older `/investigate-prd` brief works too: its **Proposed work items** are the scopes, its
   **Requirement coverage** the coverage, its **Questions for the product owner** the questions for
-  the APM, and its §2 **Jira** line the existing tickets. It has no status line, so ask. It has no
+  the APM, and its **What already exists** section (with its §2 **Jira** line, where it has one) the
+  existing tickets. It has no status line, so ask. It has no
   `Waits on:` markers either: point at each still-open item under **Questions for the product
   owner** whose answer would change a work item's boundaries (not just details inside one), and
   confirm before creating anything.
