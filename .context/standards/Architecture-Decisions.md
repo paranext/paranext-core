@@ -12347,7 +12347,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   Attribution uses the resource of the current render, so a delivery from the still-live outgoing
   subscription inside the provider lookup window (a chapter change there re-reads from it) is not
   recorded while `useIsProjectDataLoading` reports the subscription has not yet loaded from a new
-  provider. A held `undefined` produces no identity change, so it is covered by that same project-aware
+  provider (or, on a return to the resource last seen loaded, until the cached provider that
+  resource was loaded from is served again, since its lookup never yields a different one). A held `undefined` produces no identity change, so it is covered by that same project-aware
   `isChapterTextLoading` instead: the panel folds it into `isUsjSettled` and its blank-chapter check,
   so the outgoing resource's empty chapter is not reported under the incoming one's name. **Replacing
   the identity record with that flag alone** was considered and does not work: the flag also rises on
