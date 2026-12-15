@@ -7568,6 +7568,41 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   for a typed surface rather than a state key.
 - **Source:** PT-4346, global BCV control showing books from open resources.
 
+## adr-new-api-experimental-by-default: New public API is experimental unless the author is very confident in it
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** Most new public API is written for one feature, often with AI help, and has met only
+  one caller when it lands, so its shape is a guess. The guidance in `Paranext-Core-Patterns.md`
+  asked authors to mark an API experimental when it was not a confident, general-purpose contract,
+  which left unmarked as the default: an author who did not stop to weigh the criteria shipped a
+  stable API. A stable API can only be removed or reshaped through a deprecation cycle, because
+  extensions in other repos may depend on it. The Biblica model-text picker plumbing shows the cost:
+  it shipped unmarked in v0.6.0 (2026-11-05), and a month later PT-5108 (PR #3074, merged
+  2026-12-02) removed it as a deliberate breaking change with no deprecation period; see the
+  2026-12-01 amendment to `adr-biblica-license-notice-computed-setting`.
+- **Decision:** Every new public API is experimental by default: `@experimental` plus
+  `'x-experimental': true` on its registration, or an export from the `./experimental` entry point
+  in `platform-bible-react` and `platform-bible-utils` (or `@experimental` on an `index.ts` export
+  used only by a new experimental member of a stable export). That covers a new member or parameter
+  on an existing stable declaration, too; a new parameter is marked in its own `@param` text and
+  wire `summary`, because a method-wide marker would mark the stable method experimental. An author leaves the marker off only when very confident the
+  contract will hold, and says why in the PR description. Reviewers (`pr-reviewer-contracts`,
+  `review-analyzer`) flag an unmarked addition with no stated reason.
+- **Alternatives:** **Keep the criteria-based rule** — rejected: it relies on every author judging
+  every addition, and the default when nobody judges is the expensive one. **Mark only AI-authored
+  API** — rejected: authorship is not visible in the code, and the problem is untested shape, not
+  who wrote it.
+- **Consequences:** More of the surface is experimental, so extension authors get fewer stability
+  guarantees until APIs graduate. No regular review graduates APIs yet; each graduation is a
+  deliberate change of its own, made when the API has a settled shape, tests and real callers. A
+  `platform-bible-react` / `platform-bible-utils` symbol graduates by being exported from both entry
+  points for at least a release, so `/experimental` importers in other repos do not break on the
+  day it is declared stable.
+  **Revisit** when there is a cadence for graduating APIs, or if extension authors report that too
+  little is stable to build on.
+- **Source:** TJ Couch's direction to the team; PR #3074 review (PT-5108).
+
 ## adr-nfd-search-drops-partial-character-matches: Ignore-diacritics search drops matches that start or end inside a character
 
 - **Date:** 2026-10-29
@@ -10030,7 +10065,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 ## adr-project-selector-stays-experimental: ProjectSelector keeps its experimental entry point while its shape is still moving
 
 - **Date:** 2026-09-10
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-11 — the rejected deprecated re-export is now the
+  graduation path; keeping `ProjectSelector` on `experimental` stands
 - **Context:** `ProjectSelector` is the platform's shared project/resource picker, and the picker
   lane adds capabilities to it across several consecutive work items — a row type indicator and
   per-bucket row order here, an "All projects…" footer affordance and further consumers after. The
@@ -10066,6 +10102,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   and should be settled before promotion: read-only is consumer-derived through
   `renderProjectIndicator`, which leaves the row tooltip unable to explain the padlock to sighted
   pointer users.
+- **Amended 2026-12-11 (`adr-new-api-experimental-by-default`):** the second rejected alternative
+  is now the graduation path, and neither of its rejection reasons holds. The kept `/experimental`
+  export buys importers in other repos a release to move instead of breaking on the day the API is
+  declared stable. The library build puts a module both entry points use in a shared chunk, so
+  exporting it from both does not duplicate its runtime code; only its `.d.ts` declaration is
+  repeated. When `ProjectSelector` is promoted, it is exported from both entry points for at least a
+  release. Keeping it on `experimental` until its shape settles is unchanged.
 
 ## adr-project-titles-from-one-formatter: Per-project titles are built by one shared formatter, reached through a papi resolver and a matching hook
 
