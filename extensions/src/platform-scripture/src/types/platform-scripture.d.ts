@@ -8,6 +8,7 @@ declare module 'platform-scripture' {
     // @ts-ignore: TS2307 - Cannot find module '@papi/core' or its corresponding type declarations
   } from '@papi/core';
   import type { IProjectDataProvider } from 'papi-shared-types';
+  import type { ServerType } from 'paratext-registration';
   import {
     Dispose,
     LocalizeKey,
@@ -2807,6 +2808,15 @@ declare module 'platform-scripture' {
      * back to the local project's metadata.
      */
     unsupportedReason?: string;
+    /**
+     * The server this local project was last seen on, set only when the project is not on the
+     * server the app is connected to but was last seen on another one. The row is never reported
+     * edited then (`edited` becomes empty; `new` and `unregistered` are kept). Absent when the
+     * project is on the connected server, or when no other server is known for it.
+     *
+     * @experimental This type is unstable and may change shape or disappear without notice
+     */
+    otherServer?: ServerType;
   };
 
   /**
