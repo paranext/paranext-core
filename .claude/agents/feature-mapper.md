@@ -1,6 +1,6 @@
 ---
 name: feature-mapper
-description: "Read-only agent for /investigate-prd. Maps a PRD's Paratext 9 references (form, category) to the bundled Feature Inventory and returns the PT9 entry points, forms, implementing classes, and manual/Help references — the 'where to look in PT9' map. Runs for PT9-port and hybrid aspects. Inputs: PT9_REFERENCES, optional ASPECTS."
+description: "Read-only agent for /investigate-prd. Maps a PRD's Paratext 9 references (form, category) to the bundled Feature Inventory and returns the PT9 entry points, forms, implementing classes, and manual/Help references — the 'where to look in PT9' map. Runs for PT9-port and hybrid aspects. Inputs: PT9_REFERENCES, optional ASPECTS, optional ROOT."
 tools: Bash, Read, Grep, Glob
 ---
 
@@ -16,6 +16,7 @@ archaeologist to read from. **Do NOT use Edit, Write, or any file-modifying tool
   `SendReceiveProjectsForm`, `Category 10 — Collaboration & Sync`).
 - `ASPECTS` *(optional)* — the PRD aspect id(s) this source covers; echo them verbatim in your
   output header line so the caller's aspect bookkeeping doesn't depend on its own records alone.
+- `ROOT` *(optional)* — the repos root, the parent directory of the sibling checkouts (see Step 3).
 
 ## First action
 
@@ -60,8 +61,8 @@ Source codes: **MS** menu entry points · **FR** form/dialog relationships · **
 
 `{ROOT}` = the `ROOT:` given in your prompt (else the parent directory of the main paranext-core
 checkout; `PT_REPOS_ROOT` overrides it) —
-the sibling-checkout convention from `/investigate-prd` § "Repo access"; a `Glob` (or `ls -d`) listing
-nothing means the repo isn't there. The inventory is a **starting point, not exhaustive**. If PT9 is checked out, confirm and
+the sibling-checkout convention from `/investigate-prd` § "Repo access"; a `Glob {ROOT}/Paratext/*` (or `ls {ROOT}/Paratext`)
+listing no entries means the repo isn't there — an empty folder left by a failed clone included. The inventory is a **starting point, not exhaustive**. If PT9 is checked out, confirm and
 extend with targeted searches — `grep` has no `--glob`, so use the `--exclude-dir` flags from
 `.context/research/Paratext9-Overview.md` to cut the noise directories:
 

@@ -276,7 +276,7 @@ open, in progress, or done. Read-only throughout.
   shipped (a `Won't Do` still records a decision worth citing), and a closed ticket with **no
   resolution** — common, because the `Resolved` transition doesn't set one — proves nothing either
   way. Only a resolution of `Done` *can* mean the work was built, and only the code confirms it.
-  This is the rule the `pt10-reuse-scout` agent and `/investigate-prd` point to.
+  This is the rule the `pt10-reuse-scout` agent points to.
 - **Follow parents down.** A hit on a Combined or Epic makes its children candidates too:
   `project = PT AND parent = PT-XXXX`.
 - **Read before calling a duplicate.** `text ~` also matches a passing mention in a comment.
@@ -431,7 +431,7 @@ the heading and write the closest thing you have under it.
 | Site / `cloudId` | `paratextstudio.atlassian.net` |
 | Project key | `PT` |
 | Work-item types | Initiative, Epic, Combined (shared UX+Dev item), Dev Task, UX Task, Sub-task, Bug, User Snap — re-verify with `listJiraProjectIssueTypesMetadata` |
-| Parenting | The create call's parent — a Sub-task's parent, or the epic above a Combined (e.g. PT-3846) |
+| Parenting | The create call's parent — a Sub-task's parent, or the epic above a Combined (e.g. PT-3846). Which type takes which children, by `issuetype.hierarchyLevel`: `1` (Epic) takes Combined and other standard issues; `0` (Combined, Dev Task, UX Task, Bug) takes Sub-tasks; Initiative, Sub-task and anything in the Done status category is never a parent. A Sub-task cannot be moved under an Epic |
 | Body fields | `description` on most types, including recent Bugs; `customfield_10116` ("Bug Task Description") holds the body on some older Bugs and also appears on other types. Bug's create screen has no `description` |
 | Custom fields | Set at create time per the create tool's schema, e.g. `customfield_10553: { id: "10505" }` (Sub Team → Simple); read back under `fields.customFields` — confirm IDs with `getJiraIssueTypeMetaWithFields` |
 | Deleting | Not possible via MCP — ask a human |

@@ -12,7 +12,7 @@ Write, or any file-modifying tools, and never write to Jira.**
 
 ## Inputs
 
-- The PRD summary, the numbered non-negotiables / nice-to-haves (`NN-n` / `NTH-n`), and the
+- The PRD summary, the numbered must-haves / nice-to-haves (`NN-n` / `NTH-n`), and the
   aspect breakdown (incl. each port aspect's PT9 form/category). You normally
   run **in parallel** with PT9 archaeology, so work from the PRD summary; a `pt9-archaeologist`
   behavior digest is **optional** and often not yet available — if one is provided, use it to
@@ -195,7 +195,7 @@ Locate each discrete logic unit (a method or cohesive section, by `file:line`) a
   cross-check the label against the line count and flag any deliberate mismatch.
 - Note **dependencies between blocks** (does A call B? shared state?) and **hotspots** (risky to
   migrate: many branches, tight coupling).
-- Where an existing unit **directly satisfies a non-negotiable or nice-to-have**, say so by ID
+- Where an existing unit **directly satisfies a must-have or nice-to-have**, say so by ID
   in the Notes column (e.g. "covers NN-2 as-is") — this feeds the kickoff's coverage table.
 
 ### De-WinForms when classifying PT9 code

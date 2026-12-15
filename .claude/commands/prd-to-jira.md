@@ -16,15 +16,24 @@ connect the Atlassian tools and rerun" — and stop.
 
 - If `$ARGUMENTS` is empty, ask for the kickoff file and stop until provided.
 - The kickoff file lives in the pod's notes folder. Follow that folder's own rules, as
-  `/investigate-prd` Step 1 describes: pull before reading where they say so, and after each write
-  to the file (a key, a `Run stopped` line) commit and push only that file where they say so.
-  Where there are no rules, commit nothing.
+  `/investigate-prd` Step 1 describes: pull before reading where they say so — a failed pull
+  stops the run, before any Jira call. Where they say to commit and push, commit and push only
+  that file, **once when the run ends and once when it stops** (that commit carries the
+  `Run stopped` line); never between a ticket's create and its fill. Where there are no rules,
+  commit nothing.
+- **A git failure never stops Jira work.** A failed commit or push, or a conflict with a
+  teammate's change, is reported and left for the pod: never resolve it yourself. The keys are
+  already in the local file; the report says they exist only in the local copy until it is pushed,
+  which a teammate who continues the work needs first.
 - Read it. It must have a **Scopes** and a **Coverage** section (match by title) and a `Status:`
   line. If a section is missing, stop: the kickoff hasn't been through `/investigate-prd` — finish
   that first. If the status is not `Scopes signed off`, say so and ask whether to go on.
 - An older `/investigate-prd` brief works too: its **Proposed work items** are the scopes, its
   **Requirement coverage** the coverage, its **Questions for the product owner** the questions for
-  the APM, and its §2 **Jira** line the existing tickets. It has no status line, so ask.
+  the APM, and its §2 **Jira** line the existing tickets. It has no status line, so ask. It has no
+  `Waits on:` markers either: point at each still-open item under **Questions for the product
+  owner** whose answer would change a work item's boundaries (not just details inside one), and
+  confirm before creating anything.
 - A scope with a `Waits on: Q-n` whose question (under **Questions**, for the APM) is still open: point
   at it and confirm the pod really wants that scope's ticket now. Questions that only affect details
   inside a scope are fine — carry them into that scope's description.
@@ -44,7 +53,9 @@ readable top is in addition to the detail below, never a replacement for it.
   is the run's **existing-parent mode**.
 - **A new parent with a Sub-task per scope** — a new **Combined** issue for the bet, its children
   Sub-tasks. The new Combined needs a parent too: ask which epic it goes under, offering the epics
-  step 2 found. If the pod names none, stop and ask; never create it parentless.
+  step 2 found. If the pod names none, stop and ask; never create it parentless. The epic gets the
+  same read and checks as a candidate parent in step 2 — it must be an Epic (`hierarchyLevel` `1`)
+  and not in the Done category — and the gate shows its status.
 
 **What each ticket holds:**
 
@@ -70,7 +81,7 @@ readable top is in addition to the detail below, never a replacement for it.
     pod's "How you'd know it works" notes never go into Jira: testers write their criteria without
     seeing them.
   - **Definition of Done** — the scope's "what a user can do once it's done", stated so it can be
-    checked. Never the "How you'd know it works" notes.
+    checked.
   - **Dependencies** — blocks / depends on / can run in parallel with, naming sibling tickets by
     title, plus the requirements it serves, written out.
 - **Never include time estimates.** No assignee, no status transitions — leave Jira defaults.
@@ -102,15 +113,18 @@ readable top is in addition to the detail below, never a replacement for it.
    no such line; then the 14-day window and the keys already in the kickoff file are all there is,
    so re-run soon after a crash.
 
-   **Ask the shape**, every run and with no default (see **Target shape**). An open ticket of any
-   type that already *is* this whole bet — an epic, or a ticket that stands for it, such as one the
-   kickoff file's **What already exists** marks as a parent candidate — is a candidate parent; read each candidate through `executeRead` (`getJiraIssue`, `responseFields:
-   ["fields.issuetype.name", "fields.issuetype.hierarchyLevel", "fields.status.statusCategory.name",
-   "fields.assignee", "fields.reporter", "fields.created"]`) and offer only those that can take children:
-   `hierarchyLevel` `1` (Epic) takes Combined children, `0` (Combined, Dev Task, UX Task, Bug) takes
-   Sub-tasks; Initiative, Sub-task and anything in the Done category cannot be the parent. Name the
-   candidates in the question with their type and status; when none stands for the whole bet, say
-   so. A parent the pod names by key gets the same read and the same checks.
+   **Ask the shape**, every run and with no default (see **Target shape**).
+   - **Candidates.** An open ticket of any type that already *is* this whole bet — an epic, or a
+     ticket that stands for it, such as one the kickoff file's **What already exists** marks as a
+     parent candidate — is a candidate parent. Read each candidate through `executeRead`
+     (`getJiraIssue`) with these `responseFields`:
+     - `fields.issuetype.name`, `fields.issuetype.hierarchyLevel`,
+       `fields.status.statusCategory.name`, `fields.assignee`, `fields.reporter`, `fields.created`.
+   - **Offer only those that can take children**, by the skill's
+     [Parenting](../skills/jira-creation/SKILL.md#pt-project-reference) rule (which type takes
+     which children; nothing in the Done category is a parent). Name the candidates in the
+     question with their type and status; when none stands for the whole bet, say so. A parent the
+     pod names by key gets the same read and the same checks.
    - **Existing-parent mode**: no parent is created. The step 5 gate shows the parent's type,
      status, assignee, reporter and created date; step 6 re-reads it before attaching the first
      child and stops if its level no longer takes the planned child type. The existing parent is
@@ -132,6 +146,12 @@ readable top is in addition to the detail below, never a replacement for it.
      which the scope gets: the existing Sub-task as its ticket (linked to the epic with `Relates`,
      on a yes), or a new Combined with the Sub-task linked to it. A duplicate that is assigned or
      in progress is never moved; the skill's rule for owned work applies unchanged.
+   - **Under an Epic parent, a Sub-task leftover is asked about too.** A leftover (typically an
+     earlier run's unfilled Sub-task, made when that run picked a new parent) cannot be moved
+     under an epic, so the skill's leftover row would propose a move Jira rejects. Show it and its
+     parent ticket and ask, as for a Sub-task duplicate: fill it where it is and use it as the
+     scope's ticket (linked to the epic with `Relates`, on a yes), or create a new Combined and
+     link the leftover to it.
    - **A scope settled by an existing ticket** — moved, converted, already under the chosen
      parent, filled as a leftover, or linked in place because someone is working on it — gets no
      new child. That ticket counts as the scope's ticket in the requirements table and in the
@@ -196,14 +216,16 @@ readable top is in addition to the detail below, never a replacement for it.
      (everything it already says kept, in the format it was read in), then edit. On a no: show the
      table as text.
 8. **Report**: list the parent + child keys — created, moved, converted, and existing tickets
-   linked in place — plus the links made. The kickoff file already holds the keys; the pod keeps it in
-   its notes as usual.
+   linked in place — plus the links made. The kickoff file already holds the keys; say whether it
+   was committed and pushed, or that the keys are only in the local copy and why.
 
 ## Failure handling
 
-If a call fails midway, stop. Never blindly retry a create — only one Jira rejected for a named
+If a Jira call fails midway, stop. (A git failure is not a reason to stop: see
+**Preconditions**.) Never blindly retry a create — only one Jira rejected for a named
 field is corrected and sent again (the skill's Process step 6). Write a `Run stopped <date>` line
-directly above the kickoff file's scope table — one line, replacing an earlier one — then report
+directly above the kickoff file's scope table — one line, replacing an earlier one — commit and
+push the file as **Preconditions** says, then report
 exactly which issues were created (keys) and which weren't, **and** which approved actions on
 existing tickets — move, conversion, link, description edit — are done and which are not.
 

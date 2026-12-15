@@ -124,7 +124,7 @@ RE_PRREF = re.compile(r'(?:\bPR\s*#|pull/|[A-Za-z][A-Za-z0-9-]*#)(\d{2,5})\b')
 RE_DATE = re.compile(r'\b20\d\d-\d\d(?:-\d\d)?\b')
 RE_ASPIRATIONAL = re.compile(r'<!--\s*aspirational:[^>]*-->\s*$')
 RE_FROZEN = re.compile(r'^\s*(?:>.*)?Status:\s*frozen record|^\s*>\s*\**(?:Frozen record|.*historical record|.*point-in-time (?:record|plan))', re.I | re.M)
-SKIP_TOKENS = {"TODO", "README", "LICENSE", "ROOT", "ARGUMENTS", "SLUG", "HEAD", "PATH", "URL", "PT9_MAP", "PT9_REFERENCES", "PRD_PATH", "ASPECTS", "PT9_CLAIMS", "DEPTH", "PT_REPOS_ROOT"}
+SKIP_TOKENS = {"TODO", "README", "LICENSE", "ROOT", "ARGUMENTS", "SLUG", "HEAD", "PATH", "URL", "PT9_MAP", "PT9_REFERENCES", "PRD_PATH", "ASPECTS", "PT9_CLAIMS", "PT_REPOS_ROOT"}
 
 def frozen_marker(text):
     m = RE_FROZEN.search("\n".join(text.splitlines()[:30]))

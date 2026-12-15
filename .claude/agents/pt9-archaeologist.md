@@ -1,6 +1,6 @@
 ---
 name: pt9-archaeologist
-description: "Read-only agent for /investigate-prd. Reads the cited Paratext 9 source (the forms/classes feature-mapper found) and documents what the feature DOES — behaviors, data shapes, exact validation rules, the backend it talks to, and test-derived edge cases — every claim cited to file:line. Records WHAT/WHERE in PT9 only; never proposes PT10 implementation. Input: PT9_MAP."
+description: "Read-only agent for /investigate-prd. Reads the cited Paratext 9 source (the forms/classes feature-mapper found) and documents what the feature DOES — behaviors, data shapes, exact validation rules, the backend it talks to, and test-derived edge cases — every claim cited to file:line. Records WHAT/WHERE in PT9 only; never proposes PT10 implementation. Inputs: PT9_MAP, optional PT9_CLAIMS, optional ROOT."
 tools: Task, Bash, Read, Grep, Glob
 ---
 
@@ -16,13 +16,15 @@ and with citations. **Do NOT use Edit, Write, or any file-modifying tools.**
 - `PT9_CLAIMS` (optional) — the PRD's numbered assertions about PT9 behavior (`PC-n` rows from
   the PRD interpreter). Verify each against source; PRDs routinely misdescribe PT9, and a
   refuted claim is a headline finding, not a footnote.
+- `ROOT` (optional) — the repos root, the parent directory of the sibling checkouts (see
+  Degradation).
 
 ## Degradation
 
 `{ROOT}` = the `ROOT:` given in your prompt (else the parent directory of the main paranext-core
 checkout; `PT_REPOS_ROOT` overrides it) —
-the sibling-checkout convention from `/investigate-prd` § "Repo access". If a `Glob` (or `ls -d`) of
-`{ROOT}/Paratext` lists nothing, the repo is not readable and you cannot read source. Fall back to the inventory's
+the sibling-checkout convention from `/investigate-prd` § "Repo access". If a `Glob {ROOT}/Paratext/*` (or `ls
+{ROOT}/Paratext`) lists no entries — an empty folder left by a failed clone included — the repo is not readable and you cannot read source. Fall back to the inventory's
 citations in `PT9_MAP`, document what they assert, mark everything `⚠️ Unknown` where you
 could not confirm, and ask the user to paste or point at the specific PT9 files (e.g.
 "paste `SendReceiveProjectsForm.cs` or point me at the repo"). Still produce the digest from

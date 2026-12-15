@@ -9616,7 +9616,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `paratext-bet-pitch` skill, which researches Paratext 9 and Paratext 10 from source; the Tech
   Lead's technical review checks each fits its appetite and lists rabbit holes. A pod of developers
   owns each approved PRD — its scopes, cuts, status and testing (the Lead Engineer's Paratext 10
-  Build Cycles page) — slices it into scopes that each work end to end, and writes "How you'd know
+  Build Cycles page, https://claude.ai/artifact/SGEu3xtLb7HptatoawaD4x) — slices it into scopes that each work end to end, and writes "How you'd know
   it works" notes at kickoff. Epic Leads and Product Owners became APMs; there is no separate
   Implementation Owner. `/refine-prd` coached
   an Epic Lead through a hand-written PRD, `/investigate-prd` split work along architectural seams
@@ -9645,7 +9645,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   seeing them. Older briefs under `.context/research/investigations/` are history; `/prd-to-jira`
   still reads one. Revisit when the team settles who turns an approved PRD into tickets and how
   cycles show on the board, and if `paratext-bet-pitch` changes what a PRD page holds.
-- **Source:** Rolf's rulings, 2026-12-14.
+- **Source:** PR #3121 (decisions by Rolf Heij, 2026-12-14).
 
 ## adr-pre-commit-runs-only-fast-staged-checks: The pre-commit hook runs only fast staged-file checks on every branch; the slower stricter checks run in CI
 

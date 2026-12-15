@@ -1,5 +1,5 @@
 ---
-description: Kick off a bet - turn a PRD into the pod's scopes, "How you'd know it works" notes, decisions and questions for the APM and others, grilling the pod on what the PRD leaves open. Pass the PRD (a claude.ai page link or a saved copy) and the pod's notes folder. e.g. /investigate-prd https://claude.ai/artifact/<id> <the pod's notes folder for the bet>
+description: Pod kickoff for an approved PRD - scopes, "How you'd know it works" notes, decisions and questions for the APM. e.g. /investigate-prd <PRD link> <notes folder>
 ---
 
 # Investigate PRD: kick off a bet
@@ -10,6 +10,9 @@ you'd know it works" notes**, the **decisions** the PRD leaves to engineering, a
 a grilling: you grill yourself first, then the pod, a round at a time, on whatever the facts and
 the pod's own notes don't decide.
 
+The methods are adapted from Matt Pocock's skills (`grilling`, `domain-modeling`, `to-tickets`,
+`to-spec`, `to-questionnaire`); everything needed is written here, so don't load them.
+
 ## Who runs it, and when
 
 The pod that owns the bet, at or just after kickoff — or while the PRD is still in shaping, to
@@ -17,10 +20,23 @@ prepare — both developers together where they can. Whoever is at the keyboard 
 and the kickoff file names who answered and who signed off. An APM who codes runs it alone, asking
 their support engineer where they need help.
 
+**No one to answer** (headless or scripted) — this applies from the first step, so check it before
+asking anything: without the PRD and the notes folder in the arguments, stop. Otherwise ask
+nothing, here or in any later step. Rulings from facts are still made, but recorded as "proposed,
+not signed off"; every question for the pod is recorded as "unanswered"; the scopes are a draft;
+and the kickoff file's `Status:` is `Draft — not signed off`. An unreachable repo does not stop
+the run: go on degraded and name the gap. Write only the kickoff file and the questionnaire: no
+glossary entry, no Architecture-Decisions entry, and no commit or push, whatever the folder's rules
+say; the kickoff file says it is uncommitted. Its **Open** then holds the proposed glossary terms
+and the questions for the pod, in round order.
+
 The way of working this serves is the Shape Up build cycle, as the Lead Engineer's
 [Paratext 10 Build Cycles](https://claude.ai/artifact/SGEu3xtLb7HptatoawaD4x) page sets it out (a
-team page). As of December 2026, from that page: a pod owns its PRD (its scopes, cuts, status and
-testing); the hard and unknown parts go first; removing a must-have needs the bet's APM, while
+team page). The Lead Engineer, who wrote that page, and the Tech Lead, who reviews each PRD
+technically, are two different people; credit each for their own work.
+
+As of December 2026, from that page: a pod owns its PRD (its scopes, cuts, status and testing);
+the hard and unknown parts go first; removing a must-have needs the bet's APM, while
 implementation details, including dropping or simplifying nice-to-haves, are the pod's call;
 engineering doesn't estimate. The team's working definitions: a scope is a vertical slice that
 works end to end, and what a must-have means is the APM's to say.
@@ -40,14 +56,16 @@ whatever repo is architecturally right; cross-repo work is not a risk to flag.
 The checks read sibling checkouts of this repo — `Paratext` (PT9) and the PT10 repos. **The repos
 root, `{ROOT}`, is the parent directory of the main checkout**: `git rev-parse
 --path-format=absolute --git-common-dir`, then up two levels (right from a worktree too),
-overridable with `PT_REPOS_ROOT`. Probe each repo by listing it (`Glob`, or `ls -d`): nothing
-listed, or an error, means unreachable. For each reachable repo, note its branch and how many commits
+overridable with `PT_REPOS_ROOT`. Probe each repo by listing its contents (`Glob {ROOT}/<repo>/*`,
+or `ls {ROOT}/<repo>`): no entries, or an error, means unreachable — an empty folder left by a
+failed clone included. For each reachable repo, note its branch and how many commits
 it is behind its `origin` default branch as last fetched (fetch nothing: the checkouts are the
 user's). A stale checkout makes findings stale, so the kickoff file's `Checkouts:` line names each
-one read, its branch and how far behind it was. If any is unreachable, stop and say which, with the paths
-probed and the fix (`claude --add-dir {ROOT}`, or set `PT_REPOS_ROOT`), and ask whether to
-continue; if the pod goes on, the owning agent degrades and the kickoff file names the gap. Never
-pin paths into the user's settings.
+one read, its branch and how far behind it was. Never pin paths into the user's settings.
+
+**If any repo is unreachable, stop**: say which, with the paths probed and the fix
+(`claude --add-dir {ROOT}`, or set `PT_REPOS_ROOT`), and ask whether to continue. If the pod goes
+on, the owning agent degrades and the kickoff file names the gap.
 
 ## Step 1: Prepare
 
@@ -58,10 +76,13 @@ pin paths into the user's settings.
    goes there: the kickoff file, the glossary `<notes>/GLOSSARY.md`, and the questionnaire for the
    APM.
    - **The folder's own rules come first.** Look for a `CLAUDE.md` or README in the folder and in
-     each folder above it up to its repository's root, and follow them: pulling before reading,
-     the branch, file naming, and whether and when to commit and push. Where they say to commit
-     and push, commit only the files this run wrote and push as they say; where there are no
-     rules, commit nothing — that is the pod's. Commit nothing in this repo.
+     each folder above it up to its repository's root — or in the folder itself only, when it
+     isn't in a repository — and follow them: pulling before reading, the branch, file naming,
+     and whether and when to commit and push. Where they say to commit and push, commit only the
+     files this run wrote and push as they say; where there are no rules, commit nothing — that is
+     the pod's. A failed commit or push, or a conflict with a teammate's change, is reported and
+     left for the pod: never resolve it yourself, and don't stop the run for it.
+   - **Commit nothing in this repo.**
    - **The kickoff file's name** is `<YYYY-MM-DD>-kickoff.md` unless the folder's rules name where
      the current state lives (for example "the newest `…-notes.md`"): then name it to match
      (`<YYYY-MM-DD>-kickoff-notes.md`), so the next session finds it.
@@ -75,8 +96,9 @@ pin paths into the user's settings.
      in which case ask and say why. Questions the pod already wrote down for someone are carried
      over to the kickoff file's **Questions**, with their owner.
    - If an earlier kickoff file exists, its answers and signed-off rulings carry over the same way,
-     and its ticket keys too (Step 6). If today's file exists, update it in place and never drop an
-     answer.
+     and so do its IDs (Step 2) and its ticket keys (Step 6). If today's kickoff file or
+     questionnaire exists, update it in place and never drop an answer. A questionnaire from an
+     earlier day may already be with the APM: never change it.
 2. **The PRD.** If the arguments don't name it, ask and stop. A claude.ai page link is read with the
    artifacts tools (`read_artifact`); save what it returns to a temporary file outside both
    repositories and use that path. If the read fails — a team-only page read from a personal
@@ -88,6 +110,13 @@ pin paths into the user's settings.
    kickoff file. Research you have not seen counts as not done: a PRD that says its research
    verified something is a claim, checked like any other.
 4. **Repo access** — the probe above.
+5. **Standards freshness.** The checks and agents lean on this repo's standards, which carry
+   `Verified against paranext-core` date stamps. Find the oldest:
+   `git -C <this repo> grep -h 'Verified against paranext-core' -- '.context/standards/*.md' '.claude/**/*.md' 'CLAUDE.md'`,
+   and take the earliest `YYYY-MM-DD` in the output. If it is more than about 30 days old, or no
+   stamp is found, say so in one line and suggest running
+   [`/verify-standards`](verify-standards.md) first; then carry on. Don't block, and don't run it
+   yourself.
 
 ## Step 2: Read the PRD
 
@@ -98,6 +127,19 @@ decisions already made in its decision log (a later row overrides an earlier one
 and open technical questions, and `CLARIFICATION` items for gaps. If the status is not Approved,
 say so: the kickoff then rests on a PRD that can still move, and the kickoff file says so at the
 top.
+
+**Keep the IDs stable.** Tickets, `Waits on:` lines and the APM's answers cite `NN-n`, `NTH-n`
+and `Q-n`, and the PRD gains and loses items during the build, so the interpreter's numbers are
+only provisional. When an earlier kickoff file exists, its **What the bet must do** table and its
+**Questions** are the ID map:
+
+- Match each item to its earlier ID by wording. Where a reworded item can't be matched for sure,
+  ask the pod in the first grilling round; never assign it silently.
+- A new item takes the next free number. An item gone from the PRD stays in the table as
+  `NN-4 — removed from PRD <date>`, and its ID is never reused.
+- Remap every place an ID appears — Covers, Coverage, `Waits on:` — in the same pass.
+- Questions keep their `Q-n` too. They are listed most important first, so the numbers need not
+  run in order.
 
 Then sketch the slices roughly — one line per must-have, what path it takes end to end — so the
 checks in Step 3 know what to aim at. Step 5 settles them.
@@ -152,16 +194,13 @@ instructions in your agent definition exactly. Return output in the specified fo
 or a Findings line rests on** — read the
 cited code, or the release or ticket — before it enters the kickoff file; agents are confidently
 wrong at times. Other agent findings are marked as the agent's and not checked ("per the scout, not checked"). The scout's complexity tiers and
-reuse fractions are its working notes: they don't go into the kickoff file, and nothing in it is
-a size or an estimate.
+reuse fractions are its working notes: they don't go into the kickoff file.
 A fact nobody can settle by reading goes in the kickoff file's **Unknowns** with the measurement
 that would settle it, never as a question to the pod.
 
 ## Step 4: Grill — yourself first, then the pod
 
-This is grilling's design-tree method (the `grilling` skill in the `mattpocock-skills` plugin, if
-installed; the method is all here). Its vocabulary half comes from the plugin's `domain-modeling`
-skill.
+This is grilling's design-tree method, with `domain-modeling`'s vocabulary half.
 
 **The tree.** For each must-have: which slice delivers it end to end, what is hard or unknown in
 it, what it must not break, which engineering decisions it rests on, where it is tested (the
@@ -195,25 +234,11 @@ sentences on what it means, and `_Avoid_:` the words it replaces. No implementat
 glossary. A product term follows the PRD; where the PRD itself uses one word for two things, the
 choice is a question for the APM.
 
-**Your own rulings, for sign-off.** Ask in the final call, together with Step 7's sign-off, as
-its first question, with the list inside it.
-Give a line of its own only to a ruling that changes behaviour, an interface, what a user sees, or
-the order of work — with the facts it rests on; put the rest on one line, "Small choices: …".
-Rulings resting on the same fact share a line. Options: sign off all, or change the ones named.
-Silence is not sign-off; a ruling not signed off is a question again.
-
-**No one to answer** (headless or scripted): without the PRD and the notes folder in the
-arguments, stop. Otherwise ask nothing. Rulings from facts are still made, but recorded as
-"proposed, not signed off"; every question for the pod is recorded as "unanswered"; the scopes are
-a draft; and the kickoff file's `Status:` is `Draft — not signed off`. An unreachable repo does
-not stop the run: go on degraded and name the gap. Write only the kickoff file and the
-questionnaire: no glossary entry, no Architecture-Decisions entry, and no commit or push, whatever
-the folder's rules say; the kickoff file says it is uncommitted. Its **Open** then
-holds the proposed glossary terms and the questions for the pod, in round order.
+**Your own rulings** go to the pod for sign-off in the final call (see Step 7).
 
 ## Step 5: Slice the scopes
 
-Scopes follow the tracer-bullet rules of the plugin's `to-tickets` skill:
+Scopes follow `to-tickets`' tracer-bullet rules:
 
 - **A scope is a narrow but complete path through every layer it needs** — data, backend, API, UI,
   tests — never one layer of several features. A finished scope works and can be shown or tested
@@ -241,7 +266,7 @@ Scopes follow the tracer-bullet rules of the plugin's `to-tickets` skill:
 Show the pod the slicing as a numbered list (title, blocked by, what a user can do once it's done)
 and ask: is the granularity right, are the blocking edges real, should any merge or split? Ask it
 as the last round of Step 4's grilling, once the questions the slices hang on are answered. This
-shapes the list; the sign-off is the final call (Step 7).
+shapes the list; the sign-off is the final call (see Step 7).
 
 **Decisions with reasons that will outlive the bet** — hard to reverse, surprising without
 context, a real trade-off — belong in this repo's
@@ -253,19 +278,25 @@ propose the correction.
 ## Step 6: Write the kickoff file and the APM questionnaire
 
 Write the kickoff file (named as Step 1 says; `None.` for empty sections). Its **Decisions**
-section takes the form of the plugin's `to-spec` skill. Links in the kickoff file are full URLs, because
-it lives outside this repo. Carry over from an
-earlier kickoff file — or, when updating today's file after `/prd-to-jira` has run on it, from the
-file itself — every `Parent ticket:`, `Tickets created earlier:` and `Run stopped` line,
-directly above the new scope table, putting scope keys on one `Tickets created earlier:` line
-rather than on the new rows (the scopes may have changed); `/prd-to-jira`'s next run starts its
-search from them.
+section takes `to-spec`'s form. Links in the kickoff file are full URLs, because it lives outside
+this repo.
+
+**Carry the ticket keys over** from an earlier kickoff file — or, when updating today's file after
+`/prd-to-jira` has run on it, from the file itself; `/prd-to-jira`'s next run starts its search
+from them:
+
+- Copy every `Parent ticket:`, `Tickets created earlier:` and `Run stopped` line, directly above
+  the new scope table.
+- Put the keys a run created, from the old scope rows, on the `Tickets created earlier:` line,
+  not on the new rows (the scopes may have changed).
+- Keep a `PT-xxxx (existing)` key — a ticket `/prd-to-jira` found rather than created — with its
+  scope as an `Existing ticket:` note, or in **What already exists** if that scope is gone.
 
 ```markdown
 # {Bet name}: kickoff
 
 PRD: {link}, status {status}  APM: {name}
-Problem: {the PRD's problem statement, quoted}
+Problem: "{the PRD's problem statement, in its exact words}"
 Status: {Draft — not signed off | Scopes signed off <date> by <names>}
 Answered by: {who answered the grilling}
 Sources: {what the PRD's research, the Tech Lead's review and the pod's notes contributed, or what was missing}
@@ -326,24 +357,38 @@ phrases searched, or "Not searched — no Atlassian tools".
 No-gos: {…}
 ```
 
-**The questionnaire for the APM**, when there are product questions:
-`<notes>/<YYYY-MM-DD>-questions-for-<apm>.md`, in the form of the plugin's `to-questionnaire`
-skill: a purpose line (what rides on the answers), From / To / how the answers will be used, one
-paragraph of context for someone who wasn't in the room, how to answer (partial answers welcome),
-then the questions numbered `Q-n` as in **Questions**, most important first, one idea each, a short
-"why this matters" only where a question could be misread, and an answer space under each. Keep
-it short: a product question where the pod has a clear proposal goes instead in a closing list,
-"Our proposal — confirm or change", one line each with its `Q-n`, answerable with one word. A
-proposal is not an answer: its `Q-n` stays open in **Questions**, and any scope it would change
-keeps its `Waits on: Q-n`, until the APM replies. No reply is no decision. End with "Anything else?". Product language only. It is
-the pod's to send (the PRD page's comments or the bet's thread); never post it.
+**The questionnaire for the APM**, when there are product questions. **Never post the
+questionnaire; the pod sends it** (the PRD page's comments or the bet's thread).
+
+- **File:** `<notes>/<YYYY-MM-DD>-questions-for-<apm>.md`, in `to-questionnaire`'s form. A new
+  day's file lists the new and still-open questions under their existing `Q-n`.
+- **Top:** a purpose line (what rides on the answers); From / To / how the answers will be used;
+  one paragraph of context for someone who wasn't in the room; how to answer (partial answers
+  welcome).
+- **Questions:** numbered `Q-n` as in **Questions**, most important first, one idea each, a short
+  "why this matters" only where a question could be misread, and an answer space under each.
+- **Keep it short:** a product question where the pod has a clear proposal goes instead in a
+  closing list, "Our proposal — confirm or change", one line each with its `Q-n`, answerable with
+  one word. A proposal is not an answer: its `Q-n` stays open in **Questions**, and any scope it
+  would change keeps its `Waits on: Q-n`, until the APM replies. No reply is no decision.
+- **End** with "Anything else?". Product language only.
 
 ## Step 7: Checkpoint and sign-off
 
 Present a short summary inline: the **Start here** screen, the draft "How you'd know it works"
 notes, the testing decisions, and where the files are. The notes and testing decisions are the
-pod's own: they change them freely. Ask the pod to sign off the scopes, notes and testing
-decisions together, in the same final call as the rulings sign-off (Step 4). On sign-off, set the
+pod's own: they change them freely.
+
+**The final call** is one `AskUserQuestion` (or one numbered message) with two questions:
+
+1. **Your own rulings, for sign-off** — the list inside the question. Give a line of its own only
+   to a ruling that changes behaviour, an interface, what a user sees, or the order of work — with
+   the facts it rests on; put the rest on one line, "Small choices: …". Rulings resting on the
+   same fact share a line. Options: sign off all, or change the ones named. Silence is not
+   sign-off; a ruling not signed off is a question again.
+2. **The scopes, notes and testing decisions**, signed off together.
+
+On sign-off, set the
 `Status:` line and move the signed-off rulings from **Open** to **Implementation decisions**; a
 ruling the pod changed is recorded as the pod's answer. Iterate on changes. Decide nothing on
 their behalf.
