@@ -267,6 +267,7 @@ function ConnectedUnifiedDesignsApp({
             command: commandOf(action),
           })),
       ],
+      groups: Object.assign({}, ...bets.map((bet) => bet.projectMenuGroups ?? {})),
       // The bets' own tabs are reached from column 3, so the menu leaves out Tools and resources.
       hiddenColumns: ['platformScriptureEditor.simpleTools'],
       onSelect: (command) => {

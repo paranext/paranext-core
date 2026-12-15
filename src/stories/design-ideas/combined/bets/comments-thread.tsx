@@ -39,6 +39,8 @@ import {
   GitCompare,
   Lock,
   Luggage,
+  Mail,
+  MailOpen,
   MessagesSquare,
   Palette,
   Pencil,
@@ -160,6 +162,8 @@ const STRINGS = {
   cancel: 'Cancel',
   assignTo: 'Assign to',
   tagsSetByAdmin: 'Tags are set by your project administrator',
+  markUnread: 'Mark as unread',
+  markRead: 'Mark as read',
 };
 
 /** Each tag icon: a lucide outline icon, turned where the standard icon points another way. */
@@ -236,53 +240,86 @@ export function ThreadIcon({
  */
 export function TagMenu({
   onPick,
+  tagsReason,
+  readState,
   isOpen,
   onOpenChange,
   children,
 }: {
   onPick: (tagId: number) => void;
+  /** Why the tag can't be changed: the menu then says so instead of listing the tags. */
+  tagsReason?: string;
+  /** A thread's read state: "Mark as unread" (or "Mark as read") heads the menu. */
+  readState?: { isRead: boolean; onToggle: () => void };
   isOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
   children: ReactNode;
 }) {
+  // Two columns: the icon, then the name with what the tag is for under it.
+  const itemGrid = 'tw:grid tw:grid-cols-[1rem_minmax(0,1fr)] tw:items-start tw:gap-x-2';
   return (
     <DropdownMenu open={isOpen} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="tw:max-h-[70vh] tw:max-w-sm tw:overflow-auto">
-        {PROJECT_TAGS.map((tag) => (
-          <DropdownMenuItem key={tag.id} className="tw:items-start" onSelect={() => onPick(tag.id)}>
-            <span className="tw:pt-0.5">
-              <TagIcon tag={tag} />
-            </span>
-            <span className="tw:flex tw:min-w-0 tw:flex-col">
-              <span>{tag.name}</span>
-              <span className="tw:text-xs tw:text-muted-foreground">{tag.description}</span>
-            </span>
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <p className="tw:px-2 tw:py-1 tw:text-xs tw:text-muted-foreground">
-          {STRINGS.tagsSetByAdmin}
-        </p>
+      {/* The library caps the menu at the space the screen has and scrolls inside it. */}
+      <DropdownMenuContent collisionPadding={8} align="start" className="tw:max-w-sm">
+        {readState && (
+          <>
+            <DropdownMenuItem className={itemGrid} onSelect={readState.onToggle}>
+              <span className="tw:flex tw:h-5 tw:items-center">
+                {readState.isRead ? (
+                  <Mail className="tw:size-4" aria-hidden />
+                ) : (
+                  <MailOpen className="tw:size-4" aria-hidden />
+                )}
+              </span>
+              <span>{readState.isRead ? STRINGS.markUnread : STRINGS.markRead}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {tagsReason ? (
+          <p className="tw:px-2 tw:py-1 tw:text-xs tw:text-muted-foreground">{tagsReason}</p>
+        ) : (
+          <>
+            {PROJECT_TAGS.map((tag) => (
+              <DropdownMenuItem key={tag.id} className={itemGrid} onSelect={() => onPick(tag.id)}>
+                <span className="tw:flex tw:h-5 tw:items-center">
+                  <TagIcon tag={tag} />
+                </span>
+                <span className="tw:flex tw:min-w-0 tw:flex-col">
+                  <span>{tag.name}</span>
+                  <span className="tw:text-xs tw:text-muted-foreground">{tag.description}</span>
+                </span>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <p className="tw:px-2 tw:py-1 tw:text-xs tw:text-muted-foreground">
+              {STRINGS.tagsSetByAdmin}
+            </p>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 /**
- * A comment's icon that is also its tag picker: clicking it lists the tags. With a `reason` the tag
- * can't be changed; the icon then only explains why.
+ * A comment's icon that is also its tag picker: clicking it lists the tags, after "Mark as unread"
+ * for a thread. With a `reason` the tag can't be changed: the menu says why, or, with nothing else
+ * to offer, the icon's tooltip does.
  */
 export function TagIconPicker({
   icon,
   reason,
   onPick,
+  readState,
 }: {
   icon: ReactNode;
   reason?: string;
   onPick: (tagId: number) => void;
+  readState?: { isRead: boolean; onToggle: () => void };
 }) {
-  if (reason)
+  if (reason && !readState)
     return (
       <Tooltip>
         <TooltipTrigger asChild>
@@ -292,11 +329,11 @@ export function TagIconPicker({
       </Tooltip>
     );
   return (
-    <TagMenu onPick={onPick}>
+    <TagMenu onPick={onPick} tagsReason={reason} readState={readState}>
       <button
         type="button"
         aria-label={STRINGS.changeTag}
-        title={STRINGS.changeTag}
+        title={reason ?? STRINGS.changeTag}
         className="tw:-m-0.5 tw:inline-flex tw:items-center tw:gap-0.5 tw:rounded-sm tw:p-0.5 tw:hover:bg-muted tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none"
       >
         {icon}
@@ -823,7 +860,7 @@ export function DiffOptions() {
           </TooltipTrigger>
           <TooltipContent>{STRINGS.displayStyle}</TooltipContent>
         </Tooltip>
-        <DropdownMenuContent align="start">
+        <DropdownMenuContent collisionPadding={8} align="start">
           <DropdownMenuLabel>{STRINGS.displayChangesAs}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={style}
@@ -1207,7 +1244,7 @@ export function SaveSplit({
             </Button>
           </DropdownMenuTrigger>
         </WithReason>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent collisionPadding={8} align="end">
           <WithReason reason={saveReason} className="tw:block">
             <DropdownMenuItem disabled={!!saveReason} onSelect={onSave}>
               {STRINGS.save}

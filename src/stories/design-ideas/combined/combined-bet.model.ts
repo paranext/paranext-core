@@ -1,4 +1,9 @@
-import type { Localized, MenuItemContainingCommand } from 'platform-bible-utils';
+import type {
+  GroupsInMultiColumnMenu,
+  Localized,
+  MenuItemContainingCommand,
+  MenuItemContainingSubmenu,
+} from 'platform-bible-utils';
 import type { ReactNode } from 'react';
 import type { CurrentAppShellTab } from '../../platform/current-app-shell';
 import type { BetId } from './combined-editor.context';
@@ -43,7 +48,9 @@ export type CombinedBet = {
    * Entries the bet adds to the project editor's ☰ menu, in its existing groups. Their commands
    * reach `useCombinedEditor().onMainMenuCommand` handlers too.
    */
-  projectMenuItems?: readonly Localized<MenuItemContainingCommand>[];
+  projectMenuItems?: readonly Localized<MenuItemContainingCommand | MenuItemContainingSubmenu>[];
+  /** Groups for those entries, such as the group inside a flyout one of them opens. */
+  projectMenuGroups?: GroupsInMultiColumnMenu;
   /**
    * Dialogs, toasts and the like, rendered over the window. A function gets whether the story shows
    * this bet alone, for controls that only belong in the bet's own story.

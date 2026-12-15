@@ -74,7 +74,6 @@ import {
   ThreadHeader,
   useDiffOptions,
   WARNING_BORDER,
-  WithReason,
 } from './comments-thread';
 
 const STRINGS = {
@@ -246,21 +245,31 @@ export function CommentThreadDialog({
 
   const toolbar = (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-0.5 tw:border-b tw:px-3 tw:py-1">
-      <WithReason reason={tagReason}>
-        <TagMenu onPick={pickTag} isOpen={isTagMenuOpen} onOpenChange={setIsTagMenuOpen}>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="tw:h-8 tw:gap-1"
-            disabled={!!tagReason}
-            title={STRINGS.changeTag}
-          >
-            {STRINGS.tag}
-            <TagIcon tag={tagOf(thread.type === 'Conflict' ? -1 : tagId)} />
-            <ChevronDown className="tw:size-3.5" />
-          </Button>
-        </TagMenu>
-      </WithReason>
+      <TagMenu
+        onPick={pickTag}
+        tagsReason={tagReason}
+        readState={
+          isNew || !live
+            ? undefined
+            : {
+                isRead: thread.isRead,
+                onToggle: () => live.actions.setRead(thread.id, !thread.isRead),
+              }
+        }
+        isOpen={isTagMenuOpen}
+        onOpenChange={setIsTagMenuOpen}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          className="tw:h-8 tw:gap-1"
+          title={tagReason ?? STRINGS.changeTag}
+        >
+          {STRINGS.tag}
+          <TagIcon tag={tagOf(thread.type === 'Conflict' ? -1 : tagId)} />
+          <ChevronDown className="tw:size-3.5" />
+        </Button>
+      </TagMenu>
       {SEPARATOR}
       <ToolButton label={STRINGS.undo} onClick={() => exec('undo')}>
         <Undo2 />
@@ -332,7 +341,7 @@ export function CommentThreadDialog({
           if ((event.ctrlKey || event.altKey) && event.key === 'Enter') {
             event.preventDefault();
             onSave(false);
-          } else if (event.altKey && event.key.toLowerCase() === 't' && !tagReason) {
+          } else if (event.altKey && event.key.toLowerCase() === 't') {
             event.preventDefault();
             setIsTagMenuOpen(true);
           }

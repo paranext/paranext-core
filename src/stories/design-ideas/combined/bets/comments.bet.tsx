@@ -149,6 +149,8 @@ const COMMENTS_TAB_ID = 'combined-comments-tab';
 const COMMENT_LIST_WEB_VIEW_TYPE = 'legacyCommentManager.commentListPanel';
 /** The editor focus a new comment shows: its anchored words marked, its card under the verse. */
 const NEW_COMMENT_CARD_ID = 'combined-comments-new-comment';
+/** How long a thread shows before it counts as read. */
+const READ_AFTER_MS = 1000;
 /** The draft of a new comment written in the thread dialog (a "dialog" request). */
 const NEW_DIALOG_DRAFT_ID = 'combined-comments-new-in-dialog';
 /** Insert comment… on the words selected in the project text, as Paratext's editor binds it. */
@@ -555,17 +557,25 @@ function CommentsController() {
   }, [threads]);
   useEffect(() => () => publishCommentSummaries([]), []);
 
-  // A thread stays unread while it is selected, so its highlight shows what was new; moving on
-  // marks it read.
-  const previousSelectedRef = useRef<string | undefined>(undefined);
+  // A thread turns read a second after it is shown (selected, or in the thread dialog), so its
+  // highlight shows what was new for a moment; showing another thread or closing it sooner leaves
+  // it unread. Only showing starts the timer, so "Mark as unread" stays.
+  const shownId = dialog && !dialog.anchor ? dialog.threadId : selectedId;
   useEffect(() => {
-    const previous = previousSelectedRef.current;
-    previousSelectedRef.current = selectedId;
-    if (!previous || previous === selectedId) return;
-    setThreads((current) =>
-      current.map((thread) => (thread.id === previous ? { ...thread, isRead: true } : thread)),
+    if (!shownId) return undefined;
+    const timer = window.setTimeout(
+      () =>
+        setThreads((current) =>
+          current.map((thread) => (thread.id === shownId ? { ...thread, isRead: true } : thread)),
+        ),
+      READ_AFTER_MS,
     );
-  }, [selectedId]);
+    return () => window.clearTimeout(timer);
+  }, [shownId]);
+  const setRead = (threadId: string, isRead: boolean) =>
+    setThreads((current) =>
+      current.map((thread) => (thread.id === threadId ? { ...thread, isRead } : thread)),
+    );
 
   // A move of the editor that is not the list's own drops the list's pin.
   useEffect(() => {
@@ -1081,6 +1091,7 @@ function CommentsController() {
     saveEdit,
     cancelEdit: () => setEdit(undefined),
     deleteComment,
+    setRead,
   };
   const insertAt = (target: EditorActionTarget) =>
     openNew(target.chapter, target.verse, target.selectedText?.trim() || undefined);
@@ -1112,6 +1123,7 @@ function CommentsController() {
       saveEdit: () => latest.current.inTextActions.saveEdit(),
       cancelEdit: () => latest.current.inTextActions.cancelEdit(),
       deleteComment: (...args) => latest.current.inTextActions.deleteComment(...args),
+      setRead: (...args) => latest.current.inTextActions.setRead(...args),
     }),
     [],
   );
@@ -1307,7 +1319,7 @@ function CommentsListPanel() {
           <span className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
             <DropdownMenu>
               <FilterChipTrigger name={STRINGS.versesFilter} value={versesLabel} />
-              <DropdownMenuContent align="start">
+              <DropdownMenuContent collisionPadding={8} align="start">
                 {VERSES_SCOPES.map((scope) => (
                   <DropdownMenuItem
                     key={scope.id}
@@ -1330,7 +1342,7 @@ function CommentsListPanel() {
                 value={notesChipLabel(filter.notes)}
                 detail={STRINGS.listedCount(listed.length)}
               />
-              <DropdownMenuContent align="start" className="tw:max-h-[70vh] tw:overflow-auto">
+              <DropdownMenuContent collisionPadding={8} align="start">
                 {PRESETS.map((preset) =>
                   notesItem({ kind: 'preset', id: preset.id }, preset.label, preset.id),
                 )}
@@ -1390,7 +1402,7 @@ function CommentsListPanel() {
               </TooltipTrigger>
               <TooltipContent>{STRINGS.viewOptions}</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent collisionPadding={8} align="end">
               <DropdownMenuLabel>{STRINGS.edit}</DropdownMenuLabel>
               <WithReason
                 reason={listed.length ? undefined : STRINGS.noCommentsListed}
@@ -1418,7 +1430,7 @@ function CommentsListPanel() {
                   <ArrowUpDown className="tw:size-4" />
                   {STRINGS.sort}
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
+                <DropdownMenuSubContent collisionPadding={8}>
                   <DropdownMenuRadioGroup
                     value={sort}
                     onValueChange={(value) =>

@@ -95,9 +95,11 @@ import {
   SIMPLE_PANEL_ID_RESOURCES,
 } from '@renderer/components/docking/simple-layout.data';
 import type {
+  GroupsInMultiColumnMenu,
   LocalizeKey,
   Localized,
   MenuItemContainingCommand,
+  MenuItemContainingSubmenu,
   ReferencedItem,
 } from 'platform-bible-utils';
 import {
@@ -1028,7 +1030,9 @@ const ProjectEditorBodyContext = createContext<ReactNode>(undefined);
 
 /** Entries a design story adds to the project editor's ☰ menu, and their handler. */
 export type ProjectEditorMenu = {
-  items: readonly Localized<MenuItemContainingCommand>[];
+  items: readonly Localized<MenuItemContainingCommand | MenuItemContainingSubmenu>[];
+  /** Groups for the items, such as the group of a flyout one of them opens. */
+  groups?: GroupsInMultiColumnMenu;
   onSelect: (command: string) => void;
   /** Columns of the editor's Project menu to leave out. */
   hiddenColumns?: readonly ReferencedItem[];
@@ -1076,6 +1080,7 @@ function CurrentProjectEditorPanel() {
           isTeamLayoutPostponed={currentProject?.isTeamLayoutPostponed}
           teamLayoutNotSentTooltip={teamLayoutNotSentTooltip(currentProject)}
           extraMenuItems={projectEditorMenu?.items}
+          extraMenuGroups={projectEditorMenu?.groups}
           onMenuCommand={projectEditorMenu?.onSelect}
           hiddenMenuColumns={projectEditorMenu?.hiddenColumns}
           hasParagraphStyle={hasParagraphStyle}

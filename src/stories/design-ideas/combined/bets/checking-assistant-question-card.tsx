@@ -15,6 +15,7 @@ import {
   MessagesSquare,
   Sparkles,
   Undo2,
+  X,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useState } from 'react';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
@@ -57,6 +58,7 @@ const STRINGS = {
   } satisfies Record<ResultAnswer, string>,
   onlyHere: 'No, only here',
   onlyHereDone: 'Only here. Your rules are unchanged.',
+  close: 'Close',
   edit: 'Edit',
   editTitle: (reference: string) => `Edit ${reference} in the project text`,
   changed: 'Changed in your text.',
@@ -220,7 +222,7 @@ export function CheckingQuestionCard({
   store: CheckingStore;
   resultId: string;
 }) {
-  const { verses, setVerseText } = useCombinedEditor();
+  const { verses, setVerseText, showProjectText } = useCombinedEditor();
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);
   const [isWhyOpen, setIsWhyOpen] = useState(false);
@@ -478,6 +480,16 @@ export function CheckingQuestionCard({
         <ResultChip result={result} />
         <span className="tw:flex-1" />
         <AnswerChip answer={answer} />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="tw:-my-1 tw:-me-1"
+          aria-label={STRINGS.close}
+          title={STRINGS.close}
+          onClick={showProjectText}
+        >
+          <X />
+        </Button>
       </Block>
       <Block className="tw:font-medium">{result.question}</Block>
       {body}

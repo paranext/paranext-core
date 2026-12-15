@@ -13,7 +13,7 @@ import {
   ContextMenuTrigger,
   TooltipProvider,
 } from 'platform-bible-react';
-import { ArrowDown, ArrowLeft, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, X } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -52,6 +52,7 @@ import {
 
 const STRINGS = {
   backToText: 'Back to text',
+  close: 'Close',
   onlyGenesis: 'This sample project has text only in Genesis.',
   styleMenu: 'Styles',
 };
@@ -674,22 +675,25 @@ export function BarStepButton({
 }
 
 /**
- * "Back to text" at the very start of the editor bar: ends the focus or takeover. Its text hides
- * when the bar is narrow, leaving the arrow.
+ * The button at the very start of the editor bar that ends the focus or takeover: "Back to text"
+ * when a takeover covers the text, "Close" when the focus shows inside it. Its text hides when the
+ * bar is narrow, leaving the icon.
  */
-function BarBackButton() {
+function BarEndButton({ isCoveringText }: { isCoveringText: boolean }) {
   const { showProjectText } = useCombinedEditor();
+  const label = isCoveringText ? STRINGS.backToText : STRINGS.close;
+  const Icon = isCoveringText ? ArrowLeft : X;
   return (
     <Button
       variant="ghost"
       size="sm"
       className="tw:h-7 tw:shrink-0 tw:gap-1.5 tw:px-2"
-      aria-label={STRINGS.backToText}
-      title={STRINGS.backToText}
+      aria-label={label}
+      title={label}
       onClick={showProjectText}
     >
-      <ArrowLeft className="tw:size-4" />
-      <span className="tw:hidden tw:@lg:inline">{STRINGS.backToText}</span>
+      <Icon className="tw:size-4" />
+      <span className="tw:hidden tw:@lg:inline">{label}</span>
     </Button>
   );
 }
@@ -725,7 +729,7 @@ function ProjectTextOrTakeover() {
     return (
       <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
         <div className={BAR_CLASS_NAME}>
-          <BarBackButton />
+          <BarEndButton isCoveringText={false} />
           <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
             {focus.toolbar}
           </div>
@@ -737,7 +741,7 @@ function ProjectTextOrTakeover() {
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
       <div className={BAR_CLASS_NAME}>
-        <BarBackButton />
+        <BarEndButton isCoveringText />
         {takeover.openTab ? (
           <BarTitleButton tab={takeover.openTab} className="tw:text-sm tw:font-medium">
             {takeover.title}

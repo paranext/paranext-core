@@ -12,6 +12,7 @@
  * draws above the text while the focus shows ({@link ThreadStepper}, {@link NewCommentTitle}).
  */
 import { Button, Textarea } from 'platform-bible-react';
+import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
@@ -45,6 +46,7 @@ const COMMENTS_TAB = { tabId: 'combined-comments-tab', label: 'Comments' };
 
 const STRINGS = {
   open: 'Open',
+  close: 'Close',
   openTooltip: 'Open the thread in a dialog',
   comment: 'Comment',
   cancel: 'Cancel',
@@ -185,7 +187,7 @@ export function InTextNewCommentCard() {
 }
 
 export function InTextThreadCard({ threadId }: { threadId: string }) {
-  const { verses } = useCombinedEditor();
+  const { verses, showProjectText } = useCombinedEditor();
   const live = useCommentsLive();
   // Which thread's original text is shown; each thread starts with it hidden.
   const [originalShownFor, setOriginalShownFor] = useState<string>();
@@ -231,6 +233,10 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
             }
             reason={tagChangeReason(thread)}
             onPick={pickReplyTag}
+            readState={{
+              isRead: thread.isRead,
+              onToggle: () => actions.setRead(thread.id, !thread.isRead),
+            }}
           />
         }
       >
@@ -245,6 +251,19 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
             >
               {STRINGS.open}
             </button>
+          </WithReason>
+          <WithReason reason={isHeld ? STRINGS.replyPending : undefined}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="tw:size-6"
+              aria-label={STRINGS.close}
+              title={STRINGS.close}
+              disabled={isHeld}
+              onClick={showProjectText}
+            >
+              <X className="tw:size-4" />
+            </Button>
           </WithReason>
         </span>
       </ThreadHeader>

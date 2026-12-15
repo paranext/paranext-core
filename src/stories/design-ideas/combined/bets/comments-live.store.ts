@@ -72,6 +72,8 @@ export type CommentsActions = {
   setEdit: (patch: Partial<Pick<CommentEdit, 'text' | 'rich'>>) => void;
   saveEdit: () => void;
   cancelEdit: () => void;
+  /** Marks a thread read or unread (its icon's highlight). */
+  setRead: (threadId: string, isRead: boolean) => void;
   /** Deletes a comment of the user's own; the thread's only comment takes the thread with it. */
   deleteComment: (threadId: string, commentId: string) => void;
 };

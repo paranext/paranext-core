@@ -51,8 +51,10 @@ import {
 } from 'platform-bible-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  GroupsInMultiColumnMenu,
   Localized,
   MenuItemContainingCommand,
+  MenuItemContainingSubmenu,
   MultiColumnMenu,
   ReferencedItem,
   ScrollGroupId,
@@ -373,6 +375,7 @@ export function SimpleEditorToolbar({
   isTeamLayoutPostponed = false,
   teamLayoutNotSentTooltip,
   extraMenuItems,
+  extraMenuGroups,
   hiddenMenuColumns,
   onMenuCommand,
   hasParagraphStyle = true,
@@ -398,7 +401,9 @@ export function SimpleEditorToolbar({
    */
   teamLayoutNotSentTooltip?: string;
   /** Entries a design story adds to the ☰ menu, in the menu's existing groups. */
-  extraMenuItems?: readonly Localized<MenuItemContainingCommand>[];
+  extraMenuItems?: readonly Localized<MenuItemContainingCommand | MenuItemContainingSubmenu>[];
+  /** Groups a design story adds to the ☰ menu, such as the groups of its own flyouts. */
+  extraMenuGroups?: GroupsInMultiColumnMenu;
   /** Runs with the command of a ☰ menu entry that was chosen. */
   onMenuCommand?: (command: string) => void;
   /** Columns of the Project menu to leave out, such as Tools and resources. */
@@ -449,8 +454,13 @@ export function SimpleEditorToolbar({
       rest,
     );
     const menu = withPanelIcons(separateUndoRedo(shown));
-    return [extraMenuItems ? { ...menu, items: [...menu.items, ...extraMenuItems] } : menu, view];
-  }, [interfaceMode, extraMenuItems, hiddenMenuColumns]);
+    const withExtras: Localized<MultiColumnMenu> = {
+      ...menu,
+      groups: { ...menu.groups, ...extraMenuGroups },
+      items: [...menu.items, ...(extraMenuItems ?? [])],
+    };
+    return [withExtras, view];
+  }, [interfaceMode, extraMenuItems, extraMenuGroups, hiddenMenuColumns]);
   const teamLayoutLabel = hasTeamLayout ? TEAM_LAYOUT_LABEL : NEW_TEAM_LAYOUT_LABEL;
 
   return (

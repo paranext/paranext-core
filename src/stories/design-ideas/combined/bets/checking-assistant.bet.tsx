@@ -392,7 +392,8 @@ function CheckingAssistantPanel() {
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              {/* Stays within the viewport, scrolling inside when there is not room. */}
+              <SelectContent className="tw:max-h-(--radix-select-content-available-height) tw:overflow-y-auto">
                 <SelectItem value="chapter">{STRINGS.scopeChapter}</SelectItem>
                 <SelectItem value="book">{STRINGS.scopeBook}</SelectItem>
               </SelectContent>
