@@ -16,6 +16,7 @@ import { isSyncRequestRemovedError, REQUEST_SYNC_COMMAND } from 'platform-bible-
 import type { SharedProjectsInfo } from 'platform-scripture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Home, HOME_STRING_KEYS, type RemoteProjectsState } from './home.component';
+import { getLocalizedServerNames, SERVER_NAME_LOCALIZE_KEYS } from './home-server-names.util';
 import { parseUnsyncedProjectIds } from './home-unsynced.util';
 import { getInternetBlockedNotification } from './internet-block-notification.utils';
 import { isProjectResourceFilterValue } from './project-resource-filter.component';
@@ -66,7 +67,9 @@ globalThis.webViewComponent = function HomeWebView({
 
   const localizedStringsWithLoadingState = useLocalizedStrings(
     useMemo(() => {
-      return [...Array.from(HOME_STRING_KEYS), '%home_dialog_title%'];
+      // The server names come in the same request, so a badge is never left naming a server by
+      // its raw type while Home's own strings have already arrived.
+      return [...Array.from(HOME_STRING_KEYS), '%home_dialog_title%', ...SERVER_NAME_LOCALIZE_KEYS];
     }, []),
   );
 
@@ -618,6 +621,12 @@ globalThis.webViewComponent = function HomeWebView({
     sharedProjectsInfo,
   );
 
+  const [localizedStrings, isLocalizedStringsLoading] = localizedStringsWithLoadingState;
+  const localizedServerNames = useMemo(
+    () => getLocalizedServerNames(localizedStrings, isLocalizedStringsLoading),
+    [localizedStrings, isLocalizedStringsLoading],
+  );
+
   return (
     <Home
       localizedStringsWithLoadingState={localizedStringsWithLoadingState}
@@ -643,6 +652,7 @@ globalThis.webViewComponent = function HomeWebView({
       waitingProjectIds={syncQueue.waitingProjectIds}
       isSyncQueueKnown={syncQueue.isKnown}
       localizedUnsupportedReasons={localizedUnsupportedReasons}
+      localizedServerNames={localizedServerNames}
       headerContent={
         <>
           <HomeIcon size={36} />

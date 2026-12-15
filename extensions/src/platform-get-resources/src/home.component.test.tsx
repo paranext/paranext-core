@@ -112,6 +112,8 @@ function renderHomeList({
   hasGetStartedHandler = true,
   unsyncedProjectIds,
   localizedUnsupportedReasons = {},
+  localizedServerNames,
+  localizedStrings = EN_STRINGS,
   onOpenProject = () => {},
   onSendReceiveProject = () => {},
 }: {
@@ -127,6 +129,8 @@ function renderHomeList({
   hasGetStartedHandler?: boolean;
   unsyncedProjectIds?: readonly string[];
   localizedUnsupportedReasons?: LanguageStrings;
+  localizedServerNames?: HomeProps['localizedServerNames'];
+  localizedStrings?: Record<string, string>;
   onOpenProject?: (projectId: string, isPublished: boolean) => void;
   onSendReceiveProject?: (projectId: string) => void | Promise<void>;
 } = {}) {
@@ -142,9 +146,10 @@ function renderHomeList({
       isLoadingLocalProjects={isLoadingLocalProjects}
       unsyncedProjectIds={unsyncedProjectIds}
       localizedUnsupportedReasons={localizedUnsupportedReasons}
+      localizedServerNames={localizedServerNames}
       onOpenProject={onOpenProject}
       onSendReceiveProject={onSendReceiveProject}
-      localizedStringsWithLoadingState={[EN_STRINGS, isLocalizedStringsLoading]}
+      localizedStringsWithLoadingState={[localizedStrings, isLocalizedStringsLoading]}
       onGetStarted={hasGetStartedHandler ? () => {} : undefined}
     />,
   );
@@ -1531,6 +1536,216 @@ describe('Home unsynced changes marker', () => {
       'Sync',
       'Open',
     ]);
+  });
+});
+
+describe('Home projects last seen on another server', () => {
+  const LOCAL_COPY: LocalProjectInfo = {
+    projectId: PROJECT_ID,
+    isPublished: false,
+    fullName: 'Shared Project',
+    name: 'SHR',
+    language: 'en',
+  };
+  const OTHER_SERVER_PROJECTS: SharedProjectsInfo = {
+    [PROJECT_ID]: {
+      ...SHARED_PROJECTS[PROJECT_ID],
+      editedStatus: 'edited',
+      otherServer: 'Development',
+    },
+  };
+
+  it('shows the other-server badge and no dot for a project from another server', () => {
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+      localizedServerNames: { Development: 'Development server' },
+    });
+
+    expect(screen.getByTestId('home-project-other-server-badge').textContent).toBe(
+      'Development server',
+    );
+    expect(screen.queryByTestId('home-project-unsynced-dot')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sync' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open' })).not.toBeNull();
+  });
+
+  it('hides the dot for another-server project even with unsynced local changes', () => {
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+      unsyncedProjectIds: [PROJECT_ID.toUpperCase()],
+      localizedServerNames: { Development: 'Development server' },
+    });
+
+    expect(screen.queryByTestId('home-project-unsynced-dot')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sync' })).toBeNull();
+  });
+
+  it('falls back to the raw server name when no localized name is given', () => {
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+    });
+
+    expect(screen.getByTestId('home-project-other-server-badge').textContent).toBe('Development');
+  });
+
+  it("explains the badge in the row's name tooltip, which narrow widths still show", async () => {
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+      localizedServerNames: { Development: 'Development server' },
+    });
+
+    await userEvent.setup().hover(screen.getByText('SHR'));
+
+    const tooltip = await screen.findByRole('tooltip');
+    expect(
+      within(tooltip).queryByText(
+        'Last synced with another server (Development server). It can only be synced while connected to that server.',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('shows no badge for a project without otherServer', () => {
+    renderHomeList({ sharedProjectsInfo: SHARED_PROJECTS, localProjectsInfo: [LOCAL_COPY] });
+
+    expect(screen.queryByTestId('home-project-other-server-badge')).toBeNull();
+  });
+
+  /**
+   * Opens a ⋯ menu of the row and finds its Sync item: the action cell's menu, or the name cell's
+   * compact one, which replaces it at 300px and narrower.
+   */
+  async function findSyncMenuItem(rowName: string, menu: 'action' | 'compact' = 'action') {
+    const row = screen.getByText(rowName).closest('tr');
+    if (!row) throw new Error(`expected a table row for ${rowName}`);
+    const cells = within(row).getAllByRole('cell');
+    const cell = menu === 'compact' ? cells[0] : cells[cells.length - 1];
+    const trigger = cell.querySelector('[aria-haspopup="menu"]');
+    if (!(trigger instanceof HTMLElement)) throw new Error(`expected a ⋯ menu (${menu})`);
+    await userEvent.setup().click(trigger);
+    return screen.findByRole('menuitem', { name: /^Sync/ });
+  }
+
+  it('disables the Sync menu item and names the server for a project from another server', async () => {
+    const onSendReceiveProject = vi.fn(async () => {});
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+      localizedServerNames: { Development: 'Development server' },
+      onSendReceiveProject,
+    });
+
+    const syncItem = await findSyncMenuItem('SHR');
+
+    expect(syncItem).toHaveAttribute('aria-disabled', 'true');
+    expect(syncItem.textContent).toContain(
+      'Last synced with another server (Development server). It can only be synced while connected to that server.',
+    );
+    await userEvent.setup().click(syncItem);
+    expect(onSendReceiveProject).not.toHaveBeenCalled();
+  });
+
+  it('shows the blocked Sync item and its note in the compact menu of the narrowest widths', async () => {
+    const onSendReceiveProject = vi.fn(async () => {});
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+      localizedServerNames: { Development: 'Development server' },
+      onSendReceiveProject,
+    });
+
+    const syncItem = await findSyncMenuItem('SHR', 'compact');
+
+    expect(syncItem).toHaveAttribute('aria-disabled', 'true');
+    expect(syncItem.textContent).toContain(
+      'Last synced with another server (Development server). It can only be synced while connected to that server.',
+    );
+    await userEvent.setup().click(syncItem);
+    expect(onSendReceiveProject).not.toHaveBeenCalled();
+  });
+
+  it('names the raw server type in the Sync menu item when no localized name is given', async () => {
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+    });
+
+    const syncItem = await findSyncMenuItem('SHR');
+
+    expect(syncItem.textContent).toContain('Last synced with another server (Development).');
+  });
+
+  it('leaves the Sync menu item of a project without otherServer enabled', async () => {
+    renderHomeList({
+      sharedProjectsInfo: { [PROJECT_ID]: { ...SHARED_PROJECTS[PROJECT_ID], editedStatus: '' } },
+      localProjectsInfo: [LOCAL_COPY],
+    });
+
+    const syncItem = await findSyncMenuItem('SHR');
+
+    expect(syncItem).not.toHaveAttribute('aria-disabled');
+    expect(syncItem.textContent).toBe('Sync');
+  });
+
+  it('keeps Sync disabled, with no note, while the note has no translation', async () => {
+    renderHomeList({
+      sharedProjectsInfo: OTHER_SERVER_PROJECTS,
+      localProjectsInfo: [LOCAL_COPY],
+      localizedStrings: {
+        ...EN_STRINGS,
+        '%resources_otherServer_syncBlocked%': '%resources_otherServer_syncBlocked%',
+      },
+    });
+
+    const syncItem = await findSyncMenuItem('SHR');
+
+    expect(syncItem).toHaveAttribute('aria-disabled', 'true');
+    expect(syncItem.textContent).toBe('Sync');
+  });
+
+  it('gives the unsupported reason, not the server note, for a project with both', async () => {
+    const unsupportedReasonKey = '%project_unsupported_studyBibleAdditions%';
+    const unsupportedReasonText = "Study Bible Additions projects aren't supported yet.";
+    renderHomeList({
+      sharedProjectsInfo: {
+        [PROJECT_ID]: {
+          ...OTHER_SERVER_PROJECTS[PROJECT_ID],
+          unsupportedReason: unsupportedReasonKey,
+        },
+      },
+      localProjectsInfo: [LOCAL_COPY],
+      localizedUnsupportedReasons: { [unsupportedReasonKey]: unsupportedReasonText },
+    });
+
+    const syncItem = await findSyncMenuItem('SHR');
+
+    expect(syncItem).toHaveAttribute('aria-disabled', 'true');
+    expect(syncItem.textContent).toContain(unsupportedReasonText);
+    expect(syncItem.textContent).not.toContain('Last synced');
+  });
+
+  it('does not start a sync when the row is double-clicked before the local list loads', () => {
+    const onSendReceiveProject = vi.fn(async () => {});
+    renderHomeList({ sharedProjectsInfo: OTHER_SERVER_PROJECTS, onSendReceiveProject });
+
+    fireEvent.doubleClick(screen.getByText('SHR'));
+
+    expect(onSendReceiveProject).not.toHaveBeenCalled();
+  });
+
+  it('starts a Get when a server-only row without otherServer is double-clicked', () => {
+    const onSendReceiveProject = vi.fn(async () => {});
+    renderHomeList({
+      sharedProjectsInfo: { [PROJECT_ID]: { ...SHARED_PROJECTS[PROJECT_ID], editedStatus: 'new' } },
+      onSendReceiveProject,
+    });
+
+    fireEvent.doubleClick(screen.getByText(SHARED_PROJECTS[PROJECT_ID].name));
+
+    expect(onSendReceiveProject).toHaveBeenCalledWith(PROJECT_ID);
   });
 });
 

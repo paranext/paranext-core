@@ -12886,6 +12886,76 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   once the backend accepted it; consent applies to automatic callers except the Simple to Power
   switch.
 
+## adr-sync-server-recorded-per-project: Each local project remembers which Send/Receive server last had it, and a project on another server is skipped and labelled, not synced
+
+- **Date:** 2026-12-14
+- **Status:** Accepted.
+- **Context:** A developer can point Send/Receive at a different server (Development, Test, Quality
+  Assurance or Production). Local projects from the other server then looked edited in Home (their
+  status came from "the server has no repository for this local project"), and syncing one failed
+  with the generic "your permissions may have changed" message. Nothing recorded which server a
+  local project belonged to, so the app could not tell "on another server" from "removed from this
+  one".
+- **Decision:**
+  - **Record:** the backend keeps a per-user record of project id → server name
+    (`InternetAccess.SelectedServers.ToString()`, the same names as the `ServerType` union). It
+    lives in the PtxUtils memento under `PlatformBibleLastSyncedServers` (`LastSyncedServerStore`,
+    in the Send/Receive service that paratext-10-studio patches in). It is a user setting, not
+    project data, so it takes no `SendReceiveWriteLock` scope. It is written whenever the current
+    server's project list contains a local project, and whenever a share succeeds (which covers a
+    first send).
+  - **One mismatch rule:** a project is on another server when it is local, the current server has
+    no repository for it, and the recorded server differs from the current one. Keying on "no
+    repository" keeps projects on both servers, and the registry the Development, Test and Quality
+    Assurance servers share, out of it. An unreadable current server or record means "unknown",
+    never "mismatch".
+  - **Contract:** `SharedProjectInfo.otherServer` and the result fields `otherServer` and
+    `notFoundOnServer` are optional and omitted when unset, so old and new builds of core, the
+    patch and the Send/Receive extension mix safely. For an `otherServer` row, an `editedStatus`
+    of `'edited'` becomes empty (`''`); `'new'` and `'unregistered'` are kept. All three fields are
+    `@experimental`.
+  - **Sync:** a known mismatch is skipped with no server call and reported as a failed result with
+    `otherServer` and `notFoundOnServer`. A failed project that synced before and that the server
+    has no repository for gets `notFoundOnServer`, so the user sees "was not found on the server"
+    instead of the permissions message.
+  - **Outcome of the run:** a skipped project is not a failure of the run. When the run covered any
+    other project, how those went decides the failure notification, the sync-activity outcome (and
+    so the first-sync record) and the toolbar's verdict. A run that skipped every project it was
+    asked for is failed, even when their connected projects synced: none of what was asked for
+    synced, so it must not count as the first successful sync. Only `otherServer` rows are
+    left out; a row with `notFoundOnServer` alone was shared and refused, which is a failure.
+  - **Home:** an `otherServer` row shows a server badge and no unsynced marker, even with local
+    changes, and its Sync item is disabled with a note naming the server, using the same
+    blockable-action path as `unsupportedReason` (`adr-sba-not-syncable-from-dialog-or-home`). The
+    badge is hidden below the `sm` breakpoint, like the Language column, because a table cell
+    cannot shrink a long server name and the list would scroll sideways; the row's name tooltip and
+    its ⋯ menu, at every width, repeat the note, which names the server.
+- **Alternatives:**
+  - **Store the server in the project's own settings** — rejected: that is project data. It would
+    need the write gate, travel with Send/Receive to other users, and be wrong on every other
+    computer.
+  - **Offer a one-click server switch on the error** — rejected by the product owner: switching
+    servers is for developers, and offering it would confuse ordinary users.
+  - **Record only on a successful sync** — rejected: projects already on disk before this record
+    existed would stay unknown until their next successful sync, which on another server never
+    comes.
+  - **Try the sync and translate the server's error** — rejected: it costs a server call that
+    cannot succeed, and the error does not say which server has the project.
+- **Consequences:**
+  - There is no way out of a mismatch from the app: the record changes only when a server lists the
+    project or a share succeeds. A developer who wants to send a project recorded against another
+    server as new must first connect to that server, or clear the record.
+  - The sync status toolbar's unsynced-changes count still includes an `otherServer` project that
+    has local changes; only Home hides its marker. The count comes from the backend's
+    `UnsyncedChangesTracker`, which reads only local repositories, so applying the mismatch rule
+    there needs the current server's project list, not just the record. Open work: PT-5155.
+  - Scheduled syncs, and the syncs run when switching projects, still include such a project:
+    nothing filters it out by `editedStatus` or `otherServer`, so the backend's skip is what keeps it
+    from being sent. It gets the skipped result with no server call. When the run covers no other project, a
+    caller that notifies shows the generic "Sync failed." notification; the specific message appears
+    only in the results dialog and the sync status view. Open work: PT-5158.
+- **Source:** PT-4695 and PT-4995.
+
 ## adr-sync-surface-per-interface-mode: Each sync gets one persistent progress surface per interface mode, chosen by its caller
 
 - **Date:** 2026-10-13
