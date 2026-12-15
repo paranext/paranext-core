@@ -3,8 +3,7 @@
 // repository consumes — commands, network events, and the payload types they reference — so core
 // and its bundled extensions can talk to Send/Receive with real types.
 //
-// Derived from
-// https://github.com/paranext/paratext-bible-internal-extensions/blob/4421feebe3f4f88830d74c17bd8e51e602c954fe/src/paratext-bible-send-receive/src/types/paratext-bible-send-receive.d.ts
+// Derived from the upstream Send/Receive extension's type file.
 // When the Send/Receive contract changes, re-sync the parts declared here from that file.
 // NOTE: Preserve any types that exist here but not in the upstream file (structural refinements
 // added in core before the upstream adopts them). Do not replace the module block wholesale.
@@ -15,14 +14,14 @@
 // here because a shipped Paratext 10 build answers without it; making it required turns each
 // consumer's `?? fallback` into a lint-flagged unnecessary coalesce, and removing that coalesce
 // crashes an older Paratext 10 build on the missing value:
-//   * `SyncState.syncingProjectIds` — required in the upstream file above.
+//   * `SyncState.syncingProjectIds` — required upstream.
 //   * `SyncActivitySnapshot.projectIds` and `SyncActivitySnapshot.outcome` — no upstream declaration
 //     to diverge from yet; core registers `getSyncActivity` and `onSyncActivityChanged` in every
-//     build, but the shape may lag the Paratext 10 patch that reports real activity, and an older
+//     build, but the shape may lag an implementation that reports real activity, and an older
 //     Paratext 10 build may omit these two fields, the same way as for the write-gate seam
 //     (`getAutoSyncBlocking` / `onSyncWriteLockChanged`).
 // Also declared here with no upstream counterpart yet, though not a divergence in optionality:
-//   * `isAvailable` — ahead of the Paratext 10 patch that overrides core's answer to it.
+//   * `isAvailable` — ahead of an implementation that overrides core's answer to it.
 //
 // Why this lives in `src/@types` and not under an extension's `src/types`:
 //
@@ -30,13 +29,11 @@
 //   is ambient in all of this repo's TypeScript programs (see `src/@types/react-19-compat`, which
 //   uses the same mechanism). A copy under one extension's `src` is only in that extension's own
 //   program, which is how this repo previously ended up with two drifting copies.
-// - Extension repos developed against core (including `paratext-bible-internal-extensions` itself)
-//   list core's `extensions/src` — but not core's `src/@types` — in their `typeRoots`. Anything
-//   send-receive declared in a core extension's advertised types file (e.g.
-//   `platform-get-resources.d.ts`) therefore merges into the Send/Receive extension's own program,
-//   where it collides with the authoritative declarations (duplicate identifiers for the module's
-//   types, TS2717 for any command whose signature drifts). Declaring the seam here keeps it out of
-//   those programs entirely.
+// - Extension repos developed against core pick up core's `extensions/src` types but not core's
+//   `src/@types`. Anything send-receive declared in a core extension's advertised types file (e.g.
+//   `platform-get-resources.d.ts`) therefore collides with the authoritative declarations in the
+//   Send/Receive extension's own program (duplicate identifiers, TS2717 for any command whose
+//   signature drifts). Declaring the seam here keeps it out of those programs entirely.
 
 declare module 'paratext-bible-send-receive' {
   /**
@@ -250,13 +247,13 @@ declare module 'paratext-bible-send-receive' {
     /**
      * Non-fatal warnings from secondary operations (e.g. connected-resource scans, DBL installs)
      * that did not prevent the primary S/R from completing. Includes warning-level alerts captured
-     * from ParatextData during the sync.
+     * during the sync.
      */
     warnings?: string[];
     /**
      * Unexpected error conditions from secondary operations that likely indicate a program error
      * but did not prevent the primary S/R from completing. Includes error-level alerts captured
-     * from ParatextData during the sync.
+     * during the sync.
      */
     errors?: string[];
   };
@@ -553,36 +550,32 @@ declare module 'paratext-bible-send-receive' {
    * `paratextBibleSendReceive.getUnsyncedChanges` command return. A project can appear in both
    * lists.
    *
-   * Emitted by core's own `UnsyncedChangesNotifierService`, so every build serves it; only a
-   * Paratext 10 build can also detect "committed but unsent" (it alone records the last-synced
-   * tip), public Platform.Bible reports uncommitted edits only.
+   * Every build serves it. A build that does not implement Send/Receive, such as public
+   * Platform.Bible, always reports both lists empty.
    *
    * @experimental This type is unstable and may change shape or disappear without notice
    */
   export type UnsyncedChangesSnapshot = {
     /**
      * Projects with local changes this user's next sync would send (⬆️). Normalized (upper-case)
-     * ids of the projects whose local repository holds uncommitted edits or local commits made
-     * since the last successful sync, and whose current user has a role that may change the
-     * project; never a project where the user is an Observer or not a member. Empty when none.
+     * ids; never a project where the user is an Observer or not a member. Empty when none.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */
     toSend: string[];
     /**
      * Projects for which the server holds changes not yet received (⬇️). Always empty in public
-     * Platform.Bible. Normalized (upper-case) ids. Read from the server periodically rather than
-     * live, so it can lag the server: an empty list is not a claim that the server holds nothing
-     * new.
+     * Platform.Bible. Normalized (upper-case) ids. It can lag the server: an empty list is not a
+     * claim that the server holds nothing new.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */
     toReceive: string[];
     /**
-     * True from the start of a sync until the local recheck and the server lookup that follow its
-     * end have both finished. While true, `toSend` and `toReceive` can still describe the moment
-     * before the sync. The snapshot that clears it is pushed even when neither list changed. Absent
-     * from builds that predate the field; treat absent as `false`.
+     * True from the start of a sync until the snapshot after it has been refreshed. While true,
+     * `toSend` and `toReceive` can still describe the moment before the sync. The snapshot that
+     * clears it is pushed even when neither list changed. Absent from builds that predate the
+     * field; treat absent as `false`.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */
@@ -609,7 +602,8 @@ declare module 'papi-shared-types' {
   export interface SettingTypes {
     /** Selected project ids in the send receive dialog */
     'paratextBibleSendReceive.selectedProjectIds': string[];
-    // This is here because having it in `papi-shared-types` was causing too many conflicts in P10S.
+    // This is here because having it in `papi-shared-types` was causing too many conflicts in
+    // downstream builds.
     // The namespace is still `platform` because `derivesFrom` is not implemented yet. We need to
     // implement `derivesFrom` to change the namespace to `paratextBibleSendReceive`.
     /**
@@ -712,7 +706,7 @@ declare module 'papi-shared-types' {
      * {@link CommandHandlers['paratextBibleSendReceive.getAutoSyncBlocking']} and unlike most
      * Send/Receive commands, it is registered by core's own `SyncActivityNotifierService` rather
      * than the extension, so it is answered on plain Platform.Bible too — always an idle snapshot
-     * there, since only the Paratext 10 patch carries the run bracket that reports activity.
+     * there, since only an implementation that runs syncs reports activity.
      *
      * An in-memory read; cheap enough to call on mount and on each state change. The realistic
      * failure mode is a cold-start race: if the dotnet process has not registered the command
@@ -730,8 +724,8 @@ declare module 'papi-shared-types' {
     'paratextBibleSendReceive.getSyncActivity': () => Promise<SyncActivitySnapshot>;
 
     /**
-     * Whether this build can run Send/Receive. Core's own implementation answers `false`, and the
-     * Paratext 10 patch answers `true`. Like `getSyncActivity`, it is registered by core's own
+     * Whether this build can run Send/Receive. Core's own implementation answers `false`, and a
+     * Paratext 10 build answers `true`. Like `getSyncActivity`, it is registered by core's own
      * service, so plain Platform.Bible answers it too.
      *
      * A rejection means the answer is unknown (for example, the command is not registered yet on a
@@ -976,8 +970,8 @@ declare module 'papi-shared-types' {
     /**
      * Breaks (releases) the Send/Receive server lock for each given project and reports per-project
      * success. Recovery for a project whose lock is held by the current user THEMSELVES (this same
-     * person on another computer, or a previous interrupted sync). The server only permits breaking
-     * a lock you own, so this can never break another user's lock.
+     * person on another computer, or a previous interrupted sync). It never releases a lock held by
+     * another user.
      *
      * This is the **server-side repository lock** held on the S/R server — unrelated to the local
      * in-process sync write gate reported by the neighboring
@@ -1023,13 +1017,11 @@ declare module 'papi-shared-types' {
     /**
      * Returns the current {@link UnsyncedChangesSnapshot} so a consumer can seed on mount rather
      * than waiting for the next `paratextBibleSendReceive.onUnsyncedChangesChanged` event. Served
-     * from the dotnet process (registered by core's `UnsyncedChangesNotifierService`); a cold-start
-     * rejection must be retried, not read as "nothing is unsynced".
+     * from the dotnet process in every build; a cold-start rejection must be retried, not read as
+     * "nothing is unsynced".
      *
-     * `toReceive` is filled only by builds that implement the server lookup (e.g., Paratext 10),
-     * which refresh it every few minutes and after each sync, so it can lag the server, and by
-     * longer than that while the server cannot be reached. In public Platform.Bible it is always
-     * empty.
+     * `toReceive` can lag the server, and by longer while the server cannot be reached. In public
+     * Platform.Bible both lists are always empty.
      *
      * @returns The current {@link UnsyncedChangesSnapshot}
      * @experimental This command is unstable and may change or disappear without notice
@@ -1096,15 +1088,13 @@ declare module 'papi-shared-types' {
      */
     'paratextBibleSendReceive.onSyncQueueChanged': SyncQueueSnapshot;
     /**
-     * Emitted by the dotnet process whenever either list of out-of-step projects changes, carrying
+     * Emitted by the dotnet process whenever the snapshot of out-of-step projects changes, carrying
      * the full current {@link UnsyncedChangesSnapshot}. Also emitted once as a baseline per backend
      * (re)start; no replay, so a consumer seeds from
      * `paratextBibleSendReceive.getUnsyncedChanges`.
      *
-     * `toReceive` is filled only by builds that implement the server lookup (e.g., Paratext 10),
-     * which refresh it every few minutes and after each sync; a change on the server therefore
-     * reaches subscribers on that cadence rather than the moment it is pushed. In public
-     * Platform.Bible it is always empty.
+     * `toReceive` can lag the server: a change on the server reaches subscribers some time after it
+     * is pushed, not the moment it is. In public Platform.Bible both lists are always empty.
      *
      * @experimental This event is unstable and may change or disappear without notice
      */

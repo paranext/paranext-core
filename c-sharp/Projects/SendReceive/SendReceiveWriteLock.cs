@@ -5,8 +5,8 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 
 /// <summary>
 /// Process-wide coordination between ordinary project writes and an automatic (scheduled)
-/// Send/Receive, so an editor change can never race the sync's on-disk file replacement (Mercurial
-/// merge) and corrupt the project.
+/// Send/Receive, so an editor change can never race the sync's on-disk file replacement and corrupt
+/// the project.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -166,19 +166,16 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// <para>
 /// <b>Distinct from the Send/Receive server-side repository lock.</b> This class is an
 /// <i>in-process</i> gate between local editing and a local sync run. It is <b>not</b> the S/R
-/// server's repository lock (the <c>lockrepo</c>/<c>unlockrepo</c> REST calls the sync makes
-/// against the Send/Receive server to exclude <i>other clients</i> from pushing concurrently).
-/// Different mechanism, different scope (this process vs. all clients of a shared repo), different
-/// failure modes. Do not conflate the two.
+/// server's repository lock (between clients). Different mechanism, different scope (this process
+/// vs. all clients of a shared repo), different failure modes. Do not conflate the two.
 /// </para>
 /// <para>
 /// <b>Inert in open-source Platform.Bible.</b> Nothing in public core ever calls
 /// <see cref="SetSyncing"/>, so the gate is never armed, <see cref="IsBlocked"/> always returns
 /// <c>false</c>, every <see cref="EnterWrite"/> scope succeeds, and no write is ever rejected —
-/// public behavior is unchanged by this class. The Paratext 10 closed-source patch brackets
-/// each automatic sync with <see cref="SetSyncing"/> / <see cref="Clear(long)"/> (Jira PT-4210),
-/// which is what activates the gate. This class is the public seam; the activation lives in the
-/// patch.
+/// public behavior is unchanged by this class. An implementation that runs syncs brackets each
+/// automatic sync with <see cref="SetSyncing"/> / <see cref="Clear(long)"/>; public core never
+/// does.
 /// </para>
 /// </remarks>
 internal static class SendReceiveWriteLock
@@ -229,7 +226,8 @@ internal static class SendReceiveWriteLock
     /// project id that scope was opened for (exactly as passed to <see cref="EnterWrite"/>). Fires
     /// AFTER the scope's in-flight count is released, on the disposing thread, and regardless of
     /// whether the mutation inside the scope succeeded — a subscriber that needs the truth (e.g. an
-    /// unsynced-changes tracker) re-reads the repository rather than trusting the signal. A throwing
+    /// implementation of <see cref="ParatextProjectSendReceiveService.GetUnsyncedChanges"/>)
+    /// re-reads the repository rather than trusting the signal. A throwing
     /// subscriber is logged and never propagates into the disposing data-provider write.
     /// </summary>
     public static event Action<string>? WriteScopeExited;

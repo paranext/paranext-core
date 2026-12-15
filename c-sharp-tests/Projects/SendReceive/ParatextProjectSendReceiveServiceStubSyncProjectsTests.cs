@@ -9,9 +9,9 @@ namespace TestParanextDataProvider.Projects.SendReceive
     /// <summary>
     /// The <c>syncProjects</c> wire contract of the open-source
     /// <see cref="Paranext.DataProvider.Projects.SendReceive.ParatextProjectSendReceiveService"/>
-    /// stub: the optional <c>suppressProgressNotification</c> argument callers pass. The Paratext 10
-    /// patch replaces the stub's body but must keep this signature, so these tests are the tripwire
-    /// for it.
+    /// stub: the optional <c>suppressProgressNotification</c> argument callers pass. An
+    /// implementation replaces the stub's body but must keep this signature, so these tests are the
+    /// tripwire for it.
     /// </summary>
     [TestFixture]
     [ExcludeFromCodeCoverage]
@@ -28,7 +28,7 @@ namespace TestParanextDataProvider.Projects.SendReceive
 
         /// <summary>
         /// Stands in for the registered handler in the binding tests below, which only need its
-        /// signature: the Paratext 10 patched suite runs these tests against the real
+        /// signature: an implementation's suite runs these tests against its real
         /// <c>SyncProjects</c>, whose body would start a real sync. Kept identical to the real
         /// signature by <see cref="SyncProjects_HasTheSignatureTheBindingTestsUse"/>.
         /// </summary>

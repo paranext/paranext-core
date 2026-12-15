@@ -1,19 +1,22 @@
 // The registration, baseline-emit and forwarding mechanics of
 // SendReceiveSnapshotNotifierService<TSnapshot> are covered once, in
 // SendReceiveBlockNotifierServiceTests. This suite covers only what is specific to unsynced
-// changes: its wire names, its OpenRPC docs, its payload shape, the forwarding from the tracker's
-// and the remote poller's Changed events, and the merged snapshot its command reports.
+// changes: its wire names, its OpenRPC docs, its payload, the empty snapshot of a build without
+// Send/Receive, and the forwarding of the service's UnsyncedChangesChanged event.
 using System.Diagnostics.CodeAnalysis;
+using Paranext.DataProvider;
+using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Projects.SendReceive;
 
 namespace TestParanextDataProvider.Projects.SendReceive
 {
     /// <summary>
     /// Unit tests for <see cref="UnsyncedChangesNotifierService"/>: it forwards
-    /// <see cref="UnsyncedChangesTracker.Changed"/> and <see cref="RemoteChangesPoller.Changed"/> to
-    /// the PAPI as the <c>paratextBibleSendReceive.onUnsyncedChangesChanged</c> event and answers the
-    /// <c>command:paratextBibleSendReceive.getUnsyncedChanges</c> pull command with the live merged
-    /// state of both. Uses <see cref="DummyPapiClient"/>, so no live PAPI connection is needed.
+    /// <see cref="ParatextProjectSendReceiveService.UnsyncedChangesChanged"/> to the PAPI as the
+    /// <c>paratextBibleSendReceive.onUnsyncedChangesChanged</c> event and answers the
+    /// <c>command:paratextBibleSendReceive.getUnsyncedChanges</c> pull command with
+    /// <see cref="ParatextProjectSendReceiveService.GetUnsyncedChanges"/>. Uses
+    /// <see cref="DummyPapiClient"/>, so no live PAPI connection is needed.
     /// </summary>
     [TestFixture]
     [ExcludeFromCodeCoverage]
@@ -24,42 +27,28 @@ namespace TestParanextDataProvider.Projects.SendReceive
         private const string GetUnsyncedChangesCommand =
             "command:paratextBibleSendReceive.getUnsyncedChanges";
 
-        private UnsyncedChangesTracker _tracker = null!;
-        private RemoteChangesPoller _poller = null!;
+        private ScriptedUnsyncedChangesService _service = null!;
         private UnsyncedChangesNotifierService _notifier = null!;
-        private IReadOnlyCollection<string>? _remote = Array.Empty<string>();
-
-        private static UnsyncedChangesTracker CreateTracker() =>
-            new(id => id == "A", () => false, () => new[] { "A" }, TimeSpan.Zero);
-
-        private RemoteChangesPoller CreatePoller() =>
-            new(
-                () => _remote,
-                () => false,
-                () => true,
-                Timeout.InfiniteTimeSpan,
-                Timeout.InfiniteTimeSpan
-            );
 
         [SetUp]
         public override async Task TestSetupAsync()
         {
             await base.TestSetupAsync();
-            _tracker = CreateTracker();
-            _poller = CreatePoller();
-            _notifier = new UnsyncedChangesNotifierService(Client, _tracker, _poller);
+            _service = CreateScriptedService(Client);
+            _notifier = new UnsyncedChangesNotifierService(Client, _service);
             await _notifier.InitializeAsync();
             // InitializeAsync emits the current snapshot once; drain it so each test's event
             // assertions see only the transitions that test drives.
             _ = Client.NextSentEvent;
         }
 
-        [TearDown]
-        public void TrackerTearDown()
-        {
-            _tracker.Dispose();
-            _poller.Dispose();
-        }
+        private ScriptedUnsyncedChangesService CreateScriptedService(DummyPapiClient client) =>
+            new(
+                client,
+                new ParatextProjectDataProviderFactory(client, ParatextProjects),
+                new AppInfo("test", "1.0.0", "test"),
+                ParatextProjects
+            );
 
         [Test]
         public void InitializeAsync_RegistersTheGetUnsyncedChangesCommand()
@@ -83,9 +72,10 @@ namespace TestParanextDataProvider.Projects.SendReceive
         public async Task InitializeAsync_RegistersBothWireSurfaces()
         {
             using var client = new DummyPapiClient();
-            using var tracker = CreateTracker();
-            using var poller = CreatePoller();
-            var notifier = new UnsyncedChangesNotifierService(client, tracker, poller);
+            var notifier = new UnsyncedChangesNotifierService(
+                client,
+                CreateScriptedService(client)
+            );
 
             await notifier.InitializeAsync();
 
@@ -107,51 +97,31 @@ namespace TestParanextDataProvider.Projects.SendReceive
         }
 
         [Test]
-        public async Task TrackerChanged_ForwardsTheSnapshotToThePapi()
+        public async Task WithoutSendReceive_ServesTheEmptySnapshot()
         {
             using var client = new DummyPapiClient();
-            using var tracker = CreateTracker();
-            using var poller = CreatePoller();
-            var notifier = new UnsyncedChangesNotifierService(client, tracker, poller);
+            var notifier = new UnsyncedChangesNotifierService(
+                client,
+                CreateSendReceiveService(client)
+            );
+
             await notifier.InitializeAsync();
-            _ = client.NextSentEvent; // drop the baseline emit
 
-            tracker.OnWriteScopeExited("A");
-            await tracker.FlushAsync();
-
-            Assert.That(client.SentEventCount, Is.EqualTo(1));
-            var (eventType, payload) = client.NextSentEvent;
-            Assert.That(eventType, Is.EqualTo(UnsyncedChangesChangedEvent));
-            var state = (UnsyncedChangesState)payload!;
-            Assert.That(state.ToSend, Is.EquivalentTo(new[] { "A" }));
+            var state = (UnsyncedChangesState)
+                client.InvokeRequestHandler(GetUnsyncedChangesCommand)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(state, Is.EqualTo(UnsyncedChangesState.Empty));
+                Assert.That(state.IsRechecking, Is.False);
+            });
         }
 
         [Test]
-        public async Task GetUnsyncedChangesCommand_ReturnsTheLiveTrackerState()
+        public void Changed_ForwardsTheLiveSnapshotToThePapi()
         {
-            var before = (UnsyncedChangesState)
-                Client.InvokeRequestHandler(GetUnsyncedChangesCommand)!;
-            Assert.That(before.ToSend, Is.Empty);
+            _service.State = new UnsyncedChangesState(["A"], ["B"], true);
 
-            _tracker.OnWriteScopeExited("A");
-            await _tracker.FlushAsync();
-
-            var after = (UnsyncedChangesState)
-                Client.InvokeRequestHandler(GetUnsyncedChangesCommand)!;
-            Assert.That(after, Is.EqualTo(_tracker.GetState()));
-            Assert.That(after.ToSend, Is.EquivalentTo(new[] { "A" }));
-        }
-
-        [Test]
-        public async Task PollerChange_ForwardsMergedSnapshot()
-        {
-            _tracker.OnWriteScopeExited("A");
-            await _tracker.FlushAsync();
-            _ = Client.NextSentEvent; // drop the tracker's event
-            _remote = new[] { "B" };
-
-            _poller.Tick();
-            await _poller.FlushAsync();
+            _service.Raise();
 
             Assert.That(Client.SentEventCount, Is.EqualTo(1));
             var (eventType, payload) = Client.NextSentEvent;
@@ -161,76 +131,59 @@ namespace TestParanextDataProvider.Projects.SendReceive
             {
                 Assert.That(state.ToSend, Is.EquivalentTo(new[] { "A" }));
                 Assert.That(state.ToReceive, Is.EquivalentTo(new[] { "B" }));
+                Assert.That(state.IsRechecking, Is.True);
             });
         }
 
         [Test]
-        public async Task TrackerChange_KeepsToReceive()
+        public void Command_ReturnsPresentStateNotTheLastEvent()
         {
-            _remote = new[] { "B" };
-            _poller.Tick();
-            await _poller.FlushAsync();
-            _ = Client.NextSentEvent; // drop the poller's event
+            _service.State = new UnsyncedChangesState(["A"], []);
+            _service.Raise();
+            _ = Client.NextSentEvent;
 
-            _tracker.OnWriteScopeExited("A");
-            await _tracker.FlushAsync();
-
-            Assert.That(Client.SentEventCount, Is.EqualTo(1));
-            var (_, payload) = Client.NextSentEvent;
-            var state = (UnsyncedChangesState)payload!;
-            Assert.Multiple(() =>
-            {
-                Assert.That(state.ToSend, Is.EquivalentTo(new[] { "A" }));
-                Assert.That(state.ToReceive, Is.EquivalentTo(new[] { "B" }));
-            });
-        }
-
-        [Test]
-        public async Task Command_ReturnsMergedLiveState()
-        {
-            _tracker.OnWriteScopeExited("A");
-            await _tracker.FlushAsync();
-            _remote = new[] { "B" };
-            _poller.Tick();
-            await _poller.FlushAsync();
+            // The state moves on without a raise; the command still reports it.
+            _service.State = new UnsyncedChangesState(["A"], ["C"]);
 
             var state = (UnsyncedChangesState)
                 Client.InvokeRequestHandler(GetUnsyncedChangesCommand)!;
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(state.ToSend, Is.EquivalentTo(new[] { "A" }));
-                Assert.That(state.ToReceive, Is.EquivalentTo(new[] { "B" }));
-            });
-
-            // The command answers with present state, not with the last event's payload.
-            _remote = new[] { "B", "C" };
-            _poller.Tick();
-            await _poller.FlushAsync();
-            var later = (UnsyncedChangesState)
-                Client.InvokeRequestHandler(GetUnsyncedChangesCommand)!;
-            Assert.That(later.ToReceive, Is.EquivalentTo(new[] { "B", "C" }));
+            Assert.That(state.ToReceive, Is.EquivalentTo(new[] { "C" }));
         }
 
         [Test]
-        public async Task Rechecking_IsTheUnionOfBothSources()
+        public async Task Changed_AThrowingSubscriberDoesNotStopTheForward()
         {
-            _poller.OnSyncActivityChanged(new SyncActivityState(true, new[] { "A" }));
-            var viaRemote = (UnsyncedChangesState)
-                Client.InvokeRequestHandler(GetUnsyncedChangesCommand)!;
-            Assert.That(viaRemote.IsRechecking, Is.True, "the poller alone");
+            using var client = new DummyPapiClient();
+            var service = CreateScriptedService(client);
+            // The throwing subscriber runs before the notifier's, so the event only arrives if
+            // each subscriber is isolated.
+            service.UnsyncedChangesChanged += () =>
+                throw new InvalidOperationException("subscriber failure");
+            await new UnsyncedChangesNotifierService(client, service).InitializeAsync();
+            _ = client.NextSentEvent; // drop the baseline emit
+            service.State = new UnsyncedChangesState(["A"], []);
 
-            _tracker.OnSyncActivityChanged(new SyncActivityState(true, new[] { "A" }));
-            _poller.OnSyncActivityChanged(new SyncActivityState(false, Array.Empty<string>()));
-            await _poller.FlushAsync();
-            Assert.That(
-                _poller.GetState().IsRechecking,
-                Is.False,
-                "the poller has finished rechecking"
-            );
-            var viaLocal = (UnsyncedChangesState)
-                Client.InvokeRequestHandler(GetUnsyncedChangesCommand)!;
-            Assert.That(viaLocal.IsRechecking, Is.True, "the tracker alone");
+            Assert.DoesNotThrow(service.Raise);
+            Assert.That(client.SentEventCount, Is.EqualTo(1));
+        }
+
+        /// <summary>
+        /// A Send/Receive service whose unsynced-changes snapshot a test sets directly, and which
+        /// raises the change event on request — the two things an implementation that runs syncs
+        /// does through the service's seam.
+        /// </summary>
+        private sealed class ScriptedUnsyncedChangesService(
+            PapiClient client,
+            ParatextProjectDataProviderFactory factory,
+            AppInfo appInfo,
+            LocalParatextProjects projects
+        ) : ParatextProjectSendReceiveService(client, factory, appInfo, projects)
+        {
+            public UnsyncedChangesState State { get; set; } = UnsyncedChangesState.Empty;
+
+            public override UnsyncedChangesState GetUnsyncedChanges() => State;
+
+            public void Raise() => RaiseUnsyncedChangesChanged();
         }
     }
 }

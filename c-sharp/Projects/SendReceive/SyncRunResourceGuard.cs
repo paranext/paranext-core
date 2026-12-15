@@ -36,17 +36,16 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// still queued behind other DBL work; that is intended.
 /// </para>
 /// <para>
-/// <b>Lifecycle for the sync implementation</b> (nothing in open-source Platform.Bible runs a sync,
-/// so there no run is ever registered and every <see cref="EnterResourceWrite"/> returns at once):
+/// <b>Contract for a caller that runs syncs</b> (nothing in open-source Platform.Bible runs a sync,
+/// so no run is ever registered and every <see cref="EnterResourceWrite"/> returns at once):
 /// <list type="bullet">
 /// <item><description>
-/// Call <see cref="RegisterRunSkippingOpenWrites"/> with the DBL entry uids of every resource the run
-/// would update, BEFORE the run's connected-resource update loop starts, and dispose the run once it
-/// has ended — success, failure or cancel — in a <c>finally</c> or <c>using</c>. Update only the
-/// registered uids.
+/// Call <see cref="RegisterRunSkippingOpenWrites"/> with the DBL entry uids of the resources the
+/// run would update, before updating any of them, and dispose the returned run when the run ends,
+/// however it ends. Update only the registered uids.
 /// </description></item>
 /// <item><description>
-/// The run's own resource updates must NOT go through <see cref="EnterResourceWrite"/> (or through
+/// A run's own resource updates must NOT go through <see cref="EnterResourceWrite"/> (or through
 /// the DBL provider's install command, which uses it): the run holds those uids, so its own writes
 /// would wait for the run itself, until the timeout.
 /// </description></item>
@@ -59,11 +58,11 @@ namespace Paranext.DataProvider.Projects.SendReceive;
 /// fine.
 /// </para>
 /// <para>
-/// <b>One run at a time.</b> Send/Receive already admits one sync at a time, so a second
-/// <see cref="RegisterRunSkippingOpenWrites"/> while a run is open is a programming error and
-/// throws. Write scopes are counted per uid: writes of different resources hold scopes at once, and
-/// two writes of the same resource are already serialized by the DBL provider's own lock. Every
-/// handle's <c>Dispose</c> is idempotent, and disposing a stale run handle never ends a newer run.
+/// <b>One run at a time.</b> A second <see cref="RegisterRunSkippingOpenWrites"/> while a run is
+/// open is a programming error and throws. Write scopes are counted per uid: writes of different
+/// resources hold scopes at once, and two writes of the same resource are already serialized by the
+/// DBL provider's own lock. Every handle's <c>Dispose</c> is idempotent, and disposing a stale run
+/// handle never ends a newer run.
 /// </para>
 /// <para>
 /// <b>Not a project-write gate.</b> This is distinct from <see cref="SendReceiveWriteLock"/>, which
@@ -87,11 +86,11 @@ internal static class SyncRunResourceGuard
 
     /// <summary>
     /// How long a write waits for one run before logging a warning and proceeding. Bounded so a
-    /// run handle that is never disposed (a hung sync, a bracket that skipped its <c>finally</c>)
-    /// cannot block writes for the rest of the session. Generous because a write may wait out a whole
-    /// run, and a sync that downloads its connected resources over a slow link can legitimately take
-    /// many minutes — giving up while it is still writing would let the two writers race after all.
-    /// Settable so tests can shorten it; each wait reads it once, when it starts.
+    /// run handle that is never disposed cannot block writes for the rest of the session. Generous
+    /// because a write may wait out a whole run, and a sync that downloads its connected resources
+    /// over a slow link can legitimately take many minutes — giving up while it is still writing
+    /// would let the two writers race after all. Settable so tests can shorten it; each wait reads
+    /// it once, when it starts.
     /// </summary>
     internal static TimeSpan WaitTimeout
     {

@@ -289,9 +289,9 @@ function readOpenWebViewDefinitionsEagerly(
  * a time and refuses the rest outright: a request per window would cover whichever window got there
  * first and be refused for every other, each of them already closed and unable to be asked again.
  * That one-at-a-time behavior belongs to the send/receive command's backend handler, which lives
- * outside this repository (in the paratext-10-studio repo), so it is stated here on purpose as a
- * cross-repo dependency: if that handler ever started accepting concurrent calls, batching would
- * become an optimization rather than the thing that makes every closing window's work go out.
+ * outside this repository, so it is stated here on purpose as a cross-repo dependency: if that
+ * handler ever started accepting concurrent calls, batching would become an optimization rather
+ * than the thing that makes every closing window's work go out.
  *
  * The sync joins {@link inFlightWindowCloseSyncs} exactly as an awaited one does, which is what
  * keeps it from being lost: the shutdown drains that set before either mode's sync cancels
@@ -688,10 +688,10 @@ async function performSimpleModeShutdownSync(): Promise<void> {
 
 /**
  * Power mode: triggers the S/R extension's session-boundary sync for the projects scheduled "On
- * startup/shutdown". The extension owns selecting that subset (from its schedule store), running
- * the sync, and — deliberately — NOT surfacing conflicts, since the app is closing and there's no
- * UI left to show them in (PT9 parity). Core only triggers it and bounds the wait with the same
- * scaffold Simple mode uses, logging the reported outcome.
+ * startup/shutdown". The extension decides which projects that covers and runs the sync, and —
+ * deliberately — does NOT surface conflicts, since the app is closing and there's no UI left to
+ * show them in (PT9 parity). Core only triggers it and bounds the wait with the same scaffold
+ * Simple mode uses, logging the reported outcome.
  *
  * There is deliberately no boot-race retry here, unlike startup
  * (`requestSessionSyncWithBootRetry`). A shutdown boot race is near-impossible: this only runs when

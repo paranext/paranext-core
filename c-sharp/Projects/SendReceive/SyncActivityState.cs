@@ -66,8 +66,8 @@ public readonly record struct SyncActivityState(
     /// </para>
     /// <para>
     /// An <c>init</c> property rather than a third positional parameter, so the constructor and the
-    /// generated <c>Deconstruct</c> keep their two-value shape for the Paratext 10 Studio patch, which
-    /// constructs these from outside this repository.
+    /// generated <c>Deconstruct</c> keep their two-value shape for implementations outside this
+    /// repository.
     /// </para>
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
