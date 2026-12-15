@@ -168,7 +168,7 @@ readable top is in addition to the detail below, never a replacement for it.
    requires — the drafts, the cold-read result, the existing-ticket table (here with a leading
    `Draft item` column) and, separately, every proposed conversion and any proposed description
    edit — or "no existing tickets found" with the phrases searched. In new-parent mode, the gate
-   also shows the epic the new parent goes under. A conversion needs the new
+   also shows the epic the new parent goes under, and its status. A conversion needs the new
    parent's key for its preview, so unless the run is in existing-parent mode, the user approves
    each conversion here in principle and gives it a final yes in step 6, once its preview has
    run. Get explicit approval before creating anything, and a separate yes for each conversion
