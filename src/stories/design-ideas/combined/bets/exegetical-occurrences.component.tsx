@@ -15,15 +15,9 @@ import {
   LEXICON,
   type LexicalEntry,
   SOURCE_VERSES,
-  wordAt,
   type WordLocation,
 } from './exegetical-hebrew.data';
-import {
-  type OccurrenceScope,
-  selectWord,
-  setOccurrenceScope,
-  useExegeticalState,
-} from './exegetical-store';
+import { type OccurrenceScope, setOccurrenceScope, useExegeticalState } from './exegetical-store';
 
 const STRINGS = {
   title: (entry: LexicalEntry, sense: number | undefined) =>
@@ -258,43 +252,20 @@ export function entryWordsInVerse(verse: number): WordLocation[] {
   });
 }
 
-/** The Dictionary's words through the chapter: each verse's {@link entryWordsInVerse}, in order. */
-function dictionaryWords(): WordLocation[] {
-  return SOURCE_VERSES.flatMap(({ verse }) => entryWordsInVerse(verse));
-}
-
 /**
  * The project text's highlight of one sense's Genesis 1 occurrences, or of all of an entry's
  * senses, with the rendering of each marked in the draft (`verses`). The Dictionary tab lists them
  * in its drawer while it shows.
  *
- * `word` is the word the Dictionary shows the entry for: its occurrence is the selected match, and
- * Previous and Next step from it through the Dictionary's words (selecting each in the Dictionary
- * tab), showing all of the next word's senses.
+ * `word` is the word the Dictionary shows the entry for: its occurrence is the selected match. The
+ * bar has no Previous or Next: the Dictionary tab is where another word is chosen.
  */
 export function occurrencesHighlight(
   lemmaId: string,
   sense: number | undefined,
-  show: (highlight: EditorHighlight) => void,
   verses: readonly string[],
   word: WordLocation | undefined,
 ): EditorHighlight {
-  const words = dictionaryWords();
-  const at = word
-    ? words.findIndex(
-        (candidate) =>
-          candidate.verse === word.verse && wordAt(candidate)?.lemmaId === wordAt(word)?.lemmaId,
-      )
-    : -1;
-  const neighbour = (by: number) => {
-    const target = at < 0 ? undefined : words[at + by];
-    const targetLemmaId = wordAt(target)?.lemmaId;
-    if (!target || !targetLemmaId) return undefined;
-    return () => {
-      selectWord(target);
-      show(occurrencesHighlight(targetLemmaId, undefined, show, verses, target));
-    };
-  };
   const listed = listedChapterOccurrences(lemmaId, sense);
   const matches = listed.map((occurrence) => {
     const text = verses[occurrence.verse - 1] ?? '';
@@ -309,16 +280,6 @@ export function occurrencesHighlight(
       )
     : -1;
   return {
-    previous: {
-      label: 'Previous word',
-      onSelect: neighbour(-1),
-      disabledReason: 'This is the first word with an entry in Genesis 1',
-    },
-    next: {
-      label: 'Next word',
-      onSelect: neighbour(1),
-      disabledReason: 'This is the last word with an entry in Genesis 1',
-    },
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
     title: occurrencesTitle(lemmaId, sense),

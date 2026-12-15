@@ -6,7 +6,7 @@
  */
 import { Badge, Button, Separator } from 'platform-bible-react';
 import { ListTree } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import {
   cardSelectionClassName,
   useCardSelection,
@@ -108,8 +108,7 @@ function SenseCard({
       aria-pressed={selection === 'active'}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else
-          showHighlight(occurrencesHighlight(lemmaId, sense, showHighlight, verses, selectedWord));
+        else showHighlight(occurrencesHighlight(lemmaId, sense, verses, selectedWord));
       }}
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
     >
@@ -153,10 +152,7 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
       className={`tw:h-7 ${cardSelectionClassName(selection)}`}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else
-          showHighlight(
-            occurrencesHighlight(lemmaId, undefined, showHighlight, verses, selectedWord),
-          );
+        else showHighlight(occurrencesHighlight(lemmaId, undefined, verses, selectedWord));
       }}
     >
       <ListTree className="tw:size-4" />
@@ -229,6 +225,16 @@ export function ExegeticalDictionaryPanel() {
   // The occurrences the project text highlights, listed in a drawer over the tab.
   const listed =
     highlight?.owner === 'exegetical' ? parseOccurrencesCardId(highlight.cardId) : undefined;
+  // Choosing another word closes the drawer and the highlight: they list the previous word's
+  // occurrences.
+  const wordKey = selectedWord ? `${selectedWord.verse}:${selectedWord.index}` : undefined;
+  const shownWordKey = useRef(wordKey);
+  const isListing = !!listed;
+  useEffect(() => {
+    if (shownWordKey.current === wordKey) return;
+    shownWordKey.current = wordKey;
+    if (isListing) showProjectText();
+  }, [wordKey, isListing, showProjectText]);
   return (
     <div className="tw:relative tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       {selectedWord && <VerseWords selected={selectedWord} />}
