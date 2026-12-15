@@ -411,8 +411,9 @@ ruling the pod changed is recorded as the pod's answer. Iterate on changes. Deci
 their behalf. Last, once sign-off and any changes are done: where the folder's rules say to commit
 and push, commit the files this run wrote and push, once (Step 1).
 
-Once nothing more reads the PRD, delete that saved copy with a plain `rm <file>` and say in one
-line that it was removed.
+Once nothing more reads the PRD, delete the temporary copy this run saved from a page link in
+Step 1 (a plain `rm <file>`) and say in one line that it was removed. Never delete a file the user
+supplied as the PRD.
 
 ## Step 8: Tickets (optional)
 
