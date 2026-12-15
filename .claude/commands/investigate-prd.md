@@ -275,10 +275,11 @@ shapes the list; the sign-off is the final call (see Step 7).
 context, a real trade-off — belong in this repo's
 [Architecture-Decisions.md](../../.context/standards/Architecture-Decisions.md), as its own rules
 say. Propose the entry; on the pod's yes, write it into the notes folder as
-`<YYYY-MM-DD>-proposed-architecture-decision.md`, for the pod to land through a normal pull request —
+`<YYYY-MM-DD>-proposed-adr-<slug>.md` (one file per proposal), for the pod to land through a normal
+pull request —
 never into this repo's checkout. A finding that the bundled Paratext 9 inventory
 (`.context/research/paratext-9-features/`) is wrong or thin goes the same way: propose the
-correction.
+correction, written on a yes as `<YYYY-MM-DD>-proposed-pt9-inventory-<topic>.md`.
 
 ## Step 6: Write the kickoff file and the APM questionnaire
 
@@ -397,7 +398,8 @@ pod's own: they change them freely.
 On sign-off, set the
 `Status:` line and move the signed-off rulings from **Open** to **Implementation decisions**; a
 ruling the pod changed is recorded as the pod's answer. Iterate on changes. Decide nothing on
-their behalf.
+their behalf. Last, once sign-off and any changes are done: where the folder's rules say to commit
+and push, commit the files this run wrote and push, once (Step 1).
 
 ## Step 8: Tickets (optional)
 
