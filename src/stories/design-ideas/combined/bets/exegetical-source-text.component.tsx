@@ -25,7 +25,7 @@ import {
   ToggleGroupItem,
 } from 'platform-bible-react';
 import { ChevronDown, EllipsisVertical, X } from 'lucide-react';
-import { Fragment, type KeyboardEvent, type ReactNode, useState } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import {
   COMBINED_BOOK,
   COMBINED_BOOK_NAME,
@@ -196,7 +196,7 @@ function EnglishLine({
   );
 }
 
-type Layout = 'sideBySide' | 'inline';
+export type Layout = 'sideBySide' | 'inline';
 
 /** A word's key while hovered: its source word and English counterpart share it. */
 const hoverKey = (verse: number, index: number) => `${verse}-${index}`;
@@ -448,7 +448,7 @@ function HoverStatus({ hot }: { hot: string | undefined }) {
   );
 }
 
-function CopyrightDialog({
+export function CopyrightDialog({
   isOpen,
   onOpenChange,
 }: {
@@ -472,28 +472,100 @@ function CopyrightDialog({
   );
 }
 
-/**
- * `columnViewItems`: entries at the top of ⋮ View options for what the column shows.
- * `columnBottomViewItems`: entries at its bottom, just above Copyright information.
- */
-export function ExegeticalSourceTextPanel({
-  columnViewItems,
-  columnBottomViewItems,
-}: {
-  columnViewItems?: ReactNode;
-  columnBottomViewItems?: ReactNode;
-}) {
-  const [shown, setShown] = useState<Shown>('both');
+/** How the source text shows: its layout, role colours and legend; kept by the column. */
+export type SourceViewOptions = {
+  layout: Layout;
+  setLayout: (layout: Layout) => void;
+  isColouredByRole: boolean;
+  setIsColouredByRole: (isColoured: boolean) => void;
+  isLegendShown: boolean;
+  setIsLegendShown: (isShown: boolean) => void;
+};
+
+export function useSourceViewOptions(): SourceViewOptions {
   const [layout, setLayout] = useState<Layout>('sideBySide');
   const [isColouredByRole, setIsColouredByRole] = useState(true);
   const [isLegendShown, setIsLegendShown] = useState(true);
-  const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
-  const [hot, setHot] = useState<string | undefined>(undefined);
-  const { selectedWord } = useExegeticalState();
-  const isSideBySide = layout === 'sideBySide';
+  return useMemo(
+    () => ({
+      layout,
+      setLayout,
+      isColouredByRole,
+      setIsColouredByRole,
+      isLegendShown,
+      setIsLegendShown,
+    }),
+    [layout, isColouredByRole, isLegendShown],
+  );
+}
+
+/** The ⋮ menu entries for the source text: its layout, then role colours and the legend. */
+export function SourceViewItems({ options }: { options: SourceViewOptions }) {
+  const isSideBySide = options.layout === 'sideBySide';
   let legendDisabledReason: string | undefined;
   if (!isSideBySide) legendDisabledReason = STRINGS.needsSideBySide;
-  else if (!isColouredByRole) legendDisabledReason = STRINGS.needsColourByRole;
+  else if (!options.isColouredByRole) legendDisabledReason = STRINGS.needsColourByRole;
+  return (
+    <>
+      <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={options.layout}
+        onValueChange={(value) => {
+          if (value === 'sideBySide' || value === 'inline') options.setLayout(value);
+        }}
+      >
+        <DropdownMenuRadioItem value="sideBySide">{STRINGS.sideBySide}</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="inline">{STRINGS.inline}</DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
+      {/* Each span carries its item's reason while the item is disabled. */}
+      <span className="tw:block" title={isSideBySide ? undefined : STRINGS.needsSideBySide}>
+        <DropdownMenuCheckboxItem
+          checked={options.isColouredByRole}
+          disabled={!isSideBySide}
+          onCheckedChange={(checked) => options.setIsColouredByRole(checked === true)}
+        >
+          {STRINGS.colourByRole}
+        </DropdownMenuCheckboxItem>
+      </span>
+      <span className="tw:block" title={legendDisabledReason}>
+        <DropdownMenuCheckboxItem
+          checked={options.isLegendShown}
+          disabled={legendDisabledReason !== undefined}
+          onCheckedChange={(checked) => options.setIsLegendShown(checked === true)}
+        >
+          {STRINGS.showLegend}
+        </DropdownMenuCheckboxItem>
+      </span>
+    </>
+  );
+}
+
+/** The ⋮ menu's last entry, after its separator; it opens {@link CopyrightDialog}. */
+export function CopyrightItem({ onOpen }: { onOpen: () => void }) {
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={onOpen}>{STRINGS.copyright}</DropdownMenuItem>
+    </>
+  );
+}
+
+type ExegeticalSourceTextPanelProps = {
+  options: SourceViewOptions;
+  /**
+   * The panel's own ⋮ View options: the column's entries around the source text's, then Copyright
+   * information. Undefined when the column carries the menu itself (as tabs).
+   */
+  menu?: { topItems: ReactNode; bottomItems: ReactNode; onCopyright: () => void };
+};
+
+export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTextPanelProps) {
+  const [shown, setShown] = useState<Shown>('both');
+  const [hot, setHot] = useState<string | undefined>(undefined);
+  const { selectedWord } = useExegeticalState();
+  const { isColouredByRole, isLegendShown, setIsLegendShown } = options;
+  const isSideBySide = options.layout === 'sideBySide';
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <style>{ROLE_CSS}</style>
@@ -552,57 +624,27 @@ export function ExegeticalSourceTextPanel({
             </span>
           </DropdownMenuContent>
         </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="tw:ms-auto tw:size-8"
-              aria-label={STRINGS.viewOptions}
-              title={STRINGS.viewOptions}
-            >
-              <EllipsisVertical className="tw:size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {columnViewItems}
-            <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={layout}
-              onValueChange={(value) => {
-                if (value === 'sideBySide' || value === 'inline') setLayout(value);
-              }}
-            >
-              <DropdownMenuRadioItem value="sideBySide">{STRINGS.sideBySide}</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="inline">{STRINGS.inline}</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            {/* Each span carries its item's reason while the item is disabled. */}
-            <span className="tw:block" title={isSideBySide ? undefined : STRINGS.needsSideBySide}>
-              <DropdownMenuCheckboxItem
-                checked={isColouredByRole}
-                disabled={!isSideBySide}
-                onCheckedChange={(checked) => setIsColouredByRole(checked === true)}
+        {menu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="tw:ms-auto tw:size-8"
+                aria-label={STRINGS.viewOptions}
+                title={STRINGS.viewOptions}
               >
-                {STRINGS.colourByRole}
-              </DropdownMenuCheckboxItem>
-            </span>
-            <span className="tw:block" title={legendDisabledReason}>
-              <DropdownMenuCheckboxItem
-                checked={isLegendShown}
-                disabled={legendDisabledReason !== undefined}
-                onCheckedChange={(checked) => setIsLegendShown(checked === true)}
-              >
-                {STRINGS.showLegend}
-              </DropdownMenuCheckboxItem>
-            </span>
-            {columnBottomViewItems}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setIsCopyrightOpen(true)}>
-              {STRINGS.copyright}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+                <EllipsisVertical className="tw:size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {menu.topItems}
+              <SourceViewItems options={options} />
+              {menu.bottomItems}
+              <CopyrightItem onOpen={menu.onCopyright} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       {isSideBySide && isColouredByRole && isLegendShown && (
         <Legend onHide={() => setIsLegendShown(false)} />
@@ -621,7 +663,6 @@ export function ExegeticalSourceTextPanel({
       ) : (
         <Inline shown={shown} pickedWord={selectedWord} />
       )}
-      <CopyrightDialog isOpen={isCopyrightOpen} onOpenChange={setIsCopyrightOpen} />
     </div>
   );
 }

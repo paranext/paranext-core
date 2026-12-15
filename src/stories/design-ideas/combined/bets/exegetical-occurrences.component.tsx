@@ -1,11 +1,10 @@
 /**
  * The occurrences of a sense, or of every sense of an entry, as the Exegetical research bet shows
- * them in the project window: each verse of the project's draft with the rendering of the Hebrew
- * word marked, and the word itself. Clicking a Genesis 1 occurrence goes to that verse in the
- * project text.
+ * them in a drawer beside the project text: each verse of the project's draft with the rendering of
+ * the Hebrew word marked, and the word itself. Clicking a Genesis 1 occurrence shows that verse in
+ * the project text, with the drawer still open and the occurrence selected in it.
  */
-import { Badge, Button, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
-import { ArrowLeft } from 'lucide-react';
+import { Badge, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
 import { type EditorTakeover, useCombinedEditor } from '../combined-editor.context';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
@@ -34,7 +33,6 @@ const STRINGS = {
   sampleNote:
     'Sample data: only Genesis 1:1–5, 21 and 26–27 are tagged; other books show a few illustrative verses.',
   goToVerse: 'Show this verse in the project text',
-  backToOccurrences: 'Back to occurrences',
 };
 
 const cardIdFor = (lemmaId: string, sense: number | undefined) =>
@@ -60,16 +58,7 @@ function HebrewForm({ occurrence }: { occurrence: ChapterOccurrence }) {
 }
 
 /** Shown under the verse while the project text is focused on one occurrence. */
-function FocusNote({
-  lemmaId,
-  sense,
-  occurrence,
-}: {
-  lemmaId: string;
-  sense: number | undefined;
-  occurrence: ChapterOccurrence;
-}) {
-  const { showTakeover } = useCombinedEditor();
+function FocusNote({ lemmaId, occurrence }: { lemmaId: string; occurrence: ChapterOccurrence }) {
   const entry = LEXICON[lemmaId];
   return (
     <span className="tw:flex tw:items-center tw:gap-3 tw:rounded-lg tw:border tw:bg-muted/40 tw:px-3 tw:py-2">
@@ -83,14 +72,6 @@ function FocusNote({
           entry.senses[occurrence.word.sense - 1]?.gloss ?? '',
         )}
       </span>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => showTakeover(occurrencesTakeover(lemmaId, sense, showTakeover))}
-      >
-        <ArrowLeft className="tw:size-4" />
-        {STRINGS.backToOccurrences}
-      </Button>
     </span>
   );
 }
@@ -104,19 +85,28 @@ function ChapterOccurrenceRow({
   sense: number | undefined;
   occurrence: ChapterOccurrence;
 }) {
-  const { verses, showFocus } = useCombinedEditor();
+  const { verses, focus, showFocus } = useCombinedEditor();
   const text = verses[occurrence.verse - 1] ?? '';
   const range = occurrence.word.draft ? findPhrase(text, occurrence.word.draft) : undefined;
+  const cardId = cardIdFor(lemmaId, sense);
+  // The row whose verse shows in the text beside the drawer: its focus is this card's, on this
+  // verse, with this occurrence's words marked (a verse can hold two occurrences).
+  const isSelected =
+    focus?.owner === 'exegetical' &&
+    focus.cardId === cardId &&
+    focus.range.start === occurrence.verse &&
+    (focus.marks?.[0]?.start ?? -1) === (range?.start ?? -1);
   return (
     <li>
       <button
         type="button"
         title={STRINGS.goToVerse}
+        aria-current={isSelected || undefined}
         onClick={() =>
           showFocus({
             owner: 'exegetical',
-            // The takeover's card, so the sense stays the selected card while the verse shows.
-            cardId: cardIdFor(lemmaId, sense),
+            // The drawer's card, so the sense stays the selected card while the verse shows.
+            cardId,
             range: { start: occurrence.verse, end: occurrence.verse },
             marks: range
               ? [
@@ -127,11 +117,13 @@ function ChapterOccurrenceRow({
                   },
                 ]
               : [],
-            annotation: <FocusNote lemmaId={lemmaId} sense={sense} occurrence={occurrence} />,
+            annotation: <FocusNote lemmaId={lemmaId} occurrence={occurrence} />,
             endsOnClick: 'anywhere',
           })
         }
-        className="tw:flex tw:w-full tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 tw:text-start tw:hover:bg-muted/60"
+        className={`tw:flex tw:w-full tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 tw:text-start ${
+          isSelected ? 'tw:bg-muted tw:ring-1 tw:ring-ring/60' : 'tw:hover:bg-muted/60'
+        }`}
       >
         <span className="tw:w-20 tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground">
           {verseRef(occurrence.verse)}
@@ -258,7 +250,7 @@ function ScopeToggle() {
   );
 }
 
-/** The project window's takeover for one sense of an entry, or for all of them. */
+/** The project window's occurrences drawer for one sense of an entry, or for all of them. */
 export function occurrencesTakeover(
   lemmaId: string,
   sense: number | undefined,
@@ -288,6 +280,7 @@ export function occurrencesTakeover(
     }),
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
+    presentation: 'drawer',
     title: STRINGS.title(LEXICON[lemmaId], sense),
     actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },

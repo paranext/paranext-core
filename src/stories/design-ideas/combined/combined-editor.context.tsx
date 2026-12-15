@@ -9,8 +9,9 @@
  *   verse outside the card's range, marks the card's words, and may show a block under the range's
  *   last verse (the Checking Assistant's question). Find and the Checking Assistant use this.
  * - **Takeover** ({@link EditorTakeover}): the editor shows other content in place of the project text
- *   — occurrences of a sense, an earlier version — under a bar with a close button that brings the
- *   project text back.
+ *   — an earlier version — under a bar with a close button that brings the project text back. A
+ *   takeover can instead be a drawer at the editor's end, beside the text (occurrences of a sense
+ *   or a term): its owner's focus then shows in the text while the drawer stays open.
  *
  * Either way, once the editor is back to plain project text the card stays marked as the last one
  * selected (a muted background, {@link cardSelectionClassName}), so the user can see where they
@@ -64,6 +65,11 @@ export type EditorFocus = {
   /** Shown as a block under the range's last verse (the Checking Assistant's question). */
   annotation?: ReactNode;
   /**
+   * Set by {@link CombinedEditorState.hideFocusAnnotation}: the annotation is closed while the
+   * focus, its marks and its bar stay. The next focus shown starts with its annotation again.
+   */
+  isAnnotationHidden?: boolean;
+  /**
    * Controls for a bar at the top of the project editor while the focus shows, as a takeover has
    * (such as Previous and Next): they stay put however tall the annotation is. The bar ends with a
    * button back to the project text.
@@ -92,10 +98,21 @@ export type TakeoverStep = {
   disabledReason?: string;
 };
 
-/** Other content replaces the project text until closed. */
+/**
+ * Other content replaces the project text until closed: covering it, or in a drawer beside it (see
+ * {@link EditorTakeover.presentation}).
+ */
 export type EditorTakeover = {
   owner: BetId;
   cardId: string;
+  /**
+   * `'cover'` (the default) shows the content in the project text's place. `'drawer'` shows it in a
+   * panel at the editor's end with the text still beside it, so the user can move between a list
+   * and the text: a focus from the same bet then shows in the text without closing the drawer. A
+   * column too narrow for both shows the drawer as a cover, and a focus over it with a bar back to
+   * it.
+   */
+  presentation?: 'cover' | 'drawer';
   /** The bar's heading, e.g. "Occurrences of ‘create’ (sense 1)". */
   title: ReactNode;
   /** Optional controls at the bar's end, before its close button. */
@@ -154,8 +171,18 @@ type CombinedEditorState = {
   takeover: EditorTakeover | undefined;
   showFocus: (focus: EditorFocus) => void;
   showTakeover: (takeover: EditorTakeover) => void;
-  /** Back to plain project text: ends the focus or the takeover, keeping its card as the last one. */
+  /** Back to plain project text: ends the focus and the takeover, keeping the card as the last one. */
   showProjectText: () => void;
+  /**
+   * Ends the focus only, as a click in the text or the focus bar's Close does: a drawer stays open.
+   * With no drawer it is the same as {@link CombinedEditorState.showProjectText}.
+   */
+  endFocus: () => void;
+  /**
+   * Closes the focus's annotation only, as a card's own close button does: the marks, the dimming
+   * and the bar stay, so its Previous and Next still work.
+   */
+  hideFocusAnnotation: () => void;
   /** The card each bet had selected when the editor last went back to project text. */
   lastCardIds: Partial<Record<BetId, string>>;
   /** Forgets a bet's last card, as when its results change and the card is gone. */
@@ -384,9 +411,13 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       if (isRefused(next.owner)) return;
       // A card from another bet replaces this one: the replaced card stays marked as last.
       if (focus && focus.owner !== next.owner) remember(focus);
-      if (takeover) remember(takeover);
-      setTakeover(undefined);
-      setFocus(next);
+      // The bet's own drawer stays open beside its focus; anything else gives way to it.
+      const isKeptDrawer = takeover?.presentation === 'drawer' && takeover.owner === next.owner;
+      if (takeover && !isKeptDrawer) {
+        remember(takeover);
+        setTakeover(undefined);
+      }
+      setFocus({ ...next, isAnnotationHidden: false });
       setLocation({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: next.range.start });
       setTitleBarRequest({
         book: COMBINED_BOOK,
@@ -413,6 +444,16 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     setFocus(undefined);
     setTakeover(undefined);
   }, [focus, takeover, remember, isRefused]);
+  const endFocus = useCallback(() => {
+    if (!focus) return;
+    if (isRefused()) return;
+    remember(focus);
+    setFocus(undefined);
+  }, [focus, remember, isRefused]);
+  const hideFocusAnnotation = useCallback(
+    () => setFocus((current) => current && { ...current, isAnnotationHidden: true }),
+    [],
+  );
   const forgetLastCard = useCallback(
     (owner: BetId) =>
       setLastCardIds((ids) => {
@@ -436,6 +477,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       showFocus,
       showTakeover,
       showProjectText,
+      endFocus,
+      hideFocusAnnotation,
       lastCardIds,
       forgetLastCard,
       location,
@@ -463,6 +506,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       showFocus,
       showTakeover,
       showProjectText,
+      endFocus,
+      hideFocusAnnotation,
       lastCardIds,
       forgetLastCard,
       location,

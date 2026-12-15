@@ -3,7 +3,7 @@
  * question.
  *
  * - A thread: its header with "Open" (moves it to the thread dialog), every comment (a conflict's
- *   choice in the first), and a reply box with Assign to and Save / Save and resolve. The anchored
+ *   choice in the first), and a reply box with Assign to and Save and resolve / Save. The anchored
  *   words are not quoted again (the text above shows them); when the verse has changed since the
  *   comment was made, "Show original text" reveals them as they were.
  * - A new comment: its tag, a comment box, Assign to, Cancel and Save.
@@ -51,6 +51,7 @@ const STRINGS = {
   comment: 'Comment',
   cancel: 'Cancel',
   alreadyResolved: 'This comment is already resolved.',
+  conflictResolve: 'A conflict is resolved by choosing which change to keep.',
   restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
   showOriginal: 'Show original text',
   originalText: 'Original text:',
@@ -175,6 +176,7 @@ export function InTextNewCommentCard() {
           </Button>
           <SaveSplit
             isSmall
+            isResolveFirst={false}
             saveReason={emptyReason}
             resolveReason={emptyReason}
             onSave={() => actions.saveNew(false)}
@@ -187,7 +189,7 @@ export function InTextNewCommentCard() {
 }
 
 export function InTextThreadCard({ threadId }: { threadId: string }) {
-  const { verses, showProjectText } = useCombinedEditor();
+  const { verses, hideFocusAnnotation } = useCombinedEditor();
   const live = useCommentsLive();
   // Which thread's original text is shown; each thread starts with it hidden.
   const [originalShownFor, setOriginalShownFor] = useState<string>();
@@ -202,6 +204,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
   const isHeld = hasText || !!live.edit;
   let resolveReason: string | undefined;
   if (isResolved) resolveReason = STRINGS.alreadyResolved;
+  else if (thread.type === 'Conflict') resolveReason = STRINGS.conflictResolve;
   else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
   const isOriginalShown = originalShownFor === thread.id;
   /** Picking a tag for the reply puts its template in an untouched reply box. */
@@ -260,7 +263,7 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
               aria-label={STRINGS.close}
               title={STRINGS.close}
               disabled={isHeld}
-              onClick={showProjectText}
+              onClick={hideFocusAnnotation}
             >
               <X className="tw:size-4" />
             </Button>

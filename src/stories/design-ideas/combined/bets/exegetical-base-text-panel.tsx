@@ -61,7 +61,9 @@ export function BaseTextPanel({
               className="tw:min-w-0 tw:gap-1 tw:px-2.5"
               aria-label={STRINGS.changeBaseText(text.name)}
             >
-              <span className="tw:truncate">{text.name}</span>
+              <span className="tw:truncate">
+                {text.name} - {text.fullName}
+              </span>
               <ChevronDown className="tw:size-4 tw:shrink-0" />
             </Button>
           </DropdownMenuTrigger>

@@ -1,9 +1,9 @@
 /**
- * A Biblical term's occurrences, shown in the project editor's place: each verse of the chapter
- * that has the term, with its status (rendering found, missing, or denied), its reference and its
- * text with the renderings marked. Words selected in a verse can be added as a rendering, and a
- * missing verse can be denied as not needing the term. Right-clicking a verse inserts a note on it,
- * or shows its comments, in Comments.
+ * A Biblical term's occurrences, shown in a drawer beside the project text: each verse of the
+ * chapter that has the term, with its status (rendering found, missing, or denied), its reference
+ * and its text with the renderings marked. Words selected in a verse can be added as a rendering,
+ * and a missing verse can be denied as not needing the term. Right-clicking a verse inserts a note
+ * on it, or shows its comments, in Comments.
  */
 import {
   Badge,
@@ -14,7 +14,7 @@ import {
   ContextMenuTrigger,
   sonner,
 } from 'platform-bible-react';
-import { ArrowLeft, Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
+import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
@@ -25,7 +25,6 @@ import {
   findTerm,
   occurrenceStatus,
   openVerseComments,
-  requestOpenTerm,
   termCounts,
   termsStore,
   type TermsSnapshot,
@@ -53,7 +52,6 @@ const STRINGS = {
   markedDenied: '{ref} marked as not needing “{gloss}”.',
   noLongerDenied: '{ref} no longer denied.',
   goToVerse: 'Show {ref} in the text',
-  backToOccurrences: 'Back to occurrences',
   help:
     'Click a verse to select it, or use the arrow keys. Select words in a verse, then Add ' +
     'rendering. A red cross marks a verse with no rendering; click it to deny that the verse ' +
@@ -110,7 +108,7 @@ export function addPendingRendering(snap: TermsSnapshot, termId: string) {
   sonner(fill(STRINGS.renderingAdded, { text, gloss: term.gloss }));
 }
 
-/** The takeover bar's heading for a term. */
+/** The occurrences drawer's heading for a term. */
 export function OccurrencesTitle({ termId }: { termId: string }) {
   const term = findTerm(termId);
   if (!term) return undefined;
@@ -125,8 +123,8 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
 }
 
 /**
- * Approve guessed renderings (while the term has guesses) and Add rendering, at the end of the
- * takeover bar before its close button.
+ * Approve guessed renderings (while the term has guesses) and Add rendering, in the occurrences
+ * drawer's header.
  */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();
@@ -188,8 +186,8 @@ function selectedVerseWords(): string {
 }
 
 /**
- * Shown under the verse while the project text is focused on one occurrence: the term, the verse's
- * status (with the deny control while no rendering is found) and Back to occurrences.
+ * Shown under the verse while the project text is focused on one occurrence: the term and the
+ * verse's status, with the deny control while no rendering is found.
  */
 function TermFocusNote({ termId, verse }: { termId: string; verse: number }) {
   const { verses } = useCombinedEditor();
@@ -234,17 +232,6 @@ function TermFocusNote({ termId, verse }: { termId: string; verse: number }) {
         {term.transliteration} · {term.gloss}
         {status === 'denied' && ` · ${STRINGS.deniedTag}`}
       </span>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={(event) => {
-          event.stopPropagation();
-          requestOpenTerm(termId);
-        }}
-      >
-        <ArrowLeft className="tw:size-4" />
-        {STRINGS.backToOccurrences}
-      </Button>
     </span>
   );
 }
@@ -296,8 +283,9 @@ export function BiblicalTermOccurrences({
   };
 
   /**
-   * Drills into the project text, as the dictionary's occurrences do: the verse in context with the
-   * renderings marked, and a note under it with the term, the verse's status and the way back.
+   * Drills into the project text beside the drawer, as the dictionary's occurrences do: the verse
+   * in context with the renderings marked, and a note under it with the term and the verse's
+   * status.
    */
   const drillIn = (verse: number) => {
     if (!canDrillIn) return;

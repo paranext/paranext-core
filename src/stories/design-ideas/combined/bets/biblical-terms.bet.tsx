@@ -22,11 +22,12 @@ export const biblicalTermsBet: CombinedBet = {
     'rendering discussion in a comment dialog and Edit opens Edit renderings: text buttons under ' +
     'the selected term in a narrow column, icon buttons at the start of each row in the table ' +
     '(the comment icon is filled when the term has comments). Click a term (or use the arrow ' +
-    'keys and Enter) to see its verses where the project text was; click it again, press Escape or ' +
-    'use Close occurrences to return. In the occurrences, select words in a verse and click Add ' +
+    'keys and Enter) to see its verses in a drawer beside the project text (in place of the text ' +
+    'when the middle column is narrower than 640px); click it again, press Escape or use the ' +
+    'drawer’s Close to return. In the occurrences, select words in a verse and click Add ' +
     'rendering, approve a term’s guessed renderings (try “day” or “bless”), click a red cross to ' +
     'deny that a verse needs the term (try “living creature” and “earth, land”), or click a ' +
-    'verse to see it in the project text, with Back to occurrences under it. Widen the right-hand column past 560px to see the terms as a ' +
+    'verse to see it in the project text, with the drawer still open beside it. Widen the right-hand column past 560px to see the terms as a ' +
     'table. Right-clicking a verse in the occurrences opens Comments on that verse.',
   tabs: [
     {

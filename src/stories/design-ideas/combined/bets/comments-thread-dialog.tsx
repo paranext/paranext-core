@@ -8,7 +8,7 @@
  * The body scrolls: the thread's anchored words in context (the text is behind the dialog), the
  * original text when the verse has changed, every comment and a conflict's choice, the words a
  * reattach moves it to, and the reply. The footer has Unresolve (a resolved thread), Assign to,
- * Close and Save / Save and resolve. The reply is the same draft the thread's card in the text
+ * Close and Save and resolve / Save. The reply is the same draft the thread's card in the text
  * uses, so it holds the editor where it is until it is saved or discarded; closing with one asks to
  * keep editing or discard it.
  */
@@ -83,6 +83,7 @@ const STRINGS = {
   comment: 'Comment',
   close: 'Close',
   alreadyResolved: 'This comment is already resolved.',
+  conflictResolve: 'A conflict is resolved by choosing which change to keep.',
   restricted: (tag: string) => `Only the comment’s creator can resolve a “${tag}” comment.`,
   discardLabel: 'Discard',
   newComment: 'New comment',
@@ -199,6 +200,7 @@ export function CommentThreadDialog({
   let resolveReason: string | undefined;
   if (isNew) resolveReason = saveReason;
   else if (isResolved) resolveReason = STRINGS.alreadyResolved;
+  else if (thread.type === 'Conflict') resolveReason = STRINGS.conflictResolve;
   else if (!canResolve(thread)) resolveReason = STRINGS.restricted(tagOf(thread.tagId).name);
   let reattachReason: string | undefined;
   if (thread.type === 'Conflict') reattachReason = STRINGS.reattachConflict;
@@ -482,6 +484,7 @@ export function CommentThreadDialog({
                 {STRINGS.close}
               </Button>
               <SaveSplit
+                isResolveFirst={!isNew}
                 saveReason={saveReason}
                 resolveReason={resolveReason}
                 onSave={() => onSave(false)}

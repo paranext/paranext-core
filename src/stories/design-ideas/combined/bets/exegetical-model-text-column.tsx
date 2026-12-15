@@ -25,7 +25,14 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { ModelTextPanel, ModelTextPanelOptionsContext } from '../../unified-designs.stories';
 import { BaseTextPanel, TextLabel } from './exegetical-base-text-panel';
 import { BASE_TEXTS } from './exegetical-base-text.data';
-import { ExegeticalSourceTextPanel } from './exegetical-source-text.component';
+import {
+  CopyrightDialog,
+  CopyrightItem,
+  ExegeticalSourceTextPanel,
+  type SourceViewOptions,
+  SourceViewItems,
+  useSourceViewOptions,
+} from './exegetical-source-text.component';
 
 const STRINGS = {
   show: 'Show',
@@ -130,6 +137,7 @@ function ReferenceTextItems({
           </DropdownMenuRadioItem>
         </span>
       </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
       <DropdownMenuCheckboxItem
         checked={areLabelsShown}
         onCheckedChange={(checked) => onLabelsShownChange(checked === true)}
@@ -144,7 +152,16 @@ function ReferenceTextItems({
  * The column's ⋮ menu, for a reference text's row when the source text above is hidden, or the tab
  * row.
  */
-function ColumnMenu(options: ColumnOptions) {
+function ColumnMenu({
+  sourceOptions,
+  onCopyright,
+  ...options
+}: ColumnOptions & {
+  /** As tabs: the source text's own entries, between the Show and the Base and Model sections. */
+  sourceOptions?: SourceViewOptions;
+  /** As tabs: adds Copyright information at the end. */
+  onCopyright?: () => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -160,7 +177,9 @@ function ColumnMenu(options: ColumnOptions) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <ColumnShowItems {...options} />
+        {sourceOptions && <SourceViewItems options={sourceOptions} />}
         <ReferenceTextItems {...options} />
+        {onCopyright && <CopyrightItem onOpen={onCopyright} />}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -189,8 +208,14 @@ function LayoutToggle({
 
 export function ExegeticalModelTextColumn() {
   const [shown, setShown] = useState<Shown>({ source: true, base: true, model: true });
-  const [referenceLayout, setReferenceLayout] = useState<ReferenceLayout>('stacked');
-  const [areLabelsShown, setAreLabelsShown] = useState(false);
+  const [referenceLayout, setReferenceLayout] = useState<ReferenceLayout>('tabs');
+  const [areLabelsShown, setAreLabelsShown] = useState(true);
+  const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
+  const sourceOptions = useSourceViewOptions();
+  const openCopyright = () => setIsCopyrightOpen(true);
+  const copyrightDialog = (
+    <CopyrightDialog isOpen={isCopyrightOpen} onOpenChange={setIsCopyrightOpen} />
+  );
   const [baseTextId, setBaseTextId] = useState(BASE_TEXTS[0].id);
   const [activeTab, setActiveTab] = useState<TextKey>('source');
 
@@ -256,10 +281,19 @@ export function ExegeticalModelTextColumn() {
     </ModelTextPanelOptionsContext.Provider>
   );
 
+  // As tabs, the tab row's ⋮ carries every view option, so the source text has no menu of its own.
   const sourcePanel = (
     <ExegeticalSourceTextPanel
-      columnViewItems={<ColumnShowItems {...options} />}
-      columnBottomViewItems={<ReferenceTextItems {...options} />}
+      options={sourceOptions}
+      menu={
+        isTabs
+          ? undefined
+          : {
+              topItems: <ColumnShowItems {...options} />,
+              bottomItems: <ReferenceTextItems {...options} />,
+              onCopyright: openCopyright,
+            }
+      }
     />
   );
 
@@ -300,7 +334,11 @@ export function ExegeticalModelTextColumn() {
             ))}
           </div>
           <div className="tw:ms-auto tw:shrink-0">
-            <ColumnMenu {...options} />
+            <ColumnMenu
+              {...options}
+              sourceOptions={shown.source ? sourceOptions : undefined}
+              onCopyright={openCopyright}
+            />
           </div>
         </div>
         {/* Every tab stays mounted, so each text keeps its own options while another shows. */}
@@ -316,6 +354,7 @@ export function ExegeticalModelTextColumn() {
             {tabPanels[key]}
           </div>
         ))}
+        {copyrightDialog}
       </div>
     );
   }
@@ -354,10 +393,13 @@ export function ExegeticalModelTextColumn() {
   // A new arrangement starts from its default sizes.
   const arrangementKey = `${TEXT_KEYS.filter((key) => shown[key]).join('+')}:${isSideBySide}`;
   return (
-    <ResizablePanelGroup key={arrangementKey} orientation="vertical" className="tw:bg-background">
-      {parts.flatMap((part, index) =>
-        index === 0 ? [part] : [<ResizableHandle key={`handle-${part.key}`} withHandle />, part],
-      )}
-    </ResizablePanelGroup>
+    <>
+      <ResizablePanelGroup key={arrangementKey} orientation="vertical" className="tw:bg-background">
+        {parts.flatMap((part, index) =>
+          index === 0 ? [part] : [<ResizableHandle key={`handle-${part.key}`} withHandle />, part],
+        )}
+      </ResizablePanelGroup>
+      {copyrightDialog}
+    </>
   );
 }

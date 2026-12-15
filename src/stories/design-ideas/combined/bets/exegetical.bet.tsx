@@ -1,9 +1,9 @@
 /**
  * The Exegetical research bet: the Source Language Tools take the top of column 1, above Model text
  * (the Hebrew of Genesis 1 beside the Berean Standard Bible), and clicking a word opens its entry
- * in column 3's Dictionary tab. Clicking a sense, or "All senses", lists its occurrences in the
- * project window, each verse of the draft with the rendering marked; clicking a Genesis 1
- * occurrence shows that verse in the project text.
+ * in column 3's Dictionary tab. Clicking a sense, or "All senses", lists its occurrences in a
+ * drawer beside the project text, each verse of the draft with the rendering marked; clicking a
+ * Genesis 1 occurrence shows that verse in the project text.
  */
 import type { CombinedBet } from '../combined-bet.model';
 import { ExegeticalDictionaryPanel } from './exegetical-dictionary.component';
@@ -29,10 +29,11 @@ export const exegeticalBet: CombinedBet = {
     'inline view and shows or hides either half of the column, and Model text picks its text ' +
     'from its dropdown. Click a Hebrew word (or its English) there: its entry opens ' +
     'in the Dictionary tab, with the senses this verse uses marked “This verse” (try רוּחַ in 1:2, ' +
-    'or יוֹם in 1:5, which uses two senses). Click a sense to list its occurrences in the project ' +
-    'window, or “All senses” to list every sense’s, grouped; switch to All books in the bar. Click ' +
-    'a Genesis 1 occurrence to see that verse in the project text. Close the list, or click into ' +
-    'the text, and the sense keeps a muted background.',
+    'or יוֹם in 1:5, which uses two senses). Click a sense to list its occurrences in a drawer ' +
+    'beside the project text, or “All senses” to list every sense’s, grouped; switch to All books ' +
+    'in the drawer’s header. Click a Genesis 1 occurrence to see that verse in the text while the ' +
+    'drawer stays open; click into the text to end that, and close the drawer to go back to the ' +
+    'text alone, where the sense keeps a muted background.',
   tabs: [
     {
       column: 'modelText',

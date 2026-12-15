@@ -1,7 +1,7 @@
 /**
  * The combined design's project text: Simple's middle column under its editor toolbar. It shows the
- * draft chapter, dimmed around an {@link EditorFocus}, or a bet's {@link EditorTakeover} in its
- * place.
+ * draft chapter, dimmed around an {@link EditorFocus}, and a bet's {@link EditorTakeover} in its
+ * place or, as a drawer, beside it.
  */
 import {
   Button,
@@ -18,6 +18,7 @@ import {
   Fragment,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -45,6 +46,7 @@ import {
   type BarTab,
   type EditorActionTarget,
   type EditorFocus,
+  type EditorTakeover,
   type TextDecoration,
   type TextMark,
   useCombinedEditor,
@@ -52,6 +54,7 @@ import {
 
 const STRINGS = {
   backToText: 'Back to text',
+  backToDrawer: 'Back to occurrences',
   close: 'Close',
   onlyGenesis: 'This sample project has text only in Genesis.',
   styleMenu: 'Styles',
@@ -307,19 +310,18 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const {
     verses,
     focus,
-    showProjectText,
+    endFocus,
     location,
     textDecorations,
     scrollRequest,
     followVerse,
     editorActions,
     isVerseSpotlit,
-    takeover,
   } = useCombinedEditor();
-  // A spotlight on the current verse dims the others, the way a focus does, while nothing else
-  // holds the editor; a dimmed verse shows undimmed under the pointer, and clicking it moves there.
-  const isSpotlightDimmed = (verse: number) =>
-    isVerseSpotlit && !focus && !takeover && verse !== location.verse;
+  // A spotlight on the current verse dims the others, the way a focus does, while no focus holds
+  // the editor (a drawer beside the text does not count); a dimmed verse shows undimmed under the
+  // pointer, and clicking it moves there.
+  const isSpotlightDimmed = (verse: number) => isVerseSpotlit && !focus && verse !== location.verse;
   const actions = Object.values(editorActions).flat();
   const actionTargetRef = useRef<EditorActionTarget | undefined>(undefined);
   const decorationsInChapter = Object.values(textDecorations)
@@ -338,7 +340,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // Bumped when the column resizes, to measure the style menu's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
   const isDraftShown = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
-  const hasStyleMenu = isDraftShown && !focus && !takeover;
+  const hasStyleMenu = isDraftShown && !focus;
   const currentParagraphIndex = DRAFT_GENESIS_1_PARAGRAPHS.findIndex(
     (paragraph) =>
       'startVerse' in paragraph &&
@@ -434,7 +436,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         <span
           data-verse={verse}
           onClick={() => {
-            if (focus && (focus.endsOnClick === 'anywhere' || isOutsideRange)) showProjectText();
+            if (focus && (focus.endsOnClick === 'anywhere' || isOutsideRange)) endFocus();
             followVerse(verse);
           }}
           className={`${poetryIndentClassName(paragraphMarker)} ${
@@ -448,7 +450,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           )}
           {renderVerse(text, marks, decorations)}{' '}
         </span>
-        {focus?.annotation && focus.range.end === verse && (
+        {focus?.annotation && !focus.isAnnotationHidden && focus.range.end === verse && (
           <div className="tw:my-3 tw:font-sans tw:text-sm tw:leading-normal">
             {focus.annotation}
           </div>
@@ -675,12 +677,12 @@ export function BarStepButton({
 }
 
 /**
- * The button at the very start of the editor bar that ends the focus or takeover: "Back to text"
- * when a takeover covers the text, "Close" when the focus shows inside it. Its text hides when the
- * bar is narrow, leaving the icon.
+ * The button at the very start of the editor bar: "Back to text" when a takeover covers the text,
+ * which ends it; "Close" when a focus shows inside the text, which ends the focus only (a drawer
+ * beside the text stays). Its text hides when the bar is narrow, leaving the icon.
  */
 function BarEndButton({ isCoveringText }: { isCoveringText: boolean }) {
-  const { showProjectText } = useCombinedEditor();
+  const { showProjectText, endFocus } = useCombinedEditor();
   const label = isCoveringText ? STRINGS.backToText : STRINGS.close;
   const Icon = isCoveringText ? ArrowLeft : X;
   return (
@@ -690,7 +692,7 @@ function BarEndButton({ isCoveringText }: { isCoveringText: boolean }) {
       className="tw:h-7 tw:shrink-0 tw:gap-1.5 tw:px-2"
       aria-label={label}
       title={label}
-      onClick={showProjectText}
+      onClick={isCoveringText ? showProjectText : endFocus}
     >
       <Icon className="tw:size-4" />
       <span className="tw:hidden tw:@lg:inline">{label}</span>
@@ -722,54 +724,171 @@ function useParagraphStyles(): ParagraphStyles {
   );
 }
 
-function ProjectTextOrTakeover() {
-  const { takeover, focus } = useCombinedEditor();
-  const styles = useParagraphStyles();
-  if (!takeover && focus?.toolbar)
+/** Below this width the project editor shows a drawer takeover over the text, as a cover. */
+const DRAWER_MIN_COLUMN_PX = 640;
+
+/**
+ * Whether the element is narrower than {@link DRAWER_MIN_COLUMN_PX}. A hidden dock tab measures 0
+ * wide: the answer then stays as it was until the tab shows again.
+ */
+function useIsNarrow(ref: RefObject<HTMLElement | null>) {
+  const [isNarrow, setIsNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    const update = (width: number) => {
+      if (width > 0) setIsNarrow(width < DRAWER_MIN_COLUMN_PX);
+    };
+    update(element.offsetWidth);
+    const observer = new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? 0));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return isNarrow;
+}
+
+/** A takeover's heading: a button to the tab it came from, or plain text. */
+function TakeoverTitle({ takeover }: { takeover: EditorTakeover }) {
+  if (takeover.openTab)
     return (
-      <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
-        <div className={BAR_CLASS_NAME}>
-          <BarEndButton isCoveringText={false} />
-          <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
-            {focus.toolbar}
-          </div>
-        </div>
-        <ChapterWithFocus styles={styles} />
-      </div>
+      <BarTitleButton tab={takeover.openTab} className="tw:text-sm tw:font-medium">
+        {takeover.title}
+      </BarTitleButton>
     );
-  if (!takeover) return <ChapterWithFocus styles={styles} />;
+  return <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{takeover.title}</div>;
+}
+
+/** A takeover's Previous and Next, where it has them. */
+function TakeoverSteps({ takeover }: { takeover: EditorTakeover }) {
+  return (
+    <>
+      {takeover.previous && (
+        <BarStepButton
+          direction="previous"
+          label={takeover.previous.label}
+          isDisabled={!takeover.previous.onSelect}
+          disabledReason={takeover.previous.disabledReason}
+          onClick={() => takeover.previous?.onSelect?.()}
+        />
+      )}
+      {takeover.next && (
+        <BarStepButton
+          direction="next"
+          label={takeover.next.label}
+          isDisabled={!takeover.next.onSelect}
+          disabledReason={takeover.next.disabledReason}
+          onClick={() => takeover.next?.onSelect?.()}
+        />
+      )}
+    </>
+  );
+}
+
+/** A takeover in the project text's place, under a bar that brings the text back. */
+function CoveringTakeover({ takeover }: { takeover: EditorTakeover }) {
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
       <div className={BAR_CLASS_NAME}>
         <BarEndButton isCoveringText />
-        {takeover.openTab ? (
-          <BarTitleButton tab={takeover.openTab} className="tw:text-sm tw:font-medium">
-            {takeover.title}
-          </BarTitleButton>
-        ) : (
-          <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{takeover.title}</div>
-        )}
+        <TakeoverTitle takeover={takeover} />
         {takeover.actions}
-        {takeover.previous && (
-          <BarStepButton
-            direction="previous"
-            label={takeover.previous.label}
-            isDisabled={!takeover.previous.onSelect}
-            disabledReason={takeover.previous.disabledReason}
-            onClick={() => takeover.previous?.onSelect?.()}
-          />
-        )}
-        {takeover.next && (
-          <BarStepButton
-            direction="next"
-            label={takeover.next.label}
-            isDisabled={!takeover.next.onSelect}
-            disabledReason={takeover.next.disabledReason}
-            onClick={() => takeover.next?.onSelect?.()}
-          />
+        <TakeoverSteps takeover={takeover} />
+      </div>
+      <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
+    </div>
+  );
+}
+
+/**
+ * A drawer takeover at the editor's end, beside the text: its header has the title and a close
+ * button, then the actions and Previous and Next on a row of their own, as the drawer is narrow.
+ */
+function TakeoverDrawer({ takeover }: { takeover: EditorTakeover }) {
+  const { showProjectText } = useCombinedEditor();
+  const hasSecondRow = !!takeover.actions || !!takeover.previous || !!takeover.next;
+  return (
+    <aside className="tw:flex tw:w-2/5 tw:max-w-[36rem] tw:min-w-[280px] tw:shrink-0 tw:flex-col tw:border-s tw:bg-background">
+      <div className="tw:@container tw:flex tw:min-h-11 tw:shrink-0 tw:flex-col tw:justify-center tw:gap-1.5 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5">
+        <div className="tw:flex tw:items-center tw:gap-2">
+          <TakeoverTitle takeover={takeover} />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="tw:size-7 tw:shrink-0"
+            aria-label={STRINGS.close}
+            title={STRINGS.close}
+            onClick={showProjectText}
+          >
+            <X className="tw:size-4" />
+          </Button>
+        </div>
+        {hasSecondRow && (
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+            {takeover.actions}
+            <div className="tw:ms-auto tw:flex tw:items-center tw:gap-2">
+              <TakeoverSteps takeover={takeover} />
+            </div>
+          </div>
         )}
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{takeover.content}</div>
+    </aside>
+  );
+}
+
+/**
+ * The project text with the focus's bar over it, a covering takeover in its place, or a drawer
+ * takeover beside it. A column too narrow for a drawer shows it as a cover; its bet's focus then
+ * shows the text instead, under a bar whose first button goes back to the drawer's content.
+ */
+function ProjectTextOrTakeover() {
+  const { takeover, focus, endFocus } = useCombinedEditor();
+  const styles = useParagraphStyles();
+  // React refs passed to DOM elements must be initialized with null, not undefined.
+  // eslint-disable-next-line no-null/no-null
+  const rootRef = useRef<HTMLDivElement>(null);
+  const isNarrow = useIsNarrow(rootRef);
+  const isDrawer = takeover?.presentation === 'drawer';
+  const coveringTakeover = takeover && (!isDrawer || (isNarrow && !focus)) ? takeover : undefined;
+  const drawer = isDrawer && !isNarrow ? takeover : undefined;
+  let bar: ReactNode;
+  if (isDrawer && isNarrow && focus)
+    bar = (
+      <div className={BAR_CLASS_NAME}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="tw:h-7 tw:shrink-0 tw:gap-1.5 tw:px-2"
+          aria-label={STRINGS.backToDrawer}
+          title={STRINGS.backToDrawer}
+          onClick={endFocus}
+        >
+          <ArrowLeft className="tw:size-4" />
+          <span className="tw:hidden tw:@lg:inline">{STRINGS.backToDrawer}</span>
+        </Button>
+        <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">{focus.toolbar}</div>
+      </div>
+    );
+  else if (focus?.toolbar)
+    bar = (
+      <div className={BAR_CLASS_NAME}>
+        <BarEndButton isCoveringText={false} />
+        <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">{focus.toolbar}</div>
+      </div>
+    );
+  return (
+    <div ref={rootRef} className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+      {coveringTakeover ? (
+        <CoveringTakeover takeover={coveringTakeover} />
+      ) : (
+        <div className="tw:flex tw:min-h-0 tw:flex-1">
+          <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col">
+            {bar}
+            <ChapterWithFocus styles={styles} />
+          </div>
+          {drawer && <TakeoverDrawer takeover={drawer} />}
+        </div>
+      )}
     </div>
   );
 }

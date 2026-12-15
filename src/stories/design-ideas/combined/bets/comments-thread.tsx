@@ -124,6 +124,7 @@ const STRINGS = {
   assignToTooltip: 'Assign this comment to a user',
   save: 'Save',
   saveAndResolve: 'Save and resolve',
+  saveKeepOpen: 'Save (keep open)',
   moreWaysToSave: 'More ways to save',
   conflictingChanges: 'Conflicting changes',
   resolvedAutomatically: ' · resolved automatically',
@@ -1204,31 +1205,50 @@ export function AssignSelect({
   );
 }
 
-/** Save, with "Save and resolve" behind its chevron; a reason disables the one it names. */
+/**
+ * "Save and resolve", with "Save" behind its chevron (or the other way round); a reason disables
+ * the one it names.
+ */
 export function SaveSplit({
   saveReason,
   resolveReason,
   onSave,
   onSaveResolve,
   isSmall = false,
+  isResolveFirst = true,
 }: {
   saveReason?: string;
   resolveReason?: string;
   onSave: () => void;
   onSaveResolve: () => void;
   isSmall?: boolean;
+  /**
+   * "Save and resolve" is the button and "Save" is behind its chevron (a reply). False keeps "Save"
+   * first (a new comment, which is not resolved as it is made).
+   */
+  isResolveFirst?: boolean;
 }) {
   const height = isSmall ? 'tw:h-7' : '';
+  // Where only resolving is refused, a plain Save: there is no other way to save to offer.
+  if (resolveReason && !saveReason && isResolveFirst)
+    return (
+      <Button size="sm" className={height} onClick={onSave}>
+        {STRINGS.save}
+      </Button>
+    );
+  const primary = isResolveFirst
+    ? { label: STRINGS.saveAndResolve, reason: resolveReason, run: onSaveResolve }
+    : { label: STRINGS.save, reason: saveReason, run: onSave };
   return (
     <div role="group" aria-label={STRINGS.save} className="tw:flex">
-      <WithReason reason={saveReason}>
+      <WithReason reason={primary.reason}>
         <Button
           size="sm"
           className={`tw:rounded-e-none ${height}`}
-          disabled={!!saveReason}
-          onClick={onSave}
+          disabled={!!primary.reason}
+          onClick={primary.run}
         >
-          {STRINGS.save}
+          {primary.label}
         </Button>
       </WithReason>
       <DropdownMenu>
@@ -1245,16 +1265,19 @@ export function SaveSplit({
           </DropdownMenuTrigger>
         </WithReason>
         <DropdownMenuContent collisionPadding={8} align="end">
-          <WithReason reason={saveReason} className="tw:block">
-            <DropdownMenuItem disabled={!!saveReason} onSelect={onSave}>
-              {STRINGS.save}
-            </DropdownMenuItem>
-          </WithReason>
-          <WithReason reason={resolveReason} className="tw:block">
-            <DropdownMenuItem disabled={!!resolveReason} onSelect={onSaveResolve}>
-              {STRINGS.saveAndResolve}
-            </DropdownMenuItem>
-          </WithReason>
+          {isResolveFirst ? (
+            <WithReason reason={saveReason} className="tw:block">
+              <DropdownMenuItem disabled={!!saveReason} onSelect={onSave}>
+                {STRINGS.saveKeepOpen}
+              </DropdownMenuItem>
+            </WithReason>
+          ) : (
+            <WithReason reason={resolveReason} className="tw:block">
+              <DropdownMenuItem disabled={!!resolveReason} onSelect={onSaveResolve}>
+                {STRINGS.saveAndResolve}
+              </DropdownMenuItem>
+            </WithReason>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

@@ -222,7 +222,7 @@ export function CheckingQuestionCard({
   store: CheckingStore;
   resultId: string;
 }) {
-  const { verses, setVerseText, showProjectText } = useCombinedEditor();
+  const { verses, setVerseText, hideFocusAnnotation } = useCombinedEditor();
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);
   const [isWhyOpen, setIsWhyOpen] = useState(false);
@@ -486,7 +486,7 @@ export function CheckingQuestionCard({
           className="tw:-my-1 tw:-me-1"
           aria-label={STRINGS.close}
           title={STRINGS.close}
-          onClick={showProjectText}
+          onClick={hideFocusAnnotation}
         >
           <X />
         </Button>
