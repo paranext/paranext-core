@@ -29,6 +29,7 @@ import {
   formatReplacementString,
   getErrorMessage,
   getProjectDisplayName,
+  getSavedProjectTitle,
   isLocalizeKey,
   isString,
   isWhiteSpace,
@@ -1072,7 +1073,7 @@ export async function formatEditorTitle(
 
 /**
  * The project name a tab title shows: the project's short name (`platform.name`), falling back to
- * the project id when the setting is unavailable.
+ * the project id when the project has none, or `undefined` when the lookup fails.
  *
  * Deliberately NOT `formatProjectName`. A tab strip is the most space-constrained surface in the
  * app, so appending the full name would push the short name — the field a Paratext user identifies
@@ -1084,18 +1085,22 @@ export async function formatEditorTitle(
  * setting feeds them; without this seam, a swap to `platform.fullName` changes every tab title and
  * no test notices.
  *
- * The id fallback covers a provider with no `platform.name` (for example a third-party provider)
- * and a failed lookup, such as a project removed while the app was closed. It uses
- * `getProjectDisplayName`'s rule, so the tab agrees with every other per-project title.
+ * The id fallback covers a provider with no `platform.name` (for example a third-party provider).
+ * It uses `getProjectDisplayName`'s rule, so the tab agrees with every other per-project title. A
+ * failed lookup, such as one made before the project's data provider is up or for a project removed
+ * while the app was closed, gives `undefined` instead, so the provider can tell it apart from a
+ * blank name and fall back to the tab's saved title (see `getSavedProjectTitle`).
+ * `formatEditorTitle` shows the id for `undefined`.
  *
  * @param papi The PAPI backend.
  * @param projectId The project whose name the tab shows.
- * @returns The project's short name, or the project id when it has none or the lookup fails.
+ * @returns The project's short name, the project id when it has none, or `undefined` when the
+ *   lookup fails.
  */
 export async function getTabTitleProjectName(
   papi: typeof PapiBackend,
   projectId: string,
-): Promise<string> {
+): Promise<string | undefined> {
   try {
     const pdp = await papi.projectDataProviders.get('platform.base', projectId);
     return getProjectDisplayName(projectId, await pdp.getSetting('platform.name'));
@@ -1103,8 +1108,59 @@ export async function getTabTitleProjectName(
     papi.logger.warn(
       `Error getting the name of project ${projectId} for its title: ${getErrorMessage(e)}`,
     );
-    return projectId;
+    return undefined;
   }
+}
+
+/**
+ * Builds the title the editor's provider gives its tab: `formatEditorTitle` with the project's name
+ * from `getTabTitleProjectName`. If that lookup fails, as it can for a tab restored before its
+ * project's data provider is up, the tab keeps the title it was saved with (see
+ * `getSavedProjectTitle`) until the web view retitles itself. The saved title can carry an out of
+ * date editable or read-only indicator until then.
+ *
+ * A title passed in the provider's options is the caller's, so it is never replaced by the saved
+ * one.
+ *
+ * @param papi The PAPI backend.
+ * @param options What to title:
+ *
+ *   - `unformattedTitle`, `projectId`, and `editability`: as `formatEditorTitle` takes them
+ *   - `savedWebView`: the saved WebView the provider received
+ *   - `isTitleFromOptions`: whether `unformattedTitle` came from the provider's options
+ *
+ * @returns The tab's title.
+ */
+export async function getEditorTabTitle(
+  papi: typeof PapiBackend,
+  {
+    unformattedTitle,
+    projectId,
+    editability,
+    savedWebView,
+    isTitleFromOptions,
+  }: {
+    unformattedTitle: string | undefined;
+    projectId: string | undefined;
+    editability: EditorTitleEditability;
+    savedWebView: Pick<SavedWebViewDefinition, 'projectId' | 'title'>;
+    isTitleFromOptions: boolean;
+  },
+): Promise<string> {
+  let couldNotReadProjectName = false;
+  const formattedTitle = await formatEditorTitle(
+    unformattedTitle,
+    projectId,
+    editability,
+    async (projectIdFormat) => {
+      const projectName = await getTabTitleProjectName(papi, projectIdFormat);
+      if (projectName === undefined) couldNotReadProjectName = true;
+      return projectName;
+    },
+    papi.localization.getLocalizedStrings,
+  );
+  if (!couldNotReadProjectName || !projectId || isTitleFromOptions) return formattedTitle;
+  return getSavedProjectTitle(savedWebView, projectId) ?? formattedTitle;
 }
 
 // #endregion Editor Title Formatting

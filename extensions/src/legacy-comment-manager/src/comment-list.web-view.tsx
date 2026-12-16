@@ -16,6 +16,7 @@ import {
 } from 'platform-bible-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  useLocalizedProjectTitle,
   useLocalizedStrings,
   useProjectData,
   useProjectDataProvider,
@@ -26,6 +27,7 @@ import {
   getProjectOpenBlockedReasonKey,
   isPlatformError,
   LegacyCommentThread,
+  LocalizeKey,
   notifyProjectOpenBlocked,
   NotifyProjectOpenBlockedDependencies,
   serialize,
@@ -75,6 +77,10 @@ import { useCommentDrafts } from './use-comment-drafts.hook';
 import { useFrozenPresetThreadIds } from './use-frozen-preset-thread-ids.hook';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import { gateCommentWriteCapabilities } from './comment-list-capability-gating.util';
+import {
+  COMMENT_LIST_TITLE_KEY,
+  COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
+} from './comment-list-title.model';
 
 const DEFAULT_LEGACY_COMMENT_THREADS: LegacyCommentThread[] = [];
 
@@ -185,11 +191,24 @@ function applyStickyHeaderScrollPadding(): void {
     document.documentElement.style.scrollPaddingTop = `${stickyHeader.getBoundingClientRect().height}px`;
 }
 
+const COMMENT_LIST_TITLE_KEYS: LocalizeKey[] = [COMMENT_LIST_TITLE_KEY];
+
 global.webViewComponent = function CommentListWebView({
   useWebViewScrollGroupScrRef,
   useWebViewState,
   projectId,
+  updateWebViewDefinition,
 }: WebViewProps) {
+  // Same replacement as the provider in `main.ts`, so the title keeps its shape
+  const [baseTitleStrings, isBaseTitleLoading] = useLocalizedStrings(COMMENT_LIST_TITLE_KEYS);
+  useLocalizedProjectTitle({
+    localizeKey: COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
+    // Holds the title until the base title it contains has loaded
+    projectId: isBaseTitleLoading ? undefined : projectId,
+    replacements: { commentListTitle: baseTitleStrings[COMMENT_LIST_TITLE_KEY] },
+    updateWebViewDefinition,
+  });
+
   const [localizedStrings] = useLocalizedStrings(
     useMemo(() => {
       return [
