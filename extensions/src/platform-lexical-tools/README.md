@@ -33,13 +33,13 @@ new commit hash (`git rev-parse <branch>` in a clone of `dependencies` prints it
 any code that needs the new database. Each branch keeps its own pin, so a database update on `main`
 does not change a release branch.
 
-If your fork keeps its own `dependencies` repo, either push paranext's pinned commit to it, or
-publish your own `lexical-db/lexical.db.xz` and `lexical-db/lexical.db.xz.sha256` and change the
-revision in your fork's `dev-packages.json` to a commit of yours. A `dependencies` repo that does
-not have the pinned commit gets a 404, which lenient mode skips, unless it is a GitHub fork of
-`paranext/dependencies`: GitHub serves any commit in a fork network from every repo in it, Git LFS
-files included, so such a fork downloads paranext's database at the pinned commit without pushing
-anything.
+The license for paranext's lexical database covers only Platform.Bible and Paratext 10. A fork must
+not reuse that database without its own license. Without a `dependencies` repo in your org, the
+download is skipped.
+
+To provide a database you are licensed to use, create a `dependencies` repo in your org with
+`lexical-db/lexical.db.xz` and `lexical-db/lexical.db.xz.sha256`, then set the revision in your
+fork's `dev-packages.json` to the commit that adds them.
 
 ### Recovering from a failed or partial download
 
