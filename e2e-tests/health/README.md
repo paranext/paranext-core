@@ -9,6 +9,31 @@ Answers three questions after every nightly end-to-end run, without anyone openi
 The nightly run as a whole cannot answer them: one failing test keeps it red, and every test that
 breaks afterwards hides behind it. So this tooling follows each test on its own.
 
+## Terms
+
+The words used here, on the board, in the Discord message and in "Working with E2E tests" in
+`.context/standards/Testing-Guide.md`:
+
+- **Nightly run**: the run of `.github/workflows/e2e-nightly.yml` that CI starts every night on
+  `main`. It runs every isolated spec, split over eight runners. This tooling reads its results.
+- **Core set**: the small selection of isolated specs that every pull request to `main` must pass,
+  as the "E2E core" check. They are listed in `e2e-tests/core-specs.txt`, plus
+  `e2e-tests/core-specs-editor.txt` when the pull request touches the Scripture editor or what it
+  saves through (`editor_paths` in `.github/workflows/test.yml`).
+- **Suspect**: a change merged between the last run a test passed in and the first run it failed
+  in, ranked by how likely it is to have broken the test (see "How suspects are ranked" below). A
+  suspect is where to look first, not proof of the cause.
+- **Group of failures**: the tests that broke in the same night, so that one change probably broke
+  them all. They share their suspects, and the board shows them together.
+- **Flaky**: a test that sometimes passes and sometimes fails without any change, such as one that
+  passed only on its retry. A flaky test is a defect, not something to re-run. What counts as
+  evidence is in "What the states mean" below.
+- **Switched off**: a test marked `test.fixme`, `test.skip` or `test.fail`, so its result does not
+  count. Not the same as a "parked" spec file, which no test configuration runs at all.
+- **Bug-fix developer**: in the team's way of working from January 2027, the one developer in each
+  build cycle who works on bug fixes; it is someone else every cycle. When no change stands out as
+  the cause of a failure, the bug-fix developer picks it up or finds someone who will.
+
 ## How it works
 
 `.github/workflows/e2e-health.yml` runs when "E2E nightly" completes, in two jobs. **Analyze** runs
