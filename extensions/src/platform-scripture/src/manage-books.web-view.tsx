@@ -372,7 +372,8 @@ const PROJECT_TYPE_LOCALIZE_KEYS: Readonly<
   Standard: '%manageBooks_projectType_Standard%',
   StudyBible: '%manageBooks_projectType_StudyBible%',
   StudyBibleAdditions: '%manageBooks_projectType_StudyBibleAdditions%',
-  TransliterationManual: '%manageBooks_projectType_TransliterationManual%',
+  // The manual transliteration type's internal value is `Transliteration`, not its enum name
+  Transliteration: '%manageBooks_projectType_TransliterationManual%',
   TransliterationWithEncoder: '%manageBooks_projectType_TransliterationWithEncoder%',
 });
 
