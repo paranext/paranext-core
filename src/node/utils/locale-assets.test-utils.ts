@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { LanguageStrings, LocalizedStringDataContribution } from 'platform-bible-utils';
+// Relative, not `@extension-host/...`: extension tests import this file, and they have no aliases
+import { TEST_EXTENSION_NAMES } from '../../extension-host/data/test-extension-names.data';
 
 // Test-only helpers for reading the localization sources the running app actually loads: the
 // platform shell's own assets in `assets/localization/` (locale files plus the `metadata.json`
@@ -22,17 +24,10 @@ const EXTENSIONS_DIR = resolve(__dirname, '../../../extensions/src');
 
 /**
  * Extensions the extension host loads only when "noisy dev mode" is enabled, so their contributions
- * never reach a production user. Mirrors `TEST_EXTENSION_NAMES` in
- * `src/extension-host/services/extension.service.ts`, matched on the manifest `name` field. Keys
- * that exist only in one of these must NOT count as shipped.
+ * never reach a production user: the extension host's `TEST_EXTENSION_NAMES`, matched on the
+ * manifest `name` field. Keys that exist only in one of these must NOT count as shipped.
  */
-export const DEV_ONLY_EXTENSION_NAMES: readonly string[] = [
-  'c-sharp-provider-test',
-  'evil',
-  'helloSomeone',
-  'helloRock3',
-  'quickVerse',
-];
+export const DEV_ONLY_EXTENSION_NAMES = TEST_EXTENSION_NAMES;
 
 /**
  * Reads and parses one JSON file, attributing a parse failure to the file that caused it. Without

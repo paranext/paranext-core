@@ -44,6 +44,8 @@ import { useOpenProjectTabs } from './hooks/use-open-project-tabs';
 import { useProjectRecencyMap } from './hooks/use-project-recency-map';
 import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
+import { isDeniedResultsUnreadableError } from './checks/denied-results-unreadable';
+import { notifyDeniedResultsUnreadable } from './denied-results-unreadable.util';
 import { useProjectOpenBlockedMessage } from './hooks/use-project-open-blocked-message';
 import { SCRIPTURE_EDITOR_WEBVIEW_TYPE } from './scripture-editor-web-view-type.const';
 import { useChecksInfo } from './use-checks-info.hook';
@@ -631,9 +633,11 @@ global.webViewComponent = function ChecksSidePanelWebView({
       } catch (error) {
         // The deny/allow buttons are fire-and-forget, so without this catch any rejection becomes
         // an unhandled promise rejection with no UI. Show the shared "editing paused" warning for a
-        // write-gate rejection during an automatic Send/Receive; log everything else (rethrowing
-        // would land in the void — no caller awaits these handlers).
+        // write-gate rejection during an automatic Send/Receive, and a warning for a corrupt
+        // denied-results list; log everything else (rethrowing would land in the void — no caller
+        // awaits these handlers).
         if (isSyncEditBlockedError(error)) notifySyncEditBlocked();
+        else if (isDeniedResultsUnreadableError(error)) notifyDeniedResultsUnreadable();
         else logger.warn(`Could not deny check result: ${getErrorMessage(error)}`);
         return false;
       }
@@ -662,9 +666,11 @@ global.webViewComponent = function ChecksSidePanelWebView({
       } catch (error) {
         // The deny/allow buttons are fire-and-forget, so without this catch any rejection becomes
         // an unhandled promise rejection with no UI. Show the shared "editing paused" warning for a
-        // write-gate rejection during an automatic Send/Receive; log everything else (rethrowing
-        // would land in the void — no caller awaits these handlers).
+        // write-gate rejection during an automatic Send/Receive, and a warning for a corrupt
+        // denied-results list; log everything else (rethrowing would land in the void — no caller
+        // awaits these handlers).
         if (isSyncEditBlockedError(error)) notifySyncEditBlocked();
+        else if (isDeniedResultsUnreadableError(error)) notifyDeniedResultsUnreadable();
         else logger.warn(`Could not allow check result: ${getErrorMessage(error)}`);
         return false;
       }

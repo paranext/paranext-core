@@ -88,6 +88,12 @@ export function formatProjectName(names: ProjectNames): string {
 }
 
 /**
+ * Built once and reused: `localeCompare` with options constructs a collator on every call, which
+ * dominates a sort over a few thousand rows.
+ */
+const shortNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+
+/**
  * Compares two project short names for display order: alphabetical, case- and accent-insensitive.
  *
  * The string-level form of {@link compareProjectsByName}, for a caller whose list rows are not
@@ -98,7 +104,7 @@ export function formatProjectName(names: ProjectNames): string {
  * @returns Negative, zero or positive, as `Array.prototype.sort` expects.
  */
 export function compareProjectShortNames(a: string, b: string): number {
-  return a.localeCompare(b, undefined, { sensitivity: 'base' });
+  return shortNameCollator.compare(a, b);
 }
 
 /**

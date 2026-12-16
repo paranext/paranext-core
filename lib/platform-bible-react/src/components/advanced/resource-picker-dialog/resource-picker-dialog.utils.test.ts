@@ -3,6 +3,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { DblResourceData, ResourceType } from 'platform-bible-utils';
 import {
   buildLanguageFilterOptions,
+  compareResourcesForPicker,
   matchesResourceType,
   partitionFilterSelection,
   useProgressiveList,
@@ -119,7 +120,7 @@ const makeItems = (count: number) => Array.from({ length: count }, (_, i) => i);
 describe('useProgressiveList', () => {
   it('returns the first pageSize items initially and reports hasMore', () => {
     const items = makeItems(120);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     expect(result.current.visibleItems).toHaveLength(50);
     expect(result.current.visibleItems[0]).toBe(0);
@@ -129,7 +130,7 @@ describe('useProgressiveList', () => {
 
   it('appends the next page when the sentinel intersects', () => {
     const items = makeItems(120);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     act(() => {
       ioCallback([{ isIntersecting: true }]);
@@ -139,28 +140,43 @@ describe('useProgressiveList', () => {
     expect(result.current.hasMore).toBe(true);
   });
 
-  it('resets to the first page when the items array reference changes', () => {
-    const first = makeItems(120);
-    const { result, rerender } = renderHook(({ items }) => useProgressiveList(items, 50), {
-      initialProps: { items: first },
-    });
+  it('resets to the first page when the reset key changes', () => {
+    const { result, rerender } = renderHook(
+      ({ items, resetKey }) => useProgressiveList(items, resetKey, 50),
+      { initialProps: { items: makeItems(120), resetKey: 'filters-a' } },
+    );
 
-    // Scroll to page 2
     act(() => {
       ioCallback([{ isIntersecting: true }]);
     });
     expect(result.current.visibleItems).toHaveLength(100);
 
-    // Simulate a filter change — new array reference
-    const second = makeItems(80);
-    rerender({ items: second });
+    rerender({ items: makeItems(80), resetKey: 'filters-b' });
 
     expect(result.current.visibleItems).toHaveLength(50);
   });
 
+  // A host that rebuilds the list on every render, or a catalog refresh, hands over a new array
+  // without the user having changed anything; snapping back to the first page would lose their place.
+  it('keeps the pages already shown when the items change but the reset key does not', () => {
+    const { result, rerender } = renderHook(
+      ({ items, resetKey }) => useProgressiveList(items, resetKey, 50),
+      { initialProps: { items: makeItems(120), resetKey: 'filters-a' } },
+    );
+
+    act(() => {
+      ioCallback([{ isIntersecting: true }]);
+    });
+    expect(result.current.visibleItems).toHaveLength(100);
+
+    rerender({ items: makeItems(119), resetKey: 'filters-a' });
+
+    expect(result.current.visibleItems).toHaveLength(100);
+  });
+
   it('sets hasMore to false and caps visibleItems at items.length when list is small', () => {
     const items = makeItems(20);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     expect(result.current.visibleItems).toHaveLength(20);
     expect(result.current.hasMore).toBe(false);
@@ -168,7 +184,7 @@ describe('useProgressiveList', () => {
 
   it('does not advance the page when the sentinel fires with isIntersecting false', () => {
     const items = makeItems(120);
-    const { result } = renderHook(() => useProgressiveList(items, 50));
+    const { result } = renderHook(() => useProgressiveList(items, 'filters', 50));
 
     act(() => {
       ioCallback([{ isIntersecting: false }]);
@@ -386,5 +402,90 @@ describe('partitionFilterSelection', () => {
 
   it('holds the whole selection when nothing is on offer', () => {
     expect(partitionFilterSelection(['Coptic'], [])).toEqual({ offered: [], held: ['Coptic'] });
+  });
+});
+
+describe('compareResourcesForPicker', () => {
+  const resource = (
+    bestLanguageName: string,
+    displayName: string,
+    fullName = 'Resource',
+  ): DblResourceData => ({
+    dblEntryUid: `uid-${bestLanguageName}-${displayName}-${fullName}`,
+    displayName,
+    fullName,
+    bestLanguageName,
+    type: 'ScriptureResource',
+    size: 1000,
+    installed: false,
+    updateAvailable: false,
+    projectId: 'prj',
+  });
+
+  const sortedShortNames = (resources: DblResourceData[]) =>
+    [...resources].sort(compareResourcesForPicker).map((r) => r.displayName);
+
+  it('orders by language first', () => {
+    expect(sortedShortNames([resource('Spanish', 'AAA'), resource('English', 'ZZZ')])).toEqual([
+      'ZZZ',
+      'AAA',
+    ]);
+  });
+
+  it('orders by short name within a language', () => {
+    expect(sortedShortNames([resource('English', 'NIV'), resource('English', 'ESV')])).toEqual([
+      'ESV',
+      'NIV',
+    ]);
+  });
+
+  it('orders by full name when language and short name tie', () => {
+    const sorted = [
+      resource('English', 'NIV', 'New International Version 2011'),
+      resource('English', 'NIV', 'New International Version 1984'),
+    ].sort(compareResourcesForPicker);
+    expect(sorted.map((r) => r.fullName)).toEqual([
+      'New International Version 1984',
+      'New International Version 2011',
+    ]);
+  });
+
+  // Short names compare as every other project list does (`compareProjectShortNames`), ignoring
+  // case and accents, so only the full name can separate these.
+  it('falls through to the full name for short names that differ only in case or accents', () => {
+    const sorted = [
+      resource('English', 'esv', 'Z Version'),
+      resource('English', 'ESV', 'A Version'),
+      resource('English', 'Ésv', 'M Version'),
+    ].sort(compareResourcesForPicker);
+    expect(sorted.map((r) => r.fullName)).toEqual(['A Version', 'M Version', 'Z Version']);
+  });
+
+  // A code-unit comparison puts every uppercase name before every lowercase one.
+  it('does not group uppercase names before lowercase ones', () => {
+    expect(sortedShortNames([resource('English', 'KJV'), resource('English', 'esv')])).toEqual([
+      'esv',
+      'KJV',
+    ]);
+  });
+
+  // A code-unit comparison puts a language starting with an accented letter after "Z". Sorting
+  // locale-aware keeps it beside its base letter, as the language filter lists it.
+  it('sorts an accented language with its base letter', () => {
+    expect(
+      sortedShortNames([resource('French', 'F'), resource('Éwé', 'W'), resource('English', 'E')]),
+    ).toEqual(['E', 'W', 'F']);
+  });
+
+  it('puts a resource with no language before named languages', () => {
+    expect(sortedShortNames([resource('Afrikaans', 'AFR'), resource('', 'TNN')])).toEqual([
+      'TNN',
+      'AFR',
+    ]);
+  });
+
+  it('treats resources with the same language, short name and full name as equal', () => {
+    const original = resource('English', 'NIV');
+    expect(compareResourcesForPicker(original, { ...original, dblEntryUid: 'other' })).toBe(0);
   });
 });

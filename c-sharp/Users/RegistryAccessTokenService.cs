@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -461,7 +462,7 @@ internal sealed class RegistryAccessTokenService(
                     break;
                 default:
                     if (char.IsControl(c))
-                        escaped.Append($"\\u{(int)c:X4}");
+                        escaped.Append(CultureInfo.InvariantCulture, $"\\u{(int)c:X4}");
                     else
                         escaped.Append(c);
                     break;

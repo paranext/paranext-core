@@ -13,6 +13,7 @@ import {
   formatReplacementString,
   getErrorMessage,
   isPlatformError,
+  localizedStringOrUndefined,
   LocalizeKey,
   ResourceType,
 } from 'platform-bible-utils';
@@ -49,7 +50,6 @@ import {
   type ResourceSelectionResolution,
 } from './resource-selection.utils';
 import { findCachedDblResource } from './scripture-text-grid/dbl-resource-lookup.utils';
-import { resolveLocalizedString } from './scripture-text-grid/view-options-notice.utils';
 import { resolveResourcePanelStringKeys } from './resource-panel-strings.utils';
 import { selectTextConnection } from './select-dbl-resource';
 import {
@@ -513,15 +513,16 @@ globalThis.webViewComponent = function ResourceTextPanelWebView({
   const [chapterRetryNonce, setChapterRetryNonce] = useState(0);
   const retryChapterRead = useCallback(() => setChapterRetryNonce((nonce) => nonce + 1), []);
 
-  const { usjPossiblyError, isUsjLoading, copyLimit } = useChapterUsjWithCopyLimit(
-    resourceProjectId,
-    scrRef,
-    // Unseeded so that "no chapter has arrived yet" is representable. A blank USJ cannot reach the
-    // two branches that answer it — `resolveResourceContentState`'s `'loading'` and the panel's
-    // `!usjFromPdp` spinner — and `Editorial` mounts holding nothing, painting Lexical's "Enter
-    // some Scripture…" prompt: an invitation to type in a text the reader cannot edit.
-    { retryNonce: chapterRetryNonce, isSeededEmpty: false },
-  );
+  const { usjPossiblyError, isUsjLoading, isChapterTextLoading, copyLimit } =
+    useChapterUsjWithCopyLimit(
+      resourceProjectId,
+      scrRef,
+      // Unseeded so that "no chapter has arrived yet" is representable. A blank USJ cannot reach the
+      // two branches that answer it — `resolveResourceContentState`'s `'loading'` and the panel's
+      // `!usjFromPdp` spinner — and `Editorial` mounts holding nothing, painting Lexical's "Enter
+      // some Scripture…" prompt: an invitation to type in a text the reader cannot edit.
+      { retryNonce: chapterRetryNonce, isSeededEmpty: false },
+    );
 
   // The panel is read-only, so a pending or failed read of the setting is treated as off rather
   // than withholding the text.
@@ -580,7 +581,7 @@ globalThis.webViewComponent = function ResourceTextPanelWebView({
         listIdsAtPickerOpenRef.current.get(resource.dblEntryUid) ?? [],
         getUserResourceTexts,
         setUserResourceTexts,
-        resolveLocalizedString(localizedStrings, RESOURCE_REMOVED_FROM_USER_LIST_KEY),
+        localizedStringOrUndefined(localizedStrings, RESOURCE_REMOVED_FROM_USER_LIST_KEY),
       ),
     [getUserResourceTexts, setUserResourceTexts, localizedStrings],
   );
@@ -703,6 +704,7 @@ globalThis.webViewComponent = function ResourceTextPanelWebView({
       onSelectResource={handleSelectResourceFromList}
       usjPossiblyError={usjPossiblyError}
       isUsjLoading={isUsjLoading}
+      isChapterTextLoading={isChapterTextLoading}
       onRetryChapter={retryChapterRead}
       textDirection={textDirection}
       copyLimit={copyLimit}

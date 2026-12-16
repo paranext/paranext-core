@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SIL.Scripture;
@@ -102,8 +103,8 @@ public class VerseRefConverter : JsonConverter<VerseRef>
             ? new VerseRef(bookNum!.Value, chapterNum.Value, verseNum ?? 0)
             : new VerseRef(
                 bookName,
-                chapterNum.Value.ToString(),
-                verse ?? verseNum!.Value.ToString(),
+                chapterNum.Value.ToString(CultureInfo.InvariantCulture),
+                verse ?? verseNum!.Value.ToString(CultureInfo.InvariantCulture),
                 string.IsNullOrEmpty(versification) ? null : new ScrVers(versification)
             );
     }

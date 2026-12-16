@@ -21,7 +21,7 @@ import {
   buildSelectionGroupingStrings,
   makeBuiltInGroupings,
   makeSelectionGrouping,
-  resolveLocalizedString,
+  type OpenTabMenuInOverlay,
   type ProjectSelectorGrouping,
   type ProjectSelectorOpenTab,
   type ProjectSelectorProject,
@@ -37,6 +37,7 @@ import {
   isPlatformError,
   makeProjectSelectorCustomData,
   normalizeProjectId,
+  resolveLocalizedString,
 } from 'platform-bible-utils';
 import { Canon, type SerializedVerseRef } from '@sillsdev/scripture';
 import type {
@@ -570,8 +571,10 @@ global.webViewComponent = function ChecklistWebView({
     if (!hideMatches) return undefined;
     const excluded = data?.excludedCount ?? 0;
     if (excluded <= 0) return undefined;
-    const template =
-      localizedStrings['%markersChecklist_matches_omitted%'] ?? '{count} Matches Omitted';
+    const template = resolveLocalizedString(
+      localizedStrings['%markersChecklist_matches_omitted%'],
+      '{count} Matches Omitted',
+    );
     return formatReplacementString(template, { count: String(excluded) });
   }, [hideMatches, data?.excludedCount, localizedStrings]);
 
@@ -620,6 +623,11 @@ global.webViewComponent = function ChecklistWebView({
   // automatically), but we intercept `platformScripture.copyMarkersChecklist` locally because
   // the copy action operates on the live web-view's visible data — there's no point in routing
   // it through PAPI just to send the result back.
+
+  const openProjectMenuInOverlay = useCallback<OpenTabMenuInOverlay>(
+    (menu, options) => papi.overlays.showTabMenu(menu, globalThis.webViewId, options),
+    [],
+  );
 
   const handleSelectProjectMenuItem = useCallback(
     (selectedMenuItem: { [key: string]: unknown; command: string }) => {
@@ -1098,6 +1106,7 @@ global.webViewComponent = function ChecklistWebView({
         matchCountLabel={matchCountLabel}
         onRetry={handleRetry}
         projectMenuData={projectMenuData}
+        openProjectMenuInOverlay={openProjectMenuInOverlay}
         onSelectProjectMenuItem={handleSelectProjectMenuItem}
         onGotoLinkClick={handleGotoLinkClick}
         // onEditLinkClick: scripture-editor edit-link integration is deferred (DEF-UI-003).

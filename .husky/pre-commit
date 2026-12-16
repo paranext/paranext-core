@@ -137,41 +137,9 @@ npm run lint:staged
 echo "Format and stylelint fixes finished"
 
 # ============================================
-# AI-specific hooks (ai/* branches only)
-# Husky runs hooks with sh, so we detect the branch with POSIX shell
-# then delegate to bash for the AI validations.
+# Staged-file checks (ALL branches)
 # ============================================
-BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
-
-case "$BRANCH" in
-  ai/*)
-    # Audit logging — only on AI branches where .context exists
-    AUDIT_LOG=".context/audit-logs/pre-commit.log"
-    mkdir -p "$(dirname "$AUDIT_LOG")"
-    log_hook() {
-      echo "$(date -u +"%Y-%m-%dT%H:%M:%SZ")|pre-commit|$1" >> "$AUDIT_LOG" 2>/dev/null || true
-    }
-
-    STAGED_TS=$(git diff --cached --name-only --diff-filter=ACMR | grep -cE '\.(ts|tsx)$' || true)
-    STAGED_CS=$(git diff --cached --name-only --diff-filter=ACMR | grep -cE '\.cs$' || true)
-    log_hook "START|branch=$BRANCH|staged_ts=$STAGED_TS|staged_cs=$STAGED_CS"
-
-    echo ""
-    echo "=========================================="
-    echo "AI Branch Detected: $BRANCH"
-    echo "Running additional validations..."
-    echo "=========================================="
-
-    HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
-    # shellcheck source=lib/ai-hooks.sh
-    export AUDIT_LOG
-    bash -e -c ". '$HOOK_DIR/lib/ai-hooks.sh' && run_all_ai_checks '$BRANCH'"
-    AI_EXIT=$?
-    log_hook "AI_HOOKS|exit_code=$AI_EXIT"
-    if [ "$AI_EXIT" -ne 0 ]; then
-      exit $AI_EXIT
-    fi
-
-    log_hook "END|status=success"
-    ;;
-esac
+# Only the fast checks run here; the slower ones run in CI (see .husky/lib/staged-file-checks.sh).
+# Husky runs hooks with sh, so the checks are delegated to bash.
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+bash -e -c ". '$HOOK_DIR/lib/staged-file-checks.sh' && run_staged_file_checks" || exit $?

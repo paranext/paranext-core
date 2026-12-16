@@ -25,6 +25,15 @@ const DB_IP_LICENSE = 'CC BY 4.0';
 const DB_IP_ATTRIBUTION_LINK = 'https://creativecommons.org/licenses/by/4.0/';
 
 /**
+ * Classes for the dialog's links. The underline is what marks them as links, since they share the
+ * text's color. Avoid `tw:text-primary`: Paratext Dark's `--primary` is too dark to read as text.
+ * The `<a>`s have no `.pr-twp` ancestor, so without an explicit color they'd get the browser's link
+ * blue.
+ */
+const LINK_CLASS_NAME =
+  'tw:text-foreground tw:underline tw:underline-offset-4 tw:cursor-pointer tw:hover:decoration-2';
+
+/**
  * Years the application's copyright covers. Kept out of the localized string so advancing the range
  * does not need a new key in every language. Canonical statement: LICENSING.md's Copyright section,
  * which README.md repeats.
@@ -120,7 +129,7 @@ function AboutDialog() {
     <>
       <Button
         variant="link"
-        className="tw:h-auto tw:p-0"
+        className={`${LINK_CLASS_NAME} tw:h-auto tw:p-0`}
         onClick={openTermsOfService}
         aria-describedby={opensTermsOfServiceId}
       >
@@ -165,13 +174,23 @@ function AboutDialog() {
           {formatReplacementStringToArray(dbIpAttributionFormat, {
             intro: dbIpAttributionIntro,
             websiteLink: (
-              <a target="_blank" rel="noreferrer" href={DB_IP_WEBSITE_LINK}>
+              <a
+                className={LINK_CLASS_NAME}
+                target="_blank"
+                rel="noreferrer"
+                href={DB_IP_WEBSITE_LINK}
+              >
                 {DB_IP_WEBSITE_NAME}
               </a>
             ),
             license: DB_IP_LICENSE,
             terms: (
-              <a target="_blank" rel="noreferrer" href={DB_IP_ATTRIBUTION_LINK}>
+              <a
+                className={LINK_CLASS_NAME}
+                target="_blank"
+                rel="noreferrer"
+                href={DB_IP_ATTRIBUTION_LINK}
+              >
                 {dbIpAttributionTerms}
               </a>
             ),

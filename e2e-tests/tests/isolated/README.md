@@ -69,7 +69,7 @@ run").
 - `content-zoom-live-sharing/` (one Electron per test) — content zoom shared live between open tabs of one project, and a Settings-default change moving only the panes that follow it
 - `content-zoom-restart/` (no fixture; calls `launchElectronApp` itself to relaunch) — content zoom surviving an app restart
 - `content-zoom-tools/` (one Electron per test) — content zoom in Find, the inventories and Checks
-- `docking/` (one Electron per test) — tests for dropping dragged tabs onto a tab bar's empty space, for tab-row stability while a drag starts, for closing a tab with a middle click on its header, and for Simple mode never docking, merging or moving anything by a drag
+- `docking/` (one Electron per test) — tests for dropping dragged tabs onto a tab bar's empty space, for tab-row stability while a drag starts, for closing a tab with a middle click on its header, for Simple mode never docking, merging or moving anything by a drag, for Home refilling a docked area emptied by moving its last tab into a float, and for floats opening with their tab header in reach
 - `find/` (one Electron per worker) — tests for the find/replace flow
 - `first-run/` (one Electron per test) — tests for the first-run wizard
 - `menu-dismissal/` (one Electron per worker) — menus closing when a click lands in another frame
@@ -88,7 +88,7 @@ run").
   machine-wide OS clipboard — see "State that leaks between runs" in `e2e-tests/CLAUDE.md`
 - `scroll-groups/` (one Electron per test) — tests for scroll-group synchronization between scripture editors
 - `settings-zoom-stepper/` (one Electron per test) — the Settings layout and its zoom steppers
-- `title-bar/` (one Electron per test) — tests for title bar layout at narrow window widths. The reserved-space spec, which attaches to a running app, lives in `tests/attached/`
+- `title-bar/` (one Electron per test) — tests for title bar layout at narrow window widths, and for the application logo opening and closing the app menu. The reserved-space spec, which attaches to a running app, lives in `tests/attached/`
 - `web-view-lifecycle/` (one Electron per test) — tests for a web view's React root when its iframe gets a new document: a reload, or a tab move within the window, unmounts the root of the document it replaces, and neither that nor the tab's close logs a crash or React's unmount-during-render warning. A reload runs the web view's own `pagehide` and `unload` listeners before that unmount
 
 ## Running on Windows

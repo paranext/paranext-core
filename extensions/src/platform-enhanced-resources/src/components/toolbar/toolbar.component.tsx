@@ -558,26 +558,23 @@ export function EnhancedResourceTabBar({
   };
 
   const filterActive = searchValue.length > 0;
-  // FN-024: Sebastian's round-2 feedback ask was for an always-visible filter input with
-  // min-width: 80px so the toolbar shrinks based on real available space rather than hiding
-  // the input until clicked. We render the filter box at all times; the X button only shows when
-  // there's something to clear so the empty input visually matches an idle search bar. The tint
-  // (green when there are matches, orange when no matches) only fires when a filter is active so
-  // the empty state stays visually neutral. The two tint colors are sourced from
-  // `--er-filter-input-match-bg` / `--er-filter-input-no-match-bg` declared in `_er-tokens.scss`;
-  // those are fixed light pastels in both light and dark mode, so we pair them with
-  // `tw:dark:text-black` to keep the typed filter text legible (mirrors the chip + marble-overlay
-  // pattern in `marble-guide.component.tsx` and `scripture-pane.component.tsx`).
+  // The filter input is always visible, with an 80px minimum width, so the toolbar shrinks to the
+  // space actually available instead of hiding the input until clicked. The X button only shows
+  // when there is something to clear, so the empty input looks like an idle search bar. The tint
+  // (green when there are matches, orange when there are none) only shows while a filter is
+  // active, so the empty state stays neutral. The tints are `--er-filter-input-match-bg` and
+  // `--er-filter-input-no-match-bg` from `_er-tokens.scss`: fixed light pastels in light and dark
+  // themes, so the typed text is pinned to `--er-on-pastel-foreground` to stay legible (as are the
+  // chips in `marble-guide.component.tsx` and the marble overlays in
+  // `scripture-pane.component.tsx`).
   let filterTintClass = 'tw:bg-background';
   if (filterActive) {
     filterTintClass = hasMatches
       ? 'tw:bg-[var(--er-filter-input-match-bg)]'
       : 'tw:bg-[var(--er-filter-input-no-match-bg)]';
   }
-  // Dark-mode legibility on the pastel tint. The actual `.er-filter-input-on-pastel { color:
-  // black }` rule lives in `_er-tokens.scss` alongside the bg tokens themselves; here we just
-  // toggle the class. Applied to both the typed-text Input AND the X clear Button so the icon
-  // stroke (which uses `currentColor`) matches the foreground color of the typed text.
+  // `er-filter-input-on-pastel` (in `_er-tokens.scss`) sets the text color. It goes on the Input
+  // and the X clear Button so the icon stroke (`currentColor`) matches the typed text.
   const filterInputTextClass = filterActive ? 'er-filter-input-on-pastel' : '';
 
   return (

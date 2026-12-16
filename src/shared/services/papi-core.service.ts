@@ -14,6 +14,8 @@ export type {
   PopoverAction,
   PopoverContent,
   PopoverRequest,
+  TabMenuOverlayOptions,
+  TabMenuTriggerRect,
 } from '@renderer/services/overlays/overlay.service-model';
 export type { IBaseProjectDataProviderEngine } from '@shared/models/base-project-data-provider-engine.model';
 export type {
@@ -40,6 +42,7 @@ export type {
   ExtensionHostStoppedEvent,
   ExtensionHostStopReason,
 } from '@shared/models/extension-host-lifecycle.model';
+export type { FeedbackLogs, FeedbackSystemDetails } from '@shared/models/feedback-report.model';
 export type {
   HandleUri,
   RegisterUriHandler,

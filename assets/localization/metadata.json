@@ -255,6 +255,12 @@
   "%resources_type_ER%": {
     "fallbackKey": "%ProjectType_17%"
   },
+  "%restrictedModelOrBaseText_pendingReason%": {
+    "deprecationInfo": {
+      "date": "2026-12-01",
+      "message": "No longer used. No picker waits any more to learn whether licensing terms restrict a text before offering it, so nothing is shown as still being checked. No replacement key."
+    }
+  },
   "%scripture_section_dc_long%": {
     "fallbackKey": "%Paratext.Base.Filters.BookChooserControl.btnDC.Text%"
   },
@@ -356,6 +362,12 @@
       "date": "2026-09-21",
       "message": "The dialog was renamed from \"Share layout with team\" to \"Team layout\". The new key is %shareLayoutDialog_teamLayout_title%."
     }
+  },
+  "%shortcutKeys_tooltip%": {
+    "notes": "Tooltip on the keycaps of a keyboard shortcut in a menu. {keys} becomes the key names joined as a list in the language %shortcutKeys_tooltip_language% names, for example \"Control, Shift and N\". Translate it together with %shortcutKeys_tooltip_language%."
+  },
+  "%shortcutKeys_tooltip_language%": {
+    "notes": "Not shown to users. The BCP 47 tag of the language %shortcutKeys_tooltip% is written in (\"es\", \"fr\", \"zh-Hans\"), used to join the key names with that language's \"and\". Set it in every locale that translates %shortcutKeys_tooltip%, so the two always fall back to English together."
   },
   "%submit%": {
     "fallbackKey": "%yes%"

@@ -502,7 +502,7 @@ internal sealed class InventoryDataProvider(
     private ItemizedInventoryJobStatus GetItemizedInventoryJobById(string jobId)
     {
         return (_activeItemizedInventoryJobsByJobId.TryGetValue(jobId, out var x) ? x : null)
-            ?? throw new Exception($"No active inventory job with ID {jobId} (status)");
+            ?? throw new KeyNotFoundException($"No active inventory job with ID {jobId} (status)");
     }
 
     private void RunItemizedInventoryJob(ItemizedInventoryJobStatus job)
@@ -522,7 +522,9 @@ internal sealed class InventoryDataProvider(
 
                     var summaryId = job.JobScope.SummarizedInventoryId;
                     if (!_inventoryWorkersBySummaryId.TryGetValue(summaryId, out var worker))
-                        throw new Exception($"No inventory summary found for ID {summaryId}");
+                        throw new KeyNotFoundException(
+                            $"No inventory summary found for ID {summaryId}"
+                        );
                     worker.RunItemizedInventoryJob(job);
 
                     if (job.PercentComplete < 100.0 && job.StopRequested)

@@ -97,6 +97,10 @@ except unit tests, Markdown files and `tests/isolated/subset-sources.json`).
 - Do not give every check in `isolated/` its own `test()`: each `test()` on `isolated.fixture`
   starts its own app. Checks that can share one launch state are `test.step()`s of one `test()`;
   see the docblock at the top of `fixtures/isolated.fixture.ts`.
+- In a spec you write or change, do not hard-code `Home`, `End`, `Control+Home` or `Control+End`:
+  Chromium on macOS does not move the caret on them, and older specs that still do are not a model.
+  Use the constants in `fixtures/caret-keys.ts`, and for chords that differ only by modifier (undo,
+  copy, paste) press Playwright's `ControlOrMeta+…`.
 
 ## State that leaks between runs
 
@@ -184,6 +188,8 @@ one of these.
   team's to pick up, like a red build on `main`; nobody is assigned to it. A run started by hand on
   a feature branch belongs to that branch's owner. GitHub e-mails a failed scheduled run only to
   whoever last changed its schedule line, so check the Actions tab.
+  After each nightly run, `.github/workflows/e2e-health.yml` works out which tests are failing,
+  flaky or parked and which changes could have broken them; see `e2e-tests/health/README.md`.
 - Both run on Linux with **one retry**. A test that passed only on its retry is named in a warning
   on the run ("E2E test passed only on its retry"): treat it as a defect, like any flaky test. On
   the nightly run it also fails the run (`--fail-on-flaky-tests`), since nobody opens a green nightly
@@ -192,9 +198,9 @@ one of these.
   output, no DOM) and, for specs on `fixtures/isolated.fixture.ts`, `electron-trace.zip`: a DOM
   trace of the app, lost if the app had already died or the run ran out of time during that test.
   The specs stop on their own before the job's time limit, so the reports still upload; a warning
-  says when they ran out of time. `e2e-core` reports without blocking: a spec failure shows as a
-  warning on the run, not as a red check (a setup failure or a job timeout may still show the
-  job's check as failed).
+  says when they ran out of time. A spec failure in `e2e-core` fails its check, like a failing
+  unit test, and so does running out of time; a test that passed only on its retry stays a warning
+  there.
 
 ## Window size and DevTools
 

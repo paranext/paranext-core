@@ -2,7 +2,9 @@
 import '@testing-library/jest-dom';
 import { Canon } from '@sillsdev/scripture';
 import { Section } from 'platform-bible-utils';
+import { getBooksPresentFromBookIds } from 'platform-bible-utils/experimental';
 import { render, screen } from '@testing-library/react';
+import { ComponentProps } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { SelectBooksPicker } from './select-books-picker.component';
@@ -46,9 +48,23 @@ const localizedStrings: SelectBooksLocalizedStrings = {
   '%webView_book_selector_no_book_found%': 'No book found',
 };
 
+/**
+ * `getBooksPresentFromBookIds`, but throwing on an id the canon does not recognize. The util
+ * ignores one, which would leave a mistyped fixture book silently absent and a test passing for the
+ * wrong reason.
+ */
+function booksPresentFor(bookIds: string[]): string {
+  bookIds.forEach((bookId) => {
+    if (Canon.bookIdToNumber(bookId) <= 0)
+      throw new Error(`booksPresentFor: '${bookId}' is not a canon book id`);
+  });
+  return getBooksPresentFromBookIds(bookIds);
+}
+
 async function renderOpenPicker(
   availableBookInfo: string,
   disabledSectionExplanations?: Partial<Record<Section, string>>,
+  props: Partial<ComponentProps<typeof SelectBooksPicker>> = {},
 ) {
   const onChangeSelectedBookIds = vi.fn();
   const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -59,6 +75,7 @@ async function renderOpenPicker(
       onChangeSelectedBookIds={onChangeSelectedBookIds}
       localizedStrings={localizedStrings}
       disabledSectionExplanations={disabledSectionExplanations}
+      {...props}
     />,
   );
   await user.click(screen.getByRole('combobox'));
@@ -116,17 +133,6 @@ describe('SelectBooksPicker — explanations for omitted sections', () => {
   });
 });
 
-/** Builds a `booksPresent` flag string of full canon length with the given books flagged present */
-function booksPresentFor(bookIds: string[]): string {
-  const flags = Array.from({ length: Canon.allBookIds.length }, () => '0');
-  bookIds.forEach((bookId) => {
-    const bookNumber = Canon.bookIdToNumber(bookId);
-    if (bookNumber <= 0) throw new Error(`booksPresentFor: '${bookId}' is not a canon book id`);
-    flags[bookNumber - 1] = '1';
-  });
-  return flags.join('');
-}
-
 describe('SelectBooksPicker — section separators', () => {
   /** Counts the rules actually in the DOM. The popover portals out of the render container. */
   function separatorCount() {
@@ -152,5 +158,68 @@ describe('SelectBooksPicker — section separators', () => {
     await renderOpenPicker(booksPresentFor(['GEN', 'EXO']));
 
     expect(separatorCount()).toBe(0);
+  });
+});
+
+describe('SelectBooksPicker — trigger', () => {
+  function renderPicker(props: Partial<ComponentProps<typeof SelectBooksPicker>> = {}) {
+    render(
+      <SelectBooksPicker
+        availableBookInfo={booksPresentFor(['GEN', 'EXO'])}
+        selectedBookIds={[]}
+        onChangeSelectedBookIds={vi.fn()}
+        localizedStrings={localizedStrings}
+        {...props}
+      />,
+    );
+    return screen.getByRole('combobox');
+  }
+
+  test('Prompts with the localized default when nothing is selected and no placeholder is given', () => {
+    expect(renderPicker()).toHaveTextContent('Select books');
+  });
+
+  test('Counts the selection with the localized default when no selected text is given', () => {
+    expect(renderPicker({ selectedBookIds: ['GEN'] })).toHaveTextContent('books selected: 1');
+  });
+
+  test("Shows the caller's placeholder while nothing is selected, even with selected text given", () => {
+    const trigger = renderPicker({ placeholder: 'All books', customSelectedText: 'Books: none' });
+    expect(trigger).toHaveTextContent('All books');
+    expect(trigger).not.toHaveTextContent('Books: none');
+  });
+
+  test("Shows the caller's selected text once books are selected, even with a placeholder given", () => {
+    const trigger = renderPicker({
+      selectedBookIds: ['GEN'],
+      placeholder: 'All books',
+      customSelectedText: 'Books: Genesis',
+    });
+    expect(trigger).toHaveTextContent('Books: Genesis');
+    expect(trigger).not.toHaveTextContent('All books');
+  });
+
+  test("Keeps its own classes alongside the caller's, the caller winning a conflict", () => {
+    const trigger = renderPicker({ buttonClassName: 'tw:max-w-none tw:w-full' });
+    expect(trigger).toHaveClass('tw:justify-between', 'tw:max-w-none', 'tw:w-full');
+    expect(trigger).not.toHaveClass('tw:max-w-64');
+  });
+
+  test("Puts the caller's id on the trigger", () => {
+    expect(renderPicker({ id: 'books' })).toHaveAttribute('id', 'books');
+  });
+});
+
+describe('SelectBooksPicker — dropdown', () => {
+  test("Keeps its height cap when the caller narrows it, the caller's width winning", async () => {
+    // The point of merging rather than replacing: a caller fitting the dropdown somewhere tight must
+    // not lose the height cap that keeps the search input on screen.
+    await renderOpenPicker(booksPresentFor(['GEN', 'EXO']), undefined, {
+      popoverContentClassName: 'tw:w-80',
+    });
+
+    const dropdown = screen.getByRole('dialog');
+    expect(dropdown).toHaveClass('tw:w-80', 'tw:max-h-(--radix-popover-content-available-height)');
+    expect(dropdown).not.toHaveClass('tw:w-[500px]');
   });
 });

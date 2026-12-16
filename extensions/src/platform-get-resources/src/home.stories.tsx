@@ -456,3 +456,51 @@ function UnsupportedProjectWithLocalEditsDecorator(
 export const UnsupportedProjectWithLocalEdits: Story = {
   decorators: [UnsupportedProjectWithLocalEditsDecorator],
 };
+
+/**
+ * A downloaded project that was last seen on another server: its name carries a badge naming that
+ * server, and it shows no unsynced dot or Sync button.
+ */
+function OtherServerProjectDecorator(Story: (update?: { args: HomeProps }) => ReactElement) {
+  return (
+    <Story
+      args={{
+        localizedStringsWithLoadingState: [localizedStrings, false],
+        localProjectsInfo: [
+          {
+            projectId: 'other1',
+            isPublished: false,
+            fullName: 'Project from another server',
+            name: 'OTH',
+            language: 'English',
+          },
+        ],
+        sharedProjectsInfo: {
+          other1: {
+            id: 'other1',
+            name: 'OTH',
+            fullName: 'Project from another server',
+            language: 'English',
+            editedStatus: '',
+            lastSendReceiveDate: '2026-09-01T12:00:00Z',
+            otherServer: 'Development',
+          },
+        },
+        remoteProjectsState: 'loaded',
+        localizedServerNames: { Development: 'Development server' },
+        headerContent: (
+          <>
+            <HomeIcon size="36" />
+            <CardTitle>Home</CardTitle>
+          </>
+        ),
+        onOpenProject: (projectId) =>
+          alertCommand('platformScriptureEditor.openScriptureEditor', { projectId }),
+      }}
+    />
+  );
+}
+
+export const OtherServerProject: Story = {
+  decorators: [OtherServerProjectDecorator],
+};

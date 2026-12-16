@@ -34,7 +34,7 @@ const MARKER_CLASS_NAME =
   'tw:rounded tw:bg-muted tw:px-0.5 tw:font-mono tw:text-xs tw:text-muted-foreground';
 /** Marker chips for markers the replacement deletes, struck through so color is not the only cue. */
 const DELETED_MARKER_CLASS_NAME =
-  'tw:rounded tw:bg-destructive/10 tw:px-0.5 tw:font-mono tw:text-xs tw:text-destructive tw:line-through tw:dark:bg-destructive/20';
+  'tw:rounded tw:bg-diff-deleted/10 tw:px-0.5 tw:font-mono tw:text-xs tw:text-diff-deleted tw:line-through';
 
 /**
  * For each segment, whether it is a marker that `replacementUsfm` does not put back, decided by

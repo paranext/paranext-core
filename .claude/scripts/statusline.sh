@@ -5,25 +5,10 @@
 # Windows handles that too.
 input=$(cat)
 
-# Parse JSON via Node, emitting one field per line so spaces inside values
-# (e.g. model display names like "Opus 4.7 (1M context)") survive.
-node_output=$(node -e '
-let buf = "";
-process.stdin.on("data", c => (buf += c));
-process.stdin.on("end", () => {
-  let j; try { j = JSON.parse(buf); } catch { j = {}; }
-  const model = j?.model?.display_name ?? "unknown";
-  const pct = Math.round(j?.context_window?.used_percentage ?? 0);
-  const total = j?.context_window?.context_window_size ?? 200000;
-  const used = Math.floor(total * pct / 100);
-  const cwd = j?.cwd ?? "~";
-  console.log(model);
-  console.log(pct);
-  console.log(total);
-  console.log(used);
-  console.log(cwd);
-});
-' <<< "$input")
+# Parse JSON via Node (statusline.js explains why it is a separate file),
+# emitting one field per line.
+node_ok=1
+node_output=$(node "$(dirname "$0")/statusline.js" <<< "$input") || node_ok=0
 
 {
   IFS= read -r MODEL
@@ -32,6 +17,10 @@ process.stdin.on("end", () => {
   IFS= read -r USED
   IFS= read -r CWD
 } <<< "$node_output"
+
+# Node's error goes to stderr, which the status line never shows, so put the
+# failure where the model name goes instead of silently showing the defaults.
+[ "$node_ok" = 1 ] || MODEL="statusline: node failed"
 
 # Default values for robustness when node output is empty (node absent)
 PCT=${PCT:-0}

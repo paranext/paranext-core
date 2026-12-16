@@ -27,6 +27,7 @@ import {
   generateParagraphMenuListItems,
   getNextViewTypeInCycle,
   getSimpleModeRootClassNames,
+  CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
   createUnsupportedProjectIdsCache,
   getProjectUnsupportedReason,
   buildScriptureEditorWebViewState,
@@ -50,6 +51,7 @@ import {
   buildScriptureTextGridWebView,
   resolveGridProviderProjectId,
   updateRelatedChecksSidePanel,
+  updateRelatedFindAndChecksPanels,
   updateRelatedTextCollectionPanel,
   SCRIPTURE_TEXT_GRID_WEBVIEW_TYPE,
   type OpenEditorDispatch,
@@ -5528,7 +5530,11 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple', 'character-marker-indicators']);
+    ).toEqual([
+      'editor-container-simple',
+      CHARACTER_MARKER_BAR_HOST_CLASS_NAME,
+      'character-marker-indicators',
+    ]);
   });
 
   it('leaves the indicator off when the text cannot be typed into', () => {
@@ -5539,7 +5545,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: true,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until the interface mode is known', () => {
@@ -5551,7 +5557,7 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: true,
         isDurablyReadOnly: false,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
 
   it('leaves the indicator off until edit permissions are known', () => {
@@ -5563,8 +5569,30 @@ describe('getSimpleModeRootClassNames', () => {
         isInterfaceModeLoading: false,
         isDurablyReadOnly: undefined,
       }),
-    ).toEqual(['editor-container-simple']);
+    ).toEqual(['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME]);
   });
+
+  // The bar's own gate ignores read-only state and the interface-mode load, so the class that
+  // reserves its space must too: a bar without its reservation paints over project text.
+  it.each(
+    [false, true].flatMap((isInterfaceModeLoading) =>
+      [false, true, undefined].map((isDurablyReadOnly) => ({
+        isInterfaceModeLoading,
+        isDurablyReadOnly,
+      })),
+    ),
+  )(
+    'marks the root as hosting the character-marker bar wherever Simple shows it (interface mode loading $isInterfaceModeLoading, read-only $isDurablyReadOnly)',
+    ({ isInterfaceModeLoading, isDurablyReadOnly }) => {
+      expect(
+        getSimpleModeRootClassNames({
+          isPowerMode: false,
+          isInterfaceModeLoading,
+          isDurablyReadOnly,
+        }),
+      ).toContain(CHARACTER_MARKER_BAR_HOST_CLASS_NAME);
+    },
+  );
 
   it('adds no Simple-mode classes in Power mode', () => {
     expect(
@@ -5926,20 +5954,23 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
         isUsjSettled: false,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
 
   it('returns "loading" while nothing has arrived and the subscription is still working', () => {
-    // The state a caller reaches by seeding its hook with `undefined` (the Bible texts panel): no
-    // chapter in hand and none refused, so the honest answer is a spinner. Falling to `'ready'`
-    // here would mount an editor with nothing to put in it.
+    // The Bible texts panel's own first-render state: it seeds its hook with nothing, so the value
+    // is `undefined` until a chapter arrives, and none has been refused. Falling to `'ready'` here
+    // would mount an editor with nothing to put in it, which paints Lexical's "Enter some
+    // Scripture…" prompt.
     expect(
       resolveResourceContentState({
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
         isUsjSettled: false,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -5954,6 +5985,25 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
+      }),
+    ).toBe('failed');
+  });
+
+  it('still settles on "failed" when nothing arrived and the answer reads stale', () => {
+    // Pins the order of the two escalations: the `undefined` branch has to be decided BEFORE the
+    // currency check. Currency is derived from a change of value IDENTITY, and a delivered
+    // `undefined` produces none when the held value is already `undefined` — so it reads stale here
+    // forever, and a currency check consulted first would hold the panel on a spinner that can
+    // never resolve. That is the very symptom the settled-`undefined` branch above exists to
+    // remove, so the two orderings are not interchangeable.
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: undefined,
+        currentBookNum: GENESIS,
+        isUsjSettled: true,
+        isAnswerCurrent: false,
       }),
     ).toBe('failed');
   });
@@ -5965,6 +6015,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: { type: 'USJ', version: '3.1', content: [] },
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('ready');
   });
@@ -5976,6 +6027,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(GENESIS),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('bookNotAvailable');
   });
@@ -5996,6 +6048,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(MATTHEW),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -6009,6 +6062,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(GENESIS, 'someOtherProject'),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -6028,6 +6082,7 @@ describe('resolveResourceContentState', () => {
         },
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('ready');
   });
@@ -6043,6 +6098,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(GENESIS, 'ABC123'),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('bookNotAvailable');
   });
@@ -6057,6 +6113,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(0),
         currentBookNum: 0,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -6074,6 +6131,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: newPlatformError(new Error('Project abc123 is not available')),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('failed');
   });
@@ -6090,6 +6148,39 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: newPlatformError(new Error('Project abc123 is not available')),
         currentBookNum: GENESIS,
         isUsjSettled: false,
+        isAnswerCurrent: true,
+      }),
+    ).toBe('loading');
+  });
+
+  // A resource switch hands the panel the PREVIOUS resource's chapter: the data layer preserves its
+  // value across a source change, and the `ChapterUSJ` selector does not change on a switch. The
+  // loading flag does not mark the window either — it is re-armed on a provider change, but the old
+  // provider is handed back for the whole async lookup of the new one. A valid USJ carries no
+  // provenance of its own, so the panel has to say whose answer it is holding.
+  it('returns "loading" when the chapter in hand answers for a different resource', () => {
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: { type: 'USJ', version: '3.1', content: [] },
+        currentBookNum: GENESIS,
+        isUsjSettled: true,
+        isAnswerCurrent: false,
+      }),
+    ).toBe('loading');
+  });
+
+  it('withholds a missing-book message that answers for a different resource', () => {
+    // Belt and braces: the identity check inside this function already covers a missing-book error
+    // naming another project. Asserted so that ordering the currency check ahead of the error
+    // branches cannot silently start reporting one resource's failure against another.
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: missingBook(GENESIS),
+        currentBookNum: GENESIS,
+        isUsjSettled: true,
+        isAnswerCurrent: false,
       }),
     ).toBe('loading');
   });
@@ -6789,6 +6880,60 @@ describe('updateRelatedFindPanel', () => {
 });
 
 // #endregion updateRelatedFindPanel
+
+describe('updateRelatedFindAndChecksPanels', () => {
+  it('re-points Checks only once Find has finished', async () => {
+    const { papi, mockSendCommand } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    let finishFind: () => void = () => {};
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject')
+        await new Promise<void>((resolve) => {
+          finishFind = resolve;
+        });
+    });
+
+    const update = updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2');
+    await vi.waitFor(() =>
+      expect(mockSendCommand).toHaveBeenCalledWith(
+        'platformScripture.updateFindProject',
+        'proj-b',
+        'editor-2',
+      ),
+    );
+    expect(mockSendCommand).not.toHaveBeenCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      expect.anything(),
+      expect.anything(),
+    );
+
+    finishFind();
+    await update;
+
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+
+  it('re-points Checks even when Find fails, and resolves', async () => {
+    const { papi, mockSendCommand, mockWarn } = createRelatedPanelsMockPapi([], EDITABLE_PROJECT);
+    mockSendCommand.mockImplementation(async (command: string) => {
+      if (command === 'platformScripture.updateFindProject') throw new Error('find is down');
+    });
+
+    await expect(
+      updateRelatedFindAndChecksPanels(papi, 'proj-b', 'editor-2'),
+    ).resolves.toBeUndefined();
+
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('find is down'));
+    expect(mockSendCommand).toHaveBeenLastCalledWith(
+      'platformScripture.updateChecksSidePanelProject',
+      'proj-b',
+      'editor-2',
+    );
+  });
+});
 
 // #region resolveGridProviderProjectId
 

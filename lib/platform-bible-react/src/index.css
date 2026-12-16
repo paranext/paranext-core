@@ -24,6 +24,17 @@
 @import 'shadcn/tailwind.css';
 @import '@fontsource-variable/ibm-plex-sans';
 
+/*
+ * CUSTOM: keep build output out of Tailwind's class scan. The committed `dist/` holds the classes of
+ * the previous build, so a class removed from the source would survive one more build and fail the
+ * Library dist check until a second build. The locally generated, gitignored `docs/` and
+ * `storybook-static/` folders are excluded too, because Tailwind does not always honor `.gitignore`
+ * (in a git worktree, for example), so classes found there would otherwise leak into `dist/`.
+ */
+@source not '../dist';
+@source not '../docs';
+@source not '../storybook-static';
+
 /* CUSTOM: need some config from tailwind.config.ts which can't be inlined in this file */
 @config '../tailwind.config.ts';
 

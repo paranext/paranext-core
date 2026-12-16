@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using Paratext.Data;
@@ -18,9 +19,7 @@ public static partial class BiblicaLicensing
     /// <summary>
     /// DBL ids of Biblica's traditionally licensed texts, lower case: DBL entries whose rights
     /// holder is Biblica and which are not open access (the fixture
-    /// <c>biblica-restricted-texts.json</c> holds the list this came from). A resource that is not
-    /// installed yet has no copyright to read, so pickers that list the DBL catalog rely on this
-    /// list alone.
+    /// <c>biblica-restricted-texts.json</c> holds the list this came from).
     /// </summary>
     // This list does not pick up new Biblica texts by itself: refresh it from the DBL (rights holder
     // Biblica, not open access) together with biblica-restricted-texts.json. Until then the
@@ -227,7 +226,10 @@ public static partial class BiblicaLicensing
                 match.Value.Select(digit => (int)char.GetNumericValue(digit))
             );
             // Other four-digit runs, such as catalogue numbers, are not copyright years
-            if (int.Parse(year) is >= 1900 and <= 2099 && !years.Contains(year))
+            if (
+                int.Parse(year, CultureInfo.InvariantCulture) is >= 1900 and <= 2099
+                && !years.Contains(year)
+            )
                 years.Add(year);
         }
         return string.Join(", ", years);

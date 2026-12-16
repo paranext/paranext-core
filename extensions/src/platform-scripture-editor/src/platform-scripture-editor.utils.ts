@@ -150,9 +150,22 @@ function isScriptureEditorViewType(viewType: unknown): viewType is ScriptureEdit
 }
 
 /**
+ * The root class that reserves the space the character-marker bar occupies beside the text (see
+ * `_simple-mode.scss`, which spells it as a literal). Only the Scripture editor's root carries it;
+ * see {@link getSimpleModeRootClassNames}.
+ */
+export const CHARACTER_MARKER_BAR_HOST_CLASS_NAME = 'character-marker-bar-host';
+
+/**
  * The Simple-mode marker classes for the Scripture editor's root element (see `_simple-mode.scss`).
+ * `character-marker-bar-host` reserves the space the character-marker bar occupies beside the text.
  * `character-marker-indicators` turns on the tint and hover line for character markers with no
  * visible style.
+ *
+ * The bar is shown whenever the editor is not in Power mode, including while it is read-only and
+ * while the interface mode loads, so `character-marker-bar-host` is on in all of those cases too: a
+ * bar without its reservation paints over project text. The read-only Simple panels (Model Text,
+ * resource texts) have no bar and must never carry this class.
  *
  * The character-marker indicator warns against typing inside a marker, so it is on only where the
  * text can be typed into, and stays off until that is known: `isPowerMode` reads `false` while the
@@ -173,8 +186,9 @@ export function getSimpleModeRootClassNames({
   isDurablyReadOnly: boolean | undefined;
 }): string[] {
   if (isPowerMode) return [];
-  if (isInterfaceModeLoading || isDurablyReadOnly !== false) return ['editor-container-simple'];
-  return ['editor-container-simple', 'character-marker-indicators'];
+  const simpleClassNames = ['editor-container-simple', CHARACTER_MARKER_BAR_HOST_CLASS_NAME];
+  if (isInterfaceModeLoading || isDurablyReadOnly !== false) return simpleClassNames;
+  return [...simpleClassNames, 'character-marker-indicators'];
 }
 
 /**
@@ -3104,6 +3118,25 @@ export async function updateRelatedChecksSidePanel(
   }
 }
 
+/**
+ * Re-points Find and then Checks at `projectId`: {@link updateRelatedFindPanel}, and once it has
+ * finished, {@link updateRelatedChecksSidePanel}. For a caller that need not wait for either.
+ *
+ * Never throws, since neither of them does.
+ *
+ * @param papi The instance of papi both helpers use
+ * @param projectId The id of the project both panels should follow from now on
+ * @param editorWebViewId Id of the editor web view the switch produced
+ */
+export async function updateRelatedFindAndChecksPanels(
+  papi: typeof PapiBackend,
+  projectId: string,
+  editorWebViewId: string | undefined,
+): Promise<void> {
+  await updateRelatedFindPanel(papi, projectId, editorWebViewId);
+  await updateRelatedChecksSidePanel(papi, projectId, editorWebViewId);
+}
+
 // #endregion Text Connection Panels
 
 // #region Chapter Scaffold Helpers
@@ -3525,9 +3558,10 @@ export type ResourceContentState = 'loading' | 'bookNotAvailable' | 'failed' | '
  *   takes.
  * @param options.currentBookNum The book number the panel is currently displaying. A value of 0 or
  *   less means the panel has no book it can name, so no claim is made about one.
- * @param options.isUsjSettled Whether the chapter subscription has stopped loading. Answers "is the
- *   value in hand the CURRENT read's?", which both terminal branches need, because the data layer
- *   holds the last delivered value across a resubscription — it resets `isLoading`, never `data`.
+ * @param options.isUsjSettled Whether the chapter subscription has stopped loading, and is no
+ *   longer reading from the previous resource's provider after a switch. Answers "is the value in
+ *   hand the CURRENT read's?", which both terminal branches need, because the data layer holds the
+ *   last delivered value across a resubscription — it resets `isLoading`, never `data`.
  *
  *   Escalating out of `'loading'`: distinguishes an `undefined` that has not arrived yet from one
  *   that IS the answer — the data type's `getData` is `Usj | undefined` and the extender PDP
@@ -3546,6 +3580,15 @@ export type ResourceContentState = 'loading' | 'bookNotAvailable' | 'failed' | '
  *   settled. With USJ or `undefined` in hand that is invisible (the value is the previous
  *   reference's USJ, not `undefined`); with a stale error in hand it shows the old failure for a
  *   single render before the spinner replaces it.
+ * @param options.isAnswerCurrent Whether the value in hand answers for the resource on screen NOW.
+ *   A data hook preserves its value across a source change, so on a resource switch the previous
+ *   resource's chapter is still in hand with nothing about the value itself to reveal that. The
+ *   caller tracks which resource its held value arrived for and says so here.
+ *
+ *   `isUsjSettled` cannot stand in for this. It is re-armed when the data PROVIDER changes, but a
+ *   resource switch resolves the new provider asynchronously and the old one is handed back for the
+ *   whole lookup — so across the window this parameter exists to cover, the subscription still
+ *   reads settled.
  * @returns Which of the four content states to render.
  */
 export function resolveResourceContentState({
@@ -3553,16 +3596,37 @@ export function resolveResourceContentState({
   usjPossiblyError,
   currentBookNum,
   isUsjSettled,
+  isAnswerCurrent,
 }: {
   resourceProjectId: string | undefined;
   usjPossiblyError: unknown;
   currentBookNum: number;
   isUsjSettled: boolean;
+  isAnswerCurrent: boolean;
 }): ResourceContentState {
   if (!resourceProjectId) return 'loading';
+
   // Nothing in hand. Still on its way until the subscription says otherwise; once it has settled,
   // `undefined` is the delivered answer and there is no text to show.
+  //
+  // Ahead of the currency check below, and that order is load-bearing. `isAnswerCurrent` is
+  // derived from a change of value IDENTITY, which a delivered `undefined` does not produce when
+  // the held value is already `undefined` — so it reads stale here and would pin this case on
+  // `'loading'` forever, which is the symptom this branch exists to remove.
+  //
+  // That precedence means a held `undefined` is never checked for currency here, so the caller's
+  // `isUsjSettled` has to cover a resource switch on its own: it must read unsettled while the value
+  // in hand may still be the PREVIOUS resource's (the resource panel folds in the project-aware
+  // `isChapterTextLoading`). Otherwise the outgoing resource's blank chapter is reported under the
+  // incoming one's name.
   if (usjPossiblyError === undefined) return isUsjSettled ? 'failed' : 'loading';
+
+  // Whose answer this is outranks what it says. A resource switch leaves the PREVIOUS resource's
+  // chapter in hand — the data hook preserves its value across a source change, and a chapter
+  // selector does not change when only the resource does, so no timing signal marks it — and a valid
+  // USJ carries no book or project of its own to compare, the way a missing-book error does. Without
+  // this the reader is shown one resource's scripture under another resource's name.
+  if (!isAnswerCurrent) return 'loading';
   if (!isPlatformError(usjPossiblyError)) return 'ready';
 
   // Parsed once and compared, rather than calling `isMissingBookOnScreen` and then

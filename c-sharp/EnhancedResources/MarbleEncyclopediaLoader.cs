@@ -81,10 +81,10 @@ internal static class MarbleEncyclopediaLoader
         );
     }
 
-    private static IReadOnlyDictionary<
-        string,
-        IReadOnlyList<MarbleEncyclopediaEntry>
-    > LoadV1ForType(IMarblePackage package, string v1Filename)
+    private static Dictionary<string, IReadOnlyList<MarbleEncyclopediaEntry>> LoadV1ForType(
+        IMarblePackage package,
+        string v1Filename
+    )
     {
         var entries = TryParseEntries(package, v1Filename);
         if (entries is null)
@@ -100,7 +100,7 @@ internal static class MarbleEncyclopediaLoader
         };
     }
 
-    private static IReadOnlyList<MarbleEncyclopediaEntry>? TryParseEntries(
+    private static List<MarbleEncyclopediaEntry>? TryParseEntries(
         IMarblePackage package,
         string internalPath
     )
@@ -150,7 +150,7 @@ internal static class MarbleEncyclopediaLoader
         }
     }
 
-    private static IReadOnlyDictionary<string, string> LoadAbbreviations(IMarblePackage package)
+    private static Dictionary<string, string> LoadAbbreviations(IMarblePackage package)
     {
         var abbreviations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!package.Exists(AbbreviationsFilename))
@@ -177,10 +177,10 @@ internal static class MarbleEncyclopediaLoader
         return abbreviations;
     }
 
-    private static IReadOnlyDictionary<
-        string,
-        IReadOnlyList<MarbleEncyclopediaEntry>
-    > LoadV2ForType(IMarblePackage package, string v2Prefix)
+    private static Dictionary<string, IReadOnlyList<MarbleEncyclopediaEntry>> LoadV2ForType(
+        IMarblePackage package,
+        string v2Prefix
+    )
     {
         // v2Prefix is e.g. "FLORA_"; enumerate "FLORA_*.xml" and split out language.
         var pattern = v2Prefix + "*.xml";

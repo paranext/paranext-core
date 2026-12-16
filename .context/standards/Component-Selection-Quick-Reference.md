@@ -343,7 +343,7 @@ These extensions demonstrate good patterns:
 
 NEVER use these patterns:
 - `tw:bg-black/50` or any non-theme colors → Use `tw:bg-muted` or theme variants
-- `tw:shadow*` classes → Disallowed in AI-authored extension/web-view code via the AI-strict lint config (`paranext/no-tailwind-shadows`). Note: the platform-bible-react shadcn-ui components themselves do use shadows like `tw:shadow-md`, so this scopes the code you write, not the library.
+- Shadow classes (`tw:shadow*`, `tw:drop-shadow*`, `tw:inset-shadow*`, `tw:text-shadow*`, with any variant; `*-shadow-none` is fine) → Avoid in app, extension and web-view code. The strict lint config (`.eslintrc.strict.js`, rule `paranext/no-tailwind-shadows`) flags them everywhere outside `lib/`, and CI fails on them. Note: the platform-bible-react shadcn-ui components themselves do use shadows like `tw:shadow-md`, so this scopes the code you write, not the library.
 - Hardcoded colors (`#fff`, `rgb()`, `hsl()`, etc.) → Use theme tokens only
 - `tw:border-black` or non-theme border colors → Use `tw:border-border` or `tw:border-input`
 

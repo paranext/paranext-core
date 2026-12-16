@@ -11,6 +11,7 @@ import type {
 } from '@shared/models/docking-framework.model';
 import {
   SCRIPTURE_EDITOR_WEBVIEW_TYPE,
+  type SavedWebViewDefinition,
   type WebViewDefinition,
 } from '@shared/models/web-view.model';
 import {
@@ -728,18 +729,22 @@ async function importHost() {
   return import('@renderer/services/web-view.service-shard');
 }
 
-/**
- * Call right after unregistering a dock layout. Unregistering leaves the shard waiting on a fresh
- * `AsyncVariable` for the next registration, and that variable rejects after its 10-second timeout
- * when nothing registers. No test registers again on the same module instance, so the rejection
- * would surface as an unhandled error in whichever test is running 10 seconds later, and fail the
- * run whenever the rest of the file takes longer than that. Handling it here keeps it quiet.
- */
-function handlePendingDockLayoutTimeout(host: Awaited<ReturnType<typeof importHost>>): void {
+// Every import of the shard after `vi.resetModules()` starts its own dock layout `AsyncVariable`,
+// and so does unregistering one. Each rejects after a 10-second timeout if no dock layout registers,
+// and most tests never register one (or unregister it and never register again). Nothing awaits
+// that rejection, so it would surface as an unhandled error in whichever test is running 10 seconds
+// later, failing the run whenever this file takes longer than that, as it does on slow CI runners.
+// Handling the variable of the instance the test ends with keeps it quiet. In a test that never
+// imported the shard, this import evaluates a fresh instance only so its timeout is handled as well.
+// This reaches only the instance in the module registry when the test ends: a test that calls
+// `vi.resetModules()` partway through must register a dock layout on each earlier instance, or
+// catch that instance's `getDockLayout()` itself.
+afterEach(async () => {
+  const host = await importHost();
   host.getDockLayout().catch(() => {
-    // The rejection only reports that no dock layout registered again, which is expected here.
+    // The rejection only reports that no dock layout registered, which is expected in a test.
   });
-}
+});
 
 // File-wide, not per-describe: several describes register a dock layout (which subscribes to
 // webview open/update events for the last-opened-project cache), and few of them ever call the
@@ -2021,7 +2026,6 @@ describe('Scripture Editor tab events keep last-opened-project-cache current', (
     const unregister = host.registerDockLayout(fakeDockLayout);
     const editorTabId = await mintEditorTabId(fakeDockLayout);
     unregister();
-    handlePendingDockLayoutTimeout(host);
     const { getLastOpenedProject } = await import('@renderer/services/last-opened-project-cache');
 
     emitNetworkEvent(EVENT_NAME_ON_DID_OPEN_WEB_VIEW, {
@@ -2481,7 +2485,7 @@ describe('loadLayout reports a dock that landed empty', () => {
     test('a tab floated out of the dock keeps the window: Home fills the dock, nothing is reported', async () => {
       const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
 
-      await module.handleDockEmptiedByRemoval(layoutWithOnlyAFloatingTab());
+      await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
 
       // Reporting here would have the main process close a window whose floating tab (or open
       // dialog, which is also a float) is very much still there
@@ -2498,7 +2502,7 @@ describe('loadLayout reports a dock that landed empty', () => {
     test('the last tab in the window leaving reports the dock emptied', async () => {
       const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
 
-      await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+      await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
       expect(mocks.networkRequest).toHaveBeenCalledWith(
         'windowLayout:emptied',
@@ -2507,6 +2511,201 @@ describe('loadLayout reports a dock that landed empty', () => {
       );
       // Main answered `closing`, so nothing is docked into a window on its way out
       expect(addWebViewToDockCalls).toEqual([]);
+    });
+
+    describe('Home is docked once however many requests ask for it', () => {
+      const homeWebViewDefinition = (saved: { id: string; webViewType: string }) => ({
+        id: saved.id,
+        webViewType: saved.webViewType,
+        contentType: 'html',
+        content: '<p>Home</p>',
+        state: {},
+      });
+
+      /**
+       * Hold every web view provider lookup until the test lets it go, so a Home open stays pending
+       * for as long as the test needs. `lookups` counts the opens that reached the provider.
+       */
+      function holdHomeOpens() {
+        const waiting: (() => void)[] = [];
+        let isOpen = false;
+        getWebViewProviderMock.mockImplementation(async () => {
+          if (!isOpen)
+            await new Promise<void>((resolve) => {
+              waiting.push(resolve);
+            });
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+        return {
+          lookups: () => getWebViewProviderMock.mock.calls.length,
+          /** Let the opens waiting now continue, and any later one pass straight through */
+          releaseAndStayOpen: () => {
+            isOpen = true;
+            waiting.splice(0).forEach((resolve) => resolve());
+          },
+          /** Let the opens waiting now continue; a later one waits again */
+          releaseWaiting: () => {
+            waiting.splice(0).forEach((resolve) => resolve());
+          },
+        };
+      }
+
+      async function letPendingWorkRun() {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+
+      test('two emptyings while the first Home is on its way open one Home', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        const second = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        expect(home.lookups()).toBe(1);
+
+        home.releaseAndStayOpen();
+        await Promise.all([first, second]);
+
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+
+      test('an emptying after the first Home landed opens a fresh Home', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        const home = holdHomeOpens();
+        home.releaseAndStayOpen();
+
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+
+        expect(addWebViewToDockCalls).toHaveLength(2);
+      });
+
+      test('a Home open that failed does not block the next request', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        let attempts = 0;
+        getWebViewProviderMock.mockImplementation(async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error('provider is not ready');
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        expect(addWebViewToDockCalls).toEqual([]);
+        await module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
+
+      test('a request waiting on a Home open that fails opens Home itself', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        getWebViewProviderMock.mockClear();
+        let failFirst: ((error: Error) => void) | undefined;
+        getWebViewProviderMock.mockImplementation(async () => {
+          if (!failFirst)
+            await new Promise<void>((_resolve, reject) => {
+              failFirst = reject;
+            });
+          return {
+            getWebView: async (saved: { id: string; webViewType: string }) =>
+              homeWebViewDefinition(saved),
+          };
+        });
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(failFirst).toBeDefined());
+        const joiner = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        failFirst?.(new Error('provider is not ready'));
+        await Promise.all([first, joiner]);
+
+        // The dock the joiner asked about is still empty, so it does not inherit the failure
+        expect(addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+        // ...which is reported once, by the request whose open failed
+        const { logger } = await import('@shared/services/logger.service');
+        const failureWarnings = vi
+          .mocked(logger.warn)
+          .mock.calls.filter(
+            ([message]) =>
+              String(message).includes('Could not dock Home') &&
+              String(message).includes('provider is not ready'),
+          );
+        expect(failureWarnings).toHaveLength(1);
+      });
+
+      test('Home docked locally before main answers open-home is not docked a second time', async () => {
+        const { module, addWebViewToDockCalls } = await windowHoldingOneTab();
+        let answerReport: ((response: unknown) => void) | undefined;
+        mocks.networkRequest.mockImplementation(async (requestType: string) => {
+          if (requestType !== 'windowLayout:emptied') return undefined;
+          return new Promise((resolve) => {
+            answerReport = resolve;
+          });
+        });
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        // A float closes over an empty docked area: Home is on its way
+        const localRefill = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        // The last float closes and the window reports itself empty while Home is still on its way
+        const report = module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
+        await vi.waitFor(() => expect(answerReport).toBeDefined());
+        // Home lands, then main's answer to the now out-of-date report arrives
+        home.releaseAndStayOpen();
+        await localRefill;
+        answerReport?.({ action: 'open-home' });
+        await report;
+
+        expect(addWebViewToDockCalls).toHaveLength(1);
+      });
+
+      test('a Home open that docked nothing is opened again by the request that was waiting on it', async () => {
+        respondToGetLayoutAndEmptied(
+          { kind: 'entry', layout: layoutWithTab('t1') },
+          { action: 'closing' },
+        );
+        const module = await primeWebViewOpenPath();
+        const original = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+        const unregisterOriginal = module.registerDockLayout(original.dockLayout);
+        await vi.waitFor(() => expect(original.loadedLayouts.length).toBeGreaterThan(0));
+        getWebViewProviderMock.mockClear();
+        const home = holdHomeOpens();
+
+        const first = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await vi.waitFor(() => expect(home.lookups()).toBe(1));
+        const joiner = module.handleDockedAreaEmptied(layoutWithOnlyAFloatingTab());
+        await letPendingWorkRun();
+        // A layout load replaces the dock while the first Home is being created, so that open
+        // drops its web view instead of docking it
+        unregisterOriginal();
+        const replacement = makeDockLayoutThatTracksAdds(layoutWithAnchor());
+        module.registerDockLayout(replacement.dockLayout);
+        await vi.waitFor(() => expect(replacement.loadedLayouts.length).toBeGreaterThan(0));
+        home.releaseAndStayOpen();
+        await Promise.all([first, joiner]);
+
+        // The request that waited on the dropped open opened Home itself, in the dock that is there
+        expect(original.addWebViewToDockCalls).toEqual([]);
+        expect(replacement.addWebViewToDockCalls).toEqual([
+          expect.objectContaining({ webViewType: 'platformGetResources.home' }),
+        ]);
+      });
     });
   });
 
@@ -2603,7 +2802,7 @@ describe('loadLayout reports a dock that landed empty', () => {
       // That content goes away again and the window reports the dock emptied. Deliberately not
       // awaited: the report is what this test reads the flag underneath, so it has to still be in
       // flight — the same fire-and-forget shape the dock layout's change handler uses.
-      module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+      module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
       await vi.waitFor(() => expect(releaseEmptiedReport).toBeDefined());
 
       // Nothing has arrived since THAT report went out, whatever this window held before it
@@ -2870,7 +3069,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     vi.useRealTimers();
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
-    await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+    await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
     // Same guard as born-empty: reporting would have main close this window and rewrite the
     // persisted structure without it — deleting the saved entry the held pushes exist to protect
@@ -2898,7 +3097,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     vi.useRealTimers();
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
-    await module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere());
+    await module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere());
 
     expect(addWebViewToDockCalls).toEqual([
       expect.objectContaining({ webViewType: 'platformGetResources.home' }),
@@ -2924,7 +3123,7 @@ describe('a dock emptied by removal while running on a fallback layout', () => {
     expect(loadedLayouts.length).toBeGreaterThan(0);
 
     await expect(
-      module.handleDockEmptiedByRemoval(layoutWithNoTabsAnywhere()),
+      module.handleDockedAreaEmptied(layoutWithNoTabsAnywhere()),
     ).resolves.toBeUndefined();
   });
 });
@@ -3441,7 +3640,6 @@ describe('registerDockLayout unregister', () => {
     await Promise.resolve();
 
     unregister();
-    handlePendingDockLayoutTimeout(host);
 
     await vi.waitFor(() => expect(rejectingUnsub).toHaveBeenCalled());
     expect(logger.warn).toHaveBeenCalledWith(
@@ -3872,6 +4070,13 @@ describe('React web view bootstrap teardown', () => {
 
     const root = { render: vi.fn(), unmount: vi.fn() };
     const unsubscribeUpdateWebView = vi.fn(() => true);
+    let updateWebViewListener: ((event: { webView: SavedWebViewDefinition }) => void) | undefined;
+    const onDidUpdateWebView = vi.fn(
+      (listener: (event: { webView: SavedWebViewDefinition }) => void) => {
+        updateWebViewListener = listener;
+        return unsubscribeUpdateWebView;
+      },
+    );
     const windowEvents = new EventTarget();
     const container = {};
     const iframeDocument = { readyState: 'complete', getElementById: () => container };
@@ -3879,12 +4084,15 @@ describe('React web view bootstrap teardown', () => {
       addEventListener: windowEvents.addEventListener.bind(windowEvents),
       removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
       document: iframeDocument,
-      // The `imports` block of the web view captures this from the parent before it deletes the parent
+      // The `imports` block of the web view captures these from the parent before it deletes the
+      // parent
       registerWebViewRootById,
+      isWebViewDocumentSupersededById: window.isWebViewDocumentSupersededById,
       createRoot: vi.fn(() => root),
       React: { createElement: vi.fn(() => ({})) },
       WebViewErrorBoundary: () => undefined,
-      papi: { webViews: { onDidUpdateWebView: vi.fn(() => unsubscribeUpdateWebView) } },
+      ShortcutKeysLocalizationRoot: () => undefined,
+      papi: { webViews: { onDidUpdateWebView } },
       getSavedWebViewDefinition: () =>
         canRender ? { id: 'wv-react', webViewType: 'test.type' } : undefined,
       console,
@@ -3905,6 +4113,11 @@ describe('React web view bootstrap teardown', () => {
       iframeDocument,
       unsubscribeUpdateWebView,
       dispatch: (eventName: string) => windowEvents.dispatchEvent(new Event(eventName)),
+      /** Delivers `webView` to the bootstrap's `onDidUpdateWebView` listener, as the renderer does */
+      deliverUpdate: (webView: SavedWebViewDefinition) => {
+        if (!updateWebViewListener) throw new Error('the bootstrap never subscribed to updates');
+        updateWebViewListener({ webView });
+      },
     };
   }
 
@@ -3954,6 +4167,39 @@ describe('React web view bootstrap teardown', () => {
     // A replaced document's root would otherwise keep rendering inside the parent's React, with
     // `window` now resolving to the replacement document's half-initialized globals
     expect(root.unmount).toHaveBeenCalledTimes(1);
+  });
+
+  test("gives the frame the main window's shared platform-bible-react contexts", async () => {
+    const content = await openReactWebViewContent();
+    // The bridge as generated, with the key names the service interpolated
+    const bridgeStart = content.indexOf("// The web view's own copy of platform-bible-react");
+    const bridgeEnd = content.indexOf(
+      'window.SillsdevScripture = window.parent.SillsdevScripture;',
+    );
+    expect(bridgeStart).toBeGreaterThanOrEqual(0);
+    expect(bridgeEnd).toBeGreaterThan(bridgeStart);
+    const bridge = content.slice(bridgeStart, bridgeEnd);
+
+    const inTooltipKey = Symbol.for('platform-bible-react.context.inTooltip');
+    const localizationKey = Symbol.for('platform-bible-react.context.shortcutKeysLocalization');
+    const inTooltipSentinel = { name: 'main window inTooltip context' };
+    const localizationSentinel = { name: 'main window shortcutKeysLocalization context' };
+    const frame: Record<string | symbol, unknown> = {
+      parent: {
+        [inTooltipKey]: inTooltipSentinel,
+        [localizationKey]: localizationSentinel,
+        // A slot under a non-registry symbol of the same description is not what copies look up
+        [Symbol('platform-bible-react.context.inTooltip')]: 'wrong slot',
+      },
+    };
+
+    // `window` is passed in rather than made the context's global: a contextified global does not
+    // pass symbol-keyed writes through to the object behind it. `Symbol.for` keys are shared across
+    // realms, so the slots the frame ends up with are the ones every copy inside it reads
+    vm.runInNewContext(bridge, vm.createContext({ window: frame }));
+
+    expect(frame[inTooltipKey]).toBe(inTooltipSentinel);
+    expect(frame[localizationKey]).toBe(localizationSentinel);
   });
 
   test('captures the root registration function before it deletes the parent window', async () => {
@@ -4071,6 +4317,154 @@ describe('React web view bootstrap teardown', () => {
 
     expect(root.unmount).toHaveBeenCalledTimes(1);
     expect(unsubscribeUpdateWebView).toHaveBeenCalledTimes(1);
+  });
+
+  describe('after a reload', () => {
+    const WEB_VIEW_TYPE = 'test.type';
+    // `openWebView` and `reloadWebView` hand their options straight to the provider, so a wider
+    // object carries `projectId` to it, the way an extension's open and reload options do. Declared
+    // as constants because an inline literal would trip TypeScript's excess-property check
+    // (`ReloadWebViewOptions` has only `bringToFront`)
+    const openOnProjectA = { bringToFront: true, projectId: 'project-a' };
+    const reloadOnProjectB = { bringToFront: false, projectId: 'project-b' };
+
+    /**
+     * A dock that keeps what was added to it, so a reload finds its web view: a second add under an
+     * id it already holds is an update (no layout comes back), as in the real dock. `refuseNextAdd`
+     * makes the next add throw with the web view's existing tab left in place.
+     */
+    function makeReloadableDockLayout() {
+      const { dockLayout, addWebViewToDockCalls } =
+        makeDockLayoutThatTracksAdds(layoutWithAnchor());
+      let shouldRefuseNextAdd = false;
+      const findLatest = (id: string) =>
+        [...addWebViewToDockCalls].reverse().find((webView) => webView.id === id);
+      Object.assign(dockLayout, {
+        getWebViewDefinition: findLatest,
+        addWebViewToDock: (webView: WebViewTabProps, layout: Layout) => {
+          if (shouldRefuseNextAdd) {
+            shouldRefuseNextAdd = false;
+            throw new Error('dock refused the web view');
+          }
+          const isUpdate = findLatest(webView.id) !== undefined;
+          addWebViewToDockCalls.push(webView);
+          return isUpdate ? undefined : layout;
+        },
+      });
+      return {
+        dockLayout,
+        addWebViewToDockCalls,
+        refuseNextAdd: () => {
+          shouldRefuseNextAdd = true;
+        },
+      };
+    }
+
+    /** Opens a React web view on `project-a` and returns what a reload test needs */
+    async function openReloadableReactWebView() {
+      mocks.networkRequest.mockImplementation(async (requestType: string) => {
+        if (requestType === 'windowLayout:get') return { kind: 'empty' };
+        if (requestType === 'windowLayout:emptied') return { action: 'stay' };
+        return undefined;
+      });
+      const module = await primeWebViewOpenPath();
+      getWebViewProviderMock.mockImplementation(async () => ({
+        getWebView: async (
+          saved: { id: string; webViewType: string; projectId?: string },
+          options: { projectId?: string },
+        ) => ({
+          id: saved.id,
+          webViewType: saved.webViewType,
+          contentType: 'react',
+          content: 'globalThis.webViewComponent = function StubWebView() { return null; };',
+          projectId: options.projectId ?? saved.projectId,
+          state: {},
+        }),
+      }));
+      const dock = makeReloadableDockLayout();
+      module.registerDockLayout(dock.dockLayout);
+
+      const webViewId = await module.openWebView(WEB_VIEW_TYPE, { type: 'tab' }, openOnProjectA);
+      if (!webViewId) throw new Error('the web view did not open');
+      return {
+        module,
+        dock,
+        webViewId,
+        firstContent: String(dock.addWebViewToDockCalls[0].content),
+      };
+    }
+
+    const updateEmitter = () => {
+      const emitter = mocks.bufferedEmitters.get(EVENT_NAME_ON_DID_UPDATE_WEB_VIEW);
+      if (!emitter) throw new Error('update emitter was never created');
+      return emitter;
+    };
+
+    test('does not render the outgoing document with a definition delivered after the reload docked its replacement', async () => {
+      const { module, webViewId, firstContent } = await openReloadableReactWebView();
+      const outgoing = runReactBootstrap(firstContent);
+      expect(outgoing.root.render).toHaveBeenCalledTimes(1);
+
+      // Control: before any reload, an update reaches the document showing
+      outgoing.deliverUpdate({ id: webViewId, webViewType: WEB_VIEW_TYPE, projectId: 'project-a' });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+
+      // The renderer hands a reload's update to local subscribers synchronously, while the iframe
+      // still shows the outgoing document
+      updateEmitter().emit.mockImplementation(({ webView }: { webView: SavedWebViewDefinition }) =>
+        outgoing.deliverUpdate(webView),
+      );
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+
+      expect(updateEmitter().emit).toHaveBeenCalledWith({
+        webView: expect.objectContaining({ id: webViewId, projectId: 'project-b' }),
+      });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('renders the replacement document with updates', async () => {
+      const { module, dock, webViewId } = await openReloadableReactWebView();
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+      const replacement = runReactBootstrap(String(dock.addWebViewToDockCalls[1].content));
+      expect(replacement.root.render).toHaveBeenCalledTimes(1);
+
+      replacement.deliverUpdate({
+        id: webViewId,
+        webViewType: WEB_VIEW_TYPE,
+        projectId: 'project-b',
+      });
+
+      expect(replacement.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('keeps the outgoing document live when the dock refuses the reload', async () => {
+      const { module, dock, webViewId, firstContent } = await openReloadableReactWebView();
+      const outgoing = runReactBootstrap(firstContent);
+      dock.refuseNextAdd();
+
+      await expect(
+        module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB),
+      ).rejects.toThrow('dock refused the web view');
+
+      outgoing.deliverUpdate({ id: webViewId, webViewType: WEB_VIEW_TYPE, projectId: 'project-a' });
+      expect(outgoing.root.render).toHaveBeenCalledTimes(2);
+    });
+
+    test('forgets which documents were superseded once the web view closes', async () => {
+      const { module, webViewId, firstContent } = await openReloadableReactWebView();
+      const firstNonce = firstContent.match(
+        /isWebViewDocumentSupersededById\?\.\('[^']*', '([^']*)'\)/,
+      )?.[1];
+      if (!firstNonce) throw new Error('the bootstrap does not ask whether it was superseded');
+      await module.reloadWebView(WEB_VIEW_TYPE, webViewId, reloadOnProjectB);
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(true);
+
+      emitNetworkEvent(EVENT_NAME_ON_DID_CLOSE_WEB_VIEW, {
+        webView: { id: webViewId, webViewType: WEB_VIEW_TYPE },
+      });
+
+      expect(window.isWebViewDocumentSupersededById(webViewId, firstNonce)).toBe(false);
+    });
   });
 });
 

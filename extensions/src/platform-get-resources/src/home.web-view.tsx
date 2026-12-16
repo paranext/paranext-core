@@ -16,6 +16,7 @@ import { isSyncRequestRemovedError, REQUEST_SYNC_COMMAND } from 'platform-bible-
 import type { SharedProjectsInfo } from 'platform-scripture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Home, HOME_STRING_KEYS, type RemoteProjectsState } from './home.component';
+import { getLocalizedServerNames, SERVER_NAME_LOCALIZE_KEYS } from './home-server-names.util';
 import { parseUnsyncedProjectIds } from './home-unsynced.util';
 import { getInternetBlockedNotification } from './internet-block-notification.utils';
 import { isProjectResourceFilterValue } from './project-resource-filter.component';
@@ -38,7 +39,10 @@ const SEND_RECEIVE_RETRY_MS = 2000;
  */
 type SyncReportSource = 'activity' | 'waiting' | 'sending' | 'running';
 
-globalThis.webViewComponent = function HomeWebView({ useWebViewState }: WebViewProps) {
+globalThis.webViewComponent = function HomeWebView({
+  id: webViewId,
+  useWebViewState,
+}: WebViewProps) {
   // Set by the web view provider from an opener's preset, and otherwise kept as the user left it.
   // The user's changes are written back so it survives window moves and reloads, and so `openHome`
   // can tell whether the filter on screen matches what a later caller asks for. See
@@ -63,7 +67,9 @@ globalThis.webViewComponent = function HomeWebView({ useWebViewState }: WebViewP
 
   const localizedStringsWithLoadingState = useLocalizedStrings(
     useMemo(() => {
-      return [...Array.from(HOME_STRING_KEYS), '%home_dialog_title%'];
+      // The server names come in the same request, so a badge is never left naming a server by
+      // its raw type while Home's own strings have already arrived.
+      return [...Array.from(HOME_STRING_KEYS), '%home_dialog_title%', ...SERVER_NAME_LOCALIZE_KEYS];
     }, []),
   );
 
@@ -441,6 +447,20 @@ globalThis.webViewComponent = function HomeWebView({ useWebViewState }: WebViewP
     }
   };
 
+  /**
+   * Opens an item from Home's list. In Simple mode, which shows one project at a time, the editor
+   * closes Home once a project has opened, before its "Updating project view" cover lifts, so the
+   * user lands in the project without seeing Home again. It closes Home even while a Get or Sync
+   * Home started is still running: the request goes on, but most of its failures show only in this
+   * Home's alert, so they go unseen; see `adr-home-closes-after-opening-a-project`.
+   */
+  const openItem = useCallback(
+    // Never rejects, so an open that fails leaves nothing unhandled.
+    async (projectId: string, isPublished: boolean) =>
+      openHomeItem(projectId, isPublished, webViewId),
+    [webViewId],
+  );
+
   const removeFromSyncQueue = useCallback(
     async (projectId: string) => {
       try {
@@ -601,12 +621,18 @@ globalThis.webViewComponent = function HomeWebView({ useWebViewState }: WebViewP
     sharedProjectsInfo,
   );
 
+  const [localizedStrings, isLocalizedStringsLoading] = localizedStringsWithLoadingState;
+  const localizedServerNames = useMemo(
+    () => getLocalizedServerNames(localizedStrings, isLocalizedStringsLoading),
+    [localizedStrings, isLocalizedStringsLoading],
+  );
+
   return (
     <Home
       localizedStringsWithLoadingState={localizedStringsWithLoadingState}
       uiLocales={uiLocales}
       onOpenGetResources={openGetResources}
-      onOpenProject={openHomeItem}
+      onOpenProject={openItem}
       onSendReceiveProject={sendReceiveProject}
       onRemoveFromQueue={removeFromSyncQueue}
       onGetStarted={getStarted}
@@ -626,6 +652,7 @@ globalThis.webViewComponent = function HomeWebView({ useWebViewState }: WebViewP
       waitingProjectIds={syncQueue.waitingProjectIds}
       isSyncQueueKnown={syncQueue.isKnown}
       localizedUnsupportedReasons={localizedUnsupportedReasons}
+      localizedServerNames={localizedServerNames}
       headerContent={
         <>
           <HomeIcon size={36} />

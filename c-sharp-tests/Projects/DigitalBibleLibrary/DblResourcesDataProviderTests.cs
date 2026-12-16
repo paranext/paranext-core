@@ -1,6 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Json;
-using Paranext.DataProvider.JsonUtils;
 using Paranext.DataProvider.ParatextUtils;
 using Paranext.DataProvider.Projects.DigitalBibleLibrary;
 using Paranext.DataProvider.Projects.SendReceive;
@@ -478,89 +476,6 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
             Assert.That(installedProjectIds.IsComplete, Is.False);
         }
 
-        private const string ListModelTextRestrictionsWireName =
-            "object:platformGetResources.dblResourcesProvider-data.listModelTextRestrictions";
-
-        private const string BiblicaCopyright =
-            "The Holy Bible, New International Version® NIV® Copyright © 2011 by Biblica, Inc.®";
-
-        private static string ProjectId(ScrText scrText) =>
-            scrText.Guid.ToString().ToUpperInvariant();
-
-        [Test]
-        public async Task ListModelTextRestrictions_IsRegisteredUnderItsContractName()
-        {
-            DblResourcesDataProvider provider = new(Client, ParatextProjects);
-
-            await provider.RegisterDataProviderAsync();
-
-            Assert.That(
-                Client.IsHandlerRegistered(ListModelTextRestrictionsWireName),
-                Is.True,
-                $"Expected '{ListModelTextRestrictionsWireName}' on the wire; "
-                    + $"registered: {string.Join(", ", Client.RegisteredRequestTypes)}"
-            );
-        }
-
-        [Test]
-        public async Task ListModelTextRestrictions_ListsBiblicasIdsAndTheRestrictedInstalledProjects()
-        {
-            // On Biblica's list (NIV11)
-            var listed = AddInstalledResourceProject("71c6eab17ae5b667");
-            // Not on the list, but its copyright says it is Biblica's
-            var byCopyright = AddInstalledResourceProject("0123456789abcdef");
-            byCopyright.Settings.Copyright = BiblicaCopyright;
-            // An ordinary resource (WEB)
-            AddInstalledResourceProject("97196133a859179b");
-            // A Biblica translation team's own project
-            DummyScrText teamProject = new();
-            teamProject.Settings.Copyright = BiblicaCopyright;
-            ScrTextCollection.Add(teamProject, true);
-            DblResourcesDataProvider provider = new(Client, ParatextProjects);
-
-            ModelTextRestrictions restrictions = await provider.ListModelTextRestrictions();
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(
-                    restrictions.DblIds,
-                    Is.EquivalentTo(BiblicaLicensing.RestrictedTextIds)
-                );
-                Assert.That(
-                    restrictions.ProjectIds,
-                    Is.EquivalentTo(new[] { ProjectId(listed), ProjectId(byCopyright) })
-                );
-            });
-        }
-
-        [Test]
-        public async Task ListModelTextRestrictions_SkipsAnUnreadableProjectAndKeepsTheRest()
-        {
-            UnreadableScrText unreadable = new();
-            ScrTextCollection.Add(unreadable, true);
-            unreadable.IsUnreadable = true;
-            var listed = AddInstalledResourceProject("71c6eab17ae5b667");
-            DblResourcesDataProvider provider = new(Client, ParatextProjects);
-
-            ModelTextRestrictions restrictions = await provider.ListModelTextRestrictions();
-
-            Assert.That(restrictions.ProjectIds, Is.EquivalentTo(new[] { ProjectId(listed) }));
-        }
-
-        [Test]
-        public void ModelTextRestrictions_SerializesToTheShapeTheFrontEndReads()
-        {
-            string json = JsonSerializer.Serialize(
-                new ModelTextRestrictions(["71c6eab17ae5b667"], ["ABC123"]),
-                SerializationOptions.CreateSerializationOptions()
-            );
-
-            Assert.That(
-                json,
-                Is.EqualTo("""{"dblIds":["71c6eab17ae5b667"],"projectIds":["ABC123"]}""")
-            );
-        }
-
         [Test]
         public void RequireFetchedCatalog_ThrowsWhenTheDblCouldNotBeReached()
         {
@@ -575,7 +490,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 ),
             };
 
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], false, alerts)
             );
 
@@ -589,7 +504,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
         [Test]
         public void RequireFetchedCatalog_ThrowsForAnEmptyCatalogEvenWithoutAnAlert()
         {
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], false, [])
             );
 
@@ -604,7 +519,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
         {
             // A 401 also comes back as an empty list. The TypeScript side matches this exact text
             // (`isErrorMessageAboutRegistryAuthFailure`), so it must win over the generic failure.
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], true, [])
             );
 
@@ -637,7 +552,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 ),
             };
 
-            var exception = Assert.Throws<Exception>(
+            var exception = Assert.Throws<InvalidOperationException>(
                 () => DblResourcesDataProvider.RequireFetchedCatalog([], false, alerts)
             );
 
@@ -659,7 +574,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
             DblResourcesDataProvider provider = new(Client, ParatextProjects, () => []);
             var installed = AddInstalledResourceProject(WhitelistedUid);
 
-            Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDblResources(default));
             var installStatus = await provider.RecomputeDblResourcesInstallStatus();
 
             Assert.That(
@@ -679,7 +594,9 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 new(Client, ParatextProjects, () => [ResourceWithUid(NotWhitelistedUid)]);
             var installed = AddInstalledResourceProject(WhitelistedUid);
 
-            var exception = Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetDblResources(default)
+            );
             var installStatus = await provider.RecomputeDblResourcesInstallStatus();
 
             Assert.That(exception!.Message, Does.Contain("no compatible resources"));
@@ -706,7 +623,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
             DblResourcesDataProvider provider = new(Client, ParatextProjects, fetches.Dequeue);
 
             await provider.GetDblResources(default);
-            Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDblResources(default));
             var updateStatus = await provider.RecomputeDblResourcesUpdateStatus();
 
             Assert.That(updateStatus.Keys, Does.Contain(WhitelistedUid));
@@ -734,7 +651,9 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                     }
                 );
 
-            var exception = Assert.ThrowsAsync<Exception>(() => provider.GetDblResources(default));
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetDblResources(default)
+            );
 
             Assert.That(exception!.Message, Does.Contain("not able to connect"));
         }
@@ -947,7 +866,7 @@ namespace TestParanextDataProvider.Projects.DigitalBibleLibrary
                 Is.True,
                 "the removal must proceed once the run ends"
             );
-            var exception = Assert.ThrowsAsync<Exception>(() => uninstall);
+            var exception = Assert.ThrowsAsync<InvalidOperationException>(() => uninstall);
             Assert.That(exception!.Message, Does.Contain("not currently installed"));
         }
 

@@ -65,12 +65,12 @@ Do not continue until the user confirms it is gone and you have verified the fol
 
 ### Create Branch
 
-After both checks pass, create a new branch:
+After both checks pass, create a new branch named as the [Git guide](../../.context/standards/Git-Guide.md#branch-naming) describes: the Jira task ID, then a short description, all lower case (e.g. `pt-1234-upgrade-shadcn`). Ask the user for the Jira task ID and record it as `$TICKET`; if there is none, leave `$TICKET` empty and the branch is named without it.
 
 ```bash
-FIRST_NAME=$(git config user.name | awk '{print tolower($1)}')
-TODAY=$(date +%m-%d-%Y)
-git checkout -b "ai/feature/upgrade-shadcn-${FIRST_NAME}-${TODAY}"
+BRANCH="upgrade-shadcn"
+if [ -n "$TICKET" ]; then BRANCH="${TICKET}-${BRANCH}"; fi
+git checkout -b "$(echo "$BRANCH" | tr '[:upper:]' '[:lower:]')"
 ```
 
 ## Step 0 — Verify Standard Customizations Are In Sync
