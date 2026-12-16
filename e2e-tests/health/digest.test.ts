@@ -138,6 +138,12 @@ describe('renderDigestIfNeeded', () => {
       run(1, 'a'.repeat(40), { [FIND]: 'passed', [SECOND]: SWITCHED_OFF }),
       run(2, 'b'.repeat(40), { [FIND]: 'failed', [SECOND]: SWITCHED_OFF }),
     ]);
-    expect(digest).toContain('need a decision**: 1 without a ticket');
+    expect(digest).toContain(
+      '**e2e-nightly** 2026-01-02: 0 of 2 passing, 1 failing, 0 flaky, 1 switched off',
+    );
+    expect(digest).toContain(
+      '**Switched-off tests that need a decision**: 1 without a ticket, 0 switched off 14 days or longer',
+    );
+    expect(digest).not.toMatch(/parked/i);
   });
 });

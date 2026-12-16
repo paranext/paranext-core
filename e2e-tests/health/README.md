@@ -4,7 +4,7 @@ Answers three questions after every nightly end-to-end run, without anyone openi
 
 1. **Which tests are failing, and which change could have broken them?**
 2. **Which tests are flaky?**
-3. **Which tests are parked, for how long, and under which ticket?**
+3. **Which tests are switched off, for how long, and under which ticket?**
 
 The nightly run as a whole cannot answer them: one failing test keeps it red, and every test that
 breaks afterwards hides behind it. So this tooling follows each test on its own.
@@ -30,12 +30,12 @@ run count as one run; a test that failed in one attempt and passed in another co
 
 ## What the states mean
 
-| State   | Meaning                                                                                                                                                                                                                                            |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| passing | Passed its first attempt in the newest run, and the window shows no sign of flakiness                                                                                                                                                              |
-| failing | Failed every attempt of the newest run. A test with signs of flakiness counts as failing only after three failed runs in a row                                                                                                                     |
-| flaky   | In the window it passed only on a retry, or passed and failed on the same commit, or changed between passing and failing three times or more                                                                                                       |
-| parked  | Marked `test.fixme`, `test.skip` or `test.fail`, so it does not count. `test.fixme` and `test.fail` say the test or the product is broken, and their reason must name a ticket; `test.skip` says the test cannot run here, and needs only a reason |
+| State        | Meaning                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| passing      | Passed its first attempt in the newest run, and the window shows no sign of flakiness                                                                                                                                                                                                                                                                                                                    |
+| failing      | Failed every attempt of the newest run. A test with signs of flakiness counts as failing only after three failed runs in a row                                                                                                                                                                                                                                                                           |
+| flaky        | In the window it passed only on a retry, or passed and failed on the same commit, or changed between passing and failing three times or more                                                                                                                                                                                                                                                             |
+| switched off | Marked `test.fixme`, `test.skip` or `test.fail`, so it does not count. `test.fixme` and `test.fail` say the test or the product is broken, and their reason must name a ticket; `test.skip` says the test cannot run here, and needs only a reason. The report's own field for these tests is `parked`; in the testing guide, "parked" means something else: a spec file that no test configuration runs |
 
 The window is the newest 14 runs: flakiness is judged on it, and the board draws it. A failure is
 traced back through the whole history, so a test broken for longer than the window still names the
@@ -52,7 +52,7 @@ Under it:
   first failing commit with a compare link, the five closest suspects and the tests with a mark per
   run. A folded block holds the first line of each test's error and any further suspects.
 - The flaky tests, each with the evidence behind it.
-- The parked tests, with ticket, reason and how long they have been parked.
+- The switched-off tests, with ticket, reason and how long they have been switched off.
 - A folded list of every test, by area, with its mark in each run.
 
 Test titles, errors and commit titles are shown in code spans, so they cannot change the layout or

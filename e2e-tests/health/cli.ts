@@ -203,7 +203,7 @@ async function report(options: Options): Promise<void> {
       ),
     );
   process.stdout.write(
-    `${suite}: ${built.totals.passing} passing, ${built.totals.failing} failing in ${built.incidents.length} group(s), ${built.totals.flaky} flaky, ${built.totals.parked} parked\n`,
+    `${suite}: ${built.totals.passing} passing, ${built.totals.failing} failing in ${built.incidents.length} group(s), ${built.totals.flaky} flaky, ${built.totals.parked} switched off\n`,
   );
 }
 

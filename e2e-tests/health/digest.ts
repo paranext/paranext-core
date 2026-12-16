@@ -32,7 +32,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
   const newest = health.runs[health.runs.length - 1];
   const total = totals.passing + totals.failing + totals.flaky + totals.parked;
   const lines = [
-    `**${health.suite}** ${newest ? day(newest.startedAt) : ''}: ${totals.passing} of ${total} passing, ${totals.failing} failing, ${totals.flaky} flaky, ${totals.parked} parked`,
+    `**${health.suite}** ${newest ? day(newest.startedAt) : ''}: ${totals.passing} of ${total} passing, ${totals.failing} failing, ${totals.flaky} flaky, ${totals.parked} switched off`,
   ];
   const fresh = report.incidents.filter(
     (incident) => incident.failingSince.runId === newest?.runId,
@@ -96,7 +96,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
   if (noTicket.length > 0 || tooLong.length > 0) {
     lines.push(
       '',
-      `**Parked tests that need a decision**: ${noTicket.length} without a ticket, ${tooLong.length} parked ${PARKED_TOO_LONG_DAYS} days or longer`,
+      `**Switched-off tests that need a decision**: ${noTicket.length} without a ticket, ${tooLong.length} switched off ${PARKED_TOO_LONG_DAYS} days or longer`,
     );
   }
   if (boardUrl) lines.push('', boardUrl);

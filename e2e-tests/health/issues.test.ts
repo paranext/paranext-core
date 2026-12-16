@@ -359,7 +359,7 @@ describe('the digest and the board', () => {
   it('leads the digest with what broke in the newest run and where to look', async () => {
     const digest = renderDigest(await report(history, [FIND_CHANGE]), 'https://board.example');
     expect(digest).toContain(
-      '**e2e-nightly** 2026-01-02: 0 of 5 passing, 1 failing, 1 flaky, 3 parked',
+      '**e2e-nightly** 2026-01-02: 0 of 5 passing, 1 failing, 1 flaky, 3 switched off',
     );
     expect(digest).toContain(
       '**New since the last run**\n- 1 test(s) in find.spec.ts; look first at #12',

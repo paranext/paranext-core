@@ -1,7 +1,7 @@
 name: E2E health
 
 # After every "E2E nightly" run: records what each test did, works out which tests are failing,
-# flaky or parked and which changes could have broken them, and publishes that as a board. See
+# flaky or switched off and which changes could have broken them, and publishes that as a board. See
 # e2e-tests/health/README.md.
 #
 # Two jobs, split by what they may do. "Analyze" runs the tooling (and so downloads tsx from npm)

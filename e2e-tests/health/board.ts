@@ -84,7 +84,7 @@ export function renderBoardMarkdown(data: BoardData): string {
   const lines: string[] = [
     '# Test health',
     '',
-    `Built ${data.generatedAt.replace('T', ' ').slice(0, 16)} UTC from the newest CI runs. 🟩 passed, 🟨 passed on retry, 🟥 failed, ⬜ parked, ▫️ no result for a test, ❔ a run in which a machine did not report; oldest run on the left.`,
+    `Built ${data.generatedAt.replace('T', ' ').slice(0, 16)} UTC from the newest CI runs. 🟩 passed, 🟨 passed on retry, 🟥 failed, ⬜ switched off, ▫️ no result for a test, ❔ a run in which a machine did not report; oldest run on the left.`,
   ];
   data.suites.forEach((report) => {
     const { totals } = report;
@@ -101,7 +101,7 @@ export function renderBoardMarkdown(data: BoardData): string {
       '',
       `## ${report.health.suite} (${report.health.repository})`,
       '',
-      `**${totals.passing}** passing, **${totals.failing}** failing, **${totals.flaky}** flaky, **${totals.parked}** parked, over the last ${report.health.runs.length} runs.`,
+      `**${totals.passing}** passing, **${totals.failing}** failing, **${totals.flaky}** flaky, **${totals.parked}** switched off, over the last ${report.health.runs.length} runs.`,
       '',
       `Runs: ${runStrip.join(' ')}`,
     );
@@ -165,9 +165,9 @@ export function renderBoardMarkdown(data: BoardData): string {
     if (report.parked.length > 0) {
       lines.push(
         '',
-        '### Parked',
+        '### Switched off',
         '',
-        '| Test | Ticket | Reason | Parked for |',
+        '| Test | Ticket | Reason | Switched off for |',
         '| --- | --- | --- | --- |',
       );
       report.parked.forEach((test) => {
