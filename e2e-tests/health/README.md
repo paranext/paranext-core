@@ -90,6 +90,23 @@ closed.
 To post the digest to a Discord channel, add the channel's webhook address as the secret
 `E2E_HEALTH_DISCORD_WEBHOOK`.
 
+## Trying a change before it merges
+
+Start your branch's version of the workflow by hand against a recent nightly run, and publish to a
+scratch branch instead of the board:
+
+```bash
+gh workflow run e2e-health.yml --ref <your branch> \
+  -f run_id=<nightly run id> -f data_branch=e2e-health-scratch-<your branch>
+```
+
+The `data_branch` input accepts only `e2e-health-data` (the default, and the real board) or a name
+starting with `e2e-health-scratch-`; any other name stops the run before it reads or writes anything.
+A run on a scratch branch posts nothing to Discord. It starts from that branch's own history, which
+is empty the first time, and a second run with the same run id finds the run already recorded and
+rebuilds nothing: use a new scratch name, or leave `run_id` empty to rebuild the board from the
+history as it is. Delete the scratch branch once your pull request has merged.
+
 ## Running it on your machine
 
 Nothing here needs the app. Download the per-test results of a nightly run and point the commands
