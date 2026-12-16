@@ -536,9 +536,43 @@ describe('moveWebView', () => {
     );
   });
 
+  test('a move to a new window waits out a cold renderer start that takes longer than the shard registration skew', async () => {
+    // The created window's renderer has to load its bundle and connect before it registers
+    // anything, which takes seconds — longer on a slow machine than the moments a window that is
+    // already running takes between registering one shard and the next. A move that gave the new
+    // window only that short skew allowance would fail, and close the window again, on any machine
+    // that starts a renderer more slowly.
+    vi.useFakeTimers();
+    try {
+      const owner = windowShard(['view-1']);
+      const created = windowShard([]);
+      withWindows({ 2: owner });
+      const creator = { createPendingContentWindow: vi.fn(async () => '7'), closeWindow: vi.fn() };
+      setWebViewWindowCreator(creator);
+
+      const moving = moveWebView('view-1', { kind: 'new' });
+      moving.catch(() => undefined);
+
+      // Well past the few seconds a running window's shards may register apart, well inside what a
+      // cold start on a slow machine takes
+      await vi.advanceTimersByTimeAsync(12_000);
+      withWindows({ 2: owner, 7: created });
+      await vi.runAllTimersAsync();
+
+      await expect(moving).resolves.toBe('view-1');
+      expect(created.adoptWebView).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'view-1' }),
+        expect.anything(),
+      );
+      expect(creator.closeWindow).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('a new window that never becomes reachable fails the move with the web view untouched', async () => {
-    // resolveShardForWindow waits out the shard-announcement grace period before giving up — same
-    // reasoning as the unknown-target-window test above.
+    // createFreshWindow waits, bounded, for the created window's renderer to start before giving
+    // up — the fake clock runs that bound out.
     vi.useFakeTimers();
     try {
       const owner = windowShard(['view-1']);
