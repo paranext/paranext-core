@@ -255,7 +255,8 @@ function board(options: Options): void {
   process.stdout.write(`Wrote README.md to ${outDirectory}\n`);
 }
 
-async function main(argv: string[]): Promise<void> {
+/** Runs one command; exported so a test can run it without a child process. */
+export async function main(argv: string[]): Promise<void> {
   const { command, options } = parseCommandLine(argv);
   switch (command) {
     case 'record':
