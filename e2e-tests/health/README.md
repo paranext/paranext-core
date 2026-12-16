@@ -137,7 +137,9 @@ gh workflow run e2e-health.yml --ref <your branch> \
 
 The `data_branch` input accepts only `e2e-health-data` (the default, and the real board) or a name
 starting with `e2e-health-scratch-`; any other name stops the run before it reads or writes anything.
-A run on a scratch branch posts nothing to Discord. It starts from that branch's own history, which
+A run started by hand from any branch other than `main` must name a scratch branch: it runs that
+branch's unmerged code, so it is refused when it would publish to the real board. A run on a
+scratch branch posts nothing to Discord. It starts from that branch's own history, which
 is empty the first time, and a second run with the same run id finds the run already recorded and
 rebuilds nothing: use a new scratch name, or leave `run_id` empty to rebuild the board from the
 history as it is. Delete the scratch branch once your pull request has merged.
