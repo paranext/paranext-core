@@ -46,7 +46,7 @@ const mocks = vi.hoisted(() => {
     isWindowReady: vi.fn(),
     wasWindowEverReady: vi.fn(),
     isWindowClosing: vi.fn(),
-    isWindowTracked: vi.fn(() => true),
+    isWindowTracked: vi.fn<(windowId: string) => boolean>(() => true),
     getFocusedWindowId: vi.fn(),
     isApplicationFocused: vi.fn(),
     focusWindow: vi.fn(),
@@ -1128,6 +1128,35 @@ describe('web view service router', () => {
       );
 
       forgetWindowWithholding('2');
+    });
+
+    test('waits out the renderer start of a named window that has not finished starting', async () => {
+      // A window can be open, and named by a caller, while its renderer is still loading; it
+      // registers its services only once that is done
+      vi.useFakeTimers();
+      try {
+        const focused = windowShard([]);
+        const named = windowShard([]);
+        // Window 2 is open but has announced no shard yet; it is listed once its renderer is up
+        withWindows({ 1: focused });
+        mocks.isWindowTracked.mockImplementation((windowId: string) =>
+          ['1', '2'].includes(windowId),
+        );
+        mocks.wasWindowEverReady.mockImplementation((windowId: string) => windowId !== '2');
+        const router = await getRouter();
+
+        const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
+        opening.catch(() => undefined);
+
+        await vi.advanceTimersByTimeAsync(12_000);
+        withWindows({ 1: focused, 2: named });
+        await vi.runAllTimersAsync();
+
+        await expect(opening).resolves.toBe('opened');
+        expect(named.openWebView).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     test('fails rather than guessing when the named window does not exist', async () => {

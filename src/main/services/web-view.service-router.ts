@@ -29,7 +29,10 @@ import {
   wasWindowEverReady,
 } from '@main/services/window-state.service';
 import { assertCommandRoutingMatchesDocs } from '@main/services/owner-routed-command.util';
-import { resolveShardForWindow } from '@main/services/target-shard-resolver.util';
+import {
+  getShardAnnouncementTimeoutForWindow,
+  resolveShardForWindow,
+} from '@main/services/target-shard-resolver.util';
 import {
   ContentZoomAreaId,
   GetWebViewOptions,
@@ -694,10 +697,13 @@ async function openWebView(
         `Cannot open ${webViewType} in window ${options.targetWindowId}: that window is closing.`,
       );
 
+    // A named window that has not finished starting is given its renderer's whole start to
+    // register, the same as a window created for an open
     const shard = await resolveShardForWindow(
       NETWORK_OBJECT_NAME_WEB_VIEW_SERVICE,
       webViewShards,
       options.targetWindowId,
+      getShardAnnouncementTimeoutForWindow(options.targetWindowId),
     );
     return shard.openWebView(
       webViewType,

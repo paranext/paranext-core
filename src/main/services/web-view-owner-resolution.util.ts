@@ -13,7 +13,10 @@ import {
 } from '@main/services/window-state.service';
 import { clearWindowPendingContent } from '@main/services/window-layout-persistence.service';
 import { shouldContentAvoidDocumentFocus } from '@main/window-activation.util';
-import { resolveShardForWindow } from '@main/services/target-shard-resolver.util';
+import {
+  resolveShardForWindow,
+  WINDOW_START_TIMEOUT_MS,
+} from '@main/services/target-shard-resolver.util';
 import { SavedWebViewDefinition, WebViewId } from '@shared/models/web-view.model';
 import { Layout } from '@shared/models/docking-framework.model';
 import { NewWindowPlacement } from '@shared/models/tab-drag.model';
@@ -61,20 +64,6 @@ export type WebViewWindowCreator = {
  * generous enough for a slow cold boot.
  */
 export const WINDOW_CREATOR_WIRING_TIMEOUT_MS = 30000;
-
-/**
- * Time in ms {@link createFreshWindow} waits for the window it created to register its WebView
- * service shard before giving up and closing the window again.
- *
- * Unlike a window that is already running, a window created here has no renderer yet: it has to
- * load the renderer bundle and connect to the network service before it registers anything, which
- * takes several seconds and longer on a slow or busy machine. The wait ends as soon as the shard is
- * announced, so this bound costs time only for a window that never starts. It stays well inside the
- * 30-second default request timeout (the `platform.requestTimeout` setting), so a caller waiting on
- * a move or an open in a new window hears this function's own error rather than a transport
- * timeout.
- */
-const FRESH_WINDOW_START_TIMEOUT_MS = 20000;
 
 let windowCreator: WebViewWindowCreator | undefined;
 
@@ -518,7 +507,7 @@ export async function createFreshWindow(
       NETWORK_OBJECT_NAME_WEB_VIEW_SERVICE,
       webViewShards,
       windowId,
-      FRESH_WINDOW_START_TIMEOUT_MS,
+      WINDOW_START_TIMEOUT_MS,
     );
   } catch (e) {
     await closeAbandonedWindow();

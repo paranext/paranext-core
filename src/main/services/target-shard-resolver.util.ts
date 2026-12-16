@@ -7,7 +7,7 @@
  */
 
 import { ServiceShardIndex } from '@main/services/service-shard-index';
-import { getTargetWindowId } from '@main/services/window-state.service';
+import { getTargetWindowId, wasWindowEverReady } from '@main/services/window-state.service';
 import { logger } from '@shared/services/logger.service';
 import { Unsubscriber } from 'platform-bible-utils';
 
@@ -21,11 +21,36 @@ import { Unsubscriber } from 'platform-bible-utils';
  * that is not coming at all because its own start failed. Long enough that a busy startup does not
  * trip it, short enough that such a window fails visibly instead of hanging.
  *
- * A window whose renderer has not started yet is a different wait, and a caller that has just
- * created a window passes {@link resolveShardForWindow} a bound sized for a whole renderer start
- * instead.
+ * A window whose renderer has not started yet is a different wait: see
+ * {@link WINDOW_START_TIMEOUT_MS}.
  */
 const SHARD_ANNOUNCEMENT_GRACE_MS = 5000;
+
+/**
+ * How long to wait for a shard of a window whose renderer has not started yet.
+ *
+ * Unlike a window that is already running, such a window has to load the renderer bundle and
+ * connect to the network service before it registers anything, which takes several seconds and
+ * longer on a slow or busy machine. The wait ends as soon as the shard is announced, so this bound
+ * costs time only for a window that never starts. It stays well inside the 30-second default
+ * request timeout (the `platform.requestTimeout` setting), so a caller waiting on a move or an open
+ * into such a window hears this wait's own error rather than a transport timeout.
+ */
+export const WINDOW_START_TIMEOUT_MS = 20000;
+
+/**
+ * How long {@link resolveShardForWindow} should wait for the shard of a window a caller named.
+ *
+ * A window that has never been ready may still be starting its renderer, so it gets
+ * {@link WINDOW_START_TIMEOUT_MS}. One that has been ready only has registration skew to wait out,
+ * the default; that includes a window reloading after its renderer died, which is a recovery rather
+ * than a start-up.
+ *
+ * @param windowId The window the caller named
+ */
+export function getShardAnnouncementTimeoutForWindow(windowId: string): number {
+  return wasWindowEverReady(windowId) ? SHARD_ANNOUNCEMENT_GRACE_MS : WINDOW_START_TIMEOUT_MS;
+}
 
 /**
  * Start watching for the given window's announcement of its shard of this service.
@@ -84,9 +109,9 @@ export type TargetWindowShard<T> = {
  * @param windowId The window whose shard to resolve
  * @param announcementTimeoutMs How long to wait for a shard that has not been announced yet. The
  *   default covers registration skew in a window whose renderer is already running (see
- *   {@link SHARD_ANNOUNCEMENT_GRACE_MS}); a caller that has just created the window passes a bound
- *   that covers the renderer's whole start. The wait ends as soon as the shard is announced, so a
- *   longer bound costs time only when the shard never comes.
+ *   {@link SHARD_ANNOUNCEMENT_GRACE_MS}); a caller whose window may still be starting passes
+ *   {@link WINDOW_START_TIMEOUT_MS} or {@link getShardAnnouncementTimeoutForWindow}. The wait ends as
+ *   soon as the shard is announced, so a longer bound costs time only when the shard never comes.
  * @throws When the window's shard is not available and is not announced within that time
  */
 export async function resolveShardForWindow<T>(
