@@ -132,11 +132,13 @@ scratch branch instead of the board:
 
 ```bash
 gh workflow run e2e-health.yml --ref <your branch> \
-  -f run_id=<nightly run id> -f data_branch=e2e-health-scratch-<your branch>
+  -f run_id=<nightly run id> -f data_branch=e2e-health-scratch-<a short name>
 ```
 
 The `data_branch` input accepts only `e2e-health-data` (the default, and the real board) or a name
-starting with `e2e-health-scratch-`; any other name stops the run before it reads or writes anything.
+starting with `e2e-health-scratch-` followed by letters, digits, `.`, `_` and `-` only (no `/`, so a
+branch name such as `pt-1234/my-change` cannot be pasted in as it is); any other name stops the run
+before it reads or writes anything.
 A run started by hand from any branch other than `main` must name a scratch branch: it runs that
 branch's unmerged code, so it is refused when it would publish to the real board. A run on a
 scratch branch posts nothing to Discord. It starts from that branch's own history, which
