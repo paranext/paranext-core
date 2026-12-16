@@ -57,10 +57,12 @@
     <PackageReference Include="ParatextData" Version="$(ParatextPackageVersion)" />
     <PackageReference Include="StreamJsonRpc" Version="2.22.11" />
     <!--
-      libpalaso packages, pinned above what ParatextData/ParatextChecks (and Glyssen through them)
-      depend on (16.x): SIL.Core 18.0.0 makes GlobalMutex recover from AbandonedMutexException
-      instead of throwing on every launch until reboot (PT-4212, sillsdev/libpalaso#1533). Keep all
-      four on one version. Drop these once ParatextData itself depends on 18.0.0 or later.
+      libpalaso, pinned above the 16.x that ParatextData and (through ParatextChecks) GlyssenShared
+      depend on: SIL.Core 18 recovers from an abandoned GlobalMutex instead of failing every launch
+      until reboot (sillsdev/libpalaso#1544; 18.0.0 is the first release with the fix). Keep all
+      four on one version; icu.net above must be at least what SIL.WritingSystems requires (4.0.0
+      for 18.0.0).
+      TODO(PT-5193): remove once ParatextData and GlyssenShared both depend on libpalaso 18 or later.
     -->
     <PackageReference Include="SIL.Core" Version="$(LibPalasoPackageVersion)" />
     <PackageReference Include="SIL.DblBundle" Version="$(LibPalasoPackageVersion)" />
@@ -77,8 +79,8 @@
     -->
     <PackageReference Include="TagLibSharp" Version="2.3.0" ExcludeAssets="all" PrivateAssets="all" />
     <!--
-      No System.Net.Http or System.Net.WebSockets reference, on purpose: the .NET 10 SDK prunes
-      SIL.Core's transitive System.Net.Http 4.3.4 because the shared framework supplies it. Both
+      No System.Net.Http or System.Net.WebSockets reference, on purpose: .NET 10's shared framework
+      supplies both, and the SDK prunes them if a dependency declares one. Both
       packages carry license terms with an unresolved AGPL question, so never reference either for
       its assets (see LICENSING.md).
     -->
