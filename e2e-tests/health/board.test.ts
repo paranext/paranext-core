@@ -96,7 +96,7 @@ describe('renderBoardMarkdown', () => {
     );
   });
 
-  it('spells out how long a test has been parked, with its ticket and reason', async () => {
+  it('spells out how long a test has been switched off, with its ticket and reason', async () => {
     const parked: TestResult = {
       outcome: 'parked',
       durationMs: 0,
@@ -106,7 +106,10 @@ describe('renderBoardMarkdown', () => {
       run(1, 'sha1', tests({ [PARKED]: parked })),
       run(2, 'sha2', tests({ [PARKED]: parked })),
     ]);
-    expect(markdown).toContain('| Test | Ticket | Reason | Parked for |');
+    expect(markdown).toContain('⬜ switched off');
+    expect(markdown).toContain('**1** switched off, over the last 2 runs');
+    expect(markdown).toContain('### Switched off\n\n| Test | Ticket | Reason | Switched off for |');
+    expect(markdown).not.toMatch(/parked/i);
     expect(markdown).toMatch(/PT-1234 \| `PT-1234 ¦ broken badly` \| 5 days \|/);
   });
 
