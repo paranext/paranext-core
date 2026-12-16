@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => {
     isWindowReady: vi.fn(),
     isWindowClosing: vi.fn(),
     isWindowTracked: vi.fn<(windowId: string) => boolean>(() => true),
+    wasWindowEverReady: vi.fn<(windowId: string) => boolean>(() => true),
     getWindowCreationRank: vi.fn<(windowId: string) => number | undefined>(() => undefined),
     getFocusedWindowId,
     // The real answer is false only while no window holds OS focus, which in this suite is exactly
@@ -85,6 +86,7 @@ vi.mock('@main/services/window-state.service', () => ({
   isWindowReady: mocks.isWindowReady,
   isWindowClosing: mocks.isWindowClosing,
   isWindowTracked: mocks.isWindowTracked,
+  wasWindowEverReady: mocks.wasWindowEverReady,
   getWindowCreationRank: mocks.getWindowCreationRank,
   getFocusedWindowId: mocks.getFocusedWindowId,
   isApplicationFocused: mocks.isApplicationFocused,
@@ -211,6 +213,7 @@ describe('moveWebView', () => {
     mocks.getAbandonedWindowIds.mockReturnValue([]);
     mocks.isWindowReady.mockReturnValue(true);
     mocks.isWindowClosing.mockReturnValue(false);
+    mocks.wasWindowEverReady.mockReturnValue(true);
     mocks.getFocusedWindowId.mockReturnValue('1');
     mocks.settingsGet.mockResolvedValue('power');
   });
@@ -348,6 +351,58 @@ describe('moveWebView', () => {
 
       await expect(moving).rejects.toThrow();
       expect(owner.captureAndCloseWebView).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a move into an open window that has not finished starting waits out its renderer start', async () => {
+    // The tab menu offers every open window as a target, including one whose renderer is still
+    // loading and has registered nothing yet
+    vi.useFakeTimers();
+    try {
+      const owner = windowShard(['view-1']);
+      const target = windowShard([]);
+      withWindows({ 2: owner });
+      mocks.wasWindowEverReady.mockImplementation((windowId: string) => windowId !== '3');
+
+      const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
+      moving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      withWindows({ 2: owner, 3: target });
+      await vi.runAllTimersAsync();
+
+      await expect(moving).resolves.toBe('view-1');
+      expect(target.adoptWebView).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'view-1' }),
+        undefined,
+        undefined,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a move into a window that has been ready before keeps the short wait for its shard', async () => {
+    // A window that was serving requests only has registration skew to wait out, so a shard that
+    // has not come within that window is reported rather than waited on
+    vi.useFakeTimers();
+    try {
+      const owner = windowShard(['view-1']);
+      const target = windowShard([]);
+      withWindows({ 2: owner });
+
+      const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
+      moving.catch(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(6_000);
+      withWindows({ 2: owner, 3: target });
+      await vi.runAllTimersAsync();
+
+      await expect(moving).rejects.toThrow('is not available');
+      expect(owner.captureAndCloseWebView).not.toHaveBeenCalled();
+      expect(target.adoptWebView).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
