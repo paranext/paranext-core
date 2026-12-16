@@ -7,9 +7,9 @@
  */
 import { isolatedCommand } from '../core-specs';
 import { type TestHealth } from './analyze';
-import { cellCode, code, day, shortSha, specName } from './format';
+import { cellCode, code, day, shortSha, specName, testLabel } from './format';
 import { type HealthReport, type IncidentReport } from './report';
-import { KEY_SEPARATOR, specFileOfKey, titleOfKey } from './run-record';
+import { specFileOfKey, titleOfKey } from './run-record';
 import { type Suspect, type SuspectReason, isCloseSuspect } from './suspects';
 
 /** An issue that carries one of this tooling's labels, as far as planning needs it. */
@@ -196,7 +196,7 @@ export function incidentBody(incident: IncidentReport, report: HealthReport): st
 }
 
 function flakyTitle(test: TestHealth): string {
-  return `E2E flaky: ${specName(specFileOfKey(test.key))}: ${titleOfKey(test.key).split(KEY_SEPARATOR).pop()}`;
+  return `E2E flaky: ${testLabel(test.key)}`;
 }
 
 export function flakyBody(test: TestHealth, report: HealthReport): string {

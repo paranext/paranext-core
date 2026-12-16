@@ -2,15 +2,20 @@
  * The short text summary of a health report, for a chat channel: what changed since the last run
  * first, then what still needs someone. It is posted only after a run that calls for action.
  */
-import { MS_PER_DAY, day, daysBetween, shortSha, specName as specNameOf } from './format';
+import {
+  MS_PER_DAY,
+  day,
+  daysBetween,
+  shortSha,
+  specName as specNameOf,
+  testLabel,
+} from './format';
 import { type HealthReport, PARKED_TOO_LONG_DAYS, needsTicket } from './report';
-import { KEY_SEPARATOR, specFileOfKey, titleOfKey } from './run-record';
+import { specFileOfKey } from './run-record';
 import { isCloseSuspect } from './suspects';
 
 const MAX_LISTED = 5;
 const specName = (key: string) => specNameOf(specFileOfKey(key));
-/** `<spec>: <test title>`, as a flaky test's issue is titled. */
-const testName = (key: string) => `${specName(key)}: ${titleOfKey(key).split(KEY_SEPARATOR).pop()}`;
 
 /**
  * Whether the newest run calls for a message: some tests are failing, or a test became flaky with
@@ -91,7 +96,7 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
     const { newlyFlaky } = report.health;
     if (newlyFlaky.length > 0) {
       lines.push('Flaky since this run:');
-      newlyFlaky.slice(0, MAX_LISTED).forEach((key) => lines.push(`- ${testName(key)}`));
+      newlyFlaky.slice(0, MAX_LISTED).forEach((key) => lines.push(`- ${testLabel(key)}`));
       if (newlyFlaky.length > MAX_LISTED)
         lines.push(`- and ${newlyFlaky.length - MAX_LISTED} more`);
     }
