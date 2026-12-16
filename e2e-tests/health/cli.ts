@@ -38,6 +38,7 @@ import {
   readLabeledIssues,
   readReports,
   selectHistory,
+  toHealthReport,
 } from './cli-support';
 import { renderDigestIfNeeded } from './digest';
 import { type PlaywrightReport, toRunRecord } from './ingest';
@@ -207,10 +208,10 @@ async function report(options: Options): Promise<void> {
   );
 }
 
-const readReport = (options: Options) =>
-  // A report file is this tooling's own output
-  // eslint-disable-next-line no-type-assertion/no-type-assertion
-  readJson(required(options, 'report')) as HealthReport;
+const readReport = (options: Options): HealthReport => {
+  const file = required(options, 'report');
+  return toHealthReport(readJson(file), file);
+};
 
 function describe(action: IssueAction): string {
   switch (action.kind) {

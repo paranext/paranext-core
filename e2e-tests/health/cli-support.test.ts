@@ -8,7 +8,10 @@ import {
   readReports,
   selectHistory,
   toExistingIssues,
+  toHealthReport,
 } from './cli-support';
+import { analyzeSuite } from './analyze';
+import { buildReport } from './report';
 import { run } from './test-helpers';
 
 describe('parseCommandLine', () => {
@@ -208,5 +211,33 @@ describe('parseNow', () => {
 
   it.each(['nonsense', '', '2026-13-45'])('rejects "%s", naming the option', (value) => {
     expect(() => parseNow(value)).toThrow(/--now/);
+  });
+});
+
+describe('toHealthReport', () => {
+  const current = () =>
+    buildReport(
+      analyzeSuite([run(1, 'a', { 'find.spec.ts › finds': 'passed' })]),
+      {},
+      async () => [],
+      '2026-01-02T08:00:00Z',
+    );
+
+  it('accepts a report this version writes, as read back from its file', async () => {
+    const saved: unknown = JSON.parse(JSON.stringify(await current()));
+    expect(toHealthReport(saved, 'report.json')).toEqual(saved);
+  });
+
+  it('asks for the report to be built again when it predates a field this version reads', async () => {
+    const { health, ...rest } = await current();
+    const { newlyFlaky, ...olderHealth } = health;
+    expect(newlyFlaky).toEqual([]);
+    expect(() => toHealthReport({ ...rest, health: olderHealth }, 'old.json')).toThrow(
+      /old\.json .*Build it again with `cli\.ts report`/,
+    );
+  });
+
+  it('refuses a file that is not a report at all', () => {
+    expect(() => toHealthReport([], 'plan.json')).toThrow(/plan\.json is not a report/);
   });
 });
