@@ -4,11 +4,13 @@
  */
 import { MS_PER_DAY, day, daysBetween, shortSha, specName as specNameOf } from './format';
 import { type HealthReport, PARKED_TOO_LONG_DAYS, needsTicket } from './report';
-import { specFileOfKey } from './run-record';
+import { KEY_SEPARATOR, specFileOfKey, titleOfKey } from './run-record';
 import { isCloseSuspect } from './suspects';
 
 const MAX_LISTED = 5;
 const specName = (key: string) => specNameOf(specFileOfKey(key));
+/** `<spec>: <test title>`, as a flaky test's issue is titled. */
+const testName = (key: string) => `${specName(key)}: ${titleOfKey(key).split(KEY_SEPARATOR).pop()}`;
 
 /**
  * Whether the newest run calls for a message: some tests are failing, or a test became flaky with
@@ -85,6 +87,14 @@ export function renderDigest(report: HealthReport, boardUrl?: string): string {
       '',
       `**Flaky**: ${report.flaky.length} test(s) in ${specs.slice(0, MAX_LISTED).join(', ')}${specs.length > MAX_LISTED ? ', …' : ''}`,
     );
+    // The tests that caused the message, so nobody has to work out which of the flaky ones are new
+    const { newlyFlaky } = report.health;
+    if (newlyFlaky.length > 0) {
+      lines.push('Flaky since this run:');
+      newlyFlaky.slice(0, MAX_LISTED).forEach((key) => lines.push(`- ${testName(key)}`));
+      if (newlyFlaky.length > MAX_LISTED)
+        lines.push(`- and ${newlyFlaky.length - MAX_LISTED} more`);
+    }
   }
   const noTicket = report.parked.filter(needsTicket);
   const tooLong = report.parked.filter(

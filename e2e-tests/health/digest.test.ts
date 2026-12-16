@@ -114,6 +114,17 @@ describe('renderDigestIfNeeded', () => {
     expect(digest).toContain('**Flaky**: 1 test(s) in find.spec.ts');
   });
 
+  it('names the test that became flaky, and not the one that was flaky already', async () => {
+    const digest = await digestAfter([
+      run(1, 'a'.repeat(40), { [FIND]: 'flaky', [SECOND]: 'passed' }),
+      run(2, 'b'.repeat(40), { [FIND]: 'passed', [SECOND]: 'flaky' }),
+    ]);
+    expect(digest).toContain(
+      '**Flaky**: 2 test(s) in find.spec.ts, replace.spec.ts\nFlaky since this run:\n- replace.spec.ts: replaces\n',
+    );
+    expect(digest).not.toContain('find.spec.ts: finds');
+  });
+
   it('writes nothing after a run in which a test was flaky already the run before', async () => {
     expect(
       await digestAfter([
