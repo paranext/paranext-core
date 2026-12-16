@@ -11,6 +11,7 @@ import {
   focusWindow,
   isApplicationFocused,
   isWindowClosing,
+  isWindowAbandoned,
 } from '@main/services/window-state.service';
 import {
   forgetWindowWithholding,
@@ -322,6 +323,12 @@ async function moveCapturedWebView(
     if (isWindowClosing(target.windowId))
       throw new Error(
         `Cannot move webview ${webViewId} to window ${target.windowId}: that window is closing.`,
+      );
+    // A window that was given up on will never register anything, so waiting for it only delays
+    // the same failure
+    if (isWindowAbandoned(target.windowId))
+      throw new Error(
+        `Cannot move webview ${webViewId} to window ${target.windowId}: that window stopped working and was given up on.`,
       );
     // Resolved before anything closes: an unknown target must fail the move with the web view
     // untouched. A target that has not finished starting (the tab menu lists every open window) is

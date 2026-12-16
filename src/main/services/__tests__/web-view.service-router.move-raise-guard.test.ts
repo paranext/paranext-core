@@ -71,6 +71,7 @@ vi.mock('@main/services/window-state.service', () => ({
   isWindowTracked: mocks.isWindowTracked,
   // Every window in these tests has been serving requests, so a shard wait keeps its short bound
   wasWindowEverReady: () => true,
+  isWindowAbandoned: () => false,
   getWindowCreationRank: mocks.getWindowCreationRank,
   getFocusedWindowId: mocks.getFocusedWindowId,
   isApplicationFocused: mocks.isApplicationFocused,
