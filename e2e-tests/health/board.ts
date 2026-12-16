@@ -101,7 +101,7 @@ export function renderBoardMarkdown(data: BoardData): string {
       '',
       `## ${report.health.suite} (${report.health.repository})`,
       '',
-      `**${totals.passing}** passing, **${totals.failing}** failing, **${totals.flaky}** flaky, **${totals.parked}** switched off, over the last ${report.health.runs.length} runs.`,
+      `**${totals.passing}** passing, **${totals.failing}** failing, **${totals.flaky}** flaky, **${totals.parked}** switched off, over the last ${plural(report.health.runs.length, 'run')}.`,
       '',
       `Runs: ${runStrip.join(' ')}`,
     );
