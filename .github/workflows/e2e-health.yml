@@ -264,10 +264,11 @@ jobs:
           health board --report out/health-report.json --out out
           health digest --report out/health-report.json \
             --board-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$DATA_BRANCH#readme" > out/digest.md
-          health issues --report out/health-report.json --out out/issue-plan.json > issue-plan.txt
+          # Before the issue plan: a failure there must not keep the night's digest from Discord
           if [ -s out/digest.md ]; then
             echo "has-digest=true" >> "$GITHUB_OUTPUT"
           fi
+          health issues --report out/health-report.json --out out/issue-plan.json > issue-plan.txt
           {
             if [ -s out/digest.md ]; then
               cat out/digest.md
