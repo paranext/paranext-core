@@ -1,7 +1,7 @@
 {
   "licenseeVersion": "10.1.0",
   "corpusVersion": "6.12.0",
-  "documentSha256": "bea89d4a439bbbfeb0900f9ea8b1ef9014ece335d954b4569df5cb25e0ede46b",
+  "documentSha256": "efb03b674bd393a087a9f6e850984ffd9176aea5c7a3dbb316ab85ff6a86db64",
   "packages": [
     {
       "ecosystem": "npm",
@@ -1872,21 +1872,21 @@
     {
       "ecosystem": "nuget",
       "name": "Markdig.Signed",
-      "version": "1.4.0",
+      "version": "0.37.0",
       "spdxId": "BSD-2-Clause",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "MessagePack",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "MessagePack.Annotations",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -1949,7 +1949,7 @@
     {
       "ecosystem": "nuget",
       "name": "Microsoft.Extensions.DependencyModel",
-      "version": "10.0.9",
+      "version": "9.0.9",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2075,28 +2075,28 @@
     {
       "ecosystem": "nuget",
       "name": "SIL.Core",
-      "version": "18.0.0",
+      "version": "16.1.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.DblBundle",
-      "version": "18.0.0",
+      "version": "16.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.Scripture",
-      "version": "18.0.0",
+      "version": "16.1.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.WritingSystems",
-      "version": "18.0.0",
+      "version": "16.1.0",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2264,7 +2264,7 @@
     {
       "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Pkcs",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2278,7 +2278,7 @@
     {
       "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Xml",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2369,7 +2369,7 @@
     {
       "ecosystem": "nuget",
       "name": "icu.net",
-      "version": "4.0.0",
+      "version": "3.0.1",
       "spdxId": "MIT",
       "confidence": 0
     }

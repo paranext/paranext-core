@@ -11,6 +11,7 @@ import {
   formatProjectTitle,
   getErrorMessage,
   getLocalizedIdFromBookNumber,
+  getSavedProjectTitle,
 } from 'platform-bible-utils';
 import { get as getProjectDataProvider } from '@shared/services/project-data-provider.service';
 import { logger } from '@shared/services/logger.service';
@@ -45,12 +46,14 @@ export const localizationService = createSyncProxyForAsyncObject<ILocalizationSe
       projectId,
       replacements,
       locales,
+      savedWebView,
     }: LocalizedProjectTitleOptions): Promise<string> {
-      const [projectName, titleFormat] = await Promise.all([
+      // `nameLookup` is `undefined` only when the name could not be read
+      const [nameLookup, titleFormat] = await Promise.all([
         (async () => {
           try {
             const pdp = await getProjectDataProvider('platform.base', projectId);
-            return await pdp.getSetting('platform.name');
+            return { projectName: await pdp.getSetting('platform.name') };
           } catch (e) {
             logger.warn(`Could not read the name of project ${projectId}: ${getErrorMessage(e)}`);
             return undefined;
@@ -66,7 +69,11 @@ export const localizationService = createSyncProxyForAsyncObject<ILocalizationSe
         })(),
       ]);
 
-      return formatProjectTitle(titleFormat, projectId, projectName, replacements);
+      // A blank name is the project's own answer, so only a failed read falls back to the saved title
+      const savedTitle = nameLookup ? undefined : getSavedProjectTitle(savedWebView, projectId);
+      if (savedTitle) return savedTitle;
+
+      return formatProjectTitle(titleFormat, projectId, nameLookup?.projectName, replacements);
     },
   },
 );

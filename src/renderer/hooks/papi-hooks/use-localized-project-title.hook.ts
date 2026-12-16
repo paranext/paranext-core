@@ -1,9 +1,10 @@
 import { useLocalizedStrings } from '@renderer/hooks/papi-hooks/use-localized-strings-hook';
 import { useProjectDataProviderState } from '@renderer/hooks/papi-hooks/use-project-data-provider.hook';
 import { useProjectSetting } from '@renderer/hooks/papi-hooks/use-project-setting.hook';
+import type { UpdateWebViewDefinition } from '@shared/models/web-view.model';
 import type { LocalizedProjectTitleOptions } from '@shared/services/localization.service-model';
 import { formatProjectTitle } from 'platform-bible-utils';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 /**
  * Builds a localized title for something scoped to one project, such as a WebView's tab, and keeps
@@ -11,9 +12,18 @@ import { useMemo } from 'react';
  * changes. `{projectName}` in the localized format is replaced with the project's short name, or
  * with the project id when the name cannot be read or is blank.
  *
+ * Pass the WebView's `updateWebViewDefinition` to have the hook set the tab's title whenever it
+ * changes. Leave it out to set the title yourself, for example to add to it or to update other
+ * properties in the same call.
+ *
+ * If the first lookup of the project's data provider fails, the title shows the project id, even on
+ * a tab that was restored with a saved title. The lookup is not retried until the WebView reloads
+ * or its project changes (PT-4515).
+ *
  * This is the WebView counterpart of `papi.localization.getLocalizedProjectTitle`, which a WebView
  * provider uses to give the tab its title on open. It takes the same options, except `locales` (the
- * title follows the interface languages) and a `projectId` that may be `undefined`. When their
+ * title follows the interface languages), `savedWebView` (a WebView reads its project's name live,
+ * so it has no use for a saved title), and a `projectId` that may be `undefined`. When their
  * lookups succeed, both produce the same title, so the tab does not change when the WebView takes
  * over.
  *
@@ -21,18 +31,16 @@ import { useMemo } from 'react';
  *
  * ```tsx
  * // With `"%myExtension_tabTitle%": "My Tool: {projectName}"` contributed
- * const tabTitle = useLocalizedProjectTitle({
+ * useLocalizedProjectTitle({
  *   localizeKey: '%myExtension_tabTitle%',
  *   projectId,
+ *   updateWebViewDefinition,
  * });
- * useEffect(() => {
- *   if (tabTitle === undefined) return;
- *   updateWebViewDefinition({ title: hasUnsavedChanges ? `${tabTitle} ●` : tabTitle });
- * }, [tabTitle, hasUnsavedChanges, updateWebViewDefinition]);
  * ```
  *
  * @param options What to title; see `LocalizedProjectTitleOptions`. With no `projectId` there is no
- *   title. The options need not be stable: changing `replacements` triggers no lookups.
+ *   title, so leave it `undefined` while a replacement is still loading. The options need not be
+ *   stable: changing `replacements` triggers no lookups.
  * @returns The formatted title, or `undefined` while loading or with no `projectId`; keep the
  *   current title until it is defined.
  */
@@ -40,8 +48,11 @@ export function useLocalizedProjectTitle({
   localizeKey,
   projectId,
   replacements,
-}: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales'> & {
+  updateWebViewDefinition,
+}: Omit<LocalizedProjectTitleOptions, 'projectId' | 'locales' | 'savedWebView'> & {
   projectId: string | undefined;
+  /** The WebView's `updateWebViewDefinition`, to set its tab's title to this one */
+  updateWebViewDefinition?: UpdateWebViewDefinition;
 }): string | undefined {
   // `useProjectSetting(projectId, ...)` alone would answer a project switch with the previous
   // project's name until the new provider arrives, and stay loading forever if it never does
@@ -53,16 +64,21 @@ export function useLocalizedProjectTitle({
   const [localizedStrings, isLocalizedStringsLoading] = useLocalizedStrings(localizeKeys);
   const titleFormat = localizedStrings[localizeKey];
 
+  let title: string | undefined;
   // `titleFormat` is missing for one render after `localizeKey` changes, while the strings still
   // belong to the previous key
-  if (!projectId || isLocalizedStringsLoading || !titleFormat) return undefined;
+  if (projectId && titleFormat && !isLocalizedStringsLoading) {
+    if (pdpState.status === 'unavailable')
+      title = formatProjectTitle(titleFormat, projectId, undefined, replacements);
+    else if (pdpState.status === 'ready' && !isProjectNameLoading)
+      title = formatProjectTitle(titleFormat, projectId, projectName, replacements);
+  }
 
-  if (pdpState.status === 'unavailable')
-    return formatProjectTitle(titleFormat, projectId, undefined, replacements);
+  useEffect(() => {
+    if (title !== undefined) updateWebViewDefinition?.({ title });
+  }, [title, updateWebViewDefinition]);
 
-  if (pdpState.status !== 'ready' || isProjectNameLoading) return undefined;
-
-  return formatProjectTitle(titleFormat, projectId, projectName, replacements);
+  return title;
 }
 
 export default useLocalizedProjectTitle;

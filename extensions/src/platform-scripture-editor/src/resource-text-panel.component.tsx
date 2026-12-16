@@ -38,6 +38,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import {
   hasNewScrollTarget,
@@ -363,6 +364,13 @@ export type ResourceTextPanelProps = {
    */
   isUsjLoading: boolean;
   /**
+   * Whether `usjPossiblyError` may still have come from the PREVIOUS resource's data provider, as
+   * `useChapterUsjWithCopyLimit` reports it. Also `true` while the read is in flight. While it is
+   * `true` a delivery is not attributed to the resource on screen, because the provider lookup
+   * after a switch is async and the outgoing provider keeps delivering until it resolves.
+   */
+  isChapterTextLoading: boolean;
+  /**
    * Re-drives the chapter read behind the `failed` content state. Owned by the caller because the
    * subscription this re-opens is the caller's; this panel only reports that the affordance was
    * activated.
@@ -448,6 +456,7 @@ export function ResourceTextPanel({
   onSelectResource,
   usjPossiblyError,
   isUsjLoading,
+  isChapterTextLoading,
   onRetryChapter,
   textDirection,
   copyLimit,
@@ -467,6 +476,12 @@ export function ResourceTextPanel({
   const resourceProjectId = selectedRef?.projectId;
 
   const usjFromPdp = !isPlatformError(usjPossiblyError) ? usjPossiblyError : undefined;
+
+  // Whether the read has settled for the resource on screen. `isUsjLoading` alone is not enough:
+  // after a switch, the data layer keeps serving the PREVIOUS resource's provider until the new
+  // one's lookup resolves, and that subscription reads settled while it still holds the previous
+  // resource's answer.
+  const isChapterTextSettled = !isUsjLoading && !isChapterTextLoading;
 
   // A chapter the resource HAS but with nothing in it. Gated on the load having finished because
   // the data layer doesn't reset to its default when the reference changes — it keeps the PREVIOUS
@@ -489,13 +504,68 @@ export function ResourceTextPanel({
   //
   // Keyed on `usjPossiblyError`, NOT on `usjFromPdp`: the latter is also `undefined` when the read
   // failed, so using it would report a genuine error as an empty chapter and swallow the failure.
+  //
+  // Gated on `isChapterTextSettled` rather than `isAnswerCurrent`, unlike `contentState`: a held
+  // `undefined` never changes identity, so nothing is ever recorded as its owner and gating on
+  // `isAnswerCurrent` would suppress the ordinary empty-chapter message. `isChapterTextSettled`
+  // still reads unsettled across a resource switch, so the previous resource's empty chapter is not
+  // reported under the new one's name.
   const isBlankChapter = useMemo(
     () =>
-      !isUsjLoading &&
+      isChapterTextSettled &&
       (isBlankChapterOnScreen(usjFromPdp, scrRef.chapterNum) ||
         (usjPossiblyError === undefined && scrRef.chapterNum > 0)),
-    [usjFromPdp, usjPossiblyError, isUsjLoading, scrRef.chapterNum],
+    [usjFromPdp, usjPossiblyError, isChapterTextSettled, scrRef.chapterNum],
   );
+
+  // Which resource the value in hand answers for. Why no signal already reaching this panel can
+  // answer that — and why the check is ordered where it is — is documented once on
+  // `resolveResourceContentState`; this is the bookkeeping that feeds it.
+  //
+  // A change of value IDENTITY marks a fresh delivery: every value crosses the network object RPC
+  // boundary and is deserialized per delivery, so it can never be identity-equal to what it
+  // replaces even when the bytes match. Recording the resource in effect at that moment therefore
+  // tells "this answers for the resource on screen" from "this is what the reader just navigated
+  // away from".
+  //
+  // That deserialization is the load-bearing assumption, and it is a property of the delivery
+  // contract rather than of this panel. Anything that hands the same object identity back on
+  // repeated reads — a cache between the provider and here, or a provider that mutates a live
+  // object in place instead of replacing it — silently breaks the mechanism in one direction: the
+  // record stops updating, no resource ever matches it again, and the panel holds a spinner that
+  // never clears. Such a layer has to keep delivering a fresh object (copy before handing it over)
+  // or this check has to be replaced with an explicit delivery counter.
+  //
+  // Attribution uses the resource of the CURRENT render, and the value in hand may not come from
+  // that resource's provider: the provider lookup is async and the hook preserves the OUTGOING
+  // provider until it resolves, so the outgoing subscription stays live. Navigating in that window
+  // changes the selector, and the outgoing provider delivers the new chapter as a fresh object.
+  // `isChapterTextLoading` stays `true` until the subscription has been seen loading from a provider
+  // other than the outgoing one (`useIsProjectDataLoading`), so nothing is recorded while it is set.
+  //
+  // Held as state adjusted during render, not as a ref written during render: React re-runs the
+  // component before committing anything, so the value below is read from the adjusted state, and a
+  // render React discards leaves nothing behind. The update has to happen here rather than in an
+  // effect either way — an effect records the owner a commit too late, which paints one stale frame.
+  const [answeredFor, setAnsweredFor] = useState<{
+    value: unknown;
+    resourceProjectId: string | undefined;
+  }>({ value: undefined, resourceProjectId: undefined });
+
+  // Nothing is recorded while the row has not resolved to a project. The value in hand cannot be
+  // attributed to a resource yet, and `resolveResourceContentState` reports `'loading'` for an
+  // unresolved row before it ever consults this — so recording `undefined` here would only pin the
+  // held value to a resource that does not exist, and the panel would stay on the spinner once the
+  // row resolved with that same value still in hand. Leaving the previous record in place is also
+  // what keeps a deselect-and-pick-another round trip honest: the value stays attributed to the
+  // resource it actually arrived for.
+  //
+  // Conditional, which is what makes the render-time update terminate: the re-run sees an
+  // identity-equal value and sets nothing. A value skipped while `isChapterTextLoading` is set is
+  // still unrecorded when it clears, so the comparison picks it up then.
+  if (resourceProjectId && !isChapterTextLoading && answeredFor.value !== usjPossiblyError)
+    setAnsweredFor({ value: usjPossiblyError, resourceProjectId });
+  const isAnswerCurrent = answeredFor.resourceProjectId === resourceProjectId;
 
   // The book-not-available message is withheld unless the failure names the book AND project on
   // screen right now, so a result still describing the reference the user just left cannot be
@@ -507,9 +577,10 @@ export function ResourceTextPanel({
         resourceProjectId,
         usjPossiblyError,
         currentBookNum: Canon.bookIdToNumber(scrRef.book),
-        isUsjSettled: !isUsjLoading,
+        isUsjSettled: isChapterTextSettled,
+        isAnswerCurrent,
       }),
-    [resourceProjectId, usjPossiblyError, scrRef.book, isUsjLoading],
+    [resourceProjectId, usjPossiblyError, scrRef.book, isChapterTextSettled, isAnswerCurrent],
   );
 
   // A chapter read that fails is otherwise invisible outside the UI, and the state it produces — a

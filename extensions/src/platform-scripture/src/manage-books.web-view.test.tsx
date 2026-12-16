@@ -200,6 +200,12 @@ describe('ManageBooksWebView sidebar project grouping', () => {
         fullName: 'Project B',
         projectType: 'BackTranslation',
       }),
+      wireProject({
+        projectId: 'PROJECT-C',
+        name: 'C',
+        fullName: 'Project C',
+        projectType: 'Transliteration',
+      }),
     ];
 
     const ManageBooksWebView = getManageBooksWebView();
@@ -218,6 +224,8 @@ describe('ManageBooksWebView sidebar project grouping', () => {
     expect(await screen.findByText('%manageBooks_projectType_Standard%')).toBeInTheDocument();
     expect(screen.getByText('%manageBooks_projectType_BackTranslation%')).toBeInTheDocument();
     expect(screen.queryByText('BackTranslation')).not.toBeInTheDocument();
+    expect(screen.getByText('%manageBooks_projectType_TransliterationManual%')).toBeInTheDocument();
+    expect(screen.queryByText('Transliteration')).not.toBeInTheDocument();
   });
 
   it('buckets a project as recently used when the recents id differs only by case', async () => {

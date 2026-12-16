@@ -225,8 +225,8 @@ child's create and its fill (see [Converting a duplicate](#converting-a-duplicat
 existing tickets — link, re-parent, conversion, description edit — are done and which are not. If
 a run stops partway, report both. There is no resume: a run started after a stop is an ordinary
 run, from step 1. Its search finds what the stopped run made, and every action goes through its
-approval step again. (`/prd-to-jira` also writes each created key into the brief, as a starting
-point for that search.)
+approval step again. (`/prd-to-jira` also writes each created key into the pod's kickoff file, as a
+starting point for that search.)
 
 ## Searching for existing work
 
@@ -276,7 +276,7 @@ open, in progress, or done. Read-only throughout.
   shipped (a `Won't Do` still records a decision worth citing), and a closed ticket with **no
   resolution** — common, because the `Resolved` transition doesn't set one — proves nothing either
   way. Only a resolution of `Done` *can* mean the work was built, and only the code confirms it.
-  This is the rule the `pt10-reuse-scout` agent and `/investigate-prd` point to.
+  This is the rule the `pt10-reuse-scout` agent points to.
 - **Follow parents down.** A hit on a Combined or Epic makes its children candidates too:
   `project = PT AND parent = PT-XXXX`.
 - **Read before calling a duplicate.** `text ~` also matches a passing mention in a comment.
@@ -305,7 +305,8 @@ the user approved. Look up link type names with `listJiraIssueLinkTypes` (throug
 `executeRead`) — as of 2026-10-12 they include `Relates`, `Blocks`, `Duplicate` and `Cloners`.
 
 The duplicate rows below assume a **new parent** — the Combined that a batch like `/prd-to-jira`
-creates for a feature. A one-off ticket usually has none, or its parent is an Epic, which can't
+creates for a bet (when the pod picks an Epic as the parent instead, `/prd-to-jira` step 2 says
+what changes). A one-off ticket usually has none, or its parent is an Epic, which can't
 hold a Sub-task. So for a one-off ticket, a clear duplicate means: create nothing, show the user
 the existing ticket, and ask what they want.
 
@@ -430,7 +431,7 @@ the heading and write the closest thing you have under it.
 | Site / `cloudId` | `paratextstudio.atlassian.net` |
 | Project key | `PT` |
 | Work-item types | Initiative, Epic, Combined (shared UX+Dev item), Dev Task, UX Task, Sub-task, Bug, User Snap — re-verify with `listJiraProjectIssueTypesMetadata` |
-| Parenting | The create call's parent — a Sub-task's parent, or the epic above a Combined (e.g. PT-3846) |
+| Parenting | The create call's parent — a Sub-task's parent, or the epic above a Combined (e.g. PT-3846). Which type takes which children, by `issuetype.hierarchyLevel`: `1` (Epic) takes Combined and other standard issues; `0` (Combined, Dev Task, UX Task, Bug) takes Sub-tasks; of the tickets this skill creates, only an Epic or a standard-level ticket takes children, and a Sub-task never does (an Initiative sits above Epics and is not a parent for tickets created here). As team policy, a ticket in the Done status category is not offered as a parent. A Sub-task cannot be moved under an Epic |
 | Body fields | `description` on most types, including recent Bugs; `customfield_10116` ("Bug Task Description") holds the body on some older Bugs and also appears on other types. Bug's create screen has no `description` |
 | Custom fields | Set at create time per the create tool's schema, e.g. `customfield_10553: { id: "10505" }` (Sub Team → Simple); read back under `fields.customFields` — confirm IDs with `getJiraIssueTypeMetaWithFields` |
 | Deleting | Not possible via MCP — ask a human |

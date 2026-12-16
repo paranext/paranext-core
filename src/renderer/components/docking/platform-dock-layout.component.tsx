@@ -1,6 +1,5 @@
 import { useCallback, useRef, useEffect, useState } from 'react';
 import DockLayout from 'rc-dock';
-import { Filter } from 'rc-dock/lib/Algorithm';
 
 import {
   WebViewDefinition,
@@ -23,7 +22,7 @@ import { testLayout } from '@renderer/testing/test-layout.data';
 import { simpleLayout } from '@renderer/components/docking/simple-layout.data';
 import {
   closeTab,
-  handleDockEmptiedByRemoval,
+  handleDockedAreaEmptied,
   registerDockLayout,
 } from '@renderer/services/web-view.service-shard';
 import { hasDialogRequest, resolveDialogRequest } from '@renderer/services/dialog.service-shard';
@@ -61,6 +60,7 @@ import { installMiddleClickTabBarHandlers } from '@renderer/components/docking/p
 import { registerCrossWindowDock } from '@renderer/components/docking/cross-window-dock.util';
 import { installTabDragTracker } from '@renderer/components/docking/tab-drag-tracker.util';
 import { sendTabDragBegin, sendTabDragEnd } from '@renderer/services/tab-drag-request.service';
+import { shouldHandleEmptyDockedArea } from '@renderer/components/docking/docked-area-emptied.util';
 
 /**
  * Attribute set to `"true"` on the dock's root element (rc-dock's `.dock-layout`) once this
@@ -286,6 +286,10 @@ export function PlatformDockLayout() {
        * I tried using CSS padding and margin for this, but both causes overflows. */
       style={getDockLayoutOuterInset(isPowerMode)}
       onLayoutChange={(layout, currentTabId, direction) => {
+        // `layout` is rc-dock's `LayoutBase`, the layout the dock is changing to. Everything below
+        // takes the opaque `LayoutInfo`, so cross the boundary once, here at the rc-dock edge.
+        // eslint-disable-next-line no-type-assertion/no-type-assertion
+        const layoutInfo = layout as unknown as LayoutInfo;
         let webViewDefinition: WebViewDefinition | undefined;
         const didCloseWebView = direction === 'remove';
 
@@ -322,32 +326,6 @@ export function PlatformDockLayout() {
               }
             }
 
-            // If there are no more docked tabs, hand off the decision of what happens next
-            if (direction === 'float' || direction === 'remove') {
-              if (layout.dockbox.children.length === 1) {
-                const hasNoDockedTabs = !dockLayoutRef.current.find(
-                  // Still have to check isTab because of a bug https://github.com/ticlo/rc-dock/pull/253
-                  (item) => isTab(item) && item.id !== currentTabId,
-                  // Search through the docked tabs. This is the API for rc-dock, so we must use it
-                  // eslint-disable-next-line no-bitwise
-                  Filter.Docked | Filter.Tab,
-                );
-                if (hasNoDockedTabs) {
-                  // An empty dock is not the same as an empty window: a tab the user just floated
-                  // (or a dialog, which opens as a float) has not gone away. Only a window with
-                  // nothing left anywhere is reported, and whether such a window closes or docks
-                  // Home is the main process's call — it is the only place that knows how many
-                  // windows exist. Otherwise Home simply fills the dock sitting empty behind the
-                  // tabs that are still there.
-                  // `layout` is rc-dock's `LayoutBase`, and it is the layout the dock is changing
-                  // to, where `dockLayoutRef.current` still holds the one it is changing from.
-                  // Cross to the opaque `LayoutInfo` here, as elsewhere in this file.
-                  // eslint-disable-next-line no-type-assertion/no-type-assertion
-                  handleDockEmptiedByRemoval(layout as unknown as LayoutInfo);
-                }
-              }
-            }
-
             if (currentTab.tabType === TAB_TYPE_WEBVIEW)
               try {
                 webViewDefinition = currentTabId
@@ -360,6 +338,26 @@ export function PlatformDockLayout() {
               }
           }
         }
+
+        // If this change left the docked area with no tabs (see `shouldHandleEmptyDockedArea` for
+        // which changes count), hand off what happens next. An empty docked area is not an empty
+        // window: a tab the user just floated (or a dialog, which opens as a float) has not gone
+        // away. Only a window with nothing left anywhere is reported, and whether it closes or docks
+        // Home is the main process's call — the only place that knows how many windows exist.
+        // Otherwise Home fills the docked area behind the tabs that are still there. The answer
+        // comes once the dock has adopted `layout`, a microtask from now.
+        (async () => {
+          try {
+            if (await shouldHandleEmptyDockedArea(dockLayoutRef.current, layoutInfo, direction))
+              await handleDockedAreaEmptied(layoutInfo);
+          } catch (e) {
+            // Logged rather than rethrown: nothing awaits this, so a throw would only be an
+            // unhandled rejection that the renderer's global handler logs without its cause
+            logger.error(
+              `platform-dock-layout.component error: Failed to check for or hand off an emptied docked area! currentTabId: ${currentTabId}, direction: ${direction}, error: ${getErrorMessage(e)}`,
+            );
+          }
+        })();
 
         // What this window is called follows what it is showing, so it is recomputed whenever the
         // layout moves: a tab switch, or a tab opening, closing or moving between windows.
@@ -380,14 +378,7 @@ export function PlatformDockLayout() {
           if (onLayoutChangeRef.current) {
             const changeInfo: LayoutChangeInfo = { didCloseWebView, webViewDefinition };
             try {
-              await onLayoutChangeRef.current(
-                // `layout` is rc-dock's `LayoutBase`. The shared model's `OnLayoutChange` accepts
-                // the opaque `LayoutInfo`; cross the boundary with one cast at the rc-dock edge.
-                // eslint-disable-next-line no-type-assertion/no-type-assertion
-                layout as unknown as LayoutInfo,
-                currentTabId,
-                changeInfo,
-              );
+              await onLayoutChangeRef.current(layoutInfo, currentTabId, changeInfo);
             } catch (e) {
               throw new Error(
                 `platform-dock-layout.component error: Failed to run onLayoutChangeRef.current! currentTabId: ${currentTabId}, direction: ${direction}, error: ${e}`,

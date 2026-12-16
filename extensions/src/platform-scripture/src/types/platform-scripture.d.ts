@@ -8,6 +8,7 @@ declare module 'platform-scripture' {
     // @ts-ignore: TS2307 - Cannot find module '@papi/core' or its corresponding type declarations
   } from '@papi/core';
   import type { IProjectDataProvider } from 'papi-shared-types';
+  import type { ServerType } from 'paratext-registration';
   import {
     Dispose,
     LocalizeKey,
@@ -2779,7 +2780,9 @@ declare module 'platform-scripture' {
    * In what state the project to S/R is
    *
    * - `undefined` or `''` = project has not been edited
-   * - `edited` = project has been edited
+   * - `edited` = project has been edited. Never reported for a project whose
+   *   {@link SharedProjectInfo.otherServer} is set: it is reported as `''` even when it has local
+   *   changes. `new` and `unregistered` are reported as usual
    * - `new` = project not present on the system and available for download
    */
   export type EditedStatus = undefined | '' | 'edited' | 'new' | 'unregistered';
@@ -2790,6 +2793,10 @@ declare module 'platform-scripture' {
     name: string;
     fullName: string;
     language: string;
+    /**
+     * See {@link EditedStatus}. An empty status does not by itself mean the project can sync: check
+     * {@link otherServer} too.
+     */
     editedStatus: EditedStatus;
     lastSendReceiveDate: string;
     /** Names of admins on this project. Only filled if project is new */
@@ -2807,6 +2814,15 @@ declare module 'platform-scripture' {
      * back to the local project's metadata.
      */
     unsupportedReason?: string;
+    /**
+     * The server this local project was last seen on, set only when the project is not on the
+     * server the app is connected to but was last seen on another one. The row is never reported
+     * edited then (`edited` becomes empty; `new` and `unregistered` are kept). Absent when the
+     * project is on the connected server, or when no other server is known for it.
+     *
+     * @experimental This type is unstable and may change or disappear without notice
+     */
+    otherServer?: ServerType;
   };
 
   /**
@@ -3201,6 +3217,35 @@ declare module 'platform-scripture' {
     | { kind: 'none' }
     | { kind: 'notification'; name: string; fullName: string; bannerText: string; details: string }
     | { kind: 'restrictedLicense'; name: string; fullName: string; copyrightYears: string };
+
+  /**
+   * A Paratext project type: the internal values of ParatextData's `ProjectType`, except
+   * `Resource`, which the `platformScripture.paratextProjectType` setting reports as `Standard`.
+   * `Transliteration` is a manual transliteration. ParatextData keeps any type string it finds in
+   * `Settings.xml`, so other strings can occur, and more values may be added; adding them will not
+   * be considered a breaking change.
+   *
+   * @experimental
+   */
+  export type ParatextProjectType =
+    | 'Standard'
+    | 'BackTranslation'
+    | 'Daughter'
+    | 'Transliteration'
+    | 'TransliterationWithEncoder'
+    | 'StudyBible'
+    | 'StudyBibleAdditions'
+    | 'ConsultantNotes'
+    | 'GlobalConsultantNotes'
+    | 'GlobalAnthropologyNotes'
+    | 'Auxiliary'
+    | 'AuxiliaryResource'
+    | 'MarbleResource'
+    | 'XmlResource'
+    | 'XmlDictionary'
+    | 'NotSelected'
+    // Keeps autocomplete for the known values while allowing any other string
+    | (string & {});
 }
 
 declare module 'papi-shared-types' {
@@ -3239,6 +3284,7 @@ declare module 'papi-shared-types' {
     IRecentlyOpenedProjectsService,
     IFindHistoryDataProvider,
     CopyrightNotice,
+    ParatextProjectType,
   } from 'platform-scripture';
 
   export interface ProjectDataProviderInterfaces {
@@ -3737,6 +3783,44 @@ declare module 'papi-shared-types' {
      * settings surface.
      */
     'platformScripture.copyrightNotice': CopyrightNotice;
+
+    /**
+     * The project's Paratext project type, from the `TranslationInfo` field of `Settings.xml`: e.g.
+     * `Standard`, `BackTranslation`, `Daughter`, or `Transliteration` (a manual transliteration).
+     * See {@link ParatextProjectType}. A published project reports its underlying type (usually
+     * `Standard`); use `platform.isPublished` to tell published projects apart. Read-only through
+     * the settings surface.
+     *
+     * @experimental
+     */
+    'platformScripture.paratextProjectType': ParatextProjectType;
+
+    /**
+     * The project ID of the project this project is based on (e.g. the project a back translation
+     * or daughter translates), as named in the `TranslationInfo` field of `Settings.xml`. Empty
+     * string when the project's type has no base project (only derived types such as
+     * `BackTranslation`, `Daughter`, and `Transliteration` have one), or when `TranslationInfo`
+     * names the base only by its short name. The base project might not be available on this
+     * machine. Read-only through the settings surface.
+     *
+     * This is the GUID alone. ParatextData's own "derived from" test (`IsDerivedFrom`, which
+     * Paratext 9's interlinear setup uses) also requires the short name `TranslationInfo` stores to
+     * match the base project's, so this setting can name a base project that Paratext 9 would not
+     * count. When the base is installed as a published resource, its project ID can differ from
+     * this value: ParatextData gives a published resource the stored GUID with a resource suffix.
+     *
+     * To list export destinations as Paratext 9's interlinear setup does, a consumer also leaves
+     * out published projects (`platform.isPublished`) and, for a back translation with a model
+     * text, projects in a different language from the model's. Paratext 9 compares only the
+     * language part of the tag, so `en` matches `en-GB`. A consumer that writes to the project
+     * should filter on `platform.isEditable` instead of `platform.isPublished`: it also leaves out
+     * projects that can't be edited. All three are on `ProjectMetadata`, so narrowing the
+     * candidates with one `getMetadataForAllProjects` call first saves reading these settings from
+     * every project.
+     *
+     * @experimental
+     */
+    'platformScripture.paratextBaseProjectId': string;
   }
 
   export interface NetworkEvents {
