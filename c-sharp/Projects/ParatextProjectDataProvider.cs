@@ -183,6 +183,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         );
         retVal.Add(("canUserEditScripture", CanUserEditScripture));
         retVal.Add(("getCanUserEditScripture", GetCanUserEditScripture));
+        retVal.Add(("getEditableBooks", GetEditableBooks));
+        retVal.Add(("setEditableBooks", SetEditableBooks));
 
         retVal.Add(("getMarkerNames", GetMarkerNames));
         retVal.Add(("getStyleInfo", GetStyleInfo));
@@ -212,21 +214,41 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     }
 
     /// <summary>
-    /// Documentation marking ONLY the experimental projectInterfaces' methods experimental
+    /// Documentation marking ONLY the experimental methods experimental
     /// (<c>x-experimental: true</c>). This PDP exposes many projectInterfaces (USFM, USJ, comments,
     /// settings, versification, PT9 interlinear, ...) on a single network object, so only the methods
-    /// of the experimental interfaces (versification and PT9 interlinear) are listed in
-    /// <c>Methods</c> and the object-level <c>Experimental</c> flag is left unset - the stable
-    /// interfaces and the <c>object:{name}</c> existence method stay unmarked. Mirrors the
-    /// <c>@experimental</c> tags on <c>platformScripture.Versification</c> /
-    /// <c>IVersificationProjectDataProvider</c> and <c>platformScripture.Pt9Interlinear</c> /
-    /// <c>IPt9InterlinearProjectDataProvider</c> in <c>platform-scripture.d.ts</c>.
+    /// of the experimental interfaces (versification and PT9 interlinear) and of the experimental
+    /// <c>EditableBooks</c> data type are listed in <c>Methods</c> and the object-level
+    /// <c>Experimental</c> flag is left unset - the stable methods and the <c>object:{name}</c>
+    /// existence method stay unmarked. Mirrors the <c>@experimental</c> tags on
+    /// <c>platformScripture.Versification</c> / <c>IVersificationProjectDataProvider</c>,
+    /// <c>platformScripture.Pt9Interlinear</c> / <c>IPt9InterlinearProjectDataProvider</c> and
+    /// <c>ScriptureEditPermissionsProjectInterfaceDataTypes.EditableBooks</c> in
+    /// <c>platform-scripture.d.ts</c>.
     /// </summary>
     protected override NetworkObjectDocumentation GetNetworkObjectDocumentation() =>
         new()
         {
             Methods = new Dictionary<string, OpenRpcSingleMethodDocumentation>
             {
+                ["getEditableBooks"] = ExperimentalMethodDocumentation.Create(
+                    "Get every book the current user may edit at least partly, including books not in "
+                        + "the project, each as { bookNum, chapters? }. chapters is left out when the "
+                        + "whole book is editable, else lists the editable chapters.",
+                    result: ExperimentalMethodDocumentation.ResultOf(
+                        "array",
+                        "Entries in ascending book-number order; empty if the user may edit no books "
+                            + "or permissions cannot be determined"
+                    )
+                ),
+                ["setEditableBooks"] = ExperimentalMethodDocumentation.Create(
+                    "Read-only - throws. Editable books follow the project's user permissions.",
+                    [ExperimentalMethodDocumentation.Param("value", "Ignored.", "array")],
+                    ExperimentalMethodDocumentation.ResultOf(
+                        "boolean",
+                        "Never returns; always throws"
+                    )
+                ),
                 ["getFinalVerseNumber"] = ExperimentalMethodDocumentation.Create(
                     "Get the final verse number in a book + chapter, per the project's versification.",
                     [
@@ -2364,6 +2386,13 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                 "versification setting changed - re-derive final-chapter/final-verse data"
             );
 
+        // No book can be edited in a project that is not editable.
+        if (settingName == ProjectSettingsNames.PB_IS_EDITABLE)
+            SendDataUpdateEvent(
+                ProjectDataType.EDITABLE_BOOKS,
+                "editable setting changed - re-derive editable books"
+            );
+
         return true;
     }
 
@@ -2461,6 +2490,60 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     {
         return CanUserEditScripture();
     }
+
+    /// <summary>
+    /// Reactive getter for the EditableBooks project data type: one entry, in book-number order, for
+    /// every book (out of all books Paratext knows, including extra and non-biblical books and books
+    /// not yet in the project) the current user may edit at least partly. Uses Paratext's permission
+    /// check, so it honours the user's role, their assigned books and chapters, and whether the
+    /// project is editable. <c>Chapters</c> is null when the whole book is editable
+    /// (<c>CanEdit(book)</c>; a book whose every chapter is assigned one by one counts as whole),
+    /// else the ascending chapters of the project's versification for which
+    /// <c>CanEdit(book, chapter)</c> holds. The introduction (chapter 0, text before chapter 1) is
+    /// part of the whole-book check only: assigning chapter 1 does not include it. A consultant
+    /// acting as temporary administrator gets every book as wholly editable, because ParatextData's
+    /// whole-book check answers true for them (the same rule as typing in the editor), although
+    /// its per-chapter check does not. Read-only; refreshes like GetCanUserEditScripture and when
+    /// the Editable setting changes.
+    /// </summary>
+    /// <returns>The editable books, or none if permissions cannot be determined.</returns>
+    public EditableBook[] GetEditableBooks(object? param = null)
+    {
+        try
+        {
+            ScrText scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
+            var versification = scrText.Settings.Versification;
+            var editableBooks = new List<EditableBook>();
+            foreach (int bookNum in Canon.AllBooks.SelectedBookNumbers)
+            {
+                if (scrText.Permissions.CanEdit(bookNum))
+                {
+                    editableBooks.Add(new EditableBook(bookNum));
+                    continue;
+                }
+
+                int lastChapter = versification.GetLastChapter(bookNum);
+                int[] chapters = Enumerable
+                    .Range(1, Math.Max(lastChapter, 0))
+                    .Where(chapter => scrText.Permissions.CanEdit(bookNum, chapter))
+                    .ToArray();
+                if (chapters.Length > 0)
+                    editableBooks.Add(new EditableBook(bookNum, chapters));
+            }
+            return [.. editableBooks];
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(
+                $"Could not read editable books for project {ProjectDetails.Metadata.Id}; reporting none: {ex.Message}"
+            );
+            return [];
+        }
+    }
+
+    /// <summary>Read-only — always throws.</summary>
+    public bool SetEditableBooks(EditableBook[]? value) =>
+        throw new NotSupportedException("Editable books are read-only.");
 
     public ResourceReferenceList GetUserModelTexts(object? param = null)
     {

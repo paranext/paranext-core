@@ -27,4 +27,7 @@ public static class ProjectDataType
 
     // platformScripture.CopyLimit projectInterface
     public const string BOOK_COPY_LIMITS = "BookCopyLimits";
+
+    // platformScripture.scriptureEditPermissions projectInterface
+    public const string EDITABLE_BOOKS = "EditableBooks";
 }
