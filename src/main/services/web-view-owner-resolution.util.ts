@@ -70,8 +70,9 @@ export const WINDOW_CREATOR_WIRING_TIMEOUT_MS = 30000;
  * load the renderer bundle and connect to the network service before it registers anything, which
  * takes several seconds and longer on a slow or busy machine. The wait ends as soon as the shard is
  * announced, so this bound costs time only for a window that never starts. It stays well inside the
- * 30-second default request timeout, so a caller waiting on a move or an open in a new window hears
- * this function's own error rather than a transport timeout.
+ * 30-second default request timeout (the `platform.requestTimeout` setting), so a caller waiting on
+ * a move or an open in a new window hears this function's own error rather than a transport
+ * timeout.
  */
 const FRESH_WINDOW_START_TIMEOUT_MS = 20000;
 

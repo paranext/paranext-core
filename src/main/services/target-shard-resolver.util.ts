@@ -35,8 +35,8 @@ const SHARD_ANNOUNCEMENT_GRACE_MS = 5000;
  * finishes the instant one does.
  *
  * Started BEFORE the first lookup, deliberately. An announcement that lands while that lookup is in
- * flight would otherwise be missed, and the call would then wait out the whole grace period for
- * news it had already been given.
+ * flight would otherwise be missed, and the call would then wait out its whole bound for news it
+ * had already been given.
  */
 function watchForShardAnnouncement<T>(
   shardIndex: ServiceShardIndex<T>,
@@ -50,13 +50,13 @@ function watchForShardAnnouncement<T>(
   const unsubscribe: Unsubscriber = shardIndex.onDidAddShard((announcedWindowId) => {
     if (announcedWindowId === windowId) settle?.();
   });
-  const graceTimeout = setTimeout(() => settle?.(), announcementTimeoutMs);
+  const announcementTimeout = setTimeout(() => settle?.(), announcementTimeoutMs);
   return {
     /** Resolves when the window announces its shard, or when the wait's bound runs out */
     announced,
     /** Stop watching. Safe whether or not {@link announced} was ever awaited */
     stopWatching() {
-      clearTimeout(graceTimeout);
+      clearTimeout(announcementTimeout);
       unsubscribe();
     },
   };
