@@ -64,6 +64,20 @@
   </ItemGroup>
 
   <!--
+    Floors for transitive packages that have published security advisories at the versions their
+    parents ask for. MessagePack comes in through StreamJsonRpc: remove it once StreamJsonRpc
+    depends on MessagePack 2.5.303 or later. The two System.Security.Cryptography packages come in
+    through ParatextData's Microsoft.Windows.Compatibility: remove them once that dependency asks
+    for 9.0.21, 10.0.13 or later. Pkcs is listed even though Xml pulls it in, so it cannot fall
+    back to the vulnerable version on its own if Xml is removed first.
+  -->
+  <ItemGroup>
+    <PackageReference Include="MessagePack" Version="2.5.307" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
+  </ItemGroup>
+
+  <!--
     IMPORTANT: The version number below should match the version from the icu.net PackageReference
     For some reason, the .config file only copies inconsistently from the NuGet package without this explicit reference.
   -->
