@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
     getAbandonedWindowIds: vi.fn(),
     isWindowReady: vi.fn(),
     isWindowClosing: vi.fn(),
+    isWindowAbandoned: vi.fn<(windowId: string) => boolean>(() => false),
     isWindowTracked: vi.fn<(windowId: string) => boolean>(() => true),
     wasWindowEverReady: vi.fn<(windowId: string) => boolean>(() => true),
     getWindowCreationRank: vi.fn<(windowId: string) => number | undefined>(() => undefined),
@@ -85,6 +86,7 @@ vi.mock('@main/services/window-state.service', () => ({
   getAbandonedWindowIds: mocks.getAbandonedWindowIds,
   isWindowReady: mocks.isWindowReady,
   isWindowClosing: mocks.isWindowClosing,
+  isWindowAbandoned: mocks.isWindowAbandoned,
   isWindowTracked: mocks.isWindowTracked,
   wasWindowEverReady: mocks.wasWindowEverReady,
   getWindowCreationRank: mocks.getWindowCreationRank,
@@ -214,6 +216,7 @@ describe('moveWebView', () => {
     mocks.isWindowReady.mockReturnValue(true);
     mocks.isWindowClosing.mockReturnValue(false);
     mocks.wasWindowEverReady.mockReturnValue(true);
+    mocks.isWindowAbandoned.mockReturnValue(false);
     mocks.getFocusedWindowId.mockReturnValue('1');
     mocks.settingsGet.mockResolvedValue('power');
   });
@@ -416,6 +419,21 @@ describe('moveWebView', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('a target window that was given up on fails the move at once, before anything closes', async () => {
+    // A window whose renderer kept dying is left down for good. Its shard is still indexed here, so
+    // only the refusal itself can keep the move from going ahead.
+    const owner = windowShard(['view-1']);
+    const target = windowShard([]);
+    withWindows({ 2: owner, 3: target });
+    mocks.isWindowAbandoned.mockImplementation((windowId: string) => windowId === '3');
+
+    await expect(moveWebView('view-1', { kind: 'window', windowId: '3' })).rejects.toThrow(
+      /that window stopped working/,
+    );
+    expect(owner.captureAndCloseWebView).not.toHaveBeenCalled();
+    expect(target.adoptWebView).not.toHaveBeenCalled();
   });
 
   test('a target window whose close is already decided fails the move before anything closes', async () => {
