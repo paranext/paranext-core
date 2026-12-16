@@ -378,6 +378,37 @@ describe('Find web view — Replace on a match whose text changed after the sear
   });
 });
 
+/** What the sync-edit-blocked notice sends, so a test can tell it from the failure notice. */
+const SYNC_BLOCKED_NOTIFICATION = {
+  message: '%webView_platformScripture_error_syncEditBlocked_2%',
+  severity: 'warning',
+};
+const COMMIT_FAILED_NOTIFICATION = {
+  message: '%versionHistoryCommit_beforeReplace_failureMessage%',
+  severity: 'error',
+};
+const FAILED_NOTIFICATION = {
+  message: '%webView_find_replace_failedMessage%',
+  severity: 'error',
+};
+const BLOCKED_ERROR_MESSAGE = 'Cannot save a version now (SR_EDIT_BLOCKED)';
+
+/**
+ * Makes `commitChanges` answer in order: each entry is `true`/`false` to resolve with, or an Error
+ * to reject with. Every other command resolves `true`, as the surrounding tests assume.
+ */
+function answerCommitsWith(...answers: Array<boolean | Error>) {
+  const queue = [...answers];
+  // The command map has no single return type to satisfy for a fake that answers several commands.
+  // eslint-disable-next-line no-type-assertion/no-type-assertion
+  vi.mocked(papi.commands.sendCommand).mockImplementation((async (command: string) => {
+    if (command !== 'paratextBibleSendReceive.commitChanges') return true;
+    const answer = queue.shift() ?? true;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  }) as never);
+}
+
 describe('Find web view — Replace on a match that includes markers', () => {
   const REPLACE = '%webView_find_replace%';
   const CANCEL = '%general_cancel%';
@@ -424,6 +455,7 @@ describe('Find web view — Replace on a match that includes markers', () => {
   const replacePdp = { replace: vi.fn(async () => ({ changedIndexes: [] })) };
   const usfmBookPdp = {
     getBookUSFM: vi.fn(async () => 'snapshot'),
+    setBookUSFM: vi.fn(async () => true),
     subscribeBookUSFM: vi.fn(async (_verseRef: unknown, callback: (usfm: string) => void) => {
       notifyBookChanged = () => callback('changed');
       callback('initial');
@@ -462,6 +494,7 @@ describe('Find web view — Replace on a match that includes markers', () => {
     vi.mocked(useProjectData).mockImplementation(() => ORIGINAL_PROJECT_DATA);
     findPdp.beginFindJob.mockClear();
     replacePdp.replace.mockClear();
+    usfmBookPdp.setBookUSFM.mockClear();
     mockIsEditable.set(true);
   });
 
@@ -828,6 +861,223 @@ describe('Find web view — Replace on a match that includes markers', () => {
         expect(sonner).toHaveBeenCalledWith('%webView_find_replace_oneEndedMarkerError%'),
       );
       expect(papi.notifications.send).not.toHaveBeenCalled();
+    });
+
+    it('shows the editing-paused notice and changes no text when the save before is refused for sync', async () => {
+      answerCommitsWith(new Error(BLOCKED_ERROR_MESSAGE));
+      await replaceAll([PLAIN_RESULT], 'X');
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(COMMIT_FAILED_NOTIFICATION);
+      expect(replacePdp.replace).not.toHaveBeenCalled();
+    });
+
+    it('still shows the commit-failed error and changes no text for any other error', async () => {
+      answerCommitsWith(new Error('disk full'));
+      await replaceAll([PLAIN_RESULT], 'X');
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(COMMIT_FAILED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(replacePdp.replace).not.toHaveBeenCalled();
+    });
+
+    it('replaces anyway when the save before is unimplemented in this application', async () => {
+      answerCommitsWith(new Error('ERROR_UNIMPLEMENTED: commitChanges'));
+      await replaceAll([PLAIN_RESULT], 'X');
+
+      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(1));
+      expect(papi.notifications.send).not.toHaveBeenCalled();
+    });
+
+    it('shows the editing-paused notice when every book is refused for sync, so nothing was changed', async () => {
+      replacePdp.replace.mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE));
+      await replaceAll([PLAIN_RESULT], 'X');
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(FAILED_NOTIFICATION);
+    });
+
+    it('still shows the general failure for any other refused replace', async () => {
+      replacePdp.replace.mockRejectedValueOnce(new Error('disk full'));
+      await replaceAll([PLAIN_RESULT], 'X');
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(FAILED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+    });
+
+    it('keeps the general failure when a book was already changed before a later book was refused for sync', async () => {
+      const otherBookResult = {
+        ...PLAIN_RESULT,
+        start: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 0 },
+        end: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 7 },
+      };
+      replacePdp.replace
+        .mockResolvedValueOnce({ changedIndexes: [] })
+        .mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE));
+      await replaceAll([PLAIN_RESULT, otherBookResult], 'X');
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(FAILED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+    });
+
+    it('shows the editing-paused notice once when undoing a replace of several books is refused for sync', async () => {
+      const otherBookResult = {
+        ...PLAIN_RESULT,
+        start: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 0 },
+        end: { verseRef: { book: 'EXO', chapterNum: 1, verseNum: 1 }, offset: 7 },
+      };
+      usfmBookPdp.setBookUSFM.mockRejectedValue(new Error(BLOCKED_ERROR_MESSAGE));
+      try {
+        await replaceAll([PLAIN_RESULT, otherBookResult], 'X');
+        await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(2));
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
+        await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+        await waitFor(() => expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(2));
+        await waitFor(() =>
+          expect(papi.notifications.send).toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION),
+        );
+        expect(
+          vi
+            .mocked(papi.notifications.send)
+            .mock.calls.filter(
+              ([notification]) => notification.message === SYNC_BLOCKED_NOTIFICATION.message,
+            ),
+        ).toHaveLength(1);
+        expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
+      } finally {
+        usfmBookPdp.setBookUSFM.mockReset();
+        usfmBookPdp.setBookUSFM.mockImplementation(async () => true);
+      }
+    });
+
+    it('shows no notice when undoing a replace fails for any other reason', async () => {
+      usfmBookPdp.setBookUSFM.mockRejectedValueOnce(new Error('disk full'));
+      await replaceAll([PLAIN_RESULT], 'X');
+      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(1));
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+      await waitFor(() => expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(1));
+      expect(papi.notifications.send).not.toHaveBeenCalled();
+    });
+
+    it('does not say nothing was saved when the save after the replace is refused for sync', async () => {
+      answerCommitsWith(true, new Error(BLOCKED_ERROR_MESSAGE));
+      await replaceAll([PLAIN_RESULT], 'X');
+
+      await waitFor(() => expect(commitCalls()).toHaveLength(2));
+      expect(replacePdp.replace).toHaveBeenCalledTimes(1);
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+    });
+  });
+
+  describe('when saving a version before or after a single Replace is refused', () => {
+    beforeEach(() => {
+      vi.mocked(papi.notifications.send).mockClear();
+      vi.mocked(sonner).mockClear();
+    });
+
+    it('shows the editing-paused notice and changes no text when the save before is refused for sync', async () => {
+      answerCommitsWith(new Error(BLOCKED_ERROR_MESSAGE));
+      await clickCardReplace(PLAIN_RESULT);
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(COMMIT_FAILED_NOTIFICATION);
+      expect(replacePdp.replace).not.toHaveBeenCalled();
+      expect(commitCalls()).toHaveLength(1);
+    });
+
+    it('still shows the commit-failed error and changes no text for any other error', async () => {
+      answerCommitsWith(new Error('disk full'));
+      await clickCardReplace(PLAIN_RESULT);
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(COMMIT_FAILED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(replacePdp.replace).not.toHaveBeenCalled();
+    });
+
+    it('still shows the commit-failed error when the save before reports it did not save', async () => {
+      answerCommitsWith(false);
+      await clickCardReplace(PLAIN_RESULT);
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(COMMIT_FAILED_NOTIFICATION),
+      );
+      expect(replacePdp.replace).not.toHaveBeenCalled();
+    });
+
+    it('replaces anyway when the save before is unimplemented in this application', async () => {
+      answerCommitsWith(new Error('ERROR_UNIMPLEMENTED: commitChanges'));
+      await clickCardReplace(PLAIN_RESULT);
+
+      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(1));
+      expect(papi.notifications.send).not.toHaveBeenCalled();
+    });
+
+    it('shows the editing-paused notice when the replace itself is refused for sync', async () => {
+      replacePdp.replace.mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE));
+      await clickCardReplace(PLAIN_RESULT);
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION),
+      );
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacedOneOccurrence%');
+    });
+
+    it('shows no notice when the replace is refused for any other reason', async () => {
+      replacePdp.replace.mockRejectedValueOnce(new Error('disk full'));
+      await clickCardReplace(PLAIN_RESULT);
+
+      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(1));
+      expect(papi.notifications.send).not.toHaveBeenCalled();
+    });
+
+    it('shows the editing-paused notice when undoing the replace is refused for sync', async () => {
+      usfmBookPdp.setBookUSFM.mockRejectedValueOnce(new Error(BLOCKED_ERROR_MESSAGE));
+      const user = await clickCardReplace(PLAIN_RESULT);
+      await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION),
+      );
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
+    });
+
+    it('shows no notice when undoing the replace fails for any other reason', async () => {
+      usfmBookPdp.setBookUSFM.mockRejectedValueOnce(new Error('disk full'));
+      const user = await clickCardReplace(PLAIN_RESULT);
+      await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
+
+      await waitFor(() => expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(1));
+      expect(papi.notifications.send).not.toHaveBeenCalled();
+    });
+
+    it('does not say nothing was saved when the save after the replace is refused for sync', async () => {
+      answerCommitsWith(true, new Error(BLOCKED_ERROR_MESSAGE));
+      await clickCardReplace(PLAIN_RESULT);
+
+      // The text was replaced and the user is told so; the notice would claim it was not.
+      await waitFor(() =>
+        expect(sonner).toHaveBeenCalledWith('%webView_find_replacedOneOccurrence%'),
+      );
+      expect(replacePdp.replace).toHaveBeenCalledTimes(1);
+      expect(commitCalls()).toHaveLength(2);
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
     });
   });
 

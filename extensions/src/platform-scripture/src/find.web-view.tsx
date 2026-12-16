@@ -101,6 +101,12 @@ import { IS_REPLACE_ALL_ENABLED } from './replace-all-enabled.const';
 import { useOpenProjectTabs } from './hooks/use-open-project-tabs';
 import { useProjectRecencyMap } from './hooks/use-project-recency-map';
 import {
+  commitBeforeReplace,
+  isUnimplementedError,
+  notifyCommitBeforeReplaceFailed,
+} from './commit-before-replace.util';
+import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
+import {
   DECLARING_WEB_VIEW_TYPES,
   FIND_SEARCHABLE_WEB_VIEW_TYPES,
   REFERENCE_PANEL_WEB_VIEW_TYPES,
@@ -188,18 +194,23 @@ function cancellableDelay(
 async function revertBookSnapshots(
   snapshots: Map<string, string>,
   pdp: { setBookUSFM: (verseRef: SerializedVerseRef, usfm: string) => Promise<unknown> },
+  onRefusedForSync?: () => void,
 ): Promise<boolean> {
   let allRevertedSuccessfully = true;
+  let wasRefusedForSync = false;
   await Promise.all(
     [...snapshots].map(async ([bookId, snapshot]) => {
       try {
         await pdp.setBookUSFM({ book: bookId, chapterNum: 1, verseNum: 0 }, snapshot);
       } catch (revertError) {
         allRevertedSuccessfully = false;
+        if (isSyncEditBlockedError(revertError)) wasRefusedForSync = true;
         logger.error(`Error reverting replace for book ${bookId}: ${getErrorMessage(revertError)}`);
       }
     }),
   );
+  // Once for the whole undo, however many books were refused
+  if (wasRefusedForSync) onRefusedForSync?.();
   return allRevertedSuccessfully;
 }
 
@@ -2058,40 +2069,19 @@ global.webViewComponent = function FindWebView({
         // Snapshot the book before replacing so revert can restore USFM exactly
         const bookSnapshot = await usfmBookPdp?.getBookUSFM(bookVerseRef);
         // Also commits changes to the version history
-        let isCommitSuccess = false;
-        try {
-          if (projectId)
-            isCommitSuccess = await papi.commands.sendCommand(
-              'paratextBibleSendReceive.commitChanges',
-              projectId,
-              formatReplacementString(localizedStrings['%versionHistoryCommit_beforeReplace%'], {
-                replaceTerms: `<vern>${searchTerm}\u2014>${replaceTerm}</vern>`,
-              }),
-              true,
-            );
-        } catch (err: unknown) {
-          const errMessage = getErrorMessage(err);
-          // Requires the `commitChanges` command handler to throw
-          // `PlatformUnimplementedException` having the `ERROR_UNIMPLEMENTED` prefix to
-          // successfully handle if this command is not implemented in the application version
-          if (errMessage.includes('ERROR_UNIMPLEMENTED')) {
-            // Shouldn't stop the replace if the commit commands are only unimplemented in the
-            // current version of the application.
-            isCommitSuccess = true;
-            logger.info(errMessage);
-          } else {
-            logger.warn(
-              `Error committing changes to version history before replacing: ${getErrorMessage(err)}`,
-            );
-          }
-        }
+        const commitResult = await commitBeforeReplace(
+          projectId,
+          formatReplacementString(localizedStrings['%versionHistoryCommit_beforeReplace%'], {
+            replaceTerms: `<vern>${searchTerm}\u2014>${replaceTerm}</vern>`,
+          }),
+        );
         // If the commit fails, aborts the replace operation
-        if (!isCommitSuccess) {
+        if (commitResult !== 'committed') {
           setIsReplacing(false);
-          papi.notifications.send({
-            message: localizedStrings['%versionHistoryCommit_beforeReplace_failureMessage%'],
-            severity: 'error',
-          });
+          notifyCommitBeforeReplaceFailed(
+            commitResult,
+            localizedStrings['%versionHistoryCommit_beforeReplace_failureMessage%'],
+          );
           return;
         }
 
@@ -2127,9 +2117,11 @@ global.webViewComponent = function FindWebView({
           // Requires the `commitChanges` command handler to throw
           // `PlatformUnimplementedException` having the `ERROR_UNIMPLEMENTED` prefix to
           // successfully handle if this command is not implemented in the application version
-          if (errMessage.includes('ERROR_UNIMPLEMENTED')) {
+          if (isUnimplementedError(err)) {
             logger.info(errMessage);
           } else {
+            // Deliberately no paused-editing notice, even for a sync refusal: the text was already
+            // replaced, and that notice says the change was not saved.
             logger.warn(
               `Error committing changes to version history after replacing: ${getErrorMessage(err)}`,
             );
@@ -2154,6 +2146,8 @@ global.webViewComponent = function FindWebView({
               revertSucceeded = await revertBookSnapshots(
                 new Map([[bookVerseRef.book, bookSnapshot]]),
                 usfmBookPdp,
+                // The undo was refused, so the text keeps the replacement and "not saved" is true.
+                notifySyncEditBlocked,
               );
             } else {
               logger.error('Error reverting replace: book snapshot unavailable');
@@ -2188,6 +2182,8 @@ global.webViewComponent = function FindWebView({
         } else if (message.includes(MARKER_DELETION_ERROR)) {
           sonner(localizedStrings['%webView_find_replace_markerDeletionError_2%']);
         } else {
+          // `replace()` writes nothing when refused, so the notice's "not saved" is true.
+          if (isSyncEditBlockedError(error)) notifySyncEditBlocked();
           logger.error(`Error replacing result: ${message}`);
         }
       } finally {
@@ -2288,6 +2284,9 @@ global.webViewComponent = function FindWebView({
     // Set when a batch wrote and could not be rolled back, so the catch below knows the project is
     // still holding replacements the user never got told about.
     let didLeaveBooksModified = false;
+    // Set when a book was written before another was refused. The paused-editing notice says "your
+    // change was not saved", which is only true if no book was written.
+    let didWriteAnyBook = false;
     setIsReplacing(true);
     try {
       // Load all remaining results before replacing so we don't miss any.
@@ -2343,41 +2342,20 @@ global.webViewComponent = function FindWebView({
         return;
       }
 
-      let isCommitSuccess = false;
       // Also commits changes to the version history
-      try {
-        if (projectId)
-          isCommitSuccess = await papi.commands.sendCommand(
-            'paratextBibleSendReceive.commitChanges',
-            projectId,
-            formatReplacementString(localizedStrings['%versionHistoryCommit_beforeReplace%'], {
-              replaceTerms: `<vern>${searchTerm}\u2014>${replaceTerm}</vern>`,
-            }),
-            true,
-          );
-      } catch (err: unknown) {
-        const errMessage = getErrorMessage(err);
-        // Requires the `commitChanges` command handler to throw
-        // `PlatformUnimplementedException` having the `ERROR_UNIMPLEMENTED` prefix to
-        // successfully handle if this command is not implemented in the application version
-        if (errMessage.includes('ERROR_UNIMPLEMENTED')) {
-          // If the commit commands are simply not implemented in this version of the application,
-          // shouldn't skip the replace.
-          isCommitSuccess = true;
-          logger.info(errMessage);
-        } else {
-          logger.warn(
-            `Error committing changes to version history before replacing: ${getErrorMessage(err)}`,
-          );
-        }
-      }
+      const commitResult = await commitBeforeReplace(
+        projectId,
+        formatReplacementString(localizedStrings['%versionHistoryCommit_beforeReplace%'], {
+          replaceTerms: `<vern>${searchTerm}\u2014>${replaceTerm}</vern>`,
+        }),
+      );
       // If the initial commit failed, aborts replace operation
-      if (!isCommitSuccess) {
+      if (commitResult !== 'committed') {
         setIsReplacing(false);
-        papi.notifications.send({
-          message: localizedStrings['%versionHistoryCommit_beforeReplace_failureMessage%'],
-          severity: 'error',
-        });
+        notifyCommitBeforeReplaceFailed(
+          commitResult,
+          localizedStrings['%versionHistoryCommit_beforeReplace_failureMessage%'],
+        );
         return;
       }
 
@@ -2445,6 +2423,7 @@ global.webViewComponent = function FindWebView({
           replaceOutcomes,
           rangeCountsInReplaceOrder,
         );
+        didWriteAnyBook = writtenBookSnapshots.size > 0 || writtenBookIdsWithoutSnapshot.length > 0;
         if (writtenBookIdsWithoutSnapshot.length > 0) {
           didLeaveBooksModified = true;
           logger.error(
@@ -2499,9 +2478,11 @@ global.webViewComponent = function FindWebView({
         // Requires the `commitChanges` command handler to throw
         // `PlatformUnimplementedException` having the `ERROR_UNIMPLEMENTED` prefix to
         // successfully handle if this command is not implemented in the application version
-        if (errMessage.includes('ERROR_UNIMPLEMENTED')) {
+        if (isUnimplementedError(err)) {
           logger.info(errMessage);
         } else {
+          // Deliberately no paused-editing notice, even for a sync refusal: the text was already
+          // replaced, and that notice says the change was not saved.
           logger.warn(
             `Error committing changes to version history after replacing: ${getErrorMessage(err)}`,
           );
@@ -2536,7 +2517,12 @@ global.webViewComponent = function FindWebView({
           rangeCountsInReplaceOrder,
         );
         if (writtenBookSnapshots.size > 0 && usfmBookPdp) {
-          revertSucceeded = await revertBookSnapshots(writtenBookSnapshots, usfmBookPdp);
+          revertSucceeded = await revertBookSnapshots(
+            writtenBookSnapshots,
+            usfmBookPdp,
+            // The undo was refused, so the text keeps the replacement and "not saved" is true.
+            notifySyncEditBlocked,
+          );
         } else {
           logger.error('Error reverting replace all: book snapshots unavailable');
         }
@@ -2568,7 +2554,9 @@ global.webViewComponent = function FindWebView({
         // failure is a genuine error, and logging alone leaves the user watching a Replace All that
         // stopped with no explanation.
         logger.error(`Error replacing all results: ${message}`);
-        if (!didLeaveBooksModified)
+        if (!didLeaveBooksModified && !didWriteAnyBook && isSyncEditBlockedError(error))
+          notifySyncEditBlocked();
+        else if (!didLeaveBooksModified)
           papi.notifications.send({
             message: localizedStrings['%webView_find_replace_failedMessage%'],
             severity: 'error',
