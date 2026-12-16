@@ -19,6 +19,8 @@ name: E2E health
 # To try a change to this workflow or the tooling before it merges, start the branch's version by
 # hand with `data_branch` set to a name starting with `e2e-health-scratch-`: it then publishes there
 # instead of to the real board, and posts nothing to Discord. Delete the scratch branch afterwards.
+# A run started by hand from any branch other than the default one must name a scratch branch: it
+# runs that branch's unmerged code, which must not rebuild the real board or post to Discord.
 
 on:
   workflow_run:
@@ -37,7 +39,8 @@ on:
         description:
           'Branch to publish to: e2e-health-data (the real board), or a name starting with
           e2e-health-scratch- to try a change without touching the board. Any other value than
-          e2e-health-data posts nothing to Discord.'
+          e2e-health-data posts nothing to Discord. A run started from a branch other than the
+          default one must name a scratch branch.'
         type: string
         required: false
         default: e2e-health-data
@@ -66,8 +69,17 @@ jobs:
     steps:
       - name: Accept only the board or a scratch branch
         id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if [ "$DATA_BRANCH" = e2e-health-data ]; then
+          if [ "$DATA_BRANCH" = e2e-health-data ] && [ "$EVENT" = workflow_dispatch ] \
+            && [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            # This run's code is not merged: it must not rebuild the real board or post to Discord
+            echo "::error title=Data branch refused::A run started from $REF_NAME must publish to a branch starting with e2e-health-scratch-, not to the real board"
+            exit 1
+          elif [ "$DATA_BRANCH" = e2e-health-data ]; then
             echo "is-board=true" >> "$GITHUB_OUTPUT"
           elif [[ "$DATA_BRANCH" =~ ^e2e-health-scratch-[A-Za-z0-9._-]+$ ]] \
             && git check-ref-format --branch "$DATA_BRANCH" > /dev/null; then
