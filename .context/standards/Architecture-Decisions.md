@@ -3194,6 +3194,17 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   what the failing tests are about. The suspect ranking is only as good as
   `subset-sources.json`. The data branch grows by one small file a night. The tooling cannot read
   Jira, so it cannot tell whether a parked test's ticket is being worked on.
+- **Amended 2026-12-16 (PT-5160):** three changes to what people see and when. (1) A test marked
+  `test.fixme`, `test.skip` or `test.fail` is called "switched off" in everything people read from
+  the tooling (the board, the chat summary, the issue texts, the health README), because the
+  testing guide uses "parked" for spec files that no test configuration runs; the report's own
+  field keeps the name `parked`. (2) The chat summary is posted only when there is something to act
+  on: the newest run has a group of failing tests (posted every night until they are fixed, as a
+  reminder) or a test that became flaky with it. Switched-off tests that need a decision are still
+  listed in a posted summary but never cause one. (3) A run started by hand can publish to a branch
+  named `e2e-health-scratch-…` instead of `e2e-health-data`, to try a change to the workflow or the
+  tooling before it merges; such a run posts nothing, and a run started by hand from any branch
+  other than the default one must use a scratch branch.
 - **Source:** Pull request #3100.
 
 ## adr-e2e-recommendations-source-map: `/review-paratext` recommends isolated e2e specs from a hand-kept map of source prefixes, not from the specs themselves
