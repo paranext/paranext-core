@@ -95,6 +95,8 @@ jobs:
     needs: data-branch
     outputs:
       recorded: ${{ steps.record.outputs.recorded }}
+      # True only when the digest is not empty: the run calls for action
+      has-digest: ${{ steps.build.outputs.has-digest }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -245,6 +247,7 @@ jobs:
       # announce the same failures a second time. With no run id (a rebuild by hand) the report is
       # built from the history as it is.
       - name: Build the report, the board and the issue plan
+        id: build
         if: ${{ steps.record.outputs.recorded == 'true' || env.NIGHTLY_RUN_ID == '' }}
         env:
           TSX_VERSION: ${{ steps.tsx.outputs.version }}
@@ -261,6 +264,9 @@ jobs:
           health digest --report out/health-report.json \
             --board-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$DATA_BRANCH#readme" > out/digest.md
           health issues --report out/health-report.json --out out/issue-plan.json > issue-plan.txt
+          if [ -s out/digest.md ]; then
+            echo "has-digest=true" >> "$GITHUB_OUTPUT"
+          fi
           {
             if [ -s out/digest.md ]; then
               cat out/digest.md
@@ -350,17 +356,14 @@ jobs:
             commit --quiet --message "E2E health after run ${NIGHTLY_RUN_ID:-none}"
           git push origin "HEAD:refs/heads/$DATA_BRANCH"
 
-      # Only from the real board: a scratch run is a trial
+      # Only from the real board (a scratch run is a trial), only for a newly recorded run (a rebuild
+      # would announce the same failures again), and only when the run calls for action, so a quiet
+      # night shows this step as skipped
       - name: Post the summary to Discord
-        if: ${{ env.HAS_WEBHOOK == 'true' && needs.data-branch.outputs.is-board == 'true' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
+        if: ${{ env.HAS_WEBHOOK == 'true' && needs.data-branch.outputs.is-board == 'true' && needs.analyze.outputs.recorded == 'true' && needs.analyze.outputs.has-digest == 'true' && steps.download.outcome == 'success' }}
         env:
           DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
         run: |
-          # An empty digest: the run calls for no action
-          if [ ! -s out/digest.md ]; then
-            echo "Nothing to act on after this run: no message"
-            exit 0
-          fi
           # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
           jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \
             | curl --fail --silent --show-error -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK"
