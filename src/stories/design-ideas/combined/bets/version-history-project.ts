@@ -1,0 +1,54 @@
+/**
+ * The Version history bet's view of the project text now, and the one way it writes to it: every
+ * restore, undo or brought-back change writes the new text and saves it as a version.
+ */
+import { useCallback } from 'react';
+import { useCombinedEditor } from '../combined-editor.context';
+import {
+  type BookText,
+  changedRefs,
+  type OtherBooks,
+  stampNow,
+  textAt,
+} from './version-history-data';
+import { setHistoryState, useHistoryState } from './version-history-store';
+
+/** The project's Genesis now: chapter 1 from the editor, the later chapters from the history. */
+export function useCurrentBook(): BookText {
+  const { verses } = useCombinedEditor();
+  const { laterChapters } = useHistoryState();
+  return [verses, ...laterChapters];
+}
+
+/**
+ * Writes new text of Genesis (and the other books) to the project and saves it as a version by the
+ * person signed in. Chapter 1 goes to the editor verse by verse; the later chapters and the other
+ * books live in the history's store. Returns the new version's id.
+ */
+export function useSaveProjectText() {
+  const { setVerseText } = useCombinedEditor();
+  const current = useCurrentBook();
+  return useCallback(
+    (name: string, chapters: BookText, otherBooks?: OtherBooks): string => {
+      changedRefs(current, chapters)
+        .filter((ref) => ref.chapter === 1)
+        .forEach((ref) => setVerseText(ref.verse, textAt(chapters, ref)));
+      let id = '';
+      setHistoryState((state) => {
+        id = `v${state.versions.length + 1}`;
+        const books = otherBooks ?? state.otherBooks;
+        return {
+          versions: [
+            ...state.versions,
+            { id, time: stampNow(), user: state.me, name, chapters, otherBooks: books },
+          ],
+          laterChapters: chapters.slice(1),
+          otherBooks: books,
+          dialog: undefined,
+        };
+      });
+      return id;
+    },
+    [current, setVerseText],
+  );
+}

@@ -1,0 +1,205 @@
+/**
+ * The reviewer's control bar above the combined window: the artifact's story picker, the role and
+ * the open design questions of the bets in the story. Styled apart from the app on purpose, so it
+ * never reads as part of the design under review.
+ */
+import {
+  Tooltip,
+  TOOLTIP_DELAY_MS,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from 'platform-bible-react';
+import type { CSSProperties, ReactNode } from 'react';
+import type { CombinedBet } from './combined-bet.model';
+import {
+  type DesignOption,
+  ROLES,
+  setDesignOption,
+  setRole,
+  useDesignOption,
+  useRole,
+} from './combined-design-options';
+
+/** The strip's height; the window below it takes the rest of the screen. */
+export const DESIGN_STRIP_HEIGHT_PX = 40;
+
+/**
+ * The id `.storybook-artifact/picker.js` looks for: its story picker moves into this element while
+ * it exists. Without the artifact build there is no picker and the slot stays empty.
+ */
+const STORY_PICKER_SLOT_ID = 'artifact-story-slot';
+
+/** Choices up to this many, with labels this short in total, show as buttons; longer ones a select. */
+const MAX_SEGMENTED_CHOICES = 3;
+const MAX_SEGMENTED_LABEL_LENGTH = 28;
+
+const STRIP_STYLE: CSSProperties = {
+  height: DESIGN_STRIP_HEIGHT_PX,
+  background: '#18181b',
+  color: '#e4e4e7',
+  borderBottom: '1px solid #3f3f46',
+  font: '12px/1.2 system-ui, sans-serif',
+};
+
+/** Buttons and selects in the strip's own neutral look, independent of the app's theme. */
+const STRIP_CSS = `
+[data-design-strip] .strip-segments { display: inline-flex; border: 1px solid #52525b; border-radius: 6px; overflow: hidden; }
+[data-design-strip] .strip-segments button { font: inherit; color: #d4d4d8; background: transparent; border: 0; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+[data-design-strip] .strip-segments button + button { border-inline-start: 1px solid #52525b; }
+[data-design-strip] .strip-segments button:hover { color: #fff; background: #27272a; }
+[data-design-strip] .strip-segments button[aria-pressed='true'] { color: #18181b; background: #e4e4e7; }
+[data-design-strip] select { font: inherit; color: #fff; background: #27272a; border: 1px solid #52525b; border-radius: 6px; padding: 3px 4px; }
+[data-design-strip] :is(button, select):focus-visible { outline: 2px solid #a1a1aa; outline-offset: 1px; }
+`;
+
+function Segments<T extends string>({
+  label,
+  choices,
+  value,
+  onChange,
+}: {
+  label: string;
+  choices: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <span role="group" aria-label={label} className="strip-segments">
+      {choices.map((choice) => (
+        <button
+          key={choice.value}
+          type="button"
+          aria-pressed={choice.value === value}
+          onClick={() => onChange(choice.value)}
+        >
+          {choice.label}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+function Labelled({
+  label,
+  tooltip,
+  children,
+}: {
+  label: string;
+  tooltip?: string;
+  children: ReactNode;
+}) {
+  const content = (
+    <span className="tw:inline-flex tw:shrink-0 tw:items-center tw:gap-1.5">
+      <span className="tw:text-[#a1a1aa]">{label}:</span>
+      {children}
+    </span>
+  );
+  if (!tooltip) return content;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{content}</TooltipTrigger>
+      <TooltipContent className="tw:max-w-80">{tooltip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function DesignOptionControl({ option }: { option: DesignOption }) {
+  const value = useDesignOption(option);
+  const labelLength = option.choices.reduce((total, choice) => total + choice.label.length, 0);
+  const isSegmented =
+    option.choices.length <= MAX_SEGMENTED_CHOICES && labelLength <= MAX_SEGMENTED_LABEL_LENGTH;
+  return (
+    <Labelled label={option.label} tooltip={option.question}>
+      {isSegmented ? (
+        <Segments
+          label={option.label}
+          choices={option.choices}
+          value={value}
+          onChange={(next) => setDesignOption(option.id, next)}
+        />
+      ) : (
+        <select
+          aria-label={option.label}
+          value={value}
+          onChange={(event) => setDesignOption(option.id, event.target.value)}
+        >
+          {option.choices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </Labelled>
+  );
+}
+
+function Divider() {
+  return <span aria-hidden className="tw:h-5 tw:w-px tw:shrink-0 tw:bg-[#3f3f46]" />;
+}
+
+const ROLE_CHOICES = ROLES.map((role) => ({
+  value: role.value,
+  label: `${role.label} · ${role.description.split(', ')[1] ?? role.description}`,
+}));
+
+/** The strip itself. Scrolls sideways when the questions do not fit, so its height never changes. */
+export function CombinedDesignStrip({ bets }: { bets: readonly CombinedBet[] }) {
+  const role = useRole();
+  const options = bets.flatMap((bet) => bet.designOptions ?? []);
+  return (
+    <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+      <div
+        data-design-strip
+        // The first-use tour lets clicks through to elements marked so, so the strip stays usable.
+        data-tour-passthrough=""
+        role="toolbar"
+        aria-label="Design review controls"
+        className="tw:flex tw:w-full tw:shrink-0 tw:items-center tw:gap-3 tw:overflow-x-auto tw:overflow-y-hidden tw:px-2"
+        style={STRIP_STYLE}
+      >
+        <style>{STRIP_CSS}</style>
+        <div
+          id={STORY_PICKER_SLOT_ID}
+          className="tw:flex tw:shrink-0 tw:items-center tw:empty:hidden"
+        />
+        <Labelled label="Role">
+          <Segments label="Role" choices={ROLE_CHOICES} value={role} onChange={setRole} />
+        </Labelled>
+        {options.length > 0 && <Divider />}
+        {options.map((option) => (
+          <DesignOptionControl key={option.id} option={option} />
+        ))}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+/**
+ * Whatever is inside the frame takes the frame's height rather than the screen's: the window sizes
+ * itself to the screen when it runs on its own.
+ */
+const FRAME_CSS = `
+[data-design-strip-frame] .tw\\:h-screen {
+  height: 100%;
+}`;
+
+/** The strip above `children`, together exactly the screen's height. */
+export function WithCombinedDesignStrip({
+  bets,
+  children,
+}: {
+  bets: readonly CombinedBet[];
+  children: ReactNode;
+}) {
+  return (
+    <div className="tw:flex tw:h-screen tw:w-full tw:flex-col tw:overflow-hidden">
+      <CombinedDesignStrip bets={bets} />
+      <div data-design-strip-frame className="tw:relative tw:min-h-0 tw:flex-1">
+        <style>{FRAME_CSS}</style>
+        {children}
+      </div>
+    </div>
+  );
+}

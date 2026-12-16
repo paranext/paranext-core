@@ -32,7 +32,6 @@ import {
   isSameRef,
   formatWhen,
   formatWhenShort,
-  ME,
   type OtherBooks,
   OTHER_BOOK_NAMES,
   otherBookChanges,
@@ -40,7 +39,6 @@ import {
   PROJECT_SHORT_NAME,
   type Segment,
   sideBySideDiff,
-  stampNow,
   textAt,
   type VerseRef,
   type Version,
@@ -51,10 +49,10 @@ import {
   isLatestVersion,
   SegmentsText,
   StepVersionButton,
-  useCurrentBook,
   useSelectVersion,
   VersionSummary,
 } from './version-history-editor';
+import { useCurrentBook, useSaveProjectText } from './version-history-project';
 import {
   type HistoryState,
   neighborVersion,
@@ -69,6 +67,11 @@ const STRINGS = {
   restoreTitle: 'Restore',
   restoreDescription: 'Restore the project to this version, or undo only this change.',
   choicesLabel: 'Restore or undo',
+  restoreChapterTitle: (reference: string) => `Restore ${reference} to this version`,
+  restoreChapterIntro: (reference: string, when: string) =>
+    `${reference} goes back to how it was on ${when}. The verses that change are listed; the rest of the project stays as it is.`,
+  restoredChapterName: (reference: string, when: string) => `Restored ${reference} to ${when}`,
+  restoredChapterToast: (reference: string, when: string) => `${reference} restored to ${when}`,
   nothingPicked: 'Tick at least one book to restore',
   restoreToThisVersion: 'Restore to this version',
   undoOnlyThisChange: 'Undo only this change',
@@ -179,7 +182,7 @@ function laterVersions(history: HistoryState, version: Version) {
   return history.versions.slice(history.versions.indexOf(version) + 1);
 }
 
-/** The newest later version that changed a verse, as "Samuel · 2 Dec, 15:45". */
+/** The newest later version that changed a verse, as "Saroj · 2 Dec, 15:45". */
 function lastChangedBy(history: HistoryState, version: Version, ref: VerseRef): string {
   const changer = laterVersions(history, version)
     .reverse()
@@ -270,7 +273,7 @@ function BookTable({
   );
 }
 
-/** The later version that deleted a book, as "Samuel · 7 Dec, 16:05". */
+/** The later version that deleted a book, as "Saroj · 7 Dec, 16:05". */
 function deletedBy(history: HistoryState, version: Version, book: string): string {
   const deleter = laterVersions(history, version).find((later) =>
     bookChangesOf(history.versions, later).some(
@@ -346,8 +349,9 @@ function RestoreDialog({
   unpickedBooks?: readonly string[];
 }) {
   const history = useHistoryState();
-  const { setVerseText, showProjectText, location } = useCombinedEditor();
+  const { showProjectText, location } = useCombinedEditor();
   const current = useCurrentBook();
+  const save = useSaveProjectText();
   const selectVersion = useSelectVersion();
   const version = findVersion(history, versionId);
   if (!version) return undefined;
@@ -366,25 +370,7 @@ function RestoreDialog({
   };
   /** Writes the new text of the project's books and saves it as a version. */
   const finish = (name: string, chapters: BookText, otherBooks: OtherBooks, message: string) => {
-    changedRefs(current, chapters)
-      .filter((ref) => ref.chapter === 1)
-      .forEach((ref) => setVerseText(ref.verse, textAt(chapters, ref)));
-    setHistoryState((state) => ({
-      versions: [
-        ...state.versions,
-        {
-          id: `v${state.versions.length + 1}`,
-          time: stampNow(),
-          user: ME,
-          name,
-          chapters,
-          otherBooks,
-        },
-      ],
-      laterChapters: chapters.slice(1),
-      otherBooks,
-      dialog: undefined,
-    }));
+    save(name, chapters, otherBooks);
     showProjectText();
     sonner.success(message);
   };
@@ -786,6 +772,7 @@ function RestoreDialog({
 function NameDialog({ name }: { name: string }) {
   const history = useHistoryState();
   const current = useCurrentBook();
+  const save = useSaveProjectText();
   const selectVersion = useSelectVersion();
   const latest = history.versions[history.versions.length - 1];
   const close = () => setHistoryState(() => ({ dialog: undefined }));
@@ -823,26 +810,63 @@ function NameDialog({ name }: { name: string }) {
           </Button>
           <Button
             onClick={() => {
-              const id = `v${history.versions.length + 1}`;
-              setHistoryState((state) => ({
-                versions: [
-                  ...state.versions,
-                  {
-                    id,
-                    time: stampNow(),
-                    user: ME,
-                    name: name.trim() || undefined,
-                    chapters: current,
-                    otherBooks: state.otherBooks,
-                  },
-                ],
-                dialog: undefined,
-              }));
-              selectVersion(id);
+              selectVersion(save(name.trim(), current));
               sonner.success(STRINGS.namedToast);
             }}
           >
             {STRINGS.nameVersion}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * The minimal restore: one chapter goes back to how it was at a version, after a confirmation. The
+ * rest of the project stays as it is.
+ */
+function RestoreChapterDialog({ versionId, chapter }: { versionId: string; chapter: number }) {
+  const history = useHistoryState();
+  const { showProjectText } = useCombinedEditor();
+  const current = useCurrentBook();
+  const save = useSaveProjectText();
+  const version = findVersion(history, versionId);
+  if (!version) return undefined;
+  const when = formatWhen(version.time);
+  const reference = `${COMBINED_BOOK_NAME} ${chapter}`;
+  const rows: DiffRow[] = changedRefs(current, version.chapters)
+    .filter((ref) => ref.chapter === chapter)
+    .map((ref) => ({ ref, before: textAt(current, ref), after: textAt(version.chapters, ref) }));
+  const close = () => setHistoryState(() => ({ dialog: undefined }));
+  return (
+    <Dialog open onOpenChange={(isOpen) => !isOpen && close()}>
+      <DialogContent className="tw:flex tw:max-h-[min(640px,calc(100vh-2rem))] tw:w-[min(44rem,calc(100vw-2rem))] tw:flex-col tw:sm:max-w-none">
+        <DialogHeader>
+          <DialogTitle>{STRINGS.restoreChapterTitle(reference)}</DialogTitle>
+          <DialogDescription>{STRINGS.restoreChapterIntro(reference, when)}</DialogDescription>
+        </DialogHeader>
+        <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
+          <SideBySide rows={rows} rightLabel={STRINGS.afterRestoring} />
+        </div>
+        <InfoLine>{STRINGS.undoInfo}</InfoLine>
+        <DialogFooter>
+          <Button variant="outline" onClick={close}>
+            {STRINGS.cancel}
+          </Button>
+          <Button
+            onClick={() => {
+              save(
+                STRINGS.restoredChapterName(reference, when),
+                current.map((verses, index) =>
+                  index === chapter - 1 ? version.chapters[index] : verses,
+                ),
+              );
+              showProjectText();
+              sonner.success(STRINGS.restoredChapterToast(reference, when));
+            }}
+          >
+            {STRINGS.restoreChapterTitle(reference)}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -855,6 +879,8 @@ export function VersionHistoryDialogs() {
   const { dialog } = useHistoryState();
   if (!dialog) return undefined;
   if (dialog.kind === 'name') return <NameDialog name={dialog.name} />;
+  if (dialog.kind === 'restoreChapter')
+    return <RestoreChapterDialog versionId={dialog.versionId} chapter={dialog.chapter} />;
   return (
     <RestoreDialog
       versionId={dialog.versionId}

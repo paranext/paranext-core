@@ -11,13 +11,16 @@ import {
   buildHistory,
   bookChangesOf,
   changesOf,
-  ME,
+  USER_BY_ROLE,
   TODAY,
   type Version,
 } from './version-history-data';
 
-/** What the editor shows for the selected version. */
-export type ViewMode = 'current' | 'since' | 'version' | 'change';
+/**
+ * What the editor shows for the selected version: its change (the version compared with the one
+ * before it), or its plain text.
+ */
+export type ViewMode = 'version' | 'change';
 
 /**
  * What the list covers: the chapter the editor is in, all of Genesis, or every book of the project
@@ -41,7 +44,9 @@ export type HistoryDialog =
       /** Other books listed for restoring that the user unticked, by book code. */
       unpickedBooks?: readonly string[];
     }
-  | { kind: 'name'; name: string };
+  | { kind: 'name'; name: string }
+  /** Restores one chapter to a version, as the minimal restore offers. */
+  | { kind: 'restoreChapter'; versionId: string; chapter: number };
 
 export type HistoryState = {
   /** Oldest first; the last is the current version. */
@@ -58,8 +63,15 @@ export type HistoryState = {
   when: WhenFilter;
   /** Searches version names. */
   query: string;
-  mode: ViewMode;
+  /** The person signed in: the role's user. */
+  me: string;
+  /** On, the editor shows the selected version's change; off, its plain text. */
+  isShowingDifference: boolean;
   isHidingUnchanged: boolean;
+  /** The version open in the side-by-side compare dialog, when the diff shows there. */
+  comparing: string | undefined;
+  /** The change Previous change and Next change last moved to, in the version shown. */
+  selectedChange: { versionId: string; index: number } | undefined;
   dialog: HistoryDialog | undefined;
 };
 
@@ -73,8 +85,11 @@ function initialState(): HistoryState {
     who: 'all',
     when: 'any',
     query: '',
-    mode: 'change',
+    me: USER_BY_ROLE.saroj,
+    isShowingDifference: true,
     isHidingUnchanged: true,
+    selectedChange: undefined,
+    comparing: undefined,
     dialog: undefined,
   };
 }
@@ -87,9 +102,9 @@ export function setHistoryState(update: (current: HistoryState) => Partial<Histo
   listeners.forEach((listener) => listener());
 }
 
-/** Back to the sample history, as when the window opens again. */
+/** Back to the sample history, as when the window opens again, keeping who is signed in. */
 export function resetHistoryState() {
-  state = initialState();
+  state = { ...initialState(), me: state.me };
   listeners.forEach((listener) => listener());
 }
 
@@ -102,6 +117,11 @@ function subscribe(listener: () => void) {
 
 export function useHistoryState(): HistoryState {
   return useSyncExternalStore(subscribe, () => state);
+}
+
+/** What the editor shows for the selected version, by the Show difference toggle. */
+export function viewModeOf(current: HistoryState): ViewMode {
+  return current.isShowingDifference ? 'change' : 'version';
 }
 
 export function activeFilterCount(current: HistoryState): number {
@@ -136,7 +156,7 @@ export function listedVersions(current: HistoryState, chapter: number): Version[
         if (!isCheckpoint && !isInScope) return false;
       }
       if (current.scope === 'chapter' && index === 0 && chapter !== 1) return false;
-      if (current.who === 'me' && version.user !== ME) return false;
+      if (current.who === 'me' && version.user !== current.me) return false;
       if (current.who.startsWith('user:') && version.user !== current.who.slice(5)) return false;
       if (from && version.time.slice(0, 10) < from) return false;
       if (query && !version.name?.toLowerCase().includes(query)) return false;

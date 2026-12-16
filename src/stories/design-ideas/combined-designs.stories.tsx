@@ -38,6 +38,7 @@ import {
   useCombinedEditorConnections,
 } from './combined/combined-editor.context';
 import { CombinedProjectText } from './combined/combined-project-text.component';
+import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
 import { findBet } from './combined/bets/find.bet';
 import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
 import { exegeticalBet } from './combined/bets/exegetical.bet';
@@ -345,6 +346,14 @@ const meta: Meta<typeof CombinedDesignsApp> = {
     },
   },
   tags: ['!autodocs'],
+  // Every story gets the reviewer's strip above the window, with the questions of its own bets.
+  decorators: [
+    (Story, context) => (
+      <WithCombinedDesignStrip bets={context.args.bets ?? ALL_BETS}>
+        <Story />
+      </WithCombinedDesignStrip>
+    ),
+  ],
 };
 export default meta;
 

@@ -6,6 +6,7 @@ import type {
 } from 'platform-bible-utils';
 import type { ReactNode } from 'react';
 import type { CurrentAppShellTab } from '../../platform/current-app-shell';
+import type { DesignOption } from './combined-design-options';
 import type { BetId } from './combined-editor.context';
 
 /** Simple's three columns, by the id of their dock panel. */
@@ -56,4 +57,6 @@ export type CombinedBet = {
    * this bet alone, for controls that only belong in the bet's own story.
    */
   overlay?: ReactNode | ((context: { isOwnStory: boolean }) => ReactNode);
+  /** Open design questions the strip above the window can switch; read with `useDesignOption`. */
+  designOptions?: readonly DesignOption[];
 };

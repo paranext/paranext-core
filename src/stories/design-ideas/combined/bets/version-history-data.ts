@@ -1,23 +1,24 @@
 /**
- * Sample history of the Genesis draft for the Version history bet: twelve versions over eight weeks
- * by three people, each a small edit to a few verses. Eight touch chapter 1 (or nothing); four
- * touch only later chapters, so the book's list is visibly longer than chapter 1's. The newest
- * version's chapter 1 is the draft as `combined-text.data.ts` has it; older versions are built back
- * from it.
+ * Sample history of the Genesis draft for the Version history bet: fifteen versions over eight
+ * weeks by three people. Most are small edits to a few verses; one key-term check changes the word
+ * for God in every verse that has it, across chapters, for a large diff. Some versions touch only
+ * later chapters or another book, so the book's and the project's lists are longer than chapter
+ * 1's. The newest version's chapter 1 is the draft as `combined-text.data.ts` has it; older
+ * versions are built back from it.
  */
 import { COMBINED_BOOK, DRAFT_GENESIS_1, GENESIS_VERSE_COUNTS } from '../combined-text.data';
 
 /** The project's short name, as the window's project picker shows it. */
 export const PROJECT_SHORT_NAME = 'HNF';
 
-/** The person signed in (the sketch's Donna). */
-export const ME = 'Donna';
+/** The person signed in for each role of the design: Saroj translates, Donna administers. */
+export const USER_BY_ROLE = { saroj: 'Saroj', donna: 'Donna' } as const;
 
 /** Each team member's colour dot in the history list. */
 export const PERSON_COLORS: Record<string, string> = {
   Donna: '#7c3aed',
   Grace: '#0d9488',
-  Samuel: '#d97706',
+  Saroj: '#d97706',
 };
 
 export const TEAM = Object.keys(PERSON_COLORS);
@@ -80,6 +81,10 @@ const FIRST_DRAFT: Record<number, string> = {
   31: DRAFT_GENESIS_1[30].replace('God wen see everyting', 'God wen see all da tings'),
 };
 
+/** The word for God in the draft, and the one the team used before its key-term check. */
+const KEY_TERM_NOW = 'God';
+const KEY_TERM_BEFORE = 'Akua';
+
 /** The current draft's wording of a verse of chapter 1. */
 const now = (verse: number) => DRAFT_GENESIS_1[verse - 1];
 
@@ -91,12 +96,17 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
   edits: Record<string, string>;
   /** Other books this version added (with their text) or deleted. */
   addsBooks?: OtherBooks;
+  /**
+   * The key-term check: every verse with the older word for God gets the draft's. Text written
+   * before it uses the older word.
+   */
+  isKeyTermCheck?: boolean;
   deletesBooks?: readonly string[];
 })[] = [
   { time: '2026-10-19 09:12', user: 'Donna', name: 'Genesis 1 first draft', edits: {} },
   {
     time: '2026-10-23 15:20',
-    user: 'Samuel',
+    user: 'Saroj',
     edits: {
       '12:1':
         'Da Lord wen tell Abram, “Go leave yoa country, yoa ohana an yoa fadda’s family, an go da land I going show you.',
@@ -122,7 +132,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
   },
   {
     time: '2026-11-03 10:05',
-    user: 'Samuel',
+    user: 'Saroj',
     edits: {
       '1:4': now(4),
       '1:16': now(16),
@@ -143,6 +153,13 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
   },
   { time: '2026-11-10 16:30', user: 'Grace', name: 'Team check, round 1', edits: {} },
   {
+    time: '2026-11-14 10:20',
+    user: 'Grace',
+    name: 'Key term check: God',
+    edits: {},
+    isKeyTermCheck: true,
+  },
+  {
     time: '2026-11-18 11:02',
     user: 'Donna',
     edits: {
@@ -154,7 +171,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
   },
   {
     time: '2026-11-21 10:40',
-    user: 'Samuel',
+    user: 'Saroj',
     edits: {
       '2:5':
         'Neva had bushes in da field on da earth yet, an no plants wen come up yet, cuz da Lord God neva send rain yet.',
@@ -170,7 +187,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
   },
   {
     time: '2026-12-02 15:45',
-    user: 'Samuel',
+    user: 'Saroj',
     edits: {
       '1:6': now(6),
       '1:8': now(8),
@@ -190,7 +207,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
   },
   {
     time: '2026-12-07 16:05',
-    user: 'Samuel',
+    user: 'Saroj',
     name: 'Ruth moved to its own project',
     edits: {},
     deletesBooks: ['RUT'],
@@ -214,10 +231,18 @@ export function buildHistory(): Version[] {
       ? DRAFT_GENESIS_1.map((text, index) => FIRST_DRAFT[index + 1] ?? text)
       : new Array<string>(count).fill(''),
   );
+  const checkIndex = HISTORY.findIndex((entry) => entry.isKeyTermCheck);
+  /** The wording before the key-term check. */
+  const older = (text: string) => text.replaceAll(KEY_TERM_NOW, KEY_TERM_BEFORE);
+  chapters = chapters.map((verses) => verses.map(older));
   let otherBooks: OtherBooks = {};
-  return HISTORY.map(({ edits, addsBooks, deletesBooks, ...rest }, index) => {
+  return HISTORY.map(({ edits, addsBooks, deletesBooks, isKeyTermCheck, ...rest }, index) => {
     chapters = chapters.map((verses, chapterIndex) =>
-      verses.map((text, verseIndex) => edits[`${chapterIndex + 1}:${verseIndex + 1}`] ?? text),
+      verses.map((text, verseIndex) => {
+        const edit = edits[`${chapterIndex + 1}:${verseIndex + 1}`];
+        if (edit !== undefined) return index < checkIndex ? older(edit) : edit;
+        return isKeyTermCheck ? text.replaceAll(KEY_TERM_BEFORE, KEY_TERM_NOW) : text;
+      }),
     );
     otherBooks = Object.fromEntries(
       Object.entries({ ...otherBooks, ...addsBooks }).filter(

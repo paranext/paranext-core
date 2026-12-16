@@ -274,6 +274,12 @@ type CombinedEditorState = {
   /** Brings a dock tab to the front, by its id, as opening a tool from another one does. */
   activateTab: (tabId: string) => void;
   /**
+   * Puts a dock tab, by its id, where `placement` says and brings it to the front: docks it in a
+   * panel or floats it, moving it if it is elsewhere. A tab the user closed is added back from
+   * `tab`, the rc-dock tab to add (see `toRcDockTab` in `current-app-shell`).
+   */
+  placeTab: (tabId: string, tab: unknown, placement: TabPlacement) => void;
+  /**
    * Listens for a title bar main menu command (see `CombinedBet.mainMenuItems`). Returns the
    * unsubscriber; use it from an effect.
    */
@@ -309,8 +315,28 @@ export type CombinedEditorConnections = {
 /** The part of rc-dock's `DockLayout` the provider needs. */
 export type DockHandle = {
   find: (id: string) => unknown;
-  dockMove: (source: never, target: null, direction: 'front') => void;
+  dockMove: (
+    source: never,
+    target: string | null,
+    direction: 'front' | 'float' | 'middle',
+    floatPosition?: { left: number; top: number; width: number; height: number },
+  ) => void;
 };
+
+/** Where {@link CombinedEditorState.placeTab} puts a tab: in a dock panel, or floating. */
+export type TabPlacement =
+  | { kind: 'docked'; panelId: string }
+  | { kind: 'floating'; width: number; height: number };
+
+/** The rc-dock panel a found tab is in, and whether that panel floats. */
+function panelOf(tab: unknown): { id: unknown; isFloating: boolean } | undefined {
+  if (typeof tab !== 'object' || !tab || !('parent' in tab)) return undefined;
+  const panel = tab.parent;
+  if (typeof panel !== 'object' || !panel || !('id' in panel)) return undefined;
+  const box = 'parent' in panel ? panel.parent : undefined;
+  const isFloating = typeof box === 'object' && !!box && 'mode' in box && box.mode === 'float';
+  return { id: panel.id, isFloating };
+}
 
 const CombinedEditorContext = createContext<CombinedEditorState | undefined>(undefined);
 
@@ -404,6 +430,28 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     // exported in a form this file can name, so the found tab passes through as is.
     // eslint-disable-next-line no-null/no-null, no-type-assertion/no-type-assertion
     if (dock && tab) dock.dockMove(tab as never, null, 'front');
+  }, []);
+  const placeTab = useCallback((tabId: string, tab: unknown, placement: TabPlacement) => {
+    const dock = dockRef.current;
+    if (!dock) return;
+    const found = dock.find(tabId);
+    const panel = panelOf(found);
+    const isInPlace =
+      placement.kind === 'floating' ? !!panel?.isFloating : panel?.id === placement.panelId;
+    // rc-dock's tab type is not exported in a form this file can name, so the tab passes through
+    // as is; `front` and `float` take no target, which rc-dock's API spells `null`.
+    /* eslint-disable no-null/no-null, no-type-assertion/no-type-assertion */
+    if (found && isInPlace) dock.dockMove(found as never, null, 'front');
+    else if (placement.kind === 'docked')
+      dock.dockMove((found ?? tab) as never, placement.panelId, 'middle');
+    else
+      dock.dockMove((found ?? tab) as never, null, 'float', {
+        left: Math.max(16, window.innerWidth - placement.width - 48),
+        top: 96,
+        width: placement.width,
+        height: placement.height,
+      });
+    /* eslint-enable no-null/no-null, no-type-assertion/no-type-assertion */
   }, []);
   const menuHandlersRef = useRef(new Map<string, Set<() => void>>());
   const onMainMenuCommand = useCallback((command: string, handler: () => void) => {
@@ -580,6 +628,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       isVerseSpotlit,
       setVerseSpotlight,
       activateTab,
+      placeTab,
       onMainMenuCommand,
       setMainMenuItems,
       mainMenuItemsByBet,
@@ -612,6 +661,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       isVerseSpotlit,
       setVerseSpotlight,
       activateTab,
+      placeTab,
       onMainMenuCommand,
       setMainMenuItems,
       mainMenuItemsByBet,
