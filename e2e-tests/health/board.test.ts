@@ -113,6 +113,11 @@ describe('renderBoardMarkdown', () => {
     expect(markdown).toMatch(/PT-1234 \| `PT-1234 ¦ broken badly` \| 5 days \|/);
   });
 
+  it('counts the runs in the singular when there is only one', async () => {
+    const { markdown } = await render([run(1, 'sha1', tests({}))]);
+    expect(markdown).toContain('switched off, over the last 1 run.');
+  });
+
   it('lists every test by area, folded', async () => {
     const { markdown } = await render(history());
     expect(markdown).toContain('<summary>Every test (3), by area</summary>');
