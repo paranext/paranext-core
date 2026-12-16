@@ -20,6 +20,10 @@ import { Unsubscriber } from 'platform-bible-utils';
  * The wait ends as soon as the announcement arrives, so the bound only ever elapses for a shard
  * that is not coming at all because its own start failed. Long enough that a busy startup does not
  * trip it, short enough that such a window fails visibly instead of hanging.
+ *
+ * A window whose renderer has not started yet is a different wait, and a caller that has just
+ * created a window passes {@link resolveShardForWindow} a bound sized for a whole renderer start
+ * instead.
  */
 const SHARD_ANNOUNCEMENT_GRACE_MS = 5000;
 
@@ -34,7 +38,11 @@ const SHARD_ANNOUNCEMENT_GRACE_MS = 5000;
  * flight would otherwise be missed, and the call would then wait out the whole grace period for
  * news it had already been given.
  */
-function watchForShardAnnouncement<T>(shardIndex: ServiceShardIndex<T>, windowId: string) {
+function watchForShardAnnouncement<T>(
+  shardIndex: ServiceShardIndex<T>,
+  windowId: string,
+  announcementTimeoutMs: number,
+) {
   let settle: (() => void) | undefined;
   const announced = new Promise<void>((resolve) => {
     settle = resolve;
@@ -42,9 +50,9 @@ function watchForShardAnnouncement<T>(shardIndex: ServiceShardIndex<T>, windowId
   const unsubscribe: Unsubscriber = shardIndex.onDidAddShard((announcedWindowId) => {
     if (announcedWindowId === windowId) settle?.();
   });
-  const graceTimeout = setTimeout(() => settle?.(), SHARD_ANNOUNCEMENT_GRACE_MS);
+  const graceTimeout = setTimeout(() => settle?.(), announcementTimeoutMs);
   return {
-    /** Resolves when the window announces its shard, or when the grace period runs out */
+    /** Resolves when the window announces its shard, or when the wait's bound runs out */
     announced,
     /** Stop watching. Safe whether or not {@link announced} was ever awaited */
     stopWatching() {
@@ -74,12 +82,18 @@ export type TargetWindowShard<T> = {
  * @param serviceName Name the service is known by, for the errors this raises
  * @param shardIndex The router's index of the service's shards
  * @param windowId The window whose shard to resolve
- * @throws When the window's shard is not available and does not announce within the grace period
+ * @param announcementTimeoutMs How long to wait for a shard that has not been announced yet. The
+ *   default covers registration skew in a window whose renderer is already running (see
+ *   {@link SHARD_ANNOUNCEMENT_GRACE_MS}); a caller that has just created the window passes a bound
+ *   that covers the renderer's whole start. The wait ends as soon as the shard is announced, so a
+ *   longer bound costs time only when the shard never comes.
+ * @throws When the window's shard is not available and is not announced within that time
  */
 export async function resolveShardForWindow<T>(
   serviceName: string,
   shardIndex: ServiceShardIndex<T>,
   windowId: string,
+  announcementTimeoutMs: number = SHARD_ANNOUNCEMENT_GRACE_MS,
 ): Promise<T> {
   // Read before resolving rather than after: an entry evicted while the resolve was in flight was
   // still a registration that failed to resolve, not a window that never registered one
@@ -89,7 +103,9 @@ export async function resolveShardForWindow<T>(
   // needs is a moment behind. Failing on first look would turn that ordinary skew into an error
   // for anything fired at a window in its first instants, which is exactly when a keyboard
   // shortcut or an activating extension is most likely to fire one.
-  const shardAnnouncement = isIndexed ? undefined : watchForShardAnnouncement(shardIndex, windowId);
+  const shardAnnouncement = isIndexed
+    ? undefined
+    : watchForShardAnnouncement(shardIndex, windowId, announcementTimeoutMs);
 
   try {
     let shard = await shardIndex.getShard(windowId);
