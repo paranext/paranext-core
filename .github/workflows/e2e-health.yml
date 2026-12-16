@@ -114,8 +114,9 @@ jobs:
 
     steps:
       # The whole history of the default branch: the suspects are read from `git log` between two
-      # commits that can be weeks apart. This is the default branch's own code, whatever branch the
-      # nightly run was started on.
+      # commits that can be weeks apart. After a nightly run this is the default branch's own code,
+      # whatever branch the nightly run was started on; started by hand, it is the code of the branch
+      # it was started from.
       - name: Check out Git repository
         uses: actions/checkout@v4
         with:
