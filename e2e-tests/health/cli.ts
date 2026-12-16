@@ -10,6 +10,8 @@
  *     tsx e2e-tests/health/cli.ts board  --report <report.json> --out <dir>
  *     tsx e2e-tests/health/cli.ts digest --report <report.json> [--board-url <url>]
  *
+ * `digest` prints nothing when the newest run calls for no action (see `needsAction`).
+ *
  * An option a command does not list is an error. The suite is always `e2e-nightly`. `report` and
  * `issues` act on the repository named by `GITHUB_REPOSITORY` when it is set, else on the one the
  * report or history records name.
@@ -37,7 +39,7 @@ import {
   readReports,
   selectHistory,
 } from './cli-support';
-import { renderDigest } from './digest';
+import { renderDigestIfNeeded } from './digest';
 import { type PlaywrightReport, toRunRecord } from './ingest';
 import { type IssueAction, planIssues } from './issues';
 import { type HealthReport, buildReport } from './report';
@@ -267,9 +269,12 @@ async function main(argv: string[]): Promise<void> {
     case 'board':
       board(options);
       break;
-    case 'digest':
-      process.stdout.write(`${renderDigest(readReport(options), options['board-url'])}\n`);
+    case 'digest': {
+      const digest = renderDigestIfNeeded(readReport(options), options['board-url']);
+      // Nothing at all, not even a line break: the workflow posts only a non-empty digest
+      if (digest) process.stdout.write(`${digest}\n`);
       break;
+    }
     default:
       throw new Error(`Unknown command "${command}"`);
   }

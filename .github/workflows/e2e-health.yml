@@ -13,7 +13,8 @@ name: E2E health
 #
 # Issues are only planned: the plan is in the Analyze job's summary and in `issue-plan.json` in the
 # `e2e-health` artifact, and nothing carries it out. The chat summary is posted only when the
-# secret E2E_HEALTH_DISCORD_WEBHOOK is set.
+# secret E2E_HEALTH_DISCORD_WEBHOOK is set, and only after a run with something to act on: tests
+# that are failing, or a test that became flaky.
 #
 # To try a change to this workflow or the tooling before it merges, start the branch's version by
 # hand with `data_branch` set to a name starting with `e2e-health-scratch-`: it then publishes there
@@ -249,7 +250,11 @@ jobs:
             --board-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$DATA_BRANCH#readme" > out/digest.md
           health issues --report out/health-report.json --out out/issue-plan.json > issue-plan.txt
           {
-            cat out/digest.md
+            if [ -s out/digest.md ]; then
+              cat out/digest.md
+            else
+              echo 'Nothing to act on after this run, so no message for Discord.'
+            fi
             echo
             echo '<details><summary>Issue plan</summary>'
             echo
@@ -339,6 +344,11 @@ jobs:
         env:
           DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
         run: |
+          # An empty digest: the run calls for no action
+          if [ ! -s out/digest.md ]; then
+            echo "Nothing to act on after this run: no message"
+            exit 0
+          fi
           # `allowed_mentions` empty: the summary names nobody, and must not start to by accident
           jq -n --rawfile content out/digest.md '{content: $content[0:1900], allowed_mentions: {parse: []}}' \
             | curl --fail --silent --show-error -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK"
