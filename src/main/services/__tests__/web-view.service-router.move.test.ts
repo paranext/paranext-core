@@ -367,11 +367,21 @@ describe('moveWebView', () => {
       mocks.wasWindowEverReady.mockImplementation((windowId: string) => windowId !== '3');
 
       const moving = moveWebView('view-1', { kind: 'window', windowId: '3' });
-      moving.catch(() => undefined);
+      let hasSettled = false;
+      moving.then(
+        () => {
+          hasSettled = true;
+        },
+        () => {
+          hasSettled = true;
+        },
+      );
 
       await vi.advanceTimersByTimeAsync(12_000);
       withWindows({ 2: owner, 3: target });
-      await vi.runAllTimersAsync();
+      // Well short of the start-up bound: what ends the wait is the announcement, not the bound
+      await vi.advanceTimersByTimeAsync(100);
+      expect(hasSettled).toBe(true);
 
       await expect(moving).resolves.toBe('view-1');
       expect(target.adoptWebView).toHaveBeenCalledWith(
@@ -606,13 +616,23 @@ describe('moveWebView', () => {
       setWebViewWindowCreator(creator);
 
       const moving = moveWebView('view-1', { kind: 'new' });
-      moving.catch(() => undefined);
+      let hasSettled = false;
+      moving.then(
+        () => {
+          hasSettled = true;
+        },
+        () => {
+          hasSettled = true;
+        },
+      );
 
       // Well past the few seconds a running window's shards may register apart, well inside what a
       // cold start on a slow machine takes
       await vi.advanceTimersByTimeAsync(12_000);
       withWindows({ 2: owner, 7: created });
-      await vi.runAllTimersAsync();
+      // Well short of the start-up bound: what ends the wait is the announcement, not the bound
+      await vi.advanceTimersByTimeAsync(100);
+      expect(hasSettled).toBe(true);
 
       await expect(moving).resolves.toBe('view-1');
       expect(created.adoptWebView).toHaveBeenCalledWith(

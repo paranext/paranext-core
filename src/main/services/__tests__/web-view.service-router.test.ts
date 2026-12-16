@@ -1146,11 +1146,21 @@ describe('web view service router', () => {
         const router = await getRouter();
 
         const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
-        opening.catch(() => undefined);
+        let hasSettled = false;
+        opening.then(
+          () => {
+            hasSettled = true;
+          },
+          () => {
+            hasSettled = true;
+          },
+        );
 
         await vi.advanceTimersByTimeAsync(12_000);
         withWindows({ 1: focused, 2: named });
-        await vi.runAllTimersAsync();
+        // Well short of the start-up bound: what ends the wait is the announcement, not the bound
+        await vi.advanceTimersByTimeAsync(100);
+        expect(hasSettled).toBe(true);
 
         await expect(opening).resolves.toBe('opened');
         expect(named.openWebView).toHaveBeenCalled();
