@@ -19,11 +19,11 @@ the tooling with a token that can only read:
 | Record | `cli.ts record` | Reduces the run's Playwright JSON reports to one small **run record**                                                           |
 | Report | `cli.ts report` | Works out each test's state from the history, groups failing tests that broke together, and ranks the changes merged in between |
 | Board  | `cli.ts board`  | Writes the board as `README.md`, described below                                                                                |
-| Digest | `cli.ts digest` | Writes the short chat summary                                                                                                   |
+| Digest | `cli.ts digest` | Writes the short chat summary, or nothing when the run calls for no action                                                      |
 | Issues | `cli.ts issues` | Plans the issues the report calls for                                                                                           |
 
 **Publish** holds the write access and runs only git, curl and jq: it adds the run record and the
-board's `README.md` to the `e2e-health-data` branch and posts the chat summary.
+board's `README.md` to the `e2e-health-data` branch and posts the chat summary, when there is one.
 
 Only a nightly run that tested a commit of the default branch is recorded. Several attempts of one
 run count as one run; a test that failed in one attempt and passed in another counts as flaky.
@@ -87,8 +87,17 @@ for each flaky test. The plan is in the Analyze job's summary and in `issue-plan
 `e2e-health` artifact. Carrying it out is not part of this version: no issue is opened, updated or
 closed.
 
-To post the digest to a Discord channel, add the channel's webhook address as the secret
-`E2E_HEALTH_DISCORD_WEBHOOK`.
+## The Discord message
+
+With the channel's webhook address saved as the secret `E2E_HEALTH_DISCORD_WEBHOOK`, the digest is
+posted to Discord after a run that calls for action:
+
+- some tests are failing. The message is repeated after every run until they are fixed, as a
+  reminder;
+- or a test became flaky with this run: it was not flaky as of the run before.
+
+After any other run nothing is posted. A posted message also lists the switched-off tests that need
+a decision, but those alone never cause one. The message names nobody.
 
 ## Trying a change before it merges
 

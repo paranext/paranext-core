@@ -88,6 +88,11 @@ export interface SuiteHealth {
   runs: (RunReference & { complete: boolean; shardsMissing: number })[];
   /** Every test the suite contains as of the newest run, by key. */
   tests: TestHealth[];
+  /**
+   * Keys of the tests that are flaky now and were not flaky as of the run before the newest one.
+   * With no run before the newest, every flaky test is new.
+   */
+  newlyFlaky: string[];
 }
 
 const DEFAULTS = { window: 14, flipThreshold: 3, failingStreak: 3 } as const;
@@ -267,6 +272,19 @@ function analyzeTest(
   return health;
 }
 
+/** The state of every test that exists as of the newest of `all`, sorted by key. */
+function analyzeTests(
+  all: { run: RunRecord; disagreed: Set<string> }[],
+  settings: Required<AnalyzeOptions>,
+): TestHealth[] {
+  const runs = all.map(({ run }) => run);
+  const keys = new Set(runs.flatMap((run) => Object.keys(run.tests)));
+  return [...keys]
+    .filter((key) => stillExists(key, runs))
+    .sort()
+    .map((key) => analyzeTest(key, all, settings));
+}
+
 /**
  * The state of every test of a suite.
  *
@@ -278,11 +296,12 @@ export function analyzeSuite(history: RunRecord[], options: AnalyzeOptions = {})
   const all = mergeAttempts(history);
   const runs = all.map(({ run }) => run);
   const window = runs.slice(-settings.window);
-  const keys = new Set(runs.flatMap((run) => Object.keys(run.tests)));
-  const tests = [...keys]
-    .filter((key) => stillExists(key, runs))
-    .sort()
-    .map((key) => analyzeTest(key, all, settings));
+  const tests = analyzeTests(all, settings);
+  const flakyBefore = new Set(
+    analyzeTests(all.slice(0, -1), settings)
+      .filter((test) => test.state === 'flaky')
+      .map((test) => test.key),
+  );
   const newest = runs[runs.length - 1];
   return {
     suite: newest?.suite ?? '',
@@ -293,6 +312,9 @@ export function analyzeSuite(history: RunRecord[], options: AnalyzeOptions = {})
       shardsMissing: Math.max(0, run.shardCount - run.shardsReported.length),
     })),
     tests,
+    newlyFlaky: tests
+      .filter((test) => test.state === 'flaky' && !flakyBefore.has(test.key))
+      .map((test) => test.key),
   };
 }
 
