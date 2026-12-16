@@ -31,9 +31,13 @@ The words used here, on the board, in the Discord message and in "Working with E
 - **Switched off**: a test marked `test.fixme`, `test.skip` or `test.fail`, so its result does not
   count. The report's own field for these tests is `parked`, but in the testing guide a "parked"
   spec file is one that no test configuration runs at all.
-- **Bug-fix developer**: in the team's way of working from January 2027, the one developer in each
-  build cycle who works on bug fixes; it is someone else every cycle. When no change stands out as
-  the cause of a failure, the bug-fix developer picks it up or finds someone who will.
+- **Build cycle**: the weeks in which the team builds features.
+- **Cooldown**: the period between two build cycles, when the team fixes and tidies rather than
+  building features. Failing, flaky and switched-off tests that are still left get fixed then, and
+  switched-off tests are looked at again.
+- **Bug-fix developer**: the one developer in each build cycle who works on bug fixes; it is
+  someone else every cycle. When no change stands out as the cause of a failure, the bug-fix
+  developer picks it up or finds someone who will.
 
 ## How it works
 

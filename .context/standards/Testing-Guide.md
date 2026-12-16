@@ -1519,7 +1519,7 @@ they do not depend on the machine's Paratext registration.
 
 E2E tests are part of building a feature, not a separate activity. Four moments, each with
 someone who acts on a red result. The words used here (nightly run, core set, suspect, flaky,
-switched off, bug-fix developer) are defined under "Terms" in
+switched off, build cycle, cooldown, bug-fix developer) are defined under "Terms" in
 [`e2e-tests/health/README.md`](../../e2e-tests/health/README.md#terms).
 
 | When | What | Who starts it | Who acts on a red result |
@@ -1532,7 +1532,8 @@ switched off, bug-fix developer) are defined under "Terms" in
 The rules that go with it:
 
 - **You broke it, you fix it.** If fixing is not feasible, change or revert what broke it. Only as
-  a last resort, switch the test off, and always with a Jira ticket to get it fixed.
+  a last resort, switch the test off with `test.fixme` or `test.fail`, always naming a Jira ticket
+  in its reason, to get it fixed.
 - **A test fails because your change is intended:** update the test in the same pull request.
 - **A test fails and it is not yours:** check whether it also fails in the nightly run on `main`.
   If it does, say so in your pull request and go ahead; for a test in the core set, see the last
@@ -1540,19 +1541,21 @@ The rules that go with it:
 - **A flaky test is a defect**, in the test or in the product, not something to re-run. Find the
   cause, and never raise a retry count to hide it.
 - **A switched-off test says why.** `test.fixme` and `test.fail` mean the test or the product is
-  broken, and their reason names a Jira ticket. `test.skip` means the test cannot run here, and
-  needs a reason. Switched-off tests are looked at again during each cooldown.
+  broken, and their reason names a Jira ticket. `test.skip` is only for a test that cannot run in
+  this environment (no registration on the runner, say), and needs a reason but no ticket.
+  Switched-off tests are looked at again during each cooldown: the period between two build cycles
+  (the weeks in which the team builds features), when the team fixes and tidies rather than
+  building features.
 - **A bug fix comes with the lowest-level test that reproduces the bug.**
 - **E2E tests are part of a feature's scope.** When time runs short in a build cycle, cut scope
-  rather than leave the tests for cooldown, the roughly two weeks between two build cycles in the
-  team's way of working from January 2027.
+  rather than leave the tests for cooldown.
 - **Cooldown is when failing, flaky and switched-off tests get fixed**: those still left by then. A
   test you broke does not wait for cooldown; it is yours to fix straight away.
 - **When no change stands out as the cause of a failure**, the bug-fix developer picks it up, or
   finds someone who will. Each build cycle has one developer who works on bug fixes, and it is
   someone else every cycle. The author of a suspect change always comes first.
 - **When the "E2E core" check is red on every pull request at once**, the failing test is fixed,
-  or switched off with a Jira ticket, the same working day: by whoever made the breaking change,
+  or switched off with `test.fixme` naming a Jira ticket, the same working day: by whoever made the breaking change,
   otherwise by the bug-fix developer. This can happen without any change in this repository, for
   example when the Scripture editor package changes: CI builds it from the `platform-yalc` branch
   of the `scripture-editors` repository (see `dev-packages.json`), which keeps moving.
