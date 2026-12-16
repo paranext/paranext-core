@@ -29,7 +29,8 @@ The words used here, on the board, in the Discord message and in "Working with E
   passed only on its retry. A flaky test is a defect, not something to re-run. What counts as
   evidence is in "What the states mean" below.
 - **Switched off**: a test marked `test.fixme`, `test.skip` or `test.fail`, so its result does not
-  count. Not the same as a "parked" spec file, which no test configuration runs at all.
+  count. The report's own field for these tests is `parked`, but in the testing guide a "parked"
+  spec file is one that no test configuration runs at all.
 - **Bug-fix developer**: in the team's way of working from January 2027, the one developer in each
   build cycle who works on bug fixes; it is someone else every cycle. When no change stands out as
   the cause of a failure, the bug-fix developer picks it up or finds someone who will.
