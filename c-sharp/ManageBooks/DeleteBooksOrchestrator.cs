@@ -10,8 +10,8 @@ namespace Paranext.DataProvider.ManageBooks;
 // Maps to: EXT-005 (BHV-100, BHV-310, BHV-312, BHV-404)
 //
 // Scope deferrals (per strategic plan Implementation Blueprint):
-// - VersioningManager.AlwaysCommit: deferred; tests do not require VC side
-//   effects. Tracked in deferred-functionality.md.
+// - VersioningManager.AlwaysCommit: not called here; ManageBooksService saves
+//   the version before it calls this orchestrator.
 // - ChangeBooksInProjectPlan: deferred; tests do not require progress-plan
 //   side effects. Tracked in deferred-functionality.md.
 
@@ -43,7 +43,13 @@ public static class DeleteBooksOrchestrator
     /// <param name="scrText">Project to delete from.</param>
     /// <param name="selectedBooks">Set of book numbers to delete
     /// (canonical ordering via <see cref="BookSet"/>, Theme 5).</param>
-    public static void DeleteBooks(ScrText scrText, BookSet selectedBooks)
+    /// <param name="heldLock">A lock on the project's text that the caller holds and releases. When
+    /// null, this method obtains one.</param>
+    public static void DeleteBooks(
+        ScrText scrText,
+        BookSet selectedBooks,
+        WriteLock? heldLock = null
+    )
     {
         if (scrText.GetType().Name == LockNotObtainedMarkerTypeName)
             throw new LockNotObtainedException(scrText.Name);
@@ -52,12 +58,10 @@ public static class DeleteBooksOrchestrator
         // ScrText.DeleteBooks at ParatextData/ScrText.cs:726-728). If the lock
         // cannot be obtained, surface LockNotObtainedException per the PT9
         // contract (INV-002, INV-C01).
-        WriteLock writeLock = WriteLockManager.Default.ObtainLock(
-            WriteScope.ProjectText(scrText),
-            "DeleteBooks"
-        );
-        if (writeLock == null)
-            throw new LockNotObtainedException(scrText.Name);
+        WriteLock writeLock =
+            heldLock
+            ?? WriteLockManager.Default.ObtainLock(WriteScope.ProjectText(scrText), "DeleteBooks")
+            ?? throw new LockNotObtainedException(scrText.Name);
 
         try
         {
@@ -91,7 +95,10 @@ public static class DeleteBooksOrchestrator
         }
         finally
         {
-            writeLock.ReleaseAndNotify();
+            if (heldLock is null)
+                writeLock.ReleaseAndNotify();
+            else
+                writeLock.NotifyChange();
         }
     }
 }

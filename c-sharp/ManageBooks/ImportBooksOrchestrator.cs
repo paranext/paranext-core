@@ -640,12 +640,15 @@ public static class ImportBooksOrchestrator
     ///   replaces the destination book entirely. When <c>false</c>,
     ///   chapters from the file are merged into the destination book per
     ///   BHV-110.</param>
+    /// <param name="heldLock">A lock on the project's text that the caller holds and releases. When
+    /// null, each write obtains its own.</param>
     /// <returns>Structured result with Success flag, ImportedCount, and
     ///   captured <see cref="AlertEntry"/> lists for warnings/errors.</returns>
     public static ImportBooksResult ImportBooks(
         ScrText scrText,
         ImportFileEntry[] files,
-        bool replaceEntireBook
+        bool replaceEntireBook,
+        WriteLock? heldLock = null
     )
     {
         // WriteLock seam (CAP-005/007 precedent): the marker ScrText simulates
@@ -684,7 +687,13 @@ public static class ImportBooksOrchestrator
             if (!file.Included)
                 continue;
 
-            importedCount += ImportOneFile(scrText, file, replaceEntireBook, domainErrors);
+            importedCount += ImportOneFile(
+                scrText,
+                file,
+                replaceEntireBook,
+                heldLock,
+                domainErrors
+            );
         }
 
         // Single-pass split of captured alerts by severity. Error-level
@@ -729,8 +738,9 @@ public static class ImportBooksOrchestrator
     // PT9 FileUtils.WriteTextToFile path with ScrText.PutText so the
     // InMemoryFileManager used by DummyScrText produces observable
     // BooksPresentSet / GetText side effects. PT9 acquires an EntireProject
-    // WriteLock around the whole loop; PT10 relies on PutText's own narrow
-    // per-(book,chapter) lock (same rationale as
+    // WriteLock around the whole loop; PT10 passes PutText the project-text lock its
+    // caller holds (see SaveVersionBeforeBookChanges), or else relies on PutText's own
+    // narrow per-(book,chapter) lock (same rationale as
     // CopyBooksOrchestrator.TryCopyOneBook — PutText's internal lifetime
     // management satisfies INV-C01).
     //
@@ -744,6 +754,7 @@ public static class ImportBooksOrchestrator
         ScrText scrText,
         ImportFileEntry file,
         bool replaceEntireBook,
+        WriteLock? heldLock,
         List<AlertEntry> domainErrors
     )
     {
@@ -769,7 +780,16 @@ public static class ImportBooksOrchestrator
         int written = 0;
         foreach (ExtractedBook book in extracted)
         {
-            if (TryPutBook(scrText, book.BookNum, book.Text, replaceEntireBook, domainErrors))
+            if (
+                TryPutBook(
+                    scrText,
+                    book.BookNum,
+                    book.Text,
+                    replaceEntireBook,
+                    heldLock,
+                    domainErrors
+                )
+            )
                 written++;
         }
         return written;
@@ -791,6 +811,7 @@ public static class ImportBooksOrchestrator
         int bookNum,
         string bookText,
         bool replaceEntireBook,
+        WriteLock? heldLock,
         List<AlertEntry> errors
     )
     {
@@ -817,10 +838,10 @@ public static class ImportBooksOrchestrator
             if (replaceEntireBook)
             {
                 // SR-write-gate: exempt — reached only via the gated ManageBooksService.ImportBooksAsync/CreateBooksAsync (TODO(PT-4210): assess).
-                scrText.PutText(bookNum, 0, false, bookText, null);
+                scrText.PutText(bookNum, 0, false, bookText, heldLock);
                 return true;
             }
-            return TryMergeChaptersFromSource(scrText, bookNum, bookText, errors);
+            return TryMergeChaptersFromSource(scrText, bookNum, bookText, heldLock, errors);
         }
         catch (LockNotObtainedException ex)
         {
@@ -867,6 +888,7 @@ public static class ImportBooksOrchestrator
         ScrText scrText,
         int bookNum,
         string bookText,
+        WriteLock? heldLock,
         List<AlertEntry> errors
     )
     {
@@ -897,7 +919,7 @@ public static class ImportBooksOrchestrator
         if (!destBookExists)
         {
             // SR-write-gate: exempt — reached only via the gated ManageBooksService.ImportBooksAsync/CreateBooksAsync (TODO(PT-4210): assess).
-            scrText.PutText(bookNum, 0, false, bookText, null);
+            scrText.PutText(bookNum, 0, false, bookText, heldLock);
             return true;
         }
 
@@ -959,7 +981,7 @@ public static class ImportBooksOrchestrator
             try
             {
                 // SR-write-gate: exempt — reached only via the gated ManageBooksService.ImportBooksAsync/CreateBooksAsync (TODO(PT-4210): assess).
-                scrText.PutText(bookNum, i + 1, false, chapterText, null);
+                scrText.PutText(bookNum, i + 1, false, chapterText, heldLock);
             }
             catch (Exception ex)
             {
