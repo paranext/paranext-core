@@ -1,0 +1,205 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using Nerdbank.Streams;
+using Paranext.DataProvider.JsonUtils;
+using Paranext.DataProvider.Projects.SendReceive;
+using StreamJsonRpc;
+
+namespace TestParanextDataProvider.Projects.SendReceive
+{
+    /// <summary>
+    /// The contract of the version history commands of the open-source
+    /// <see cref="ParatextProjectSendReceiveService"/> stub: their registration, the calls they
+    /// accept and the JSON they exchange. An application that implements the commands replaces the
+    /// stubs' bodies but must keep all of this, and these tests run in both builds.
+    /// </summary>
+    [TestFixture]
+    [ExcludeFromCodeCoverage]
+    internal class ParatextProjectSendReceiveServiceStubHistoryCommandsTests : PapiTestBase
+    {
+        private const string GetBookWireName =
+            "command:paratextBibleSendReceive.getBookUsfmAtRevision";
+        private const string GetChangedWireName =
+            "command:paratextBibleSendReceive.getBooksChangedSince";
+        private const string RestoreWireName = "command:paratextBibleSendReceive.restoreBooks";
+
+        [SetUp]
+        public async Task RegisterCommands() => await CreateSendReceiveService().InitializeAsync();
+
+        [TestCase(GetBookWireName, "projectId", "revisionId", "bookNum")]
+        [TestCase(GetChangedWireName, "projectId", "revisionId")]
+        [TestCase(RestoreWireName, "projectId", "revisionId", "bookNums")]
+        public void Command_IsExperimental_AndDocumentsItsParameters(
+            string wireName,
+            params string[] requiredParams
+        )
+        {
+            (string, bool)[] expectedParams =
+            [
+                .. requiredParams.Select(name => (name, true)),
+                ("options", false),
+            ];
+
+            var docs = Client.GetDocumentationFor(wireName);
+
+            Assert.That(docs, Is.Not.Null, "registered with OpenRPC documentation");
+            Assert.That(docs!.Method.Experimental, Is.True, "marked experimental");
+            Assert.That(
+                docs.Method.Params.Select(p => (p.Name, p.Required)),
+                Is.EqualTo(expectedParams),
+                "documented parameters"
+            );
+            Assert.That(
+                Client
+                    .GetRequestHandler(wireName)
+                    .Method.GetParameters()
+                    .Select(p => (p.Name, !p.IsOptional)),
+                Is.EqualTo(expectedParams),
+                "parameters of the handler"
+            );
+        }
+
+        // Every request here is one that each build refuses at once, so the real handlers can be
+        // called: the stub refuses all, and an implementation refuses book 0, no revision and no
+        // books. A call that did not bind fails in another way.
+        private static readonly (string WireName, object[] Arguments)[] s_acceptedCalls =
+        [
+            (GetBookWireName, ["", "", 0]),
+            (GetBookWireName, ["", "", 0, new { }]),
+            (GetBookWireName, ["", "", 0, new { parent = true }]),
+            (GetChangedWireName, ["", ""]),
+            (GetChangedWireName, ["", "", new { parent = true }]),
+            (RestoreWireName, ["", "", Array.Empty<int>()]),
+            (RestoreWireName, ["", "", Array.Empty<int>(), new { beforeRevision = true }]),
+        ];
+
+        [TestCaseSource(nameof(s_acceptedCalls))]
+        public void Command_AcceptsACall_WithAndWithoutOptions(
+            (string WireName, object[] Arguments) call
+        ) =>
+            Assert.ThrowsAsync<RemoteInvocationException>(
+                () => CallOverJsonRpcAsync(call.WireName, call.Arguments)
+            );
+
+        // Extensions tell by this error that the application does not have the command.
+        [TestCaseSource(nameof(s_acceptedCalls))]
+        public void Command_WithoutSendReceive_IsUnimplemented(
+            (string WireName, object[] Arguments) call
+        )
+        {
+            if (Client.InvokeRequestHandler("command:paratextBibleSendReceive.isAvailable") is true)
+                Assert.Pass("This build implements the command.");
+
+            var e = Assert.ThrowsAsync<RemoteInvocationException>(
+                () => CallOverJsonRpcAsync(call.WireName, call.Arguments)
+            );
+
+            Assert.That(e!.Message, Does.StartWith("ERROR_UNIMPLEMENTED"));
+        }
+
+        // Also proves that the first of these tests can see a call that does not bind.
+        [Test]
+        public void Command_DoesNotAcceptACallWithoutABook() =>
+            Assert.ThrowsAsync<RemoteMethodNotFoundException>(
+                () => CallOverJsonRpcAsync(GetBookWireName, ["", ""])
+            );
+
+        /// <summary>The values of TS <c>RestoreBooksStatus</c>.</summary>
+        private static readonly string[] s_statusesOnTheWire =
+        [
+            "restored",
+            "partiallyRestored",
+            "permissionDenied",
+            "unsupportedProject",
+            "busy",
+            "bookNotInRevision",
+            "bookUnderOtherName",
+            "projectLocked",
+            "historyLocked",
+            "timedOut",
+        ];
+
+        [Test]
+        public void RestoreBooksStatus_HasTheDeclaredValues() =>
+            Assert.That(
+                Enum.GetValues<RestoreBooksStatus>()
+                    .Select(status => JsonSerializer.Serialize(status, WireSerializerOptions())),
+                Is.EquivalentTo(s_statusesOnTheWire.Select(status => $"\"{status}\""))
+            );
+
+        [Test]
+        public void RestoreBooksResult_HasTheDeclaredWireShape()
+        {
+            Assert.That(
+                JsonSerializer.Serialize(
+                    new RestoreBooksResult(RestoreBooksStatus.PartiallyRestored, [1, 2])
+                    {
+                        Warnings = ["check Genesis"],
+                    },
+                    WireSerializerOptions()
+                ),
+                Is.EqualTo(
+                    "{\"status\":\"partiallyRestored\",\"bookNums\":[1,2],"
+                        + "\"warnings\":[\"check Genesis\"]}"
+                )
+            );
+            Assert.That(
+                JsonSerializer.Serialize(
+                    new RestoreBooksResult(RestoreBooksStatus.Busy, []),
+                    WireSerializerOptions()
+                ),
+                Is.EqualTo("{\"status\":\"busy\",\"bookNums\":[],\"warnings\":[]}"),
+                "lists are empty, never absent"
+            );
+        }
+
+        [Test]
+        public void BooksChangedSince_HasTheDeclaredWireShape() =>
+            Assert.That(
+                JsonSerializer.Serialize(
+                    new BooksChangedSince([1], [2], [3], [3]),
+                    WireSerializerOptions()
+                ),
+                Is.EqualTo("{\"changed\":[1],\"added\":[2],\"deleted\":[3],\"underOtherName\":[3]}")
+            );
+
+        [Test]
+        public void Options_ReadFromTheWire_AndDefaultToFalse()
+        {
+            Assert.That(Read<GetBookUsfmAtRevisionOptions>("{\"parent\":true}").Parent, Is.True);
+            Assert.That(Read<GetBookUsfmAtRevisionOptions>("{}").Parent, Is.False);
+            Assert.That(Read<GetBooksChangedSinceOptions>("{\"parent\":true}").Parent, Is.True);
+            Assert.That(Read<GetBooksChangedSinceOptions>("{}").Parent, Is.False);
+            Assert.That(
+                Read<RestoreBooksOptions>("{\"beforeRevision\":true}").BeforeRevision,
+                Is.True
+            );
+            Assert.That(Read<RestoreBooksOptions>("{}").BeforeRevision, Is.False);
+        }
+
+        private static T Read<T>(string json) =>
+            JsonSerializer.Deserialize<T>(json, WireSerializerOptions())!;
+
+        private async Task CallOverJsonRpcAsync(string wireName, object[] arguments)
+        {
+            (Stream serverStream, Stream clientStream) = FullDuplexStream.CreatePair();
+            using var server = new JsonRpc(
+                new HeaderDelimitedMessageHandler(
+                    serverStream,
+                    SerializationOptions.CreateJsonRpcMessageFormatter()
+                )
+            );
+            server.AddLocalRpcMethod(wireName, Client.GetRequestHandler(wireName));
+            server.StartListening();
+            using var client = new JsonRpc(
+                new HeaderDelimitedMessageHandler(
+                    clientStream,
+                    SerializationOptions.CreateJsonRpcMessageFormatter()
+                )
+            );
+            client.StartListening();
+
+            await client.InvokeAsync(wireName, arguments).WaitAsync(TimeSpan.FromSeconds(30));
+        }
+    }
+}

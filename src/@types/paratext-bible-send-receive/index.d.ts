@@ -1,7 +1,7 @@
 // Core's copy of the type seam with the closed-source `paratext-bible-send-receive` extension
 // (shipped with Paratext 10). It declares the subset of that extension's contract that this
-// repository consumes — commands, network events, and the payload types they reference — so core
-// and its bundled extensions can talk to Send/Receive with real types.
+// repository consumes or registers a stub for — commands, network events, and the payload types they
+// reference — so core and its bundled extensions can talk to Send/Receive with real types.
 //
 // Derived from
 // https://github.com/paranext/paratext-bible-internal-extensions/blob/4421feebe3f4f88830d74c17bd8e51e602c954fe/src/paratext-bible-send-receive/src/types/paratext-bible-send-receive.d.ts
@@ -23,6 +23,8 @@
 //     (`getAutoSyncBlocking` / `onSyncWriteLockChanged`).
 // Also declared here with no upstream counterpart yet, though not a divergence in optionality:
 //   * `isAvailable` — ahead of the Paratext 10 patch that overrides core's answer to it.
+//   * `getBookUsfmAtRevision`, `getBooksChangedSince` and `restoreBooks`, the types only they use, and
+//     `RevisionInfo.parentRevisionIds` — ahead of an application that implements them.
 //
 // Why this lives in `src/@types` and not under an extension's `src/types`:
 //
@@ -102,6 +104,22 @@ declare module 'paratext-bible-send-receive' {
      * merge revision
      */
     parentRevisionUserNames: string[];
+    /**
+     * Ids of the direct parent revisions, first parent first; empty for a revision with no parent.
+     * Absent when a parent is not known, and from a build that does not report them.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    parentRevisionIds?: string[];
+    /**
+     * Ids of the nearest ancestors that are in the same list as this revision, found through the
+     * ones that are not, such as merges. Following them from revision to revision reaches exactly
+     * this revision's ancestors in the list. Absent when the revision is not part of a project's
+     * whole list of revisions, and from an application that does not report them.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    listedAncestorIds?: string[];
     fileChangesInfo: FileChangesInfo;
   };
 
@@ -588,11 +606,156 @@ declare module 'paratext-bible-send-receive' {
      */
     isRechecking?: boolean;
   };
+
+  /**
+   * Options for `paratextBibleSendReceive.getBookUsfmAtRevision`
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type GetBookUsfmAtRevisionOptions = {
+    /**
+     * Read the book at the revision's first parent instead. Defaults to `false`.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    parent?: boolean;
+  };
+
+  /**
+   * Options for `paratextBibleSendReceive.getBooksChangedSince`
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type GetBooksChangedSinceOptions = {
+    /**
+     * Compare with the revision's first parent instead. Defaults to `false`.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    parent?: boolean;
+  };
+
+  /**
+   * Result of `paratextBibleSendReceive.getBooksChangedSince`: the numbers of the books that
+   * differ, each list in canonical order
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type BooksChangedSince = {
+    /**
+     * Books in both whose text differs. A book that differs only in its line ends is not listed.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    changed: number[];
+    /**
+     * Books in the project now but not in the revision
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    added: number[];
+    /**
+     * Books in the revision but not in the project now
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    deleted: number[];
+    /**
+     * Those of `changed` and `deleted` that can be read at the revision but not restored:
+     * `paratextBibleSendReceive.restoreBooks` answers `bookUnderOtherName` for them
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    underOtherName: number[];
+  };
+
+  /**
+   * Options for `paratextBibleSendReceive.restoreBooks`
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type RestoreBooksOptions = {
+    /**
+     * Restore the books as they were at the revision's first parent, that is, before the revision's
+     * changes. Defaults to `false`.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    beforeRevision?: boolean;
+  };
+
+  /**
+   * How a request to restore books ended. Every status except `restored` and `partiallyRestored`
+   * means that no book was restored. Text that was not in the history yet may already have been
+   * saved as a version.
+   *
+   * - `restored` = The books were restored and the result was saved as a new version
+   * - `partiallyRestored` = The restore stopped partway and could not be undone. The books in
+   *   `bookNums` may hold other text than before; their text from before may be in the version
+   *   history
+   * - `permissionDenied` = The user is an observer (`bookNums` is empty), or may not edit the books
+   *   in `bookNums`
+   * - `unsupportedProject` = The app cannot open this kind of project, such as Study Bible Additions,
+   *   and so does not change its text
+   * - `busy` = A sync, or another operation that excludes one, is running or has not finished. Try
+   *   again later
+   * - `bookNotInRevision` = The books in `bookNums` did not exist in the target version
+   * - `bookUnderOtherName` = The target version has the books in `bookNums` in a form that can be
+   *   read but not restored
+   * - `projectLocked` = Another part of the app holds the project and did not let go in time
+   * - `historyLocked` = Another program holds the project's version history
+   * - `timedOut` = Restoring took too long and was stopped
+   *
+   * @experimental The set of values in this type may change
+   */
+  export type RestoreBooksStatus =
+    | 'restored'
+    | 'partiallyRestored'
+    | 'permissionDenied'
+    | 'unsupportedProject'
+    | 'busy'
+    | 'bookNotInRevision'
+    | 'bookUnderOtherName'
+    | 'projectLocked'
+    | 'historyLocked'
+    | 'timedOut';
+
+  /**
+   * Result of `paratextBibleSendReceive.restoreBooks`
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type RestoreBooksResult = {
+    /**
+     * Whether the books were restored, fully or in part, and if not, why not
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    status: RestoreBooksStatus;
+    /**
+     * Numbers of the books `status` is about. Empty when it is about the whole project.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    bookNums: number[];
+    /**
+     * Messages reported while the books were saved and restored, to show or log as they are. Not
+     * localized, usually English. Empty when there were none.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    warnings: string[];
+  };
 }
 
 declare module 'papi-shared-types' {
   import type {
+    BooksChangedSince,
+    GetBooksChangedSinceOptions,
+    GetBookUsfmAtRevisionOptions,
     ProjectSelectionRequestEvent,
+    RestoreBooksOptions,
+    RestoreBooksResult,
     ResultsData,
     SyncActivitySnapshot,
     SyncProgressDetail,
@@ -868,6 +1031,133 @@ declare module 'papi-shared-types' {
      * @param projectId Id of the project
      */
     'paratextBibleSendReceive.commitDaily': (projectId: string) => Promise<void>;
+
+    /**
+     * Gets a whole book's USFM as it was at a revision of the project's version history, or at the
+     * revision's first parent.
+     *
+     * @example
+     *
+     * ```typescript
+     * // Genesis as it was before the changes in this revision
+     * const usfm = await papi.commands.sendCommand(
+     *   'paratextBibleSendReceive.getBookUsfmAtRevision',
+     *   projectId,
+     *   revision.id,
+     *   1,
+     *   { parent: true },
+     * );
+     * ```
+     *
+     * @param projectId Id of the project
+     * @param revisionId Id of the revision (the `id` of a `RevisionInfo`)
+     * @param bookNum Number of the book. It need not be in the project now.
+     * @param options Optional {@link GetBookUsfmAtRevisionOptions}
+     * @returns The book's USFM, or an empty string when the book did not exist there or the
+     *   revision has no parent
+     * @throws When there is no project with this id. The error has no platform error code.
+     * @throws With the platform error code `NOT_FOUND` when the project has no such revision
+     * @throws With the platform error code `INVALID_ARGUMENT`, at once, when `bookNum` is not a
+     *   book's number
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.getBookUsfmAtRevision': (
+      projectId: string,
+      revisionId: string,
+      bookNum: number,
+      options?: GetBookUsfmAtRevisionOptions,
+    ) => Promise<string>;
+
+    /**
+     * Compares the books at a revision of the project's version history, or at the revision's first
+     * parent, with the project's files as they are now. Text that is not saved as a version yet
+     * counts; typing that the editor has not saved yet does not, so ask again when the project's
+     * text changes.
+     *
+     * A book listed under `changed` or `deleted` can be read at that revision. It can also be
+     * restored, unless it is in `underOtherName` as well.
+     *
+     * Only reads, and does not wait for a sync or a restore. While one of them replaces files, the
+     * answer can be a mix of before and after, so ask again when it ends (see
+     * `paratextBibleSendReceive.onSyncWriteLockChanged`).
+     *
+     * @param projectId Id of the project
+     * @param revisionId Id of the revision (the `id` of a `RevisionInfo`)
+     * @param options Optional {@link GetBooksChangedSinceOptions}
+     * @returns The books that differ. When the revision has no parent and `options.parent` is
+     *   `true`, every book in the project is `added`. A book that cannot be recognized at the
+     *   revision counts as `added`, or is left out if it has been deleted since.
+     * @throws When there is no project with this id. The error has no platform error code.
+     * @throws With the platform error code `NOT_FOUND` when the project has no such revision
+     * @throws With the platform error code `INVALID_ARGUMENT`, at once, when `revisionId` is empty
+     * @throws For a project that the app cannot open, such as Study Bible Additions. The message
+     *   ends with `(PROJECT_OPEN_BLOCKED)`.
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.getBooksChangedSince': (
+      projectId: string,
+      revisionId: string,
+      options?: GetBooksChangedSinceOptions,
+    ) => Promise<BooksChangedSince>;
+
+    /**
+     * Restores books to how they were at a revision of the project's version history and saves the
+     * result as a new version. Text that was not in the history yet may be saved as a version
+     * first. A book deleted since comes back.
+     *
+     * Do not assume that typing that the editor has not saved yet is included: it can be lost when
+     * the editor reloads the restored text. Save it before calling this.
+     *
+     * A user who may not edit every one of the books is refused with `permissionDenied`.
+     *
+     * Cannot run at the same time as a sync: it answers `busy` while one runs, and a sync requested
+     * while it runs may be refused as busy.
+     *
+     * Editing the project may be paused while it runs, as during a sync (see
+     * `paratextBibleSendReceive.onSyncWriteLockChanged`). It is not a sync, so
+     * `paratextBibleSendReceive.onSyncActivityChanged` need not report it.
+     *
+     * @example
+     *
+     * ```typescript
+     * const { status, bookNums } = await papi.commands.sendCommand(
+     *   'paratextBibleSendReceive.restoreBooks',
+     *   projectId,
+     *   revision.id,
+     *   [1, 2],
+     * );
+     * if (status === 'partiallyRestored')
+     *   logger.error(`Some books may hold other text than before: ${bookNums}`);
+     * else if (status !== 'restored')
+     *   logger.warn(`No book was restored: ${status} ${bookNums}`);
+     * ```
+     *
+     * @param projectId Id of the project
+     * @param revisionId Id of the revision (the `id` of a `RevisionInfo`)
+     * @param bookNums Numbers of the books to restore
+     * @param options Optional {@link RestoreBooksOptions}
+     * @returns Whether the books were restored, fully or in part, and if not, why not. Check
+     *   {@link RestoreBooksResult.status}: neither a refusal nor a partial restore rejects.
+     * @throws When there is no project with this id. The error has no platform error code.
+     * @throws With the platform error code `NOT_FOUND` when the project has no such revision
+     * @throws With the platform error code `INVALID_ARGUMENT`, at once and without any effect, when
+     *   `bookNums` is empty or holds a number that is not a book's
+     * @throws When restoring failed for an unexpected reason. No book was restored then. Text that
+     *   was not in the history yet may already have been saved as a version.
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.restoreBooks': (
+      projectId: string,
+      revisionId: string,
+      bookNums: number[],
+      options?: RestoreBooksOptions,
+    ) => Promise<RestoreBooksResult>;
 
     /**
      * Syncs projects: sends/receives the given projects, then handles connected resources and
