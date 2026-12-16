@@ -32,9 +32,11 @@ const SHARD_ANNOUNCEMENT_GRACE_MS = 5000;
  * Unlike a window that is already running, such a window has to load the renderer bundle and
  * connect to the network service before it registers anything, which takes several seconds and
  * longer on a slow or busy machine. The wait ends as soon as the shard is announced, so this bound
- * costs time only for a window that never starts. It stays well inside the 30-second default
- * request timeout (the `platform.requestTimeout` setting), so a caller waiting on a move or an open
- * into such a window hears this wait's own error rather than a transport timeout.
+ * costs time only for a window that never starts. It is kept well under the 30-second default
+ * request timeout (the `platform.requestTimeout` setting) so that a caller waiting on a move or an
+ * open into such a window normally hears this wait's own error rather than a transport timeout. The
+ * caller's clock also covers the steps before this wait, such as creating the window, so a slow
+ * creation can still use up the rest of that budget.
  */
 export const WINDOW_START_TIMEOUT_MS = 20000;
 
