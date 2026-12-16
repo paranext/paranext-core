@@ -13,12 +13,13 @@ import type {
  *   can serve anything (about a minute in a dev build), so the banner waits for
  *   `platform.onDidStartExtensionHost` or its own fallback timer, not for the command.
  * - `restarted`: the restart is over. The banner stays, calmer, because a restart does not heal every
- *   part of a window (a settings subscription opened before the restart stays dead, in main and in
- *   the renderer, unless its owner subscribes again as main's interface scaling does; the toolbar's
- *   open-project book list is another known case), so a banner that vanished could leave things
- *   quietly broken. It offers Restart app and Dismiss. `isConfirmed` says whether the new extension
- *   host announced its start; it is `false` when the banner's fallback timer gave up waiting, so
- *   the banner must not claim the restart worked.
+ *   part of a window (a settings subscription opened before the restart, in main or in the
+ *   renderer, gets a `PlatformError` instead of a value on every later settings change unless its
+ *   owner subscribes again as main's interface scaling does; the toolbar's open-project book list
+ *   is another known case), so a banner that vanished could leave things quietly broken. It offers
+ *   Restart app and Dismiss. `isConfirmed` says whether the new extension host announced its start;
+ *   it is `false` when the banner's fallback timer gave up waiting, so the banner must not claim
+ *   the restart worked.
  */
 export type ExtensionHostNotice =
   | { phase: 'stopped' | 'restarting'; reason: ExtensionHostStopReason }

@@ -4210,12 +4210,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   announced by screen readers. Healing main's and the renderer's settings subscriptions after a
   restart is NOT done here, and the banner's restarted state and Restart app are the mitigation. As
   of 2026-12-14 (PT-4807), the shared service wrappers resolve the new extension host's provider, so
-  calls made after a restart work, but a subscription opened before it stays dead unless its owner
-  subscribes again. The quit-time relay is best effort: delivery over the port is asynchronous and
-  the window may be destroyed first, which was already the situation, so it can only suppress a
-  false alarm. Marker sites 1 and 2 of `adr-connection-lost-is-renderer-local` are closed; site 3
-  (accelerators behind the overlay) is PT-4851 and needs main to notice a window's port dying on
-  its own. The `TODO(PT-4435)` reconnect markers are re-homed on PT-4495.
+  calls made after a restart work, but a subscription opened before it receives a `PlatformError`
+  instead of a value on every later update (it still hears the new provider's update events, then
+  reads through the old provider's revoked proxy) unless its owner subscribes again. The quit-time
+  relay is best effort: delivery over the port is asynchronous and the window may be destroyed
+  first, which was already the situation, so it can only suppress a false alarm. Marker sites 1
+  and 2 of `adr-connection-lost-is-renderer-local` are closed; site 3 (accelerators behind the
+  overlay) is PT-4851 and needs main to notice a window's port dying on its own. The
+  `TODO(PT-4435)` reconnect markers are re-homed on PT-4495.
 
 ## adr-extensions-load-through-sandbox-loader: Extension files load through the host's own vm wrapper, and the remaining module and code-generation routes are locked at activation
 
