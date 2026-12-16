@@ -297,6 +297,7 @@ export function analyzeSuite(history: RunRecord[], options: AnalyzeOptions = {})
   const runs = all.map(({ run }) => run);
   const window = runs.slice(-settings.window);
   const tests = analyzeTests(all, settings);
+  // A second analysis, without the newest run, only to work out `newlyFlaky`
   const flakyBefore = new Set(
     analyzeTests(all.slice(0, -1), settings)
       .filter((test) => test.state === 'flaky')
