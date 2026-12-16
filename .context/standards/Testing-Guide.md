@@ -1546,7 +1546,8 @@ The rules that go with it:
 - **E2E tests are part of a feature's scope.** When time runs short in a build cycle, cut scope
   rather than leave the tests for cooldown, the roughly two weeks between two build cycles in the
   team's way of working from January 2027.
-- **Cooldown is when failing, flaky and switched-off tests get fixed.**
+- **Cooldown is when failing, flaky and switched-off tests get fixed**: those still left by then. A
+  test you broke does not wait for cooldown; it is yours to fix straight away.
 - **When no change stands out as the cause of a failure**, the bug-fix developer picks it up, or
   finds someone who will. Each build cycle has one developer who works on bug fixes, and it is
   someone else every cycle. The author of a suspect change always comes first.
