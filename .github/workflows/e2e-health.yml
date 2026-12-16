@@ -14,6 +14,10 @@ name: E2E health
 # Issues are only planned: the plan is in the Analyze job's summary and in `issue-plan.json` in the
 # `e2e-health` artifact, and nothing carries it out. The chat summary is posted only when the
 # secret E2E_HEALTH_DISCORD_WEBHOOK is set.
+#
+# To try a change to this workflow or the tooling before it merges, start the branch's version by
+# hand with `data_branch` set to a name starting with `e2e-health-scratch-`: it then publishes there
+# instead of to the real board, and posts nothing to Discord. Delete the scratch branch afterwards.
 
 on:
   workflow_run:
@@ -28,21 +32,54 @@ on:
         type: string
         required: false
         default: ''
+      data_branch:
+        description:
+          'Branch to publish to: e2e-health-data (the real board), or a name starting with
+          e2e-health-scratch- to try a change without touching the board. Any other value than
+          e2e-health-data posts nothing to Discord.'
+        type: string
+        required: false
+        default: e2e-health-data
 
 permissions:
   contents: read
 
-# One at a time: two runs would both push to the data branch
+# One at a time per data branch: two runs would both push to it
 concurrency:
-  group: e2e-health
+  group: e2e-health-${{ inputs.data_branch || 'e2e-health-data' }}
   cancel-in-progress: false
 
 env:
-  DATA_BRANCH: e2e-health-data
+  # A scheduled run has no inputs, and so publishes to the real board
+  DATA_BRANCH: ${{ inputs.data_branch || 'e2e-health-data' }}
 
 jobs:
+  # Before anything is read or written: a mistyped name must not overwrite another branch
+  data-branch:
+    name: Check the data branch
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      is-board: ${{ steps.check.outputs.is-board }}
+    steps:
+      - name: Accept only the board or a scratch branch
+        id: check
+        run: |
+          if [ "$DATA_BRANCH" = e2e-health-data ]; then
+            echo "is-board=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$DATA_BRANCH" =~ ^e2e-health-scratch-[A-Za-z0-9._-]+$ ]] \
+            && git check-ref-format --branch "$DATA_BRANCH" > /dev/null; then
+            echo "::notice title=Scratch run::Publishes to $DATA_BRANCH and posts nothing to Discord"
+            echo "is-board=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error title=Data branch refused::The data branch must be e2e-health-data or start with e2e-health-scratch- (letters, digits, '.', '_' and '-' only)"
+            exit 1
+          fi
+
   analyze:
     name: Analyze
+    needs: data-branch
     outputs:
       recorded: ${{ steps.record.outputs.recorded }}
     runs-on: ubuntu-26.04
@@ -235,9 +272,10 @@ jobs:
 
   publish:
     name: Publish
-    needs: analyze
-    # Also when the analysis failed part-way: whatever it recorded is still published
-    if: ${{ !cancelled() }}
+    needs: [data-branch, analyze]
+    # Also when the analysis failed part-way: whatever it recorded is still published. Never when the
+    # data branch was refused.
+    if: ${{ !cancelled() && needs.data-branch.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -295,8 +333,9 @@ jobs:
             commit --quiet --message "E2E health after run ${NIGHTLY_RUN_ID:-none}"
           git push origin "HEAD:refs/heads/$DATA_BRANCH"
 
+      # Only from the real board: a scratch run is a trial
       - name: Post the summary to Discord
-        if: ${{ env.HAS_WEBHOOK == 'true' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
+        if: ${{ env.HAS_WEBHOOK == 'true' && needs.data-branch.outputs.is-board == 'true' && needs.analyze.outputs.recorded == 'true' && hashFiles('out/digest.md') != '' }}
         env:
           DISCORD_WEBHOOK: ${{ secrets.E2E_HEALTH_DISCORD_WEBHOOK }}
         run: |
