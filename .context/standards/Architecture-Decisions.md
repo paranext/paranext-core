@@ -6443,6 +6443,44 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `adr-library-dist-merge-friendly`).
 - **Source:** PR #2664
 
+## adr-library-word-handoff-by-subscription: The Library receives a word from another window through a data-provider subscription, not through launch parameters
+
+- **Date:** 2026-12-16
+- **Status:** Proposed
+- **Context:** Source Language Tools (in the `paratext-source-language-tools` repo) hands a clicked
+  Source text word to the Library (`platformLexicalTools`, web view type
+  `platformLexicalTools.dictionary`) with the command `platformLexicalTools.showWord`. The word
+  arrives while the Library is usually already open: the pinned Column 3 tab in Simple mode, or the
+  one reused tab in Power mode. `adr-one-shot-launch-parameters` delivers launch parameters by
+  re-running the provider's `getWebView`, which reloads the iframe and remounts the web view (see
+  `adr-launch-token-withdrawn`). For the Library that would happen on every word click, and the
+  remount would throw away its Back/Forward history and its scroll position.
+- **Decision:** `platformLexicalTools.showWord` records the word in the `WordRequest` data type of the
+  `platformLexicalTools.library` data provider (`LibraryService.requestWord` in
+  `extensions/src/platform-lexical-tools/src/library/library.service.ts`), numbered so that
+  handing over the same word again counts as a new request, and only then raises or opens the
+  Library tab. The web view subscribes to `WordRequest` with `useData` and opens each request number
+  once (`Library` in `components/library/library.component.tsx`). A Library tab mounted later reads
+  the latest request when it mounts, so a request made before the tab exists, or while it has never
+  been shown, is not lost.
+- **Alternatives:** **Launch parameters through `getWebView` (`adr-one-shot-launch-parameters`)**:
+  rejected, because the reload on every click discards the reader's history. **`postMessageToWebView`
+  through a web view controller**: workable, but needs a module-scope listener and a store to
+  survive a never-shown tab (see `.claude/rules/cross-view-sync-hidden-views.md`), and a message to a
+  tab that does not exist yet is simply gone; the subscription needs neither. **A command the web
+  view registers**: rejected, because a web view cannot register commands, and there could be no
+  Library web view yet.
+- **Consequences:** The latest request lives in the extension host for the session, so a Library tab
+  opened later in the session first shows the last word handed over, which matches the decision
+  that a Library opened without a word shows the selected word. `requestWord` is a public method
+  of the engine, so it is visible on the network like the engine's other methods. Callers should use
+  `showWord`, which also raises the tab. Revisit if PAPI gains a way to deliver a parameter to an
+  open web view without reloading it. The same provider carries the other direction too: when an
+  occurrence is picked in an entry, the Library sets `FocusedWords` with it, the engine finds the
+  verse's MARBLE word ids for that meaning (falling back to its lexical meaning), and any window
+  that shows the Source text, such as Source Language Tools, subscribes and outlines those words.
+  The Library needs to know nothing about such windows, and none needs to be open.
+
 ## adr-licensing-boundary: Platform.Bible is AGPL-3.0-or-later, with an MIT carve-out drawn by runtime linking
 
 - **Date:** 2026-08-07
@@ -7742,6 +7780,58 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   memory (the guide gives the command).
 - **Source:** PT-3111 (Electron 39.8.8 → 45, Node.js 22 → 24); paranext-multi-extension-template
   #100 review; paranext-core #3059 review.
+
+## adr-non-project-views-convert-through-standard-versifications: A view whose text is not a project converts through a named standard versification and stamps its writes with the group's project
+
+- **Date:** 2026-12-16
+- **Status:** Proposed
+- **Context:** The scroll group keeps its reference in the versification of the project that last
+  set it (`sourceProjectId`), and `platformScripture.mapVerseRefBetweenProjects` converts between
+  two projects. The Library (`platformLexicalTools`) and Source Language Tools (in the
+  `paratext-source-language-tools` repo) show texts that are not projects: the dictionary's
+  occurrences are numbered as the Hebrew and Greek source texts number them (Psalm titles as verse
+  1, Malachi 3:19–24), and an Aligned translation is numbered in a standard versification its
+  package names (`translation_versification`, for example `English`). Neither has a project to give
+  `getScrRefForProject`, and `@sillsdev/scripture` carries no versification mapping tables, so the
+  conversion cannot be done in TypeScript. And when either view moves the group, the hook's
+  `setScrRef` stamps the web view's own project, which is none, so the group's reference loses its
+  frame and every follower shows the numbers unconverted.
+- **Decision:** Three commands next to `mapVerseRefBetweenProjects` in
+  `VersificationConversionService`: `platformScripture.mapVerseRefFromProjectToVersification` and
+  `platformScripture.mapVerseRefFromVersificationToProject` convert between a project's
+  versification and a standard one named as in `ScrVersType` (`Original`, `English` and so on), and
+  `platformScripture.mapVerseRefBetweenVersifications` converts between two standard ones, all
+  through libpalaso, as the existing command does. A view whose text is not a project reads the
+  group's reference with `useWebViewScrollGroupScrRef`, converts it from `sourceProjectId` into its
+  text's standard versification, and keeps the last converted verse while the next conversion is
+  under way. To move the group it converts its verse into `sourceProjectId`'s versification and calls
+  `papi.scrollGroups.setScrRef(scrollGroupId, ref, sourceProjectId)`, so the reference keeps a
+  project frame. A reference no project has set (`sourceProjectId` undefined) is read as numbered in
+  `English`, Paratext's default versification: these views convert it from `English`, and write
+  their verse converted into `English` with no project. When a conversion
+  fails, the view reads the numbers as they are, and writes them with no project rather than
+  labelling them with a numbering they are not in.
+- **Alternatives:** (a) Give the Library and Source Language Tools a project id so the existing
+  hook converts for them — rejected: they show no project, and a borrowed project id would also
+  make them follow project switches and appear in project-scoped plumbing. (b) Convert with the
+  Alignment package's own verse mapping — rejected: it covers only the Aligned translation's
+  versification and the verses the package holds, and the dictionary has no such mapping. (c) Add
+  a versification frame (project or named versification) to the scroll group itself — rejected for
+  now: it changes the scroll group service, its persisted state and every follower, for two views
+  that can stamp an existing project frame instead. Worth revisiting if a non-project view must
+  move the group when no project has set it yet. (d) One command taking a frame object for each
+  side — rejected: two commands mirror the existing one's positional shape.
+- **Consequences:** Each conversion is a round trip to .NET, made once per navigation and not
+  cached, so a mid-session change of the project's versification is picked up on the next move.
+  Before any project has set the group's reference (`sourceProjectId` undefined), these views
+  exchange verses in `English`. A project in English versification, the common case, follows them
+  correctly; a project in another versification reads the English numbers as its own until it
+  moves the group itself, as it does today for any reference without a project. Using the numbers
+  as they are instead would hand the dictionary's Hebrew numbering (Psalm 45:4) to a view that reads
+  it as English (Psalm 45:4 there is Hebrew 45:5). The conversion helpers live in each view
+  (`use-source-text-scr-ref.hook.ts` in `platform-lexical-tools`, tested, and
+  `utils/versification.utils.ts` in Source Language Tools, which has no test runner), because the two
+  are in different repos.
 
 ## adr-notices-derived-from-what-ships: Third-party notices are derived from what ships, and every admission path fails closed
 

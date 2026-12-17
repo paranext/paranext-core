@@ -1621,6 +1621,27 @@ describe('menus.json dynamic conditions', () => {
     expect(resource).toContain('platformScripture.openFind');
   });
 
+  describe('Source Language Tools in place of Dictionary under Tools and resources', () => {
+    const simpleToolsCommands = (menu: ReturnType<typeof evaluate>): string[] =>
+      menu.items.flatMap((item: { command?: string; group: string }) =>
+        item.group === 'platformScriptureEditor.simpleToolsPanels' && item.command
+          ? [item.command]
+          : [],
+      );
+
+    it('keeps Dictionary while the Source Language Tools extension is not running', () => {
+      const commands = simpleToolsCommands(evaluate());
+      expect(commands).toContain('platformLexicalTools.openDictionary');
+      expect(commands).not.toContain('sourceLanguageTools.open');
+    });
+
+    it('shows Source Language Tools instead of Dictionary while that extension is running', () => {
+      const commands = simpleToolsCommands(evaluate({ 'sourceLanguageTools.isActive': true }));
+      expect(commands).toContain('sourceLanguageTools.open');
+      expect(commands).not.toContain('platformLexicalTools.openDictionary');
+    });
+  });
+
   describe('the Edit section a resource shows instead of the Edit flyout', () => {
     const EDIT_SUBMENU_ID = 'platformScriptureEditor.editSubmenu';
     const EDIT_COLUMN = 'platformScriptureEditor.edit';

@@ -40,3 +40,4 @@ package-lock.json
 # approximation of a license - and prettier rewrites Markdown it is pointed at. Outside the shared
 # region above: the extension template has no such download.
 src/platform-lexical-tools/assets/lexical-db/
+src/platform-lexical-tools/assets/dictionary-package/

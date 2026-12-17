@@ -7,7 +7,9 @@ using SIL.Scripture;
 namespace TestParanextDataProvider.Projects;
 
 /// <summary>
-/// Unit tests for <see cref="VersificationConversionService.MapVerseRefBetweenProjects"/>.
+/// Unit tests for <see cref="VersificationConversionService"/>: mainly
+/// <see cref="VersificationConversionService.MapVerseRefBetweenProjects"/>, with the
+/// standard-versification commands at the end.
 /// Two dummy projects with different versifications are registered; the tests verify the
 /// command resolves each project's versification, grounds the SOURCE frame in the source
 /// project (ignoring any versification carried on the input ref), and delegates to libpalaso's
@@ -184,6 +186,209 @@ internal class VersificationConversionServiceTests : PapiTestBase
         var result = _service.MapVerseRefBetweenProjects(input, _englishId, _englishId);
 
         Assert.That(result.Segment(), Is.EqualTo("a"));
+    }
+
+    [Test]
+    [Description(
+        "Project to standard versification: English Psalm 19:3 is Psalm 19:4 in the Original "
+            + "(Hebrew) versification, where the psalm title is verse 1."
+    )]
+    public void ProjectToVersification_ConvertsEnglishPsalmToOriginal()
+    {
+        var input = new VerseRef("PSA 19:3", new ScrVers(ScrVersType.English));
+
+        var result = _service.MapVerseRefFromProjectToVersification(input, _englishId, "Original");
+
+        Assert.That(result.Versification, Is.EqualTo(new ScrVers(ScrVersType.Original)));
+        Assert.That(result.ToString(), Is.EqualTo("PSA 19:4"));
+    }
+
+    [Test]
+    [Description(
+        "Standard versification to project: Original Psalm 19:4 is Psalm 19:3 in an English "
+            + "project, and Original Malachi 3:19 is Malachi 4:1."
+    )]
+    public void VersificationToProject_ConvertsOriginalToEnglish()
+    {
+        var original = new ScrVers(ScrVersType.Original);
+
+        var psalm = _service.MapVerseRefFromVersificationToProject(
+            new VerseRef("PSA 19:4", original),
+            "Original",
+            _englishId
+        );
+        var malachi = _service.MapVerseRefFromVersificationToProject(
+            new VerseRef("MAL 3:19", original),
+            "Original",
+            _englishId
+        );
+
+        Assert.That(psalm.Versification, Is.EqualTo(_englishScrText.Settings.Versification));
+        Assert.That(psalm.ToString(), Is.EqualTo("PSA 19:3"));
+        Assert.That(malachi.ToString(), Is.EqualTo("MAL 4:1"));
+    }
+
+    [Test]
+    [Description(
+        "The source frame is grounded in the named versification, not the input ref's own: an "
+            + "input tagged English but named Original converts as Original."
+    )]
+    public void VersificationToProject_GroundsSourceInName()
+    {
+        var input = new VerseRef("PSA 19:4", new ScrVers(ScrVersType.English));
+
+        var result = _service.MapVerseRefFromVersificationToProject(input, "Original", _englishId);
+
+        Assert.That(result.ToString(), Is.EqualTo("PSA 19:3"));
+    }
+
+    [Test]
+    [Description("Null sourceProjectId: the source frame is unknown, so nothing is converted.")]
+    public void ProjectToVersification_NullSource_ReturnsUnchanged()
+    {
+        var input = new VerseRef("PSA 19:3", new ScrVers(ScrVersType.English));
+
+        var result = _service.MapVerseRefFromProjectToVersification(input, null, "Original");
+
+        Assert.That(result.BBBCCCVVV, Is.EqualTo(input.BBBCCCVVV));
+        Assert.That(result.Versification, Is.EqualTo(input.Versification));
+    }
+
+    [Test]
+    [Description(
+        "A name that is not a standard versification (including Unknown, which has no mapping, "
+            + "and a wrongly cased name) throws, naming the versification as the failing frame."
+    )]
+    [TestCase("Hebrew")]
+    [TestCase("Unknown")]
+    [TestCase("original")]
+    [TestCase("99")]
+    public void NotAStandardVersification_Throws(string name)
+    {
+        var input = new VerseRef("PSA 19:3", new ScrVers(ScrVersType.English));
+
+        var toVersification = Assert.Throws<VersificationConversionException>(
+            () => _service.MapVerseRefFromProjectToVersification(input, _englishId, name)
+        );
+        var toProject = Assert.Throws<VersificationConversionException>(
+            () => _service.MapVerseRefFromVersificationToProject(input, name, _englishId)
+        );
+
+        Assert.That(toVersification!.TargetProjectId, Is.EqualTo($"versification {name}"));
+        Assert.That(toProject!.SourceProjectId, Is.EqualTo($"versification {name}"));
+    }
+
+    [Test]
+    [Description("An unresolvable project throws in both directions.")]
+    public void StandardVersification_UnresolvableProject_Throws()
+    {
+        var input = new VerseRef("PSA 19:3", new ScrVers(ScrVersType.English));
+
+        Assert.Throws<VersificationConversionException>(
+            () =>
+                _service.MapVerseRefFromProjectToVersification(
+                    input,
+                    "not-a-real-project",
+                    "Original"
+                )
+        );
+        Assert.Throws<VersificationConversionException>(
+            () =>
+                _service.MapVerseRefFromVersificationToProject(
+                    input,
+                    "Original",
+                    "not-a-real-project"
+                )
+        );
+    }
+
+    [Test]
+    [Description(
+        "Between two standard versifications: Original Psalm 45:4 is English Psalm 45:3, and "
+            + "English Malachi 4:1 is Original Malachi 3:19. The source is grounded in its name."
+    )]
+    public void BetweenVersifications_ConvertsBothWays()
+    {
+        var toEnglish = _service.MapVerseRefBetweenVersifications(
+            new VerseRef("PSA 45:4", new ScrVers(ScrVersType.English)),
+            "Original",
+            "English"
+        );
+        var toOriginal = _service.MapVerseRefBetweenVersifications(
+            new VerseRef("MAL 4:1", new ScrVers(ScrVersType.Original)),
+            "English",
+            "Original"
+        );
+
+        Assert.That(toEnglish.ToString(), Is.EqualTo("PSA 45:3"));
+        Assert.That(toEnglish.Versification, Is.EqualTo(new ScrVers(ScrVersType.English)));
+        Assert.That(toOriginal.ToString(), Is.EqualTo("MAL 3:19"));
+    }
+
+    [Test]
+    [Description("A name that is not a standard versification throws, on either side.")]
+    public void BetweenVersifications_NotAStandardVersification_Throws()
+    {
+        var input = new VerseRef("PSA 19:3", new ScrVers(ScrVersType.English));
+
+        var badSource = Assert.Throws<VersificationConversionException>(
+            () => _service.MapVerseRefBetweenVersifications(input, "Hebrew", "English")
+        );
+        var badTarget = Assert.Throws<VersificationConversionException>(
+            () => _service.MapVerseRefBetweenVersifications(input, "English", "Hebrew")
+        );
+
+        Assert.That(badSource!.SourceProjectId, Is.EqualTo("versification Hebrew"));
+        Assert.That(badTarget!.TargetProjectId, Is.EqualTo("versification Hebrew"));
+    }
+
+    [Test]
+    [Description(
+        "InitializeAsync registers the between-versifications command under its exact wire name "
+            + "with experimental docs listing its positional parameters."
+    )]
+    public async Task InitializeAsync_RegistersBetweenVersificationsCommand()
+    {
+        const string between = "command:platformScripture.mapVerseRefBetweenVersifications";
+
+        await _service.InitializeAsync();
+
+        Assert.That(Client.IsHandlerRegistered(between), Is.True);
+        var docs = Client.GetDocumentationFor(between);
+        Assert.That(docs!.Method.Experimental, Is.True);
+        Assert.That(
+            docs.Method.Params.Select(p => p.Name),
+            Is.EqualTo(new[] { "verseRef", "sourceVersification", "targetVersification" })
+        );
+    }
+
+    [Test]
+    [Description(
+        "InitializeAsync registers both standard-versification commands under their exact wire "
+            + "names with experimental docs listing their positional parameters."
+    )]
+    public async Task InitializeAsync_RegistersStandardVersificationCommands()
+    {
+        const string toVersification =
+            "command:platformScripture.mapVerseRefFromProjectToVersification";
+        const string toProject = "command:platformScripture.mapVerseRefFromVersificationToProject";
+
+        await _service.InitializeAsync();
+
+        Assert.That(Client.IsHandlerRegistered(toVersification), Is.True);
+        Assert.That(Client.IsHandlerRegistered(toProject), Is.True);
+        var toVersificationDocs = Client.GetDocumentationFor(toVersification);
+        var toProjectDocs = Client.GetDocumentationFor(toProject);
+        Assert.That(toVersificationDocs!.Method.Experimental, Is.True);
+        Assert.That(toProjectDocs!.Method.Experimental, Is.True);
+        Assert.That(
+            toVersificationDocs.Method.Params.Select(p => p.Name),
+            Is.EqualTo(new[] { "verseRef", "sourceProjectId", "targetVersification" })
+        );
+        Assert.That(
+            toProjectDocs.Method.Params.Select(p => p.Name),
+            Is.EqualTo(new[] { "verseRef", "sourceVersification", "targetProjectId" })
+        );
     }
 
     [Test]

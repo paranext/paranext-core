@@ -11,7 +11,7 @@ const REMOVE_PARENTHETICAL_STATEMENTS_REGEX = /\([^()]*\)/g;
  * title and initial tooltip) and the web view itself (which keeps the tooltip's resolved value
  * current as the interface language changes) so the two can't resolve different keys.
  */
-export const DICTIONARY_TITLE_KEY: LocalizeKey = '%platformLexicalTools_dictionary_title_sdbhSdbg%';
+export const DICTIONARY_TITLE_KEY: LocalizeKey = '%platformLexicalTools_library_title%';
 
 /** Type for the dictionary scope */
 export type DictionaryScope = 'chapter' | 'section' | 'verse';

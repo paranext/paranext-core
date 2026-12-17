@@ -1,0 +1,576 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type {
+  LibraryDomainKey,
+  LibraryDomainMeaningsSelector,
+  LibraryEntry,
+  LibraryEntryKey,
+  LibraryMeaning,
+  LibraryWordRequest,
+} from 'platform-lexical-tools';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { Library, LibraryProps } from './library.component';
+
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
+  );
+  vi.stubGlobal(
+    'IntersectionObserver',
+    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() })),
+  );
+  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.scrollTo = vi.fn();
+});
+
+const STRINGS = {
+  '%platformLexicalTools_library_back%': 'Back',
+  '%platformLexicalTools_library_forward%': 'Forward',
+  '%platformLexicalTools_library_thisVerse%': 'This verse',
+  '%platformLexicalTools_library_allEntries%': 'All entries',
+  '%platformLexicalTools_library_usedHere%': 'Used here',
+  '%platformLexicalTools_library_contextualMeanings%': '{count} meanings in context',
+  '%platformLexicalTools_library_noSeparateEntry%': '{lemma} has no separate entry',
+  '%platformLexicalTools_library_noPackage%': 'The dictionary is not installed.',
+  '%platformLexicalTools_library_occurrences%': '{count} occurrences',
+  '%platformLexicalTools_library_showSubdomains%': 'Show the domains under {domain}',
+  '%platformLexicalTools_library_hideSubdomains%': 'Hide the domains under {domain}',
+  '%platformLexicalTools_library_filterPlaceholder%': 'Find a lemma',
+  '%platformLexicalTools_library_clearDomainFilter%':
+    'Show all entries, not only those in {domain}',
+  '%platformLexicalTools_library_showAllContextualMeanings%':
+    'Show all {count} meanings in context',
+  '%platformLexicalTools_library_showContextualMeaningsInVerse%': 'Show only those in {reference}',
+  '%platformLexicalTools_library_domains%': 'Domains',
+  '%platformLexicalTools_library_lexicalDomains%': 'Lexical domains',
+  '%platformLexicalTools_library_contextualDomains%': 'Contextual domains',
+  '%platformLexicalTools_library_domainKind_lexical%': 'Lexical domain',
+  '%platformLexicalTools_library_domainKind_contextual%': 'Contextual domain',
+  '%platformLexicalTools_library_domainLinkTooltip%': '{kind}: show the entries in it',
+  '%platformLexicalTools_library_filterDomainsPlaceholder%': 'Find a domain',
+  '%platformLexicalTools_library_domainMeaningCount%': '{count} meanings',
+  '%platformLexicalTools_library_noMatchingDomains%': 'No domains match',
+};
+
+function meaning(id: string, gloss: string, extra: Partial<LibraryMeaning> = {}): LibraryMeaning {
+  return {
+    id,
+    kind: 'LEX',
+    indent: 0,
+    glosses: [gloss],
+    forms: [],
+    valency: [],
+    collocations: [],
+    synonyms: [],
+    antonyms: [],
+    domains: [],
+    coreDomains: [],
+    occurrenceCount: 1,
+    occurrences: [{ book: 'GEN', chapter: 2, verse: 24 }],
+    isFallback: false,
+    contextualMeanings: [],
+    ...extra,
+  };
+}
+
+const FATHER: LibraryEntry = {
+  lexicon: 'SDBH',
+  entryId: '000001000000000',
+  lemma: 'אָב',
+  strongs: [],
+  alternativeLemmas: [],
+  authors: [],
+  notes: [],
+  forms: [
+    {
+      partsOfSpeech: ['noun m'],
+      relatedLemmas: [],
+      meanings: [
+        meaning('000001001001000', 'father', {
+          letter: 'a',
+          domains: [
+            { code: '002', label: 'Events' },
+            { code: '002001', label: 'Family' },
+          ],
+          coreDomains: [{ code: '097', label: 'Kinship' }],
+          contextualMeanings: [
+            meaning('000001001001001', 'human father', {
+              kind: 'CON',
+              domains: [{ code: '084', label: 'Human' }],
+            }),
+            meaning('000001001001002', 'honoured father', {
+              kind: 'CON',
+              occurrences: [{ book: 'EXO', chapter: 20, verse: 12 }],
+            }),
+          ],
+        }),
+        meaning('000001001002000', 'ancestor', { letter: 'b' }),
+      ],
+    },
+  ],
+};
+
+const HOUSE: LibraryEntry = {
+  ...FATHER,
+  entryId: '000002000000000',
+  lemma: 'בַּיִת',
+  forms: [
+    {
+      partsOfSpeech: ['noun m'],
+      relatedLemmas: [],
+      meanings: [
+        meaning('000002001001000', 'house', {
+          letter: 'a',
+          occurrenceCount: 5,
+          occurrences: [
+            { book: 'GEN', chapter: 32, verse: 26 },
+            { book: 'GEN', chapter: 32, verse: 32 },
+            { book: 'GEN', chapter: 32, verse: 33 },
+            { book: 'EXO', chapter: 28, verse: 42 },
+            { book: 'EXO', chapter: 32, verse: 27 },
+          ],
+        }),
+      ],
+    },
+  ],
+};
+
+const ENTRIES = new Map([FATHER, HOUSE].map((entry) => [entry.entryId, entry]));
+
+const LEXICAL_EVENTS: LibraryDomainKey = {
+  lexicon: 'SDBH',
+  kind: 'lexical',
+  code: '002',
+  label: 'Events',
+};
+const LEXICAL_FAMILY: LibraryDomainKey = { ...LEXICAL_EVENTS, code: '002001', label: 'Family' };
+const CONTEXTUAL_KINSHIP: LibraryDomainKey = {
+  lexicon: 'SDBH',
+  kind: 'contextual',
+  code: '097',
+  label: 'Kinship',
+};
+
+function request(requestNumber: number, lemma: string, marbleWordId?: string): LibraryWordRequest {
+  return {
+    requestNumber,
+    occurrence: {
+      lemma,
+      marbleWordId,
+      sourceLanguage: 'hbo',
+      book: 'GEN',
+      chapter: 2,
+      verse: '24',
+    },
+  };
+}
+
+function renderLibrary(props: Partial<LibraryProps> = {}) {
+  const scrRef = props.scrRef ?? { book: 'GEN', chapterNum: 2, verseNum: 24 };
+  const allProps: LibraryProps = {
+    localizedStrings: STRINGS,
+    scrRef,
+    // Most tests use a verse numbered alike in every versification
+    sourceTextScrRef: scrRef,
+    isPowerMode: false,
+    packageInfo: { isAvailable: true, language: 'en', lexicons: ['SDBH', 'SDBG'] },
+    wordRequest: undefined,
+    isReady: true,
+    getEntry: vi.fn(async (key: LibraryEntryKey) => ENTRIES.get(key.entryId)),
+    getEntryByLemma: vi.fn(async () => undefined),
+    getEntryList: vi.fn(async () => ({ total: 0, entries: [] })),
+    getVerseEntries: vi.fn(async () => [
+      { lexicon: 'SDBH' as const, entryId: HOUSE.entryId, lemma: HOUSE.lemma, glosses: ['house'] },
+    ]),
+    getWordTarget: vi.fn(async ({ marbleWordId }) => {
+      if (marbleWordId === '00100202400010')
+        return {
+          lexicon: 'SDBH' as const,
+          entryId: FATHER.entryId,
+          lexicalMeaningId: '000001001001000',
+          contextualMeaningId: '000001001001001',
+        };
+      if (marbleWordId === '00100202400099')
+        return {
+          lexicon: 'SDBH' as const,
+          entryId: FATHER.entryId,
+          lexicalMeaningId: '000001001001000',
+        };
+      return undefined;
+    }),
+    getDomains: vi.fn(async () => [
+      { ...LEXICAL_EVENTS, meaningCount: 2, depth: 0 },
+      { ...LEXICAL_FAMILY, meaningCount: 2, depth: 1 },
+      { ...CONTEXTUAL_KINSHIP, meaningCount: 1, depth: 0 },
+    ]),
+    getDomainMeanings: vi.fn(async (selector: LibraryDomainMeaningsSelector) => ({
+      total: 2,
+      meanings: [
+        {
+          lexicon: 'SDBH' as const,
+          entryId: FATHER.entryId,
+          lemma: FATHER.lemma,
+          lexicalMeaningId: '000001001001000',
+          letter: 'a',
+          glosses: ['father'],
+        },
+        {
+          lexicon: 'SDBH' as const,
+          entryId: HOUSE.entryId,
+          lemma: HOUSE.lemma,
+          lexicalMeaningId: '000002001001000',
+          letter: 'a',
+          glosses: ['house'],
+        },
+      ],
+      path: selector.code === LEXICAL_FAMILY.code ? [LEXICAL_EVENTS, LEXICAL_FAMILY] : [selector],
+    })),
+    onSelectOccurrence: vi.fn(),
+    ...props,
+  };
+  return { ...render(<Library {...allProps} />), props: allProps };
+}
+
+describe('Library', () => {
+  it('opens a handed-over word at its entry, outlining the meaning used and unfolding it', async () => {
+    renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+
+    expect(await screen.findByRole('heading', { name: 'אָב' })).toBeInTheDocument();
+    const usedHere = document.querySelectorAll('[data-used-here]');
+    expect([...usedHere].map((element) => element.getAttribute('data-meaning-id'))).toEqual([
+      '000001001001000',
+      '000001001001001',
+    ]);
+    // The contextual meaning used here is shown, not folded away
+    expect(screen.getByText('human father')).toBeInTheDocument();
+    expect(screen.getByText('2 meanings in context')).toHaveAttribute('aria-expanded', 'true');
+    // The other lexical meaning is not outlined
+    const ancestorCard = screen.getByText('ancestor').closest('[data-meaning-id]');
+    expect(ancestorCard).not.toHaveAttribute('data-used-here');
+  });
+
+  it('folds contextual meanings away when the word does not use one of them', async () => {
+    renderLibrary();
+    // Opened without a word, it shows the verse's first entry
+    expect(await screen.findByRole('heading', { name: 'בַּיִת' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'This verse' }));
+    fireEvent.click(await screen.findByRole('button', { name: /בַּיִת/ }));
+    expect(await screen.findByRole('heading', { name: 'בַּיִת' })).toBeInTheDocument();
+    expect(document.querySelector('[data-used-here]')).toBeNull();
+  });
+
+  it('says so when the word has no entry of its own', async () => {
+    renderLibrary({ wordRequest: request(1, 'הַ') });
+    expect(await screen.findByText('הַ has no separate entry')).toBeInTheDocument();
+  });
+
+  it('opens each request once, and again when the same word is handed over anew', async () => {
+    const { rerender, props } = renderLibrary({
+      wordRequest: request(1, 'אָב', '00100202400010'),
+    });
+    await screen.findByRole('heading', { name: 'אָב' });
+    rerender(<Library {...props} wordRequest={request(1, 'אָב', '00100202400010')} />);
+    rerender(<Library {...props} wordRequest={request(2, 'אָב', '00100202400010')} />);
+    await waitFor(() => expect(props.getWordTarget).toHaveBeenCalledTimes(2));
+  });
+
+  it('goes back and forward between what it has shown', async () => {
+    const { rerender, props } = renderLibrary();
+    await screen.findByRole('heading', { name: 'בַּיִת' });
+    const back = screen.getByRole('button', { name: 'Back' });
+    const forward = screen.getByRole('button', { name: 'Forward' });
+    // The first entry replaces the start, so there is nothing to go back to yet
+    expect(back).toBeDisabled();
+
+    rerender(<Library {...props} wordRequest={request(1, 'אָב', '00100202400010')} />);
+    await screen.findByRole('heading', { name: 'אָב' });
+    expect(back).toBeEnabled();
+
+    act(() => fireEvent.click(back));
+    expect(await screen.findByRole('heading', { name: 'בַּיִת' })).toBeInTheDocument();
+    expect(forward).toBeEnabled();
+    act(() => fireEvent.click(forward));
+    expect(await screen.findByRole('heading', { name: 'אָב' })).toBeInTheDocument();
+  });
+
+  it('goes to an occurrence when it is clicked', async () => {
+    const { props } = renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+    const card = (await screen.findByText('ancestor')).closest('[data-meaning-id]');
+    if (!(card instanceof HTMLElement)) throw new Error('No card for "ancestor"');
+    fireEvent.click(within(card).getByRole('button', { name: '1 occurrences' }));
+    fireEvent.click(within(card).getByRole('button', { name: /Genesis 2:24|GEN 2:24/ }));
+    expect(props.onSelectOccurrence).toHaveBeenCalledWith(
+      { book: 'GEN', chapterNum: 2, verseNum: 24 },
+      { lexicon: 'SDBH', meaningId: '000001001002000', book: 'GEN', chapter: 2, verse: 24 },
+    );
+  });
+
+  it('lists occurrences compactly, each verse a link to it', async () => {
+    const { props } = renderLibrary();
+    const card = (await screen.findByText('house')).closest('[data-meaning-id]');
+    if (!(card instanceof HTMLElement)) throw new Error('No card for "house"');
+    fireEvent.click(within(card).getByRole('button', { name: '5 occurrences' }));
+    expect(card).toHaveTextContent('Genesis 32:26, 32–33; Exodus 28:42; 32:27');
+    // A link covers as much of the reference as it alone stands for
+    const linkText = (name: string) => within(card).getByRole('button', { name }).textContent;
+    expect(linkText('Genesis 32:26')).toBe('Genesis 32:26');
+    expect(linkText('Genesis 32:32')).toBe('32');
+    expect(linkText('Genesis 32:33')).toBe('33');
+    expect(linkText('Exodus 28:42')).toBe('Exodus 28:42');
+    expect(linkText('Exodus 32:27')).toBe('32:27');
+    fireEvent.click(within(card).getByRole('button', { name: 'Genesis 32:33' }));
+    expect(props.onSelectOccurrence).toHaveBeenCalledWith(
+      { book: 'GEN', chapterNum: 32, verseNum: 33 },
+      { lexicon: 'SDBH', meaningId: '000002001001000', book: 'GEN', chapter: 32, verse: 33 },
+    );
+  });
+
+  describe('in Power mode', () => {
+    it('shows only the contextual meanings that occur in the verse, with a link to show all', async () => {
+      renderLibrary({ isPowerMode: true, wordRequest: request(1, 'אָב', '00100202400010') });
+
+      expect(await screen.findByText('human father')).toBeInTheDocument();
+      expect(screen.queryByText('honoured father')).not.toBeInTheDocument();
+      // No fold in Power mode
+      expect(screen.queryByText('2 meanings in context')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show all 2 meanings in context' }));
+      expect(screen.getByText('honoured father')).toBeInTheDocument();
+      expect(screen.getByText('human father')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Show only those in / }));
+      expect(screen.queryByText('honoured father')).not.toBeInTheDocument();
+    });
+
+    it('follows the verse in focus', async () => {
+      const { rerender, props } = renderLibrary({
+        isPowerMode: true,
+        wordRequest: request(1, 'אָב', '00100202400010'),
+      });
+      await screen.findByText('human father');
+      const exodus = { book: 'EXO', chapterNum: 20, verseNum: 12 };
+      rerender(<Library {...props} scrRef={exodus} sourceTextScrRef={exodus} />);
+      expect(await screen.findByText('honoured father')).toBeInTheDocument();
+      // The contextual meaning the word uses stays, although it is not in this verse
+      expect(screen.getByText('human father')).toBeInTheDocument();
+    });
+
+    it('offers only the link when no contextual meaning occurs in the verse', async () => {
+      // This word uses the lexical meaning only, so no contextual meaning is kept for it
+      renderLibrary({
+        isPowerMode: true,
+        scrRef: { book: 'LEV', chapterNum: 1, verseNum: 1 },
+        wordRequest: request(1, 'אָב', '00100202400099'),
+      });
+      await screen.findByRole('heading', { name: 'אָב' });
+      expect(screen.queryByText('human father')).not.toBeInTheDocument();
+      expect(screen.queryByText('honoured father')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Show all 2 meanings in context' }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('across versifications', () => {
+    it("reads the dictionary in the Source text's numbering and shows the verse in the user's", async () => {
+      // In this test's versifications, Exodus 20:11 for the user is 20:12 in the Source text
+      const { props } = renderLibrary({
+        isPowerMode: true,
+        scrRef: { book: 'EXO', chapterNum: 20, verseNum: 11 },
+        sourceTextScrRef: { book: 'EXO', chapterNum: 20, verseNum: 12 },
+        wordRequest: request(1, 'אָב', '00100202400099'),
+      });
+
+      expect(await screen.findByText('honoured father')).toBeInTheDocument();
+      expect(screen.queryByText('human father')).not.toBeInTheDocument();
+      expect(props.getVerseEntries).toHaveBeenCalledWith({ book: 'EXO', chapter: 20, verse: 12 });
+      expect(props.getVerseEntries).not.toHaveBeenCalledWith(
+        expect.objectContaining({ verse: 11 }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Show all 2 meanings in context' }));
+      expect(
+        screen.getByRole('button', { name: /^Show only those in (Exodus|EXO) 20:11$/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('waits for the verse to be converted before reading it', async () => {
+      const { props, rerender } = renderLibrary({ sourceTextScrRef: undefined });
+      await act(async () => {});
+      expect(props.getVerseEntries).not.toHaveBeenCalled();
+
+      rerender(
+        <Library {...props} sourceTextScrRef={{ book: 'GEN', chapterNum: 2, verseNum: 24 }} />,
+      );
+      expect(await screen.findByRole('heading', { name: 'בַּיִת' })).toBeInTheDocument();
+      expect(props.getVerseEntries).toHaveBeenCalledWith({ book: 'GEN', chapter: 2, verse: 24 });
+    });
+  });
+
+  describe('domains', () => {
+    it("lists a lexical domain's entries and meanings, widens to the domain above, and opens an entry", async () => {
+      const { props } = renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+      fireEvent.click(await screen.findByRole('button', { name: 'Family' }));
+
+      expect(await screen.findByRole('heading', { name: 'Family' })).toBeInTheDocument();
+      expect(screen.getByText('Lexical domain')).toBeInTheDocument();
+      expect(screen.getByText('2 meanings')).toBeInTheDocument();
+      expect(props.getDomainMeanings).toHaveBeenCalledWith({
+        ...LEXICAL_FAMILY,
+        start: 0,
+        count: 100,
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Events' }));
+      await waitFor(() =>
+        expect(props.getDomainMeanings).toHaveBeenCalledWith(
+          expect.objectContaining({ code: '002', kind: 'lexical' }),
+        ),
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: /בַּיִת/ }));
+      expect(await screen.findByRole('heading', { name: 'בַּיִת' })).toBeInTheDocument();
+    });
+
+    it('shows a domain picked in an entry under All entries, as a filter that can be removed', async () => {
+      const { props } = renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+      fireEvent.click(await screen.findByRole('button', { name: 'Family' }));
+      expect(await screen.findByRole('heading', { name: 'Family' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'All entries' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(screen.getByRole('button', { name: 'Domains' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+
+      // The search box narrows the domain's entries
+      fireEvent.change(screen.getByPlaceholderText('Find a lemma'), { target: { value: 'ב' } });
+      await waitFor(() =>
+        expect(props.getDomainMeanings).toHaveBeenLastCalledWith(
+          expect.objectContaining({ ...LEXICAL_FAMILY, filter: 'ב' }),
+        ),
+      );
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Show all entries, not only those in Family' }),
+      );
+      await waitFor(() =>
+        expect(props.getEntryList).toHaveBeenLastCalledWith(
+          expect.objectContaining({ lexicon: 'SDBH', filter: 'ב' }),
+        ),
+      );
+      expect(screen.queryByRole('heading', { name: 'Family' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the Domains list when a domain is picked in an entry', async () => {
+      renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+      fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show the domains under Events' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Family' }));
+      expect(await screen.findByRole('heading', { name: 'Family' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Domains' }));
+      expect(await screen.findByText('Lexical domains')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Family/ })).toBeInTheDocument();
+    });
+
+    it("searches a core domain and a contextual meaning's domain as contextual domains", async () => {
+      const { props } = renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+      fireEvent.click(await screen.findByRole('button', { name: 'Kinship' }));
+      expect(await screen.findByText('Contextual domain')).toBeInTheDocument();
+      expect(props.getDomainMeanings).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: 'contextual', code: '097', label: 'Kinship' }),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      // The word uses "human father", so its contextual meanings are unfolded
+      fireEvent.click(await screen.findByRole('button', { name: 'Human' }));
+      await waitFor(() =>
+        expect(props.getDomainMeanings).toHaveBeenLastCalledWith(
+          expect.objectContaining({ kind: 'contextual', code: '084', label: 'Human' }),
+        ),
+      );
+    });
+
+    it('links a meaning only to the deepest of its lexical domains', async () => {
+      renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+      const card = (await screen.findByText('father')).closest('[data-meaning-id]');
+      if (!(card instanceof HTMLElement)) throw new Error('No card for "father"');
+      expect(within(card).getByRole('button', { name: 'Family' })).toBeInTheDocument();
+      expect(within(card).queryByRole('button', { name: 'Events' })).not.toBeInTheDocument();
+    });
+
+    it('shows the top level of the lexical domains and opens a level to show the domains under it', async () => {
+      renderLibrary();
+      fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
+      expect(await screen.findByRole('button', { name: /^Events/ })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Family/ })).not.toBeInTheDocument();
+
+      const open = screen.getByRole('button', { name: 'Show the domains under Events' });
+      expect(open).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(open);
+      expect(screen.getByRole('button', { name: /^Family/ })).toBeInTheDocument();
+
+      // The open levels are kept while the user looks into a domain
+      fireEvent.click(screen.getByRole('button', { name: /^Family/ }));
+      expect(await screen.findByRole('heading', { name: 'Family' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(await screen.findByRole('button', { name: /^Family/ })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hide the domains under Events' }));
+      expect(screen.queryByRole('button', { name: /^Family/ })).not.toBeInTheDocument();
+    });
+
+    it('folds the contextual domains away and back', async () => {
+      renderLibrary();
+      fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
+      const heading = await screen.findByRole('button', { name: /Contextual domains/ });
+      expect(heading).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('button', { name: /^Kinship/ })).toBeInTheDocument();
+
+      fireEvent.click(heading);
+      expect(screen.queryByRole('button', { name: /^Kinship/ })).not.toBeInTheDocument();
+      fireEvent.click(heading);
+      expect(screen.getByRole('button', { name: /^Kinship/ })).toBeInTheDocument();
+    });
+
+    it("lists a lexicon's domains from the toolbar, filters them, and goes back to the list", async () => {
+      const { props } = renderLibrary();
+      fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
+
+      expect(await screen.findByText('Lexical domains')).toBeInTheDocument();
+      expect(screen.getByText('Contextual domains')).toBeInTheDocument();
+      expect(props.getDomains).toHaveBeenCalledWith('SDBH');
+      expect(screen.getByRole('button', { name: /^Events/ })).toBeInTheDocument();
+
+      fireEvent.change(screen.getByPlaceholderText('Find a domain'), { target: { value: 'kin' } });
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: /^Events/ })).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText('Lexical domains')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Kinship/ }));
+      expect(await screen.findByRole('heading', { name: 'Kinship' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(await screen.findByText('Contextual domains')).toBeInTheDocument();
+      // The list is read once per lexicon
+      expect(props.getDomains).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('offers the Dictionary and six tabs to come, without Study Bible or other lexicons', async () => {
+    renderLibrary();
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs).toHaveLength(7);
+    expect(tabs.filter((tab) => !tab.hasAttribute('disabled'))).toHaveLength(1);
+  });
+
+  it('says when the dictionary is not installed', async () => {
+    renderLibrary({ packageInfo: { isAvailable: false, lexicons: [] } });
+    expect(await screen.findByText('The dictionary is not installed.')).toBeInTheDocument();
+  });
+});

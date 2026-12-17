@@ -673,12 +673,287 @@ declare module 'platform-lexical-tools' {
   };
 
   // #endregion
+  // #region Library: the SDBH/SDBG Dictionary package (see "Dictionary package" in
+  // paratext-source-language-tools/docs/resource-packages.md)
+
+  /** A dictionary in the Dictionary package: SDBH (Hebrew and Aramaic) or SDBG (Greek) */
+  export type LibraryLexicon = 'SDBH' | 'SDBG';
+
+  /**
+   * A Source text word that another window (Source Language Tools) asks the Library to show. The
+   * MARBLE word id is the most precise way to find its meaning; the sense id and lemma are used
+   * when the word has none.
+   */
+  export type LibraryWordOccurrence = {
+    /** MARBLE word id (14 digits), when the word has one */
+    marbleWordId?: string;
+    /** A lexical meaning id (15 digits), or lexical and contextual meaning ids joined by `/` */
+    senseId?: string;
+    /** Dictionary form of the word */
+    lemma: string;
+    /** `hbo` (Hebrew), `arc` (Aramaic) or `grc` (Greek) */
+    sourceLanguage: string;
+    /** USFM book code */
+    book: string;
+    /** Chapter and verse in the Source text's versification */
+    chapter: number;
+    verse: string;
+  };
+
+  /** The word most recently handed to the Library, numbered so a repeat of the same word counts */
+  export type LibraryWordRequest = {
+    /** Increases with every request in this session */
+    requestNumber: number;
+    occurrence: LibraryWordOccurrence;
+  };
+
+  /** Identifies an entry: entry ids are 15 digits and are unique within one lexicon */
+  export type LibraryEntryKey = { lexicon: LibraryLexicon; entryId: string };
+
+  /** One occurrence of a meaning, as an entry lists it */
+  export type LibraryOccurrenceSelector = {
+    lexicon: LibraryLexicon;
+    /** The lexical or contextual meaning that occurs (15 digits) */
+    meaningId: string;
+    /** USFM book code */
+    book: string;
+    /** Chapter and verse in the Source text's versification */
+    chapter: number;
+    verse: number;
+  };
+
+  /**
+   * The words of the occurrence most recently picked in the Library, so a window that shows the
+   * Source text, such as Source Language Tools, can point them out
+   */
+  export type LibraryFocusedWords = {
+    /** Increases with every pick in this session, so picking the same occurrence again counts */
+    requestNumber: number;
+    occurrence: LibraryOccurrenceSelector;
+    /**
+     * MARBLE word ids of the verse's words that carry the meaning, or that carry its lexical
+     * meaning when none carries the contextual one. Empty when the dictionary links no word of the
+     * verse to it.
+     */
+    marbleWordIds: string[];
+  };
+
+  /** Where a word occurrence leads in the dictionary */
+  export type LibraryWordTarget = LibraryEntryKey & {
+    /** The lexical meaning used in this occurrence */
+    lexicalMeaningId?: string;
+    /** The contextual meaning used in this occurrence */
+    contextualMeaningId?: string;
+  };
+
+  /** A semantic or core domain of a meaning */
+  export type LibraryDomain = { code: string; label: string; parentLabel?: string };
+
+  /** A verse a meaning occurs in, in the Source text's versification */
+  export type LibraryOccurrence = {
+    book: string;
+    chapter: number;
+    verse: number;
+    /** The entry note (by its caller) that comments on this occurrence */
+    noteCaller?: string;
+  };
+
+  /**
+   * A lexical meaning, or a contextual meaning under one. Text fields keep the dictionary's markup
+   * (`|i…|i*`, `{L:…}`, `{S:…}`, `{A:…}`, `{N:…}`).
+   */
+  export type LibraryMeaning = {
+    /** 15-digit meaning id */
+    id: string;
+    /** `LEX` for a lexical meaning; `CON`, `VAL` or `COL` for a contextual meaning */
+    kind: 'LEX' | 'CON' | 'VAL' | 'COL';
+    /** Label shown on a lexical meaning's card, for example `a` or `2b` */
+    letter?: string;
+    /** SDBG Louw–Nida number, for example `60.46` */
+    code?: string;
+    /** How far a lexical meaning nests under the one before it */
+    indent: number;
+    definition?: string;
+    longDefinition?: string;
+    glosses: string[];
+    comment?: string;
+    forms: string[];
+    valency: string[];
+    collocations: string[];
+    synonyms: string[];
+    antonyms: string[];
+    domains: LibraryDomain[];
+    coreDomains: LibraryDomain[];
+    /** Word occurrences the dictionary counts; can be more than the verses in `occurrences` */
+    occurrenceCount: number;
+    occurrences: LibraryOccurrence[];
+    /** True when a non-English package shows this meaning in English */
+    isFallback: boolean;
+    /** Contextual meanings under a lexical meaning; empty for a contextual meaning */
+    contextualMeanings: LibraryMeaning[];
+  };
+
+  /** A base form of an entry, with its lexical meanings */
+  export type LibraryForm = {
+    partsOfSpeech: string[];
+    relatedLemmas: string[];
+    meanings: LibraryMeaning[];
+  };
+
+  /** A whole dictionary entry */
+  export type LibraryEntry = LibraryEntryKey & {
+    lemma: string;
+    strongs: string[];
+    alternativeLemmas: string[];
+    authors: string[];
+    /** Notes called from the text (`{N:1}`) or from an occurrence */
+    notes: { caller: string; text: string }[];
+    forms: LibraryForm[];
+  };
+
+  /** An entry as a list shows it */
+  export type LibraryEntrySummary = LibraryEntryKey & {
+    lemma: string;
+    /** Glosses of the meanings that matter to the list: all of them, or those in the verse */
+    glosses: string[];
+  };
+
+  /** A page of the alphabetical list of one lexicon */
+  export type LibraryEntryListSelector = {
+    lexicon: LibraryLexicon;
+    /** Lemma prefix, matched without accents or vowel points */
+    filter?: string;
+    /** Index of the first entry; default 0 */
+    start?: number;
+    /** Most entries to return; default 100 */
+    count?: number;
+  };
+
+  export type LibraryEntryList = { total: number; entries: LibraryEntrySummary[] };
+
+  /**
+   * The two kinds of domain the Library searches by:
+   *
+   * - `lexical`: a lexical meaning's semantic domain — SDBH's lexical domains, which nest (Events ›
+   *   Description › Attribute › Able), or SDBG's Louw–Nida domains
+   * - `contextual`: SDBH's contextual domains. A lexical meaning's core domains are contextual
+   *   domains too, and apply to all its contextual meanings
+   */
+  export type LibraryDomainKind = 'lexical' | 'contextual';
+
+  /**
+   * Identifies a domain within one lexicon. A contextual domain without a code ("Divine … Human",
+   * which names a core domain and what it applies to) is identified by its label.
+   */
+  export type LibraryDomainKey = {
+    lexicon: LibraryLexicon;
+    kind: LibraryDomainKind;
+    /** Empty for a contextual domain without a code */
+    code: string;
+    label: string;
+  };
+
+  /** A domain as the list of domains shows it */
+  export type LibraryDomainSummary = LibraryDomainKey & {
+    /** Lexical meanings in the domain, counting those in the domains below a lexical domain */
+    meaningCount: number;
+    /** How far a lexical domain nests below the top level; 0 for every other domain */
+    depth: number;
+  };
+
+  /** A page of the lexical meanings in a domain */
+  export type LibraryDomainMeaningsSelector = LibraryDomainKey & {
+    /** Only the entries whose lemma starts with this, ignoring accents and vowel points */
+    filter?: string;
+    /** Index of the first meaning; default 0 */
+    start?: number;
+    /** Most meanings to return; default 100 */
+    count?: number;
+  };
+
+  /** A lexical meaning as a domain's list shows it */
+  export type LibraryDomainMeaning = LibraryEntryKey & {
+    lemma: string;
+    lexicalMeaningId: string;
+    /** The meaning's label in its entry, for example `a` or `2b` */
+    letter?: string;
+    /** SDBG Louw–Nida number, for example `60.46` */
+    code?: string;
+    glosses: string[];
+  };
+
+  export type LibraryDomainMeanings = {
+    total: number;
+    /** In entry order, then in the order of the meanings in each entry */
+    meanings: LibraryDomainMeaning[];
+    /**
+     * A lexical domain and the domains above it that the package names, from the top down; only the
+     * domain itself for any other domain
+     */
+    path: LibraryDomainKey[];
+  };
+
+  /** A verse in the Source text's versification */
+  export type LibraryVerseSelector = { book: string; chapter: number; verse: number };
+
+  /** What the Dictionary package offers */
+  export type LibraryPackageInfo = {
+    /** False when no Dictionary package is installed */
+    isAvailable: boolean;
+    /** BCP 47 code of the package's language */
+    language?: string;
+    lexicons: LibraryLexicon[];
+  };
+
+  /** Data types of the `platformLexicalTools.library` data provider. Everything is read-only. */
+  export type LibraryDataTypes = {
+    PackageInfo: DataProviderDataType<undefined, LibraryPackageInfo, never>;
+    Entry: DataProviderDataType<LibraryEntryKey, LibraryEntry | undefined, never>;
+    /** The entry with this lemma, matched exactly or else without accents or vowel points */
+    EntryByLemma: DataProviderDataType<
+      { lexicon: LibraryLexicon; lemma: string },
+      LibraryEntryKey | undefined,
+      never
+    >;
+    EntryList: DataProviderDataType<LibraryEntryListSelector, LibraryEntryList, never>;
+    /** Entries with a meaning that occurs in the verse, in alphabetical order */
+    VerseEntries: DataProviderDataType<LibraryVerseSelector, LibraryEntrySummary[], never>;
+    /**
+     * Every domain of a lexicon: the lexical domains in code order, which keeps each one under the
+     * one it nests in, then the contextual domains in label order
+     */
+    Domains: DataProviderDataType<{ lexicon: LibraryLexicon }, LibraryDomainSummary[], never>;
+    /** The lexical meanings in a domain, with the domain's path */
+    DomainMeanings: DataProviderDataType<
+      LibraryDomainMeaningsSelector,
+      LibraryDomainMeanings,
+      never
+    >;
+    /** Where a word occurrence leads, or `undefined` when the dictionary has no entry for it */
+    WordTarget: DataProviderDataType<LibraryWordOccurrence, LibraryWordTarget | undefined, never>;
+    /** The word most recently handed over with `platformLexicalTools.showWord` */
+    WordRequest: DataProviderDataType<undefined, LibraryWordRequest | undefined, never>;
+    /**
+     * The words of the occurrence most recently picked in the Library. Setting it with an
+     * occurrence finds that occurrence's words and tells every subscriber.
+     */
+    FocusedWords: DataProviderDataType<
+      undefined,
+      LibraryFocusedWords | undefined,
+      LibraryOccurrenceSelector
+    >;
+  };
+
+  export type ILibraryDataProvider = IDataProvider<LibraryDataTypes>;
+
+  // #endregion
 }
 
 declare module 'papi-shared-types' {
   import type {
     ILexicalReferenceReadOnlyProjectDataProvider,
     ILexicalReferenceService,
+    ILibraryDataProvider,
   } from 'platform-lexical-tools';
 
   export interface ProjectDataProviderInterfaces {
@@ -687,6 +962,8 @@ declare module 'papi-shared-types' {
 
   export interface DataProviders {
     'platformLexicalTools.lexicalReferenceService': ILexicalReferenceService;
+    /** The Library's dictionary data, read from the Dictionary package */
+    'platformLexicalTools.library': ILibraryDataProvider;
   }
 
   export interface SettingTypes {
@@ -701,7 +978,20 @@ declare module 'papi-shared-types' {
 }
 
 declare module 'papi-shared-types' {
+  import type { LibraryWordOccurrence } from 'platform-lexical-tools';
+
   export interface CommandHandlers {
+    /**
+     * Shows a Source text word in the Library: its entry, with the meaning used in this occurrence
+     * outlined. In Simple mode, brings the pinned Library tab to the front; in Power mode, reuses
+     * the open Library tab, or opens one beside Comments or Find.
+     *
+     * @param occurrence - The word, as Source Language Tools describes it
+     * @returns WebView id of the Library, or `undefined` if it couldn't be shown
+     */
+    'platformLexicalTools.showWord': (
+      occurrence: LibraryWordOccurrence,
+    ) => Promise<string | undefined>;
     /**
      * In Simple mode, brings the one pinned (column 3) Dictionary tab to the front. In Power mode,
      * opens a new Dictionary tab, so multiple Dictionary tabs can each independently track a

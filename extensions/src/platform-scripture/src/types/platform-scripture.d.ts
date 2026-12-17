@@ -3552,6 +3552,66 @@ declare module 'papi-shared-types' {
       sourceProjectId: string | undefined,
       targetProjectId: string,
     ) => Promise<SerializedVerseRef>;
+    /**
+     * Converts a Scripture reference from a project's versification into a standard versification,
+     * for a text that is not a project (for example a Hebrew or Greek source text, which uses
+     * `Original`). Unmapped verses are returned unchanged; segments are preserved.
+     *
+     * @param verseRef The Scripture reference to convert
+     * @param sourceProjectId Project whose versification `verseRef` is in. Pass `undefined` when
+     *   the source frame is unknown, in which case the reference is returned unchanged (it is NOT
+     *   assumed to be canonical English)
+     * @param targetVersification The standard versification to convert into, named as in
+     *   `ScrVersType`: `Original`, `Septuagint`, `Vulgate`, `English`, `RussianProtestant` or
+     *   `RussianOrthodox`
+     * @returns The reference in `targetVersification`
+     * @throws If the project's versification cannot be resolved, the name is not a standard
+     *   versification, or the mapping fails — callers fall back to the raw reference without
+     *   caching
+     * @experimental
+     */
+    'platformScripture.mapVerseRefFromProjectToVersification': (
+      verseRef: SerializedVerseRef,
+      sourceProjectId: string | undefined,
+      targetVersification: string,
+    ) => Promise<SerializedVerseRef>;
+    /**
+     * Converts a Scripture reference from a standard versification into a project's versification,
+     * the reverse of `platformScripture.mapVerseRefFromProjectToVersification`. Unmapped verses are
+     * returned unchanged; segments are preserved.
+     *
+     * @param verseRef The Scripture reference to convert
+     * @param sourceVersification The standard versification `verseRef` is in, named as in
+     *   `ScrVersType` (for example `Original`)
+     * @param targetProjectId Project into whose versification to convert the reference
+     * @returns The reference in `targetProjectId`'s versification
+     * @throws If the project's versification cannot be resolved, the name is not a standard
+     *   versification, or the mapping fails — callers fall back to the raw reference without
+     *   caching
+     * @experimental
+     */
+    'platformScripture.mapVerseRefFromVersificationToProject': (
+      verseRef: SerializedVerseRef,
+      sourceVersification: string,
+      targetProjectId: string,
+    ) => Promise<SerializedVerseRef>;
+    /**
+     * Converts a Scripture reference between two standard versifications, named as in `ScrVersType`
+     * (for example `Original` and `English`). Unmapped verses are returned unchanged; segments are
+     * preserved.
+     *
+     * @param verseRef The Scripture reference to convert
+     * @param sourceVersification The standard versification `verseRef` is in
+     * @param targetVersification The standard versification to convert into
+     * @returns The reference in `targetVersification`
+     * @throws If either name is not a standard versification or the mapping fails
+     * @experimental
+     */
+    'platformScripture.mapVerseRefBetweenVersifications': (
+      verseRef: SerializedVerseRef,
+      sourceVersification: string,
+      targetVersification: string,
+    ) => Promise<SerializedVerseRef>;
   }
 
   export interface ProjectSettingTypes {

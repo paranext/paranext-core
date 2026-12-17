@@ -40,3 +40,5 @@ package-lock.json
 # approximation of a license - and prettier rewrites Markdown it is pointed at. Outside the shared
 # region above: the extension template has no such download.
 assets/lexical-db/
+# The Library's Dictionary package and its notice files, copied in by `npm run install-dictionary-package`
+assets/dictionary-package/

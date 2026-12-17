@@ -443,7 +443,18 @@
             "iconNameBefore": "book-a",
             "group": "platformScriptureEditor.simpleToolsPanels",
             "order": 4,
-            "command": "platformLexicalTools.openDictionary"
+            "command": "platformLexicalTools.openDictionary",
+            "when": "!sourceLanguageTools.isActive"
+          },
+          {
+            "label": "%webView_platformScriptureEditor_showSourceLanguageTools%",
+            "hiddenInterfaceModes": ["power"],
+            "localizeNotes": "Scripture editor top menu (Simple) > Tools and resources > Source Language Tools — opens the Hebrew, Aramaic or Greek text beside an aligned translation. Takes Dictionary's place when the Source Language Tools extension is installed",
+            "iconNameBefore": "book-open",
+            "group": "platformScriptureEditor.simpleToolsPanels",
+            "order": 4.5,
+            "command": "sourceLanguageTools.open",
+            "when": "sourceLanguageTools.isActive"
           },
           {
             "label": "%webView_platformScriptureEditor_openFind%",

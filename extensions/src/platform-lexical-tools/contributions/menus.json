@@ -10,7 +10,8 @@
         "iconNameBefore": "book-a",
         "group": "platform.projectResources",
         "order": 100,
-        "command": "platformLexicalTools.openDictionary"
+        "command": "platformLexicalTools.openDictionary",
+        "when": "!sourceLanguageTools.isActive"
       }
     ]
   },
