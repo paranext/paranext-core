@@ -21,6 +21,7 @@ import {
 import { ArrowRight, Info, Replace, ReplaceAll, TextSearch, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
+import { useDiffClasses } from '../combined-diff-style';
 import {
   type CardSelection,
   cardSelectionClassName,
@@ -137,6 +138,8 @@ function ResultSnippet({
   const last = match.parts[match.parts.length - 1];
   const firstText = verses[first.verse - 1];
   const lastText = verses[last.verse - 1];
+  // The Replace preview marks words as every diff in the window does.
+  const diffClasses = useDiffClasses();
   return (
     <p className="tw:font-serif tw:text-sm tw:leading-6">
       {wordsBefore(firstText.slice(0, first.start))}
@@ -153,17 +156,13 @@ function ResultSnippet({
             {replacement === undefined ? (
               <FindMark>{text}</FindMark>
             ) : (
-              <del className="tw:rounded-sm tw:bg-destructive/15 tw:px-0.5 tw:text-muted-foreground">
-                {text}
-              </del>
+              <del className={diffClasses.del}>{text}</del>
             )}
           </span>
         );
       })}
       {replacement !== undefined && replacement !== '' && (
-        <ins className="tw:rounded-sm tw:bg-primary/15 tw:px-0.5 tw:no-underline">
-          {replacement}
-        </ins>
+        <ins className={diffClasses.ins}>{replacement}</ins>
       )}
       {wordsAfter(lastText.slice(last.end))}
     </p>

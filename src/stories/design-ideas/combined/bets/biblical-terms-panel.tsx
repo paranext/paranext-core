@@ -33,6 +33,8 @@ import {
 } from 'platform-bible-react';
 import { includes } from 'platform-bible-utils';
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
   CircleCheck,
@@ -59,7 +61,7 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
-import { TabDrawer } from '../combined-tab-drawer.component';
+import { HighlightPanel } from '../combined-highlight-panel.component';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
   BIBLICAL_TERMS,
@@ -121,6 +123,10 @@ const STRINGS = {
   comments: 'Comments ({count})',
   addComment: 'Add comment',
   editRenderingsTooltip: 'Edit renderings',
+  previousTerm: 'Previous term',
+  nextTerm: 'Next term',
+  firstTerm: 'This is the first term in the list',
+  lastTerm: 'This is the last term in the list',
   openList: 'Open Biblical terms list…',
   headTerm: 'Term',
   headCategory: 'Category',
@@ -209,22 +215,17 @@ function WithReason({ reason, children }: { reason: string | undefined; children
 /** A filter in the caption, as a small dropdown trigger: its value with a chevron. */
 function FilterChipTrigger({ name, value }: { name: string; value: string }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
-            aria-label={name}
-          >
-            <span className="tw:truncate">{value}</span>
-            <ChevronDown className="tw:size-3 tw:shrink-0" />
-          </Button>
-        </DropdownMenuTrigger>
-      </TooltipTrigger>
-      <TooltipContent>{`${name}: ${value}`}</TooltipContent>
-    </Tooltip>
+    <DropdownMenuTrigger asChild>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
+        aria-label={`${name}: ${value}`}
+      >
+        <span className="tw:truncate">{value}</span>
+        <ChevronDown className="tw:size-3 tw:shrink-0" />
+      </Button>
+    </DropdownMenuTrigger>
   );
 }
 
@@ -576,7 +577,7 @@ export function BiblicalTermsPanel() {
 
   const current = focus ?? takeover ?? highlight;
   const activeTermId = current?.owner === BIBLICAL_TERMS_OWNER ? current.cardId : undefined;
-  // The term whose occurrences the project text highlights; the tab lists them in its drawer.
+  // The term whose occurrences the project text highlights; the editor lists them beside the text.
   const highlightedTermId =
     highlight?.owner === BIBLICAL_TERMS_OWNER ? highlight.cardId : undefined;
 
@@ -621,19 +622,10 @@ export function BiblicalTermsPanel() {
 
   /**
    * Highlights a term's occurrences in the project text, under a bar with the term and Previous and
-   * Next term, and lists them in the tab's drawer with their actions. `selectedMatch` keeps an
+   * Next term, and lists them beside the project text with their actions. `selectedMatch` keeps an
    * occurrence selected, as when the occurrences change while the term shows.
    */
   const openTerm = (termId: string, selectedMatch?: number): void => {
-    const index = shown.findIndex((term) => term.id === termId);
-    const neighbour = (by: number) => {
-      const term = index < 0 ? undefined : shown[index + by];
-      if (!term) return undefined;
-      return () => {
-        setCursorId(term.id);
-        openTerm(term.id);
-      };
-    };
     const term = findTerm(termId);
     const matches = term
       ? termOccurrences(snap, term, verses).map((occurrence) => ({
@@ -653,18 +645,30 @@ export function BiblicalTermsPanel() {
         selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
       title: <OccurrencesTitle termId={termId} />,
       openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
-      previous: {
-        label: 'Previous term',
-        onSelect: neighbour(-1),
-        disabledReason: 'This is the first term in the list',
-      },
-      next: {
-        label: 'Next term',
-        onSelect: neighbour(1),
-        disabledReason: 'This is the last term in the list',
-      },
+      stepsThroughMatches: true,
     });
   };
+
+  /** The term before or after the selected one in the list, selected and opened. */
+  const cursorIndex = shown.findIndex((term) => term.id === cursorTermId);
+  const stepTerm = (by: number) => {
+    const term = shown[cursorIndex + by];
+    if (!term) return;
+    setCursorId(term.id);
+    openTerm(term.id);
+    listRef.current
+      ?.querySelector(`[data-term-id="${term.id}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  };
+  const termSteps = [
+    {
+      by: -1,
+      label: STRINGS.previousTerm,
+      disabledReason: STRINGS.firstTerm,
+      icon: <ArrowUp />,
+    },
+    { by: 1, label: STRINGS.nextTerm, disabledReason: STRINGS.lastTerm, icon: <ArrowDown /> },
+  ];
 
   // An added rendering, a deny or an edited verse changes the occurrences: the highlight follows.
   const highlightedTerm = highlightedTermId ? findTerm(highlightedTermId) : undefined;
@@ -775,8 +779,7 @@ export function BiblicalTermsPanel() {
     const asTable = isInFullScreen || isWide;
     const { idPrefix } = rowProps(BIBLICAL_TERMS[0], isInFullScreen);
     return (
-      // Isolated, so the table's sticky header stacks inside the list, under the occurrences drawer.
-      <div className="tw:isolate tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground">
+      <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground">
         <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
           {/* The caption: the terms filter, the range and the biblical terms list as dropdowns, and
             Clear filters while they differ from the start. Narrow, it takes a row of its own. */}
@@ -867,6 +870,30 @@ export function BiblicalTermsPanel() {
             />
           </div>
           <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
+            {/* Previous and Next term: select the term and highlight its occurrences. */}
+            {!isInFullScreen &&
+              termSteps.map((step) => {
+                const isDisabled = !shown[cursorIndex + step.by];
+                return (
+                  // A disabled button gets no pointer events, so the span carries its tooltip.
+                  <span
+                    key={step.by}
+                    className="tw:inline-flex"
+                    title={isDisabled ? step.disabledReason : step.label}
+                  >
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="tw:size-7"
+                      aria-label={step.label}
+                      disabled={isDisabled}
+                      onClick={() => stepTerm(step.by)}
+                    >
+                      {step.icon}
+                    </Button>
+                  </span>
+                );
+              })}
             <DropdownMenu>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1041,10 +1068,10 @@ export function BiblicalTermsPanel() {
   };
 
   return (
-    <div ref={rootRef} className="tw:relative tw:h-full tw:min-h-0">
+    <div ref={rootRef} className="tw:h-full tw:min-h-0">
       {renderTerms(false)}
       {highlightedTermId && (
-        <TabDrawer
+        <HighlightPanel
           title={<OccurrencesTitle termId={highlightedTermId} />}
           actions={
             <>
@@ -1064,7 +1091,7 @@ export function BiblicalTermsPanel() {
           onClose={showProjectText}
         >
           <BiblicalTermOccurrences key={highlightedTermId} termId={highlightedTermId} />
-        </TabDrawer>
+        </HighlightPanel>
       )}
       <BiblicalTermsFullScreen
         isOpen={isFullScreen}

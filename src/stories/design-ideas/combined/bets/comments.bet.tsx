@@ -238,22 +238,17 @@ function FilterChipTrigger({
   detail?: string;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
-            aria-label={name}
-          >
-            <span className="tw:truncate">{value}</span>
-            <ChevronDown className="tw:size-3 tw:shrink-0" />
-          </Button>
-        </DropdownMenuTrigger>
-      </TooltipTrigger>
-      <TooltipContent>{`${name}: ${value}${detail ? ` · ${detail}` : ''}`}</TooltipContent>
-    </Tooltip>
+    <DropdownMenuTrigger asChild>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
+        aria-label={`${name}: ${value}${detail ? ` · ${detail}` : ''}`}
+      >
+        <span className="tw:truncate">{value}</span>
+        <ChevronDown className="tw:size-3 tw:shrink-0" />
+      </Button>
+    </DropdownMenuTrigger>
   );
 }
 

@@ -1,9 +1,10 @@
 /**
- * The Version history bet's own state, shared by its tab (column 3) and the editor takeover it
- * shows (column 2). The two are rendered in different dock panels, so they share a small store
- * rather than React state.
+ * The Version history bet's own state, shared by its tabs and the editor takeover it shows (column
+ * 2). They are rendered in different dock panels, so they share a small store rather than React
+ * state. Also what each Paratext role may do in the history.
  */
 import { useSyncExternalStore } from 'react';
+import { personaOf, type Role } from '../combined-design-options';
 import {
   addDays,
   type BookText,
@@ -11,7 +12,6 @@ import {
   buildHistory,
   bookChangesOf,
   changesOf,
-  USER_BY_ROLE,
   TODAY,
   type Version,
 } from './version-history-data';
@@ -63,13 +63,15 @@ export type HistoryState = {
   when: WhenFilter;
   /** Searches version names. */
   query: string;
-  /** The person signed in: the role's user. */
+  /** The person signed in: the mode's persona. */
   me: string;
   /** On, the editor shows the selected version's change; off, its plain text. */
   isShowingDifference: boolean;
   isHidingUnchanged: boolean;
-  /** The version open in the side-by-side compare dialog, when the diff shows there. */
-  comparing: string | undefined;
+  /** The version selected in the full window (versions beside the selected one's changes). */
+  windowSelected: string | undefined;
+  /** In a narrow full window, whether the selected version's changes show instead of the list. */
+  isDrilledDown: boolean;
   /** The change Previous change and Next change last moved to, in the version shown. */
   selectedChange: { versionId: string; index: number } | undefined;
   dialog: HistoryDialog | undefined;
@@ -85,11 +87,12 @@ function initialState(): HistoryState {
     who: 'all',
     when: 'any',
     query: '',
-    me: USER_BY_ROLE.saroj,
+    me: personaOf('simple'),
     isShowingDifference: true,
     isHidingUnchanged: true,
     selectedChange: undefined,
-    comparing: undefined,
+    windowSelected: undefined,
+    isDrilledDown: false,
     dialog: undefined,
   };
 }
@@ -117,6 +120,54 @@ function subscribe(listener: () => void) {
 
 export function useHistoryState(): HistoryState {
   return useSyncExternalStore(subscribe, () => state);
+}
+
+/** The tab in Simple's third column, which floats in Power as the full window. */
+export const VERSION_HISTORY_TAB_ID = 'combined-version-history-tab';
+/** Simple's full window, opened from the tab with Open full history. */
+export const VERSION_HISTORY_FULL_TAB_ID = 'combined-version-history-full-tab';
+
+/**
+ * What a role may do in the history, as Paratext 9 allows it: everyone but an observer names
+ * versions; a translator restores Genesis, the book assigned to them; an administrator restores any
+ * book, brings back a deleted one and undoes a version's changes.
+ */
+export type HistoryPermissions = {
+  canName: boolean;
+  /** Restore Genesis (or a chapter of it); the reason when not. */
+  restoreGenesisReason: string | undefined;
+  /** Restore or bring back another book, such as Ruth; the reason when not. */
+  restoreOtherBooksReason: (bookName: string) => string | undefined;
+  /** Undo one version's changes, or one changed verse; the reason when not. */
+  undoReason: string | undefined;
+  /** Shown above the list when the role can do nothing but look. */
+  readOnlyLine: string | undefined;
+};
+
+const ROLE_REASONS = {
+  consultantRestore: 'A consultant can see and name versions, but can’t restore them.',
+  observerRestore: 'An observer can see versions, but can’t restore them.',
+  notAssigned: (bookName: string) =>
+    `${bookName} isn’t assigned to you: only an administrator can restore it.`,
+  undoAdminOnly: 'Only an administrator can undo a version’s changes.',
+  observerLine:
+    'You are an observer on this project: you can see every version, but you can’t name versions or restore them.',
+};
+
+export function permissionsOf(role: Role): HistoryPermissions {
+  let restoreReason: string | undefined;
+  if (role === 'consultant') restoreReason = ROLE_REASONS.consultantRestore;
+  else if (role === 'observer') restoreReason = ROLE_REASONS.observerRestore;
+  return {
+    canName: role !== 'observer',
+    restoreGenesisReason: restoreReason,
+    restoreOtherBooksReason: (bookName) => {
+      if (restoreReason) return restoreReason;
+      return role === 'administrator' ? undefined : ROLE_REASONS.notAssigned(bookName);
+    },
+    undoReason: role === 'administrator' ? undefined : ROLE_REASONS.undoAdminOnly,
+    readOnlyLine: role === 'observer' ? ROLE_REASONS.observerLine : undefined,
+  };
 }
 
 /** What the editor shows for the selected version, by the Show difference toggle. */

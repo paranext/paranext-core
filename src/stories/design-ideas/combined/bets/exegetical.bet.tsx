@@ -2,7 +2,7 @@
  * The Exegetical research bet: the Source Language Tools take the top of column 1, above Model text
  * (the Hebrew of Genesis 1 beside the Berean Standard Bible), and clicking a word opens its entry
  * in column 3's Dictionary tab. Clicking a sense, or "All senses", highlights its occurrences in
- * the project text and lists them in a drawer over the Dictionary tab, each with its verse of the
+ * the project text and lists them in a panel beside the project text, each with its verse of the
  * draft and the rendering marked; clicking a Genesis 1 occurrence scrolls the text to it.
  */
 import type { CombinedBet } from '../combined-bet.model';
@@ -30,10 +30,10 @@ export const exegeticalBet: CombinedBet = {
     'from its dropdown. Click a Hebrew word (or its English) there: its entry opens ' +
     'in the Dictionary tab, with the senses this verse uses marked “This verse” (try רוּחַ in 1:2, ' +
     'or יוֹם in 1:5, which uses two senses). Click a sense to highlight its occurrences in the ' +
-    'project text and list them in a drawer over the tab, or “All senses” to do so for every ' +
-    'sense’s, grouped; switch to All books in the drawer. Choosing another word closes ' +
-    'the drawer. Click a Genesis 1 occurrence to scroll the text to it and outline it there. Close, ' +
-    'or closing the drawer, ends both, and the sense keeps a muted background.',
+    'project text and list them in a panel beside the text, or “All senses” to do so for every ' +
+    'sense’s, grouped; switch to All books in the panel. Choosing another word closes ' +
+    'the panel. Click a Genesis 1 occurrence, or step with Previous and Next occurrence in the bar above the text, to scroll the text to it and outline it there. Close, ' +
+    'or closing the panel, ends both, and the sense keeps a muted background.',
   tabs: [
     {
       column: 'modelText',

@@ -22,7 +22,11 @@ import {
 } from 'platform-bible-react';
 import { Columns2, EllipsisVertical, Rows2 } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
-import { ModelTextPanel, ModelTextPanelOptionsContext } from '../../unified-designs.stories';
+import {
+  ModelTextPanel,
+  ModelTextPanelOptionsContext,
+  useModelTextShortName,
+} from '../../unified-designs.stories';
 import { BaseTextPanel, TextLabel } from './exegetical-base-text-panel';
 import { BASE_TEXTS } from './exegetical-base-text.data';
 import {
@@ -217,6 +221,7 @@ export function ExegeticalModelTextColumn() {
     <CopyrightDialog isOpen={isCopyrightOpen} onOpenChange={setIsCopyrightOpen} />
   );
   const [baseTextId, setBaseTextId] = useState(BASE_TEXTS[0].id);
+  const modelShortName = useModelTextShortName();
   const [activeTab, setActiveTab] = useState<TextKey>('source');
 
   const options: ColumnOptions = useMemo(
@@ -303,7 +308,7 @@ export function ExegeticalModelTextColumn() {
     const tabLabels: Readonly<Record<TextKey, string>> = {
       source: STRINGS.sourceTab,
       base: baseName,
-      model: STRINGS.modelTab,
+      model: modelShortName ?? STRINGS.modelTab,
     };
     const tabPanels: Readonly<Record<TextKey, ReactNode>> = {
       source: sourcePanel,

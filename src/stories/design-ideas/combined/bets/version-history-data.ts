@@ -11,9 +11,6 @@ import { COMBINED_BOOK, DRAFT_GENESIS_1, GENESIS_VERSE_COUNTS } from '../combine
 /** The project's short name, as the window's project picker shows it. */
 export const PROJECT_SHORT_NAME = 'HNF';
 
-/** The person signed in for each role of the design: Saroj translates, Donna administers. */
-export const USER_BY_ROLE = { saroj: 'Saroj', donna: 'Donna' } as const;
-
 /** Each team member's colour dot in the history list. */
 export const PERSON_COLORS: Record<string, string> = {
   Donna: '#7c3aed',

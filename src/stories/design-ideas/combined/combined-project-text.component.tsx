@@ -53,6 +53,10 @@ import {
 
 const STRINGS = {
   backToText: 'Back to text',
+  previousMatch: 'Previous occurrence',
+  nextMatch: 'Next occurrence',
+  matchPosition: '{index} of {count}',
+  matchCount: '{count} occurrences',
   close: 'Close',
   onlyGenesis: 'This sample project has text only in Genesis and Exodus.',
   paragraphStyle: (marker: string, styleName: string | undefined) =>
@@ -838,7 +842,46 @@ function BarTitle({ bar }: { bar: EditorBar }) {
  * A takeover's or highlight's bar (`ends`): the button that ends it, its title, its actions,
  * Previous and Next.
  */
+/**
+ * Previous and Next occurrence for a highlight that steps through its matches, after the selected
+ * match's position. They wrap around, as Find's results do.
+ */
+function MatchSteps() {
+  const { highlight, selectHighlightMatch } = useCombinedEditor();
+  const count = highlight?.matches.length ?? 0;
+  if (!highlight || count === 0) return undefined;
+  const selected = highlight.selectedMatch;
+  const step = (by: number) => {
+    let next = by > 0 ? 0 : count - 1;
+    if (selected !== undefined) next = (selected + by + count) % count;
+    selectHighlightMatch(next);
+  };
+  return (
+    <>
+      <span className="tw:hidden tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums tw:@min-[28rem]:inline">
+        {selected === undefined
+          ? STRINGS.matchCount.replace('{count}', `${count}`)
+          : STRINGS.matchPosition
+              .replace('{index}', `${selected + 1}`)
+              .replace('{count}', `${count}`)}
+      </span>
+      <BarStepButton direction="previous" label={STRINGS.previousMatch} onClick={() => step(-1)} />
+      <BarStepButton direction="next" label={STRINGS.nextMatch} onClick={() => step(1)} />
+    </>
+  );
+}
+
 function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highlight' }) {
+  const { highlight } = useCombinedEditor();
+  if (ends === 'highlight' && highlight?.stepsThroughMatches)
+    return (
+      <div className={BAR_CLASS_NAME}>
+        <BarEndButton ends={ends} />
+        <BarTitle bar={bar} />
+        {bar.actions}
+        <MatchSteps />
+      </div>
+    );
   return (
     <div className={BAR_CLASS_NAME}>
       <BarEndButton ends={ends} />
@@ -871,7 +914,7 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
  * the takeover's bar.
  */
 function ProjectTextOrTakeover() {
-  const { takeover, highlight, focus } = useCombinedEditor();
+  const { takeover, highlight, focus, setHighlightPanelSlot } = useCombinedEditor();
   const styles = useParagraphStyles();
   const bar = takeover ?? highlight;
   return (
@@ -889,7 +932,13 @@ function ProjectTextOrTakeover() {
               </div>
             </div>
           )}
-          <ChapterWithFocus styles={styles} />
+          {/* The text, and beside it whatever list the highlight's owner shows of its matches. */}
+          <div className="tw:flex tw:min-h-0 tw:flex-1">
+            <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col">
+              <ChapterWithFocus styles={styles} />
+            </div>
+            <div ref={setHighlightPanelSlot} className="tw:flex tw:shrink-0" />
+          </div>
         </>
       )}
     </div>

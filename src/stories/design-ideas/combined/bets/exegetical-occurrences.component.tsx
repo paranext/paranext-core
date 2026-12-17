@@ -1,10 +1,11 @@
 /**
  * The occurrences of a sense, or of every sense of an entry, as the Exegetical research bet shows
- * them in a drawer over the Dictionary tab while the project text highlights them: each occurrence
+ * them in a panel beside the project text while the project text highlights them: each occurrence
  * of the Hebrew word, with its verse of the project's draft and the rendering marked. Clicking a
  * Genesis 1 occurrence scrolls the project text to it and outlines it there.
  */
 import { Badge, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
+import { useEffect, useRef } from 'react';
 import { type EditorHighlight, useCombinedEditor } from '../combined-editor.context';
 import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
@@ -76,9 +77,16 @@ function ChapterOccurrenceRow({
     highlight?.owner === 'exegetical' &&
     highlight.cardId === cardId &&
     highlight.selectedMatch === index;
+  // Previous and Next occurrence in the editor's bar select rows the list may have scrolled past.
+  // eslint-disable-next-line no-null/no-null
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (isSelected) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [isSelected]);
   return (
     <li>
       <button
+        ref={ref}
         type="button"
         title={STRINGS.goToVerse}
         aria-current={isSelected || undefined}
@@ -255,7 +263,7 @@ export function entryWordsInVerse(verse: number): WordLocation[] {
 /**
  * The project text's highlight of one sense's Genesis 1 occurrences, or of all of an entry's
  * senses, with the rendering of each marked in the draft (`verses`). The Dictionary tab lists them
- * in its drawer while it shows.
+ * in its panel while it shows.
  *
  * `word` is the word the Dictionary shows the entry for: its occurrence is the selected match. The
  * bar has no Previous or Next: the Dictionary tab is where another word is chosen.
@@ -286,6 +294,7 @@ export function occurrencesHighlight(
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
     selectedMatch: wordMatch >= 0 ? wordMatch : undefined,
+    stepsThroughMatches: true,
   };
 }
 

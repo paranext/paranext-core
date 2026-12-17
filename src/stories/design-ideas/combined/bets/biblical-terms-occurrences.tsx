@@ -1,6 +1,6 @@
 /**
- * A Biblical term's occurrences, listed in a drawer over the Biblical terms tab while the project
- * text highlights them: each rendering found in the chapter on its own row, and each verse with no
+ * A Biblical term's occurrences, listed in a panel beside the project text while the project text
+ * highlights them: each rendering found in the chapter on its own row, and each verse with no
  * rendering (missing, or denied), with its status, its reference and the words around that
  * occurrence, marked. Words selected in a verse can be added as a rendering, and a missing verse
  * can be denied as not needing the term. Right-clicking a verse inserts a note on it, or shows its
@@ -87,7 +87,7 @@ export function addPendingRendering(snap: TermsSnapshot, termId: string) {
   sonner(fill(STRINGS.renderingAdded, { text, gloss: term.gloss }));
 }
 
-/** The heading for a term's occurrences, in the editor's bar and the tab's drawer. */
+/** The heading for a term's occurrences, in the editor's bar and the occurrences panel. */
 export function OccurrencesTitle({ termId }: { termId: string }) {
   const term = findTerm(termId);
   if (!term) return undefined;
@@ -103,7 +103,8 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
 
 /**
  * Approve guessed renderings (while the term has guesses) and Add rendering, over the occurrences
- * whose words Add rendering takes: in the tab's drawer, and in the full-screen dialog's header.
+ * whose words Add rendering takes: in the occurrences panel, and in the full-screen dialog's
+ * header.
  */
 export function OccurrencesActions({ termId }: { termId: string }) {
   const snap = useTermsStore();

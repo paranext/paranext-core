@@ -1,6 +1,7 @@
 /**
  * The Version history bet's dialogs: Restore (restore the project to a version, or undo only one
- * version's change, chosen in a sidebar) and Name this version.
+ * version's change, chosen in a sidebar), Restore a chapter, and Name this version. What the role
+ * may restore or undo is said where it is ruled out.
  */
 import {
   Button,
@@ -21,6 +22,7 @@ import {
 import { History, Info, RotateCcw, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { COMBINED_BOOK_NAME } from '../combined-text.data';
+import { useRole } from '../combined-design-options';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
   type BookChange,
@@ -54,8 +56,10 @@ import {
 } from './version-history-editor';
 import { useCurrentBook, useSaveProjectText } from './version-history-project';
 import {
+  type HistoryPermissions,
   type HistoryState,
   neighborVersion,
+  permissionsOf,
   type RestoreChoice,
   setHistoryState,
   useHistoryState,
@@ -151,6 +155,7 @@ function choicesFor(
   version: Version,
   current: BookText,
   currentOtherBooks: OtherBooks,
+  permissions: HistoryPermissions,
 ): Choice[] {
   const choices: Choice[] = [];
   if (!isLatestVersion(history, version))
@@ -159,10 +164,11 @@ function choicesFor(
       label: STRINGS.restoreToThisVersion,
       icon: <RotateCcw className="tw:mt-0.5 tw:size-4" />,
       whyNot:
-        changedRefs(version.chapters, current).length === 0 &&
+        permissions.restoreGenesisReason ??
+        (changedRefs(version.chapters, current).length === 0 &&
         otherBookChanges(currentOtherBooks, version.otherBooks).length === 0
           ? STRINGS.nothingSince.replace('this version', formatWhen(version.time))
-          : '',
+          : ''),
     });
   if (history.versions.indexOf(version) > 0)
     choices.push({
@@ -170,10 +176,11 @@ function choicesFor(
       label: STRINGS.undoOnlyThisChange,
       icon: <Undo2 className="tw:mt-0.5 tw:size-4" />,
       whyNot:
-        changesOf(history.versions, version).length === 0 &&
+        permissions.undoReason ??
+        (changesOf(history.versions, version).length === 0 &&
         bookChangesOf(history.versions, version).length === 0
           ? STRINGS.nothingChanged
-          : '',
+          : ''),
     });
   return choices;
 }
@@ -353,9 +360,10 @@ function RestoreDialog({
   const current = useCurrentBook();
   const save = useSaveProjectText();
   const selectVersion = useSelectVersion();
+  const permissions = permissionsOf(useRole());
   const version = findVersion(history, versionId);
   if (!version) return undefined;
-  const choices = choicesFor(history, version, current, history.otherBooks);
+  const choices = choicesFor(history, version, current, history.otherBooks, permissions);
   const chosen =
     choices.find((option) => option.key === choice && !option.whyNot) ??
     choices.find((option) => !option.whyNot);
@@ -391,12 +399,17 @@ function RestoreDialog({
     const lostBy = joinAnd([...new Set(lost.map(({ later }) => later.user))]);
     // From now to the version: "added" comes back, "deleted" is removed, "edited" goes back.
     const bookChanges = otherBookChanges(history.otherBooks, version.otherBooks);
-    const isPicked = (change: BookChange) => !unpickedBooks.includes(change.book);
+    const bookReason = (change: BookChange) =>
+      permissions.restoreOtherBooksReason(bookName(change.book));
+    const isPicked = (change: BookChange) =>
+      !bookReason(change) && !unpickedBooks.includes(change.book);
     const restoredOtherBooks: OtherBooks = Object.fromEntries(
       [...new Set([...Object.keys(history.otherBooks), ...Object.keys(version.otherBooks)])]
         .map((book): [string, readonly string[] | undefined] => [
           book,
-          unpickedBooks.includes(book) ? history.otherBooks[book] : version.otherBooks[book],
+          unpickedBooks.includes(book) || permissions.restoreOtherBooksReason(bookName(book))
+            ? history.otherBooks[book]
+            : version.otherBooks[book],
         ])
         .filter((entry): entry is [string, readonly string[]] => !!entry[1]),
     );
@@ -504,6 +517,7 @@ function RestoreDialog({
                   id={`combined-version-history-pick-${change.book}`}
                   className="tw:mt-0.5"
                   checked={isPicked(change)}
+                  disabled={!!bookReason(change)}
                   onCheckedChange={(checked) =>
                     setHistoryState(() => ({
                       dialog: {
@@ -519,15 +533,22 @@ function RestoreDialog({
                     }))
                   }
                 />
-                <Label
-                  htmlFor={`combined-version-history-pick-${change.book}`}
-                  className="tw:font-normal"
-                >
-                  <span>
-                    <span className="tw:font-medium">{bookName(change.book)}</span>
-                    {bookSentence(change)}
-                  </span>
-                </Label>
+                <div className="tw:flex tw:min-w-0 tw:flex-col">
+                  <Label
+                    htmlFor={`combined-version-history-pick-${change.book}`}
+                    className="tw:font-normal"
+                  >
+                    <span>
+                      <span className="tw:font-medium">{bookName(change.book)}</span>
+                      {bookSentence(change)}
+                    </span>
+                  </Label>
+                  {bookReason(change) && (
+                    <span className="tw:text-xs tw:text-muted-foreground">
+                      {bookReason(change)}
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
           </fieldset>

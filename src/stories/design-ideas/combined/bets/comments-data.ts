@@ -332,14 +332,6 @@ export const DEFAULT_LANGUAGE = 'English';
  * How changed words are shown in every diff: a comment's changes since it was made, a conflict's
  * versions.
  */
-export type DiffStyle = 'blueGray' | 'greenRed' | 'underlineStrike' | 'underlineSuper';
-export const DIFF_STYLES: readonly { id: DiffStyle; label: string }[] = [
-  { id: 'blueGray', label: 'Blue/gray highlight' },
-  { id: 'greenRed', label: 'Green/red highlight' },
-  { id: 'underlineStrike', label: 'Underline/strikethrough' },
-  { id: 'underlineSuper', label: 'Underline/superscript' },
-];
-
 // #region anchors
 
 /** Up to six words, or to the sentence's start, before the anchored words. */

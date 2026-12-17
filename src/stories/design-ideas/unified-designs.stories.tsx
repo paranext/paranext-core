@@ -943,6 +943,12 @@ export const ModelTextPanelOptionsContext = createContext<{
   rowEnd?: ReactNode;
 }>({});
 
+/** The short name of the model text the window shows, such as "ESV"; undefined while none is picked. */
+export function useModelTextShortName(): string | undefined {
+  const { catalog, modelTextId } = useSelection();
+  return catalog.items.find((item) => item.id === modelTextId)?.shortName;
+}
+
 export function ModelTextPanel() {
   const options = useContext(ModelTextPanelOptionsContext);
   const { catalog, downloadingIds, currentProject, modelTextId, setModelTextId, onMoreModelTexts } =

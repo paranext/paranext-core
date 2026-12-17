@@ -1,72 +1,75 @@
 /**
- * A drawer inside a dock tab, over the tab's own content: the occurrences of a term or a sense,
- * listed over the list they were opened from.
+ * The list of a highlight's matches beside the project text, such as a term's or a sense's
+ * occurrences: a panel at the end of the editor's column, which narrows the text instead of
+ * covering it.
  */
 import { Button } from 'platform-bible-react';
 import { X } from 'lucide-react';
 import { type PointerEvent, type ReactNode, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useCombinedEditor } from './combined-editor.context';
 
 const STRINGS = { close: 'Close', resize: 'Drag to resize' };
 
-/** The drawer's width when it opens, as a share of the tab's width. */
-const DEFAULT_SHARE = 2 / 3;
-/** The drawer's least width, in pixels, and its greatest, as a share of the tab's width. */
+/** The panel's width when it opens, as a share of the editor's width. */
+const DEFAULT_SHARE = 1 / 3;
+/** The panel's least width, in pixels, and its greatest, as a share of the editor's width. */
 const MIN_PX = 240;
-const MAX_SHARE = 0.95;
+const MAX_SHARE = 2 / 3;
 
-/** The width of the element's parent, kept as it was while it measures 0 (a hidden dock tab). */
-function useParentWidth(element: HTMLElement | null) {
+/** The width of the element, kept as it was while it measures 0 (hidden). */
+function useWidth(element: HTMLElement | undefined) {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
-    const parent = element?.parentElement;
-    if (!parent) return undefined;
+    if (!element) return undefined;
     const update = (next: number) => {
       if (next > 0) setWidth(next);
     };
-    update(parent.offsetWidth);
+    update(element.offsetWidth);
     const observer = new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? 0));
-    observer.observe(parent);
+    observer.observe(element);
     return () => observer.disconnect();
   }, [element]);
   return width;
 }
 
 /**
- * Slides in from the tab's end edge over 2/3 of it, so the list under it shows where the user came
- * from; its start edge drags to resize it. Styled as the platform-bible-react drawer
- * (`direction="right"`), but positioned in the tab instead of the window and not modal: the project
- * text and the uncovered list stay usable. Render it last in an element with `tw:relative`.
+ * Renders into the editor's highlight panel slot, beside the project text, at 1/3 of the editor's
+ * width; its start edge drags to resize it. The bet that owns the highlight renders it, so the
+ * panel's content keeps the bet's own state even though it shows in the editor. Renders nothing
+ * until the editor has mounted the slot.
  */
-export function TabDrawer({
+export function HighlightPanel({
   title,
   actions,
   onClose,
   children,
 }: {
-  /** The heading in the drawer's own bar, before its close button. */
+  /** The heading in the panel's own bar, before its close button. */
   title: ReactNode;
-  /** Controls for the drawer's content, on a row under its bar. */
+  /** Controls for the panel's content, on a row under its bar. */
   actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }) {
-  // React refs start as null until the element mounts; the state re-measures once it has.
-  // eslint-disable-next-line no-null/no-null
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const tabWidth = useParentWidth(element);
+  const { highlightPanelSlot } = useCombinedEditor();
+  // The slot sits in a row with the text; the row is the width the share is of.
+  const editorWidth = useWidth(highlightPanelSlot?.parentElement ?? undefined);
   const [share, setShare] = useState(DEFAULT_SHARE);
-  const width = tabWidth
-    ? Math.min(Math.max(share * tabWidth, MIN_PX), MAX_SHARE * tabWidth)
-    : `${(DEFAULT_SHARE * 100).toFixed(2)}%`;
+  const width = editorWidth
+    ? Math.min(Math.max(share * editorWidth, MIN_PX), MAX_SHARE * editorWidth)
+    : MIN_PX;
+
+  if (!highlightPanelSlot) return undefined;
 
   const startResize = (event: PointerEvent<HTMLDivElement>) => {
-    const parent = element?.parentElement;
-    if (!parent) return;
+    const row = highlightPanelSlot.parentElement;
+    if (!row) return;
     event.preventDefault();
     const grip = event.currentTarget;
     grip.setPointerCapture(event.pointerId);
     const move = (moveEvent: globalThis.PointerEvent) => {
-      const box = parent.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
       if (box.width > 0) setShare((box.right - moveEvent.clientX) / box.width);
     };
     const end = () => {
@@ -79,13 +82,12 @@ export function TabDrawer({
     grip.addEventListener('pointercancel', end);
   };
 
-  return (
-    // Escape anywhere in the drawer closes it; the drawer itself takes no input.
+  return createPortal(
+    // Escape anywhere in the panel closes it; the panel itself takes no input.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <aside
-      ref={setElement}
-      data-slot="drawer-content"
-      className="tw:absolute tw:inset-y-0 tw:right-0 tw:flex tw:animate-in tw:flex-col tw:rounded-l-xl tw:border-l tw:bg-popover tw:text-sm tw:text-popover-foreground tw:shadow-lg tw:duration-200 tw:slide-in-from-right"
+      data-highlight-panel
+      className="tw:relative tw:flex tw:animate-in tw:flex-col tw:border-l tw:bg-background tw:font-sans tw:text-sm tw:text-foreground tw:duration-200 tw:slide-in-from-right-8"
       style={{ width }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -93,7 +95,7 @@ export function TabDrawer({
         onClose();
       }}
     >
-      {/* The drawer's start edge: drag it to resize the drawer. */}
+      {/* The panel's start edge: drag it to resize the panel. */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         onPointerDown={startResize}
@@ -119,6 +121,7 @@ export function TabDrawer({
         </div>
       )}
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">{children}</div>
-    </aside>
+    </aside>,
+    highlightPanelSlot,
   );
 }

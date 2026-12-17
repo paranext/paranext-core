@@ -1,7 +1,7 @@
 /**
- * The reviewer's control bar above the combined window: the artifact's story picker, the role and
- * the open design questions of the bets in the story. Styled apart from the app on purpose, so it
- * never reads as part of the design under review.
+ * The reviewer's control bar above the combined window: the artifact's story picker, the role, the
+ * mode and the open design questions of the bets in the story. Styled apart from the app on
+ * purpose, so it never reads as part of the design under review.
  */
 import {
   Tooltip,
@@ -14,10 +14,13 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { CombinedBet } from './combined-bet.model';
 import {
   type DesignOption,
+  MODES,
   ROLES,
   setDesignOption,
+  setMode,
   setRole,
   useDesignOption,
+  useMode,
   useRole,
 } from './combined-design-options';
 
@@ -139,14 +142,15 @@ function Divider() {
   return <span aria-hidden className="tw:h-5 tw:w-px tw:shrink-0 tw:bg-[#3f3f46]" />;
 }
 
-const ROLE_CHOICES = ROLES.map((role) => ({
-  value: role.value,
-  label: `${role.label} · ${role.description.split(', ')[1] ?? role.description}`,
+const MODE_CHOICES = MODES.map((mode) => ({
+  value: mode.value,
+  label: `${mode.label} · ${mode.persona}`,
 }));
 
 /** The strip itself. Scrolls sideways when the questions do not fit, so its height never changes. */
 export function CombinedDesignStrip({ bets }: { bets: readonly CombinedBet[] }) {
   const role = useRole();
+  const mode = useMode();
   const options = bets.flatMap((bet) => bet.designOptions ?? []);
   return (
     <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
@@ -165,7 +169,10 @@ export function CombinedDesignStrip({ bets }: { bets: readonly CombinedBet[] }) 
           className="tw:flex tw:shrink-0 tw:items-center tw:empty:hidden"
         />
         <Labelled label="Role">
-          <Segments label="Role" choices={ROLE_CHOICES} value={role} onChange={setRole} />
+          <Segments label="Role" choices={ROLES} value={role} onChange={setRole} />
+        </Labelled>
+        <Labelled label="Mode">
+          <Segments label="Mode" choices={MODE_CHOICES} value={mode} onChange={setMode} />
         </Labelled>
         {options.length > 0 && <Divider />}
         {options.map((option) => (

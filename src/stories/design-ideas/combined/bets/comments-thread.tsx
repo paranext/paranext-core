@@ -10,8 +10,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Label,
@@ -61,6 +59,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { DIFF_STYLE_STRINGS, DiffStyleRadioGroup, useDiffClasses } from '../combined-diff-style';
 import { useCombinedEditor } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
 import {
@@ -74,8 +73,6 @@ import {
   conflictState,
   conflictVersion,
   creatorOf,
-  DIFF_STYLES,
-  type DiffStyle,
   historyText,
   ME,
   refLabel,
@@ -153,9 +150,6 @@ const STRINGS = {
   showChanges: (isShown: boolean) =>
     `${isShown ? 'Hide' : 'Show'} changes since this comment was created`,
   displayStyle: 'Change display style',
-  displayChangesAs: 'Display changes as',
-  old: 'old',
-  new: 'new',
   edited: '(edited)',
   editComment: 'Edit comment',
   deleteComment: 'Delete comment',
@@ -790,12 +784,9 @@ export function readRuns(root: HTMLElement): RichRun[] {
   return runs;
 }
 
-// How changed words show, and whether a comment's changes since it was made show: one setting for
-// every diff, as Paratext's paintbrush is, so the thread dialog and a conflict's versions agree.
-let diffOptions: { style: DiffStyle; isChangesShown: boolean } = {
-  style: 'greenRed',
-  isChangesShown: false,
-};
+// Whether a comment's changes since it was made show: one setting for every comment, so the thread
+// dialog and the list agree. How changed words show is the window's shared diff style.
+let diffOptions: { isChangesShown: boolean } = { isChangesShown: false };
 const diffOptionListeners = new Set<() => void>();
 function setDiffOptions(patch: Partial<typeof diffOptions>) {
   diffOptions = { ...diffOptions, ...patch };
@@ -811,28 +802,9 @@ export function useDiffOptions() {
   return useSyncExternalStore(subscribeToDiffOptions, () => diffOptions);
 }
 
-const DIFF_CLASSES: Record<DiffStyle, { ins: string; del: string }> = {
-  greenRed: {
-    ins: 'tw:rounded-sm tw:bg-green-500/25 tw:no-underline',
-    del: 'tw:rounded-sm tw:bg-red-500/25 tw:no-underline',
-  },
-  blueGray: {
-    ins: 'tw:rounded-sm tw:bg-sky-500/30 tw:no-underline',
-    del: 'tw:rounded-sm tw:bg-muted tw:text-muted-foreground tw:no-underline',
-  },
-  underlineStrike: {
-    ins: 'tw:underline',
-    del: 'tw:text-destructive tw:line-through',
-  },
-  underlineSuper: {
-    ins: 'tw:underline',
-    del: 'tw:align-super tw:text-[0.7em] tw:text-destructive tw:no-underline',
-  },
-};
-
 /** Show changes (since the comment was made) and the display style of every diff. */
 export function DiffOptions() {
-  const { style, isChangesShown } = useDiffOptions();
+  const { isChangesShown } = useDiffOptions();
   return (
     <div className="tw:inline-flex">
       <Tooltip>
@@ -867,25 +839,8 @@ export function DiffOptions() {
           <TooltipContent>{STRINGS.displayStyle}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent collisionPadding={8} align="start">
-          <DropdownMenuLabel>{STRINGS.displayChangesAs}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={style}
-            onValueChange={(value) =>
-              setDiffOptions({
-                style: DIFF_STYLES.find((option) => option.id === value)?.id ?? 'greenRed',
-              })
-            }
-          >
-            {DIFF_STYLES.map((option) => (
-              <DropdownMenuRadioItem key={option.id} value={option.id}>
-                <span>
-                  <del className={DIFF_CLASSES[option.id].del}>{STRINGS.old}</del>{' '}
-                  <ins className={DIFF_CLASSES[option.id].ins}>{STRINGS.new}</ins>
-                </span>
-                <span className="tw:ms-2">{option.label}</span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
+          <DropdownMenuLabel>{DIFF_STYLE_STRINGS.displayChangesAs}</DropdownMenuLabel>
+          <DiffStyleRadioGroup />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -903,7 +858,7 @@ export function DiffText({
   /** Show only what that side has: 'after' drops deletions, 'before' drops insertions. */
   side?: 'before' | 'after';
 }) {
-  const classes = DIFF_CLASSES[useDiffOptions().style];
+  const classes = useDiffClasses();
   let offset = 0;
   return (
     <p className="tw:font-serif tw:text-sm tw:leading-6">

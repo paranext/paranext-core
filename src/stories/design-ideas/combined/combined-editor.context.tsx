@@ -156,6 +156,11 @@ export type EditorHighlight = EditorBar & {
   matches: readonly HighlightMatch[];
   /** The emphasised match, by its index in {@link EditorHighlight.matches}. */
   selectedMatch?: number;
+  /**
+   * Whether the bar's Previous and Next step through the matches, wrapping around, with the
+   * selected match's position ("3 of 30") before them. Takes the place of `previous` and `next`.
+   */
+  stepsThroughMatches?: boolean;
 };
 
 /** A dock tab, by its id, and its name for the "Open …" tooltip. */
@@ -217,6 +222,13 @@ type CombinedEditorState = {
    * the editor to it. Only the highlight's owner may call it while the editor is locked.
    */
   selectHighlightMatch: (index: number | undefined) => void;
+  /**
+   * The element beside the project text that a highlight's owner renders its list of matches into
+   * (with `HighlightPanel`); `undefined` until the editor has mounted it.
+   */
+  highlightPanelSlot: HTMLElement | undefined;
+  /** Registers {@link CombinedEditorState.highlightPanelSlot}; the editor calls it. */
+  setHighlightPanelSlot: (element: HTMLElement | null) => void;
   /**
    * Back to plain project text: ends the focus, the takeover or the highlight, keeping the card as
    * the last one.
@@ -599,6 +611,13 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const [highlightPanelSlot, setSlot] = useState<HTMLElement | undefined>(undefined);
+  // A ref callback, which React calls with null when the element unmounts.
+  // eslint-disable-next-line no-null/no-null
+  const setHighlightPanelSlot = useCallback((element: HTMLElement | null) => {
+    setSlot(element ?? undefined);
+  }, []);
+
   const value = useMemo<CombinedEditorState>(
     () => ({
       verses,
@@ -610,6 +629,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       showTakeover,
       showHighlight,
       selectHighlightMatch,
+      highlightPanelSlot,
+      setHighlightPanelSlot,
       showProjectText,
       endFocus,
       hideFocusAnnotation,
@@ -643,6 +664,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       showTakeover,
       showHighlight,
       selectHighlightMatch,
+      highlightPanelSlot,
+      setHighlightPanelSlot,
       showProjectText,
       endFocus,
       hideFocusAnnotation,

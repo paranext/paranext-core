@@ -1,8 +1,8 @@
 /**
  * Column 3's Dictionary tab in the Exegetical research bet: the entry of the word clicked in the
  * Source Language Tools, with the senses this verse uses marked "This verse" and the others dimmed.
- * Clicking a sense highlights its occurrences in the project text and lists them in a drawer over
- * the tab; "All senses" does so for every sense's occurrences, grouped by sense.
+ * Clicking a sense highlights its occurrences in the project text and lists them in a panel beside
+ * the project text; "All senses" does so for every sense's occurrences, grouped by sense.
  */
 import { Badge, Button, Separator } from 'platform-bible-react';
 import { ListTree } from 'lucide-react';
@@ -20,7 +20,7 @@ import {
   wordAt,
   type WordLocation,
 } from './exegetical-hebrew.data';
-import { TabDrawer } from '../combined-tab-drawer.component';
+import { HighlightPanel } from '../combined-highlight-panel.component';
 import {
   OccurrenceList,
   occurrencesCardId,
@@ -222,10 +222,10 @@ function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
 export function ExegeticalDictionaryPanel() {
   const { selectedWord } = useExegeticalState();
   const { highlight, showProjectText } = useCombinedEditor();
-  // The occurrences the project text highlights, listed in a drawer over the tab.
+  // The occurrences the project text highlights, listed in a panel beside it.
   const listed =
     highlight?.owner === 'exegetical' ? parseOccurrencesCardId(highlight.cardId) : undefined;
-  // Choosing another word closes the drawer and the highlight: they list the previous word's
+  // Choosing another word closes the panel and the highlight: they list the previous word's
   // occurrences.
   const wordKey = selectedWord ? `${selectedWord.verse}:${selectedWord.index}` : undefined;
   const shownWordKey = useRef(wordKey);
@@ -236,19 +236,19 @@ export function ExegeticalDictionaryPanel() {
     if (isListing) showProjectText();
   }, [wordKey, isListing, showProjectText]);
   return (
-    <div className="tw:relative tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
+    <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       {selectedWord && <VerseWords selected={selectedWord} />}
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-3">
         <SelectedWord selected={selectedWord} />
       </div>
       {listed && (
-        <TabDrawer
+        <HighlightPanel
           title={occurrencesTitle(listed.lemmaId, listed.sense)}
           actions={<ScopeToggle />}
           onClose={showProjectText}
         >
           <OccurrenceList lemmaId={listed.lemmaId} sense={listed.sense} />
-        </TabDrawer>
+        </HighlightPanel>
       )}
     </div>
   );

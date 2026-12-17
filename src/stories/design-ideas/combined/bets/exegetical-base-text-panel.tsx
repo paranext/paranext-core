@@ -10,6 +10,10 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from 'platform-bible-react';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -24,15 +28,29 @@ const STRINGS = {
   sampleNote: 'Sample data: Genesis 1:1–5',
 };
 
-/** The Base or Model pill beside a text's name, with what the label means as its tooltip. */
+/**
+ * The Base or Model pill beside a text's name. Its tooltip, to the right, says what the label
+ * means, in the words of the model text panel's empty state.
+ */
 export function TextLabel({ kind }: { kind: 'base' | 'model' }) {
   return (
-    <span
-      title={LABEL_TIPS[kind]}
-      className="tw:shrink-0 tw:cursor-default tw:rounded-full tw:border tw:px-2 tw:text-[11px] tw:leading-[1.4] tw:font-semibold tw:tracking-[.02em] tw:whitespace-nowrap tw:text-muted-foreground"
-    >
-      {kind === 'base' ? STRINGS.base : STRINGS.model}
-    </span>
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            // Focusable, so the tooltip also opens from the keyboard.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            className="tw:shrink-0 tw:cursor-default tw:rounded-full tw:border tw:px-2 tw:text-[11px] tw:leading-[1.4] tw:font-semibold tw:tracking-[.02em] tw:whitespace-nowrap tw:text-muted-foreground"
+          >
+            {kind === 'base' ? STRINGS.base : STRINGS.model}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="tw:max-w-72">
+          {LABEL_TIPS[kind]}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
