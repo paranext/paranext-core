@@ -13,14 +13,9 @@ import { Badge, Button } from 'platform-bible-react';
 import { formatScrRef, LanguageStrings } from 'platform-bible-utils';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { DefinitionText, EntryLinkClickHandler } from '../dictionary/definition-text.component';
-import { libraryString, LibraryStringName } from '../../utils/library-ui.utils';
+import { libraryCountString, libraryString, LibraryStringName } from '../../utils/library-ui.utils';
+import { DOMAIN_KIND_CLASSES } from '../../utils/domain-label.utils';
 import { groupOccurrences } from '../../utils/occurrence-groups.utils';
-
-/** Domain links are coloured by kind, so lexical and contextual domains can be told apart */
-const DOMAIN_KIND_CLASSES: { [kind in LibraryDomainKind]: string } = {
-  lexical: 'tw:text-green-700 tw:dark:text-green-400',
-  contextual: 'tw:text-purple-700 tw:dark:text-purple-400',
-};
 
 /** A list of lemmas longer than this is folded behind a link */
 const LONG_LEMMA_LIST = 6;
@@ -164,7 +159,7 @@ function OccurrenceList({
   return (
     <div>
       <FoldButton isOpen={isOpen} onToggle={() => setIsOpen(!isOpen)}>
-        {libraryString(localizedStrings, 'occurrences', { count: meaning.occurrenceCount })}
+        {libraryCountString(localizedStrings, 'occurrences', meaning.occurrenceCount)}
       </FoldButton>
       {isOpen && (
         <div className="tw:ps-5 tw:text-sm">
@@ -638,9 +633,11 @@ export function LibraryMeaningCard({
               isOpen={areContextualMeaningsOpen}
               onToggle={() => setAreContextualMeaningsOpen(!areContextualMeaningsOpen)}
             >
-              {libraryString(localizedStrings, 'contextualMeanings', {
-                count: contextualMeanings.length,
-              })}
+              {libraryCountString(
+                localizedStrings,
+                'contextualMeanings',
+                contextualMeanings.length,
+              )}
             </FoldButton>
             {areContextualMeaningsOpen && renderContextualMeanings(contextualMeanings)}
           </div>

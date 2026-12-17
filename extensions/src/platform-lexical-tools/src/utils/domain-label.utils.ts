@@ -1,3 +1,11 @@
+import type { LibraryDomainKind } from 'platform-lexical-tools';
+
+/** Domains are coloured by kind wherever they are shown, so lexical and contextual can be told apart */
+export const DOMAIN_KIND_CLASSES: { [kind in LibraryDomainKind]: string } = {
+  lexical: 'tw:text-green-700 tw:dark:text-green-400',
+  contextual: 'tw:text-purple-700 tw:dark:text-purple-400',
+};
+
 /** The characters an uncoded contextual domain's label may begin or end with: spaces and `…` */
 export const CONTEXTUAL_DOMAIN_LABEL_EDGE = ' …';
 

@@ -35,6 +35,9 @@ const STRINGS = {
   '%platformLexicalTools_library_noSeparateEntry%': '{lemma} has no separate entry',
   '%platformLexicalTools_library_noPackage%': 'The dictionary is not installed.',
   '%platformLexicalTools_library_occurrences%': '{count} occurrences',
+  '%platformLexicalTools_library_occurrences_one%': '{count} occurrence',
+  '%platformLexicalTools_library_contextualMeanings_one%': '{count} meaning in context',
+  '%platformLexicalTools_library_domainMeaningCount_one%': '{count} meaning',
   '%platformLexicalTools_library_showSubdomains%': 'Show the domains under {domain}',
   '%platformLexicalTools_library_hideSubdomains%': 'Hide the domains under {domain}',
   '%platformLexicalTools_library_filterPlaceholder%': 'Find a lemma',
@@ -357,6 +360,27 @@ describe('Library', () => {
     expect(screen.getByText('אחז חֶרֶב').closest('[lang]')).toHaveAttribute('lang', 'hbo');
   });
 
+  it('counts one occurrence and one meaning in context in the singular', async () => {
+    const [fatherMeaning, ...otherMeanings] = FATHER.forms[0].meanings;
+    const father: LibraryEntry = {
+      ...FATHER,
+      forms: [
+        {
+          ...FATHER.forms[0],
+          meanings: [
+            { ...fatherMeaning, contextualMeanings: fatherMeaning.contextualMeanings.slice(0, 1) },
+            ...otherMeanings,
+          ],
+        },
+      ],
+    };
+    renderLibrary({ getEntry: vi.fn(async () => father) });
+
+    expect(await screen.findByText('1 meaning in context')).toBeInTheDocument();
+    expect(screen.getAllByText('1 occurrence').length).toBeGreaterThan(0);
+    expect(screen.queryByText('1 occurrences')).not.toBeInTheDocument();
+  });
+
   it('colours lexical domains green and contextual domains purple', async () => {
     renderLibrary({ getEntry: vi.fn(async () => FATHER) });
 
@@ -467,7 +491,7 @@ describe('Library', () => {
     const { props } = renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
     const card = (await screen.findByText('ancestor')).closest('[data-meaning-id]');
     if (!(card instanceof HTMLElement)) throw new Error('No card for "ancestor"');
-    fireEvent.click(within(card).getByRole('button', { name: '1 occurrences' }));
+    fireEvent.click(within(card).getByRole('button', { name: '1 occurrence' }));
     fireEvent.click(within(card).getByRole('button', { name: /Genesis 2:24|GEN 2:24/ }));
     expect(props.onSelectOccurrence).toHaveBeenCalledWith(
       { book: 'GEN', chapterNum: 2, verseNum: 24 },
@@ -653,7 +677,10 @@ describe('Library', () => {
     it('shows a domain picked in an entry under All entries, as a filter that can be removed', async () => {
       const { props } = renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
       fireEvent.click(await screen.findByRole('button', { name: 'Family' }));
-      expect(await screen.findByRole('heading', { name: 'Family' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Family' })).toHaveClass(
+        'tw:text-green-700',
+      );
+      expect(screen.getByRole('button', { name: 'Events' })).toHaveClass('tw:text-green-700');
       expect(screen.getByRole('button', { name: 'All entries' })).toHaveAttribute(
         'aria-pressed',
         'true',
@@ -770,8 +797,12 @@ describe('Library', () => {
       );
       expect(screen.queryByText('Lexical domains')).not.toBeInTheDocument();
 
+      // Coloured by kind, as in an entry
+      expect(screen.getByText('Kinship')).toHaveClass('tw:text-purple-700');
       fireEvent.click(screen.getByRole('button', { name: /Kinship/ }));
-      expect(await screen.findByRole('heading', { name: 'Kinship' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Kinship' })).toHaveClass(
+        'tw:text-purple-700',
+      );
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(await screen.findByText('Contextual domains')).toBeInTheDocument();
       // The list is read once per lexicon

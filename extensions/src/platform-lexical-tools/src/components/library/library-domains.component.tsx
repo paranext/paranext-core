@@ -10,7 +10,8 @@ import type {
 } from 'platform-lexical-tools';
 import { Button, SearchBar, Skeleton, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
 import { LanguageStrings } from 'platform-bible-utils';
-import { libraryString, LibraryStringName } from '../../utils/library-ui.utils';
+import { libraryCountString, libraryString, LibraryStringName } from '../../utils/library-ui.utils';
+import { DOMAIN_KIND_CLASSES } from '../../utils/domain-label.utils';
 
 /** How far each level of a nested lexical domain is indented, in rem */
 const INDENT_PER_DEPTH = 1;
@@ -159,7 +160,7 @@ export function LibraryDomainList({
           className="tw:h-auto tw:min-w-0 tw:flex-1 tw:justify-between tw:gap-3 tw:px-2 tw:py-1 tw:text-start tw:font-normal"
           onClick={() => onSelectDomain(domain)}
         >
-          <span className="tw:truncate">{domain.label}</span>
+          <span className={`tw:truncate ${DOMAIN_KIND_CLASSES[domain.kind]}`}>{domain.label}</span>
           <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground">
             {domain.meaningCount}
           </span>
@@ -331,20 +332,22 @@ export function LibraryDomainMeaningList({
               {index < path.length - 1 ? (
                 <button
                   type="button"
-                  className="tw:cursor-pointer tw:text-muted-foreground tw:underline-offset-2 tw:hover:underline"
+                  className={`tw:cursor-pointer tw:underline-offset-2 tw:hover:underline ${DOMAIN_KIND_CLASSES[step.kind]}`}
                   onClick={() => onSelectDomain(step)}
                 >
                   {step.label}
                 </button>
               ) : (
-                <h2 className="tw:font-semibold">{step.label}</h2>
+                <h2 className={`tw:font-semibold ${DOMAIN_KIND_CLASSES[step.kind]}`}>
+                  {step.label}
+                </h2>
               )}
             </Fragment>
           ))}
         </nav>
         {page && (
           <div className="tw:text-sm tw:text-muted-foreground">
-            {text('domainMeaningCount', { count: total })}
+            {libraryCountString(localizedStrings, 'domainMeaningCount', total)}
           </div>
         )}
       </div>

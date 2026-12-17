@@ -63,6 +63,9 @@ const LIBRARY_STRING_NAMES = [
   'showSubdomains',
   'hideSubdomains',
   'clearDomainFilter',
+  'occurrences_one',
+  'contextualMeanings_one',
+  'domainMeaningCount_one',
 ] as const;
 
 export type LibraryStringName = (typeof LIBRARY_STRING_NAMES)[number];
@@ -102,4 +105,24 @@ export function libraryString(
     text,
     Object.fromEntries(Object.entries(replacements).map(([k, v]) => [k, String(v)])),
   );
+}
+
+/** The Library's counts, each with a `_one` form for a count of one */
+type LibraryCountName = 'occurrences' | 'contextualMeanings' | 'domainMeaningCount';
+
+/**
+ * Looks up one of the Library's counts ("{count} occurrences") and fills in the count, in the
+ * singular ("1 occurrence") for a count of one.
+ *
+ * @param localizedStrings - Strings resolved for {@link LIBRARY_LOCALIZED_STRING_KEYS}
+ * @param name - Which count
+ * @param count - The number to show
+ * @returns The localized text, or its key until the strings have loaded
+ */
+export function libraryCountString(
+  localizedStrings: LanguageStrings,
+  name: LibraryCountName,
+  count: number,
+): string {
+  return libraryString(localizedStrings, count === 1 ? `${name}_one` : name, { count });
 }
