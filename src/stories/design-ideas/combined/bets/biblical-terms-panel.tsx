@@ -9,9 +9,7 @@
  */
 import {
   Button,
-  DropdownMenu,
   DropdownMenuCheckboxItem,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -20,32 +18,23 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-  Input,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from 'platform-bible-react';
 import { includes } from 'platform-bible-utils';
 import {
   ArrowDown,
   ArrowUp,
-  Check,
-  ChevronDown,
   CircleCheck,
   CircleX,
-  EllipsisVertical,
+  ListTree,
   Maximize2,
   MessageSquare,
   Pencil,
-  Search,
   TextSearch,
-  X,
 } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -62,6 +51,12 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { HighlightPanel } from '../combined-highlight-panel.component';
+import {
+  EditFlyout,
+  FilterChoice,
+  ToolFilterBar,
+  useFilterHistory,
+} from '../combined-tool-filter-bar';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
   BIBLICAL_TERMS,
@@ -98,7 +93,6 @@ const STRINGS = {
   termsFilter: 'Terms filter',
   rangeFilter: 'Verses filter',
   listFilter: 'Biblical terms list',
-  clearFilters: 'Clear filters',
   viewOptions: 'Edit and view options',
   edit: 'Edit',
   view: 'View',
@@ -196,6 +190,9 @@ type ListFilters = { terms: TermsFilterId; range: RangeId; search: string };
 
 const FIRST_FILTERS: ListFilters = { terms: 'all', range: 'chapter', search: '' };
 
+const sameFilters = (a: ListFilters, b: ListFilters) =>
+  a.terms === b.terms && a.range === b.range && a.search === b.search;
+
 /** The text the find field searches for a term. */
 function findText(term: BiblicalTerm, snap: TermsSnapshot, findBy: FindById): string {
   if (findBy === 'term') return term.lemma;
@@ -214,45 +211,6 @@ function WithReason({ reason, children }: { reason: string | undefined; children
     <span className="tw:block" title={reason}>
       {children}
     </span>
-  );
-}
-
-/** A filter in the caption, as a small dropdown trigger: its value with a chevron. */
-function FilterChipTrigger({ name, value }: { name: string; value: string }) {
-  return (
-    <DropdownMenuTrigger asChild>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
-        aria-label={`${name}: ${value}`}
-      >
-        <span className="tw:truncate">{value}</span>
-        <ChevronDown className="tw:size-3 tw:shrink-0" />
-      </Button>
-    </DropdownMenuTrigger>
-  );
-}
-
-/** A choice in a caption filter: a check on the one in use, and a reason on one it can't be. */
-function FilterItem({
-  label,
-  isChecked,
-  disabledReason,
-  onSelect,
-}: {
-  label: string;
-  isChecked: boolean;
-  disabledReason?: string;
-  onSelect: () => void;
-}) {
-  return (
-    <WithReason reason={disabledReason}>
-      <DropdownMenuItem disabled={!!disabledReason} onSelect={onSelect}>
-        <Check className={`tw:size-4 ${isChecked ? '' : 'tw:invisible'}`} />
-        {label}
-      </DropdownMenuItem>
-    </WithReason>
   );
 }
 
@@ -593,7 +551,14 @@ export function BiblicalTermsPanel() {
   };
   const termActionsRef = useRef<TermActionHandlers | undefined>(undefined);
   const [occurrenceFilter, setOccurrenceFilter] = useState<OccurrenceFilter>('all');
-  const [filters, setFilters] = useState(FIRST_FILTERS);
+  // The filters, with every filter before them to step back through.
+  const {
+    filter: filters,
+    apply: applyFilters,
+    stepBack: stepBackFilters,
+    closeRow: closeFilterRow,
+    canGoBack,
+  } = useFilterHistory(FIRST_FILTERS, sameFilters);
   const [findBy, setFindBy] = useState<FindById>('gloss');
   const [comparativeNames, setComparativeNames] = useState<readonly string[]>([]);
   const [isComparativeOpen, setIsComparativeOpen] = useState(false);
@@ -613,8 +578,6 @@ export function BiblicalTermsPanel() {
     .filter((text): text is ComparativeText => !!text);
 
   const search = filters.search.trim().toLowerCase();
-  const isFiltered =
-    filters.terms !== FIRST_FILTERS.terms || filters.range !== FIRST_FILTERS.range || search !== '';
   const passesTermsFilter = (term: BiblicalTerm) => {
     const counts = termCounts(snap, term, verses);
     switch (filters.terms) {
@@ -825,141 +788,78 @@ export function BiblicalTermsPanel() {
     const { idPrefix } = rowProps(BIBLICAL_TERMS[0], isInFullScreen);
     return (
       <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground">
-        <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
-          {/* The caption: the terms filter, the range and the biblical terms list as dropdowns, and
-            Clear filters while they differ from the start. Narrow, it takes a row of its own. */}
-          <div
-            role="group"
-            aria-label={STRINGS.filters}
-            className="tw:flex tw:min-w-0 tw:items-center tw:gap-1"
-          >
-            <span className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
-              <DropdownMenu>
-                <FilterChipTrigger name={STRINGS.termsFilter} value={termsLabel} />
-                <DropdownMenuContent align="start">
-                  {TERMS_FILTERS.map((filter) => (
-                    <FilterItem
-                      key={filter.id}
-                      label={filter.label}
-                      isChecked={filters.terms === filter.id}
-                      onSelect={() => setFilters({ ...filters, terms: filter.id })}
-                    />
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
-                ·
-              </span>
-              <DropdownMenu>
-                <FilterChipTrigger name={STRINGS.rangeFilter} value={rangeLabel} />
-                <DropdownMenuContent align="start">
-                  {RANGES.map((range) => (
-                    <FilterItem
-                      key={range.id}
-                      label={range.label}
-                      isChecked={filters.range === range.id}
-                      disabledReason={range.disabledReason}
-                      onSelect={() => setFilters({ ...filters, range: range.id })}
-                    />
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
-                ·
-              </span>
-              <DropdownMenu>
-                <FilterChipTrigger name={STRINGS.listFilter} value={LISTS[0].label} />
-                <DropdownMenuContent align="start">
+        <ToolFilterBar
+          filter={{
+            name: STRINGS.termsFilter,
+            value: termsLabel,
+            choices: TERMS_FILTERS.map((filter) => (
+              <FilterChoice
+                key={filter.id}
+                isChecked={filters.terms === filter.id}
+                onSelect={() => applyFilters({ terms: filter.id })}
+              >
+                {filter.label}
+              </FilterChoice>
+            )),
+          }}
+          scope={{
+            name: STRINGS.rangeFilter,
+            value: rangeLabel,
+            choices: RANGES.map((range) => (
+              <FilterChoice
+                key={range.id}
+                isChecked={filters.range === range.id}
+                disabledReason={range.disabledReason}
+                onSelect={() => applyFilters({ range: range.id })}
+              >
+                {range.label}
+              </FilterChoice>
+            )),
+          }}
+          search={filters.search}
+          searchLabel={fill(STRINGS.find, { what: findByLabel })}
+          onSearch={(value) => applyFilters({ search: value })}
+          // Previous and Next term: select the term and highlight its occurrences.
+          steps={
+            isInFullScreen
+              ? undefined
+              : termSteps.map((step) => ({
+                  label: step.label,
+                  icon: step.icon,
+                  isDisabled: !shown[cursorIndex + step.by],
+                  disabledReason: step.disabledReason,
+                  onClick: () => stepTerm(step.by),
+                }))
+          }
+          viewOptionsLabel={STRINGS.viewOptions}
+          // Keep the words selected in the occurrences for Add rendering: a mouse-down on the
+          // button would otherwise clear them first.
+          keepsSelectionOnViewOptions
+          viewOptions={
+            <>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <ListTree className="tw:size-4" />
+                  {STRINGS.listFilter}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent collisionPadding={8}>
                   {LISTS.map((list) => (
-                    <FilterItem
+                    <FilterChoice
                       key={list.id}
-                      label={list.label}
                       isChecked={list.id === LISTS[0].id}
                       disabledReason={list.disabledReason}
                       onSelect={() => {}}
-                    />
+                    >
+                      {list.label}
+                    </FilterChoice>
                   ))}
                   <DropdownMenuSeparator />
                   <WithReason reason={STRINGS.notInSketch}>
                     <DropdownMenuItem disabled>{STRINGS.openList}</DropdownMenuItem>
                   </WithReason>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {isFiltered && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="tw:size-6 tw:shrink-0"
-                      aria-label={STRINGS.clearFilters}
-                      onClick={() => setFilters(FIRST_FILTERS)}
-                    >
-                      <X className="tw:size-3.5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{STRINGS.clearFilters}</TooltipContent>
-                </Tooltip>
-              )}
-            </span>
-          </div>
-          <div className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
-            <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
-            <Input
-              className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
-              placeholder={fill(STRINGS.find, { what: findByLabel })}
-              aria-label={fill(STRINGS.find, { what: findByLabel })}
-              title={fill(STRINGS.find, { what: findByLabel })}
-              value={filters.search}
-              onChange={(event) => setFilters({ ...filters, search: event.target.value })}
-            />
-          </div>
-          <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
-            {/* Previous and Next term: select the term and highlight its occurrences. */}
-            {!isInFullScreen &&
-              termSteps.map((step) => {
-                const isDisabled = !shown[cursorIndex + step.by];
-                return (
-                  // A disabled button gets no pointer events, so the span carries its tooltip.
-                  <span
-                    key={step.by}
-                    className="tw:inline-flex"
-                    title={isDisabled ? step.disabledReason : step.label}
-                  >
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="tw:size-7"
-                      aria-label={step.label}
-                      disabled={isDisabled}
-                      onClick={() => stepTerm(step.by)}
-                    >
-                      {step.icon}
-                    </Button>
-                  </span>
-                );
-              })}
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="tw:size-8"
-                      aria-label={STRINGS.viewOptions}
-                      // Keep the words selected in the occurrences for Add rendering: a mouse-down
-                      // on the button would otherwise clear them first.
-                      onMouseDown={(event) => event.preventDefault()}
-                    >
-                      <EllipsisVertical />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent>{STRINGS.viewOptions}</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end">
-                <DropdownMenuLabel>{STRINGS.edit}</DropdownMenuLabel>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <EditFlyout>
                 <WithReason reason={snap.canUndo ? undefined : STRINGS.nothingToUndo}>
                   <DropdownMenuItem disabled={!snap.canUndo} onSelect={termsStore.undo}>
                     {STRINGS.undo}
@@ -970,57 +870,58 @@ export function BiblicalTermsPanel() {
                     {STRINGS.redo}
                   </DropdownMenuItem>
                 </WithReason>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
-                {!isInFullScreen && (
-                  <DropdownMenuItem onSelect={() => setIsFullScreen(true)}>
-                    <Maximize2 className="tw:size-4" />
-                    {STRINGS.fullScreen}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onSelect={() => setIsComparativeOpen(true)}>
-                  {STRINGS.comparativeTexts}
+              </EditFlyout>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
+              {!isInFullScreen && (
+                <DropdownMenuItem onSelect={() => setIsFullScreen(true)}>
+                  <Maximize2 className="tw:size-4" />
+                  {STRINGS.fullScreen}
                 </DropdownMenuItem>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <TextSearch className="tw:size-4" />
-                    {STRINGS.findBy}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    <DropdownMenuRadioGroup
-                      value={findBy}
-                      onValueChange={(value) =>
-                        setFindBy(FIND_BY.find((option) => option.id === value)?.id ?? 'gloss')
-                      }
-                    >
-                      {FIND_BY.map((option) => (
-                        <DropdownMenuRadioItem key={option.id} value={option.id}>
-                          {option.label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuCheckboxItem
-                  checked={isTransliterated}
-                  onCheckedChange={(checked) => setIsTransliterated(checked === true)}
-                >
-                  {STRINGS.transliterate}
-                </DropdownMenuCheckboxItem>
-                <DropdownMenuCheckboxItem
-                  checked={isDefinitionShown}
-                  onCheckedChange={(checked) => setIsDefinitionShown(checked === true)}
-                >
-                  {STRINGS.showDefinition}
-                </DropdownMenuCheckboxItem>
-                {notInSketchItem(STRINGS.showSpaces)}
-                {notInSketchItem(STRINGS.showDomains)}
-                {notInSketchItem(STRINGS.alwaysAllOccurrences)}
-                {notInSketchItem(STRINGS.glossLanguage)}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
+              )}
+              <DropdownMenuItem onSelect={() => setIsComparativeOpen(true)}>
+                {STRINGS.comparativeTexts}
+              </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <TextSearch className="tw:size-4" />
+                  {STRINGS.findBy}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={findBy}
+                    onValueChange={(value) =>
+                      setFindBy(FIND_BY.find((option) => option.id === value)?.id ?? 'gloss')
+                    }
+                  >
+                    {FIND_BY.map((option) => (
+                      <DropdownMenuRadioItem key={option.id} value={option.id}>
+                        {option.label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuCheckboxItem
+                checked={isTransliterated}
+                onCheckedChange={(checked) => setIsTransliterated(checked === true)}
+              >
+                {STRINGS.transliterate}
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                checked={isDefinitionShown}
+                onCheckedChange={(checked) => setIsDefinitionShown(checked === true)}
+              >
+                {STRINGS.showDefinition}
+              </DropdownMenuCheckboxItem>
+              {notInSketchItem(STRINGS.showSpaces)}
+              {notInSketchItem(STRINGS.showDomains)}
+              {notInSketchItem(STRINGS.alwaysAllOccurrences)}
+              {notInSketchItem(STRINGS.glossLanguage)}
+            </>
+          }
+          history={{ canGoBack, onBack: stepBackFilters, onCloseRow: closeFilterRow }}
+        />
         {!asTable && shown.length > 0 && (
           <div
             aria-hidden
@@ -1039,9 +940,6 @@ export function BiblicalTermsPanel() {
         {shown.length === 0 && (
           <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:items-center tw:gap-2 tw:p-6 tw:text-center tw:text-muted-foreground">
             <p>{STRINGS.noMatches}</p>
-            <Button variant="outline" size="sm" onClick={() => setFilters(FIRST_FILTERS)}>
-              {STRINGS.clearFilters}
-            </Button>
           </div>
         )}
         {shown.length > 0 && asTable && (

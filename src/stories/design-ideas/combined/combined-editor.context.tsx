@@ -292,6 +292,8 @@ type CombinedEditorState = {
    * `tab`, the rc-dock tab to add (see `toRcDockTab` in `current-app-shell`).
    */
   placeTab: (tabId: string, tab: unknown, placement: TabPlacement) => void;
+  /** Closes a dock tab, by its id, as its own close button would. */
+  closeTab: (tabId: string) => void;
   /**
    * Listens for a title bar main menu command (see `CombinedBet.mainMenuItems`). Returns the
    * unsubscriber; use it from an effect.
@@ -331,7 +333,7 @@ export type DockHandle = {
   dockMove: (
     source: never,
     target: string | null,
-    direction: 'front' | 'float' | 'middle',
+    direction: 'front' | 'float' | 'middle' | 'remove',
     floatPosition?: { left: number; top: number; width: number; height: number },
   ) => void;
 };
@@ -465,6 +467,14 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
         height: placement.height,
       });
     /* eslint-enable no-null/no-null, no-type-assertion/no-type-assertion */
+  }, []);
+  const closeTab = useCallback((tabId: string) => {
+    const dock = dockRef.current;
+    const found = dock?.find(tabId);
+    // rc-dock's tab type is not exported in a form this file can name, so the found tab passes
+    // through as is; `remove` takes no target, which rc-dock's API spells `null`.
+    // eslint-disable-next-line no-null/no-null, no-type-assertion/no-type-assertion
+    if (dock && found) dock.dockMove(found as never, null, 'remove');
   }, []);
   const menuHandlersRef = useRef(new Map<string, Set<() => void>>());
   const onMainMenuCommand = useCallback((command: string, handler: () => void) => {
@@ -651,6 +661,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setVerseSpotlight,
       activateTab,
       placeTab,
+      closeTab,
       onMainMenuCommand,
       setMainMenuItems,
       mainMenuItemsByBet,
@@ -686,6 +697,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setVerseSpotlight,
       activateTab,
       placeTab,
+      closeTab,
       onMainMenuCommand,
       setMainMenuItems,
       mainMenuItemsByBet,

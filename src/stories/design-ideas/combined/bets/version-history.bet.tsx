@@ -78,6 +78,7 @@ const STRINGS = {
   menuNotes: 'Design story: opens the Version history tab, also after it was closed',
   versionsLabel: 'Versions',
   toolbarLabel: 'Version history toolbar',
+  closeTab: 'Close version history',
   showVersionsOf: 'Show versions of',
   chapterToggle: 'Chapter',
   bookToggle: 'Book',
@@ -280,6 +281,23 @@ function VersionRow({
     >
       <VersionSummary version={version} isSelected={shown === 'active'} />
     </div>
+  );
+}
+
+/** Closes the Version history tab: the ✕ at the right end of its toolbar, after the step buttons. */
+function CloseTabButton() {
+  const { closeTab } = useCombinedEditor();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="tw:size-7 tw:shrink-0"
+      aria-label={STRINGS.closeTab}
+      title={STRINGS.closeTab}
+      onClick={() => closeTab(TAB_ID)}
+    >
+      <X className="tw:size-4" />
+    </Button>
   );
 }
 
@@ -503,6 +521,7 @@ function VersionHistoryPanel() {
           <span className="tw:hidden tw:@min-[30rem]:inline">{STRINGS.openFullHistory}</span>
         </Button>
         {list.steps}
+        <CloseTabButton />
       </div>
       <ReadOnlyRoleLine />
       <VersionListBox
@@ -522,9 +541,10 @@ function VersionHistoryPanel() {
  * The full history: the versions, filtered by scope, person and date, on the left; the selected
  * version's change on the right. Narrower than 45rem, only the list shows; selecting a version
  * shows its change in its place, with a slim strip on the left holding Newer and Older version, and
- * clicking anywhere else on the strip (or Back) shows the list again.
+ * clicking anywhere else on the strip (or Back) shows the list again. As Power's tab, its toolbar
+ * ends with the tab's close button.
  */
-function VersionHistoryWindow() {
+function VersionHistoryWindow({ isTab = false }: { isTab?: boolean }) {
   const history = useHistoryState();
   const { location } = useCombinedEditor();
   const listed = listedVersions(history, location.chapter);
@@ -572,6 +592,7 @@ function VersionHistoryWindow() {
             </span>
           )}
           {list.steps}
+          {isTab && <CloseTabButton />}
         </div>
         {isFiltered && (
           <div
@@ -647,7 +668,7 @@ function FullHistoryDialog() {
 
 /** The tab shows the history as the window's interface mode has it. */
 function VersionHistoryTab() {
-  return useInterfaceMode() === 'power' ? <VersionHistoryWindow /> : <VersionHistoryPanel />;
+  return useInterfaceMode() === 'power' ? <VersionHistoryWindow isTab /> : <VersionHistoryPanel />;
 }
 
 // #endregion
@@ -659,7 +680,8 @@ const TAB: CurrentAppShellTab = {
   tabTitle: STRINGS.tabTitle,
   tabIconName: 'rotate-ccw-clock',
   tabTooltip: STRINGS.tabTitle,
-  isClosable: true,
+  // Closed from the ✕ at the end of its toolbar.
+  isClosable: false,
   content: <VersionHistoryTab />,
 };
 

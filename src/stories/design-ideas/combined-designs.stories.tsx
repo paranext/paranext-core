@@ -171,7 +171,7 @@ body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .d
 body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-tab .dock-tab-btn {
   flex: 1 1 auto;
 }
-/* The Version history tab keeps room for its icon and its close button. */
+/* The Version history tab keeps room for its icon. */
 body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-nav-list .dock-tab:has(> [id$='-tab-combined-version-history-tab']) {
   flex: 0 0 auto;
 }

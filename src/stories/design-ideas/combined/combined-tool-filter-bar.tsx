@@ -1,0 +1,334 @@
+/**
+ * The filter bar a tool's list shares with every other tool's: one row of `<filter> <scope><search>
+ * <up> <down> <view options>`, and below it, after any filter change, a row that steps back through
+ * the earlier filters one at a time.
+ *
+ * - The filter narrows what is listed (which comments, which terms); the scope says where from
+ *   (verse, chapter, book). Both are small dropdowns with a check on the one in use.
+ * - The search applies what is typed after a pause, as one filter step.
+ * - Up and down step through the list; a tool that does not step leaves them out.
+ * - The view options (⋮) hold, in order: the tool's own choices that come first (such as which list
+ *   it shows), an Edit flyout (undo, redo, copy), then the view options under a View label.
+ *
+ * The back row closes with its ✕ and comes back with the next filter change; closing it keeps the
+ * history, so every earlier filter can still be stepped back to.
+ */
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+  Input,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from 'platform-bible-react';
+import { ArrowLeft, Check, ChevronDown, EllipsisVertical, Pencil, Search, X } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
+
+const STRINGS = {
+  filters: 'Filters',
+  filterChanged: 'Filter changed',
+  backToPreviousFilter: 'Back to previous filter',
+  closeBackRow: 'Close',
+  edit: 'Edit',
+};
+
+// #region Filter history
+
+/** A tool's filter, every filter before it (latest last), and whether the back row is closed. */
+export type FilterHistoryState<T> = {
+  current: T;
+  history: readonly T[];
+  isRowClosed?: boolean;
+};
+
+/** Changes the filter to `next`, keeping the one before; the back row shows again. */
+export function pushFilter<T>(
+  state: FilterHistoryState<T>,
+  next: T,
+  isSame: (a: T, b: T) => boolean,
+): FilterHistoryState<T> {
+  if (isSame(next, state.current)) return state;
+  return { current: next, history: [...state.history, state.current] };
+}
+
+/** Brings back the filter before the current one. */
+export function stepBackFilter<T>(state: FilterHistoryState<T>): FilterHistoryState<T> {
+  const previous = state.history.at(-1);
+  if (previous === undefined) return state;
+  return { ...state, current: previous, history: state.history.slice(0, -1) };
+}
+
+/**
+ * A tool's filter with its history. `isSame` must keep its identity across renders (a module-level
+ * function).
+ */
+export function useFilterHistory<T extends object>(first: T, isSame: (a: T, b: T) => boolean) {
+  const [state, setState] = useState<FilterHistoryState<T>>({ current: first, history: [] });
+  const apply = useCallback(
+    (patch: Partial<T>) =>
+      setState((current) => pushFilter(current, { ...current.current, ...patch }, isSame)),
+    [isSame],
+  );
+  const stepBack = useCallback(() => setState(stepBackFilter), []);
+  const closeRow = useCallback(
+    () => setState((current) => ({ ...current, isRowClosed: true })),
+    [],
+  );
+  return {
+    filter: state.current,
+    apply,
+    stepBack,
+    closeRow,
+    /** Whether the back row shows. */
+    canGoBack: state.history.length > 0 && !state.isRowClosed,
+    /** For a tool that changes its filter itself (and may step back for the user). */
+    setState,
+  };
+}
+
+// #endregion
+
+// #region The bar's parts
+
+/** A filter or scope dropdown: its value, and its choices as {@link FilterChoice}s. */
+export type ToolFilter = {
+  /** What it filters, for screen readers (its value is what shows). */
+  name: string;
+  value: string;
+  /** Read after the value, such as how many are listed. */
+  detail?: string;
+  choices: ReactNode;
+};
+
+/** Up or down in the list. */
+export type ToolStep = {
+  label: string;
+  icon: ReactNode;
+  isDisabled: boolean;
+  /** Why it can't step, in its tooltip while disabled. */
+  disabledReason: string;
+  onClick: () => void;
+};
+
+/** A choice in a filter or scope dropdown: a check on the one in use, a reason on one it can't be. */
+export function FilterChoice({
+  isChecked,
+  disabledReason,
+  onSelect,
+  children,
+}: {
+  isChecked: boolean;
+  disabledReason?: string;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  const item = (
+    <DropdownMenuItem disabled={!!disabledReason} onSelect={onSelect}>
+      <Check className={`tw:size-4 ${isChecked ? '' : 'tw:invisible'}`} />
+      {children}
+    </DropdownMenuItem>
+  );
+  if (!disabledReason) return item;
+  // A disabled item gets no pointer events, so the span carries its reason.
+  return (
+    <span title={disabledReason} className="tw:block">
+      {item}
+    </span>
+  );
+}
+
+/** The Edit flyout in the view options: undo, redo, copy and the like. */
+export function EditFlyout({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <Pencil className="tw:size-4" />
+        {STRINGS.edit}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent collisionPadding={8}>{children}</DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+function FilterDropdown({ filter }: { filter: ToolFilter }) {
+  const { name, value, detail, choices } = filter;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
+          aria-label={`${name}: ${value}${detail ? ` · ${detail}` : ''}`}
+        >
+          <span className="tw:truncate">{value}</span>
+          <ChevronDown className="tw:size-3 tw:shrink-0" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent collisionPadding={8} align="start">
+        {choices}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The search field: applies what is typed after a pause, as one filter step. */
+function SearchField({
+  search,
+  label,
+  onSearch,
+}: {
+  search: string;
+  label: string;
+  onSearch: (search: string) => void;
+}) {
+  const [value, setValue] = useState(search);
+  useEffect(() => setValue(search), [search]);
+  useEffect(() => {
+    if (value === search) return undefined;
+    const timer = window.setTimeout(() => onSearch(value), 400);
+    return () => window.clearTimeout(timer);
+    // Only typing starts the pause; a new `search` from elsewhere resets the field above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <div className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
+      <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
+      <Input
+        className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
+        placeholder={label}
+        aria-label={label}
+        title={label}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
+    </div>
+  );
+}
+
+// #endregion
+
+/** See the file's description. */
+export function ToolFilterBar({
+  filter,
+  scope,
+  search,
+  searchLabel,
+  onSearch,
+  steps,
+  viewOptionsLabel,
+  viewOptions,
+  keepsSelectionOnViewOptions = false,
+  history,
+}: {
+  filter: ToolFilter;
+  scope: ToolFilter;
+  search: string;
+  searchLabel: string;
+  onSearch: (search: string) => void;
+  /** Up and down; left out by a tool that does not step through its list. */
+  steps?: readonly ToolStep[];
+  viewOptionsLabel: string;
+  /** The ⋮ menu's items: see the file's description for their order. */
+  viewOptions: ReactNode;
+  /** Keeps a selection (such as words in the text) when the ⋮ button is pressed. */
+  keepsSelectionOnViewOptions?: boolean;
+  history: { canGoBack: boolean; onBack: () => void; onCloseRow: () => void };
+}) {
+  return (
+    <>
+      <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
+        {/* Narrow, the filter and scope take a row of their own. */}
+        <div
+          role="group"
+          aria-label={STRINGS.filters}
+          className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground"
+        >
+          <FilterDropdown filter={filter} />
+          <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
+            ·
+          </span>
+          <FilterDropdown filter={scope} />
+        </div>
+        <SearchField search={search} label={searchLabel} onSearch={onSearch} />
+        <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
+          {steps?.map((step) => (
+            // A disabled button gets no pointer events, so the span carries its tooltip.
+            <span
+              key={step.label}
+              className="tw:inline-flex"
+              title={step.isDisabled ? step.disabledReason : step.label}
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="tw:size-7"
+                aria-label={step.label}
+                disabled={step.isDisabled}
+                onClick={step.onClick}
+              >
+                {step.icon}
+              </Button>
+            </span>
+          ))}
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="tw:size-8"
+                    aria-label={viewOptionsLabel}
+                    onMouseDown={
+                      keepsSelectionOnViewOptions ? (event) => event.preventDefault() : undefined
+                    }
+                  >
+                    <EllipsisVertical />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{viewOptionsLabel}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent collisionPadding={8} align="end">
+              {viewOptions}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      {history.canGoBack && (
+        <div
+          role="status"
+          className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1 tw:text-xs"
+        >
+          <span className="tw:text-muted-foreground">{STRINGS.filterChanged}</span>
+          <Button
+            variant="link"
+            size="sm"
+            className="tw:h-auto tw:p-0 tw:text-xs"
+            onClick={history.onBack}
+          >
+            <ArrowLeft className="tw:size-3" />
+            {STRINGS.backToPreviousFilter}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="tw:ms-auto tw:size-6"
+            aria-label={STRINGS.closeBackRow}
+            title={STRINGS.closeBackRow}
+            onClick={history.onCloseRow}
+          >
+            <X className="tw:size-3.5" />
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}

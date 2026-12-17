@@ -17,8 +17,6 @@
  */
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -27,21 +25,11 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-  Input,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from 'platform-bible-react';
-import {
-  ArrowLeft,
-  ArrowUpDown,
-  Check,
-  ChevronDown,
-  EllipsisVertical,
-  Search,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, Check } from 'lucide-react';
 import {
   type ReactNode,
   useCallback,
@@ -53,6 +41,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { CombinedBet } from '../combined-bet.model';
+import {
+  EditFlyout,
+  FilterChoice,
+  pushFilter,
+  ToolFilterBar,
+  useFilterHistory,
+} from '../combined-tool-filter-bar';
 import {
   type CommentRequest,
   type CommentsReturnTo,
@@ -138,17 +133,12 @@ const STRINGS = {
   insertComment: 'Insert comment…',
   tabTitle: '%webView_legacyCommentManager_commentList_title%',
   tabTooltip: 'Comments (formerly called Notes)',
-  filters: 'Filters',
-  backToPreviousFilter: 'Back to previous filter',
-  filterChanged: 'Filter changed',
   versesFilter: 'Verses filter',
   commentsFilter: 'Comments filter',
   listedCount: (count: number) => `${count} listed`,
   conflicts: 'Conflicts',
-  clearFilters: 'Clear filters',
   search: 'Search comment content',
   viewOptions: 'View options',
-  edit: 'Edit',
   view: 'View',
   copyAll: 'Copy all comments',
   copySelected: 'Copy selected comment',
@@ -228,113 +218,44 @@ function iconLabel(thread: Thread, verses: readonly string[]) {
   return more > 0 ? `${text}  --- ${more} more comment(s) ---` : text;
 }
 
-/** A filter in the list's caption, as a small dropdown trigger: its value with a chevron. */
-function FilterChipTrigger({
-  name,
-  value,
-  detail,
-}: {
-  name: string;
-  value: string;
-  detail?: string;
-}) {
-  return (
-    <DropdownMenuTrigger asChild>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
-        aria-label={`${name}: ${value}${detail ? ` · ${detail}` : ''}`}
-      >
-        <span className="tw:truncate">{value}</span>
-        <ChevronDown className="tw:size-3 tw:shrink-0" />
-      </Button>
-    </DropdownMenuTrigger>
-  );
-}
-
-function IconButton({
-  label,
-  onClick,
-  className = '',
-  variant = 'ghost',
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  className?: string;
-  variant?: 'ghost' | 'outline';
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant={variant}
-          size="icon"
-          className={`tw:size-8 ${className}`}
-          aria-label={label}
-          onClick={onClick}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** The search field: applies what is typed after a pause, as one filter step. */
-function SearchBox({ search, onSearch }: { search: string; onSearch: (search: string) => void }) {
-  const [value, setValue] = useState(search);
-  useEffect(() => setValue(search), [search]);
-  useEffect(() => {
-    if (value === search) return undefined;
-    const timer = window.setTimeout(() => onSearch(value), 400);
-    return () => window.clearTimeout(timer);
-    // Only typing starts the pause; a new `search` from elsewhere resets the field above.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  return (
-    <div className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
-      <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
-      <Input
-        className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
-        placeholder={STRINGS.search}
-        aria-label={STRINGS.search}
-        title={STRINGS.search}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
-    </div>
-  );
-}
-
 /**
  * The Comments tab's warning dot while comments are unsaved. The tab's title is the app's own
- * (plain text), so the dot is put into its header from here.
+ * (plain text), so the dot is put over the top right of its icon from here, taking no room.
  */
 function UnsavedTabDot({ count }: { count: number }) {
-  const [header, setHeader] = useState<Element>();
+  const [icon, setIcon] = useState<HTMLElement>();
   useEffect(() => {
     if (count === 0) return undefined;
     const find = () =>
-      setHeader(document.querySelector(`[data-tab-header-id="${COMMENTS_TAB_ID}"]`) ?? undefined);
+      setIcon(
+        document.querySelector<HTMLElement>(
+          `[data-tab-header-id="${COMMENTS_TAB_ID}"] .tab-lucide-icon`,
+        ) ?? undefined,
+      );
     find();
-    // The dock redraws its tab headers when tabs move; find the header again when it does.
+    // The dock redraws its tab headers when tabs move; find the icon again when it does.
     const observer = new MutationObserver(find);
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [count]);
-  if (count === 0 || !header) return undefined;
+  // The dot is placed against the icon's box.
+  useEffect(() => {
+    if (count === 0 || !icon) return undefined;
+    const { position } = icon.style;
+    icon.style.position = 'relative';
+    return () => {
+      icon.style.position = position;
+    };
+  }, [count, icon]);
+  if (count === 0 || !icon) return undefined;
   return createPortal(
     <span
       role="img"
       aria-label={STRINGS.unsavedTab(count)}
       title={STRINGS.unsavedTab(count)}
-      className="tw:ms-1 tw:inline-block tw:size-2 tw:shrink-0 tw:rounded-full tw:bg-warning"
+      className="tw:pointer-events-auto tw:absolute tw:-end-1 tw:-top-1 tw:size-2 tw:rounded-full tw:bg-warning tw:ring-2 tw:ring-background"
     />,
-    header,
+    icon,
   );
 }
 
@@ -461,9 +382,11 @@ function newCommentThread(anchor: CommentAnchor, tagId: number, verseText: strin
 /** What the Comments tab draws, and the handlers it calls, from {@link CommentsController}. */
 type ListView = {
   filter: ListFilter;
-  /** Whether a filter change can be undone ("Back to previous filter"). */
+  /** Whether the row to step back through earlier filters ("Back to previous filter") shows. */
   canRestoreFilter: boolean;
   restoreFilter: () => void;
+  /** Closes that row until the filter changes again. */
+  closeRestoreFilter: () => void;
   applyFilter: (patch: Partial<ListFilter>) => void;
   sort: SortOrder;
   setSort: (sort: SortOrder) => void;
@@ -541,11 +464,15 @@ function CommentsController() {
     setEditorActions,
   } = useCombinedEditor();
   const [threads, setThreads] = useState<Thread[]>(sampleThreads);
-  // The filter, and the one before its last change while that change can still be undone.
-  const [filters, setFilters] = useState<{ current: ListFilter; previous?: ListFilter }>({
-    current: FIRST_FILTER,
-  });
-  const filter = filters.current;
+  // The filter, with every filter before it to step back through.
+  const {
+    filter,
+    apply: applyFilter,
+    stepBack: stepBackFilter,
+    closeRow: closeFilterRow,
+    canGoBack: canGoBackFilter,
+    setState: setFilters,
+  } = useFilterHistory(FIRST_FILTER, sameFilter);
   const [sort, setSort] = useState<SortOrder>('verse');
   const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({});
   /**
@@ -709,17 +636,6 @@ function CommentsController() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location]);
 
-  /**
-   * Changes the filter; the one before can be brought back once. Changing it back to that one by
-   * hand leaves nothing to go back to.
-   */
-  const applyFilter = (patch: Partial<ListFilter>) =>
-    setFilters(({ current, previous }) => {
-      const next = { ...current, ...patch };
-      if (sameFilter(next, current)) return { current, previous };
-      if (previous && sameFilter(next, previous)) return { current: next };
-      return { current: next, previous: current };
-    });
   const setDraft = (threadId: string, draft: ReplyDraft | undefined) =>
     setDrafts((current) => {
       const next = { ...current };
@@ -1353,16 +1269,15 @@ function CommentsController() {
     if (!isNewUnsaved || isUnsavedFilter) return;
     setListPin(undefined);
     setReturnTo(undefined);
-    setFilters(({ current }) => ({
-      current: { notes: UNSAVED_NOTES, verses: 'all', search: '' },
-      previous: current,
-    }));
-  }, [unsavedCount, isUnsavedFilter]);
+    setFilters((state) =>
+      pushFilter(state, { notes: UNSAVED_NOTES, verses: 'all', search: '' }, sameFilter),
+    );
+  }, [unsavedCount, isUnsavedFilter, setFilters]);
   // The last unsaved comment saved or cancelled: the list goes back to the filter before.
   useEffect(() => {
     if (unsavedCount > 0 || !isUnsavedFilter) return;
-    setFilters(({ previous }) => ({ current: previous ?? FIRST_FILTER }));
-  }, [unsavedCount, isUnsavedFilter]);
+    stepBackFilter();
+  }, [unsavedCount, isUnsavedFilter, stepBackFilter]);
 
   /** Moving on in the list (filters, sort, another thread) drops the way back. */
   const movingOn =
@@ -1374,12 +1289,13 @@ function CommentsController() {
   // The tab draws the list from this; its handlers run against the state of this render.
   const view: ListView = {
     filter,
-    canRestoreFilter: !!filters.previous,
+    canRestoreFilter: canGoBackFilter,
     // Changing the filter by hand lets the list follow the editor again.
     restoreFilter: movingOn(() => {
       setListPin(undefined);
-      setFilters(({ current, previous }) => ({ current: previous ?? current }));
+      stepBackFilter();
     }),
+    closeRestoreFilter: closeFilterRow,
     applyFilter: movingOn((patch: Partial<ListFilter>) => {
       setListPin(undefined);
       applyFilter(patch);
@@ -1514,6 +1430,7 @@ function CommentsListPanel() {
     filter,
     canRestoreFilter,
     restoreFilter,
+    closeRestoreFilter,
     applyFilter,
     sort,
     setSort,
@@ -1547,104 +1464,66 @@ function CommentsListPanel() {
       ref={panelRef}
       className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground"
     >
-      <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
-        {/* The caption: the verses and comments filters as dropdowns, and Clear filters while
-            they differ from the start. Narrow, it takes a row of its own. */}
-        <div
-          role="group"
-          aria-label={STRINGS.filters}
-          className="tw:flex tw:min-w-0 tw:items-center tw:gap-1"
-        >
-          <span className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
-            <DropdownMenu>
-              <FilterChipTrigger name={STRINGS.versesFilter} value={versesLabel} />
-              <DropdownMenuContent collisionPadding={8} align="start">
-                {VERSES_SCOPES.map((scope) => (
-                  <DropdownMenuItem
-                    key={scope.id}
-                    onSelect={() => applyFilter({ verses: scope.id })}
-                  >
-                    <Check
-                      className={`tw:size-4 ${filter.verses === scope.id ? '' : 'tw:invisible'}`}
-                    />
-                    {scope.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <span className="tw:shrink-0 tw:px-0.5" aria-hidden>
-              ·
-            </span>
-            <DropdownMenu>
-              <FilterChipTrigger
-                name={STRINGS.commentsFilter}
-                value={notesChipLabel(filter.notes)}
-                detail={STRINGS.listedCount(listed.length)}
-              />
-              <DropdownMenuContent collisionPadding={8} align="start">
-                {PRESETS.filter(
-                  (preset) => preset.id !== 'unsaved' || unsavedCount > 0 || isUnsavedShown,
-                ).map((preset) =>
-                  notesItem({ kind: 'preset', id: preset.id }, preset.label, preset.id),
-                )}
-                <DropdownMenuSeparator />
-                {PROJECT_TAGS.map((tag) =>
-                  notesItem(
-                    { kind: 'tag', tagId: tag.id },
-                    <>
-                      <TagIcon tag={tag} />
-                      {tag.name}
-                    </>,
-                    `tag-${tag.id}`,
-                  ),
-                )}
-                {notesItem(
-                  { kind: 'conflicts' },
+      <ToolFilterBar
+        filter={{
+          name: STRINGS.commentsFilter,
+          value: notesChipLabel(filter.notes),
+          detail: STRINGS.listedCount(listed.length),
+          choices: (
+            <>
+              {PRESETS.filter(
+                (preset) => preset.id !== 'unsaved' || unsavedCount > 0 || isUnsavedShown,
+              ).map((preset) =>
+                notesItem({ kind: 'preset', id: preset.id }, preset.label, preset.id),
+              )}
+              <DropdownMenuSeparator />
+              {PROJECT_TAGS.map((tag) =>
+                notesItem(
+                  { kind: 'tag', tagId: tag.id },
                   <>
-                    <TagIcon tag={tagOf(-1)} />
-                    {STRINGS.conflicts}
+                    <TagIcon tag={tag} />
+                    {tag.name}
                   </>,
-                  'conflicts',
-                )}
-                {filter.notes.kind === 'waiting' && (
-                  <>
-                    <DropdownMenuSeparator />
-                    {notesItem({ kind: 'waiting' }, WAITING_FILTER_NAME, 'waiting')}
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {!sameFilter(filter, FIRST_FILTER) && (
-              <IconButton
-                label={STRINGS.clearFilters}
-                className="tw:size-6 tw:shrink-0"
-                onClick={() => applyFilter(FIRST_FILTER)}
-              >
-                <X className="tw:size-3.5" />
-              </IconButton>
-            )}
-          </span>
-        </div>
-        <SearchBox search={filter.search} onSearch={(search) => applyFilter({ search })} />
-        <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="tw:size-8"
-                    aria-label={STRINGS.viewOptions}
-                  >
-                    <EllipsisVertical />
-                  </Button>
-                </DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent>{STRINGS.viewOptions}</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent collisionPadding={8} align="end">
-              <DropdownMenuLabel>{STRINGS.edit}</DropdownMenuLabel>
+                  `tag-${tag.id}`,
+                ),
+              )}
+              {notesItem(
+                { kind: 'conflicts' },
+                <>
+                  <TagIcon tag={tagOf(-1)} />
+                  {STRINGS.conflicts}
+                </>,
+                'conflicts',
+              )}
+              {filter.notes.kind === 'waiting' && (
+                <>
+                  <DropdownMenuSeparator />
+                  {notesItem({ kind: 'waiting' }, WAITING_FILTER_NAME, 'waiting')}
+                </>
+              )}
+            </>
+          ),
+        }}
+        scope={{
+          name: STRINGS.versesFilter,
+          value: versesLabel,
+          choices: VERSES_SCOPES.map((scope) => (
+            <FilterChoice
+              key={scope.id}
+              isChecked={filter.verses === scope.id}
+              onSelect={() => applyFilter({ verses: scope.id })}
+            >
+              {scope.label}
+            </FilterChoice>
+          )),
+        }}
+        search={filter.search}
+        searchLabel={STRINGS.search}
+        onSearch={(search) => applyFilter({ search })}
+        viewOptionsLabel={STRINGS.viewOptions}
+        viewOptions={
+          <>
+            <EditFlyout>
               <WithReason
                 reason={listed.length ? undefined : STRINGS.noCommentsListed}
                 className="tw:block"
@@ -1664,50 +1543,37 @@ function CommentsListPanel() {
                   {STRINGS.copySelected}
                 </DropdownMenuItem>
               </WithReason>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <ArrowUpDown className="tw:size-4" />
-                  {STRINGS.sort}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent collisionPadding={8}>
-                  <DropdownMenuRadioGroup
-                    value={sort}
-                    onValueChange={(value) =>
-                      setSort(SORTS.find((option) => option.id === value)?.id ?? 'verse')
-                    }
-                  >
-                    {SORTS.map((option) => (
-                      <DropdownMenuRadioItem key={option.id} value={option.id}>
-                        {option.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-      {/* After a filter change, a row like the waiting one below brings the filter back. */}
-      {canRestoreFilter && (
-        <div
-          role="status"
-          className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1 tw:text-xs"
-        >
-          <span className="tw:text-muted-foreground">{STRINGS.filterChanged}</span>
-          <Button
-            variant="link"
-            size="sm"
-            className="tw:h-auto tw:p-0 tw:text-xs"
-            onClick={restoreFilter}
-          >
-            <ArrowLeft className="tw:size-3" />
-            {STRINGS.backToPreviousFilter}
-          </Button>
-        </div>
-      )}
+            </EditFlyout>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{STRINGS.view}</DropdownMenuLabel>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <ArrowUpDown className="tw:size-4" />
+                {STRINGS.sort}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent collisionPadding={8}>
+                <DropdownMenuRadioGroup
+                  value={sort}
+                  onValueChange={(value) =>
+                    setSort(SORTS.find((option) => option.id === value)?.id ?? 'verse')
+                  }
+                >
+                  {SORTS.map((option) => (
+                    <DropdownMenuRadioItem key={option.id} value={option.id}>
+                      {option.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          </>
+        }
+        history={{
+          canGoBack: canRestoreFilter,
+          onBack: restoreFilter,
+          onCloseRow: closeRestoreFilter,
+        }}
+      />
       {waiting.length > 0 && filter.notes.kind !== 'waiting' && (
         <div className="tw:shrink-0 tw:border-b tw:px-3 tw:py-1">
           <Tooltip>

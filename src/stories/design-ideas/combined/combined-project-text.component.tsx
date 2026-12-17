@@ -491,9 +491,12 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   /** A verse of the draft, a direct child of the chapter's element, with its focus annotation. */
   const renderVerseSpan = (text: string, verse: number, paragraphMarker: string) => {
     // A verse dimmed by a highlight or a spotlight shows undimmed under the pointer.
-    const isUndimmedOnHover =
-      isSpotlightDimmed(verse) ||
-      (!!highlight && !highlight.matches.some((match) => match.verse === verse));
+    const hasMatch = !!highlight?.matches.some((match) => match.verse === verse);
+    const isUndimmedOnHover = isSpotlightDimmed(verse) || (!!highlight && !hasMatch);
+    // With a match selected (an occurrence or a result clicked), the other verses with matches
+    // turn grey, keeping their matches' yellow, and show in full under the pointer.
+    const isOtherMatchVerse =
+      hasMatch && !!selectedMatch && selectedMatch.verse !== verse && !isDimmedVerse(verse, focus);
     const isDimmed = isDimmedVerse(verse, focus) || isUndimmedOnHover;
     const isOutsideRange = !isInRange(verse, focus);
     const highlightMarks: VerseMark[] = (highlight?.matches ?? []).flatMap((match) =>
@@ -522,7 +525,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
             isDimmed
               ? `tw:opacity-50 tw:transition-opacity ${focus?.isUndimmedOnHover || isUndimmedOnHover ? 'tw:hover:opacity-100' : ''}`
               : 'tw:transition-opacity'
-          } ${isVerseEmphasised ? 'tw:rounded-sm tw:outline-2 tw:outline-offset-2 tw:outline-ring' : ''}`}
+          } ${isOtherMatchVerse ? 'tw:text-muted-foreground tw:hover:text-foreground' : ''} ${isVerseEmphasised ? 'tw:rounded-sm tw:outline-2 tw:outline-offset-2 tw:outline-ring' : ''}`}
         >
           {verse > 1 && (
             <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
