@@ -12,8 +12,7 @@
  *   with every verse of the chapter that has a match undimmed and its words marked, and the other
  *   verses dimmed, under a bar like a takeover's. Once a match is selected, only its verse is in
  *   full colour; the other matches' verses turn grey and keep their marks. The editor's current
- *   verse always shows in full. A term's or a sense's
- *   occurrences use this.
+ *   verse always shows in full. A term's or a sense's occurrences use this.
  * - **Takeover** ({@link EditorTakeover}): the editor shows other content in place of the project text
  *   — an earlier version — under a bar with a close button that brings the project text back.
  *
@@ -114,6 +113,10 @@ export type EditorBar = {
   title: ReactNode;
   /** Optional controls after the title, before Previous and Next. */
   actions?: ReactNode;
+  /** The bar's main action, such as Replace: a primary button in the bar's centre. */
+  center?: ReactNode;
+  /** Where the selection is, such as "2 of 30", right before Previous and Next. */
+  position?: ReactNode;
   /** Previous and Next at the bar's end, after the title and actions, as in the other bars. */
   previous?: TakeoverStep;
   next?: TakeoverStep;

@@ -109,7 +109,7 @@ function SenseCard({
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
         else showHighlight(occurrencesHighlight(lemmaId, sense, verses, selectedWord));
       }}
-      className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
+      className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} ${cardSelectionClassName(selection)}`}
     >
       <div className={isInVerse || possibleHere ? '' : 'tw:opacity-60'}>
         <div className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-2">

@@ -330,7 +330,7 @@ function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen, unsaved }: 
           onSelect(thread, isActive);
         }
       }}
-      className={`tw:cursor-pointer tw:border-b tw:px-3 tw:py-2 tw:outline-none tw:hover:bg-muted/50 tw:focus-visible:ring-1 tw:focus-visible:ring-ring ${cardSelectionClassName(selection, 'row')}`}
+      className={`tw:cursor-pointer tw:border-b tw:px-3 tw:py-2 tw:outline-none ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} tw:focus-visible:ring-1 tw:focus-visible:ring-ring ${cardSelectionClassName(selection, 'row')}`}
     >
       <ThreadHeader thread={thread}>
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-2 tw:whitespace-nowrap">

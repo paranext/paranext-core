@@ -80,10 +80,8 @@ const STRINGS = {
   replacedToast: (count: number) => `Replaced ${count} in ${COMBINED_BOOK} ${COMBINED_CHAPTER}`,
   tryLabel: 'Try:',
   resultCount: (count: number) => `${count} ${count === 1 ? 'result' : 'results'}`,
-  resultsFor: (total: number, query: string) =>
-    `${total} ${total === 1 ? 'result' : 'results'} for “${query}”`,
-  resultOfTotalFor: (index: number, total: number, query: string) =>
-    `${index + 1} of ${total} for “${query}”`,
+  resultsFor: 'Results for',
+  resultOfTotal: (index: number, total: number) => `${index + 1} of ${total}`,
   previousResult: 'Previous result',
   nextResult: 'Next result',
   noResults: 'No results',
@@ -211,7 +209,7 @@ function FindResultCard({
       type="button"
       aria-pressed={selection === 'active'}
       onClick={() => onSelect(match)}
-      className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start tw:hover:bg-muted/50 ${cardSelectionClassName(selection)}`}
+      className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} ${cardSelectionClassName(selection)}`}
     >
       <div className="tw:mb-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
         {verseRef(first, last)}
@@ -248,7 +246,6 @@ function FindBarReplaceButton({ onReplace }: { onReplace: () => void }) {
   const hasSelection = highlight?.owner === 'find' && highlight.selectedMatch !== undefined;
   return (
     <ReasonedButton
-      variant="outline"
       size="sm"
       className="tw:h-7 tw:shrink-0"
       onClick={onReplace}
@@ -319,26 +316,28 @@ function highlightPlan(results: readonly FindMatch[], text: readonly string[]): 
   return plan;
 }
 
-/** The bar's title: the search, and which result is selected. */
-function FindBarTitle({
-  query,
+/** The bar's title: "Results for" and the search, in the project text's font. */
+function FindBarTitle({ query }: { query: string }) {
+  return (
+    <span className="tw:flex tw:min-w-0 tw:items-baseline tw:gap-1.5">
+      <span className="tw:shrink-0 tw:font-normal">{STRINGS.resultsFor}</span>
+      <span className="tw:truncate tw:font-serif tw:text-base">{query}</span>
+    </span>
+  );
+}
+
+/** Which result is selected, "2 of 30", or how many there are while none is. */
+function FindBarPosition({
   total,
   resultOfMatch,
 }: {
-  query: string;
   total: number;
   resultOfMatch: readonly number[];
 }) {
   const { highlight } = useCombinedEditor();
   const selected = highlight?.selectedMatch;
   const index = selected === undefined ? undefined : resultOfMatch[selected];
-  return (
-    <span className="tw:tabular-nums">
-      {index === undefined
-        ? STRINGS.resultsFor(total, query)
-        : STRINGS.resultOfTotalFor(index, total, query)}
-    </span>
-  );
+  return index === undefined ? STRINGS.resultCount(total) : STRINGS.resultOfTotal(index, total);
 }
 
 function CombinedFindPanel() {
@@ -425,12 +424,13 @@ function CombinedFindPanel() {
       matches: next.matches,
       selectedMatch:
         selectedResult === undefined ? undefined : next.firstMatchOfResult[selectedResult],
-      title: <FindBarTitle query={query} total={list.length} resultOfMatch={next.resultOfMatch} />,
+      title: <FindBarTitle query={query} />,
       openTab: { tabId: FIND_TAB_ID, label: STRINGS.tabTooltip },
-      actions:
+      center:
         mode === 'replace' ? (
           <FindBarReplaceButton onReplace={() => replaceRef.current()} />
         ) : undefined,
+      position: <FindBarPosition total={list.length} resultOfMatch={next.resultOfMatch} />,
       previous: { label: STRINGS.previousResult, onSelect: () => stepRef.current(-1) },
       next: { label: STRINGS.nextResult, onSelect: () => stepRef.current(1) },
     });

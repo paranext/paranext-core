@@ -82,7 +82,7 @@ const STRINGS = {
 };
 
 const ROW_CLASS =
-  'tw:block tw:w-full tw:rounded-md tw:px-2 tw:py-1.5 tw:text-start tw:hover:bg-muted/50 tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none';
+  'tw:block tw:w-full tw:rounded-md tw:px-2 tw:py-1.5 tw:text-start tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:outline-none';
 
 // #region filter row
 
@@ -220,7 +220,7 @@ function EntryButton({
       title={STRINGS.entryTitle}
       aria-pressed={selection === 'active'}
       onClick={() => onToggle(entry)}
-      className={`${ROW_CLASS} ${className} ${cardSelectionClassName(selection)}`}
+      className={`${ROW_CLASS} ${className} ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} ${cardSelectionClassName(selection)}`}
     >
       {children}
     </button>

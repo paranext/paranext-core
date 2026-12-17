@@ -896,13 +896,39 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
         <MatchSteps />
       </div>
     );
+  if (bar.center)
+    return (
+      <div className={BAR_CLASS_NAME}>
+        <BarEndButton ends={ends} />
+        <div className="tw:flex tw:min-w-0 tw:flex-1">
+          <BarTitle bar={bar} />
+        </div>
+        <div className="tw:shrink-0">{bar.center}</div>
+        <div className="tw:flex tw:flex-1 tw:items-center tw:justify-end tw:gap-2">
+          {bar.actions}
+          <BarPosition bar={bar} />
+          <BarSteps bar={bar} />
+        </div>
+      </div>
+    );
   return (
     <div className={BAR_CLASS_NAME}>
       <BarEndButton ends={ends} />
       <BarTitle bar={bar} />
       {bar.actions}
+      <BarPosition bar={bar} />
       <BarSteps bar={bar} />
     </div>
+  );
+}
+
+/** A bar's position, such as "2 of 30", styled as the occurrence bars' count. */
+function BarPosition({ bar }: { bar: EditorBar }) {
+  if (bar.position === undefined) return undefined;
+  return (
+    <span className="tw:hidden tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums tw:@min-[28rem]:inline">
+      {bar.position}
+    </span>
   );
 }
 
