@@ -27,7 +27,7 @@ import {
   Z_INDEX_NESTED_MODAL_BACKDROP,
 } from 'platform-bible-react';
 import { TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   type BiblicalTerm,
   findTerm,
@@ -243,6 +243,9 @@ function EditRenderingsContent({
   const [why, setWhy] = useState('');
   const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const renderingsRef = useRef<HTMLTextAreaElement>(null);
 
   const lines = toLines(renderingsText);
   const isRenderingsChanged = lines.join('\n') !== saved.join('\n');
@@ -269,6 +272,16 @@ function EditRenderingsContent({
       className="tw:max-h-[90vh] tw:max-w-[min(34rem,94vw)] tw:overflow-auto tw:sm:max-w-[min(34rem,94vw)]"
       showCloseButton={false}
       onInteractOutside={(event) => event.preventDefault()}
+      // Opened with a rendering added: the caret goes to Renderings with that rendering selected, to
+      // adjust it right away.
+      onOpenAutoFocus={(event) => {
+        const field = renderingsRef.current;
+        if (!addedRendering || !field) return;
+        event.preventDefault();
+        const end = field.value.length;
+        field.focus();
+        field.setSelectionRange(end - addedRendering.length, end);
+      }}
       onEscapeKeyDown={(event) => {
         event.preventDefault();
         requestClose();
@@ -317,6 +330,7 @@ function EditRenderingsContent({
           </span>
         </div>
         <Textarea
+          ref={renderingsRef}
           id="biblical-terms-edit-renderings"
           className="tw:min-h-24 tw:font-serif"
           value={renderingsText}
