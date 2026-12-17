@@ -93,9 +93,7 @@ function ChapterOccurrenceRow({
         aria-current={isSelected || undefined}
         onClick={() => selectHighlightMatch(index)}
         className={`tw:flex tw:w-full tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 tw:text-start ${
-          isSelected
-            ? 'tw:relative tw:bg-primary/10 tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
-            : 'tw:hover:bg-muted/50'
+          isSelected ? 'tw:bg-primary/10' : 'tw:hover:bg-muted/50'
         }`}
       >
         <span className={ROW_BODY_CLASS_NAME}>

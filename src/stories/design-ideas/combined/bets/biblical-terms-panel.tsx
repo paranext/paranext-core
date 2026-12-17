@@ -375,7 +375,7 @@ function NarrowTermRow({
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       className={`tw:grid tw:cursor-default tw:grid-cols-[52px_minmax(0,1fr)] tw:border-b tw:py-1.5 tw:ps-3 tw:pe-2.5 ${
-        cardSelectionClassName(selection) || 'tw:hover:bg-muted/50'
+        cardSelectionClassName(selection, 'row') || 'tw:hover:bg-muted/50'
       } ${isCursor ? CURSOR_RING : ''}`}
     >
       <span
@@ -474,7 +474,7 @@ function WideTermRow({
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       className={`tw:cursor-default tw:border-b ${
-        cardSelectionClassName(selection) ||
+        cardSelectionClassName(selection, 'row') ||
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
       } ${isCursor ? CURSOR_RING : ''}`}
     >

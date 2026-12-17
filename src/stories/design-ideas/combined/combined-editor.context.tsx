@@ -11,7 +11,8 @@
  * - **Highlight** ({@link EditorHighlight}): the editor keeps the project text, readable and editable,
  *   with every verse of the chapter that has a match undimmed and its words marked, and the other
  *   verses dimmed, under a bar like a takeover's. Once a match is selected, only its verse is in
- *   full colour; the other matches' verses turn grey and keep their marks. A term's or a sense's
+ *   full colour; the other matches' verses turn grey and keep their marks. The editor's current
+ *   verse always shows in full. A term's or a sense's
  *   occurrences use this.
  * - **Takeover** ({@link EditorTakeover}): the editor shows other content in place of the project text
  *   — an earlier version — under a bar with a close button that brings the project text back.
@@ -749,13 +750,19 @@ export function useCardSelection(owner: BetId, cardId: string): CardSelection {
 }
 
 /**
- * Card background for its selection state. Active: a primary tint with a primary bar on its start
- * edge, as Version history marks its selected version. Last: a muted background only, so the card
- * is findable again without looking selected.
+ * Background for a card's or row's selection state. Active: a primary tint; a `'row'` (an item of a
+ * straight list with no space between its items) also gets a primary bar on its start edge, as
+ * Version history marks its selected version. Last: a muted background only, so it is findable
+ * again without looking selected.
  */
-export function cardSelectionClassName(selection: CardSelection): string {
+export function cardSelectionClassName(
+  selection: CardSelection,
+  shape: 'card' | 'row' = 'card',
+): string {
   if (selection === 'active')
-    return 'tw:relative tw:bg-primary/10 tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary';
+    return shape === 'row'
+      ? 'tw:relative tw:bg-primary/10 tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
+      : 'tw:bg-primary/10';
   if (selection === 'last') return 'tw:bg-muted';
   return '';
 }

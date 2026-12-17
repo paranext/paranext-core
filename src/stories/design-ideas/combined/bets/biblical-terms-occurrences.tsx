@@ -362,7 +362,7 @@ export function BiblicalTermOccurrences({
                     title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
                     className={`tw:flex tw:cursor-pointer tw:flex-col tw:gap-0.5 tw:rounded-lg tw:px-3 tw:py-2 ${
                       isCurrent
-                        ? 'tw:relative tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
+                        ? 'tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset'
                         : 'tw:hover:bg-muted/50'
                     }`}
                   >

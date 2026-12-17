@@ -492,11 +492,18 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const renderVerseSpan = (text: string, verse: number, paragraphMarker: string) => {
     // A verse dimmed by a highlight or a spotlight shows undimmed under the pointer.
     const hasMatch = !!highlight?.matches.some((match) => match.verse === verse);
-    const isUndimmedOnHover = isSpotlightDimmed(verse) || (!!highlight && !hasMatch);
+    // The editor's current verse is never dimmed or greyed by a highlight.
+    const isCurrentVerse = verse === location.verse;
+    const isUndimmedOnHover =
+      isSpotlightDimmed(verse) || (!!highlight && !hasMatch && !isCurrentVerse);
     // With a match selected (an occurrence or a result clicked), the other verses with matches
     // turn grey, keeping their matches' yellow, and show in full under the pointer.
     const isOtherMatchVerse =
-      hasMatch && !!selectedMatch && selectedMatch.verse !== verse && !isDimmedVerse(verse, focus);
+      hasMatch &&
+      !!selectedMatch &&
+      selectedMatch.verse !== verse &&
+      !isCurrentVerse &&
+      !isDimmedVerse(verse, focus);
     const isDimmed = isDimmedVerse(verse, focus) || isUndimmedOnHover;
     const isOutsideRange = !isInRange(verse, focus);
     const highlightMarks: VerseMark[] = (highlight?.matches ?? []).flatMap((match) =>
