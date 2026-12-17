@@ -376,9 +376,11 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // React refs passed to DOM elements must be initialized with null, not undefined.
   // eslint-disable-next-line no-null/no-null
   const scrollRef = useRef<HTMLDivElement>(null);
-  // React refs passed to DOM elements must be initialized with null, not undefined.
+  // The column element itself, not a ref object: it is replaced whenever the chapter moves in or
+  // out of its context menu, and the resize observer below must follow the one on screen.
+  // React calls a ref with null when its element goes.
   // eslint-disable-next-line no-null/no-null
-  const columnRef = useRef<HTMLDivElement>(null);
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const [currentPlace, setCurrentPlace] = useState<CurrentPlace>();
   // Bumped when the column resizes, to measure the current paragraph's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
@@ -394,18 +396,16 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
 
   // The text column rewraps as the panel resizes, which moves the current paragraph.
   useEffect(() => {
-    const column = columnRef.current;
     if (!column) return undefined;
     const observer = new ResizeObserver(() => setLayoutVersion((version) => version + 1));
     observer.observe(column);
     return () => observer.disconnect();
-  }, [isDraftShown]);
+  }, [column]);
 
   // The paragraphs are runs of verse spans with no element of their own, so the ring is drawn over
   // the current one from its start (its `data-paragraph-start` break) to its last verse's last line.
   // Measured again whenever the text can have rewrapped.
   useLayoutEffect(() => {
-    const column = columnRef.current;
     const paragraph = DRAFT_GENESIS_1_PARAGRAPHS[currentParagraphIndex];
     const verseRange = paragraph && 'startVerse' in paragraph ? paragraph : undefined;
     const start = verseRange
@@ -442,6 +442,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         : next,
     );
   }, [
+    column,
     isCurrentMarked,
     currentParagraphIndex,
     location.verse,
@@ -540,7 +541,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const chapter = (
     <div ref={scrollRef} className="tw:flex-1 tw:overflow-auto">
       <div
-        ref={columnRef}
+        ref={setColumn}
         className={`tw:relative tw:mx-auto tw:py-4 tw:font-serif tw:text-base tw:leading-7 ${isDrafted ? 'tw:max-w-[44.5rem] tw:ps-16 tw:pe-16' : 'tw:max-w-[42rem] tw:ps-6 tw:pe-6'}`}
       >
         <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{book.name}</h3>

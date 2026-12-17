@@ -31,7 +31,7 @@ export const exegeticalBet: CombinedBet = {
     'in the Dictionary tab, with the senses this verse uses marked “This verse” (try רוּחַ in 1:2, ' +
     'or יוֹם in 1:5, which uses two senses). Click a sense to highlight its occurrences in the ' +
     'project text and list them in a panel beside the text, or “All senses” to do so for every ' +
-    'sense’s, grouped; the bar above the text names the gloss (“Dictionary: <gloss>”) and switches to All books. Choosing another word closes ' +
+    'sense’s, grouped; the bar above the text names the entry (“Dictionary: <Hebrew word>”) and switches to All books. Choosing another word closes ' +
     'the panel. Click a Genesis 1 occurrence, or step with Previous and Next occurrence in the bar above the text, to scroll the text to it and outline it there. Close, ' +
     'or Escape in the panel, ends both, and the sense keeps a muted background.',
   tabs: [

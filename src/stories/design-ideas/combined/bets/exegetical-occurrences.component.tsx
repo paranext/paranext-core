@@ -25,7 +25,7 @@ const STRINGS = {
     sense === undefined
       ? `Occurrences of ${entry.lemma} ${entry.transliteration} – all senses`
       : `Occurrences of ‘${entry.senses[sense - 1]?.gloss}’ – sense ${sense}`,
-  barTitle: (gloss: string) => `Dictionary: ${gloss}`,
+  barTitle: 'Dictionary:',
   scope: 'Occurrences to show',
   chapterScope: `${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}`,
   allScope: 'All books',
@@ -247,14 +247,16 @@ export function occurrencesTitle(lemmaId: string, sense: number | undefined) {
   return STRINGS.title(LEXICON[lemmaId], sense);
 }
 
-/** The editor bar's title: the sense's gloss, or every sense's for all of them. */
-function barTitle(lemmaId: string, sense: number | undefined) {
-  const { senses } = LEXICON[lemmaId];
-  const gloss =
-    sense === undefined
-      ? senses.map((candidate) => candidate.gloss).join('; ')
-      : (senses[sense - 1]?.gloss ?? '');
-  return STRINGS.barTitle(gloss);
+/** The editor bar's title: the entry's lemma. The panel's heading names the sense. */
+function barTitle(lemmaId: string) {
+  return (
+    <span className="tw:flex tw:items-baseline tw:gap-1.5">
+      <span className="tw:font-normal">{STRINGS.barTitle}</span>
+      <span lang="hbo" dir="rtl" className="tw:font-semibold">
+        {LEXICON[lemmaId].lemma}
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -301,7 +303,7 @@ export function occurrencesHighlight(
   return {
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
-    title: barTitle(lemmaId, sense),
+    title: barTitle(lemmaId),
     actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
