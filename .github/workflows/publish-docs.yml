@@ -15,6 +15,10 @@ jobs:
     steps:
       - name: Checkout git repo
         uses: actions/checkout@v4
+        # The deploy step pushes with its own `token` input, so the install and build steps that
+        # run before it do not need the job's write token saved in .git/config.
+        with:
+          persist-credentials: false
 
       - name: Read package.json
         id: package_json

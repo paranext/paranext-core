@@ -172,6 +172,8 @@ jobs:
       - name: Check out Git repository
         timeout-minutes: 90
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install .NET
         timeout-minutes: 90
@@ -428,7 +430,6 @@ jobs:
         env:
           # no hardlinks so dependencies are copied
           USE_HARD_LINKS: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run package
 
       # Starts the packaged app built above in noisy dev mode, which loads the `evil` test
