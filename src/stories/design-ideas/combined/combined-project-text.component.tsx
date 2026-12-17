@@ -40,6 +40,7 @@ import {
   COMBINED_BOOK,
   COMBINED_CHAPTER,
   DRAFT_GENESIS_1_PARAGRAPHS,
+  otherDraftedChapter,
 } from './combined-text.data';
 import {
   type BarTab,
@@ -382,10 +383,17 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const [currentPlace, setCurrentPlace] = useState<CurrentPlace>();
   // Bumped when the column resizes, to measure the current paragraph's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
-  const isDraftShown = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
+  const isGenesisShown = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
+  // Another drafted chapter (Exodus 1) shows read-only: the bets' marks, decorations and paragraph
+  // styles belong to Genesis 1.
+  const otherDraft = isGenesisShown
+    ? undefined
+    : otherDraftedChapter(location.book, location.chapter);
+  const paragraphs = otherDraft?.paragraphs ?? DRAFT_GENESIS_1_PARAGRAPHS;
+  const isDraftShown = isGenesisShown || !!otherDraft;
   // A focus dims the text around its own range, so the ring and the control give way to it.
   const isCurrentMarked = isDraftShown && !focus;
-  const currentParagraphIndex = DRAFT_GENESIS_1_PARAGRAPHS.findIndex(
+  const currentParagraphIndex = paragraphs.findIndex(
     (paragraph) =>
       'startVerse' in paragraph &&
       location.verse >= paragraph.startVerse &&
@@ -404,7 +412,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // the current one from its start (its `data-paragraph-start` break) to its last verse's last line.
   // Measured again whenever the text can have rewrapped.
   useLayoutEffect(() => {
-    const paragraph = DRAFT_GENESIS_1_PARAGRAPHS[currentParagraphIndex];
+    const paragraph = paragraphs[currentParagraphIndex];
     const verseRange = paragraph && 'startVerse' in paragraph ? paragraph : undefined;
     const start = verseRange
       ? column?.querySelector(`[data-paragraph-start="${verseRange.startVerse}"]`)
@@ -449,6 +457,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     highlight,
     styles.paragraphMarkers,
     layoutVersion,
+    paragraphs,
   ]);
 
   // Bring the focused range into view each time a card is clicked.
@@ -485,9 +494,26 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         {STRINGS.onlyGenesis}
       </div>
     );
-  const isDrafted = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
+  const isDrafted = isDraftShown;
+  const chapterVerses = otherDraft?.verses ?? verses;
   /** A verse of the draft, a direct child of the chapter's element, with its focus annotation. */
   const renderVerseSpan = (text: string, verse: number, paragraphMarker: string) => {
+    if (otherDraft)
+      return (
+        // A verse is plain text in the editor; clicking it is clicking into the text.
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+        <span
+          key={verse}
+          data-verse={verse}
+          onClick={() => followVerse(verse)}
+          className={poetryIndentClassName(paragraphMarker)}
+        >
+          {verse > 1 && (
+            <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
+          )}
+          {text}{' '}
+        </span>
+      );
     // A verse dimmed by a highlight or a spotlight shows undimmed under the pointer.
     const hasMatch = !!highlight?.matches.some((match) => match.verse === verse);
     // The editor's current verse is never dimmed or greyed by a highlight.
@@ -562,8 +588,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         )}
         {isDrafted && (
           <div>
-            {DRAFT_GENESIS_1_PARAGRAPHS.map((paragraph, paragraphIndex) => {
-              const marker = styles.paragraphMarkers[paragraphIndex] ?? paragraph.marker;
+            {paragraphs.map((paragraph, paragraphIndex) => {
+              const marker = otherDraft
+                ? paragraph.marker
+                : (styles.paragraphMarkers[paragraphIndex] ?? paragraph.marker);
+              const setMarker = (next: string) => {
+                if (!otherDraft) styles.setParagraphMarker(paragraphIndex, next);
+              };
               const isCurrent = paragraphIndex === currentParagraphIndex;
               if ('heading' in paragraph)
                 return (
@@ -574,15 +605,14 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                     <GutterMarker
                       marker={marker}
                       isCurrent={isCurrent}
-                      onMarkerChange={(next) => styles.setParagraphMarker(paragraphIndex, next)}
+                      onMarkerChange={setMarker}
                     />
                     {paragraph.heading}
                   </div>
                 );
-              const isFirstVerseParagraph = !DRAFT_GENESIS_1_PARAGRAPHS.slice(
-                0,
-                paragraphIndex,
-              ).some((earlier) => 'startVerse' in earlier);
+              const isFirstVerseParagraph = !paragraphs
+                .slice(0, paragraphIndex)
+                .some((earlier) => 'startVerse' in earlier);
               return (
                 <Fragment key={`paragraph-${paragraph.startVerse}`}>
                   {/* The paragraph break: an empty block between the chapter's verse spans, so the
@@ -594,15 +624,15 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                     <GutterMarker
                       marker={marker}
                       isCurrent={isCurrent}
-                      onMarkerChange={(next) => styles.setParagraphMarker(paragraphIndex, next)}
+                      onMarkerChange={setMarker}
                     />
                   </div>
                   {isFirstVerseParagraph && (
                     <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
-                      {COMBINED_CHAPTER}
+                      {location.chapter}
                     </span>
                   )}
-                  {verses
+                  {chapterVerses
                     .slice(paragraph.startVerse - 1, paragraph.endVerse)
                     .map((text, offset) =>
                       renderVerseSpan(text, paragraph.startVerse + offset, marker),

@@ -1,7 +1,8 @@
 /**
  * The project text every combined-design bet works on: a Hawaiʻi Pidgin (Hawaiʻi Creole English)
- * draft of Genesis 1, the chapter the Simple window's project editor shows. It is the sketch's own
- * wording, written in everyday Pidgin spelling ("da", "wen", "an", "fo", "kine").
+ * draft of Genesis 1, the chapter the Simple window's project editor shows, and of Exodus 1, to
+ * move to. It is the sketch's own wording, written in everyday Pidgin spelling ("da", "wen", "an",
+ * "fo", "kine").
  *
  * The draft carries a few deliberate slips for the Checking Assistant and basic checks to find
  * (they are listed in {@link DRAFT_SLIPS}); keep them when editing the text, or update that list.
@@ -69,6 +70,59 @@ export const DRAFT_GENESIS_1_PARAGRAPHS: readonly DraftParagraph[] = [
   { marker: 'p', startVerse: 28, endVerse: 31 },
 ];
 
+/**
+ * Exodus 1:1–22, verse 1 first: a second drafted chapter, in the same Pidgin, so moving between
+ * books and chapters lands on text. It is read-only in the sketch; the bets work on Genesis 1.
+ */
+export const DRAFT_EXODUS_1: readonly string[] = [
+  'Dis da names of Israel boys dat wen go down Egypt wit Jacob, each one wit his whole family:',
+  'Reuben, Simeon, Levi an Judah,',
+  'Issachar, Zebulun an Benjamin,',
+  'Dan an Naphtali, Gad an Asher.',
+  'All da peopo dat wen come from Jacob, was seventy. Joseph, he was in Egypt awready.',
+  'Den Joseph wen mahke, an all his bruddahs, an all da peopo from dat time too.',
+  'But Israel kids wen get plenny babies. Dey wen come plenny an plenny, an real strong, so da whole land wen come full wit dem.',
+  'Den one new king wen come up ova Egypt. He neva know notting bout Joseph.',
+  'He wen tell his peopo, “Look, dis Israel peopo, dey mo plenny an mo strong den us guys.',
+  'Come, we gotta be smart wit dem. If not, dey going come mo plenny, an if get war, dey going join our enemies, fight us, an run away from dis land.”',
+  'So dey wen put bosses ova dem fo make dem work hard an suffah. Dey wen build storage towns fo Pharaoh: Pithom an Rameses.',
+  'But da mo dey wen make dem suffah, da mo Israel peopo wen come plenny an spread out. So da Egypt peopo wen come scared of dem.',
+  'Da Egypt peopo wen make Israel peopo work real hard, no mercy.',
+  'Dey wen make dea life real bitter wit hard work: mixing mud, making bricks, an all kine work in da fields. All da work dey made dem do, was hard kine.',
+  'Den da king of Egypt wen talk to da Hebrew ladies dat help wen da babies come out. One was name Shiphrah, da odda one Puah.',
+  'He wen tell dem, “Wen you guys help da Hebrew ladies have dea babies, look: if one boy, kill him. If one girl, can let her live.”',
+  'But da baby-helper ladies wen respeck God. Dey neva do wat da king wen tell dem; dey wen let da baby boys live.',
+  'So da king of Egypt wen call da baby-helper ladies an aks dem, “How come you guys wen do dis? How come you wen let da boys live?”',
+  'Da baby-helper ladies wen tell Pharaoh, “Da Hebrew ladies not jalike da Egypt ladies. Dey strong, an dey have da baby befo da helper lady come.”',
+  'So God wen take good care da baby-helper ladies. An da peopo wen come mo plenny an real strong.',
+  'An cuz da baby-helper ladies wen respeck God, he wen give dem families of dea own.',
+  'Den Pharaoh wen tell all his peopo, “Every boy dat get born, throw him inside da river. But every girl, let her live.”',
+];
+
+/** Exodus 1's headings and paragraphs, as {@link DRAFT_GENESIS_1_PARAGRAPHS} has Genesis 1's. */
+export const DRAFT_EXODUS_1_PARAGRAPHS: readonly DraftParagraph[] = [
+  { marker: 's1', heading: 'Israel peopo get hard time in Egypt' },
+  { marker: 'p', startVerse: 1, endVerse: 5 },
+  { marker: 'p', startVerse: 6, endVerse: 7 },
+  { marker: 'p', startVerse: 8, endVerse: 14 },
+  { marker: 'p', startVerse: 15, endVerse: 16 },
+  { marker: 'p', startVerse: 17, endVerse: 21 },
+  { marker: 'p', startVerse: 22, endVerse: 22 },
+];
+
+/**
+ * A drafted chapter other than the bets' Genesis 1 (only Exodus 1 so far): its verses and
+ * paragraphs, or undefined for a chapter with no draft.
+ */
+export function otherDraftedChapter(
+  book: string,
+  chapter: number,
+): { verses: readonly string[]; paragraphs: readonly DraftParagraph[] } | undefined {
+  if (book === 'EXO' && chapter === 1)
+    return { verses: DRAFT_EXODUS_1, paragraphs: DRAFT_EXODUS_1_PARAGRAPHS };
+  return undefined;
+}
+
 /** The slips planted in {@link DRAFT_GENESIS_1}, by verse, with the exact text that is wrong. */
 export const DRAFT_SLIPS = [
   { verse: 4, text: 'da da', kind: 'repeatedWord' },
@@ -100,8 +154,8 @@ export const EXODUS_VERSE_COUNTS: readonly number[] = [
 ];
 
 /**
- * The books the editor can show: Genesis, drafted in chapter 1 only, and Exodus, not drafted yet.
- * Undefined for any other book.
+ * The books the editor can show: Genesis and Exodus, each drafted in chapter 1 only. Undefined for
+ * any other book.
  */
 export function bookInfo(
   book: string,

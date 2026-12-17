@@ -56,6 +56,7 @@ const STRINGS = {
   originalTooltip: 'The verse has changed since this comment was made',
   previous: 'Previous comment',
   next: 'Next comment',
+  comments: 'Comments',
   position: (at: number, count: number) => `${at} of ${count}`,
   newComment: (chapter: number, verse: number) =>
     `New comment — ${PROJECT} ${refLabel(chapter, verse)}`,
@@ -63,7 +64,7 @@ const STRINGS = {
   noOtherComments: 'No other comments in this list.',
 };
 
-/** The editor bar's controls while a thread shows: Previous / "n of m" / Next comment. */
+/** The editor bar while a thread shows: "Comments", then "n of m" and Previous / Next comment. */
 export function ThreadStepper({ threadId }: { threadId: string }) {
   const live = useCommentsLive();
   if (!live) return undefined;
@@ -83,12 +84,14 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
   };
   return (
     <>
-      <BarTitleButton
-        tab={COMMENTS_TAB}
-        className="tw:text-xs tw:text-muted-foreground tw:tabular-nums"
-      >
-        {at >= 0 && STRINGS.position(at + 1, listedIds.length)}
+      <BarTitleButton tab={COMMENTS_TAB} className="tw:text-sm tw:font-medium">
+        {STRINGS.comments}
       </BarTitleButton>
+      {at >= 0 && (
+        <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+          {STRINGS.position(at + 1, listedIds.length)}
+        </span>
+      )}
       <BarStepButton
         direction="previous"
         label={STRINGS.previous}

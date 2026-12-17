@@ -74,8 +74,8 @@ const STRINGS = {
   insertComment: 'Insert comment',
   showComments: (count: number) => `Show comments (${count})`,
   returnLabel: 'Checking Assistant',
-  more: (count: number) => (count === 1 ? '1 more to answer' : `${count} more to answer`),
-  noneLeft: 'Nothing else to answer',
+  title: (source: string) => `${source} Check`,
+  toAnswer: (count: number) => `${count} to answer`,
 };
 
 /** The chip naming who found a result: the Basic check, or the Assistant's meaning lens. */
@@ -143,13 +143,16 @@ function useResultNavigation(store: CheckingStore, result: CheckingResult) {
   const order = (candidate: CheckingResult) => lists.all.indexOf(candidate);
   const at = order(result);
   return {
-    remaining: others.length,
+    toAnswer: others.length + (isOpenResult(state, result.id) ? 1 : 0),
     next: others.find((candidate) => order(candidate) > at) ?? others[0],
     previous: others.findLast((candidate) => order(candidate) < at) ?? others[others.length - 1],
   };
 }
 
-/** The editor's bar while a result is open: which result, then Previous and Next. */
+/**
+ * The editor's bar while a result is open: its check, how many are left to answer, then Previous
+ * and Next.
+ */
 function CheckingResultToolbar({
   store,
   result,
@@ -158,20 +161,18 @@ function CheckingResultToolbar({
   result: CheckingResult;
 }) {
   const { open } = useCheckingSelection(store);
-  const { remaining, next, previous } = useResultNavigation(store, result);
+  const { toAnswer, next, previous } = useResultNavigation(store, result);
   const source = result.kind === 'basic' ? basicCheckName(result.check) : result.lens;
   return (
     <>
       <BarTitleButton tab={{ tabId: CHECKING_ASSISTANT_TAB_ID, label: 'Checking Assistant' }}>
-        <span className="tw:min-w-0 tw:truncate">
-          <span className="tw:text-sm tw:font-medium">
-            {verseRef(result.verse)} · {source}
-          </span>
-          <span className="tw:ms-2 tw:text-xs tw:text-muted-foreground">
-            {next ? STRINGS.more(remaining) : STRINGS.noneLeft}
-          </span>
+        <span className="tw:min-w-0 tw:truncate tw:text-sm tw:font-medium">
+          {STRINGS.title(source)}
         </span>
       </BarTitleButton>
+      <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+        {STRINGS.toAnswer(toAnswer)}
+      </span>
       <BarStepButton
         direction="previous"
         label={STRINGS.previous}

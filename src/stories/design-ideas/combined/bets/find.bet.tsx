@@ -575,23 +575,27 @@ function CombinedFindPanel() {
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <div className="tw:shrink-0 tw:space-y-3 tw:p-3">
-        <ToggleGroup
-          type="single"
-          value={mode}
-          onValueChange={(value) => {
-            if (value === 'find' || value === 'replace') setMode(value);
-          }}
-          size="sm"
-          variant="outline"
-          className="tw:w-fit"
-        >
-          <ToggleGroupItem value="find" className={TOGGLE_ITEM_CLASS_NAME}>
-            {STRINGS.findTab}
-          </ToggleGroupItem>
-          <ToggleGroupItem value="replace" className={TOGGLE_ITEM_CLASS_NAME}>
-            {STRINGS.replaceTab}
-          </ToggleGroupItem>
-        </ToggleGroup>
+        <div className="tw:flex tw:items-center tw:justify-between tw:gap-2">
+          <ToggleGroup
+            type="single"
+            value={mode}
+            onValueChange={(value) => {
+              if (value === 'find' || value === 'replace') setMode(value);
+            }}
+            size="sm"
+            variant="outline"
+            className="tw:w-fit"
+          >
+            <ToggleGroupItem value="find" className={TOGGLE_ITEM_CLASS_NAME}>
+              {STRINGS.findTab}
+            </ToggleGroupItem>
+            <ToggleGroupItem value="replace" className={TOGGLE_ITEM_CLASS_NAME}>
+              {STRINGS.replaceTab}
+            </ToggleGroupItem>
+          </ToggleGroup>
+          {/* The view options are about the replace preview, so they show only in Replace. */}
+          {mode === 'replace' && <FindViewOptionsMenu />}
+        </div>
         <div className="tw:flex tw:gap-2">
           <div className="tw:relative tw:min-w-0 tw:flex-1">
             <TextSearch className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-1/2 tw:size-4 tw:-translate-y-1/2 tw:text-muted-foreground" />
@@ -619,7 +623,6 @@ function CombinedFindPanel() {
             searchTextType={searchTextType}
             onSearchTextTypeChange={setSearchTextType}
           />
-          <FindViewOptionsMenu />
         </div>
         {mode === 'replace' && (
           <>
