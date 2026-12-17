@@ -382,7 +382,7 @@ internal sealed class InventoryWorker
                         or UnicodeCategory.EnclosingMark
             );
 
-    private static InventoryTextType GetTextType(ITextToken token)
+    private static InventoryTextType GetTextType(ParatextTextToken token)
     {
         if (token.IsStudyBibleContent)
             return StudyBibleContent;

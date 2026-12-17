@@ -309,7 +309,7 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         {
             // The unmatched mark in verse 2 counts twice: as a mark, and as a problem
             Assert.That(
-                occurrences.CountBy(item => item.Key),
+                occurrences.CountBy(item => item.Key!),
                 Is.EquivalentTo(new Dictionary<string, int> { ["“"] = 4, ["”"] = 6 })
             );
             Assert.That(
@@ -344,7 +344,7 @@ internal class AllItemsInventoryJobTests : PapiTestBase
             Is.EqualTo(new[] { "first", "second", "third" })
         );
         Assert.That(results[2].Location, Is.EqualTo(results[0].Location));
-        Assert.That(results[2].TokenIndex, Is.GreaterThan(results[0].TokenIndex));
+        Assert.That(results[2].TokenIndex, Is.GreaterThan(results[0].TokenIndex!.Value));
     }
 
     [Test]
