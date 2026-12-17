@@ -18,7 +18,7 @@ import {
   PopoverTrigger,
   sonner,
 } from 'platform-bible-react';
-import { ChevronDown, EllipsisVertical, Eye, Info, Tag, Undo2 } from 'lucide-react';
+import { ChevronDown, EllipsisVertical, Eye, Info, Tag } from 'lucide-react';
 import {
   Fragment,
   type KeyboardEvent,
@@ -46,6 +46,8 @@ import {
   type Segment,
   type VerseRef,
   type Version,
+  sideBySideDiff,
+  undoableChanges,
   withVerses,
 } from './version-history-data';
 import { useCurrentBook, useSaveProjectText } from './version-history-project';
@@ -93,6 +95,7 @@ export const VERSION_HISTORY_STRINGS = {
   restoreOtherBooks: 'Restore other books',
   restoreOtherBooksTitle: 'Restore other books of the project to this version',
   undoVersionChange: 'Undo this change',
+  nothingLeftToUndo: 'Nothing left to undo: it was all edited again since.',
   moreRestoreOptions: 'More ways to restore',
   changes: 'Changes',
   changeWord: 'Change',
@@ -101,7 +104,8 @@ export const VERSION_HISTORY_STRINGS = {
   isCurrent: 'This is the current version.',
   isFirst: 'This is the first version: there is nothing before it.',
   sameNow: (reference: string) => `${reference} is the same now as in this version.`,
-  undoThisChange: 'Bring back the earlier text',
+  undoThisWording: 'Undo this wording',
+  undoThisWordingTitle: 'See this verse before and now, and undo its wording',
   undoChangeHelp:
     'Brings back the verse’s text from before this version, and saves that as a new version. Later edits to other verses stay.',
   alreadyUndone: 'The verse already has its text from before this version.',
@@ -307,7 +311,7 @@ export function useSelectVersion() {
         variant: 'history',
         title: <VersionBarTitle versionId={versionId} />,
         actions: <VersionBarActions versionId={versionId} />,
-        content: <VersionChangeText versionId={versionId} span="chapter" />,
+        content: <PanelScopeChangeText versionId={versionId} />,
         // The history has its own bar; the project's toolbar would edit text it doesn't show.
         hidesProjectToolbar: true,
       });
@@ -538,21 +542,29 @@ function useRestoreActions(
     reason: chapterReason,
     run: () => setHistoryState(() => ({ dialog: { kind: 'restoreChapter', versionId, chapter } })),
   };
+  let bookReason: string | undefined;
+  if (isLatest) bookReason = STRINGS.isCurrent;
+  else if (changedRefs(current, version.chapters).length === 0)
+    bookReason = STRINGS.sameNow(COMBINED_BOOK_NAME);
   const bookAction: RestoreAction = {
     key: 'book',
     label: STRINGS.restoreBook,
     title: STRINGS.restoreBookTitle,
-    reason: isLatest ? STRINGS.isCurrent : undefined,
-    run: () => openRestore(true, 'restore'),
+    reason: bookReason,
+    run: () => setHistoryState(() => ({ dialog: { kind: 'restoreBook', versionId } })),
   };
+  let undoReason: string | undefined;
+  if (!previous) undoReason = STRINGS.isFirst;
+  else if (undoableChanges(history.versions, version, current).undoable.length === 0)
+    undoReason = STRINGS.nothingLeftToUndo;
   const undoAction: RestoreAction | undefined = permissions.undoReason
     ? undefined
     : {
         key: 'undo',
         label: STRINGS.undoVersionChange,
         title: STRINGS.undoVersionChange,
-        reason: previous ? undefined : STRINGS.isFirst,
-        run: () => openRestore(true, 'undo'),
+        reason: undoReason,
+        run: () => setHistoryState(() => ({ dialog: { kind: 'undoVersion', versionId } })),
       };
   // Only an administrator may restore the books not assigned to them.
   const otherBooksAction: RestoreAction | undefined =
@@ -728,7 +740,8 @@ function HeaderVersion({
 
 /** Simple's bar over the project text, under Close and its actions: the version and its steps. */
 function VersionBarTitle({ versionId }: { versionId: string }) {
-  return <HeaderVersion versionId={versionId} span="chapter" isNameShown={false} />;
+  const { panelScope } = useHistoryState();
+  return <HeaderVersion versionId={versionId} span={panelScope} isNameShown={false} />;
 }
 
 /** The actions on the first row of Simple's bar over the project text. */
@@ -850,8 +863,9 @@ function useUndoChange() {
 }
 
 /**
- * A changed verse: clicking it selects the change and opens a popover that brings back the verse's
- * text from before this version.
+ * A changed verse: clicking it selects the change and opens a popover with the verse before this
+ * version and now, side by side with their differences marked, and Undo this wording, which brings
+ * back the earlier text.
  */
 function UndoChangePopover({
   version,
@@ -865,6 +879,7 @@ function UndoChangePopover({
   children: ReactNode;
 }) {
   const undo = useUndoChange()(version, verseRef);
+  const diff = sideBySideDiff(undo.before, undo.now);
   const open = (event: KeyboardEvent<HTMLSpanElement>) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
@@ -876,30 +891,36 @@ function UndoChangePopover({
         <span
           role="button"
           tabIndex={0}
-          title={STRINGS.undoThisChange}
+          title={STRINGS.undoThisWordingTitle}
           className="tw:cursor-pointer tw:rounded-sm tw:hover:bg-muted"
           onKeyDown={open}
         >
           {children}
         </span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="tw:w-96 tw:space-y-2 tw:font-sans tw:text-sm">
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className="tw:w-[36rem] tw:max-w-[calc(100vw-1rem)] tw:space-y-2 tw:font-sans tw:text-sm"
+      >
         <p className="tw:font-semibold">{undo.reference}</p>
-        <div>
-          <p className="tw:text-xs tw:font-medium tw:text-muted-foreground">
-            {STRINGS.beforeThisVersion}
-          </p>
-          <p>{undo.before || STRINGS.noText}</p>
-        </div>
-        <div>
-          <p className="tw:text-xs tw:font-medium tw:text-muted-foreground">{STRINGS.now}</p>
-          <p>{undo.now || STRINGS.noText}</p>
+        {/* The earlier wording and the wording now side by side, each marking what only it has. */}
+        <div className="tw:grid tw:grid-cols-2 tw:gap-3">
+          <div className="tw:min-w-0">
+            <p className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+              {STRINGS.beforeThisVersion}
+            </p>
+            <p>{diff.before.length ? <SegmentsText segments={diff.before} /> : STRINGS.noText}</p>
+          </div>
+          <div className="tw:min-w-0">
+            <p className="tw:text-xs tw:font-medium tw:text-muted-foreground">{STRINGS.now}</p>
+            <p>{diff.after.length ? <SegmentsText segments={diff.after} /> : STRINGS.noText}</p>
+          </div>
         </div>
         <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.undoChangeHelp}</p>
         <span className="tw:inline-flex" title={undo.whyNot || undefined}>
-          <Button size="sm" className="tw:gap-1" disabled={!!undo.whyNot} onClick={undo.run}>
-            <Undo2 className="tw:size-3.5" />
-            {STRINGS.undoThisChange}
+          <Button size="sm" disabled={!!undo.whyNot} onClick={undo.run}>
+            {STRINGS.undoThisWording}
           </Button>
         </span>
       </PopoverContent>
@@ -979,6 +1000,12 @@ function ChapterText({
  * {@link useVersionView} picks, the selected change outlined. A changed verse opens "Bring back the
  * earlier text".
  */
+/** Simple's view over the project text: the chapter, or all of Genesis when the tab shows Book. */
+function PanelScopeChangeText({ versionId }: { versionId: string }) {
+  const { panelScope } = useHistoryState();
+  return <VersionChangeText versionId={versionId} span={panelScope} />;
+}
+
 export function VersionChangeText({ versionId, span }: { versionId: string; span: ViewSpan }) {
   const history = useHistoryState();
   const { location } = useCombinedEditor();

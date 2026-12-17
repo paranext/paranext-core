@@ -32,6 +32,7 @@ import { TAB_GROUP_RESOURCES } from '@renderer/components/docking/dock-tab-group
 import { SIMPLE_PANEL_ID_RESOURCES } from '@renderer/components/docking/simple-layout.data';
 import { type CurrentAppShellTab, toRcDockTab } from '../../../platform/current-app-shell';
 import type { CombinedBet } from '../combined-bet.model';
+import { FULL_APP_DIALOG_OVERLAY_CLASS_NAME } from '../combined-full-app-dialog';
 import { type InterfaceMode, useInterfaceMode } from '../combined-interface-mode';
 import {
   type CardSelection,
@@ -602,7 +603,7 @@ function VersionHistoryWindow() {
 
 /**
  * Simple's full history dialog: nearly the whole app area, 2rem in from each side under the title
- * bar, so a little of the window stays in view, blurred.
+ * bar, so a little of the window stays in view, blurred; the title bar itself stays sharp.
  */
 const FULL_HISTORY_DIALOG_CLASS_NAME =
   'tw:top-[calc(var(--combined-app-top,0px)+2rem)] tw:bottom-8 tw:start-8 tw:end-8 tw:flex tw:h-auto tw:max-h-none tw:w-auto tw:max-w-none tw:translate-x-0 tw:translate-y-0 tw:flex-col tw:gap-0 tw:rounded-xl tw:p-0 tw:sm:max-w-none tw:rtl:translate-x-0';
@@ -615,7 +616,7 @@ function FullHistoryDialog() {
       <DialogContent
         showCloseButton={false}
         className={FULL_HISTORY_DIALOG_CLASS_NAME}
-        overlayClassName="tw:backdrop-blur-sm"
+        overlayClassName={`${FULL_APP_DIALOG_OVERLAY_CLASS_NAME} tw:backdrop-blur-sm`}
         // Only Escape and Close history view close it: a click outside, such as on the title bar,
         // leaves it open.
         onInteractOutside={(event) => event.preventDefault()}

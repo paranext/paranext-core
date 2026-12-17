@@ -333,6 +333,20 @@ export function textAt(book: BookText, ref: VerseRef): string {
   return book[ref.chapter - 1]?.[ref.verse - 1] ?? '';
 }
 
+/**
+ * The verses a version changed that still read as it left them, so undoing its change can bring
+ * back their earlier text without overwriting a later edit; the others were changed again since.
+ */
+export function undoableChanges(
+  versions: readonly Version[],
+  version: Version,
+  current: BookText,
+): { undoable: VerseRef[]; editedAgain: VerseRef[] } {
+  const changed = changesOf(versions, version);
+  const undoable = changed.filter((ref) => textAt(current, ref) === textAt(version.chapters, ref));
+  return { undoable, editedAgain: changed.filter((ref) => !undoable.includes(ref)) };
+}
+
 /** A copy of Genesis with some verses replaced. */
 export function withVerses(book: BookText, replacements: readonly (VerseRef & { text: string })[]) {
   return book.map((verses, chapterIndex) =>

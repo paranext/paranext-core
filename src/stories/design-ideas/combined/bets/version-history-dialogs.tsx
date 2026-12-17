@@ -44,6 +44,7 @@ import {
   textAt,
   type VerseRef,
   type Version,
+  undoableChanges,
   withVerses,
 } from './version-history-data';
 import {
@@ -122,6 +123,9 @@ const STRINGS = {
   editedSinceUnsaved: ' — edited since the last version',
   undidVersionName: (when: string) => `Undid the change of ${when}`,
   undoneToast: 'Change undone',
+  undoTitle: 'Undo this change',
+  undoIntro: (when: string) =>
+    `The verses changed on ${when} go back to how they were before. Later edits stay as they are.`,
   nameTitle: 'Name this version',
   nameIntro: 'Save the current text as a new version',
   nameSince: (when: string, changed: boolean) =>
@@ -843,11 +847,39 @@ function NameDialog({ name }: { name: string }) {
   );
 }
 
+/** Side-by-side rows under a heading per chapter, when they span more than one. */
+function ChapterTables({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel: string }) {
+  const chapters = [...new Set(rows.map((row) => row.ref.chapter))];
+  if (chapters.length < 2) return <SideBySide rows={rows} rightLabel={rightLabel} />;
+  return (
+    <div className="tw:space-y-4">
+      {chapters.map((chapter) => (
+        <BookTable
+          key={chapter}
+          name={`${COMBINED_BOOK_NAME} ${chapter}`}
+          rows={rows.filter((row) => row.ref.chapter === chapter)}
+          rightLabel={rightLabel}
+        />
+      ))}
+    </div>
+  );
+}
+
 /**
- * The minimal restore: one chapter goes back to how it was at a version, after a confirmation. The
- * rest of the project stays as it is.
+ * The minimal restore, after a confirmation that lists the verses that change: one chapter (or,
+ * with `action` `'book'`, all of Genesis) goes back to how it was at a version; with `'undo'`, only
+ * the verses the version changed go back to how they were before it, where nobody has changed them
+ * again since. The rest of the project stays as it is.
  */
-function RestoreChapterDialog({ versionId, chapter }: { versionId: string; chapter: number }) {
+function RestoreScopeDialog({
+  versionId,
+  action,
+  chapter = 1,
+}: {
+  versionId: string;
+  action: 'chapter' | 'book' | 'undo';
+  chapter?: number;
+}) {
   const history = useHistoryState();
   const { showProjectText } = useCombinedEditor();
   const current = useCurrentBook();
@@ -855,20 +887,77 @@ function RestoreChapterDialog({ versionId, chapter }: { versionId: string; chapt
   const version = findVersion(history, versionId);
   if (!version) return undefined;
   const when = formatWhen(version.time);
-  const reference = `${COMBINED_BOOK_NAME} ${chapter}`;
-  const rows: DiffRow[] = changedRefs(current, version.chapters)
-    .filter((ref) => ref.chapter === chapter)
-    .map((ref) => ({ ref, before: textAt(current, ref), after: textAt(version.chapters, ref) }));
   const close = () => setHistoryState(() => ({ dialog: undefined }));
+  const reference = action === 'chapter' ? `${COMBINED_BOOK_NAME} ${chapter}` : COMBINED_BOOK_NAME;
+
+  let title = STRINGS.restoreChapterTitle(reference);
+  let intro = STRINGS.restoreChapterIntro(reference, when);
+  let rightLabel = STRINGS.afterRestoring;
+  let rows: DiffRow[];
+  let after: BookText;
+  let name = STRINGS.restoredChapterName(reference, when);
+  let toast = STRINGS.restoredChapterToast(reference, when);
+  let editedAgain: VerseRef[] = [];
+  if (action === 'undo') {
+    const previous = history.versions[history.versions.indexOf(version) - 1];
+    const plan = undoableChanges(history.versions, version, current);
+    editedAgain = plan.editedAgain;
+    const before = previous?.chapters ?? [];
+    rows = plan.undoable.map((ref) => ({
+      ref,
+      before: textAt(current, ref),
+      after: textAt(before, ref),
+    }));
+    after = withVerses(
+      current,
+      plan.undoable.map((ref) => ({ ...ref, text: textAt(before, ref) })),
+    );
+    title = STRINGS.undoTitle;
+    intro = STRINGS.undoIntro(when);
+    rightLabel = STRINGS.afterUndoing;
+    name = STRINGS.undidVersionName(when);
+    toast = STRINGS.undoneToast;
+  } else {
+    rows = changedRefs(current, version.chapters)
+      .filter((ref) => action === 'book' || ref.chapter === chapter)
+      .map((ref) => ({
+        ref,
+        before: textAt(current, ref),
+        after: textAt(version.chapters, ref),
+      }));
+    after =
+      action === 'book'
+        ? version.chapters
+        : current.map((verses, index) =>
+            index === chapter - 1 ? version.chapters[index] : verses,
+          );
+  }
+  const isNothingToDo = rows.length === 0;
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && close()}>
       <DialogContent className="tw:flex tw:max-h-[min(640px,calc(100vh-2rem))] tw:w-[min(44rem,calc(100vw-2rem))] tw:flex-col tw:sm:max-w-none">
         <DialogHeader>
-          <DialogTitle>{STRINGS.restoreChapterTitle(reference)}</DialogTitle>
-          <DialogDescription>{STRINGS.restoreChapterIntro(reference, when)}</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{intro}</DialogDescription>
         </DialogHeader>
-        <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
-          <SideBySide rows={rows} rightLabel={STRINGS.afterRestoring} />
+        <div className="tw:min-h-0 tw:flex-1 tw:space-y-3 tw:overflow-auto">
+          {isNothingToDo ? (
+            <p className="tw:text-sm">
+              {action === 'undo' ? STRINGS.nothingLeftHeading : STRINGS.nothingSince}
+            </p>
+          ) : (
+            <ChapterTables rows={rows} rightLabel={rightLabel} />
+          )}
+          {editedAgain.length > 0 && (
+            <div className="tw:text-sm">
+              <p className="tw:font-medium">{STRINGS.changedAgain}</p>
+              <ul className="tw:list-disc tw:ps-5 tw:text-muted-foreground">
+                {editedAgain.map((ref) => (
+                  <li key={bookRef(ref)}>{bookRef(ref)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
         <InfoLine>{STRINGS.undoInfo}</InfoLine>
         <DialogFooter>
@@ -876,18 +965,14 @@ function RestoreChapterDialog({ versionId, chapter }: { versionId: string; chapt
             {STRINGS.cancel}
           </Button>
           <Button
+            disabled={isNothingToDo}
             onClick={() => {
-              save(
-                STRINGS.restoredChapterName(reference, when),
-                current.map((verses, index) =>
-                  index === chapter - 1 ? version.chapters[index] : verses,
-                ),
-              );
+              save(name, after);
               showProjectText();
-              sonner.success(STRINGS.restoredChapterToast(reference, when));
+              sonner.success(toast);
             }}
           >
-            {STRINGS.restoreChapterTitle(reference)}
+            {action === 'undo' ? STRINGS.undoTitle : title}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -901,7 +986,13 @@ export function VersionHistoryDialogs() {
   if (!dialog) return undefined;
   if (dialog.kind === 'name') return <NameDialog name={dialog.name} />;
   if (dialog.kind === 'restoreChapter')
-    return <RestoreChapterDialog versionId={dialog.versionId} chapter={dialog.chapter} />;
+    return (
+      <RestoreScopeDialog versionId={dialog.versionId} action="chapter" chapter={dialog.chapter} />
+    );
+  if (dialog.kind === 'restoreBook')
+    return <RestoreScopeDialog versionId={dialog.versionId} action="book" />;
+  if (dialog.kind === 'undoVersion')
+    return <RestoreScopeDialog versionId={dialog.versionId} action="undo" />;
   return (
     <RestoreDialog
       versionId={dialog.versionId}

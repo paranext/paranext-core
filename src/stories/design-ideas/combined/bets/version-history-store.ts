@@ -46,7 +46,11 @@ export type HistoryDialog =
     }
   | { kind: 'name'; name: string }
   /** Restores one chapter to a version, as the minimal restore offers. */
-  | { kind: 'restoreChapter'; versionId: string; chapter: number };
+  | { kind: 'restoreChapter'; versionId: string; chapter: number }
+  /** Restores all of Genesis to a version, the same way. */
+  | { kind: 'restoreBook'; versionId: string }
+  /** Undoes only a version's own change to Genesis, the same way, keeping later edits. */
+  | { kind: 'undoVersion'; versionId: string };
 
 export type HistoryState = {
   /** Oldest first; the last is the current version. */
