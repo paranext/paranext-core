@@ -251,6 +251,35 @@ describe('Library', () => {
     expect(ancestorCard).not.toHaveAttribute('data-used-here');
   });
 
+  it('shows alternate forms beside the lemma, and keeps the commas between Hebrew words outside them', async () => {
+    const [houseMeaning, ...otherMeanings] = HOUSE.forms[0].meanings;
+    const house: LibraryEntry = {
+      ...HOUSE,
+      alternativeLemmas: ['בָּתִּים', 'בֵּית'],
+      forms: [
+        {
+          ...HOUSE.forms[0],
+          relatedLemmas: ['בנה', 'בן'],
+          meanings: [{ ...houseMeaning, synonyms: ['אֹהֶל', 'מִשְׁכָּן'] }, ...otherMeanings],
+        },
+      ],
+    };
+    renderLibrary({ getEntry: vi.fn(async () => house) });
+
+    const heading = await screen.findByRole('heading', { name: 'בַּיִת' });
+    // On the lemma's own line, not on a line below it
+    expect(heading.parentElement).toHaveTextContent('בָּתִּים, בֵּית');
+    // Each Hebrew word is a right-to-left run of its own, and the comma and space between two words
+    // stand outside the runs, where the line's own direction places them
+    const runs = [...document.querySelectorAll('[dir="auto"]')].map((run) => run.textContent);
+    expect(runs).toEqual(
+      expect.arrayContaining(['בָּתִּים', 'בֵּית', 'בנה', 'בן', 'אֹהֶל', 'מִשְׁכָּן']),
+    );
+    expect(runs.filter((run) => run?.includes(','))).toEqual([]);
+    expect(screen.getByText('אֹהֶל').closest('div')).toHaveTextContent('אֹהֶל, מִשְׁכָּן');
+    expect(screen.getByText('בנה').closest('div')).toHaveTextContent('בנה, בן');
+  });
+
   it('folds contextual meanings away when the word does not use one of them', async () => {
     renderLibrary();
     // Opened without a word, it shows the verse's first entry

@@ -12,6 +12,7 @@ import {
   LibraryFocusVerse,
   LibraryHighlight,
   LibraryMeaningCard,
+  LemmaList,
 } from './library-meaning.component';
 import {
   libraryString,
@@ -88,15 +89,16 @@ export function LibraryEntryView({
           <h2 className="tw:text-3xl tw:font-normal" dir="auto" lang={language}>
             {entry.lemma}
           </h2>
+          {entry.alternativeLemmas.length > 0 && (
+            // Alternate forms of the lemma, beside it and smaller
+            <span className="tw:text-xl tw:text-muted-foreground">
+              <LemmaList lemmas={entry.alternativeLemmas} lexicon={entry.lexicon} />
+            </span>
+          )}
           {entry.strongs.length > 0 && (
             <span className="tw:text-xs tw:text-muted-foreground">{entry.strongs.join(', ')}</span>
           )}
         </div>
-        {entry.alternativeLemmas.length > 0 && (
-          <div className="tw:text-sm tw:text-muted-foreground" dir="auto" lang={language}>
-            {entry.alternativeLemmas.join(', ')}
-          </div>
-        )}
       </header>
 
       {entry.forms.map((form, formIndex) => (
@@ -127,15 +129,11 @@ export function LibraryEntryView({
               <span className="tw:text-muted-foreground">
                 {libraryString(localizedStrings, 'relatedLemmas')}:{' '}
               </span>
-              {form.relatedLemmas.map((lemma, index) => (
-                <span key={lemma} dir="auto" lang={language}>
-                  {index > 0 && ', '}
-                  <DefinitionText
-                    definition={`{L:${lemma}<${entry.lexicon}:${lemma}>}`}
-                    onEntryLinkClick={onEntryLinkClick}
-                  />
-                </span>
-              ))}
+              <LemmaList
+                lemmas={form.relatedLemmas}
+                lexicon={entry.lexicon}
+                onEntryLinkClick={onEntryLinkClick}
+              />
             </div>
           )}
         </section>

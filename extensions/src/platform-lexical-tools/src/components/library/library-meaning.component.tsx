@@ -221,6 +221,39 @@ function OccurrenceList({
   );
 }
 
+/**
+ * Hebrew or Greek lemmas separated by commas, each a link to its entry where `onEntryLinkClick` is
+ * given. Each lemma is a run of its own text direction; the comma and space between two lemmas
+ * stand outside the runs, so the surrounding line's direction places them. Inside a right-to-left
+ * run they would land on the wrong side of the word, and the space at the run's edge would be
+ * lost.
+ */
+export function LemmaList({
+  lemmas,
+  lexicon,
+  onEntryLinkClick,
+}: {
+  lemmas: string[];
+  lexicon: string;
+  onEntryLinkClick?: EntryLinkClickHandler;
+}) {
+  return lemmas.map((lemma, index) => (
+    <Fragment key={lemma}>
+      {index > 0 && ', '}
+      <span dir="auto" lang={lexicon === 'SDBG' ? 'grc' : 'hbo'}>
+        {onEntryLinkClick ? (
+          <DefinitionText
+            definition={`{L:${lemma}<${lexicon}:${lemma}>}`}
+            onEntryLinkClick={onEntryLinkClick}
+          />
+        ) : (
+          lemma
+        )}
+      </span>
+    </Fragment>
+  ));
+}
+
 /** A labelled row of lemmas (synonyms, collocations …), each a link to its entry where it has one */
 function LemmaRow({
   label,
@@ -237,19 +270,7 @@ function LemmaRow({
   return (
     <div className="tw:text-sm">
       <span className="tw:text-muted-foreground">{label}: </span>
-      {lemmas.map((lemma, index) => (
-        <span key={lemma} dir="auto" lang={lexicon === 'SDBG' ? 'grc' : 'hbo'}>
-          {index > 0 && ', '}
-          {onEntryLinkClick ? (
-            <DefinitionText
-              definition={`{L:${lemma}<${lexicon}:${lemma}>}`}
-              onEntryLinkClick={onEntryLinkClick}
-            />
-          ) : (
-            lemma
-          )}
-        </span>
-      ))}
+      <LemmaList lemmas={lemmas} lexicon={lexicon} onEntryLinkClick={onEntryLinkClick} />
     </div>
   );
 }
