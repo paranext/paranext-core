@@ -30,6 +30,12 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
+    # `actions: write` lets "Delete previous artifacts created by this workflow" delete this leg's
+    # older uploads. That step continues on error, so without it the deletes fail quietly and old
+    # artifacts pile up. Pull requests from forks still get a read-only token whatever this says.
+    permissions:
+      actions: write
+      contents: read
 
     strategy:
       # A unit-test flake on one runner must not cancel the others: the blocking E2E suite runs only

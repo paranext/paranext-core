@@ -8,6 +8,9 @@ on:
 jobs:
   publish-docs:
     runs-on: ubuntu-latest
+    # The deploy step pushes the built docs to the `github-pages` branch with this job's token.
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout git repo
