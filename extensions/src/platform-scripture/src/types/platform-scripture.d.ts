@@ -2819,7 +2819,8 @@ declare module 'platform-scripture' {
      *
      * @param jobId ID of the job to check
      * @param maxResultsToInclude Maximum number of results to include in the response. Use 0 to get
-     *   status without results, or a reasonable number to paginate through large result sets.
+     *   status without results, or a reasonable number to paginate through large result sets. A job
+     *   for all items pauses while many results are waiting, so with 0 alone it may never end.
      * @returns Status report for the job, including any new results found since the last call
      */
     retrieveItemizedInventoryJobUpdate: (

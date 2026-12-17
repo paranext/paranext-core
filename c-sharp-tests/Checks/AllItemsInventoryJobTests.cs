@@ -467,6 +467,71 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         );
     }
 
+    [TestCase(InventoryTextType.AllText, 999, 1, 25, TestName = "Progress in all of a book")]
+    [TestCase(
+        InventoryTextType.VerseText,
+        999,
+        1,
+        50,
+        TestName = "Progress in half of a book, by text type"
+    )]
+    [TestCase(
+        InventoryTextType.AllText,
+        1,
+        1,
+        50,
+        TestName = "Progress in half of a book, by range"
+    )]
+    [TestCase(
+        InventoryTextType.AllText,
+        999,
+        2,
+        12,
+        TestName = "Progress in the first of two books"
+    )]
+    public void AllItemsJob_PercentComplete_IsTheShareOfWhatTheJobReturns(
+        InventoryTextType textType,
+        int lastVerse,
+        int bookCount,
+        int expected
+    )
+    {
+        // The job waits when it has returned half of verse 1
+        string characters = new('z', 2 * InventoryWorker.MaxResultsWaiting);
+        string usfm =
+            $"\\c 1\r\n\\p\r\n\\v 1 {characters}\r\n\\v 2 \\f + \\ft {characters}\\f*\r\n";
+        PutGenesis(usfm);
+        _scrText.PutText(2, 0, false, $"\\id EXO\r\n{usfm}", null);
+        var summary = _provider.BuildInventorySummary(
+            s_characters,
+            [
+                .. Enumerable
+                    .Range(1, bookCount)
+                    .Select(bookNum => new InputRange(
+                        _projectId,
+                        new VerseRef(bookNum, 1, 0),
+                        new VerseRef(bookNum, 1, lastVerse)
+                    )),
+            ]
+        );
+        string jobId = _provider.BeginItemizedInventoryJob(
+            new()
+            {
+                SummarizedInventoryId = summary.SummarizedInventoryId,
+                AllItems = true,
+                TextType = textType,
+            }
+        );
+
+        WaitUntilResultsFillUp(jobId);
+
+        Assert.That(
+            () => _provider.RetrieveItemizedInventoryJobUpdate(jobId, 0).PercentComplete,
+            Is.EqualTo(expected).After(5_000, 5)
+        );
+        _provider.AbandonItemizedInventoryJob(jobId);
+    }
+
     [Test]
     public void AllItemsJob_WaitingForTheCaller_LetsAnotherJobOnTheSummaryRun()
     {

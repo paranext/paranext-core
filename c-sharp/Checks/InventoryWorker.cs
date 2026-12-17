@@ -235,8 +235,8 @@ internal sealed class InventoryWorker
     private void FindAllItems(ItemizedInventoryJobStatus job)
     {
         var allTextInventory = _summarizedInventoriesByType[AllText];
-        int itemsCount = allTextInventory.Values.Sum(item => item.Count);
-        foreach (int bookNum in _inputRanges.Select(range => range.Start.BookNum).Distinct())
+        var bookNums = _inputRanges.Select(range => range.Start.BookNum).Distinct().ToList();
+        foreach (var (bookNum, booksDone) in bookNums.Select((bookNum, index) => (bookNum, index)))
         {
             if (job.StopRequested)
                 return;
@@ -251,28 +251,17 @@ internal sealed class InventoryWorker
                 .ToDictionary(pair => pair.token, pair => pair.index);
             var paragraphStarts = GetParagraphStarts(tokens);
 
-            var occurrences =
-                from reference in _inventory.GetReferences(tokens, "")
-                // An inventory can leave out some of what it finds, as Characters does spaces
-                where allTextInventory.ContainsKey(reference.InventoryText)
-                let token = (ParatextTextToken)reference.Token
-                let index = indexesByToken.TryGetValue(token, out int value) ? value : (int?)null
-                where IsSelectedTextType(token, job.JobScope.TextType)
-                where _inputRangesFilter.AcceptReference(token.VerseRef)
-                select new ItemizedInventoryItem(
-                    new UsfmLocation(token.VerseRef, token.VerseOffset + reference.Offset),
-                    reference.Text,
-                    ""
+            var references = _inventory
+                .GetReferences(tokens, "")
+                .Where(reference =>
+                    // An inventory can leave out some of what it finds, as Characters does spaces
+                    allTextInventory.ContainsKey(reference.InventoryText)
+                    && IsSelectedTextType(reference.Token, job.JobScope.TextType)
+                    && _inputRangesFilter.AcceptReference(reference.Token.VerseRef)
                 )
-                {
-                    Key = reference.InventoryText,
-                    TextType = GetTextType(token),
-                    TokenIndex = index,
-                    TokenOffset = index == null ? null : reference.Offset,
-                    TokenLength = index == null ? null : token.Text.Length,
-                    IsParagraphStart = index == null ? null : paragraphStarts.Contains(token),
-                };
-            foreach (var batch in occurrences.Chunk(ResultsPerBatch))
+                .ToList();
+            int referencesDone = 0;
+            foreach (var batch in references.Chunk(ResultsPerBatch))
             {
                 // Waiting gives up the lock, so other jobs on this summary can run meanwhile
                 while (job.AllResults.Count >= MaxResultsWaiting && !job.StopRequested)
@@ -280,10 +269,33 @@ internal sealed class InventoryWorker
                 if (job.StopRequested)
                     return;
 
-                job.AllResults.AddRange(batch);
+                job.AllResults.AddRange(
+                    batch.Select(reference =>
+                    {
+                        var token = (ParatextTextToken)reference.Token;
+                        bool isInTextToken = indexesByToken.TryGetValue(token, out int index);
+                        return new ItemizedInventoryItem(
+                            new UsfmLocation(token.VerseRef, token.VerseOffset + reference.Offset),
+                            reference.Text,
+                            ""
+                        )
+                        {
+                            Key = reference.InventoryText,
+                            TextType = GetTextType(token),
+                            TokenIndex = isInTextToken ? index : null,
+                            TokenOffset = isInTextToken ? reference.Offset : null,
+                            TokenLength = isInTextToken ? token.Text.Length : null,
+                            IsParagraphStart = isInTextToken
+                                ? paragraphStarts.Contains(token)
+                                : null,
+                        };
+                    })
+                );
+                referencesDone += batch.Length;
+                double shareOfBook = (double)referencesDone / references.Count;
                 // Rounded down, as a job at 100% counts as completed even if it is then stopped
                 job.PercentComplete = Math.Floor(
-                    100.0 * job.AllResults.TotalCountAdded / itemsCount
+                    100.0 * (booksDone + shareOfBook) / bookNums.Count
                 );
             }
         }
