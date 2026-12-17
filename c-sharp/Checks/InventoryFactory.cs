@@ -47,6 +47,8 @@ internal static class InventoryFactory
             },
             // Markers followed by lowercase
             { StylesCapitalization.InternalValue, () => new UncapitalizedStylesCheck() },
+            // Words, which is an inventory only: CheckFactory has no check for it
+            { WordsInventory.InventoryType.InternalValue, () => new WordsInventory() },
         };
 
     /// <summary>
