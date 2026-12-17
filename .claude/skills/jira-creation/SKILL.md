@@ -1,6 +1,6 @@
 ---
 name: jira-creation
-description: "[Paratext PT Jira ONLY] Use when creating or drafting a work item (Combined, Sub-task, Dev Task, UX Task, Bug, Epic) in the Paratext `PT` project on paratextstudio.atlassian.net — including writing its title and description so teammates can read it — when searching `PT` for existing, related or duplicate tickets before proposing or creating new ones, or when a newly created issue's description shows empty template headings instead of the text that was written for it. NOT for other Jira sites or projects."
+description: "[Paratext PT Jira ONLY] Use when creating or drafting a work item (Combined, Sub-task, Dev Task, UX Task, Bug, Epic) in the Paratext `PT` project on paratextstudio.atlassian.net — including writing its title and description so teammates can read it — when searching `PT` for existing, related or duplicate tickets before proposing or creating new ones, or when a newly created issue's description shows empty template headings instead of the text that was written for it, or a Bug looks blank in Jira although its text was saved. NOT for other Jira sites or projects."
 allowed-tools: mcp__atlassian__searchJiraIssuesUsingJql, mcp__atlassian__getJiraIssue, mcp__atlassian__discover, mcp__atlassian__executeRead
 ---
 
@@ -100,33 +100,49 @@ whole thing: a body field has no append or patch — every write replaces the wh
 Read the created issue back regardless — not to learn *whether* the template fired, it did, but
 to get the exact headings this type uses today, which are what you fill.
 
-## Two templated fields, not one
+## Which field holds the body
 
-`description` is not the only templated body field:
+The field to write depends on the issue type, not on where the template landed:
 
-- **Bug** has no `description` field on its create screen, and has a second body field,
-  **`customfield_10116` — "Bug Task Description"**. Which one holds the Bug template
-  (`## Observed Problem / ## Expected Behavior / ## How to Reproduce / ## Definition of Done /
-  ## Environment / ## Original Report`) has changed over time: as of 2026-10-07 only six older
-  Bugs (the newest PT-3932, April 2026) have text in `customfield_10116`; recent Bugs such as
-  PT-4822 carry the template — and their whole body — in `description`.
-- **`customfield_10116` shows up on other types too**, carrying the same template (confirmed on
-  Sub-task), and it is routinely left as an unfilled skeleton (PT-4025 is one).
+| Issue type | Write the body to | Leave alone |
+|---|---|---|
+| **Bug** and **Usability Defect** | `customfield_10116` ("Bug Task Description") | `description` |
+| Every other type | `description` | `customfield_10116` |
+
+- **A Bug's page does not show `description`.** It was removed from Bugs on 2026-12-03, right
+  after a one-time migration copied every existing Bug's text into "Bug Task Description" (the
+  changelog of an older Bug, such as PT-5036, shows "Automation for Jira" making the copy). Nothing
+  copies it for new Bugs, so a Bug whose text is only in `description` looks blank to the team even
+  though the text was saved.
+- **On a Bug created through the API, the template still lands in `description`**, and
+  `customfield_10116` comes back with no value at all (PT-5134, PT-5154, PT-5158, December 2026).
+  So take the headings from the template in `description`, and write the filled-in text to
+  `customfield_10116`. If a later Bug comes back with the template in `customfield_10116`, take
+  the headings from there.
+- **On other types `customfield_10116` carries an unfilled Bug template.** That is normal. Those
+  types also have a "Dev Task Description", "UX Task Description" or "Combined Task Description"
+  field; as of 2026-12-15 their bodies are still kept in `description`.
+- **Every Bug rule in this skill also applies to a Usability Defect.** Its page in `PT` shows "Bug
+  Task Description", not `description` (confirmed 2026-12-15). No `PT` ticket of that type existed
+  then, so take its headings from whichever field comes back with the template. In Product Intake
+  (`INTAKE`) the same type shows `description` instead, so one moved from there to `PT` can have its
+  text only in `description`: handle it like a leftover Bug.
 - **Custom fields come back only when named.** Ask for `customfield_10116` in `fields`; v2 returns
   it under `fields.customFields`, keyed by its name — `"Bug Task Description": { "id":
-  "customfield_10116", "value": … }` (verified on PT-3932, 2026-10-12).
+  "customfield_10116", "value": … }`, with `value` missing when the field is empty. The responses
+  to create and edit calls leave it out.
 
-**Create-time metadata won't tell you which fields are templated**: on Sub-task, `description`
-reports `hasDefaultValue: false` though its template always fires, and `customfield_10116` is
-absent from Sub-task's create screen yet appears populated on Sub-task issues. Use
-`getJiraIssueTypeMetaWithFields` (through `discover` → `executeRead`) for what it *does* answer —
-which fields you may set at create time — and not for this.
+**The API doesn't tell you which field a page shows.** Create-time metadata
+(`getJiraIssueTypeMetaWithFields`) says only which fields you may set at create time: Dev Task and
+Combined have no `description` there either, yet their pages show it. If the user reports a
+ticket that looks blank although its text was saved, the layout has changed again: stop and ask
+which field the page shows.
 
-The only reliable discovery is **reading the created issue back** with both body fields named and
-seeing which came back as heading-plus-`...` skeletons. Fill `description` when it is a skeleton
-— alone or alongside `customfield_10116`, which you then leave alone; fill `customfield_10116`
-when only it is. If neither is a skeleton, stop and report: never overwrite a field that already
-holds text. Say which you chose.
+Never overwrite a body field that already holds text other than the unfilled template unless the
+user approved that exact edit; otherwise stop and report. Wherever this skill, or a command or
+agent that uses it, speaks of an existing ticket's description, on a ticket that stays a Bug that
+means `customfield_10116`. The exception is a Bug being converted into a Sub-task: see
+[Converting a duplicate](#converting-a-duplicate).
 
 ## Process
 
@@ -135,13 +151,14 @@ holds text. Say which you chose.
    propose. Then look for **your own recent tickets** — an earlier, interrupted run may have left
    some whose titles no phrase search matches: run
    `project = PT AND reporter = currentUser() AND created >= -14d ORDER BY created DESC` with the
-   same fields, and read each hit. Drop the unrelated ones, as with any noise, but always keep a
-   **leftover** — a hit whose `description` is still an unfilled template skeleton, or, on a
-   ticket that has no `description` (some older Bugs), whose `customfield_10116` is; a filled
-   `description` next to a skeleton `customfield_10116` is normal and is not a leftover. A
-   leftover has no body to compare, so match it to a draft by its title and its parent; if no
-   draft clearly matches, show it at the approval step as unmatched and ask. Pick an action for
-   each kept hit from
+   same fields, and read each hit with `getJiraIssue`, naming both `description` and
+   `customfield_10116` in `fields`. Drop the unrelated ones, as with any noise, but always keep a
+   **leftover** — a hit whose body field (see [Which field holds the
+   body](#which-field-holds-the-body)) is empty or still an unfilled template. For a Bug that is
+   `customfield_10116`, whatever its `description` holds. If a leftover Bug's `description` has
+   the text, propose copying it into `customfield_10116` unchanged. Any other leftover has no body
+   to compare, so match it to a draft by its title and its parent; if no draft clearly matches,
+   show it at the approval step as unmatched and ask. Pick an action for each kept hit from
    [Acting on what the search found](#acting-on-what-the-search-found).
 2. **Draft the full ticket locally**, before any create call, following
    [Writing tickets people can read](#writing-tickets-people-can-read): plain title, a top
@@ -164,8 +181,9 @@ holds text. Say which you chose.
      and a final yes will follow — and any proposed edit of its description in full.
 
    Get an explicit yes before any write, and a separate yes for each conversion and each edit of
-   someone else's ticket — a general go-ahead covers neither. These post to the team's board under
-   the user's name, and MCP cannot delete them.
+   someone else's ticket — a general go-ahead covers neither. The yes to converting a Bug also
+   covers moving its text (see [Converting a duplicate](#converting-a-duplicate)). These post to the
+   team's board under the user's name, and MCP cannot delete them.
 5. **Resolve the target.** Pass `cloudId: "paratextstudio.atlassian.net"` (the hostname is
    accepted; don't hard-code a UUID). Confirm the issue type name with
    `listJiraProjectIssueTypesMetadata` for project `PT`, and the fields you may set at create
@@ -184,22 +202,23 @@ holds text. Say which you chose.
    pass the drafted body text here** — the template discards it every time. Send it in step 10.
 8. **Read the live templates.** Re-read with `getJiraIssue`, `responseContentFormat:
    "markdown"`, naming both `description` and `customfield_10116` in `fields`. Note every field
-   that came back as headings with `...` placeholders. **Never assume the headings** — each type
+   that came back as headings with `...` placeholders. The create response is no substitute: it
+   leaves out custom fields. **Never assume the headings** — each type
    has its own, and they change over time. Read the ones on *this* issue.
 9. **Fit the draft into the live template's sections.** Keep its headings and their order. Put
    content that doesn't map cleanly under the closest heading. Do not delete a heading; do not
    substitute a different structure. Populate the template — don't replace it. The one addition
    is the `**Summary** —` paragraph, which goes above the first heading.
-10. **Edit** with `editJiraIssue`, setting the field step 8 chose (see Two templated fields) to
-    the complete filled-in text, in the shape the tool's schema shows and in the format of
-    [Content format](#content-format). `contentFormat` applies to `description`; a value for
-    `customfield_10116` goes in whatever form the schema asks for, and step 11's read-back is what
-    proves it landed as text rather than raw markup. A post-create edit sticks; the template
-    default only fires on create.
+10. **Edit** with `editJiraIssue`, setting the body field for this issue type (see [Which field
+    holds the body](#which-field-holds-the-body)) to the complete filled-in text, in the shape the
+    tool's schema shows and in the format of [Content format](#content-format). `contentFormat:
+    "markdown"` works for `customfield_10116` as well as `description` (verified 2026-12-15). A
+    post-create edit sticks; the template default only fires on create.
 11. **Verify against a specific string.** Re-read the field you just edited and confirm a
     distinctive phrase from the draft — pick one before editing, e.g. the first sentence under
-    the second heading — is actually present in the returned text. "It looks right" is not a
-    check. If the sections are still empty, the edit didn't take: stop and report rather than
+    the second heading — is actually present in the returned text. For a Bug, that means finding
+    it in `customfield_10116`; finding it in `description` proves nothing. "It looks right" is not
+    a check. If the sections are still empty, the edit didn't take: stop and report rather than
     leaving a blank stub on the board.
 12. **Carry out the approved existing-ticket actions** for this issue — links, moves,
     conversions, and approved description edits of existing tickets — per
@@ -225,8 +244,8 @@ child's create and its fill (see [Converting a duplicate](#converting-a-duplicat
 existing tickets — link, re-parent, conversion, description edit — are done and which are not. If
 a run stops partway, report both. There is no resume: a run started after a stop is an ordinary
 run, from step 1. Its search finds what the stopped run made, and every action goes through its
-approval step again. (`/prd-to-jira` also writes each created key into the brief, as a starting
-point for that search.)
+approval step again. (`/prd-to-jira` also writes each created key into the pod's kickoff file, as a
+starting point for that search.)
 
 ## Searching for existing work
 
@@ -235,9 +254,10 @@ open, in progress, or done. Read-only throughout.
 
 - **One query per key phrase**, not one big `OR`:
   `project = PT AND text ~ "\"<phrase>\"" ORDER BY updated DESC`. `text ~` searches the title,
-  description and comments; the escaped inner quotes make it a phrase match — without them, every
-  word must appear somewhere in the ticket, in any order. Use 3–6 phrases: the feature's name, its
-  user-facing nouns, the PT9 form name, and distinctive wording from the requirements. Narrow a
+  description, comments and "Bug Task Description" (verified 2026-12-15); the escaped inner quotes
+  make it a phrase match — without them, every word must appear somewhere in the ticket, in any
+  order. Use 3–6 phrases: the feature's name, its user-facing nouns, the PT9 form name, and
+  distinctive wording from the requirements. Narrow a
   noisy phrase to `summary ~ "\"<phrase>\""` (Jira's `summary` is the title).
 - **Code names need the unquoted form.** For a file name, path or dotted identifier
   (`webpack.config.base`, `update-from-templates.ts`), the phrase form can miss tickets that
@@ -276,13 +296,15 @@ open, in progress, or done. Read-only throughout.
   shipped (a `Won't Do` still records a decision worth citing), and a closed ticket with **no
   resolution** — common, because the `Resolved` transition doesn't set one — proves nothing either
   way. Only a resolution of `Done` *can* mean the work was built, and only the code confirms it.
-  This is the rule the `pt10-reuse-scout` agent and `/investigate-prd` point to.
+  This is the rule the `pt10-reuse-scout` agent points to.
 - **Follow parents down.** A hit on a Combined or Epic makes its children candidates too:
   `project = PT AND parent = PT-XXXX`.
 - **Read before calling a duplicate.** `text ~` also matches a passing mention in a comment.
-  Open each plausible hit with `getJiraIssue` and compare its scope before classifying it; for its
-  links to other tickets, read it through `executeRead` with `view: "evidence"`, which returns
-  `fields.issuelinks`.
+  Open each plausible hit with `getJiraIssue`, naming both `description` and `customfield_10116`
+  in `fields` — a Bug's text is in the second, and its `description` can be an empty template (see
+  [Which field holds the body](#which-field-holds-the-body)) — and compare its scope before
+  classifying it; for its links to other tickets, read it through `executeRead` with
+  `view: "evidence"`, which returns `fields.issuelinks`.
 - **Classify every kept hit** against the tickets you're proposing (a search made before any are
   drafted, like the `pt10-reuse-scout` sweep, records what each hit covers instead):
   - **duplicate** or **overlap** — an *open* ticket (To Do or In Progress) with the same scope as
@@ -305,15 +327,17 @@ the user approved. Look up link type names with `listJiraIssueLinkTypes` (throug
 `executeRead`) — as of 2026-10-12 they include `Relates`, `Blocks`, `Duplicate` and `Cloners`.
 
 The duplicate rows below assume a **new parent** — the Combined that a batch like `/prd-to-jira`
-creates for a feature. A one-off ticket usually has none, or its parent is an Epic, which can't
+creates for a bet (when the pod picks an Epic as the parent instead, `/prd-to-jira` step 2 says
+what changes). A one-off ticket usually has none, or its parent is an Epic, which can't
 hold a Sub-task. So for a one-off ticket, a clear duplicate means: create nothing, show the user
 the existing ticket, and ask what they want.
 
 | What the search found | Action |
 | --- | --- |
 | Related, overlapping, or prior work | Link it — `Relates`, or `Blocks` when one has to land first — and also name it in the ticket text, under Dependencies or the closest heading, saying what it is. |
-| A ticket already under the chosen parent that matches a draft | It is that work item's ticket. Nothing to move or create; if it is a leftover (Process step 1), see the next row. |
-| A leftover (Process step 1) matching a draft — typically left by an earlier run that stopped between create and fill | **Fill it** instead of creating a twin: propose the cold-read draft as an edit of that ticket, shown in full at the approval step, and fill it as Process steps 8–11 describe once the user says yes. If it sits under a different parent than the chosen one — say the user turned down the earlier run's parent — propose moving it as well, in the same row. Show who created it and when, so the user can tell their own leftover from a teammate's ticket. |
+| A ticket already under the chosen parent that matches a draft | It is that work item's ticket. Nothing to move or create; if it is a leftover (Process step 1), see the next two rows. |
+| A leftover Bug (Process step 1) whose text is in `description` but missing from `customfield_10116` | **Copy its own text** into `customfield_10116` unchanged; never replace it with a draft. Show the text, who created the ticket and when at the approval step, and verify the copy as in Process step 11. If it matches a draft, it is that work item's ticket: create no twin, and propose any facts the draft adds as a separate edit. |
+| Any other leftover (Process step 1) matching a draft — typically left by an earlier run that stopped between create and fill | **Fill it** instead of creating a twin: propose the cold-read draft as an edit of that ticket, shown in full at the approval step, and fill it as Process steps 8–11 describe once the user says yes. If it sits under a different parent than the chosen one — say the user turned down the earlier run's parent — propose moving it as well, in the same row. Show who created it and when, so the user can tell their own leftover from a teammate's ticket. |
 | An open duplicate in the To Do category, unassigned, that is already a Sub-task | **Move** it under the new parent instead of creating a twin: `editJiraIssue` setting its parent, then re-read its parent to confirm. If Jira refuses or the parent didn't change, show the user and ask. |
 | An open duplicate in the To Do category, unassigned, that is a standard issue (Combined, Dev Task, Bug, …) | **Convert** it into a Sub-task under the new parent — see [Converting a duplicate](#converting-a-duplicate). It keeps its key, text, comments, history, watchers and links, and becomes that work item's ticket. |
 | An open duplicate that is in progress or assigned to someone | Never move work someone owns. Create no ticket for that work: link the existing ticket to the new parent with `Relates`, flag it in the approval table, and treat it as that work's ticket. The user may still choose to move it. |
@@ -354,6 +378,20 @@ The converted ticket keeps its own text. If the draft for that work item has fac
 lacks, propose an edit of its description at the approval step: the complete new text, written to
 the [writing rules](#writing-tickets-people-can-read), keeping everything the ticket already says.
 It is a separate item the user approves on its own.
+
+**Converting a Bug includes moving its text.** A Sub-task's page shows `description`, but the Bug's
+current text is in `customfield_10116`, so without the move the Sub-task looks blank or shows
+out-of-date text. Show the conversion and the complete new `description` together, and ask for one
+yes that covers both. **If the user declines moving the text, don't convert**: apply the
+decline rule above.
+
+- The new `description` is the `customfield_10116` text. A Bug created before 2026-12-03 also has
+  text in `description`, which may be out of date: compare the two and show the user any difference.
+- Facts the draft adds still need their own yes. If the user approves them, put them in the same
+  edit; if not, move the text without them.
+- Make the edit right after the conversion is confirmed, and verify it in `description` as in
+  Process step 11.
+- If `customfield_10116` has no text of its own, there is nothing to move.
 
 **Link direction.** `createJiraIssueLink` (through `discover` → `executeWrite`) takes `linkType`,
 `inwardIssue` and `outwardIssue`, and reads *inwardIssue — outward wording — outwardIssue*:
@@ -429,9 +467,9 @@ the heading and write the closest thing you have under it.
 | Server | Atlassian Rovo MCP v2, `https://mcp.atlassian.com/v2/mcp` |
 | Site / `cloudId` | `paratextstudio.atlassian.net` |
 | Project key | `PT` |
-| Work-item types | Initiative, Epic, Combined (shared UX+Dev item), Dev Task, UX Task, Sub-task, Bug, User Snap — re-verify with `listJiraProjectIssueTypesMetadata` |
-| Parenting | The create call's parent — a Sub-task's parent, or the epic above a Combined (e.g. PT-3846) |
-| Body fields | `description` on most types, including recent Bugs; `customfield_10116` ("Bug Task Description") holds the body on some older Bugs and also appears on other types. Bug's create screen has no `description` |
+| Work-item types | Initiative, Epic, Combined (shared UX+Dev item), Dev Task, UX Task, Sub-task, Bug, Usability Defect, User Snap — re-verify with `listJiraProjectIssueTypesMetadata` |
+| Parenting | The create call's parent — a Sub-task's parent, or the epic above a Combined (e.g. PT-3846). Which type takes which children, by `issuetype.hierarchyLevel`: `1` (Epic) takes Combined and other standard issues; `0` (Combined, Dev Task, UX Task, Bug) takes Sub-tasks; of the tickets this skill creates, only an Epic or a standard-level ticket takes children, and a Sub-task never does (an Initiative sits above Epics and is not a parent for tickets created here). As team policy, a ticket in the Done status category is not offered as a parent. A Sub-task cannot be moved under an Epic |
+| Body fields | Bug and Usability Defect: `customfield_10116` ("Bug Task Description"). Every other type: `description`. See [Which field holds the body](#which-field-holds-the-body) |
 | Custom fields | Set at create time per the create tool's schema, e.g. `customfield_10553: { id: "10505" }` (Sub Team → Simple); read back under `fields.customFields` — confirm IDs with `getJiraIssueTypeMetaWithFields` |
 | Deleting | Not possible via MCP — ask a human |
 
@@ -447,7 +485,7 @@ is a different case: do what was asked.
 |---|---|---|
 | Passing the body text on create and assuming it stuck | Issue shows an empty skeleton; the drafted content is gone | Skip it on create; deliver it in the edit |
 | Hard-coding the expected headings | Content lands under headings the template no longer has | Read the live template off the created issue |
-| Assuming which field holds a Bug's body | Content lands in a field the ticket doesn't show | Name both `description` and `customfield_10116` and fill the one with the skeleton |
+| Writing a Bug's body to `description` because the template is there | The text is saved, but the Bug looks blank on the board | Write it to `customfield_10116` and verify it there |
 | Replacing the template with your own structure | Breaks the shape the team scans for | Fill the template's sections |
 | Sending only the changed section in an edit | The rest of the description is wiped | Send the whole description every time |
 | Writing a body back in a different format than it was read in | Headings turn into literal text, or mentions and images are dropped | Write back in the `appliedContentFormat` the read reported |
@@ -469,7 +507,10 @@ is a different case: do what was asked.
   left to deliver in the edit.
 - "I'll use the headings from the last ticket I made." — Read this issue's template.
 - "The edit probably worked." — Name a string from the draft and find it in the read-back.
-- Reporting an issue as created without having read its description back.
+- Reporting an issue as created without having read its body field back.
+- "The create response showed the template, so I don't need to read the issue back." — That response
+  leaves out custom fields. Read it back naming both.
+- "The template is in `description`, so that's where this Bug's body goes." — Not on a Bug.
 - "I know what this term means, so the reader will." — The cold read decides that, not you.
 - "It's a small ticket, it doesn't need a Summary paragraph." — Every ticket gets one.
 - "I remember the parameter name." — Read it from the tool's schema or from `discover`.

@@ -276,7 +276,8 @@ graphs — the npm packages webpack actually compiled into `dist/` (plus the sty
 Tailwind inlines before webpack runs, and anything `release/app` ships unbundled beside the bundle),
 and the full NuGet closure of the .NET data provider, not only its direct `PackageReference`
 entries — and fails the build on any strong-copyleft component.
-It finds no GPL- or LGPL-only components in either graph. The only copyleft-adjacent packages that
+No GPL- or LGPL-only components ship in either graph (`TagLibSharp`, an LGPL-only package in the
+NuGet restore graph, is kept out of the output; see below). The only copyleft-adjacent packages that
 ship are dual-licensed, and Platform.Bible elects their permissive branch (`jszip` → MIT,
 `dompurify` → Apache-2.0, `CsvHelper` → Apache-2.0); the MPL-2.0 packages found (`axe-core`,
 `lightningcss`) are build-time only and are not distributed.
@@ -346,12 +347,21 @@ is the ~1.7–2 MB framework assembly, never the package's ~280 KB netstandard s
 Neither is in the derived NuGet closure this document is generated from, which reads
 `project.assets.json` rather than the publish output. The .NET 10 SDK's `PackageOverrides.txt`
 lists `System.Net.Http` 4.3.4 and `System.Net.WebSockets` 4.3.0, so restore prunes both from the
-dependency graph. That includes `System.Net.Http` 4.3.4, which `SIL.Core` (netstandard2.0) still
-declares as a dependency: it never reaches the assets file, so no reference in
-`ParanextDataProvider.csproj` is needed to keep it out.
+dependency graph. As of `SIL.Core` 18.0.0 no dependency declares `System.Net.Http`; if one does,
+restore prunes it, so no reference in `ParanextDataProvider.csproj` is needed to keep it out.
 
 Neither may be referenced for its assets. If a future dependency forces one of these assemblies into
 the publish output, the "Excluded License" question has to be answered before it ships.
+
+### TagLibSharp: in the restore graph, kept out of the shipped output
+
+`TagLibSharp` 2.3.0 is licensed `LGPL-2.1-only`. It is a transitive dependency of `SIL.Core` 18,
+which uses it only in `SIL.Core.ClearShare.MetadataCore` (image and media file metadata).
+`ParanextDataProvider.csproj` references it with `ExcludeAssets="all"`, so no runtime assets ship
+and it is not in the derived NuGet closure. It still appears in the NuGet restore graph, for
+example in `dotnet list package --include-transitive`. The consequence is that
+`MetadataCore` and any other ClearShare metadata API fail at runtime here and must not be called.
+Shipping `TagLibSharp` would need the LGPL obligations approved and recorded here first.
 
 Two things follow the binary:
 

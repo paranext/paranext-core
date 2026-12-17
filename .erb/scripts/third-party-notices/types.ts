@@ -403,6 +403,9 @@ export type ExternalExtensionCheckout = {
   minimumPackages: { own: number; core: number; stylesheet: number };
 };
 
+/** One npm package at one version, as `npmKey` writes it: `name@version`. */
+export type NpmRow = { name: string; version: string };
+
 /**
  * The npm packages one itemized checkout's zips bundle, for the document to list under its
  * extensions: the checkout's own packages and the paranext-core packages its bundles compile.
@@ -413,7 +416,7 @@ export type ExternalExtensionListing = {
   /** The extensions the policy itemizes from this checkout, sorted. */
   extensions: string[];
   /** Sorted by name, then version; one entry per `name@version`. */
-  packages: { name: string; version: string }[];
+  packages: NpmRow[];
 };
 
 /** One npm package the build establishes as shipping, and how it was reached. */

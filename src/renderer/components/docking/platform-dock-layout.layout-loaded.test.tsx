@@ -23,7 +23,7 @@ vi.mock('@renderer/services/dialog.service-shard', () => ({
   resolveDialogRequest: vi.fn(),
 }));
 vi.mock('@renderer/components/docking/platform-dock-layout-middle-click-handlers.util', () => ({
-  installMiddleClickTabBarHandlers: vi.fn(),
+  installTabBarPressHandlers: vi.fn(),
 }));
 
 // The service owns the initial layout load; these tests decide when it finishes

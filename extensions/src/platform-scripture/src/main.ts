@@ -659,19 +659,13 @@ export async function activate(context: ExecutionActivationContext) {
     );
 
   const characterInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_characterInventory_title%',
     characterInventoryWebViewType,
   );
   const repeatedWordsInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_repeatedWordsInventory_title%',
     repeatedWordsInventoryWebViewType,
   );
-  const markersInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_markersInventory_title%',
-    markersInventoryWebViewType,
-  );
+  const markersInventoryWebViewProvider = new InventoryWebViewProvider(markersInventoryWebViewType);
   const punctuationInventoryWebViewProvider = new InventoryWebViewProvider(
-    '%webView_punctuationInventory_title%',
     punctuationInventoryWebViewType,
   );
   const checksSidePanelWebViewProvider = new ChecksSidePanelWebViewProvider();

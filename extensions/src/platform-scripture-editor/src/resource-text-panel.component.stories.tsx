@@ -80,6 +80,7 @@ const meta: Meta<typeof ResourceTextPanel> = {
     isGrouped: true,
     scrRef: { book: 'GEN', chapterNum: 1, verseNum: 1 },
     isUsjLoading: false,
+    isChapterTextLoading: false,
     textDirection: 'ltr',
     isSelecting: false,
     isInstalling: false,

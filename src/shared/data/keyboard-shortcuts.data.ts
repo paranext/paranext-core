@@ -62,6 +62,43 @@ export const rootKeyboardShortcuts: KeyboardShortcutEntry[] = [
     locations: ['src/main/main.ts'],
   },
   {
+    id: 'cancel-tab-drag',
+    purpose:
+      'Cancel dragging a tab: nothing moves, in this window or in another, and no new window opens',
+    category: 'Navigation',
+    // rc-dock ends its own drag on Escape (its DragManager); the tracker only watches the key, so
+    // that a drag that left the window is not dropped or torn off when the drag ends
+    context: 'While a tab is being dragged (Power mode)',
+    keys: { macOS: '⎋', windows: 'Esc', linux: 'Esc' },
+    locations: ['src/renderer/components/docking/tab-drag-tracker.util.ts'],
+  },
+  {
+    id: 'power-tab-bar-next-previous-tab',
+    purpose:
+      'Switch to the tab after or before the focused tab in its tab group, including tabs that are only in its overflow list; at the group’s first or last tab, move to the neighboring tab group. (In Simple mode the arrow keys step from the active tab instead.)',
+    category: 'Navigation',
+    context: 'Power mode: focus on a tab in a tab bar',
+    keys: { macOS: '→ / ←', windows: '→ / ←', linux: '→ / ←' },
+    locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
+  },
+  {
+    id: 'power-tab-bar-activate-tab',
+    purpose: 'Switch to the focused tab',
+    category: 'Navigation',
+    context: 'Power mode: focus on a tab in a tab bar',
+    keys: { macOS: '⏎ / ␣', windows: 'Enter / Space', linux: 'Enter / Space' },
+    locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
+  },
+  {
+    id: 'power-tab-bar-first-last-tab',
+    purpose:
+      'Switch to the first or last tab of the tab group, including tabs that are only in its overflow list',
+    category: 'Navigation',
+    context: 'Power mode: focus on a tab in a tab bar',
+    keys: { macOS: '↖ / ↘', windows: 'Home / End', linux: 'Home / End' },
+    locations: ['src/renderer/components/docking/power-tab-nav-list.component.tsx'],
+  },
+  {
     id: 'go-to-next-chapter',
     purpose: 'Go to the next chapter in the active scroll group',
     category: 'Navigation',

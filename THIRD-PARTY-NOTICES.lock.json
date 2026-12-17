@@ -1,7 +1,7 @@
 {
   "licenseeVersion": "10.1.0",
   "corpusVersion": "6.12.0",
-  "documentSha256": "e769f1fc14aa9e964eec349459366ea8aca9c18821019b3ad36aa640fbff9c07",
+  "documentSha256": "96c8515e2f29d7f01869c3811680d71f577a236e771b45d2d6d65318d828743b",
   "packages": [
     {
       "ecosystem": "npm",
@@ -154,24 +154,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "@lexical/offset",
-      "version": "0.43.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "@lexical/plain-text",
-      "version": "0.43.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
-    },
-    {
-      "ecosystem": "npm",
       "name": "@lexical/react",
       "version": "0.43.0",
       "spdxId": "MIT",
@@ -218,15 +200,6 @@
     {
       "ecosystem": "npm",
       "name": "@lexical/utils",
-      "version": "0.43.0",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "@lexical/yjs",
       "version": "0.43.0",
       "spdxId": "MIT",
       "confidence": 100,
@@ -1219,15 +1192,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "lib0",
-      "version": "0.2.117",
-      "spdxId": "MIT",
-      "confidence": 100,
-      "matchedFile": "LICENSE",
-      "textSha256": "5446db1e43fe52faf3faab7e9959fe3762ac11bdc61c0945934c498affd52d73"
-    },
-    {
-      "ecosystem": "npm",
       "name": "lie",
       "version": "3.3.0",
       "spdxId": "MIT",
@@ -1826,15 +1790,6 @@
       "textSha256": "086f9d1a26edc3cf3a0573f0ad5a4b1e02b7b9d78d58ae5d92827bc1f647557c"
     },
     {
-      "ecosystem": "npm",
-      "name": "yjs",
-      "version": "13.6.30",
-      "spdxId": "MIT",
-      "confidence": 0,
-      "matchedFile": "LICENSE",
-      "textSha256": "341baa53605ed85d6f95782322854cca56c655ebc7fd4712649b8e7afc6020ff"
-    },
-    {
       "ecosystem": "nuget",
       "name": "CsvHelper",
       "version": "33.1.0",
@@ -1872,21 +1827,21 @@
     {
       "ecosystem": "nuget",
       "name": "Markdig.Signed",
-      "version": "0.37.0",
+      "version": "1.4.0",
       "spdxId": "BSD-2-Clause",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "MessagePack",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "MessagePack.Annotations",
-      "version": "2.5.192",
+      "version": "2.5.307",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -1949,7 +1904,7 @@
     {
       "ecosystem": "nuget",
       "name": "Microsoft.Extensions.DependencyModel",
-      "version": "9.0.9",
+      "version": "10.0.9",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2075,28 +2030,28 @@
     {
       "ecosystem": "nuget",
       "name": "SIL.Core",
-      "version": "16.1.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.DblBundle",
-      "version": "16.0.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.Scripture",
-      "version": "16.1.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
     {
       "ecosystem": "nuget",
       "name": "SIL.WritingSystems",
-      "version": "16.1.0",
+      "version": "18.0.0",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2264,7 +2219,7 @@
     {
       "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Pkcs",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2278,7 +2233,7 @@
     {
       "ecosystem": "nuget",
       "name": "System.Security.Cryptography.Xml",
-      "version": "9.0.9",
+      "version": "10.0.16",
       "spdxId": "MIT",
       "confidence": 0
     },
@@ -2369,7 +2324,7 @@
     {
       "ecosystem": "nuget",
       "name": "icu.net",
-      "version": "3.0.1",
+      "version": "4.0.0",
       "spdxId": "MIT",
       "confidence": 0
     }

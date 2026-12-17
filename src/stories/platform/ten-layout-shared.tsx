@@ -60,6 +60,7 @@ import { Editorial } from '@eten-tech-foundation/platform-editor';
 import { Usj, USJ_TYPE, USJ_VERSION } from '@eten-tech-foundation/scripture-utilities';
 import 'rc-dock/dist/rc-dock.css';
 import '../../renderer/components/docking/dock-layout-wrapper.component.scss';
+import { PowerTabNavList } from '../../renderer/components/docking/power-tab-nav-list.component';
 // Bring in the same USJ node styling used by the editorial stories in platform-bible-react. We skip
 // `editor.css` and `editor-overrides.css` because they previously referenced toolbar icon SVGs via
 // absolute URLs (e.g. `/assets/images/icons/…`) that paranext-core's webpack css-loader
@@ -153,6 +154,7 @@ export const POWER_GROUPS: { [key: string]: TabGroup } = {
   [TAB_GROUP]: {
     ...draggableGroupOptions,
     panelExtra: () => <PlusButton />,
+    tabNavList: PowerTabNavList,
   },
 };
 

@@ -306,7 +306,7 @@ describe('a dialog racing a layout load in flight', () => {
        */
       emptyTheDockAndBeToldItIsClosing: async () => {
         emptiedResponse = { action: 'closing' };
-        await webViewModule.handleDockEmptiedByRemoval(EMPTY_LAYOUT);
+        await webViewModule.handleDockedAreaEmptied(EMPTY_LAYOUT);
       },
     };
   }

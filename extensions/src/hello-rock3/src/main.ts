@@ -117,13 +117,14 @@ class HelloRock3ProjectWebViewFactory extends WebViewFactory<
   ): Promise<WebViewDefinition | undefined> {
     const projectId = openWebViewOptions.projectId || savedWebView.projectId || undefined;
     return {
+      ...savedWebView,
       title: projectId
         ? await papi.localization.getLocalizedProjectTitle({
             localizeKey: '%helloRock3_project_titleWithProject%',
             projectId,
+            savedWebView,
           })
         : 'Hello Third Rock Project',
-      ...savedWebView,
       content: helloRock3ProjectWebView,
       styles: helloRock3ProjectWebViewStyles,
       projectId,
@@ -216,13 +217,14 @@ const helloRock3ProjectViewerProvider: IWebViewProviderWithType = {
     // We know that the projectId (if present in the state) will be a string.
     const projectId = getWebViewOptions.projectId || savedWebView.projectId || undefined;
     return {
+      ...savedWebView,
       title: projectId
         ? await papi.localization.getLocalizedProjectTitle({
             localizeKey: '%helloRock3_projectViewer_titleWithProject%',
             projectId,
+            savedWebView,
           })
         : 'Hello Third Rock Project Viewer',
-      ...savedWebView,
       content: helloRock3ProjectViewerWebView,
       styles: tailwindStyles,
       projectId,

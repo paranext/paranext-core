@@ -45,10 +45,11 @@
       this project.
     -->
     <ParatextPackageVersion>9.5.0.24</ParatextPackageVersion>
+    <LibPalasoPackageVersion>18.0.0</LibPalasoPackageVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="icu.net" Version="3.0.1" />
+    <PackageReference Include="icu.net" Version="4.0.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="9.0.1" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="9.0.1" />
     <PackageReference Include="Microsoft.ICU.ICU4C.Runtime" Version="72.1.0.3" Condition="$([MSBuild]::IsOsPlatform('Windows'))" />
@@ -56,11 +57,47 @@
     <PackageReference Include="ParatextData" Version="$(ParatextPackageVersion)" />
     <PackageReference Include="StreamJsonRpc" Version="2.22.11" />
     <!--
-      No System.Net.Http or System.Net.WebSockets reference, on purpose: the .NET 10 SDK prunes
-      SIL.Core's transitive System.Net.Http 4.3.4 because the shared framework supplies it. Both
+      libpalaso, pinned above the 16.x that ParatextData and (through ParatextChecks) GlyssenShared
+      depend on: SIL.Core 18 recovers from an abandoned GlobalMutex instead of failing every launch
+      until reboot (sillsdev/libpalaso#1544; 18.0.0 is the first release with the fix). Keep all
+      four on one version; icu.net above must be at least what SIL.WritingSystems requires (4.0.0
+      for 18.0.0).
+      TODO(PT-5193): remove once ParatextData and GlyssenShared both depend on libpalaso 18 or later.
+    -->
+    <PackageReference Include="SIL.Core" Version="$(LibPalasoPackageVersion)" />
+    <PackageReference Include="SIL.DblBundle" Version="$(LibPalasoPackageVersion)" />
+    <PackageReference Include="SIL.Scripture" Version="$(LibPalasoPackageVersion)" />
+    <PackageReference Include="SIL.WritingSystems" Version="$(LibPalasoPackageVersion)" />
+    <!--
+      Keeps TagLibSharp out of the build output. It is licensed LGPL-2.1-only, which the notices
+      policy treats as copyleft, and LICENSING.md records that we ship no LGPL-only components.
+      SIL.Core 18 depends on it only for SIL.Core.ClearShare.MetadataCore (image/media file
+      metadata), which nothing in this application calls, so the CLR never loads it. Do not call
+      MetadataCore or any other ClearShare metadata API: without this DLL it fails at runtime.
+      Remove this reference only if SIL.Core stops depending on TagLibSharp, or if shipping an
+      LGPL library is approved and recorded in LICENSING.md and the notices policy.
+    -->
+    <PackageReference Include="TagLibSharp" Version="2.3.0" ExcludeAssets="all" PrivateAssets="all" />
+    <!--
+      No System.Net.Http or System.Net.WebSockets reference, on purpose: .NET 10's shared framework
+      supplies both, and the SDK prunes them if a dependency declares one. Both
       packages carry license terms with an unresolved AGPL question, so never reference either for
       its assets (see LICENSING.md).
     -->
+  </ItemGroup>
+
+  <!--
+    Floors for transitive packages that have published security advisories at the versions their
+    parents ask for. MessagePack comes in through StreamJsonRpc: remove it once StreamJsonRpc
+    depends on MessagePack 2.5.303 or later. The two System.Security.Cryptography packages come in
+    through ParatextData's Microsoft.Windows.Compatibility: remove them once that dependency asks
+    for 9.0.21, 10.0.13 or later. Pkcs is listed even though Xml pulls it in, so it cannot fall
+    back to the vulnerable version on its own if Xml is removed first.
+  -->
+  <ItemGroup>
+    <PackageReference Include="MessagePack" Version="2.5.307" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
   </ItemGroup>
 
   <!--
@@ -68,7 +105,7 @@
     For some reason, the .config file only copies inconsistently from the NuGet package without this explicit reference.
   -->
   <ItemGroup>
-    <None Update="$(NuGetPackageRoot)\icu.net\3.0.1\contentFiles\any\any\icu.net.dll.config">
+    <None Update="$(NuGetPackageRoot)\icu.net\4.0.0\contentFiles\any\any\icu.net.dll.config">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
   </ItemGroup>

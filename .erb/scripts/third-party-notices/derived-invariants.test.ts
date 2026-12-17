@@ -436,8 +436,8 @@ describe('the two Microsoft compatibility shims contribute nothing to the derive
   // LICENSING.md records the determination: neither package's assembly reaches the publish output,
   // so neither may contribute one - a package that DID would carry the pre-MIT "Excluded License"
   // clause into the derived closure and therefore into THIRD-PARTY-NOTICES.md, raising a question
-  // nobody has answered. `SIL.Core` declares `System.Net.Http` transitively; the .NET 10 SDK prunes
-  // it from the restore graph because the shared framework supplies it.
+  // nobody has answered. If a dependency declares either one, the .NET 10 SDK prunes it from the
+  // restore graph because the shared framework supplies it.
   const SHIMS = ['System.Net.Http', 'System.Net.WebSockets'];
 
   // The CLOSURE, not the declaration. The invariant is that neither assembly ships, and a shim the

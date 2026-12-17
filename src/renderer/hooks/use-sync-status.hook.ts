@@ -314,6 +314,14 @@ function hasKnownResultStatus(result: unknown): result is { resultStatus: Result
 }
 
 /**
+ * Whether a per-project result is for a project the sync skipped because it is on another server.
+ * Its `resultStatus` is `failed`.
+ */
+function isSkippedForOtherServer(result: unknown): boolean {
+  return typeof result === 'object' && !!result && 'otherServer' in result && !!result.otherServer;
+}
+
+/**
  * What a completed sync's per-project results say happened, or `undefined` when they do not say.
  *
  * Every rejection here is a case where `every`-style reasoning would otherwise manufacture a
@@ -330,11 +338,37 @@ function hasKnownResultStatus(result: unknown): result is { resultStatus: Result
  *
  * A cancelled sync lands on `failed`: send/receive reports the projects it did not finish with a
  * non-success `resultStatus` rather than reporting the cancellation itself.
+ *
+ * A project skipped because it is on another server does not decide the verdict while the sync
+ * covered any other requested project; a sync that skipped every requested project is `failed`,
+ * even when projects connected to them synced. The backend derives its `SyncOutcome` by the same
+ * rule, so a run both signals describe gets one verdict (see
+ * `adr-sync-server-recorded-per-project`).
+ *
+ * @param resultsInfo The sync's results by project id, including connected projects nobody asked
+ *   for.
+ * @param requestedProjectIds The projects the sync was asked for. Empty when that is not known,
+ *   which leaves the results alone to decide.
  */
-function deriveOutcomeFromResults(resultsInfo: unknown): 'synced' | 'failed' | undefined {
+function deriveOutcomeFromResults(
+  resultsInfo: unknown,
+  requestedProjectIds: readonly string[],
+): 'synced' | 'failed' | undefined {
   if (typeof resultsInfo !== 'object' || !resultsInfo) return undefined;
-  const results: unknown[] = Object.values(resultsInfo);
-  if (results.length === 0) return undefined;
+  const allResults: unknown[] = Object.values(resultsInfo);
+  if (allResults.length === 0) return undefined;
+  const skippedProjectIds = new Set(
+    Object.entries(resultsInfo)
+      .filter(([, result]) => isSkippedForOtherServer(result))
+      .map(([projectId]) => normalizeProjectId(projectId)),
+  );
+  if (
+    requestedProjectIds.length > 0 &&
+    requestedProjectIds.every((id) => skippedProjectIds.has(normalizeProjectId(id)))
+  )
+    return 'failed';
+  const sharedResults = allResults.filter((result) => !isSkippedForOtherServer(result));
+  const results = sharedResults.length > 0 ? sharedResults : allResults;
   const knownResults = results.filter(hasKnownResultStatus);
   if (knownResults.some((result) => FAILED_RESULT_STATUSES.has(result.resultStatus)))
     return 'failed';
@@ -386,7 +420,10 @@ function readTimestamp(value: unknown): number | undefined {
 function deriveStatusFromSnapshot(state: ReadableSyncState): SyncStatus {
   if (state.isSyncing) return 'syncing';
   if (!state.lastResults) return 'idle';
-  return deriveOutcomeFromResults(state.lastResults.resultsInfo) ?? 'unknown';
+  return (
+    deriveOutcomeFromResults(state.lastResults.resultsInfo, state.lastRequestedProjectIds) ??
+    'unknown'
+  );
 }
 
 /**
@@ -422,9 +459,6 @@ function isValidProjectIdsField(projectIds: unknown): boolean {
 /** Narrows a `getSyncState` response to the parts this hook reads. See {@link hasIsSyncingFlag}. */
 function isValidSyncState(state: unknown): state is ReadableSyncState {
   if (!hasIsSyncingFlag(state)) return false;
-  // Checked even though this hook never reads it: the predicate narrows to a type that DECLARES it,
-  // so leaving it unvalidated would hand the next reader of that field an `undefined` the type says
-  // cannot happen.
   if (!('lastRequestedProjectIds' in state) || !Array.isArray(state.lastRequestedProjectIds))
     return false;
   if (state.lastRequestedProjectIds.some((id: unknown) => typeof id !== 'string')) return false;

@@ -2453,10 +2453,10 @@ for declared identifiers".
 ### libicu (Linux and macOS)
 
 - **Platforms:** Linux and macOS
-- **Copied by:** ParanextDataProvider.csproj, which copies `/usr/lib/x86_64-linux-gnu/libicu*.so.??` on Linux and `libicu*.??.dylib` from MacPorts or Homebrew on macOS into the publish output
+- **Copied by:** ParanextDataProvider.csproj, which copies `/usr/lib/x86_64-linux-gnu/libicu*.so.??` on Linux and `libicu*.??.dylib` from MacPorts or Homebrew on macOS into the publish output. On macOS the whole publish output is packed into the installer. On Linux `electron-builder.json5` leaves the `libicu*` files out of the snap (the `linux.extraResources` filter), because a copy from the build machine loads only on a snap base at least as new as that machine; inside the snap the data provider loads the ICU of the GNOME platform snap instead, which this build does not redistribute. Linux stays named here because the publish output still holds the copy
 - **Terms:** Unicode-3.0, Unicode-DFS-2016
 
-ICU is published under the Unicode license, which requires its copyright and permission notice to travel with copies. Both identifiers are listed because the version comes from the build machine and ICU moved from the Unicode License Agreement for Data Files and Software (Unicode-DFS-2016) to the Unicode License v3 (Unicode-3.0) at ICU 74 - a build on Ubuntu 22.04 copies ICU 70 and a build on current Homebrew copies ICU 74 or later, and this document cannot know which produced a given installer. The Windows copy is the Microsoft.ICU.ICU4C.Runtime package instead, which has a row of its own in the NuGet table.
+ICU is published under the Unicode license, which requires its copyright and permission notice to travel with copies. Both identifiers are listed because the version comes from the build machine and ICU moved from the Unicode License Agreement for Data Files and Software (Unicode-DFS-2016) to the Unicode License v3 (Unicode-3.0) at ICU 74 - an older Homebrew or MacPorts install copies a version before 74 and a current one copies 74 or later, and this document cannot know which produced a given installer. The Windows copy is the Microsoft.ICU.ICU4C.Runtime package instead, which has a row of its own in the NuGet table.
 
 ## .NET data provider (NuGet)
 
@@ -2507,9 +2507,9 @@ from the build machine" above.
 | `GlyssenShared` | 6.2.1 | MIT | Copyright © 2014-2023 Faith Comes By Hearing and SIL International |
 | `Icu4c.Win.Min` | 59.1.7 | Unicode-DFS-2016 | Copyright (c) 2016-2017 SIL International |
 | `JetBrains.Annotations` | 2025.2.2 | MIT | Copyright (c) 2016-2025 JetBrains s.r.o. |
-| `Markdig.Signed` | 0.37.0 | BSD-2-Clause | Alexandre Mutel |
-| `MessagePack` | 2.5.192 | MIT | © Yoshifumi Kawai and contributors. All rights reserved. |
-| `MessagePack.Annotations` | 2.5.192 | MIT | © Yoshifumi Kawai and contributors. All rights reserved. |
+| `Markdig.Signed` | 1.4.0 | BSD-2-Clause | Alexandre Mutel |
+| `MessagePack` | 2.5.307 | MIT | © Yoshifumi Kawai and contributors. All rights reserved. |
+| `MessagePack.Annotations` | 2.5.307 | MIT | © Yoshifumi Kawai and contributors. All rights reserved. |
 | `Microsoft.Bcl.AsyncInterfaces` | 5.0.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Bcl.HashCode` | 6.0.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.DotNet.PlatformAbstractions` | 3.1.6 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -2518,7 +2518,7 @@ from the build machine" above.
 | `Microsoft.Extensions.Configuration.FileExtensions` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.Configuration.Json` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.Configuration.UserSecrets` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.DependencyModel` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
+| `Microsoft.Extensions.DependencyModel` | 10.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.FileProviders.Abstractions` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.FileProviders.Physical` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.FileSystemGlobbing` | 9.0.1 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -2536,10 +2536,10 @@ from the build machine" above.
 | `ParatextChecks` | 9.5.0.24 | Proprietary — SIL Global / United Bible Societies |  |
 | `ParatextCorePluginInterfaces` | 2.0.100 | Proprietary — SIL Global / United Bible Societies | Ships CorePluginInterfaces.dll. First-party. Its nuspec declares no license and its copyright notice reserves all rights, but it is code of the same SIL Global / United Bible Societies team that owns Platform.Bible, published from a different product release. Listed here because it ships in the packaged application, not because it carries a third-party disclosure obligation. |
 | `ParatextData` | 9.5.0.24 | Proprietary — SIL Global / United Bible Societies | Ships Paratext.LexicalContracts.dll, Paratext.LexicalContractsV2.dll, PtxUtils.dll, PtxUtils.resources.dll. |
-| `SIL.Core` | 16.1.0 | MIT | Copyright © 2010-2025 SIL Global |
-| `SIL.DblBundle` | 16.0.0 | MIT | Copyright © 2010-2025 SIL Global |
-| `SIL.Scripture` | 16.1.0 | MIT | Copyright © 2010-2025 SIL Global |
-| `SIL.WritingSystems` | 16.1.0 | MIT | Copyright © 2010-2025 SIL Global |
+| `SIL.Core` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
+| `SIL.DblBundle` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
+| `SIL.Scripture` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
+| `SIL.WritingSystems` | 18.0.0 | MIT | Copyright © 2010-2026 SIL Global |
 | `SharpZipLib` | 1.4.2 | MIT | Ships ICSharpCode.SharpZipLib.dll. Copyright © 2000-2022 SharpZipLib Contributors |
 | `Spart` | 1.0.0 | Zlib | Copyright © Jonathan de Halleux 2003, portions Copyright © 2018 SIL International |
 | `StreamJsonRpc` | 2.22.11 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -2563,9 +2563,9 @@ from the build machine" above.
 | `System.Private.ServiceModel` | 4.10.3 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Reflection.Context` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Runtime.Caching` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
-| `System.Security.Cryptography.Pkcs` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
+| `System.Security.Cryptography.Pkcs` | 10.0.16 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Security.Cryptography.ProtectedData` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
-| `System.Security.Cryptography.Xml` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
+| `System.Security.Cryptography.Xml` | 10.0.16 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Security.Permissions` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.ServiceModel.Duplex` | 4.10.3 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.ServiceModel.Http` | 4.10.3 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -2578,10 +2578,10 @@ from the build machine" above.
 | `System.Web.Services.Description` | 4.10.3 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Windows.Extensions` | 9.0.9 | MIT | © Microsoft Corporation. All rights reserved. |
 | `UnicodeHelper` | 0.9.3 | MIT | © 2025 Tim Steenwyk |
-| `icu.net` | 3.0.1 | MIT | Copyright © 2007-2024 SIL International |
+| `icu.net` | 4.0.0 | MIT | Copyright © 2007-2026 SIL Global |
 
-26 of these packages bundle no license file, so nothing of theirs appears in the "License
-texts" section. For the 23 of them whose declared license is an SPDX identifier, the
+29 of these packages bundle no license file, so nothing of theirs appears in the "License
+texts" section. For the 26 of them whose declared license is an SPDX identifier, the
 canonical text of that identifier is reproduced under "Canonical license texts for declared
 identifiers" below — SPDX’s text, not the package’s.
 
@@ -2597,12 +2597,12 @@ below, paired with no copyright notice — there was no package to read one from
 
 ## npm production dependencies
 
-207 packages. License distribution:
+202 packages. License distribution:
 
 | License | Packages |
 | --- | --- |
-| MIT | 178 |
-| MIT (reviewed exception) | 9 |
+| MIT | 174 |
+| MIT (reviewed exception) | 8 |
 | Apache-2.0 | 5 |
 | BSD-3-Clause (reviewed exception) | 3 |
 | ISC | 3 |
@@ -2651,15 +2651,12 @@ instead: `@eten-tech-foundation/platform-editor@0.8.16`, `@eten-tech-foundation/
 | `@lexical/html` | 0.43.0 | MIT |
 | `@lexical/link` | 0.43.0 | MIT |
 | `@lexical/mark` | 0.43.0 | MIT |
-| `@lexical/offset` | 0.43.0 | MIT |
-| `@lexical/plain-text` | 0.43.0 | MIT |
 | `@lexical/react` | 0.43.0 | MIT |
 | `@lexical/rich-text` | 0.43.0 | MIT |
 | `@lexical/selection` | 0.43.0 | MIT |
 | `@lexical/table` | 0.43.0 | MIT |
 | `@lexical/text` | 0.43.0 | MIT |
 | `@lexical/utils` | 0.43.0 | MIT |
-| `@lexical/yjs` | 0.43.0 | MIT |
 | `@posthog/core` | 1.55.2 | (Apache-2.0 AND MIT) (reviewed exception) |
 | `@radix-ui/number` | 1.1.1 | MIT |
 | `@radix-ui/primitive` | 1.1.3 | MIT |
@@ -2772,7 +2769,6 @@ instead: `@eten-tech-foundation/platform-editor@0.8.16`, `@eten-tech-foundation/
 | `keyboardevent-from-electron-accelerator` | 2.0.0 | MIT |
 | `keyboardevents-areequal` | 0.2.2 | MIT |
 | `lexical` | 0.43.0 | MIT |
-| `lib0` | 0.2.117 | MIT |
 | `lie` | 3.3.0 | MIT |
 | `lodash` | 4.18.1 | MIT (reviewed exception) |
 | `lodash.clonedeep` | 4.5.0 | MIT (reviewed exception) |
@@ -2840,11 +2836,10 @@ instead: `@eten-tech-foundation/platform-editor@0.8.16`, `@eten-tech-foundation/
 | `write-file-atomic` | 5.0.1 | ISC |
 | `ws` | 8.23.0 | MIT |
 | `yaku` | 0.16.7 | MIT |
-| `yjs` | 13.6.30 | MIT (reviewed exception) |
 
 ## License texts
 
-The 100 distinct license texts below cover the packages named beneath each heading.
+The 98 distinct license texts below cover the packages named beneath each heading.
 Every one of them was read from a package that ships it. Texts reproduced from SPDX, for
 packages that ship none, are in the section after this one instead.
 
@@ -2998,7 +2993,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### 4. @lexical/clipboard@0.43.0, @lexical/devtools-core@0.43.0, @lexical/dragon@0.43.0, @lexical/extension@0.43.0, @lexical/headless@0.43.0, @lexical/history@0.43.0, @lexical/html@0.43.0, @lexical/link@0.43.0, @lexical/mark@0.43.0, @lexical/offset@0.43.0, @lexical/plain-text@0.43.0, @lexical/react@0.43.0, @lexical/rich-text@0.43.0, @lexical/selection@0.43.0, @lexical/table@0.43.0, @lexical/text@0.43.0, @lexical/utils@0.43.0, @lexical/yjs@0.43.0, lexical@0.43.0, react@19.2.4, react-dom@19.2.4, scheduler@0.27.0, use-sync-external-store@1.6.0
+### 4. @lexical/clipboard@0.43.0, @lexical/devtools-core@0.43.0, @lexical/dragon@0.43.0, @lexical/extension@0.43.0, @lexical/headless@0.43.0, @lexical/history@0.43.0, @lexical/html@0.43.0, @lexical/link@0.43.0, @lexical/mark@0.43.0, @lexical/react@0.43.0, @lexical/rich-text@0.43.0, @lexical/selection@0.43.0, @lexical/table@0.43.0, @lexical/text@0.43.0, @lexical/utils@0.43.0, lexical@0.43.0, react@19.2.4, react-dom@19.2.4, scheduler@0.27.0, use-sync-external-store@1.6.0
 
 ```text
 MIT License
@@ -6112,33 +6107,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 51. lib0@0.2.117
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2019 Kevin Jahns <kevin.jahns@protonmail.com>.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### 52. lie@3.3.0
+### 51. lie@3.3.0
 
 ```text
 #Copyright (c) 2014-2018 Calvin Metcalf, Jordan Harband
@@ -6150,7 +6119,7 @@ The above copyright notice and this permission notice shall be included in all c
 **THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.**
 ```
 
-### 53. lodash@4.18.1
+### 52. lodash@4.18.1
 
 ```text
 Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
@@ -6202,7 +6171,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-### 54. lodash.clonedeep@4.5.0
+### 53. lodash.clonedeep@4.5.0
 
 ```text
 Copyright jQuery Foundation and other contributors <https://jquery.org/>
@@ -6254,7 +6223,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-### 55. lodash.isequal@4.5.0
+### 54. lodash.isequal@4.5.0
 
 ```text
 Copyright JS Foundation and other contributors <https://js.foundation/>
@@ -6306,7 +6275,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-### 56. lucide-react@1.8.0
+### 55. lucide-react@1.8.0
 
 ```text
 ISC License
@@ -6354,7 +6323,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 57. markdown-to-jsx@9.7.16
+### 56. markdown-to-jsx@9.7.16
 
 ```text
 The MIT License (MIT)
@@ -6368,7 +6337,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 58. memoize-one@6.0.0
+### 57. memoize-one@6.0.0
 
 ```text
 MIT License
@@ -6394,7 +6363,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 59. mkdirp@0.5.6
+### 58. mkdirp@0.5.6
 
 ```text
 Copyright 2010 James Halliday (mail@substack.net)
@@ -6420,7 +6389,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 60. ms@2.1.3
+### 59. ms@2.1.3
 
 ```text
 The MIT License (MIT)
@@ -6446,7 +6415,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 61. node-localstorage@3.0.5
+### 60. node-localstorage@3.0.5
 
 ```text
 Copyright (c) 2011 Lawrence S. Maccherone, Jr.
@@ -6467,7 +6436,7 @@ CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFT
 IN THE SOFTWARE.
 ```
 
-### 62. pako@1.0.11
+### 61. pako@1.0.11
 
 ```text
 (The MIT License)
@@ -6493,7 +6462,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 63. posthog-node@5.51.1
+### 62. posthog-node@5.51.1
 
 ```text
 Copyright 2020 Posthog / Hiberly, Inc.
@@ -6851,7 +6820,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 64. process-nextick-args@2.0.1
+### 63. process-nextick-args@2.0.1
 
 ```text
 # Copyright (c) 2015 Calvin Metcalf
@@ -6875,7 +6844,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.**
 ```
 
-### 65. quill-delta@5.1.0
+### 64. quill-delta@5.1.0
 
 ```text
 BSD 3-Clause License
@@ -6893,7 +6862,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 66. rc-dock@3.3.2, react-reverse-portal@2.2.0
+### 65. rc-dock@3.3.2, react-reverse-portal@2.2.0
 
 ```text
 Apache License
@@ -7099,7 +7068,7 @@ Apache License
    limitations under the License.
 ```
 
-### 67. rc-dropdown@4.0.1, rc-trigger@5.3.4
+### 66. rc-dropdown@4.0.1, rc-trigger@5.3.4
 
 ```text
 The MIT License (MIT)
@@ -7124,7 +7093,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 68. rc-motion@2.9.5, rc-overflow@1.5.0, rc-resize-observer@1.4.3
+### 67. rc-motion@2.9.5, rc-overflow@1.5.0, rc-resize-observer@1.4.3
 
 ```text
 The MIT License (MIT)
@@ -7138,7 +7107,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 69. rc-util@5.44.4
+### 68. rc-util@5.44.4
 
 ```text
 The MIT License (MIT)
@@ -7165,7 +7134,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 70. react-error-boundary@6.0.0
+### 69. react-error-boundary@6.0.0
 
 ```text
 The MIT License (MIT)
@@ -7190,7 +7159,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 71. react-hotkeys-hook@4.6.1
+### 70. react-hotkeys-hook@4.6.1
 
 ```text
 MIT License
@@ -7216,7 +7185,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 72. react-is@18.3.1
+### 71. react-is@18.3.1
 
 ```text
 MIT License
@@ -7242,7 +7211,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 73. react-resizable-panels@4.10.0
+### 72. react-resizable-panels@4.10.0
 
 ```text
 The MIT License (MIT)
@@ -7268,7 +7237,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 74. readable-stream@2.3.8, string_decoder@1.1.1
+### 73. readable-stream@2.3.8, string_decoder@1.1.1
 
 ```text
 Node.js is licensed for use as follows:
@@ -7320,7 +7289,7 @@ IN THE SOFTWARE.
 """
 ```
 
-### 75. readdirp@4.1.2
+### 74. readdirp@4.1.2
 
 ```text
 MIT License
@@ -7346,7 +7315,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 76. resize-observer-polyfill@1.5.1
+### 75. resize-observer-polyfill@1.5.1
 
 ```text
 The MIT License (MIT)
@@ -7372,7 +7341,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 77. safe-buffer@5.1.2
+### 76. safe-buffer@5.1.2
 
 ```text
 The MIT License (MIT)
@@ -7398,7 +7367,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 78. setimmediate@1.0.5
+### 77. setimmediate@1.0.5
 
 ```text
 Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, and Domenic Denicola
@@ -7423,7 +7392,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 79. shadcn@4.3.0
+### 78. shadcn@4.3.0
 
 ```text
 MIT License
@@ -7449,7 +7418,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 80. shallowequal@1.1.0
+### 79. shallowequal@1.1.0
 
 ```text
 MIT License
@@ -7475,7 +7444,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 81. signal-exit@4.1.0
+### 80. signal-exit@4.1.0
 
 ```text
 The ISC License
@@ -7496,7 +7465,7 @@ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
 ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 82. sonner@1.7.4
+### 81. sonner@1.7.4
 
 ```text
 MIT License
@@ -7522,7 +7491,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 83. source-map@0.6.1
+### 82. source-map@0.6.1
 
 ```text
 Copyright (c) 2009-2011, Mozilla Foundation and contributors
@@ -7554,7 +7523,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 84. source-map-support@0.5.21
+### 83. source-map-support@0.5.21
 
 ```text
 The MIT License (MIT)
@@ -7580,7 +7549,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 85. tailwind-merge@3.5.0
+### 84. tailwind-merge@3.5.0
 
 ```text
 MIT License
@@ -7606,7 +7575,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 86. tailwindcss-scoped-preflight@4.0.1
+### 85. tailwindcss-scoped-preflight@4.0.1
 
 ```text
 MIT License
@@ -7632,7 +7601,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 87. tslib@2.8.1
+### 86. tslib@2.8.1
 
 ```text
 Copyright (c) Microsoft Corporation.
@@ -7649,7 +7618,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 88. tw-animate-css@1.4.0
+### 87. tw-animate-css@1.4.0
 
 ```text
 MIT License
@@ -7675,7 +7644,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 89. unicode-segmenter@0.17.3
+### 88. unicode-segmenter@0.17.3
 
 ```text
 MIT License
@@ -7701,7 +7670,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 90. unzip-crx-3@0.2.0
+### 89. unzip-crx-3@0.2.0
 
 ```text
 The MIT License (MIT)
@@ -7727,7 +7696,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 91. util-deprecate@1.0.2
+### 90. util-deprecate@1.0.2
 
 ```text
 (The MIT License)
@@ -7756,7 +7725,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 92. vaul@1.1.2
+### 91. vaul@1.1.2
 
 ```text
 MIT License
@@ -7770,7 +7739,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 93. write-file-atomic@5.0.1
+### 92. write-file-atomic@5.0.1
 
 ```text
 Copyright (c) 2015, Rebecca Turner
@@ -7780,7 +7749,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 94. ws@8.23.0
+### 93. ws@8.23.0
 
 ```text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
@@ -7805,7 +7774,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 95. yaku@0.16.7
+### 94. yaku@0.16.7
 
 ```text
 The MIT License (MIT)
@@ -7831,35 +7800,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 96. yjs@13.6.30
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2023
-  - Kevin Jahns <kevin.jahns@protonmail.com>.
-  - Chair of Computer Science 5 (Databases & Information Systems), RWTH Aachen University, Germany
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### 97. Icu4c.Win.Min@59.1.7 (NuGet)
+### 95. Icu4c.Win.Min@59.1.7 (NuGet)
 
 ```text
 COPYRIGHT AND PERMISSION NOTICE (ICU 58 and later)
@@ -8249,7 +8190,7 @@ Database section 7.
  #    future claims in that contribution or in the TZ Database.
 ```
 
-### 98. Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet), Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet), Microsoft.Extensions.Configuration@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet), Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet), Microsoft.Extensions.DependencyModel@9.0.9 (NuGet), Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet), Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet), Microsoft.Extensions.Primitives@9.0.1 (NuGet), Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet), Microsoft.Win32.SystemEvents@9.0.9 (NuGet), System.CodeDom@9.0.9 (NuGet), System.ComponentModel.Composition@9.0.9 (NuGet), System.ComponentModel.Composition.Registration@9.0.9 (NuGet), System.Configuration.ConfigurationManager@9.0.9 (NuGet), System.Data.Odbc@9.0.9 (NuGet), System.Data.OleDb@9.0.9 (NuGet), System.Diagnostics.EventLog@9.0.9 (NuGet), System.Diagnostics.PerformanceCounter@9.0.9 (NuGet), System.DirectoryServices@9.0.9 (NuGet), System.DirectoryServices.AccountManagement@9.0.9 (NuGet), System.DirectoryServices.Protocols@9.0.9 (NuGet), System.Drawing.Common@9.0.9 (NuGet), System.IO.FileSystem.AccessControl@5.0.0 (NuGet), System.IO.Packaging@9.0.9 (NuGet), System.IO.Ports@9.0.9 (NuGet), System.Management@9.0.9 (NuGet), System.Private.ServiceModel@4.10.3 (NuGet), System.Reflection.Context@9.0.9 (NuGet), System.Runtime.Caching@9.0.9 (NuGet), System.Security.Cryptography.Pkcs@9.0.9 (NuGet), System.Security.Cryptography.ProtectedData@9.0.9 (NuGet), System.Security.Cryptography.Xml@9.0.9 (NuGet), System.Security.Permissions@9.0.9 (NuGet), System.ServiceModel.Duplex@4.10.3 (NuGet), System.ServiceModel.Http@4.10.3 (NuGet), System.ServiceModel.NetTcp@4.10.3 (NuGet), System.ServiceModel.Primitives@4.10.3 (NuGet), System.ServiceModel.Security@4.10.3 (NuGet), System.ServiceModel.Syndication@9.0.9 (NuGet), System.ServiceProcess.ServiceController@9.0.9 (NuGet), System.Speech@9.0.9 (NuGet), System.Web.Services.Description@4.10.3 (NuGet), System.Windows.Extensions@9.0.9 (NuGet)
+### 96. Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet), Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet), Microsoft.Extensions.Configuration@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet), Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet), Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet), Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet), Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet), Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet), Microsoft.Extensions.Primitives@9.0.1 (NuGet), Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet), Microsoft.Win32.SystemEvents@9.0.9 (NuGet), System.CodeDom@9.0.9 (NuGet), System.ComponentModel.Composition@9.0.9 (NuGet), System.ComponentModel.Composition.Registration@9.0.9 (NuGet), System.Configuration.ConfigurationManager@9.0.9 (NuGet), System.Data.Odbc@9.0.9 (NuGet), System.Data.OleDb@9.0.9 (NuGet), System.Diagnostics.EventLog@9.0.9 (NuGet), System.Diagnostics.PerformanceCounter@9.0.9 (NuGet), System.DirectoryServices@9.0.9 (NuGet), System.DirectoryServices.AccountManagement@9.0.9 (NuGet), System.DirectoryServices.Protocols@9.0.9 (NuGet), System.Drawing.Common@9.0.9 (NuGet), System.IO.FileSystem.AccessControl@5.0.0 (NuGet), System.IO.Packaging@9.0.9 (NuGet), System.IO.Ports@9.0.9 (NuGet), System.Management@9.0.9 (NuGet), System.Private.ServiceModel@4.10.3 (NuGet), System.Reflection.Context@9.0.9 (NuGet), System.Runtime.Caching@9.0.9 (NuGet), System.Security.Cryptography.ProtectedData@9.0.9 (NuGet), System.Security.Permissions@9.0.9 (NuGet), System.ServiceModel.Duplex@4.10.3 (NuGet), System.ServiceModel.Http@4.10.3 (NuGet), System.ServiceModel.NetTcp@4.10.3 (NuGet), System.ServiceModel.Primitives@4.10.3 (NuGet), System.ServiceModel.Security@4.10.3 (NuGet), System.ServiceModel.Syndication@9.0.9 (NuGet), System.ServiceProcess.ServiceController@9.0.9 (NuGet), System.Speech@9.0.9 (NuGet), System.Web.Services.Description@4.10.3 (NuGet), System.Windows.Extensions@9.0.9 (NuGet)
 
 ```text
 The MIT License (MIT)
@@ -8277,7 +8218,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 99. Newtonsoft.Json@13.0.4 (NuGet)
+### 97. Newtonsoft.Json@13.0.4 (NuGet)
 
 ```text
 The MIT License (MIT)
@@ -8302,7 +8243,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 100. UnicodeHelper@0.9.3 (NuGet)
+### 98. UnicodeHelper@0.9.3 (NuGet)
 
 ```text
 MIT License
@@ -8436,7 +8377,7 @@ limitations under the License.
 
 ### BSD-2-Clause — canonical text, 1 package
 
-- `Markdig.Signed@0.37.0` (NuGet) — Alexandre Mutel
+- `Markdig.Signed@1.4.0` (NuGet) — Alexandre Mutel
 
 ```text
 Copyright (c) <year> <owner> 
@@ -8483,7 +8424,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL ISC BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### MIT — canonical text, 38 packages
+### MIT — canonical text, 41 packages
 
 - `@eten-tech-foundation/platform-editor@0.8.16` (npm) — Copyright © 2023-2025 ETEN Tech Foundation
 - `@eten-tech-foundation/scripture-utilities@0.1.6` (npm) — Copyright © 2023-2025 ETEN Tech Foundation
@@ -8507,22 +8448,25 @@ THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO
 - `GlyssenCharacters@6.2.1` (NuGet) — Copyright © 2014-2023 Faith Comes By Hearing and SIL International
 - `GlyssenShared@6.2.1` (NuGet) — Copyright © 2014-2023 Faith Comes By Hearing and SIL International
 - `JetBrains.Annotations@2025.2.2` (NuGet) — Copyright (c) 2016-2025 JetBrains s.r.o.
-- `MessagePack@2.5.192` (NuGet) — © Yoshifumi Kawai and contributors. All rights reserved.
-- `MessagePack.Annotations@2.5.192` (NuGet) — © Yoshifumi Kawai and contributors. All rights reserved.
+- `MessagePack@2.5.307` (NuGet) — © Yoshifumi Kawai and contributors. All rights reserved.
+- `MessagePack.Annotations@2.5.307` (NuGet) — © Yoshifumi Kawai and contributors. All rights reserved.
 - `Microsoft.Bcl.HashCode@6.0.0` (NuGet) — © Microsoft Corporation. All rights reserved.
+- `Microsoft.Extensions.DependencyModel@10.0.9` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Microsoft.NET.StringTools@17.6.3` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Microsoft.VisualStudio.Threading.Only@17.13.61` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Microsoft.VisualStudio.Validation@17.8.8` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Mono.Unix@7.1.0-final.1.21458.1` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `Nerdbank.Streams@2.12.87` (NuGet) — © Andrew Arnott. All rights reserved.
-- `SIL.Core@16.1.0` (NuGet) — Copyright © 2010-2025 SIL Global
-- `SIL.DblBundle@16.0.0` (NuGet) — Copyright © 2010-2025 SIL Global
-- `SIL.Scripture@16.1.0` (NuGet) — Copyright © 2010-2025 SIL Global
-- `SIL.WritingSystems@16.1.0` (NuGet) — Copyright © 2010-2025 SIL Global
+- `SIL.Core@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
+- `SIL.DblBundle@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
+- `SIL.Scripture@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
+- `SIL.WritingSystems@18.0.0` (NuGet) — Copyright © 2010-2026 SIL Global
 - `SharpZipLib@1.4.2` (NuGet) — Copyright © 2000-2022 SharpZipLib Contributors
 - `StreamJsonRpc@2.22.11` (NuGet) — © Microsoft Corporation. All rights reserved.
 - `System.Data.SqlClient@4.9.0` (NuGet) — © Microsoft Corporation. All rights reserved.
-- `icu.net@3.0.1` (NuGet) — Copyright © 2007-2024 SIL International
+- `System.Security.Cryptography.Pkcs@10.0.16` (NuGet) — © Microsoft Corporation. All rights reserved.
+- `System.Security.Cryptography.Xml@10.0.16` (NuGet) — © Microsoft Corporation. All rights reserved.
+- `icu.net@4.0.0` (NuGet) — Copyright © 2007-2026 SIL Global
 
 ```text
 MIT License
@@ -8981,5 +8925,5 @@ redistributed (MIT, BSD and ISC oblige only that the copyright and permission no
 with copies, which the license texts above do). Theirs are aggregate notices describing their
 own dependency closures rather than attributions for the package itself, and are recorded here
 rather than reproduced — read them in the package if you need them:
-`tslib@2.8.1 (npm)`, `Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet)`, `Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet)`, `Microsoft.Extensions.Configuration@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet)`, `Microsoft.Extensions.DependencyModel@9.0.9 (NuGet)`, `Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet)`, `Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet)`, `Microsoft.Extensions.Primitives@9.0.1 (NuGet)`, `Microsoft.VisualStudio.Threading.Only@17.13.61 (NuGet)`, `Microsoft.VisualStudio.Validation@17.8.8 (NuGet)`, `Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet)`, `Microsoft.Win32.SystemEvents@9.0.9 (NuGet)`, `Nerdbank.Streams@2.12.87 (NuGet)`, `StreamJsonRpc@2.22.11 (NuGet)`, `System.CodeDom@9.0.9 (NuGet)`, `System.ComponentModel.Composition@9.0.9 (NuGet)`, `System.ComponentModel.Composition.Registration@9.0.9 (NuGet)`, `System.Configuration.ConfigurationManager@9.0.9 (NuGet)`, `System.Data.Odbc@9.0.9 (NuGet)`, `System.Data.OleDb@9.0.9 (NuGet)`, `System.Diagnostics.EventLog@9.0.9 (NuGet)`, `System.Diagnostics.PerformanceCounter@9.0.9 (NuGet)`, `System.DirectoryServices@9.0.9 (NuGet)`, `System.DirectoryServices.AccountManagement@9.0.9 (NuGet)`, `System.DirectoryServices.Protocols@9.0.9 (NuGet)`, `System.Drawing.Common@9.0.9 (NuGet)`, `System.IO.FileSystem.AccessControl@5.0.0 (NuGet)`, `System.IO.Packaging@9.0.9 (NuGet)`, `System.IO.Ports@9.0.9 (NuGet)`, `System.Management@9.0.9 (NuGet)`, `System.Private.ServiceModel@4.10.3 (NuGet)`, `System.Reflection.Context@9.0.9 (NuGet)`, `System.Runtime.Caching@9.0.9 (NuGet)`, `System.Security.Cryptography.Pkcs@9.0.9 (NuGet)`, `System.Security.Cryptography.ProtectedData@9.0.9 (NuGet)`, `System.Security.Cryptography.Xml@9.0.9 (NuGet)`, `System.Security.Permissions@9.0.9 (NuGet)`, `System.ServiceModel.Duplex@4.10.3 (NuGet)`, `System.ServiceModel.Http@4.10.3 (NuGet)`, `System.ServiceModel.NetTcp@4.10.3 (NuGet)`, `System.ServiceModel.Primitives@4.10.3 (NuGet)`, `System.ServiceModel.Security@4.10.3 (NuGet)`, `System.ServiceModel.Syndication@9.0.9 (NuGet)`, `System.ServiceProcess.ServiceController@9.0.9 (NuGet)`, `System.Speech@9.0.9 (NuGet)`, `System.Web.Services.Description@4.10.3 (NuGet)`, `System.Windows.Extensions@9.0.9 (NuGet)`.
+`tslib@2.8.1 (npm)`, `Microsoft.Bcl.AsyncInterfaces@5.0.0 (NuGet)`, `Microsoft.DotNet.PlatformAbstractions@3.1.6 (NuGet)`, `Microsoft.Extensions.Configuration@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.FileExtensions@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.Json@9.0.1 (NuGet)`, `Microsoft.Extensions.Configuration.UserSecrets@9.0.1 (NuGet)`, `Microsoft.Extensions.DependencyModel@10.0.9 (NuGet)`, `Microsoft.Extensions.FileProviders.Abstractions@9.0.1 (NuGet)`, `Microsoft.Extensions.FileProviders.Physical@9.0.1 (NuGet)`, `Microsoft.Extensions.FileSystemGlobbing@9.0.1 (NuGet)`, `Microsoft.Extensions.Primitives@9.0.1 (NuGet)`, `Microsoft.VisualStudio.Threading.Only@17.13.61 (NuGet)`, `Microsoft.VisualStudio.Validation@17.8.8 (NuGet)`, `Microsoft.Win32.Registry.AccessControl@9.0.9 (NuGet)`, `Microsoft.Win32.SystemEvents@9.0.9 (NuGet)`, `Nerdbank.Streams@2.12.87 (NuGet)`, `StreamJsonRpc@2.22.11 (NuGet)`, `System.CodeDom@9.0.9 (NuGet)`, `System.ComponentModel.Composition@9.0.9 (NuGet)`, `System.ComponentModel.Composition.Registration@9.0.9 (NuGet)`, `System.Configuration.ConfigurationManager@9.0.9 (NuGet)`, `System.Data.Odbc@9.0.9 (NuGet)`, `System.Data.OleDb@9.0.9 (NuGet)`, `System.Diagnostics.EventLog@9.0.9 (NuGet)`, `System.Diagnostics.PerformanceCounter@9.0.9 (NuGet)`, `System.DirectoryServices@9.0.9 (NuGet)`, `System.DirectoryServices.AccountManagement@9.0.9 (NuGet)`, `System.DirectoryServices.Protocols@9.0.9 (NuGet)`, `System.Drawing.Common@9.0.9 (NuGet)`, `System.IO.FileSystem.AccessControl@5.0.0 (NuGet)`, `System.IO.Packaging@9.0.9 (NuGet)`, `System.IO.Ports@9.0.9 (NuGet)`, `System.Management@9.0.9 (NuGet)`, `System.Private.ServiceModel@4.10.3 (NuGet)`, `System.Reflection.Context@9.0.9 (NuGet)`, `System.Runtime.Caching@9.0.9 (NuGet)`, `System.Security.Cryptography.Pkcs@10.0.16 (NuGet)`, `System.Security.Cryptography.ProtectedData@9.0.9 (NuGet)`, `System.Security.Cryptography.Xml@10.0.16 (NuGet)`, `System.Security.Permissions@9.0.9 (NuGet)`, `System.ServiceModel.Duplex@4.10.3 (NuGet)`, `System.ServiceModel.Http@4.10.3 (NuGet)`, `System.ServiceModel.NetTcp@4.10.3 (NuGet)`, `System.ServiceModel.Primitives@4.10.3 (NuGet)`, `System.ServiceModel.Security@4.10.3 (NuGet)`, `System.ServiceModel.Syndication@9.0.9 (NuGet)`, `System.ServiceProcess.ServiceController@9.0.9 (NuGet)`, `System.Speech@9.0.9 (NuGet)`, `System.Web.Services.Description@4.10.3 (NuGet)`, `System.Windows.Extensions@9.0.9 (NuGet)`.
 

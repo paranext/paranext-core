@@ -130,6 +130,18 @@ import mintFreshWebViewIds, {
   type MintedWebViewIdMap,
 } from '@renderer/components/docking/mint-web-view-ids.util';
 import { WebViewServiceShard } from '@shared/models/web-view.service-shard.model';
+import { isTabDropPlacement, TabDropPlacement } from '@shared/models/tab-drag.model';
+import {
+  getCrossWindowDock,
+  placeTabInDock,
+} from '@renderer/components/docking/cross-window-dock.util';
+import { isTab } from '@renderer/components/docking/docking-framework-internal.model';
+import {
+  resolveTabDrop,
+  startRecordingPointerArrival,
+  tabDragLeave,
+  tabDragOver,
+} from '@renderer/services/tab-drop-target.service';
 import { SerializedVerseRef } from '@sillsdev/scripture';
 import {
   applyProjectIdToTabs,
@@ -3665,17 +3677,53 @@ export const openWebView = async (
 };
 
 /**
+ * The Home open on its way into this window's dock, so a second request for Home joins it instead
+ * of docking another. `generation` is the {@link layoutLoadGeneration} the open began under: a
+ * layout load replaces the dock, so an open from before one is not on its way into the dock that is
+ * there now.
+ */
+let homeDockingInFlight:
+  | { promise: Promise<WebViewId | undefined>; generation: number }
+  | undefined;
+
+/**
  * Put Home in this window's dock, deciding nothing with the main process. A dock with no tab in it
  * gives the user no way to open anything, so this is what fills one whenever closing the window is
  * not the answer.
+ *
+ * One Home at a time: every path that docks Home (a refill after a close, main's answer to a
+ * report, a fallback layout) comes through here, and each is reached from changes that can follow
+ * one another before the first Home has landed. A request made while one is on its way waits for it
+ * instead. If that open docked nothing — it failed, or a layout load replaced the dock while it was
+ * being created — the waiting request opens Home itself, since the dock it asked about is still
+ * empty. The failure itself is the first request's to report.
  */
 async function dockHomeInThisWindow(): Promise<void> {
+  for (;;) {
+    const inFlight = homeDockingInFlight;
+    if (!inFlight || inFlight.generation !== layoutLoadGeneration) break;
+    // One waiter at a time, each deciding from what the previous open left behind
+    // eslint-disable-next-line no-await-in-loop
+    const dockedId = await inFlight.promise.catch(() => undefined);
+    if (dockedId !== undefined) return;
+    // A settled open is no longer on its way, whoever clears it first, so this loop never waits on
+    // the same one twice
+    if (homeDockingInFlight === inFlight) homeDockingInFlight = undefined;
+  }
+
+  const flight = {
+    generation: layoutLoadGeneration,
+    promise: openWebView('platformGetResources.home', { type: 'tab' }),
+  };
+  homeDockingInFlight = flight;
   try {
-    await openWebView('platformGetResources.home', { type: 'tab' });
+    await flight.promise;
   } catch (e) {
     throw new Error(`web-view.service-shard error: Opening Home web view failed! ${e}`, {
       cause: e,
     });
+  } finally {
+    if (homeDockingInFlight === flight) homeDockingInFlight = undefined;
   }
 }
 
@@ -3761,6 +3809,16 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
     logger.warn(
       `An empty dock went unanswered after ${REPORT_DOCK_EMPTIED_ATTEMPTS} attempts; docking Home here rather than leaving the window blank`,
     );
+  // Home or anything else may have landed while the report was out — a refill that was already on
+  // its way is the usual case — and an answer that arrives after it describes a dock that is no
+  // longer empty. A float that arrived over the empty docked area started its own refill as it
+  // opened (see `shouldHandleEmptyDockedArea`), so skipping here leaves nothing unfilled.
+  if (didContentArriveSinceEmptyReport) {
+    logger.debug(
+      `Window ${globalThis.windowId} has content in its dock since it reported being empty; not docking Home`,
+    );
+    return;
+  }
   try {
     await dockHomeInThisWindow();
   } catch (e) {
@@ -3771,7 +3829,9 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
 }
 
 /**
- * Act on this window's dock having just lost its last docked tab.
+ * Act on this window's docked area being empty after a layout change. Any change that leaves it
+ * with no tab reaches here — a close, a float, a drop onto a float, a move to another window; see
+ * `shouldHandleEmptyDockedArea`.
  *
  * Only a window with no tab left ANYWHERE is empty, and that is what gets reported (see
  * {@link reportDockEmptied}) — the main process then decides whether it closes or docks Home. A tab
@@ -3784,7 +3844,7 @@ async function reportDockEmptied(reason: WindowEmptiedReason): Promise<void> {
  *
  * @param layout The layout the dock is changing to
  */
-export async function handleDockEmptiedByRemoval(layout: LayoutInfo): Promise<void> {
+export async function handleDockedAreaEmptied(layout: LayoutInfo): Promise<void> {
   // A fallback dock is deliberately NOT the user's layout (see isRunningOnFallbackLayout), so its
   // emptiness says nothing about what the user has — the same guard the born-empty report applies.
   // Reporting would let main close this window and rewrite the persisted structure without it,
@@ -4160,10 +4220,56 @@ async function deleteSeededStateUnlessDocked(webViewId: WebViewId): Promise<void
   deleteFullWebViewStateById(webViewId);
 }
 
+/**
+ * How many paints {@link placeAdoptedTab} waits for rc-dock to show the adopted tab. Each wait is
+ * bounded by {@link PAINT_WAIT_TIMEOUT_MS}, so a window that is not painting still finishes.
+ */
+const PLACE_ADOPTED_TAB_PAINT_WAITS = 5;
+
+/**
+ * Move a tab an adopt just docked to the spot a cross-window drop chose for it: beside a neighbor
+ * tab, or into a new tab group on one side. A move that cannot be made leaves the tab in the tab
+ * group it opened into, which is still in the window the user dropped it on; a placement is never
+ * worth failing an adopt that already succeeded.
+ *
+ * @returns Whether the tab was moved to the placement; `false` when the dock is not ready, the
+ *   placement cannot be applied, or applying it throws
+ */
+async function placeAdoptedTab(
+  webViewId: WebViewId,
+  placement: TabDropPlacement,
+): Promise<boolean> {
+  const dock = getCrossWindowDock();
+  if (!dock) {
+    logger.warn(`Could not place dropped web view ${webViewId}: this window's dock is not ready`);
+    return false;
+  }
+  // rc-dock answers `find` from the layout it last set until React renders the dock, and from React
+  // state after that, so the tab the open just docked is normally found at once. A render that has
+  // not taken this change yet (React rendering a more urgent update first) leaves the tab out until
+  // React gets to it, and React schedules that render on its own clock rather than at the next
+  // paint, so one paint is not a guarantee
+  for (
+    let paintWait = 0;
+    paintWait < PLACE_ADOPTED_TAB_PAINT_WAITS && !isTab(dock.find(webViewId));
+    paintWait += 1
+  )
+    // Sequential waits: each gives React another chance to render the dock
+    // eslint-disable-next-line no-await-in-loop
+    await withTimeout(waitForNextPaint, PAINT_WAIT_TIMEOUT_MS);
+  try {
+    return placeTabInDock(dock, webViewId, placement);
+  } catch (e) {
+    logger.warn(`Could not place dropped web view ${webViewId}: ${getErrorMessage(e)}`);
+    return false;
+  }
+}
+
 /** See {@link WebViewServiceShard.adoptWebView} */
 async function adoptWebView(
   savedWebViewDefinition: SavedWebViewDefinition,
   activateWithoutDocumentFocus: boolean | undefined = undefined,
+  placement: TabDropPlacement | undefined = undefined,
 ): Promise<WebViewId | undefined> {
   // Ahead of the seeding below, and of anything that reads the bundle: this method is reachable
   // from any process, so an unvalidated bundle would let an arbitrary caller write a state blob
@@ -4191,6 +4297,13 @@ async function adoptWebView(
   // Ahead of everything, including the state seeding below: a move that lands in a window on its
   // way out loses the web view outright, since its source tab closed before this window was asked
   throwIfWindowIsClosing(`adopt web view ${savedWebViewDefinition.id}`);
+  // A malformed placement is not worth failing the move over: the web view opens where a move from
+  // the tab menu puts it
+  const checkedPlacement = isTabDropPlacement(placement) ? placement : undefined;
+  if (placement !== undefined && !checkedPlacement)
+    logger.warn(
+      `Ignoring a malformed placement for adopted web view ${savedWebViewDefinition.id}: ${JSON.stringify(placement)}`,
+    );
   await waitForInitialize();
   await waitForLayoutLoadToSettle();
   // Again, because the wait above parks for as long as a load takes and this window's close can be
@@ -4221,13 +4334,28 @@ async function adoptWebView(
   const wasStateSeeded = !!stateToSeed;
   if (stateToSeed) setFullWebViewStateById(savedWebViewDefinition.id, stateToSeed);
   try {
+    // A dropped tab opens straight into the tab group it was dropped on, which is already right for
+    // an append and is where it stays if moving it further fails. `parentTabGroupId` falls back to
+    // the default placement, with a warning, when that tab group has gone.
     const adoptedId = await openOrReloadWebView(
       savedWebViewDefinition,
-      { type: 'tab' },
+      checkedPlacement
+        ? { type: 'tab', parentTabGroupId: checkedPlacement.tabGroupId }
+        : { type: 'tab' },
       getWebViewOptionsDefaults({}),
       false,
       activateWithoutDocumentFocus,
     );
+    if (
+      adoptedId &&
+      checkedPlacement &&
+      (checkedPlacement.kind === 'split' || checkedPlacement.nextTo) &&
+      !(await placeAdoptedTab(adoptedId, checkedPlacement))
+    )
+      // Info, not a warning: the adopt itself succeeded, and the reason was already logged
+      logger.info(
+        `Adopted web view ${adoptedId} stays in the tab group it opened into: its drop placement could not be applied`,
+      );
     // A provider that declines returns no id, which is a failed adopt like any other: the seed is
     // a write this window would not otherwise have made, and it persists as soon as it is made
     if (!adoptedId && wasStateSeeded)
@@ -4310,6 +4438,9 @@ const webViewServiceShard: WebViewServiceShard = {
   adoptWebView,
   adjustContentZoom,
   resetContentZoom,
+  tabDragOver,
+  tabDragLeave,
+  resolveTabDrop,
 };
 
 /**
@@ -4340,6 +4471,10 @@ export async function startWebViewServiceShard(): Promise<void> {
   await initialize();
   if (globalThis.windowId === undefined)
     throw new Error('Cannot start WebViewService: windowId is not set');
+
+  // Before the shard is reachable: `resolveTabDrop` answers from what this records, and it lasts
+  // for the life of the window, like the shard itself
+  startRecordingPointerArrival();
 
   // Register this window's shard under a window-scoped name (e.g.
   // "WebViewService-f81d4fae-7dec-11d0-a765-00a0c91e6bf6") so multiple renderers can coexist. The

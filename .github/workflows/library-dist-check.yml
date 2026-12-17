@@ -35,7 +35,7 @@ jobs:
     # Builds the pull request's code, so it holds a read-only token. The status is posted by
     # library-dist-report.yml.
     if: github.event.action != 'edited' || github.event.changes.base
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Resolve what to check
@@ -115,7 +115,17 @@ jobs:
           HEAD_SHA: ${{ steps.target.outputs.head_sha }}
           BASE_REF: ${{ steps.target.outputs.base_ref }}
         run: |
-          git fetch origin "refs/pull/$PR/head"
+          # GitHub sometimes never creates refs/pull/N/head for a new pull request, so the head is fetched
+          # by SHA and the ref is only a fallback.
+          if ! git fetch origin "$HEAD_SHA"; then
+            echo "Fetching $HEAD_SHA by SHA failed (error above); fetching refs/pull/$PR/head instead"
+            git fetch origin "refs/pull/$PR/head" || true
+          fi
+          # Otherwise a missing head commit fails `git merge` and is reported as a merge conflict.
+          if ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            node .erb/scripts/library-dist/write-description.ts "Could not fetch the pull request head $HEAD_SHA: re-run the check"
+            exit 1
+          fi
           git config user.name library-dist-check
           git config user.email library-dist-check@users.noreply.github.com
           if ! git merge --no-ff -m "Simulated merge for the library dist check" "$HEAD_SHA"; then

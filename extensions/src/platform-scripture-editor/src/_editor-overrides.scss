@@ -108,7 +108,6 @@ $find-current-result-highlight-bg: rgb(255 213 0 / 40%);
 // buttons
 
 // icon button variant "ghost"
-.Button__root,
 button.toolbar-item {
   color: var(--foreground);
 
@@ -123,46 +122,11 @@ button.toolbar-item {
   }
 }
 
-// hover button, input button
-.CommentPlugin_CommentsPanel_SendButton,
-.CommentPlugin_CommentsPanel_List_DeleteButton {
-  color: var(--accent-foreground);
-}
-
-// text button variant "ghost" on popover
-.Modal__closeButton {
-  color: var(--popover-foreground);
-  background-color: var(--popover);
-}
-
-// toggle button
-.CommentPlugin_ShowCommentsButton.active {
-  background-color: var(--accent);
-}
-
 // hover and active states
 .toolbar-item:hover:not([disabled]),
-.toolbar-item:active:not([disabled]),
-.CommentPlugin_ShowCommentsButton.Button__root:hover:not([disabled]),
-.CommentPlugin_AddCommentBox_button.Button__root:hover:not([disabled]), // needs to be overwritten
-.CommentPlugin_AddCommentBox:hover:not([disabled]),                     // fills until the border
-.CommentPlugin_CommentsPanel_SendButton:hover:not([disabled]),
-.CommentPlugin_CommentsPanel_SendButton:active:not([disabled]),
-.CommentPlugin_CommentsPanel_List_DeleteButton:hover:not([disabled]),
-.CommentPlugin_CommentsPanel_List_DeleteButton:active:not([disabled]),
-.Modal__closeButton:hover:not([disabled]) {
+.toolbar-item:active:not([disabled]) {
   color: var(--accent-foreground);
   background-color: var(--accent);
-}
-
-.CommentPlugin_CommentsPanel_List_DeleteButton:hover,
-.CommentPlugin_CommentsPanel_SendButton:hover i.send,
-.CommentPlugin_CommentsPanel_DeletedComment,
-.CommentPlugin_CommentsPanel_List_Comment:hover .CommentPlugin_CommentsPanel_List_DeleteButton,
-.CommentPlugin_CommentsPanel_List_Thread_QuoteBox:hover
-  .CommentPlugin_CommentsPanel_List_DeleteButton {
-  filter: unset;
-  opacity: unset;
 }
 
 // toolbar
@@ -211,33 +175,6 @@ button.toolbar-item {
   min-width: 20px;
 }
 
-// _commenting.scss
-
-.CommentPlugin_CommentInputBox,
-.Modal__modal {
-  background-color: var(--popover);
-  color: var(--popover-foreground);
-
-  &::before {
-    background-color: var(--popover);
-    border-color: transparent transparent var(--popover) var(--popover);
-  }
-
-  .Button__root {
-    background-color: var(--secondary);
-    color: var(--secondary-foreground);
-  }
-
-  .Button__root.primary {
-    background-color: var(--primary);
-    color: var(--primary-foreground);
-  }
-
-  .Button__root:hover:not([disabled]) {
-    opacity: 0.8;
-  }
-}
-
 .typeahead-popover,
 .typeahead-popover li {
   background-color: var(--popover);
@@ -283,54 +220,6 @@ button.toolbar-item {
   // scroll-target check (scripture-editors#14) already exempts a scroll of the list itself, but
   // that exemption does not cover a scroll that chains past it to an ancestor.
   overscroll-behavior: contain;
-}
-
-.CommentPlugin_CommentInputBox_Editor,
-.CommentPlugin_CommentsPanel_Editor {
-  background-color: var(--popover);
-  color: var(--popover-foreground);
-  border-color: var(--border);
-  caret-color: var(--foreground);
-}
-
-.CommentPlugin_CommentsPanel_Heading,
-.CommentPlugin_CommentsPanel_List_Thread {
-  border-color: var(--border);
-}
-
-.CommentPlugin_ShowCommentsButton {
-  z-index: 10;
-  right: 26px;
-}
-
-// work around https://github.com/BiblioNexus-Foundation/scripture-editors/issues/127
-.CommentPlugin_AddCommentBox {
-  left: unset !important;
-  right: 0 !important;
-
-  background-color: var(--popover);
-  color: var(--popover-foreground);
-  border: 1px solid var(--border);
-}
-
-.CommentPlugin_AddCommentBox_button {
-  color: var(--popover-foreground);
-
-  &:hover {
-    background-color: var(--accent);
-    color: var(--accent-foreground);
-  }
-}
-
-.CommentPlugin_CommentsPanel {
-  background-color: var(--popover);
-  color: var(--popover-foreground);
-}
-
-.CommentPlugin_CommentsPanel_SendButton {
-  margin: 10px;
-  top: 0;
-  right: 0;
 }
 
 // inside the editor

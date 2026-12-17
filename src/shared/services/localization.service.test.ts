@@ -93,6 +93,78 @@ describe('getLocalizedProjectTitle', () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('abc123'));
   });
 
+  describe('with a saved WebView', () => {
+    it('uses the saved title when the name cannot be read', async () => {
+      vi.mocked(getProjectDataProvider).mockRejectedValue(new Error('No such project'));
+      await expect(
+        localizationService.getLocalizedProjectTitle({
+          localizeKey: '%webView_characterInventory_title%',
+          projectId: 'abc123',
+          savedWebView: { projectId: 'abc123', title: 'Character Inventory: WEB' },
+        }),
+      ).resolves.toBe('Character Inventory: WEB');
+    });
+
+    it('uses the saved title when both lookups fail', async () => {
+      getSetting.mockRejectedValue(new Error('Setting unavailable'));
+      getLocalizedString.mockRejectedValue(new Error('Localization unavailable'));
+      await expect(
+        localizationService.getLocalizedProjectTitle({
+          localizeKey: '%webView_characterInventory_title%',
+          projectId: 'abc123',
+          savedWebView: { projectId: 'abc123', title: 'Character Inventory: WEB' },
+        }),
+      ).resolves.toBe('Character Inventory: WEB');
+    });
+
+    it('prefers the name it reads over the saved title', async () => {
+      getSetting.mockResolvedValue('WEB2');
+      await expect(
+        localizationService.getLocalizedProjectTitle({
+          localizeKey: '%webView_characterInventory_title%',
+          projectId: 'abc123',
+          savedWebView: { projectId: 'abc123', title: 'Character Inventory: WEB' },
+        }),
+      ).resolves.toBe('Character Inventory: WEB2');
+    });
+
+    it.each([
+      ['blank', ''],
+      ['missing', undefined],
+    ])(
+      'shows the project id for a %s name rather than the saved title',
+      async (_description, projectName) => {
+        getSetting.mockResolvedValue(projectName);
+        await expect(
+          localizationService.getLocalizedProjectTitle({
+            localizeKey: '%webView_characterInventory_title%',
+            projectId: 'abc123',
+            savedWebView: { projectId: 'abc123', title: 'Character Inventory: WEB' },
+          }),
+        ).resolves.toBe('Character Inventory: abc123');
+      },
+    );
+
+    it.each([
+      ['was saved for another project', { projectId: 'def456', title: 'Character Inventory: OLD' }],
+      ['was saved with no project', { title: 'Character Inventory' }],
+      ['has no title', { projectId: 'abc123' }],
+      ['has a blank title', { projectId: 'abc123', title: '  ' }],
+    ])(
+      'shows the project id when the name cannot be read and the saved WebView %s',
+      async (_description, savedWebView) => {
+        vi.mocked(getProjectDataProvider).mockRejectedValue(new Error('No such project'));
+        await expect(
+          localizationService.getLocalizedProjectTitle({
+            localizeKey: '%webView_characterInventory_title%',
+            projectId: 'abc123',
+            savedWebView,
+          }),
+        ).resolves.toBe('Character Inventory: abc123');
+      },
+    );
+  });
+
   it('shows the key when it has no localization', async () => {
     getLocalizedString.mockResolvedValue('%extension_missingTitle%');
     await expect(

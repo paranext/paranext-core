@@ -20,6 +20,7 @@ import {
   findEditorUsjNotes,
   finalizeProjectSwitch,
   formatEditorTitle,
+  getEditorTabTitle,
   getEditorTitleEditability,
   getEditorTabIconName,
   isProjectPublished,
@@ -5954,20 +5955,23 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
         isUsjSettled: false,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
 
   it('returns "loading" while nothing has arrived and the subscription is still working', () => {
-    // The state a caller reaches by seeding its hook with `undefined` (the Bible texts panel): no
-    // chapter in hand and none refused, so the honest answer is a spinner. Falling to `'ready'`
-    // here would mount an editor with nothing to put in it.
+    // The Bible texts panel's own first-render state: it seeds its hook with nothing, so the value
+    // is `undefined` until a chapter arrives, and none has been refused. Falling to `'ready'` here
+    // would mount an editor with nothing to put in it, which paints Lexical's "Enter some
+    // Scripture…" prompt.
     expect(
       resolveResourceContentState({
         resourceProjectId: PROJECT_ID,
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
         isUsjSettled: false,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -5982,6 +5986,25 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: undefined,
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
+      }),
+    ).toBe('failed');
+  });
+
+  it('still settles on "failed" when nothing arrived and the answer reads stale', () => {
+    // Pins the order of the two escalations: the `undefined` branch has to be decided BEFORE the
+    // currency check. Currency is derived from a change of value IDENTITY, and a delivered
+    // `undefined` produces none when the held value is already `undefined` — so it reads stale here
+    // forever, and a currency check consulted first would hold the panel on a spinner that can
+    // never resolve. That is the very symptom the settled-`undefined` branch above exists to
+    // remove, so the two orderings are not interchangeable.
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: undefined,
+        currentBookNum: GENESIS,
+        isUsjSettled: true,
+        isAnswerCurrent: false,
       }),
     ).toBe('failed');
   });
@@ -5993,6 +6016,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: { type: 'USJ', version: '3.1', content: [] },
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('ready');
   });
@@ -6004,6 +6028,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(GENESIS),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('bookNotAvailable');
   });
@@ -6024,6 +6049,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(MATTHEW),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -6037,6 +6063,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(GENESIS, 'someOtherProject'),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -6056,6 +6083,7 @@ describe('resolveResourceContentState', () => {
         },
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('ready');
   });
@@ -6071,6 +6099,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(GENESIS, 'ABC123'),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('bookNotAvailable');
   });
@@ -6085,6 +6114,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: missingBook(0),
         currentBookNum: 0,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('loading');
   });
@@ -6102,6 +6132,7 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: newPlatformError(new Error('Project abc123 is not available')),
         currentBookNum: GENESIS,
         isUsjSettled: true,
+        isAnswerCurrent: true,
       }),
     ).toBe('failed');
   });
@@ -6118,6 +6149,39 @@ describe('resolveResourceContentState', () => {
         usjPossiblyError: newPlatformError(new Error('Project abc123 is not available')),
         currentBookNum: GENESIS,
         isUsjSettled: false,
+        isAnswerCurrent: true,
+      }),
+    ).toBe('loading');
+  });
+
+  // A resource switch hands the panel the PREVIOUS resource's chapter: the data layer preserves its
+  // value across a source change, and the `ChapterUSJ` selector does not change on a switch. The
+  // loading flag does not mark the window either — it is re-armed on a provider change, but the old
+  // provider is handed back for the whole async lookup of the new one. A valid USJ carries no
+  // provenance of its own, so the panel has to say whose answer it is holding.
+  it('returns "loading" when the chapter in hand answers for a different resource', () => {
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: { type: 'USJ', version: '3.1', content: [] },
+        currentBookNum: GENESIS,
+        isUsjSettled: true,
+        isAnswerCurrent: false,
+      }),
+    ).toBe('loading');
+  });
+
+  it('withholds a missing-book message that answers for a different resource', () => {
+    // Belt and braces: the identity check inside this function already covers a missing-book error
+    // naming another project. Asserted so that ordering the currency check ahead of the error
+    // branches cannot silently start reporting one resource's failure against another.
+    expect(
+      resolveResourceContentState({
+        resourceProjectId: PROJECT_ID,
+        usjPossiblyError: missingBook(GENESIS),
+        currentBookNum: GENESIS,
+        isUsjSettled: true,
+        isAnswerCurrent: false,
       }),
     ).toBe('loading');
   });
@@ -6723,13 +6787,93 @@ describe('getTabTitleProjectName', () => {
     expect(await getTabTitleProjectName(papi, 'project-1')).toBe('project-1');
   });
 
-  it('falls back to the project id and warns when the lookup fails', async () => {
+  it('gives undefined and warns when the lookup fails', async () => {
     const { papi, mockGet, mockWarn } = papiWithSettings({});
     mockGet.mockRejectedValue(new Error('provider unavailable'));
 
-    expect(await getTabTitleProjectName(papi, 'project-1')).toBe('project-1');
+    expect(await getTabTitleProjectName(papi, 'project-1')).toBeUndefined();
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('provider unavailable'));
   });
+});
+
+describe('getEditorTabTitle', () => {
+  const TITLE_FORMAT_KEY = '%webView_platformScriptureEditor_title_format_2%';
+  const SAVED_WEB_VIEW = { projectId: 'project-1', title: 'WEB (Editable)' };
+
+  /** A PAPI whose `platform.base` lookup gives `projectName`, or fails when it is an `Error`. */
+  function papiWithProjectName(projectName: string | Error) {
+    const mockGet =
+      projectName instanceof Error
+        ? vi.fn().mockRejectedValue(projectName)
+        : vi.fn().mockResolvedValue({ getSetting: vi.fn().mockResolvedValue(projectName) });
+    // Mocking just the part of the PAPI that we need for these tests
+    // eslint-disable-next-line no-type-assertion/no-type-assertion
+    return {
+      projectDataProviders: { get: mockGet },
+      logger: { warn: vi.fn() },
+      localization: {
+        getLocalizedStrings: vi.fn().mockResolvedValue({
+          '%webView_platformScriptureEditor_title_editable_indicator%': '(Editable)',
+          '%webView_platformScriptureEditor_title_readonly_indicator%': '(Read-only)',
+          [TITLE_FORMAT_KEY]: '{projectName} {editable}',
+        }),
+      },
+    } as unknown as typeof PapiBackend;
+  }
+
+  it("formats the title with the project's name when it can be read", async () => {
+    const title = await getEditorTabTitle(papiWithProjectName('WEB2'), {
+      unformattedTitle: TITLE_FORMAT_KEY,
+      projectId: 'project-1',
+      editability: 'readOnly',
+      savedWebView: SAVED_WEB_VIEW,
+      isTitleFromOptions: false,
+    });
+
+    expect(title).toBe('WEB2 (Read-only)');
+  });
+
+  it("keeps the saved title when the project's name cannot be read", async () => {
+    const title = await getEditorTabTitle(papiWithProjectName(new Error('not up yet')), {
+      unformattedTitle: TITLE_FORMAT_KEY,
+      projectId: 'project-1',
+      editability: 'editable',
+      savedWebView: SAVED_WEB_VIEW,
+      isTitleFromOptions: false,
+    });
+
+    expect(title).toBe('WEB (Editable)');
+  });
+
+  it('shows the id for a blank name, not the saved title', async () => {
+    const title = await getEditorTabTitle(papiWithProjectName(''), {
+      unformattedTitle: TITLE_FORMAT_KEY,
+      projectId: 'project-1',
+      editability: 'editable',
+      savedWebView: SAVED_WEB_VIEW,
+      isTitleFromOptions: false,
+    });
+
+    expect(title).toBe('project-1 (Editable)');
+  });
+
+  it.each([
+    ['saved for another project', { ...SAVED_WEB_VIEW, projectId: 'project-2' }, false],
+    ['replaced by a title from the options', SAVED_WEB_VIEW, true],
+  ])(
+    'shows the id when the lookup fails and the saved title is %s',
+    async (_description, savedWebView, isTitleFromOptions) => {
+      const title = await getEditorTabTitle(papiWithProjectName(new Error('not up yet')), {
+        unformattedTitle: TITLE_FORMAT_KEY,
+        projectId: 'project-1',
+        editability: 'editable',
+        savedWebView,
+        isTitleFromOptions,
+      });
+
+      expect(title).toBe('project-1 (Editable)');
+    },
+  );
 });
 
 describe('isProjectPublished', () => {

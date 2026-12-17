@@ -267,7 +267,8 @@ const CORE_MENU_DATA_FILE = 'src/extension-host/data/menu.data.json';
 const isMenuFile = (file: string) =>
   file.endsWith('contributions/menus.json') || file === CORE_MENU_DATA_FILE;
 
-function matchesPrefix(file: string, prefix: string): boolean {
+/** Whether `file` is the file a prefix names, or lies under the directory it names (trailing `/`). */
+export function matchesPrefix(file: string, prefix: string): boolean {
   return file === prefix || (prefix.endsWith('/') && file.startsWith(prefix));
 }
 

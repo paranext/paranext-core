@@ -233,6 +233,7 @@ function makeProps(overrides: Partial<ResourceTextPanelProps> = {}): ResourceTex
     onSelectResource: vi.fn(),
     usjPossiblyError: SAMPLE_USJ,
     isUsjLoading: false,
+    isChapterTextLoading: false,
     onRetryChapter: vi.fn(),
     textDirection: 'ltr',
     copyLimit: undefined,
@@ -606,6 +607,160 @@ describe('ResourceTextPanel content-area waiting state', () => {
 
     expect(screen.getByTestId(RESOURCE_TEXT_WAITING_TEST_ID)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /WEB/ })).toBeInTheDocument();
+  });
+});
+
+describe('ResourceTextPanel switching the resource shown', () => {
+  /** The props that move together when the panel is pointed at the commentary instead of the text. */
+  const SWITCHED_TO_COMMENTARY = {
+    resourceType: 'CommentaryResource',
+    filteredResources: [COMMENTARY_ROW],
+    selectedRef: COMMENTARY_ROW,
+    dblResources: [INSTALLED_COMMENTARY],
+  } as const;
+
+  it("does not present the previous resource's chapter as the newly selected one", () => {
+    // The SAME USJ object across the switch, settled throughout: this is what the data layer hands
+    // back for the whole window between the pick and the new resource's first delivery. Nothing
+    // about the value marks it as the outgoing resource's — a valid USJ carries no book or project
+    // of its own — so the panel can only know by having recorded whose answer it was holding.
+    const { rerenderWith } = renderPanel({ usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+    expectEditorShowing();
+
+    rerenderWith({ ...SWITCHED_TO_COMMENTARY, usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+
+    expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+  });
+
+  it("shows the new resource's chapter once it arrives", () => {
+    // The recovery direction, and the assumption the whole mechanism rests on: a delivery is
+    // deserialized fresh, so it can never be identity-equal to the value it replaces, and that
+    // identity change is what re-attributes the held value to the resource on screen. Without this
+    // case, bookkeeping that pinned the panel on the spinner forever would leave the suite green —
+    // every other assertion here is about what the panel WITHHOLDS.
+    const { rerenderWith } = renderPanel({ usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+    rerenderWith({ ...SWITCHED_TO_COMMENTARY, usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+    expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+    setUsjSpy.mockClear();
+
+    rerenderWith({ ...SWITCHED_TO_COMMENTARY, usjPossiblyError: OTHER_USJ, isUsjLoading: false });
+
+    expectEditorShowing();
+    // The spinner unmounted the editor, so the remount holds nothing until the feed refills it.
+    expect(setUsjSpy).toHaveBeenLastCalledWith(OTHER_USJ);
+  });
+
+  it('keeps waiting when a round trip through an unresolved row lands on another resource', () => {
+    // Picking a different resource still leaves the first one's chapter in hand, and passing
+    // through an unresolved row on the way must not turn it into an answer for the second.
+    const unresolvedCommentaryRow: PickerResource = { ...COMMENTARY_ROW, projectId: undefined };
+    const { rerenderWith } = renderPanel({ usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+    expectEditorShowing();
+
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      selectedRef: unresolvedCommentaryRow,
+      usjPossiblyError: SAMPLE_USJ,
+      isUsjLoading: false,
+    });
+    rerenderWith({ ...SWITCHED_TO_COMMENTARY, usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+
+    expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+  });
+
+  it('keeps waiting when the previous resource redelivers its chapter after a round trip through an unresolved row', () => {
+    // An unresolved row has no provider. Once it resolves, the previous resource's provider is
+    // served again while the new one is looked up, and resubscribing makes it deliver its chapter
+    // afresh. `isChapterTextLoading` is what says that delivery is not the new resource's.
+    const unresolvedCommentaryRow: PickerResource = { ...COMMENTARY_ROW, projectId: undefined };
+    const { rerenderWith } = renderPanel({ usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      selectedRef: unresolvedCommentaryRow,
+      usjPossiblyError: SAMPLE_USJ,
+      isUsjLoading: true,
+      isChapterTextLoading: true,
+    });
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      usjPossiblyError: { ...SAMPLE_USJ },
+      isUsjLoading: false,
+      isChapterTextLoading: true,
+    });
+
+    expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+  });
+
+  it('is not left waiting when a row resolves with a value that arrived while it was unresolved', () => {
+    // Nothing is attributed while the row has no project. If it were, a value delivered in that
+    // window would be pinned to no resource, and the panel would stay on the spinner once the row
+    // resolved with that same value still in hand.
+    const unresolvedCommentaryRow: PickerResource = { ...COMMENTARY_ROW, projectId: undefined };
+    const fresh: Usj = { ...SAMPLE_USJ };
+    const { rerenderWith } = renderPanel({ usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      selectedRef: unresolvedCommentaryRow,
+      usjPossiblyError: fresh,
+      isUsjLoading: false,
+    });
+    rerenderWith({ ...SWITCHED_TO_COMMENTARY, usjPossiblyError: fresh, isUsjLoading: false });
+
+    expect(contentOnScreen().spinner).toBe(false);
+    expectEditorShowing();
+  });
+
+  it("does not report the previous resource's empty chapter as the new one's", () => {
+    // A settled `undefined` is the delivered answer for an empty chapter. It never changes
+    // identity, so only `isChapterTextLoading` can say it is still the previous resource's.
+    const { rerenderWith } = renderPanel({ usjPossiblyError: undefined, isUsjLoading: false });
+    expect(screen.getByText(BLANK_CHAPTER)).toBeInTheDocument();
+
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      usjPossiblyError: undefined,
+      isUsjLoading: false,
+      isChapterTextLoading: true,
+    });
+
+    expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+  });
+
+  it("keeps waiting when the previous resource delivers another chapter before the new one's provider resolves", () => {
+    // The data layer keeps the OUTGOING provider until the incoming one resolves, so navigating in
+    // that window changes the selector and the outgoing provider delivers that chapter as a fresh
+    // object. The identity change alone would attribute it to the resource on screen; it is
+    // `isChapterTextLoading` that says it still comes from the previous provider.
+    const MAT_2_1 = { book: 'MAT', chapterNum: 2, verseNum: 1 };
+    const { rerenderWith } = renderPanel({ usjPossiblyError: SAMPLE_USJ, isUsjLoading: false });
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      usjPossiblyError: SAMPLE_USJ,
+      isUsjLoading: false,
+      isChapterTextLoading: true,
+    });
+
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      scrRef: MAT_2_1,
+      usjPossiblyError: OTHER_USJ,
+      isUsjLoading: false,
+      isChapterTextLoading: true,
+    });
+    expect(contentOnScreen()).toEqual(WAITING_FOR_CONTENT);
+
+    // Control: the new provider's own delivery is still shown.
+    const commentaryUsj: Usj = { ...OTHER_USJ };
+    rerenderWith({
+      ...SWITCHED_TO_COMMENTARY,
+      scrRef: MAT_2_1,
+      usjPossiblyError: commentaryUsj,
+      isUsjLoading: false,
+      isChapterTextLoading: false,
+    });
+    expectEditorShowing();
   });
 });
 
