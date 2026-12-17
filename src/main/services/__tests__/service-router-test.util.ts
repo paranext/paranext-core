@@ -179,6 +179,24 @@ export async function getRegisteredRouter<T>(
   return networkObjectSet.mock.calls[0][1];
 }
 
+/**
+ * Watch whether a promise has settled yet, either way, so a test can assert it finished within a
+ * given stretch of fake time. Attaching the watch also counts as handling a rejection, so a promise
+ * a test means to reject later is not reported as unhandled in the meantime.
+ *
+ * @param promise The promise to watch
+ * @returns A query that answers whether the promise has resolved or rejected by now
+ */
+export function trackSettled(promise: Promise<unknown>): { hasSettled: () => boolean } {
+  let hasSettled = false;
+  promise
+    .finally(() => {
+      hasSettled = true;
+    })
+    .catch(() => undefined);
+  return { hasSettled: () => hasSettled };
+}
+
 /** Let queued work settle — serialized async work lands a microtask or two later */
 export async function settle(): Promise<void> {
   await new Promise((resolve) => {

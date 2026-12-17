@@ -10,6 +10,7 @@ import {
 } from '@main/services/web-view.service-router';
 import {
   getRegisteredRouter,
+  trackSettled,
   withoutWindowShard,
   withWindows as withWindowsServingShards,
   type ShardAnnouncementListeners,
@@ -1149,21 +1150,13 @@ describe('web view service router', () => {
         const router = await getRouter();
 
         const opening = router.openWebView('someType', { type: 'tab' }, { targetWindowId: '2' });
-        let hasSettled = false;
-        opening.then(
-          () => {
-            hasSettled = true;
-          },
-          () => {
-            hasSettled = true;
-          },
-        );
+        const openingWatch = trackSettled(opening);
 
         await vi.advanceTimersByTimeAsync(12_000);
         withWindows({ 1: focused, 2: named });
         // Well short of the start-up bound: what ends the wait is the announcement, not the bound
         await vi.advanceTimersByTimeAsync(100);
-        expect(hasSettled).toBe(true);
+        expect(openingWatch.hasSettled()).toBe(true);
 
         await expect(opening).resolves.toBe('opened');
         expect(named.openWebView).toHaveBeenCalled();
