@@ -17,6 +17,7 @@ import type {
 import { SerializedVerseRef } from '@sillsdev/scripture';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
 import { Library } from '../components/library/library.component';
+import { DictionaryFallback } from './dictionary-fallback.component';
 import { LIBRARY_LOCALIZED_STRING_KEYS } from '../utils/library-ui.utils';
 import { DICTIONARY_TITLE_KEY } from '../utils/dictionary.utils';
 import {
@@ -214,6 +215,11 @@ globalThis.webViewComponent = function LibraryWebView({
     },
     [scrollGroupId, sourceProjectId, setScrRef],
   );
+
+  // Without the Dictionary package (a build that did not download it), the Dictionary it replaces
+  // is shown instead, over `lexical.db`
+  if (!isLoadingPackageInfo && !packageInfo.isAvailable)
+    return <DictionaryFallback scrRef={scrRef} setScrRef={setScrRef} />;
 
   return (
     // The window's own height, so the tabs and toolbar stay in place and only the content below

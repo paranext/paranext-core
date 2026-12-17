@@ -27,6 +27,17 @@ loud failure.
 To publish your own DB for a fork, create a `dependencies` repo in your org with
 `lexical-db/lexical.db.xz` and `lexical-db/lexical.db.xz.sha256` on the `main` branch.
 
+### The Library's Dictionary package
+
+The same script then downloads the Library's Dictionary package,
+`dictionary-package/MARBLE-en.dictionary.sqlite.xz` with its `.sha256`, `LICENSE.md` and
+`SOURCE.md`, from the `library-dictionary-package` branch, and extracts it into
+`assets/dictionary-package/`. It is built by the Alignment tool's `clause-view/export_dictionary.py`
+and carries the same UBS material on the same terms as the lexical DB. Until it is published, a 404
+for it is logged and skipped in both modes, and the Library tab shows the Dictionary over the
+lexical DB instead. To try the Library with a local build of the package, run
+`npm run install-dictionary-package -- <folder>`.
+
 ### The notice files travel with the DB
 
 `lexical-db/LICENSE.md` and `lexical-db/SOURCE.md` are fetched alongside the database and written
