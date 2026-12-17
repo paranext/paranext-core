@@ -37,6 +37,11 @@ A clean rebuild-and-restart resolves these far more reliably than polling a stuc
 
 ## Stop Application
 
+`npm stop`, and `./.erb/scripts/refresh.sh` (which runs it first), kill every `electron` and
+`dotnet` process on the machine by name, including an app another session or worktree is using.
+Check that no other session's app is running before either; see "Killing a run" in
+`e2e-tests/CLAUDE.md`.
+
 ```bash
 npm stop
 ```

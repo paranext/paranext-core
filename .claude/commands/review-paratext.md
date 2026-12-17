@@ -22,7 +22,7 @@ This command:
 
 ### Step 0 — Determine the Claude model and session URL
 
-Determine which Claude model is currently running this command and set a `MODEL_NAME` variable to be used in all commit messages. The variable should be in the format "Claude Sonnet 4.6" or "Claude Haiku 4.5", etc.
+Determine which Claude model is currently running this command and set a `MODEL_NAME` variable to be used in all commit messages: its friendly name, in the form "Claude <family> <version>".
 
 **Approach**:
 - Check if there is an environment variable (e.g., `CLAUDE_MODEL`) set by Claude Code

@@ -8,7 +8,7 @@ allowed-tools: Bash, Read
 
 Create new extensions in paranext-core/extensions following the proper template workflow.
 
-## CRITICAL: Why This Skill Exists
+## Why This Skill Exists
 
 Extensions MUST be created using the template workflow to:
 1. Set up **git subtree tracking** for future template updates
@@ -64,7 +64,7 @@ npm run create-extension -- checking-tool
 npm run create-extension -- parallel-passages
 ```
 
-### Step 3: Apply Required Post-Creation Fixes (CRITICAL)
+### Step 3: Apply Required Post-Creation Fixes
 
 The template creates placeholder content that **MUST** be customized before the extension will typecheck correctly. Apply ALL fixes below:
 

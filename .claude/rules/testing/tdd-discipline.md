@@ -40,8 +40,7 @@ delete one — see "Exception: `test.fails` tripwires" in
 [Testing-Guide.md](../../../.context/standards/Testing-Guide.md#verifying-tests-can-fail) for the
 conditions it has to meet.
 
-**Reverting is not enough for two common shapes** (three instances found in one day, 2026-08-13,
-across the multi-window stack):
+**Reverting is not enough for two common shapes:**
 
 - **A predicate the test never asks to reject.** Mutate the expression itself — `() => true`,
   invert a comparison, delete a sort — and confirm RED. Six tests stayed green when a web-view
