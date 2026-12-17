@@ -208,20 +208,37 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         ),
     ];
 
-    private static IEnumerable<TestCaseData> EveryInventoryAndRange =>
+    private static IEnumerable<TestCaseData> EveryInventoryViewAndRange =>
         from inventoryId in InventoryFactory.GetAvailableInventoryIds()
+        from showAdvanced in new[] { false, true }
         from range in s_ranges
-        select new TestCaseData(inventoryId, range.Ranges).SetArgDisplayNames(
+        select new TestCaseData(inventoryId, showAdvanced, range.Ranges).SetArgDisplayNames(
             inventoryId,
+            showAdvanced ? "advanced views" : "simple views",
             range.Name
         );
 
-    [TestCaseSource(nameof(EveryInventoryAndRange))]
+    /// <summary>Turns on or off every setting that changes what an inventory's items are.</summary>
+    private void SetAdvancedViews(bool show)
+    {
+        var dataSource = new ChecksDataSource(_scrText)
+        {
+            MarkerShowCombinations = show,
+            CharacterShowCombinations = show,
+            ShowCombinations = show,
+            ShowSentenceFinalAdvanced = show,
+        };
+        dataSource.Save();
+    }
+
+    [TestCaseSource(nameof(EveryInventoryViewAndRange))]
     public void AllItemsJob_FindsWhatOneJobPerItemFinds(
         string inventoryId,
+        bool showAdvanced,
         (int Book, int Chapter, int Verse)[][] ranges
     )
     {
+        SetAdvancedViews(showAdvanced);
         PutGenesis(GenesisUsfm);
         _scrText.PutText(2, 0, false, $"\\id EXO\r\n{ExodusUsfm}", null);
         var summary = _provider.BuildInventorySummary(

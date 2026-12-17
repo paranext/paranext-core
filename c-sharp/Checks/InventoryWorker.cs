@@ -235,6 +235,8 @@ internal sealed class InventoryWorker
     private void FindAllItems(ItemizedInventoryJobStatus job)
     {
         var allTextInventory = _summarizedInventoriesByType[AllText];
+        // With marker combinations shown, an item is a marker and the one before it in the ranges
+        bool areItemsPairs = _inventory is MarkerCheck && _dataSource.MarkerShowCombinations;
         var bookNums = _inputRanges.Select(range => range.Start.BookNum).Distinct().ToList();
         foreach (var (bookNum, booksDone) in bookNums.Select((bookNum, index) => (bookNum, index)))
         {
@@ -251,17 +253,28 @@ internal sealed class InventoryWorker
                 .ToDictionary(pair => pair.token, pair => pair.index);
             var paragraphStarts = GetParagraphStarts(tokens);
 
-            var references = _inventory
-                .GetReferences(tokens, "")
-                .Where(reference =>
-                    // An inventory can leave out some of what it finds, as Characters does spaces
-                    allTextInventory.ContainsKey(reference.InventoryText)
-                    && IsSelectedTextType(reference.Token, job.JobScope.TextType)
-                    && _inputRangesFilter.AcceptReference(reference.Token.VerseRef)
+            var occurrences = new List<(string Key, TextTokenSubstring Reference)>();
+            string? previousText = null;
+            foreach (var reference in _inventory.GetReferences(tokens, ""))
+            {
+                if (
+                    !IsSelectedTextType(reference.Token, job.JobScope.TextType)
+                    || !_inputRangesFilter.AcceptReference(reference.Token.VerseRef)
                 )
-                .ToList();
-            int referencesDone = 0;
-            foreach (var batch in references.Chunk(ResultsPerBatch))
+                    continue;
+
+                string key =
+                    areItemsPairs && previousText != null
+                        ? $"{reference.InventoryText} {previousText}"
+                        : reference.InventoryText;
+                previousText = reference.InventoryText;
+                // An inventory can leave out some of what it finds, as Characters does spaces
+                if (allTextInventory.ContainsKey(key))
+                    occurrences.Add((key, reference));
+            }
+
+            int occurrencesDone = 0;
+            foreach (var batch in occurrences.Chunk(ResultsPerBatch))
             {
                 // Waiting gives up the lock, so other jobs on this summary can run meanwhile
                 while (job.AllResults.Count >= MaxResultsWaiting && !job.StopRequested)
@@ -270,8 +283,9 @@ internal sealed class InventoryWorker
                     return;
 
                 job.AllResults.AddRange(
-                    batch.Select(reference =>
+                    batch.Select(occurrence =>
                     {
+                        var (key, reference) = occurrence;
                         var token = (ParatextTextToken)reference.Token;
                         bool isInTextToken = indexesByToken.TryGetValue(token, out int index);
                         return new ItemizedInventoryItem(
@@ -280,7 +294,7 @@ internal sealed class InventoryWorker
                             ""
                         )
                         {
-                            Key = reference.InventoryText,
+                            Key = key,
                             TextType = GetTextType(token),
                             TokenIndex = isInTextToken ? index : null,
                             TokenOffset = isInTextToken ? reference.Offset : null,
@@ -291,8 +305,8 @@ internal sealed class InventoryWorker
                         };
                     })
                 );
-                referencesDone += batch.Length;
-                double shareOfBook = (double)referencesDone / references.Count;
+                occurrencesDone += batch.Length;
+                double shareOfBook = (double)occurrencesDone / occurrences.Count;
                 // Rounded down, as a job at 100% counts as completed even if it is then stopped
                 job.PercentComplete = Math.Floor(
                     100.0 * (booksDone + shareOfBook) / bookNums.Count
