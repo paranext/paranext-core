@@ -10,7 +10,8 @@ namespace Paranext.DataProvider.ParatextUtils;
 /// Lets Mercurial on Windows work in folders with letters outside ASCII, such as
 /// <c>C:\Users\José</c>. It reads paths in the system's old code page while ParatextData tells it
 /// everything is UTF-8, so it fails there. This gives it the short name (<c>C:\Users\JOS~1</c>).
-/// Where all folders have plain letters, nothing changes.
+/// Where all folders have plain letters, Mercurial runs as before (a Windows temporary folder with
+/// such letters is still replaced by ParatextData's own).
 /// <para>
 /// Not a UTF-8 code page for Mercurial: files such as <c>Notes_José.xml</c> in existing histories
 /// would show as deleted.
@@ -27,8 +28,8 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
     );
 
     /// <summary>
-    /// Held while a history is being made, so that one in the making is never taken for an
-    /// unfinished one
+    /// Held while this process makes a history, so that no command runs in one half made, or takes
+    /// it for an unfinished one
     /// </summary>
     private static readonly object s_initLock = new();
 
@@ -64,9 +65,10 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
             return;
         }
 
-        if (!Ascii.IsValid(_repository) && HasUnfinishedHistory(_repository))
+        if (!Ascii.IsValid(_repository))
             lock (s_initLock)
                 if (RemoveUnfinishedHistory(_repository))
+                    // The same options as ParatextData's own init (Hg.cs), which this stands in for
                     RunWithShortPaths(
                         "--encoding utf-8 --config format.dotencode=0 "
                             + $"init {Hg.InitFlags} \"{_repository}\""
@@ -184,13 +186,24 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
 
         // Deepest first and never recursive, so a file that appears meanwhile stops it
         string history = Path.Combine(repository, ".hg");
-        foreach (
-            string folder in Directory
-                .GetDirectories(history, "*", SearchOption.AllDirectories)
-                .OrderByDescending(folder => folder.Length)
-        )
-            Directory.Delete(folder, recursive: false);
-        Directory.Delete(history, recursive: false);
+        try
+        {
+            foreach (
+                string folder in Directory
+                    .GetDirectories(history, "*", SearchOption.AllDirectories)
+                    .OrderByDescending(folder => folder.Length)
+            )
+                Directory.Delete(folder, recursive: false);
+            Directory.Delete(history, recursive: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // So that ParatextData's handling of failed Mercurial commands sees it
+            string message =
+                $"Could not remove the unfinished history in '{repository}': {ex.Message}";
+            Console.Error.WriteLine(message);
+            throw new HgCommandException(255, message, "", message, repository);
+        }
         return true;
     }
 

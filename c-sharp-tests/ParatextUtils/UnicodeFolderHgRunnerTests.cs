@@ -203,6 +203,35 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
         Assert.That(File.Exists(file));
     }
 
+    [Test]
+    public void RunHg_WaitsForAHistoryInTheMaking()
+    {
+        IgnoreWithoutShortNames();
+        string repository = Path.Combine(_root, "José");
+        Directory.CreateDirectory(repository);
+        string started = Path.Combine(_root, "started");
+        string folder = Path.Combine(repository, ".hg");
+        string file = Path.Combine(folder, "requires");
+        string prompt = Environment.GetEnvironmentVariable("ComSpec")!;
+
+        // Stands in for `hg init`, which takes a while before it makes anything
+        Task init = Task.Run(() =>
+        {
+            using var runner = new UnicodeFolderHgRunner(prompt, "", prompt);
+            runner.Initialize();
+            runner.RunHg(
+                $"/d /c cd.> \"{started}\" & ping -n 3 127.0.0.1 >nul & mkdir \"{folder}\" & cd.> \"{file}\""
+            );
+        });
+        Assert.That(() => File.Exists(started), Is.True.After(10000, 20));
+        using var other = new UnicodeFolderHgRunner(prompt, repository, prompt);
+        other.Initialize();
+        other.RunHg("/d /c if exist .hg\\requires echo found");
+        init.Wait();
+
+        Assert.That(other.StandardOutput, Does.Contain("found"));
+    }
+
     [TestCase("plain")]
     [TestCase("José")]
     [TestCase("Müller")]
