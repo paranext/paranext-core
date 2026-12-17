@@ -17,6 +17,8 @@ import {
   PopoverContent,
   PopoverTrigger,
   sonner,
+  ToggleGroup,
+  ToggleGroupItem,
 } from 'platform-bible-react';
 import { ChevronDown, EllipsisVertical, Eye, Info, Tag } from 'lucide-react';
 import {
@@ -26,6 +28,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
 } from 'react';
 import { useRole } from '../combined-design-options';
 import { useInterfaceMode } from '../combined-interface-mode';
@@ -55,7 +58,10 @@ import {
   type HistoryState,
   neighborVersion,
   permissionsOf,
+  type DiffLayout,
+  setDiffLayout,
   setHistoryState,
+  useDiffLayout,
   useHistoryState,
   type ViewMode,
   viewModeOf,
@@ -76,6 +82,11 @@ export const VERSION_HISTORY_STRINGS = {
   noChanges: 'No changes since the last version',
   nameThisVersion: 'Name this version',
   hideUnchanged: 'Hide unchanged verses',
+  layout: 'Layout',
+  inline: 'Inline',
+  sideBySide: 'Side by side',
+  needsShowDifference: 'Turn on Show difference to compare the wording side by side',
+  thisVersion: 'This version',
   showDifference: 'Show difference',
   viewOptions: 'View options',
   unchangedHidden: 'Unchanged verses hidden',
@@ -347,7 +358,14 @@ export function StepVersionButton({
 
 // #region What a version's change shows
 
-type VerseRow = { verse: number; segments: Segment[]; isChanged: boolean };
+/** A verse as the view shows it; `before` and `after` are its wording before and at the version. */
+type VerseRow = {
+  verse: number;
+  segments: Segment[];
+  isChanged: boolean;
+  before: string;
+  after: string;
+};
 
 type ShownChapter = { chapter: number; verseCount: number; rows: VerseRow[]; isHiding: boolean };
 
@@ -382,6 +400,8 @@ function rowsFor(
       verse: index + 1,
       segments: mode === 'change' ? segments : [{ text, kind: 'same' }],
       isChanged,
+      before: before[index] ?? '',
+      after: text,
     };
   });
 }
@@ -589,7 +609,16 @@ function useRestoreActions(
  * (only what it can do is listed), then View options (⋮): Show difference, Hide unchanged verses
  * and how changed words show.
  */
-function HeaderActions({ versionId, scope }: { versionId: string; scope: ViewSpan }) {
+function HeaderActions({
+  versionId,
+  scope,
+  isLayoutShown = false,
+}: {
+  versionId: string;
+  scope: ViewSpan;
+  /** Whether the view options offer Inline or Side by side. */
+  isLayoutShown?: boolean;
+}) {
   const restore = useRestoreActions(versionId, scope);
   const primary = restore?.primary;
   const others = restore?.others.filter((action) => !action.reason) ?? [];
@@ -642,14 +671,21 @@ function HeaderActions({ versionId, scope }: { versionId: string; scope: ViewSpa
           )}
         </div>
       )}
-      <ViewOptionsMenu />
+      <ViewOptionsMenu isLayoutShown={isLayoutShown} />
     </div>
   );
 }
 
 /** View options (⋮): Show difference, Hide unchanged verses, and how changed words show. */
-function ViewOptionsMenu() {
+/** Keeps arrow keys in the layout toggle rather than letting the menu move its highlight. */
+function keepKeysInGroup(event: KeyboardEvent) {
+  if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+}
+
+function ViewOptionsMenu({ isLayoutShown = false }: { isLayoutShown?: boolean }) {
   const history = useHistoryState();
+  const layout = useDiffLayout();
+  const layoutReason = history.isShowingDifference ? undefined : STRINGS.needsShowDifference;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -664,6 +700,35 @@ function ViewOptionsMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {isLayoutShown && (
+          <>
+            <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
+            {/* A control, not a menu item: choosing a layout leaves the menu open. */}
+            <div className="tw:px-2 tw:py-1" title={layoutReason}>
+              <ToggleGroup
+                onKeyDown={keepKeysInGroup}
+                type="single"
+                size="sm"
+                variant="outline"
+                aria-label={STRINGS.layout}
+                className="tw:w-full"
+                disabled={!!layoutReason}
+                value={layout}
+                onValueChange={(value) => {
+                  if (value === 'inline' || value === 'sideBySide') setDiffLayout(value);
+                }}
+              >
+                <ToggleGroupItem value="inline" className="tw:flex-1">
+                  {STRINGS.inline}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="sideBySide" className="tw:flex-1">
+                  {STRINGS.sideBySide}
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuCheckboxItem
           checked={history.isShowingDifference}
           onCheckedChange={(checked) =>
@@ -754,6 +819,7 @@ function VersionBarActions({ versionId }: { versionId: string }) {
  */
 export function VersionDetail({ versionId }: { versionId: string | undefined }) {
   const history = useHistoryState();
+  const layout = useDiffLayout();
   const version = findVersion(history, versionId);
   if (!version || !versionId)
     return <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.pickVersion}</p>;
@@ -769,12 +835,12 @@ export function VersionDetail({ versionId }: { versionId: string | undefined }) 
           >
             {STRINGS.backToList}
           </Button>
-          <HeaderActions versionId={versionId} scope={scope} />
+          <HeaderActions versionId={versionId} scope={scope} isLayoutShown />
         </div>
         <HeaderVersion versionId={versionId} span="book" isNameShown />
       </header>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
-        <VersionChangeText versionId={versionId} span="book" />
+        <VersionChangeText versionId={versionId} span="book" layout={layout} />
       </div>
     </>
   );
@@ -869,11 +935,14 @@ function UndoChangePopover({
   version,
   verseRef,
   onOpen,
+  isBlock = false,
   children,
 }: {
   version: Version;
   verseRef: VerseRef;
   onOpen: () => void;
+  /** Whether the trigger is a block (a side-by-side row) rather than a run of text. */
+  isBlock?: boolean;
   children: ReactNode;
 }) {
   const undo = useUndoChange()(version, verseRef);
@@ -890,7 +959,7 @@ function UndoChangePopover({
           role="button"
           tabIndex={0}
           title={STRINGS.undoThisWordingTitle}
-          className="tw:cursor-pointer tw:rounded-sm tw:hover:bg-muted"
+          className={`tw:cursor-pointer tw:rounded-sm tw:hover:bg-muted ${isBlock ? 'tw:block' : ''}`}
           onKeyDown={open}
         >
           {children}
@@ -945,7 +1014,7 @@ function ChapterText({
   isHidingUnchanged: boolean;
   /** The verse of the selected change, outlined. */
   selectedVerse?: number;
-  /** Clicking a changed verse selects its change and opens "Bring back the earlier text". */
+  /** Clicking a changed verse selects its change and opens Undo this wording. */
   changeClick?: { version: Version; onSelect: (verse: number) => void };
 }) {
   return (
@@ -993,18 +1062,30 @@ function ChapterText({
   );
 }
 
-/**
- * The selected version's change (or, with Show difference off, its text), read-only: the chapters
- * {@link useVersionView} picks, the selected change outlined. A changed verse opens "Bring back the
- * earlier text".
- */
 /** Simple's view over the project text: the chapter, or all of Genesis when the tab shows Book. */
 function PanelScopeChangeText({ versionId }: { versionId: string }) {
   const { panelScope } = useHistoryState();
   return <VersionChangeText versionId={versionId} span={panelScope} />;
 }
 
-export function VersionChangeText({ versionId, span }: { versionId: string; span: ViewSpan }) {
+/** Narrower than this, side by side falls back to inline: two columns would be too cramped. */
+const SIDE_BY_SIDE_MIN_WIDTH = 480;
+
+/**
+ * The selected version's change (or, with Show difference off, its text), read-only: the chapters
+ * {@link useVersionView} picks, the selected change outlined. A changed verse opens Undo this
+ * wording. With `layout` `'sideBySide'`, the change shows as the earlier and the new wording in two
+ * columns, when there is room.
+ */
+export function VersionChangeText({
+  versionId,
+  span,
+  layout = 'inline',
+}: {
+  versionId: string;
+  span: ViewSpan;
+  layout?: DiffLayout;
+}) {
   const history = useHistoryState();
   const { location } = useCombinedEditor();
   const view = useVersionView(versionId, span);
@@ -1012,6 +1093,17 @@ export function VersionChangeText({ versionId, span }: { versionId: string; span
   // eslint-disable-next-line no-null/no-null
   const textRef = useRef<HTMLDivElement>(null);
   const shownKey = view?.chapters.map((chapter) => chapter.chapter).join(',');
+  const [hasRoom, setHasRoom] = useState(true);
+  useEffect(() => {
+    const container = textRef.current?.parentElement;
+    if (!container) return undefined;
+    const observer = new ResizeObserver(() =>
+      setHasRoom(container.clientWidth >= SIDE_BY_SIDE_MIN_WIDTH),
+    );
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+  const isSideBySide = layout === 'sideBySide' && hasRoom && viewModeOf(history) === 'change';
 
   // Follow the editor's reference: bring its verse into view (a change step, a version link or the
   // title bar).
@@ -1041,7 +1133,9 @@ export function VersionChangeText({ versionId, span }: { versionId: string; span
   return (
     <div
       ref={textRef}
-      className="tw:mx-auto tw:w-full tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7"
+      className={`tw:mx-auto tw:w-full ${
+        isSideBySide ? 'tw:max-w-[64rem]' : 'tw:max-w-[42rem]'
+      } tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7`}
     >
       {view.otherBook ? (
         <OtherBookText
@@ -1050,6 +1144,7 @@ export function VersionChangeText({ versionId, span }: { versionId: string; span
           previous={view.previous}
           mode={viewModeOf(history)}
           isHidingUnchanged={history.isHidingUnchanged}
+          isSideBySide={isSideBySide}
         />
       ) : (
         <>
@@ -1061,20 +1156,120 @@ export function VersionChangeText({ versionId, span }: { versionId: string; span
               {view.note}
             </p>
           )}
-          {view.chapters.map((chapter) => (
-            <ChapterText
-              key={chapter.chapter}
-              chapter={chapter.chapter}
-              rows={chapter.rows}
-              verseCount={chapter.verseCount}
-              isHidingUnchanged={chapter.isHiding}
-              selectedVerse={selected?.chapter === chapter.chapter ? selected.verse : undefined}
-              changeClick={changeClickIn(chapter.chapter)}
-            />
-          ))}
+          {view.chapters.map((chapter) =>
+            isSideBySide ? (
+              <SideBySideChapter
+                key={chapter.chapter}
+                chapter={chapter.chapter}
+                rows={chapter.rows}
+                verseCount={chapter.verseCount}
+                isHidingUnchanged={chapter.isHiding}
+                selectedVerse={selected?.chapter === chapter.chapter ? selected.verse : undefined}
+                changeClick={changeClickIn(chapter.chapter)}
+              />
+            ) : (
+              <ChapterText
+                key={chapter.chapter}
+                chapter={chapter.chapter}
+                rows={chapter.rows}
+                verseCount={chapter.verseCount}
+                isHidingUnchanged={chapter.isHiding}
+                selectedVerse={selected?.chapter === chapter.chapter ? selected.verse : undefined}
+                changeClick={changeClickIn(chapter.chapter)}
+              />
+            ),
+          )}
         </>
       )}
     </div>
+  );
+}
+
+/** The columns of the side-by-side view: one verse per row, its wording before and at the version. */
+const SIDE_BY_SIDE_ROW_CLASS_NAME =
+  'tw:grid tw:grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)] tw:gap-x-4';
+
+/**
+ * One chapter side by side: each verse's earlier wording beside its wording at the version, each
+ * marking the words only it has; a gap row stands for hidden unchanged verses.
+ */
+function SideBySideChapter({
+  chapter,
+  rows,
+  verseCount,
+  isHidingUnchanged,
+  selectedVerse,
+  changeClick,
+}: {
+  chapter: number;
+  rows: readonly VerseRow[];
+  verseCount: number;
+  isHidingUnchanged: boolean;
+  selectedVerse?: number;
+  changeClick?: { version: Version; onSelect: (verse: number) => void };
+}) {
+  const gapRow = (
+    <div className={SIDE_BY_SIDE_ROW_CLASS_NAME}>
+      <span aria-hidden />
+      <Gap />
+    </div>
+  );
+  return (
+    <section data-chapter={chapter} className="tw:mb-4 tw:cursor-default">
+      {/* The chapter number, with the headings of the two columns beside it. */}
+      <div className={`${SIDE_BY_SIDE_ROW_CLASS_NAME} tw:mb-1 tw:items-end`}>
+        <span className="tw:text-2xl tw:font-bold">{chapter}</span>
+        <span className="tw:font-sans tw:text-xs tw:font-medium tw:text-muted-foreground">
+          {STRINGS.beforeThisVersion}
+        </span>
+        <span className="tw:font-sans tw:text-xs tw:font-medium tw:text-muted-foreground">
+          {STRINGS.thisVersion}
+        </span>
+      </div>
+      <div className="tw:space-y-2">
+        {rows.map((row, index) => {
+          const previousShown = index > 0 ? rows[index - 1].verse : 0;
+          const hasGapBefore = isHidingUnchanged && row.verse !== previousShown + 1;
+          const hasGapAfter =
+            isHidingUnchanged && index === rows.length - 1 && row.verse !== verseCount;
+          const diff = sideBySideDiff(row.before, row.after);
+          const line = (
+            <div
+              data-ref={`${chapter}:${row.verse}`}
+              className={`${SIDE_BY_SIDE_ROW_CLASS_NAME} tw:scroll-mt-4 tw:rounded-sm ${
+                row.verse === selectedVerse ? 'tw:bg-primary/10 tw:ring-2 tw:ring-primary' : ''
+              }`}
+            >
+              <sup className="tw:pt-3 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>
+              <span>
+                <SegmentsText segments={diff.before} />
+              </span>
+              <span>
+                <SegmentsText segments={diff.after} />
+              </span>
+            </div>
+          );
+          return (
+            <Fragment key={row.verse}>
+              {hasGapBefore && gapRow}
+              {row.isChanged && changeClick ? (
+                <UndoChangePopover
+                  version={changeClick.version}
+                  verseRef={{ chapter, verse: row.verse }}
+                  onOpen={() => changeClick.onSelect(row.verse)}
+                  isBlock
+                >
+                  {line}
+                </UndoChangePopover>
+              ) : (
+                line
+              )}
+              {hasGapAfter && gapRow}
+            </Fragment>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -1088,12 +1283,14 @@ function OtherBookText({
   previous,
   mode,
   isHidingUnchanged,
+  isSideBySide,
 }: {
   book: string;
   version: Version;
   previous: Version | undefined;
   mode: ViewMode;
   isHidingUnchanged: boolean;
+  isSideBySide: boolean;
 }) {
   const name = OTHER_BOOK_NAMES[book] ?? book;
   const atVersion = version.otherBooks[book];
@@ -1111,6 +1308,8 @@ function OtherBookText({
         verse: index + 1,
         segments,
         isChanged: segments.some((segment) => segment.kind !== 'same'),
+        before: left[index] ?? '',
+        after: right[index] ?? '',
       };
     },
   );
@@ -1126,9 +1325,22 @@ function OtherBookText({
           {note}
         </p>
       )}
-      {rows.length > 0 && (
-        <ChapterText chapter={1} rows={rows} verseCount={all.length} isHidingUnchanged={isHiding} />
-      )}
+      {rows.length > 0 &&
+        (isSideBySide ? (
+          <SideBySideChapter
+            chapter={1}
+            rows={rows}
+            verseCount={all.length}
+            isHidingUnchanged={isHiding}
+          />
+        ) : (
+          <ChapterText
+            chapter={1}
+            rows={rows}
+            verseCount={all.length}
+            isHidingUnchanged={isHiding}
+          />
+        ))}
     </>
   );
 }

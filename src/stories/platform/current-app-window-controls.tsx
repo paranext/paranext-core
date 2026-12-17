@@ -1,7 +1,7 @@
 /**
  * The operating system's window buttons over the title bar, drawn where the real app gets them, for
- * design stories that show the window as it looks on Windows or macOS. Drawn only: the buttons do
- * nothing.
+ * design stories that show the window as it looks on Windows or macOS. Minimize and maximize are
+ * drawn only; close runs the story's `onClose`, if it gives one.
  *
  * Where the real app puts them: `src/main/main.ts` opens the window with `titleBarStyle: 'hidden'`
  * and, on Windows and Linux, a `titleBarOverlay` `TITLE_BAR_BUTTON_HEIGHT` (47 px) high.
@@ -74,7 +74,7 @@ const MAC_LIGHTS = [
   { label: 'Zoom', color: '#28c840' },
 ] as const;
 
-function WindowsButtons() {
+function WindowsButtons({ onClose }: { onClose?: () => void }) {
   return (
     <div className="tw:absolute tw:top-0 tw:right-0 tw:flex" style={{ zIndex: 1 }}>
       <style>{WINDOWS_HOVER_CSS}</style>
@@ -94,6 +94,7 @@ function WindowsButtons() {
             aria-label={label}
             title={label}
             data-win-button={kind}
+            onClick={kind === 'close' ? onClose : undefined}
             className="tw:grid tw:cursor-default tw:place-items-center tw:border-0 tw:bg-transparent tw:p-0 tw:text-foreground"
             style={style}
           >
@@ -105,7 +106,7 @@ function WindowsButtons() {
   );
 }
 
-function MacTrafficLights() {
+function MacTrafficLights({ onClose }: { onClose?: () => void }) {
   return (
     <div
       className="tw:absolute tw:top-0 tw:left-0"
@@ -121,6 +122,8 @@ function MacTrafficLights() {
           type="button"
           aria-label={label}
           title={label}
+          // The first light, red, closes the window.
+          onClick={index === 0 ? onClose : undefined}
           className="tw:absolute tw:grid tw:cursor-default tw:place-items-center tw:border-0 tw:bg-transparent tw:p-0"
           style={{
             left: MAC_FIRST_X + MAC_STEP * index,
@@ -144,11 +147,15 @@ function MacTrafficLights() {
  * The window buttons for `os`, plus the space the title bar keeps clear for them. Render inside the
  * title bar's wrapper, which must carry `data-window-controls-os={os}` and `position: relative`.
  */
-export function WindowControls({ os }: { os: WindowControlsOs }) {
+export function WindowControls({ os, onClose }: { os: WindowControlsOs; onClose?: () => void }) {
   return (
     <>
       <style>{RESERVE_CSS[os]}</style>
-      {os === 'windows' ? <WindowsButtons /> : <MacTrafficLights />}
+      {os === 'windows' ? (
+        <WindowsButtons onClose={onClose} />
+      ) : (
+        <MacTrafficLights onClose={onClose} />
+      )}
     </>
   );
 }

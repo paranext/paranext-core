@@ -548,12 +548,15 @@ export function CurrentAppToolbar({
   isScrRefDisabled = false,
   scrRefDisabledReason,
   windowControlsOs,
+  onWindowClose,
 }: {
   /**
    * Draws the operating system's window buttons over the title bar, as a design story shows the
    * window on Windows or macOS. None when unset.
    */
   windowControlsOs?: WindowControlsOs;
+  /** Runs when the window's close button is clicked. Without it, the close button does nothing. */
+  onWindowClose?: () => void;
   /**
    * A reference to move the book/chapter/verse control to, as a design story navigates when its own
    * panels go to a verse. Each new object moves it once; the control stays free to move after.
@@ -787,7 +790,7 @@ export function CurrentAppToolbar({
           />
         )}
       </Toolbar>
-      {windowControlsOs && <WindowControls os={windowControlsOs} />}
+      {windowControlsOs && <WindowControls os={windowControlsOs} onClose={onWindowClose} />}
     </div>
   );
 }
@@ -831,6 +834,8 @@ export type CurrentAppShellProps = {
   isHistoryInBookmarkMenu?: boolean;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   windowControlsOs?: WindowControlsOs;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  onWindowClose?: () => void;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isUserMenuIconPerMode?: boolean;
   /**
@@ -905,6 +910,7 @@ function ShellBody({
   isHistoryButtonsBookmarked = false,
   isHistoryInBookmarkMenu = false,
   windowControlsOs,
+  onWindowClose,
   isUserMenuIconPerMode = false,
   sidebarExtra,
   toolbar = 'composed',
@@ -1015,6 +1021,7 @@ function ShellBody({
             isHistoryButtonsBookmarked={isHistoryButtonsBookmarked}
             isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
             windowControlsOs={windowControlsOs}
+            onWindowClose={onWindowClose}
             isUserMenuIconPerMode={isUserMenuIconPerMode}
             extraMainMenuItems={extraMainMenuItems}
             onSelectMainMenuItem={onSelectMainMenuItem}

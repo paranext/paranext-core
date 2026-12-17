@@ -16,7 +16,7 @@ import {
 } from '@renderer/components/docking/simple-layout.data';
 import { TooltipProvider } from 'platform-bible-react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
-import { type ComponentProps, Fragment, useCallback, useMemo } from 'react';
+import { type ComponentProps, Fragment, useCallback, useMemo, useState } from 'react';
 import type {
   CurrentAppShellBox,
   CurrentAppShellPanel,
@@ -48,6 +48,8 @@ import { versionHistoryBet } from './combined/bets/version-history.bet';
 import { commentsBet } from './combined/bets/comments.bet';
 import { printExportBet } from './combined/bets/print-export.bet';
 import { autoUpdateBet } from './combined/bets/auto-update.bet';
+import { ClosedDesktop } from './combined/bets/auto-update-overlay';
+import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store';
 import { newProjectBet } from './combined/bets/new-project.bet';
 import { verseOverviewBet } from './combined/bets/verse-overview.bet';
 import { ProjectPlanBadge } from './combined/bets/verse-overview-plan-dialog';
@@ -243,6 +245,17 @@ function ConnectedUnifiedDesignsApp({
     navigationLockReason,
   } = useCombinedEditorConnections();
   const windowOs = useWindowOs();
+  // The window's close button closes Paratext. With the Automatic updates bet in the story, its
+  // store closes and starts Paratext, so an update waiting is offered at the next start; otherwise
+  // the story closes it itself. Closed, the window is gone: starting again opens it afresh.
+  const hasAutoUpdate = bets.some((bet) => bet.id === autoUpdateBet.id);
+  const autoUpdateApp = useAutoUpdateState().app;
+  const [isClosedHere, setIsClosedHere] = useState(false);
+  const isClosed = hasAutoUpdate ? autoUpdateApp === 'closed' : isClosedHere;
+  const handleWindowClose = useCallback(() => {
+    if (hasAutoUpdate) closeApp();
+    else setIsClosedHere(true);
+  }, [hasAutoUpdate]);
   const scrRefRequest = useMemo<SerializedVerseRef | undefined>(
     () =>
       titleBarRequest && {
@@ -296,34 +309,41 @@ function ConnectedUnifiedDesignsApp({
   );
   return (
     <>
-      <UnifiedDesignsApp
-        {...unifiedProps}
-        projectEditorBody={<CombinedProjectText />}
-        extraMainMenuItems={mainMenuItems}
-        onMainMenuCommand={dispatchMainMenuCommand}
-        scrRefRequest={scrRefRequest}
-        onScrRefChange={handleScrRefChange}
-        onDockReady={setDock}
-        isScrRefDisabled={isNavigationLocked}
-        scrRefDisabledReason={navigationLockReason}
-        // The history lives in a bookmark menu beside the reference.
-        isHistoryInBookmarkMenu
-        // The strip's OS choice frames the title bar with that system's window buttons.
-        windowControlsOs={windowOs}
-        projectEditorMenu={projectEditorMenu}
-        hasProjectEditorParagraphStyle={false}
-        // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's
-        // place at the top of the editor.
-        isProjectEditorToolbarHidden={!!takeover || !!highlight || !!focus?.toolbar}
-        // The project plan belongs to the This verse bet: its stage filter follows the plan.
-        titleBarAfterMenusSlot={
-          bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined
-        }
-      />
+      {!isClosed && (
+        <UnifiedDesignsApp
+          {...unifiedProps}
+          projectEditorBody={<CombinedProjectText />}
+          extraMainMenuItems={mainMenuItems}
+          onMainMenuCommand={dispatchMainMenuCommand}
+          scrRefRequest={scrRefRequest}
+          onScrRefChange={handleScrRefChange}
+          onDockReady={setDock}
+          isScrRefDisabled={isNavigationLocked}
+          scrRefDisabledReason={navigationLockReason}
+          // The history lives in a bookmark menu beside the reference.
+          isHistoryInBookmarkMenu
+          // The strip's OS choice frames the title bar with that system's window buttons.
+          windowControlsOs={windowOs}
+          onWindowClose={handleWindowClose}
+          projectEditorMenu={projectEditorMenu}
+          hasProjectEditorParagraphStyle={false}
+          // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's
+          // place at the top of the editor.
+          isProjectEditorToolbarHidden={!!takeover || !!highlight || !!focus?.toolbar}
+          // The project plan belongs to the This verse bet: its stage filter follows the plan.
+          titleBarAfterMenusSlot={
+            bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined
+          }
+        />
+      )}
+      {isClosed && !hasAutoUpdate && <ClosedDesktop onStart={() => setIsClosedHere(false)} />}
       <TooltipProvider>
         {bets.map(
           (bet) =>
-            bet.overlay && (
+            bet.overlay &&
+            // Closed, only the Automatic updates bet stays: it draws the desktop and remembers an
+            // update waiting for the next start.
+            (!isClosed || bet.id === autoUpdateBet.id) && (
               <Fragment key={bet.id}>
                 {typeof bet.overlay === 'function'
                   ? bet.overlay({ isOwnStory: bets.length === 1 })
@@ -418,7 +438,9 @@ export const ExegeticalResearch: Story = betStory(exegeticalBet);
 export const BiblicalTerms: Story = betStory(biblicalTermsBet);
 export const VersionHistory: Story = betStory(versionHistoryBet);
 export const Comments: Story = betStory(commentsBet);
-export const ExportToPdf: Story = betStory(printExportBet);
 export const AutomaticUpdates: Story = betStory(autoUpdateBet);
-export const NewProject: Story = betStory(newProjectBet);
 export const VerseOverview: Story = betStory(verseOverviewBet);
+// The dialog stories come last: each starts in its own dialog.
+// The literal names are for Storybook's index, which can't read `betStory`'s.
+export const ExportToPdf: Story = { ...betStory(printExportBet), name: 'Export to PDF' };
+export const NewProject: Story = { ...betStory(newProjectBet), name: 'New project' };

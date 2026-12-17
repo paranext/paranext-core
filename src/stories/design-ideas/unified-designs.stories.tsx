@@ -2384,6 +2384,8 @@ type UnifiedDesignsAppProps = {
   isHistoryInBookmarkMenu?: boolean;
   /** See `CurrentAppToolbar`'s prop of the same name. */
   windowControlsOs?: WindowControlsOs;
+  /** See `CurrentAppToolbar`'s prop of the same name. */
+  onWindowClose?: () => void;
   /** Hands the caller the dock once it mounts, to activate tabs. */
   onDockReady?: (dock: DockLayout | undefined) => void;
 };
@@ -2564,6 +2566,7 @@ export function UnifiedDesignsApp({
   scrRefDisabledReason,
   isHistoryInBookmarkMenu = false,
   windowControlsOs,
+  onWindowClose,
   projectEditorMenu,
   hasProjectEditorParagraphStyle = true,
   isProjectEditorToolbarHidden = false,
@@ -3543,6 +3546,7 @@ export function UnifiedDesignsApp({
                           isHistoryButtonsBookmarked={!isHistoryInBookmarkMenu}
                           isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
                           windowControlsOs={windowControlsOs}
+                          onWindowClose={onWindowClose}
                           // PT-5001: Power's user menu icon is the open `user-round`.
                           isUserMenuIconPerMode
                           onOpenHome={() => openHome()}

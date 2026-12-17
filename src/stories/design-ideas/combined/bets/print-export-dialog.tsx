@@ -10,8 +10,6 @@ import {
   cn,
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -37,7 +35,6 @@ import {
   Printer,
   Save,
   Search,
-  X,
 } from 'lucide-react';
 import {
   type ReactNode,
@@ -50,6 +47,7 @@ import {
 } from 'react';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
+import { CombinedDialogFooter, CombinedDialogHeader } from '../combined-dialog-frame';
 import {
   type ChapterVerse,
   DEFAULT_VALUES,
@@ -1007,11 +1005,7 @@ export function ExportPdfDialog({
   let body: ReactNode;
   let footer: ReactNode;
   const feedback = (
-    <Button
-      variant="link"
-      className="tw:me-auto tw:h-auto tw:p-0 tw:text-sm"
-      title={STRINGS.drawnOnly}
-    >
+    <Button variant="link" className="tw:h-auto tw:p-0 tw:text-sm" title={STRINGS.drawnOnly}>
       {STRINGS.giveFeedback}
     </Button>
   );
@@ -1076,7 +1070,6 @@ export function ExportPdfDialog({
     );
     footer = (
       <>
-        {feedback}
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           {STRINGS.cancel}
         </Button>
@@ -1213,7 +1206,6 @@ export function ExportPdfDialog({
     const needsCreating = !pdf || isStale;
     footer = (
       <>
-        {feedback}
         <Button variant="outline" onClick={() => goToStep(1)}>
           {STRINGS.back}
         </Button>
@@ -1306,7 +1298,6 @@ export function ExportPdfDialog({
     );
     footer = (
       <>
-        {feedback}
         <Button variant="outline" onClick={() => goToStep(2)}>
           {STRINGS.backToSettings}
         </Button>
@@ -1336,11 +1327,14 @@ export function ExportPdfDialog({
             </span>
           )}
         </div>
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-3 tw:gap-y-1.5 tw:border-b tw:px-3.5 tw:py-2 tw:@max-[860px]/dialog:flex-nowrap">
-          <DialogTitle className="tw:text-base tw:font-semibold tw:whitespace-nowrap tw:@max-[860px]/dialog:sr-only">
-            {STRINGS.title}
-          </DialogTitle>
-          <DialogDescription className="tw:sr-only">{STRINGS.description}</DialogDescription>
+        <CombinedDialogHeader
+          title={STRINGS.title}
+          description={STRINGS.description}
+          closeLabel={STRINGS.close}
+          onClose={() => onOpenChange(false)}
+          className="tw:@max-[860px]/dialog:flex-nowrap"
+          titleClassName="tw:@max-[860px]/dialog:sr-only"
+        >
           {stepper}
           <label className="tw:inline-flex tw:items-center tw:gap-1.5 tw:text-sm tw:text-muted-foreground">
             <span className="tw:@max-[600px]/dialog:hidden">{STRINGS.viewLevel}</span>
@@ -1363,19 +1357,9 @@ export function ExportPdfDialog({
               </SelectContent>
             </Select>
           </label>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={STRINGS.close}
-            onClick={() => onOpenChange(false)}
-          >
-            <X />
-          </Button>
-        </div>
+        </CombinedDialogHeader>
         <div className="tw:@container/body tw:min-h-0 tw:flex-1 tw:overflow-auto">{body}</div>
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2 tw:border-t tw:px-3.5 tw:py-2.5">
-          {footer}
-        </div>
+        <CombinedDialogFooter start={feedback}>{footer}</CombinedDialogFooter>
       </DialogContent>
     </Dialog>
   );

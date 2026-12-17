@@ -240,3 +240,48 @@ export function neighborVersion(
   // The list is newest first, so older is further down.
   return listed[index - direction];
 }
+
+/**
+ * How Power's history (and Simple's full history dialog) shows a version's change: one text with
+ * the removed and added words marked, or the earlier and the new wording side by side. Kept apart
+ * from {@link HistoryState} so closing the history does not forget it, and stored across reloads.
+ */
+export type DiffLayout = 'inline' | 'sideBySide';
+
+const DIFF_LAYOUT_STORAGE_KEY = 'combined-designs.historyDiffLayout';
+
+function readStoredDiffLayout(): DiffLayout {
+  try {
+    return window.localStorage.getItem(DIFF_LAYOUT_STORAGE_KEY) === 'sideBySide'
+      ? 'sideBySide'
+      : 'inline';
+  } catch {
+    // Storage can be unavailable (a sandboxed frame); inline is used then.
+    return 'inline';
+  }
+}
+
+let diffLayout: DiffLayout = readStoredDiffLayout();
+const diffLayoutListeners = new Set<() => void>();
+
+function subscribeToDiffLayout(listener: () => void) {
+  diffLayoutListeners.add(listener);
+  return () => {
+    diffLayoutListeners.delete(listener);
+  };
+}
+
+export function useDiffLayout(): DiffLayout {
+  return useSyncExternalStore(subscribeToDiffLayout, () => diffLayout);
+}
+
+export function setDiffLayout(next: DiffLayout) {
+  if (next === diffLayout) return;
+  diffLayout = next;
+  try {
+    window.localStorage.setItem(DIFF_LAYOUT_STORAGE_KEY, next);
+  } catch {
+    // Without storage the choice still holds until the page reloads.
+  }
+  diffLayoutListeners.forEach((listener) => listener());
+}

@@ -46,6 +46,7 @@ import {
 import { type ReactNode, useEffect, useState } from 'react';
 import { ChoiceRow, EMPTY_ANSWERS, ScopeStep } from '../../new-project-wizard.stories';
 import { useCombinedEditor } from '../combined-editor.context';
+import { CombinedDialogFooter, CombinedDialogHeader } from '../combined-dialog-frame';
 
 /** The title bar main menu command that opens the wizard. */
 export const NEW_PROJECT_COMMAND = 'combinedNewProject.newProject';
@@ -1062,7 +1063,7 @@ export function NewProjectOverlay({ isOpenOnStart = false }: { isOpenOnStart?: b
     else body = <AdvancedStep wizard={wizard} onChange={change} />;
 
     const cancel = (
-      <Button variant="ghost" onClick={() => setWizard(undefined)}>
+      <Button variant="outline" onClick={() => setWizard(undefined)}>
         {STRINGS.cancel}
       </Button>
     );
@@ -1117,26 +1118,31 @@ export function NewProjectOverlay({ isOpenOnStart = false }: { isOpenOnStart?: b
         <DialogContent
           // One height for every step, so stepping through never resizes the dialog.
           className="tw:flex tw:h-[min(44rem,90vh)] tw:flex-col tw:gap-0 tw:p-0 tw:sm:max-w-3xl"
+          showCloseButton={false}
           onInteractOutside={(event) => event.preventDefault()}
         >
-          <DialogHeader className="tw:flex-row tw:flex-wrap tw:items-center tw:gap-3 tw:border-b tw:py-2.5 tw:ps-4 tw:pe-12">
-            <DialogTitle className="tw:shrink-0">{STRINGS.dialogTitle}</DialogTitle>
-            <DialogDescription className="tw:sr-only">
-              {wizard ? STEPS[wizard.step - 1] : ''}
-            </DialogDescription>
+          <CombinedDialogHeader
+            title={STRINGS.dialogTitle}
+            description={wizard ? STEPS[wizard.step - 1] : ''}
+            closeLabel={STRINGS.close}
+            onClose={() => setWizard(undefined)}
+          >
             {wizard && <StepButtons wizard={wizard} onGoTo={goTo} />}
-          </DialogHeader>
+          </CombinedDialogHeader>
           <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:gap-4 tw:overflow-y-auto tw:px-5 tw:py-4">
             {body}
           </div>
-          <DialogFooter className="tw:m-0 tw:items-center tw:gap-2 tw:border-t tw:px-4 tw:py-2.5">
-            <span className="tw:me-auto tw:text-sm tw:text-destructive" aria-live="polite">
-              {wizard && wizard.step >= 3 && missing.length > 0
-                ? fill(STRINGS.incomplete, { steps: missing.join(', ') })
-                : ''}
-            </span>
+          <CombinedDialogFooter
+            start={
+              <span className="tw:text-sm tw:text-destructive" aria-live="polite">
+                {wizard && wizard.step >= 3 && missing.length > 0
+                  ? fill(STRINGS.incomplete, { steps: missing.join(', ') })
+                  : ''}
+              </span>
+            }
+          >
             {footer}
-          </DialogFooter>
+          </CombinedDialogFooter>
         </DialogContent>
       </Dialog>
       {wizard && (

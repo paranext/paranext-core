@@ -333,32 +333,36 @@ const DESKTOP_STYLE: CSSProperties = {
  * What covers the window while there is no workspace: a blank window while Paratext restarts,
  * installs or asks at start, and the desktop while it is closed.
  */
-function WindowCover() {
-  const state = useAutoUpdateState();
-  if (state.app === 'closed')
-    return (
-      <div style={DESKTOP_STYLE} className="tw:fixed tw:inset-0 tw:flex tw:flex-col tw:text-white">
-        <div className="tw:grid tw:flex-1 tw:place-items-center tw:p-6 tw:text-center">
-          <div role="status">
-            <p className="tw:mb-1.5 tw:text-lg">{S.closedMessage}</p>
-            <p className="tw:text-sm tw:opacity-85">{S.closedHint}</p>
-          </div>
-        </div>
-        <div className="tw:flex tw:w-full tw:justify-center tw:bg-[rgba(20,20,28,.85)] tw:px-2.5 tw:py-1">
-          <Button
-            variant="ghost"
-            className="tw:h-auto tw:text-white tw:hover:bg-white/15 tw:hover:text-white"
-            aria-label={S.startParatext}
-            title={S.startParatext}
-            onClick={startApp}
-          >
-            <span className="tw:grid tw:size-9 tw:place-items-center tw:rounded-lg tw:bg-[#bdd349] tw:font-bold tw:text-[#3f511f]">
-              P
-            </span>
-          </Button>
+/** The desktop after Paratext closes, with Paratext in the taskbar to start it again. */
+export function ClosedDesktop({ onStart }: { onStart: () => void }) {
+  return (
+    <div style={DESKTOP_STYLE} className="tw:fixed tw:inset-0 tw:flex tw:flex-col tw:text-white">
+      <div className="tw:grid tw:flex-1 tw:place-items-center tw:p-6 tw:text-center">
+        <div role="status">
+          <p className="tw:mb-1.5 tw:text-lg">{S.closedMessage}</p>
+          <p className="tw:text-sm tw:opacity-85">{S.closedHint}</p>
         </div>
       </div>
-    );
+      <div className="tw:flex tw:w-full tw:justify-center tw:bg-[rgba(20,20,28,.85)] tw:px-2.5 tw:py-1">
+        <Button
+          variant="ghost"
+          className="tw:h-auto tw:text-white tw:hover:bg-white/15 tw:hover:text-white"
+          aria-label={S.startParatext}
+          title={S.startParatext}
+          onClick={onStart}
+        >
+          <span className="tw:grid tw:size-9 tw:place-items-center tw:rounded-lg tw:bg-[#bdd349] tw:font-bold tw:text-[#3f511f]">
+            P
+          </span>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function WindowCover() {
+  const state = useAutoUpdateState();
+  if (state.app === 'closed') return <ClosedDesktop onStart={startApp} />;
   if (!isWorkspaceHidden(state)) return undefined;
   let label = S.startingLabel;
   if (state.phase === 'installing') label = S.installingLabel;
