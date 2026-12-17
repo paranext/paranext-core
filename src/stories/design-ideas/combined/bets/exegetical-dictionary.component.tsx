@@ -4,9 +4,23 @@
  * Clicking a sense highlights its occurrences in the project text and lists them in a panel beside
  * the project text; "All senses" does so for every sense's occurrences, grouped by sense.
  */
-import { Badge, Button, Separator } from 'platform-bible-react';
-import { ListTree } from 'lucide-react';
-import { type ReactNode, useEffect, useRef } from 'react';
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+  Separator,
+  ToggleGroup,
+  ToggleGroupItem,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from 'platform-bible-react';
+import { EllipsisVertical, ListTree } from 'lucide-react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   cardSelectionClassName,
   useCardSelection,
@@ -44,10 +58,103 @@ const STRINGS = {
   occurrenceCounts: (inChapter: number, elsewhere: number) =>
     `${inChapter} in Genesis 1 · ${elsewhere} elsewhere`,
   sampleNote: 'Sample entries, simplified for this design.',
+  viewOptions: 'View options',
+  showWordsAs: 'Show words as',
+  original: 'Original',
+  transliteration: 'Transliteration',
+  both: 'Both',
 };
+
+/** How the Dictionary tab writes a Hebrew word: in Hebrew, transliterated, or both. */
+type WordScript = 'original' | 'transliteration' | 'both';
+
+const WORD_SCRIPTS: readonly { id: WordScript; label: string }[] = [
+  { id: 'original', label: STRINGS.original },
+  { id: 'transliteration', label: STRINGS.transliteration },
+  { id: 'both', label: STRINGS.both },
+];
+
+let wordScript: WordScript = 'both';
+const wordScriptListeners = new Set<() => void>();
+
+function subscribeToWordScript(listener: () => void) {
+  wordScriptListeners.add(listener);
+  return () => {
+    wordScriptListeners.delete(listener);
+  };
+}
+
+function setWordScript(next: WordScript) {
+  wordScript = next;
+  wordScriptListeners.forEach((listener) => listener());
+}
+
+function useWordScript() {
+  return useSyncExternalStore(subscribeToWordScript, () => wordScript);
+}
+
+/** Keeps arrow keys in the toggle rather than letting the menu move its highlight. */
+function keepKeysInGroup(event: KeyboardEvent) {
+  if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+}
+
+/** The tab's view options (⋮): Show words as Original | Transliteration | Both. */
+function DictionaryViewOptionsMenu() {
+  const script = useWordScript();
+  return (
+    <DropdownMenu>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="tw:size-7 tw:shrink-0"
+                aria-label={STRINGS.viewOptions}
+              >
+                <EllipsisVertical />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{STRINGS.viewOptions}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <DropdownMenuContent align="end" collisionPadding={8}>
+        <DropdownMenuLabel>{STRINGS.showWordsAs}</DropdownMenuLabel>
+        {/* A control, not a menu item: choosing leaves the menu open. */}
+        <div className="tw:px-2 tw:py-1">
+          <ToggleGroup
+            onKeyDown={keepKeysInGroup}
+            type="single"
+            size="sm"
+            variant="outline"
+            aria-label={STRINGS.showWordsAs}
+            value={script}
+            onValueChange={(value) => {
+              const next = WORD_SCRIPTS.find((option) => option.id === value);
+              if (next) setWordScript(next.id);
+            }}
+          >
+            {WORD_SCRIPTS.map(({ id, label }) => (
+              <ToggleGroupItem
+                key={id}
+                value={id}
+                className="tw:px-3 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+              >
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 /** The verse's words that have an entry, one per entry. */
 function VerseWords({ selected }: { selected: WordLocation }) {
+  const script = useWordScript();
   const verse = SOURCE_VERSES.find((candidate) => candidate.verse === selected.verse);
   if (!verse) return undefined;
   const selectedLemmaId = verse.words[selected.index]?.lemmaId;
@@ -59,20 +166,36 @@ function VerseWords({ selected }: { selected: WordLocation }) {
   });
   return (
     <div className="tw:shrink-0 tw:space-y-1.5 tw:border-b tw:px-3 tw:py-2">
-      <div className="tw:text-xs tw:text-muted-foreground">{STRINGS.wordsInVerse(verse.verse)}</div>
-      <div dir="rtl" className="tw:flex tw:flex-wrap tw:gap-1">
+      <div className="tw:flex tw:items-center tw:justify-between tw:gap-2">
+        <div className="tw:text-xs tw:text-muted-foreground">
+          {STRINGS.wordsInVerse(verse.verse)}
+        </div>
+        <DictionaryViewOptionsMenu />
+      </div>
+      <div
+        dir={script === 'transliteration' ? 'ltr' : 'rtl'}
+        className="tw:flex tw:flex-wrap tw:gap-1"
+      >
         {firsts.map(({ lemmaId, index }) => (
           <Button
             key={lemmaId}
             variant="ghost"
             size="sm"
-            lang="he"
-            title={`${LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
+            title={`${script === 'transliteration' ? LEXICON[lemmaId].lemma : LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
             aria-pressed={lemmaId === selectedLemmaId}
-            className={`tw:h-7 tw:px-2 tw:font-serif tw:text-base ${lemmaId === selectedLemmaId ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
+            className={`tw:h-auto tw:min-h-7 tw:gap-1.5 tw:px-2 tw:py-0.5 ${lemmaId === selectedLemmaId ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
             onClick={() => selectWord({ verse: verse.verse, index })}
           >
-            {LEXICON[lemmaId].lemma}
+            {script !== 'transliteration' && (
+              <span lang="he" className="tw:font-serif tw:text-base">
+                {LEXICON[lemmaId].lemma}
+              </span>
+            )}
+            {script !== 'original' && (
+              <span dir="ltr" className="tw:text-xs tw:font-normal tw:italic">
+                {LEXICON[lemmaId].transliteration}
+              </span>
+            )}
           </Button>
         ))}
       </div>
@@ -163,14 +286,21 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
 
 function Entry({ lemmaId, verse }: { lemmaId: string; verse: number }) {
   const entry = LEXICON[lemmaId];
+  const script = useWordScript();
   return (
     <div className="tw:space-y-3">
       <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-2">
         <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-2">
-          <span dir="rtl" lang="he" className="tw:font-serif tw:text-2xl">
-            {entry.lemma}
-          </span>
-          <span className="tw:italic">{entry.transliteration}</span>
+          {script !== 'transliteration' && (
+            <span dir="rtl" lang="he" className="tw:font-serif tw:text-2xl">
+              {entry.lemma}
+            </span>
+          )}
+          {script !== 'original' && (
+            <span className={script === 'transliteration' ? 'tw:text-2xl tw:italic' : 'tw:italic'}>
+              {entry.transliteration}
+            </span>
+          )}
           <span className="tw:text-muted-foreground">
             {entry.senses.map((sense) => sense.gloss).join('; ')}
           </span>
