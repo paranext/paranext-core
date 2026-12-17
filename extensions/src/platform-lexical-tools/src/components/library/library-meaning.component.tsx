@@ -16,6 +16,12 @@ import { DefinitionText, EntryLinkClickHandler } from '../dictionary/definition-
 import { libraryString, LibraryStringName } from '../../utils/library-ui.utils';
 import { groupOccurrences } from '../../utils/occurrence-groups.utils';
 
+/** Domain links are coloured by kind, so lexical and contextual domains can be told apart */
+const DOMAIN_KIND_CLASSES: { [kind in LibraryDomainKind]: string } = {
+  lexical: 'tw:text-green-700 tw:dark:text-green-400',
+  contextual: 'tw:text-purple-700 tw:dark:text-purple-400',
+};
+
 /** A list of lemmas longer than this is folded behind a link */
 const LONG_LEMMA_LIST = 6;
 
@@ -266,12 +272,15 @@ export function LemmaRow({
   lemmas,
   lexicon,
   localizedStrings,
+  areSourceLanguageWords = true,
   onEntryLinkClick,
 }: {
   label: string;
   lemmas: string[];
   lexicon: string;
   localizedStrings: LanguageStrings;
+  /** False for descriptions in the interface's language, such as forms ("verb qal participle") */
+  areSourceLanguageWords?: boolean;
   onEntryLinkClick?: EntryLinkClickHandler;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -292,9 +301,12 @@ export function LemmaRow({
   return (
     <div className="tw:text-sm">
       <span className="tw:text-muted-foreground">{label}: </span>
-      {(!isLong || isOpen) && (
-        <LemmaList lemmas={lemmas} lexicon={lexicon} onEntryLinkClick={onEntryLinkClick} />
-      )}
+      {(!isLong || isOpen) &&
+        (areSourceLanguageWords ? (
+          <LemmaList lemmas={lemmas} lexicon={lexicon} onEntryLinkClick={onEntryLinkClick} />
+        ) : (
+          lemmas.join(', ')
+        ))}
       {isOpen && ' '}
       {toggle}
     </div>
@@ -337,7 +349,7 @@ function DomainLinks({
           {index > 0 && ' · '}
           <button
             type="button"
-            className="tw:cursor-pointer tw:underline-offset-2 tw:hover:underline"
+            className={`tw:cursor-pointer tw:underline-offset-2 tw:hover:underline ${DOMAIN_KIND_CLASSES[kind]}`}
             title={tooltip}
             onClick={() => onDomainClick({ lexicon, kind, code: domain.code, label: domain.label })}
           >
@@ -348,7 +360,7 @@ function DomainLinks({
           {domain.parentLabel && domain.parentCode && (
             <button
               type="button"
-              className="tw:cursor-pointer tw:underline-offset-2 tw:hover:underline"
+              className={`tw:cursor-pointer tw:underline-offset-2 tw:hover:underline ${DOMAIN_KIND_CLASSES.lexical}`}
               title={lexicalTooltip}
               onClick={() =>
                 onDomainClick({
@@ -441,12 +453,14 @@ function MeaningBody({
         lemmas={meaning.forms}
         lexicon={lexicon}
         localizedStrings={localizedStrings}
+        areSourceLanguageWords={false}
       />
       <LemmaRow
         label={libraryString(localizedStrings, 'valency')}
         lemmas={meaning.valency}
         lexicon={lexicon}
         localizedStrings={localizedStrings}
+        areSourceLanguageWords={false}
       />
       <LemmaRow
         label={libraryString(localizedStrings, 'synonyms')}

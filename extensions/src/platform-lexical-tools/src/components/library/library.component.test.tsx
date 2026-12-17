@@ -332,6 +332,38 @@ describe('Library', () => {
     );
   });
 
+  it('shows forms and valency, which are English, in the English font, and lemmas in the Hebrew one', async () => {
+    const [houseMeaning] = HOUSE.forms[0].meanings;
+    const house: LibraryEntry = {
+      ...HOUSE,
+      forms: [
+        {
+          ...HOUSE.forms[0],
+          meanings: [
+            {
+              ...houseMeaning,
+              forms: ['verb qal passive participle'],
+              valency: ['X v'],
+              collocations: ['אחז חֶרֶב'],
+            },
+          ],
+        },
+      ],
+    };
+    renderLibrary({ getEntry: vi.fn(async () => house) });
+
+    expect((await screen.findByText('verb qal passive participle')).closest('[lang]')).toBeNull();
+    expect(screen.getByText('X v').closest('[lang]')).toBeNull();
+    expect(screen.getByText('אחז חֶרֶב').closest('[lang]')).toHaveAttribute('lang', 'hbo');
+  });
+
+  it('colours lexical domains green and contextual domains purple', async () => {
+    renderLibrary({ getEntry: vi.fn(async () => FATHER) });
+
+    expect(await screen.findByRole('button', { name: 'Family' })).toHaveClass('tw:text-green-700');
+    expect(screen.getByRole('button', { name: 'Kinship' })).toHaveClass('tw:text-purple-700');
+  });
+
   it("puts a meaning's letter beside its first line, with the meaning indented beside it", async () => {
     renderLibrary({ getEntry: vi.fn(async () => FATHER) });
 
