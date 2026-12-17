@@ -31,12 +31,11 @@ const STRINGS = {
   '%platformLexicalTools_library_thisVerse%': 'This verse',
   '%platformLexicalTools_library_allEntries%': 'All entries',
   '%platformLexicalTools_library_usedHere%': 'Used here',
-  '%platformLexicalTools_library_contextualMeanings%': '{count} meanings in context',
   '%platformLexicalTools_library_noSeparateEntry%': '{lemma} has no separate entry',
   '%platformLexicalTools_library_noPackage%': 'The dictionary is not installed.',
   '%platformLexicalTools_library_occurrences%': '{count} occurrences',
   '%platformLexicalTools_library_occurrences_one%': '{count} occurrence',
-  '%platformLexicalTools_library_contextualMeanings_one%': '{count} meaning in context',
+  '%platformLexicalTools_library_showAllContextualMeanings_one%': 'Show {count} meaning in context',
   '%platformLexicalTools_library_domainMeaningCount_one%': '{count} meaning',
   '%platformLexicalTools_library_showSubdomains%': 'Show the domains under {domain}',
   '%platformLexicalTools_library_hideSubdomains%': 'Hide the domains under {domain}',
@@ -184,7 +183,6 @@ function renderLibrary(props: Partial<LibraryProps> = {}) {
     scrRef,
     // Most tests use a verse numbered alike in every versification
     sourceTextScrRef: scrRef,
-    isPowerMode: false,
     packageInfo: { isAvailable: true, language: 'en', lexicons: ['SDBH', 'SDBG'] },
     wordRequest: undefined,
     isReady: true,
@@ -244,7 +242,7 @@ function renderLibrary(props: Partial<LibraryProps> = {}) {
 }
 
 describe('Library', () => {
-  it('opens a handed-over word at its entry, outlining the meaning used and unfolding it', async () => {
+  it('opens a handed-over word at its entry, outlining the meaning used', async () => {
     renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
 
     expect(await screen.findByRole('heading', { name: 'אָב' })).toBeInTheDocument();
@@ -253,9 +251,9 @@ describe('Library', () => {
       '000001001001000',
       '000001001001001',
     ]);
-    // The contextual meaning used here is shown, not folded away
+    // The contextual meaning used here is shown; the one that does not occur in the verse is not
     expect(screen.getByText('human father')).toBeInTheDocument();
-    expect(screen.getByText('2 meanings in context')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByText('honoured father')).not.toBeInTheDocument();
     // The other lexical meaning is not outlined
     const ancestorCard = screen.getByText('ancestor').closest('[data-meaning-id]');
     expect(ancestorCard).not.toHaveAttribute('data-used-here');
@@ -361,6 +359,7 @@ describe('Library', () => {
   });
 
   it('counts one occurrence and one meaning in context in the singular', async () => {
+    // "honoured father" does not occur in Genesis 2:24, so it is offered behind the link
     const [fatherMeaning, ...otherMeanings] = FATHER.forms[0].meanings;
     const father: LibraryEntry = {
       ...FATHER,
@@ -368,7 +367,7 @@ describe('Library', () => {
         {
           ...FATHER.forms[0],
           meanings: [
-            { ...fatherMeaning, contextualMeanings: fatherMeaning.contextualMeanings.slice(0, 1) },
+            { ...fatherMeaning, contextualMeanings: fatherMeaning.contextualMeanings.slice(1) },
             ...otherMeanings,
           ],
         },
@@ -376,7 +375,9 @@ describe('Library', () => {
     };
     renderLibrary({ getEntry: vi.fn(async () => father) });
 
-    expect(await screen.findByText('1 meaning in context')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Show 1 meaning in context' }),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('1 occurrence').length).toBeGreaterThan(0);
     expect(screen.queryByText('1 occurrences')).not.toBeInTheDocument();
   });
@@ -443,7 +444,7 @@ describe('Library', () => {
     );
   });
 
-  it('folds contextual meanings away when the word does not use one of them', async () => {
+  it('outlines no meaning when an entry is opened without a word', async () => {
     renderLibrary();
     // Opened without a word, it shows the verse's first entry
     expect(await screen.findByRole('heading', { name: 'בַּיִת' })).toBeInTheDocument();
@@ -519,14 +520,13 @@ describe('Library', () => {
     );
   });
 
-  describe('in Power mode', () => {
+  // The same in Simple and Power mode
+  describe('meanings in context', () => {
     it('shows only the contextual meanings that occur in the verse, with a link to show all', async () => {
-      renderLibrary({ isPowerMode: true, wordRequest: request(1, 'אָב', '00100202400010') });
+      renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
 
       expect(await screen.findByText('human father')).toBeInTheDocument();
       expect(screen.queryByText('honoured father')).not.toBeInTheDocument();
-      // No fold in Power mode
-      expect(screen.queryByText('2 meanings in context')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Show all 2 meanings in context' }));
       expect(screen.getByText('honoured father')).toBeInTheDocument();
@@ -569,7 +569,6 @@ describe('Library', () => {
       };
       // The word uses "human father"; the verse is also listed under "honoured father"
       renderLibrary({
-        isPowerMode: true,
         getEntry: vi.fn(async () => father),
         wordRequest: request(1, 'אָב', '00100202400010'),
       });
@@ -587,7 +586,6 @@ describe('Library', () => {
 
     it('follows the verse in focus', async () => {
       const { rerender, props } = renderLibrary({
-        isPowerMode: true,
         wordRequest: request(1, 'אָב', '00100202400010'),
       });
       await screen.findByText('human father');
@@ -601,7 +599,6 @@ describe('Library', () => {
     it('offers only the link when no contextual meaning occurs in the verse', async () => {
       // This word uses the lexical meaning only, so no contextual meaning is kept for it
       renderLibrary({
-        isPowerMode: true,
         scrRef: { book: 'LEV', chapterNum: 1, verseNum: 1 },
         wordRequest: request(1, 'אָב', '00100202400099'),
       });
@@ -618,7 +615,6 @@ describe('Library', () => {
     it("reads the dictionary in the Source text's numbering and shows the verse in the user's", async () => {
       // In this test's versifications, Exodus 20:11 for the user is 20:12 in the Source text
       const { props } = renderLibrary({
-        isPowerMode: true,
         scrRef: { book: 'EXO', chapterNum: 20, verseNum: 11 },
         sourceTextScrRef: { book: 'EXO', chapterNum: 20, verseNum: 12 },
         wordRequest: request(1, 'אָב', '00100202400099'),

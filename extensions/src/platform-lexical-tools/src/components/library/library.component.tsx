@@ -96,8 +96,6 @@ export type LibraryProps = {
    * English is 19:4 in Hebrew). `undefined` until it has been converted.
    */
   sourceTextScrRef: SerializedVerseRef | undefined;
-  /** Power mode shows only the contextual meanings that occur in the verse, Simple mode folds them */
-  isPowerMode: boolean;
   /** What the Dictionary package offers; `undefined` while it is being read */
   packageInfo: LibraryPackageInfo | undefined;
   /** The word most recently handed over, once it has been read */
@@ -149,7 +147,6 @@ export function Library({
   localizedStrings,
   scrRef,
   sourceTextScrRef,
-  isPowerMode,
   packageInfo,
   wordRequest,
   isReady,
@@ -529,7 +526,6 @@ export function Library({
           highlight={view.highlight}
           focusVerse={focusVerse}
           focusReference={reference}
-          isPowerMode={isPowerMode}
           localizedStrings={localizedStrings}
           onEntryLinkClick={openEntryByLemma}
           onDomainClick={openDomain}

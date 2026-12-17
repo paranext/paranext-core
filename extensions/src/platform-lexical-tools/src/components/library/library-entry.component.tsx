@@ -32,7 +32,6 @@ export type LibraryEntryViewProps = {
   focusVerse: LibraryFocusVerse | undefined;
   /** The verse in focus, as the interface shows it */
   focusReference: string;
-  isPowerMode: boolean;
   localizedStrings: LanguageStrings;
   onEntryLinkClick: EntryLinkClickHandler;
   /** Lists the entries in a domain */
@@ -53,7 +52,6 @@ export function LibraryEntryView({
   highlight,
   focusVerse,
   focusReference,
-  isPowerMode,
   localizedStrings,
   onEntryLinkClick,
   onDomainClick,
@@ -119,7 +117,6 @@ export function LibraryEntryView({
               highlight={highlight}
               focusVerse={focusVerse}
               focusReference={focusReference}
-              isPowerMode={isPowerMode}
               onEntryLinkClick={onEntryLinkClick}
               onDomainClick={onDomainClick}
               onSelectOccurrence={onSelectOccurrence}

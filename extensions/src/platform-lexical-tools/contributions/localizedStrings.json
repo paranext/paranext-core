@@ -81,9 +81,7 @@
       "%platformLexicalTools_library_loadError%": "The dictionary could not be read.",
       "%platformLexicalTools_library_occurrences%": "{count} occurrences",
       "%platformLexicalTools_library_occurrences_one%": "{count} occurrence",
-      "%platformLexicalTools_library_contextualMeanings_one%": "{count} meaning in context",
       "%platformLexicalTools_library_domainMeaningCount_one%": "{count} meaning",
-      "%platformLexicalTools_library_contextualMeanings%": "{count} meanings in context",
       "%platformLexicalTools_library_usedHere%": "Used here",
       "%platformLexicalTools_library_kind_CON%": "In context",
       "%platformLexicalTools_library_kind_VAL%": "Valency",
@@ -113,6 +111,7 @@
       "%platformLexicalTools_library_hideSubdomains%": "Hide the domains under {domain}",
       "%platformLexicalTools_library_clearDomainFilter%": "Show all entries, not only those in {domain}",
       "%platformLexicalTools_library_showAllContextualMeanings%": "Show all {count} meanings in context",
+      "%platformLexicalTools_library_showAllContextualMeanings_one%": "Show {count} meaning in context",
       "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Show only those in {reference}"
     },
     "es": {
@@ -176,9 +175,7 @@
       "%platformLexicalTools_library_loadError%": "No se pudo leer el diccionario.",
       "%platformLexicalTools_library_occurrences%": "{count} apariciones",
       "%platformLexicalTools_library_occurrences_one%": "{count} aparición",
-      "%platformLexicalTools_library_contextualMeanings_one%": "{count} significado en contexto",
       "%platformLexicalTools_library_domainMeaningCount_one%": "{count} significado",
-      "%platformLexicalTools_library_contextualMeanings%": "{count} significados en contexto",
       "%platformLexicalTools_library_usedHere%": "Usado aquí",
       "%platformLexicalTools_library_kind_CON%": "En contexto",
       "%platformLexicalTools_library_kind_VAL%": "Valencia",
@@ -208,6 +205,7 @@
       "%platformLexicalTools_library_hideSubdomains%": "Ocultar los dominios bajo {domain}",
       "%platformLexicalTools_library_clearDomainFilter%": "Mostrar todas las entradas, no solo las de {domain}",
       "%platformLexicalTools_library_showAllContextualMeanings%": "Mostrar los {count} significados en contexto",
+      "%platformLexicalTools_library_showAllContextualMeanings_one%": "Mostrar {count} significado en contexto",
       "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Mostrar solo los de {reference}"
     }
   }

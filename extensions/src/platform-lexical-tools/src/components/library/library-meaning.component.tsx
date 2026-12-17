@@ -483,12 +483,8 @@ function MeaningBody({
 
 /**
  * A lexical meaning's card, with its contextual meanings under it. The meaning a word occurrence
- * uses is outlined.
- *
- * - In Simple mode the contextual meanings are folded, and start unfolded when the word uses one of
- *   them.
- * - In Power mode only the contextual meanings that occur in the verse in focus are shown, with a
- *   link to show all of them.
+ * uses is outlined. Only the contextual meanings that occur in the verse in focus (or that the word
+ * uses) are shown, with a link to show all of them; the same in Simple and Power mode.
  */
 export function LibraryMeaningCard({
   meaning,
@@ -497,7 +493,6 @@ export function LibraryMeaningCard({
   highlight,
   focusVerse,
   focusReference,
-  isPowerMode,
   onEntryLinkClick,
   onDomainClick,
   onSelectOccurrence,
@@ -507,12 +502,8 @@ export function LibraryMeaningCard({
   focusVerse: LibraryFocusVerse | undefined;
   /** The verse in focus, as the interface shows it */
   focusReference: string;
-  isPowerMode: boolean;
 }) {
   const isUsedHere = highlight?.lexicalMeaningId === meaning.id;
-  const [areContextualMeaningsOpen, setAreContextualMeaningsOpen] = useState(
-    isUsedHere && highlight?.contextualMeaningId !== undefined,
-  );
   const [areAllContextualMeaningsShown, setAreAllContextualMeaningsShown] = useState(false);
   const usedHereBadge = (
     <Badge variant="outline" className="tw:ms-2 tw:border-primary tw:text-primary">
@@ -565,7 +556,7 @@ export function LibraryMeaningCard({
       </div>
     );
 
-  const renderPowerModeContextualMeanings = () => {
+  const renderContextualMeaningsInFocus = () => {
     const hasMoreThanInFocus = contextualMeaningsInFocus.length < contextualMeanings.length;
     return (
       <div>
@@ -583,9 +574,11 @@ export function LibraryMeaningCard({
               ? libraryString(localizedStrings, 'showContextualMeaningsInVerse', {
                   reference: focusReference,
                 })
-              : libraryString(localizedStrings, 'showAllContextualMeanings', {
-                  count: contextualMeanings.length,
-                })}
+              : libraryCountString(
+                  localizedStrings,
+                  'showAllContextualMeanings',
+                  contextualMeanings.length,
+                )}
           </Button>
         )}
       </div>
@@ -626,22 +619,7 @@ export function LibraryMeaningCard({
           onDomainClick={onDomainClick}
           onSelectOccurrence={onSelectOccurrence}
         />
-        {contextualMeanings.length > 0 && isPowerMode && renderPowerModeContextualMeanings()}
-        {contextualMeanings.length > 0 && !isPowerMode && (
-          <div>
-            <FoldButton
-              isOpen={areContextualMeaningsOpen}
-              onToggle={() => setAreContextualMeaningsOpen(!areContextualMeaningsOpen)}
-            >
-              {libraryCountString(
-                localizedStrings,
-                'contextualMeanings',
-                contextualMeanings.length,
-              )}
-            </FoldButton>
-            {areContextualMeaningsOpen && renderContextualMeanings(contextualMeanings)}
-          </div>
-        )}
+        {contextualMeanings.length > 0 && renderContextualMeaningsInFocus()}
       </div>
     </div>
   );

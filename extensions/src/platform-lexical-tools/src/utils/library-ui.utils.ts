@@ -32,7 +32,6 @@ const LIBRARY_STRING_NAMES = [
   'noPackage',
   'loadError',
   'occurrences',
-  'contextualMeanings',
   'showAllContextualMeanings',
   'showContextualMeaningsInVerse',
   'usedHere',
@@ -64,7 +63,7 @@ const LIBRARY_STRING_NAMES = [
   'hideSubdomains',
   'clearDomainFilter',
   'occurrences_one',
-  'contextualMeanings_one',
+  'showAllContextualMeanings_one',
   'domainMeaningCount_one',
 ] as const;
 
@@ -108,7 +107,7 @@ export function libraryString(
 }
 
 /** The Library's counts, each with a `_one` form for a count of one */
-type LibraryCountName = 'occurrences' | 'contextualMeanings' | 'domainMeaningCount';
+type LibraryCountName = 'occurrences' | 'showAllContextualMeanings' | 'domainMeaningCount';
 
 /**
  * Looks up one of the Library's counts ("{count} occurrences") and fills in the count, in the

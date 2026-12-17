@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { useData, useLocalizedStrings, useSetting } from '@papi/frontend/react';
+import { useData, useLocalizedStrings } from '@papi/frontend/react';
 import papi, { logger } from '@papi/frontend';
 import { WebViewProps } from '@papi/core';
 import type {
@@ -113,9 +113,6 @@ globalThis.webViewComponent = function LibraryWebView({
     toSourceText,
     warnConversionFailed,
   );
-  const [interfaceModePossiblyError] = useSetting('platform.interfaceMode', 'simple');
-  const isPowerMode =
-    !isPlatformError(interfaceModePossiblyError) && interfaceModePossiblyError === 'power';
 
   // `main.ts` resolves the tooltip once, when the tab opens or reloads; this keeps it current when
   // the interface language changes. `useLocalizedStrings` gives each key back as itself while it
@@ -229,7 +226,6 @@ globalThis.webViewComponent = function LibraryWebView({
         localizedStrings={localizedStrings}
         scrRef={scrRef}
         sourceTextScrRef={sourceTextScrRef}
-        isPowerMode={isPowerMode}
         packageInfo={packageInfo}
         wordRequest={wordRequest}
         isReady={!isLoadingPackageInfo && !isLoadingWordRequest}
