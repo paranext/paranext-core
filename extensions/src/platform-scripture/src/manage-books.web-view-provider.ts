@@ -73,6 +73,7 @@ export class ManageBooksWebViewProvider implements IWebViewProvider {
       ? await papi.localization.getLocalizedProjectTitle({
           localizeKey: MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY,
           projectId,
+          savedWebView,
         })
       : await papi.localization.getLocalizedString({ localizeKey: this.titleKey });
 

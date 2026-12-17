@@ -155,6 +155,7 @@ export {
   normalizeProjectId,
   formatProjectTitle,
   getProjectDisplayName,
+  getSavedProjectTitle,
   hasDistinctFullName,
   normalizeFullName,
   formatProjectName,

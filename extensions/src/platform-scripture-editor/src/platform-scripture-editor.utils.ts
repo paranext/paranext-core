@@ -29,6 +29,7 @@ import {
   formatReplacementString,
   getErrorMessage,
   getProjectDisplayName,
+  getSavedProjectTitle,
   isLocalizeKey,
   isString,
   isWhiteSpace,
@@ -1072,7 +1073,7 @@ export async function formatEditorTitle(
 
 /**
  * The project name a tab title shows: the project's short name (`platform.name`), falling back to
- * the project id when the setting is unavailable.
+ * the project id when the project has none, or `undefined` when the lookup fails.
  *
  * Deliberately NOT `formatProjectName`. A tab strip is the most space-constrained surface in the
  * app, so appending the full name would push the short name — the field a Paratext user identifies
@@ -1084,18 +1085,22 @@ export async function formatEditorTitle(
  * setting feeds them; without this seam, a swap to `platform.fullName` changes every tab title and
  * no test notices.
  *
- * The id fallback covers a provider with no `platform.name` (for example a third-party provider)
- * and a failed lookup, such as a project removed while the app was closed. It uses
- * `getProjectDisplayName`'s rule, so the tab agrees with every other per-project title.
+ * The id fallback covers a provider with no `platform.name` (for example a third-party provider).
+ * It uses `getProjectDisplayName`'s rule, so the tab agrees with every other per-project title. A
+ * failed lookup, such as one made before the project's data provider is up or for a project removed
+ * while the app was closed, gives `undefined` instead, so the provider can tell it apart from a
+ * blank name and fall back to the tab's saved title (see `getSavedProjectTitle`).
+ * `formatEditorTitle` shows the id for `undefined`.
  *
  * @param papi The PAPI backend.
  * @param projectId The project whose name the tab shows.
- * @returns The project's short name, or the project id when it has none or the lookup fails.
+ * @returns The project's short name, the project id when it has none, or `undefined` when the
+ *   lookup fails.
  */
 export async function getTabTitleProjectName(
   papi: typeof PapiBackend,
   projectId: string,
-): Promise<string> {
+): Promise<string | undefined> {
   try {
     const pdp = await papi.projectDataProviders.get('platform.base', projectId);
     return getProjectDisplayName(projectId, await pdp.getSetting('platform.name'));
@@ -1103,8 +1108,59 @@ export async function getTabTitleProjectName(
     papi.logger.warn(
       `Error getting the name of project ${projectId} for its title: ${getErrorMessage(e)}`,
     );
-    return projectId;
+    return undefined;
   }
+}
+
+/**
+ * Builds the title the editor's provider gives its tab: `formatEditorTitle` with the project's name
+ * from `getTabTitleProjectName`. If that lookup fails, as it can for a tab restored before its
+ * project's data provider is up, the tab keeps the title it was saved with (see
+ * `getSavedProjectTitle`) until the web view retitles itself. The saved title can carry an out of
+ * date editable or read-only indicator until then.
+ *
+ * A title passed in the provider's options is the caller's, so it is never replaced by the saved
+ * one.
+ *
+ * @param papi The PAPI backend.
+ * @param options What to title:
+ *
+ *   - `unformattedTitle`, `projectId`, and `editability`: as `formatEditorTitle` takes them
+ *   - `savedWebView`: the saved WebView the provider received
+ *   - `isTitleFromOptions`: whether `unformattedTitle` came from the provider's options
+ *
+ * @returns The tab's title.
+ */
+export async function getEditorTabTitle(
+  papi: typeof PapiBackend,
+  {
+    unformattedTitle,
+    projectId,
+    editability,
+    savedWebView,
+    isTitleFromOptions,
+  }: {
+    unformattedTitle: string | undefined;
+    projectId: string | undefined;
+    editability: EditorTitleEditability;
+    savedWebView: Pick<SavedWebViewDefinition, 'projectId' | 'title'>;
+    isTitleFromOptions: boolean;
+  },
+): Promise<string> {
+  let couldNotReadProjectName = false;
+  const formattedTitle = await formatEditorTitle(
+    unformattedTitle,
+    projectId,
+    editability,
+    async (projectIdFormat) => {
+      const projectName = await getTabTitleProjectName(papi, projectIdFormat);
+      if (projectName === undefined) couldNotReadProjectName = true;
+      return projectName;
+    },
+    papi.localization.getLocalizedStrings,
+  );
+  if (!couldNotReadProjectName || !projectId || isTitleFromOptions) return formattedTitle;
+  return getSavedProjectTitle(savedWebView, projectId) ?? formattedTitle;
 }
 
 // #endregion Editor Title Formatting
@@ -3558,9 +3614,10 @@ export type ResourceContentState = 'loading' | 'bookNotAvailable' | 'failed' | '
  *   takes.
  * @param options.currentBookNum The book number the panel is currently displaying. A value of 0 or
  *   less means the panel has no book it can name, so no claim is made about one.
- * @param options.isUsjSettled Whether the chapter subscription has stopped loading. Answers "is the
- *   value in hand the CURRENT read's?", which both terminal branches need, because the data layer
- *   holds the last delivered value across a resubscription — it resets `isLoading`, never `data`.
+ * @param options.isUsjSettled Whether the chapter subscription has stopped loading, and is no
+ *   longer reading from the previous resource's provider after a switch. Answers "is the value in
+ *   hand the CURRENT read's?", which both terminal branches need, because the data layer holds the
+ *   last delivered value across a resubscription — it resets `isLoading`, never `data`.
  *
  *   Escalating out of `'loading'`: distinguishes an `undefined` that has not arrived yet from one
  *   that IS the answer — the data type's `getData` is `Usj | undefined` and the extender PDP
@@ -3579,6 +3636,15 @@ export type ResourceContentState = 'loading' | 'bookNotAvailable' | 'failed' | '
  *   settled. With USJ or `undefined` in hand that is invisible (the value is the previous
  *   reference's USJ, not `undefined`); with a stale error in hand it shows the old failure for a
  *   single render before the spinner replaces it.
+ * @param options.isAnswerCurrent Whether the value in hand answers for the resource on screen NOW.
+ *   A data hook preserves its value across a source change, so on a resource switch the previous
+ *   resource's chapter is still in hand with nothing about the value itself to reveal that. The
+ *   caller tracks which resource its held value arrived for and says so here.
+ *
+ *   `isUsjSettled` cannot stand in for this. It is re-armed when the data PROVIDER changes, but a
+ *   resource switch resolves the new provider asynchronously and the old one is handed back for the
+ *   whole lookup — so across the window this parameter exists to cover, the subscription still
+ *   reads settled.
  * @returns Which of the four content states to render.
  */
 export function resolveResourceContentState({
@@ -3586,16 +3652,37 @@ export function resolveResourceContentState({
   usjPossiblyError,
   currentBookNum,
   isUsjSettled,
+  isAnswerCurrent,
 }: {
   resourceProjectId: string | undefined;
   usjPossiblyError: unknown;
   currentBookNum: number;
   isUsjSettled: boolean;
+  isAnswerCurrent: boolean;
 }): ResourceContentState {
   if (!resourceProjectId) return 'loading';
+
   // Nothing in hand. Still on its way until the subscription says otherwise; once it has settled,
   // `undefined` is the delivered answer and there is no text to show.
+  //
+  // Ahead of the currency check below, and that order is load-bearing. `isAnswerCurrent` is
+  // derived from a change of value IDENTITY, which a delivered `undefined` does not produce when
+  // the held value is already `undefined` — so it reads stale here and would pin this case on
+  // `'loading'` forever, which is the symptom this branch exists to remove.
+  //
+  // That precedence means a held `undefined` is never checked for currency here, so the caller's
+  // `isUsjSettled` has to cover a resource switch on its own: it must read unsettled while the value
+  // in hand may still be the PREVIOUS resource's (the resource panel folds in the project-aware
+  // `isChapterTextLoading`). Otherwise the outgoing resource's blank chapter is reported under the
+  // incoming one's name.
   if (usjPossiblyError === undefined) return isUsjSettled ? 'failed' : 'loading';
+
+  // Whose answer this is outranks what it says. A resource switch leaves the PREVIOUS resource's
+  // chapter in hand — the data hook preserves its value across a source change, and a chapter
+  // selector does not change when only the resource does, so no timing signal marks it — and a valid
+  // USJ carries no book or project of its own to compare, the way a missing-book error does. Without
+  // this the reader is shown one resource's scripture under another resource's name.
+  if (!isAnswerCurrent) return 'loading';
   if (!isPlatformError(usjPossiblyError)) return 'ready';
 
   // Parsed once and compared, rather than calling `isMissingBookOnScreen` and then

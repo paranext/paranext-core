@@ -1,5 +1,6 @@
 import { getAllLoadedInterfaceLanguages } from '@extension-host/services/interface-languages.service';
 import { localization } from '@extension-host/services/papi-backend.service';
+import { isFeedbackArea } from '@shared/data/feedback-areas.data';
 import { DEFAULT_ZOOM_FACTOR, MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR } from '@shared/data/platform.data';
 import { AllSettingsValidators, SettingValidator } from '@shared/services/settings.service-model';
 import { formatZoomPercent, isValidZoomFactor } from '@shared/utils/content-zoom.util';
@@ -68,6 +69,11 @@ export const platformSettings: SettingsContribution = [
       'platform.firstSyncState': {
         label: '%settings_platform_firstSyncState_label%',
         default: 'unknown',
+        isHidden: true,
+      },
+      'platform.feedbackArea': {
+        label: '%settings_platform_feedbackArea_label%',
+        default: '',
         isHidden: true,
       },
     },
@@ -202,6 +208,13 @@ const firstSyncStateValidator: SettingValidator<'platform.firstSyncState'> = asy
   return newValue === 'unknown' || newValue === 'pending' || newValue === 'synced';
 };
 
+/** Accepts no area (`''`) or one of the fixed feedback areas ({@link isFeedbackArea}) */
+const feedbackAreaValidator: SettingValidator<'platform.feedbackArea'> = async (
+  newValue,
+): Promise<boolean> => {
+  return newValue === '' || isFeedbackArea(newValue);
+};
+
 export const coreSettingsValidators: Partial<AllSettingsValidators> = {
   'platform.webViewContentZoom': webViewContentZoomValidator,
   'platform.webViewContentZoomMemory': webViewContentZoomMemoryValidator,
@@ -217,4 +230,5 @@ export const coreSettingsValidators: Partial<AllSettingsValidators> = {
   'platform.showRegistrationReminderOnStartup': booleanValidator,
   'platform.internetUseChoiceAsked': booleanValidator,
   'platform.firstSyncState': firstSyncStateValidator,
+  'platform.feedbackArea': feedbackAreaValidator,
 };

@@ -1,6 +1,11 @@
 import { WebViewProps } from '@papi/core';
 import { logger } from '@papi/frontend';
-import { useLocalizedStrings, useProjectData, useProjectSetting } from '@papi/frontend/react';
+import {
+  useLocalizedProjectTitle,
+  useLocalizedStrings,
+  useProjectData,
+  useProjectSetting,
+} from '@papi/frontend/react';
 import { Canon, SerializedVerseRef } from '@sillsdev/scripture';
 import { INVENTORY_STRING_KEYS, Scope } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
@@ -23,6 +28,7 @@ import {
   REPEATED_WORDS_INVENTORY_STRING_KEYS,
 } from './checks/inventories/repeated-words-inventory.component';
 import { useInventory } from './hooks/use-inventory';
+import { INVENTORY_TITLE_KEYS } from './inventory.model';
 import { getProjectOpenBlockedReasonKeyFromResult } from './project-open-blocked.util';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from './sync-edit-blocked.util';
 import { useOnSyncWriteLockReleased } from './hooks/use-sync-write-lock-release';
@@ -183,6 +189,7 @@ global.webViewComponent = function InventoryWebView({
   projectId,
   useWebViewState,
   useWebViewScrollGroupScrRef,
+  updateWebViewDefinition,
 }: WebViewProps) {
   const isMounted = useRef(false);
   useEffect(() => {
@@ -196,13 +203,16 @@ global.webViewComponent = function InventoryWebView({
   const [verseRef, setVerseRef] = useWebViewScrollGroupScrRef();
   const [scope, setScope] = useState<Scope>('chapter');
 
-  const { checkId, validItemsSetting, invalidItemsSetting, typeStringKeys } = useMemo(() => {
-    // Validate and get inventory configuration
-    if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
-      throw new Error(`"${webViewType}" is not a valid inventory type`);
-    }
-    return INVENTORY_TYPE_CONFIG[webViewType];
-  }, [webViewType]);
+  const { checkId, validItemsSetting, invalidItemsSetting, typeStringKeys, titleKey } =
+    useMemo(() => {
+      // Validate and get inventory configuration
+      if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
+        throw new Error(`"${webViewType}" is not a valid inventory type`);
+      }
+      return { ...INVENTORY_TYPE_CONFIG[webViewType], titleKey: INVENTORY_TITLE_KEYS[webViewType] };
+    }, [webViewType]);
+
+  useLocalizedProjectTitle({ localizeKey: titleKey, projectId, updateWebViewDefinition });
 
   // Resolve the shared inventory strings plus the rendered type's table-header strings (lifted out
   // of the per-type components so they no longer import `@papi`).

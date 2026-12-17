@@ -20,6 +20,10 @@ import commentListWebView from './comment-list.web-view?inline';
 import tailwindStyles from './tailwind.css?inline';
 import { presetToLabelKey, scopeFilterToLabelKey } from './comment-list-filters.model';
 import {
+  COMMENT_LIST_TITLE_KEY,
+  COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
+} from './comment-list-title.model';
+import {
   LEGACY_COMMENT_USJ_PDPF_ID,
   LegacyCommentManagerUsjProjectDataProviderEngineFactory,
 } from './project-data-provider/legacy-comment-manager-usj-pdpef.model';
@@ -68,15 +72,15 @@ class CommentListWebViewFactory extends WebViewFactory<typeof commentListWebView
 
     const projectId = getWebViewOptions.projectId || savedWebView.projectId || undefined;
 
-    // The base title has its own key so it keeps its Paratext 9 fallback translations
     const baseTitle = await papi.localization.getLocalizedString({
-      localizeKey: '%webView_legacyCommentManager_commentList_title%',
+      localizeKey: COMMENT_LIST_TITLE_KEY,
     });
     const title = projectId
       ? await papi.localization.getLocalizedProjectTitle({
-          localizeKey: '%webView_legacyCommentManager_commentList_titleWithProject%',
+          localizeKey: COMMENT_LIST_TITLE_WITH_PROJECT_KEY,
           projectId,
           replacements: { commentListTitle: baseTitle },
+          savedWebView,
         })
       : baseTitle;
 

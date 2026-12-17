@@ -220,6 +220,45 @@ describe('dialog.service-shard', () => {
     });
   });
 
+  describe('showDialogInThisWindow', () => {
+    it('shows a modal without a network request', async () => {
+      mockShowModalDialogOverlay.mockResolvedValue(true);
+      const { networkObjectService } = await import('@shared/services/network-object.service');
+      const { showDialogInThisWindow } = await import('./dialog.service-shard');
+
+      await expect(
+        showDialogInThisWindow('platform.alert', { prompt: 'Alert message', isModal: true }),
+      ).resolves.toBe(true);
+
+      expect(mockShowModalDialogOverlay).toHaveBeenCalledWith(
+        MockAlertComponent,
+        expect.objectContaining({ prompt: 'Alert message', isModal: true, isDialog: true }),
+        expect.any(Function),
+        'dialog-service',
+      );
+      expect(networkObjectService.get).not.toHaveBeenCalled();
+    });
+
+    it('resolves undefined when the overlay is dismissed as a cancel', async () => {
+      mockShowModalDialogOverlay.mockResolvedValue(undefined);
+      const { showDialogInThisWindow } = await import('./dialog.service-shard');
+
+      await expect(
+        showDialogInThisWindow('platform.alert', { prompt: 'x', isModal: true }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('rejects when the overlay refuses the dialog', async () => {
+      const refusal = new Error('RESOURCE_EXHAUSTED');
+      mockShowModalDialogOverlay.mockRejectedValue(refusal);
+      const { showDialogInThisWindow } = await import('./dialog.service-shard');
+
+      await expect(
+        showDialogInThisWindow('platform.alert', { prompt: 'x', isModal: true }),
+      ).rejects.toBe(refusal);
+    });
+  });
+
   describe('hasDialogRequest', () => {
     it('returns false when no dialog request exists for the given id', async () => {
       const { hasDialogRequest } = await import('./dialog.service-shard');

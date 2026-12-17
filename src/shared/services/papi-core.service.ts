@@ -42,6 +42,7 @@ export type {
   ExtensionHostStoppedEvent,
   ExtensionHostStopReason,
 } from '@shared/models/extension-host-lifecycle.model';
+export type { FeedbackLogs, FeedbackSystemDetails } from '@shared/models/feedback-report.model';
 export type {
   HandleUri,
   RegisterUriHandler,
@@ -105,6 +106,7 @@ export type {
   GetWebViewOptions,
   OpenWebViewOptions,
   SavedWebViewDefinition,
+  UpdateWebViewDefinition,
   UseWebViewStateHook,
   UseWebViewScrollGroupScrRefHook,
   WebViewContentType,

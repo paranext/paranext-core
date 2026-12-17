@@ -722,8 +722,17 @@ describe('ResourceTextPanel — install against a stale catalog', () => {
         return provider;
       },
     );
+    // Reports loading from a provider's first render until an effect has delivered from it, as
+    // `useData` does when its provider changes. The panel waits for that before it attributes a
+    // chapter to a newly resolved resource, so a read that never reports loading never shows.
+    const useChapterRead = (chapterProvider: unknown) => {
+      const [deliveredFrom, setDeliveredFrom] = React.useState<unknown>(undefined);
+      React.useEffect(() => setDeliveredFrom(chapterProvider), [chapterProvider]);
+      const isLoading = deliveredFrom !== chapterProvider;
+      return [chapterProvider && !isLoading ? CHAPTER_USJ : undefined, vi.fn(), isLoading];
+    };
     mockUseProjectData.mockImplementation((_projectInterface: unknown, chapterProvider) => ({
-      ChapterUSJ: () => [chapterProvider ? CHAPTER_USJ : undefined, vi.fn(), false],
+      ChapterUSJ: () => useChapterRead(chapterProvider),
       BookCopyLimits: () => [undefined, vi.fn(), false],
     }));
     mockUseEffectiveResourceReferenceList.mockReturnValue({

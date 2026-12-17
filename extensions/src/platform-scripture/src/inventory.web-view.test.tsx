@@ -4,17 +4,20 @@ import type { WebViewProps } from '@papi/core';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockReload, mockInventoryState, snapshotHandlers, NO_ITEMS } = vi.hoisted(() => {
-  const inventoryState: { error: string | undefined } = { error: undefined };
-  // Stable, as the real hook's state is: the web view resets its occurrences on every new list
-  const noItems: unknown[] = [];
-  return {
-    mockReload: vi.fn(),
-    NO_ITEMS: noItems,
-    mockInventoryState: inventoryState,
-    snapshotHandlers: new Set<(snapshot: unknown) => void>(),
-  };
-});
+const { mockReload, mockInventoryState, mockUseLocalizedProjectTitle, snapshotHandlers, NO_ITEMS } =
+  vi.hoisted(() => {
+    const inventoryState: { error: string | undefined } = { error: undefined };
+    // Stable, as the real hook's state is: the web view resets its occurrences on every new list
+    const noItems: unknown[] = [];
+    return {
+      mockReload: vi.fn(),
+      NO_ITEMS: noItems,
+      mockInventoryState: inventoryState,
+      mockUseLocalizedProjectTitle:
+        vi.fn<(options: { localizeKey: string; projectId?: string }) => string | undefined>(),
+      snapshotHandlers: new Set<(snapshot: unknown) => void>(),
+    };
+  });
 
 vi.mock('@papi/frontend', () => ({
   default: {},
@@ -40,6 +43,7 @@ vi.mock('@papi/frontend/react', () => ({
   ],
   useProjectData: () => ({ MarkerNames: () => [[], vi.fn()] }),
   useProjectSetting: () => ['', vi.fn()],
+  useLocalizedProjectTitle: mockUseLocalizedProjectTitle,
   useData: () => ({ LocalizedStrings: () => [{}, vi.fn(), false] }),
 }));
 
@@ -64,7 +68,7 @@ vi.mock('./checks/inventories/character-inventory.component', () => ({
 
 const SYNC_REFUSAL = 'Cannot build the inventory while the project syncs (SR_EDIT_BLOCKED)';
 
-function renderInventory() {
+function renderInventory(updateWebViewDefinition = vi.fn()) {
   // Import after the mocks: the web view assigns itself to global.webViewComponent
   const InventoryWebView = global.webViewComponent;
   return render(
@@ -79,6 +83,7 @@ function renderInventory() {
             vi.fn(),
           ],
           useWebViewScrollGroupScrRef: () => [{ book: 'GEN', chapterNum: 1, verseNum: 1 }, vi.fn()],
+          updateWebViewDefinition,
         } as unknown as WebViewProps)
       }
     />,
@@ -156,5 +161,24 @@ describe('inventory web view while an automatic sync runs', () => {
     emitSnapshot({ isBlocking: false, projectIds: [] });
 
     expect(mockReload).not.toHaveBeenCalled();
+  });
+});
+
+describe('inventory web view tab title', () => {
+  beforeEach(async () => {
+    mockUseLocalizedProjectTitle.mockReset();
+    await import('./inventory.web-view');
+  });
+
+  it("has the tab titled from the provider's key and the web view's project", () => {
+    const updateWebViewDefinition = vi.fn();
+
+    renderInventory(updateWebViewDefinition);
+
+    expect(mockUseLocalizedProjectTitle).toHaveBeenCalledWith({
+      localizeKey: '%webView_characterInventory_title%',
+      projectId: 'P1',
+      updateWebViewDefinition,
+    });
   });
 });

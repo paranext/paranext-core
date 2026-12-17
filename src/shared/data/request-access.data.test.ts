@@ -26,6 +26,9 @@ const RESTRICTED_REQUEST_TYPES = [
   'object:DataProtectionService.encryptString',
   'object:DataProtectionService.decryptString',
   'command:platform.getLogFileContent',
+  'command:platform.getFeedbackComputerName',
+  'command:platform.getFeedbackLogs',
+  'command:platform.getFeedbackSystemDetails',
   'command:platform.restartExtensionHost',
 ];
 
@@ -55,6 +58,12 @@ describe('request access table', () => {
     );
     expect(isCallAllowed('object:DataProtectionService.decryptString', 'renderer')).toBe(false);
     expect(isCallAllowed('command:platform.getLogFileContent', 'renderer')).toBe(true);
+    expect(isCallAllowed('command:platform.getFeedbackComputerName', 'renderer')).toBe(true);
+    expect(isCallAllowed('command:platform.getFeedbackComputerName', 'extensionHost')).toBe(false);
+    expect(isCallAllowed('command:platform.getFeedbackLogs', 'renderer')).toBe(true);
+    expect(isCallAllowed('command:platform.getFeedbackLogs', 'extensionHost')).toBe(false);
+    expect(isCallAllowed('command:platform.getFeedbackSystemDetails', 'renderer')).toBe(true);
+    expect(isCallAllowed('command:platform.getFeedbackSystemDetails', 'extensionHost')).toBe(false);
     expect(isCallAllowed('command:platform.restartExtensionHost', 'renderer')).toBe(true);
     expect(isCallAllowed('command:platform.restartExtensionHost', 'extensionHost')).toBe(true);
     expect(isCallAllowed('command:platform.restartExtensionHost', 'dotnetDataProvider')).toBe(
@@ -160,6 +169,9 @@ describe('request access table', () => {
       'paratextRegistration.resetForFirstRun',
       'platform.resetFirstRun',
       'platform.getLogFileContent',
+      'platform.getFeedbackComputerName',
+      'platform.getFeedbackLogs',
+      'platform.getFeedbackSystemDetails',
       'platform.restartExtensionHost',
     ];
     restrictedCommands.forEach((commandName) =>
