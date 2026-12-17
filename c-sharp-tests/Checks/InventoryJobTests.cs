@@ -76,13 +76,39 @@ internal class InventoryJobTests : PapiTestBase
             null
         );
 
+        AssertJobsCompleteAndMatchTheSummary(expectedCountOfB: 2);
+    }
+
+    // `\c “2` has chapter number -1, which compares as chapter 0 and is outside the range.
+    // `\c 1000` has chapter number 1000, which is inside it.
+    [TestCase("“2", 1)]
+    [TestCase("1000", 2)]
+    public void ItemizedJobs_UnreadableChapterNumber_CompleteAndMatchTheSummary(
+        string chapterNumber,
+        int expectedCountOfB
+    )
+    {
+        _scrText.PutText(1, 0, false, "\\id GEN\n\\c 1\n\\p\n\\v 1 abc\n", null);
+        // PutText refuses this text, but a book file edited outside Paratext can hold it
+        using (
+            var writer = _scrText.FileManager.OpenFileForWrite(_scrText.Settings.BookFileName(1))
+        )
+            writer.Write(
+                $"\\id GEN\n\\c 1\n\\p\n\\v 1 abc\n\\c {chapterNumber}\n\\p\n\\v 1 bcd\n\\c 3\n\\p\n\\v 1 cde\n"
+            );
+
+        AssertJobsCompleteAndMatchTheSummary(expectedCountOfB);
+    }
+
+    private void AssertJobsCompleteAndMatchTheSummary(int expectedCountOfB)
+    {
         var summary = _inventoryDataProvider.BuildInventorySummary(
             CheckType.Character.InternalValue,
             [GenesisRange]
         );
 
         var items = summary.InventoryCountLists.SelectMany(list => list.Items).ToList();
-        Assert.That(items.Single(item => item.Key == "b").Count, Is.EqualTo(2));
+        Assert.That(items.Single(item => item.Key == "b").Count, Is.EqualTo(expectedCountOfB));
         Assert.Multiple(() =>
         {
             foreach (var item in items)

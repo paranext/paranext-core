@@ -13,24 +13,24 @@ internal sealed class InputRangesFilter<T> : LocationFilter<T>
     /// VerseRef.BBBCCCVVV normalizes 999 in a way that doesn't work for our purposes, so we need
     /// to create our own representation.
     /// <br/>
-    /// A verse marker whose number can't be read (e.g., `\v “28`) or is over 999 (e.g., `\v 1000`)
-    /// has verse number -1 in a VerseRef. It compares as verse 0 of its chapter, as in
-    /// VerseRef.BBBCCCVVV. Inventory summaries are counted by BBBCCCVVV, so this makes itemized
-    /// inventory jobs return the occurrences the summary counts.
+    /// A chapter or verse number that can't be read in its marker (e.g., `\c “2`, `\v “28` or
+    /// `\v 1000`) is -1 in a VerseRef. It compares as 0, as in VerseRef.BBBCCCVVV. Inventory
+    /// summaries are counted by BBBCCCVVV, so this makes itemized inventory jobs return the
+    /// occurrences the summary counts.
     /// <br/>
-    /// Only a VerseRef built in code can have a verse number over 999. It compares as verse 999,
-    /// which is not what BBBCCCVVV gives (verse 1 for 1000).
+    /// A chapter or verse number over 999 compares as 999, like the ends of an InputRange. A
+    /// `\c 1000` marker gives one, but only a VerseRef built in code has a verse number over 999.
     /// </summary>
     private static int ToComparableBCV(VerseRef vref)
     {
         int bookNum = vref.BookNum;
-        int chapterNum = vref.ChapterNum;
+        int chapterNum = Math.Clamp(vref.ChapterNum, 0, InputRange.MAX_CHAPTER_OR_VERSE_NUM);
         int verseNum = Math.Clamp(vref.VerseNum, 0, InputRange.MAX_CHAPTER_OR_VERSE_NUM);
 
-        if (bookNum < 0 || bookNum > 999 || chapterNum < 0 || chapterNum > 999)
+        if (bookNum < 0 || bookNum > 999)
             throw new ArgumentOutOfRangeException(
                 nameof(vref),
-                "Book and Chapter numbers must be between 0 and 999 inclusive"
+                "Book number must be between 0 and 999 inclusive"
             );
 
         return (bookNum * 1000000) + (chapterNum * 1000) + verseNum;
