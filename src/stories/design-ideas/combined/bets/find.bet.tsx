@@ -290,7 +290,8 @@ function ConfirmReplaceAllDialog({
   );
 }
 
-const TOGGLE_ITEM_CLASS_NAME = 'tw:h-7 tw:px-3 tw:data-[state=on]:bg-primary/20';
+const TOGGLE_ITEM_CLASS_NAME =
+  'tw:h-7 tw:px-3 tw:data-[state=on]:bg-primary/20 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted';
 
 /**
  * A search's results as a highlight's matches: one per verse a result covers, so a result that runs

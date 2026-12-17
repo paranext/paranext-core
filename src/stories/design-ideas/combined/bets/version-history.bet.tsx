@@ -499,14 +499,14 @@ function VersionHistoryPanel() {
           <ToggleGroupItem
             value="chapter"
             title={STRINGS.scopeChapter(location.chapter)}
-            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=on]:bg-primary/20"
+            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
           >
             {STRINGS.chapterToggle}
           </ToggleGroupItem>
           <ToggleGroupItem
             value="book"
             title={STRINGS.allOfBook}
-            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=on]:bg-primary/20"
+            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
           >
             {STRINGS.bookToggle}
           </ToggleGroupItem>

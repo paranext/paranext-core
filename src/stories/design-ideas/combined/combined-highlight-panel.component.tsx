@@ -3,11 +3,13 @@
  * occurrences: a panel at the end of the editor's column, which narrows the text instead of
  * covering it.
  */
+import { Button } from 'platform-bible-react';
+import { X } from 'lucide-react';
 import { type PointerEvent, type ReactNode, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCombinedEditor } from './combined-editor.context';
 
-const STRINGS = { resize: 'Drag to resize' };
+const STRINGS = { resize: 'Drag to resize', close: 'Close' };
 
 /** The panel's width when it opens, as a share of the editor's width. */
 const DEFAULT_SHARE = 1 / 3;
@@ -47,7 +49,10 @@ export function HighlightPanel({
   title: ReactNode;
   /** Controls for the panel's content, on a row under its bar. */
   actions?: ReactNode;
-  /** Ends the highlight: Escape in the panel calls it, as Close in the editor's bar does. */
+  /**
+   * Ends the highlight, as Close in the editor's bar does: the ✕ at the end of the panel's bar and
+   * Escape in the panel call it.
+   */
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -103,6 +108,16 @@ export function HighlightPanel({
       />
       <div className="tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1.5">
         <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{title}</div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="tw:size-7 tw:shrink-0"
+          aria-label={STRINGS.close}
+          title={STRINGS.close}
+          onClick={onClose}
+        >
+          <X className="tw:size-4" />
+        </Button>
       </div>
       {actions && (
         <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1.5">

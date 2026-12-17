@@ -533,11 +533,14 @@ export function SourceViewItems({ options }: { options: SourceViewOptions }) {
         >
           <ToggleGroupItem
             value="sideBySide"
-            className="tw:flex-1 tw:data-[state=on]:bg-primary/20"
+            className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
           >
             {STRINGS.sideBySide}
           </ToggleGroupItem>
-          <ToggleGroupItem value="inline" className="tw:flex-1 tw:data-[state=on]:bg-primary/20">
+          <ToggleGroupItem
+            value="inline"
+            className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+          >
             {STRINGS.inline}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -612,21 +615,21 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
           }}
         >
           <ToggleGroupItem
-            className="tw:data-[state=on]:bg-primary/20"
+            className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
             value="source"
             aria-label={STRINGS.sourceLabel}
           >
             {STRINGS.source}
           </ToggleGroupItem>
           <ToggleGroupItem
-            className="tw:data-[state=on]:bg-primary/20"
+            className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
             value="both"
             aria-label={STRINGS.bothLabel}
           >
             {STRINGS.both}
           </ToggleGroupItem>
           <ToggleGroupItem
-            className="tw:data-[state=on]:bg-primary/20"
+            className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
             value="english"
             aria-label={STRINGS.englishLabel}
           >

@@ -227,10 +227,16 @@ export function ScopeToggle() {
         if (value === 'chapter' || value === 'all') setOccurrenceScope(value);
       }}
     >
-      <ToggleGroupItem className="tw:data-[state=on]:bg-primary/20" value="chapter">
+      <ToggleGroupItem
+        className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        value="chapter"
+      >
         {STRINGS.chapterScope}
       </ToggleGroupItem>
-      <ToggleGroupItem className="tw:data-[state=on]:bg-primary/20" value="all">
+      <ToggleGroupItem
+        className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        value="all"
+      >
         {STRINGS.allScope}
       </ToggleGroupItem>
     </ToggleGroup>

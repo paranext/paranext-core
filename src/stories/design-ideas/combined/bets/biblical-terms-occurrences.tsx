@@ -199,10 +199,16 @@ export function OccurrenceFilterToggle({
         if (next === 'all' || next === 'missing') onChange(next);
       }}
     >
-      <ToggleGroupItem value="all" className="tw:h-7 tw:data-[state=on]:bg-primary/20">
+      <ToggleGroupItem
+        value="all"
+        className="tw:h-7 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+      >
         {STRINGS.filterAll}
       </ToggleGroupItem>
-      <ToggleGroupItem value="missing" className="tw:h-7 tw:data-[state=on]:bg-primary/20">
+      <ToggleGroupItem
+        value="missing"
+        className="tw:h-7 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+      >
         {STRINGS.filterMissing}
       </ToggleGroupItem>
     </ToggleGroup>

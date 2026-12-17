@@ -720,13 +720,13 @@ function ViewOptionsMenu({ isLayoutShown = false }: { isLayoutShown?: boolean })
               >
                 <ToggleGroupItem
                   value="inline"
-                  className="tw:flex-1 tw:data-[state=on]:bg-primary/20"
+                  className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
                 >
                   {STRINGS.inline}
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="sideBySide"
-                  className="tw:flex-1 tw:data-[state=on]:bg-primary/20"
+                  className="tw:flex-1 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
                 >
                   {STRINGS.sideBySide}
                 </ToggleGroupItem>
