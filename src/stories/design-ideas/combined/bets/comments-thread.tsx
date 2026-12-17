@@ -216,20 +216,34 @@ export function TagIcon({ tag, className = 'tw:size-4' }: { tag: CommentTag; cla
 export function ThreadIcon({
   thread,
   className = 'tw:size-4',
+  isUnsaved = false,
 }: {
   thread: Thread;
   className?: string;
+  /** Badges the icon with the warning dot the Comments tab shows for unsaved comments. */
+  isUnsaved?: boolean;
 }) {
-  if (thread.status === 'Resolved')
-    return <CircleCheck className={`${className} tw:text-muted-foreground`} aria-hidden />;
   const tag = tagOf(thread.type === 'Conflict' ? -1 : thread.tagId);
   const isOthers =
     !!thread.assignedUser && thread.assignedUser !== ME && thread.assignedUser !== TEAM;
+  const icon =
+    thread.status === 'Resolved' ? (
+      <CircleCheck className={`${className} tw:text-muted-foreground`} aria-hidden />
+    ) : (
+      <span
+        className={`tw:inline-flex tw:items-center tw:rounded-sm ${isOthers ? 'tw:text-muted-foreground' : TAG_COLOR_CLASS[tag.color]} ${thread.isRead ? '' : 'tw:bg-yellow-300/60 tw:ring-1 tw:ring-foreground tw:dark:bg-yellow-600/60'}`}
+      >
+        <TagGlyph tag={tag} className={className} />
+      </span>
+    );
+  if (!isUnsaved) return icon;
   return (
-    <span
-      className={`tw:inline-flex tw:items-center tw:rounded-sm ${isOthers ? 'tw:text-muted-foreground' : TAG_COLOR_CLASS[tag.color]} ${thread.isRead ? '' : 'tw:bg-yellow-300/60 tw:ring-1 tw:ring-foreground tw:dark:bg-yellow-600/60'}`}
-    >
-      <TagGlyph tag={tag} className={className} />
+    <span className="tw:relative tw:inline-flex">
+      {icon}
+      <span
+        className="tw:absolute tw:-end-1 tw:-top-1 tw:size-2 tw:rounded-full tw:bg-warning tw:ring-1 tw:ring-background"
+        aria-hidden
+      />
     </span>
   );
 }

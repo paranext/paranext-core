@@ -8,6 +8,12 @@ import { FIND_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import {
   Button,
   Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Input,
   Label,
   sonner,
@@ -33,6 +39,7 @@ import {
   FindFiltersPopover,
   FindScopePopover,
   type FindScope,
+  scopeLabel,
   type SearchTextType,
 } from './find-options';
 import {
@@ -64,6 +71,12 @@ const STRINGS = {
   replaceAll: 'Replace all',
   replaceNeedsResult: 'Select a result to replace it',
   replaceAllNeedsResults: 'No results to replace',
+  cancel: 'Cancel',
+  confirmReplaceAllTitle: 'Replace all matches?',
+  confirmReplaceAll: (count: number, query: string, replaceTerm: string, scope: string) =>
+    replaceTerm
+      ? `Replace all ${count} ${count === 1 ? 'match' : 'matches'} of ‘${query}’ with ‘${replaceTerm}’ in ${scope}?`
+      : `Delete all ${count} ${count === 1 ? 'match' : 'matches'} of ‘${query}’ in ${scope}? The replacement is empty.`,
   replacedToast: (count: number) => `Replaced ${count} in ${COMBINED_BOOK} ${COMBINED_CHAPTER}`,
   tryLabel: 'Try:',
   resultCount: (count: number) => `${count} ${count === 1 ? 'result' : 'results'}`,
@@ -226,6 +239,60 @@ function ReasonedButton({
   );
 }
 
+/**
+ * Replace in the bar over the project text, next to Previous and Next result. It reads the
+ * selection from the highlight, as the bar keeps the element it was given.
+ */
+function FindBarReplaceButton({ onReplace }: { onReplace: () => void }) {
+  const { highlight } = useCombinedEditor();
+  const hasSelection = highlight?.owner === 'find' && highlight.selectedMatch !== undefined;
+  return (
+    <ReasonedButton
+      variant="outline"
+      size="sm"
+      className="tw:h-7 tw:shrink-0"
+      onClick={onReplace}
+      disabledReason={hasSelection ? undefined : STRINGS.replaceNeedsResult}
+    >
+      <Replace className="tw:size-4" />
+      {STRINGS.replace}
+    </ReasonedButton>
+  );
+}
+
+/** Asks before Replace all changes every result at once. */
+function ConfirmReplaceAllDialog({
+  isOpen,
+  message,
+  onConfirm,
+  onCancel,
+}: {
+  isOpen: boolean;
+  message: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent className="tw:sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{STRINGS.confirmReplaceAllTitle}</DialogTitle>
+          <DialogDescription>{message}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            {STRINGS.cancel}
+          </Button>
+          <Button onClick={onConfirm}>
+            <ReplaceAll className="tw:size-4" />
+            {STRINGS.replaceAll}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 const TOGGLE_ITEM_CLASS_NAME =
   'tw:h-7 tw:border tw:border-transparent tw:px-3 tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground';
 
@@ -294,6 +361,7 @@ function CombinedFindPanel() {
   // only Genesis 1 has any. They are kept so the controls read like the real Find's.
   const [searchTextType, setSearchTextType] = useState<SearchTextType>('all');
   const [scope, setScope] = useState<FindScope>('chapter');
+  const [isConfirmingReplaceAll, setIsConfirmingReplaceAll] = useState(false);
 
   const searchKey = `${query}|${JSON.stringify(options)}`;
   const { matches, isInvalidPattern } = useMemo(
@@ -332,6 +400,8 @@ function CombinedFindPanel() {
    * render.
    */
   const stepRef = useRef<(by: number) => void>(() => {});
+  /** The bar's Replace, which keeps the function it was given, runs the latest render's. */
+  const replaceRef = useRef<() => void>(() => {});
   stepRef.current = (by: number) => {
     if (!isHighlightShowing || matches.length === 0) return;
     // All of the sample's results are in Genesis 1, so stepping wraps around within the chapter.
@@ -358,6 +428,10 @@ function CombinedFindPanel() {
         selectedResult === undefined ? undefined : next.firstMatchOfResult[selectedResult],
       title: <FindBarTitle query={query} total={list.length} resultOfMatch={next.resultOfMatch} />,
       openTab: { tabId: FIND_TAB_ID, label: STRINGS.tabTooltip },
+      actions:
+        mode === 'replace' ? (
+          <FindBarReplaceButton onReplace={() => replaceRef.current()} />
+        ) : undefined,
       previous: { label: STRINGS.previousResult, onSelect: () => stepRef.current(-1) },
       next: { label: STRINGS.nextResult, onSelect: () => stepRef.current(1) },
     });
@@ -386,6 +460,18 @@ function CombinedFindPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resultsKey]);
 
+  // Replace lives in the bar, so switching to Replace shows the results' bar, and switching back
+  // takes Replace out of it.
+  const previousMode = useRef(mode);
+  useEffect(() => {
+    if (previousMode.current === mode) return;
+    previousMode.current = mode;
+    if (isHighlightShowing || (mode === 'replace' && matches.length > 0))
+      showResults(matches, verses, activeIndex);
+    // Only a change of mode calls for it; `showResults` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
   const select = (match: FindMatch) => {
     const index = matches.indexOf(match);
     if (isHighlightShowing && index === activeIndex) showProjectText();
@@ -410,8 +496,10 @@ function CombinedFindPanel() {
     if (next.length === 0) showProjectText();
     else showResults(next, nextVerses, Math.max(nextIndex, 0));
   };
+  replaceRef.current = replaceCurrent;
 
   const replaceAll = () => {
+    setIsConfirmingReplaceAll(false);
     if (matches.length === 0) return;
     commit(applyReplacements(verses, matches, replaceOptions));
     if (highlight?.owner === 'find') showProjectText();
@@ -509,19 +597,11 @@ function CombinedFindPanel() {
                 <ReasonedButton
                   variant="outline"
                   size="sm"
-                  onClick={replaceAll}
+                  onClick={() => setIsConfirmingReplaceAll(true)}
                   disabledReason={matches.length === 0 ? STRINGS.replaceAllNeedsResults : undefined}
                 >
                   <ReplaceAll className="tw:size-4" />
                   {STRINGS.replaceAll}
-                </ReasonedButton>
-                <ReasonedButton
-                  size="sm"
-                  onClick={replaceCurrent}
-                  disabledReason={currentMatch ? undefined : STRINGS.replaceNeedsResult}
-                >
-                  <Replace className="tw:size-4" />
-                  {STRINGS.replace}
                 </ReasonedButton>
               </div>
             </div>
@@ -572,6 +652,12 @@ function CombinedFindPanel() {
           ))
         )}
       </div>
+      <ConfirmReplaceAllDialog
+        isOpen={isConfirmingReplaceAll}
+        message={STRINGS.confirmReplaceAll(matches.length, query, replaceTerm, scopeLabel(scope))}
+        onConfirm={replaceAll}
+        onCancel={() => setIsConfirmingReplaceAll(false)}
+      />
     </div>
   );
 }
@@ -585,8 +671,10 @@ export const findBet: CombinedBet = {
     'verse boundary (try “dass wat wen happen. God wen call”) marks both verses. Previous result and Next ' +
     'result in the bar at the top of the project editor step through the results, and the tab’s ' +
     'list follows. ' +
-    'Switch to Replace for a replace field, Preserve case, Replace (the shown result, then on to ' +
-    'the next) and Replace all; the results preview each replacement. The filters button holds ' +
+    'Switch to Replace for a replace field and Preserve case; the results preview each ' +
+    'replacement. Replace sits in the bar over the project text, next to Previous and Next result, ' +
+    'and replaces the selected result, then moves on to the next. Replace all, in the tab, asks ' +
+    'for confirmation first. The filters button holds ' +
     'the real Find’s options — match content in, match boundaries, match case, whitespace ' +
     'flexibility and regex — and “Showing” picks the scope. Options this Genesis 1 sample cannot ' +
     'honour show disabled with the reason.',

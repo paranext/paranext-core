@@ -129,6 +129,7 @@ import {
 const STRINGS = {
   unsavedTab: (count: number) => `Comments, ${count} unsaved`,
   unsavedReply: 'Unsaved reply',
+  unsavedIconSuffix: ' (unsaved reply)',
   unsavedEdit: 'Unsaved edit',
   unsavedNew: (words: string) => `Unsaved comment on “${words}”`,
   newCommentAt: (reference: string) => `New comment — ${reference}`,
@@ -1310,14 +1311,22 @@ function CommentsController() {
               thread.chapter === 1
                 ? anchorStart(verses[thread.verse - 1] ?? '', thread)
                 : undefined,
-            icon: <ThreadIcon thread={thread} className="tw:size-3.5" />,
-            label: iconLabel(thread, verses),
+            icon: (
+              <ThreadIcon
+                thread={thread}
+                className="tw:size-3.5"
+                isUnsaved={unsavedSet.has(thread.id)}
+              />
+            ),
+            label: unsavedSet.has(thread.id)
+              ? `${iconLabel(thread, verses)}${STRINGS.unsavedIconSuffix}`
+              : iconLabel(thread, verses),
             onClick: () => latest.current.openFromIcon(thread.id),
             isUnderlined: thread.type !== 'Conflict',
           }),
         ),
     );
-  }, [threads, verses, setTextDecorations]);
+  }, [threads, verses, unsavedSet, setTextDecorations]);
   useEffect(() => () => setTextDecorations(OWNER, []), [setTextDecorations]);
 
   // Insert comment… in the project text's right-click menu and the editor's ☰ menu.
@@ -1335,6 +1344,20 @@ function CommentsController() {
   }, [setEditorActions]);
 
   const isUnsavedFilter = sameFilter({ ...filter, notes: UNSAVED_NOTES }, filter);
+  // A comment left unsaved brings the list to "Unsaved comments", the filter before one step back.
+  // Only a rise in the count switches.
+  const unsavedCountRef = useRef(unsavedCount);
+  useEffect(() => {
+    const isNewUnsaved = unsavedCount > unsavedCountRef.current;
+    unsavedCountRef.current = unsavedCount;
+    if (!isNewUnsaved || isUnsavedFilter) return;
+    setListPin(undefined);
+    setReturnTo(undefined);
+    setFilters(({ current }) => ({
+      current: { notes: UNSAVED_NOTES, verses: 'all', search: '' },
+      previous: current,
+    }));
+  }, [unsavedCount, isUnsavedFilter]);
   // The last unsaved comment saved or cancelled: the list goes back to the filter before.
   useEffect(() => {
     if (unsavedCount > 0 || !isUnsavedFilter) return;

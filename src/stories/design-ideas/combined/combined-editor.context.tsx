@@ -128,11 +128,6 @@ export type EditorBar = {
 export type EditorTakeover = EditorBar & {
   owner: BetId;
   cardId: string;
-  /**
-   * Hides the project editor's own toolbar (☰, undo, redo, layout, lock, ⋮) while the takeover
-   * shows, as for content that is not the project text and that its tools cannot act on.
-   */
-  hidesProjectToolbar?: boolean;
   content: ReactNode;
 };
 

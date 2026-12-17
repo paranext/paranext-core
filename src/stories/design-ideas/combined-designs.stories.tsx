@@ -256,7 +256,8 @@ function ConnectedUnifiedDesignsApp({
     (scrRef: SerializedVerseRef) => setLocationFromTitleBar(toLocation(scrRef)),
     [setLocationFromTitleBar],
   );
-  const { mainMenuItemsByBet, editorActions, location, takeover } = useCombinedEditor();
+  const { mainMenuItemsByBet, editorActions, location, takeover, highlight, focus } =
+    useCombinedEditor();
   const betKey = bets.map((bet) => bet.id).join('|');
   const projectEditorMenu = useMemo<ProjectEditorMenu>(() => {
     const actions = Object.values(editorActions).flat();
@@ -311,7 +312,9 @@ function ConnectedUnifiedDesignsApp({
         windowControlsOs={windowOs}
         projectEditorMenu={projectEditorMenu}
         hasProjectEditorParagraphStyle={false}
-        isProjectEditorToolbarHidden={!!takeover?.hidesProjectToolbar}
+        // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's
+        // place at the top of the editor.
+        isProjectEditorToolbarHidden={!!takeover || !!highlight || !!focus?.toolbar}
         // The project plan belongs to the This verse bet: its stage filter follows the plan.
         titleBarAfterMenusSlot={
           bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined

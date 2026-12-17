@@ -312,8 +312,6 @@ export function useSelectVersion() {
         title: <VersionBarTitle versionId={versionId} />,
         actions: <VersionBarActions versionId={versionId} />,
         content: <PanelScopeChangeText versionId={versionId} />,
-        // The history has its own bar; the project's toolbar would edit text it doesn't show.
-        hidesProjectToolbar: true,
       });
     },
     [showTakeover, mode],
