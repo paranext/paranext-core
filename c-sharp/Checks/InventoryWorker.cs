@@ -176,7 +176,7 @@ internal sealed class InventoryWorker
                 _scrText,
                 _dataSource,
                 _inventory,
-                AllText,
+                job.JobScope.TextType,
                 _inputRangesFilter
             );
             var allTextInventory = _summarizedInventoriesByType[AllText];

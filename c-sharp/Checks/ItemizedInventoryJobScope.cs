@@ -1,3 +1,5 @@
+using Paratext.Checks;
+
 namespace Paranext.DataProvider.Checks;
 
 /// <summary>
@@ -13,4 +15,9 @@ internal sealed class ItemizedInventoryJobScope
 {
     public string SummarizedInventoryId { get; set; } = string.Empty;
     public string Key { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Which occurrences to return, by the type of text they are in. All of them by default.
+    /// </summary>
+    public InventoryTextType TextType { get; set; } = InventoryTextType.AllText;
 }

@@ -2572,6 +2572,12 @@ declare module 'platform-scripture' {
     summarizedInventoryId: string;
     /** Key of the inventory item to build the itemized inventory for */
     key: string;
+    /**
+     * Which occurrences to return, by the type of text they are in. Defaults to `'allText'`.
+     *
+     * @experimental
+     */
+    textType?: InventoryTextType;
   };
 
   /** Status of an itemized inventory job */
