@@ -2467,7 +2467,7 @@ declare module 'platform-scripture' {
     /** The text of the inventory item itself (e.g., single character in character inventory) */
     key: string;
     /** True if the item is valid, false if it is invalid */
-    status: boolean;
+    isValid: boolean;
   };
 
   /** An inventory option with its value */

@@ -1,13 +1,14 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Paranext.DataProvider.Checks;
+using Paranext.DataProvider.JsonUtils;
 using TestParanextDataProvider.Projects;
 
 namespace TestParanextDataProvider.Checks;
 
 /// <summary>
-/// What setting a status on an inventory writes to the project, against an on-disk copy of the
-/// bundled sample project.
+/// The status of inventory items: what setting one writes to the project, against an on-disk copy of
+/// the bundled sample project, and its JSON.
 /// </summary>
 [TestFixture]
 [ExcludeFromCodeCoverage]
@@ -47,5 +48,17 @@ internal class InventoryItemStatusSavingTests
             .SnapshotProjectFolder()["Settings.xml"]
             .SequenceEqual(untouchedSave["Settings.xml"]);
         Assert.That(saved, Is.EqualTo(shouldSave));
+    }
+
+    [Test]
+    public void InventoryItemStatus_AsJson_MatchesTheTypeScriptType()
+    {
+        Assert.That(
+            JsonSerializer.Serialize(
+                new InventoryItemStatus("xyz", true),
+                SerializationOptions.CreateSerializationOptions()
+            ),
+            Is.EqualTo("""{"key":"xyz","isValid":true}""")
+        );
     }
 }
