@@ -337,6 +337,8 @@ describe('LibraryDictionary', () => {
     // Kinship, and its contextual meaning the contextual domains Kinship and "Human … Human";
     // ancestor (b) is in Kin, under Family, and has a contextual meaning in Kinship; house is in
     // Objects, with the core domain Household. No meaning uses 002, the domain above Family.
+    // Father's and ancestor's contextual meanings are both in Human, written with an ellipsis
+    // before it in one and after it in the other.
     beforeEach(() => {
       databases.get(PACKAGE_URI)?.exec(`
         INSERT INTO meanings VALUES
@@ -346,7 +348,9 @@ describe('LibraryDictionary', () => {
           ('SDBH','000001001001001',0,'semantic','097','Kinship',NULL),
           ('SDBH','000001001001001',1,'semantic','','Human … Human',NULL),
           ('SDBH','000001001002000',0,'semantic','002001003','Kin',NULL),
+          ('SDBH','000001001001001',2,'semantic','','… Human',NULL),
           ('SDBH','000001001002001',0,'semantic','097','Kinship',NULL),
+          ('SDBH','000001001002001',1,'semantic','','Human …',NULL),
           ('SDBH','000002001001000',0,'semantic','001','Objects',NULL),
           ('SDBH','000002001001000',0,'core','083','Household',NULL),
           ('SDBG','000001001001000',0,'semantic','033','Communication',NULL);
@@ -385,6 +389,14 @@ describe('LibraryDictionary', () => {
           code: '083',
           label: 'Household',
           meaningCount: 1,
+          depth: 0,
+        },
+        {
+          lexicon: 'SDBH',
+          kind: 'contextual',
+          code: '',
+          label: 'Human',
+          meaningCount: 2,
           depth: 0,
         },
         {
@@ -513,6 +525,25 @@ describe('LibraryDictionary', () => {
       expect(humanHuman.meanings.map((meaning) => meaning.lexicalMeaningId)).toEqual([
         '000001001001000',
       ]);
+    });
+
+    it('finds a contextual domain without a code whatever ellipsis comes before or after it', async () => {
+      const expected = ['000001001001000', '000001001002000'];
+      const human = await dictionary.getDomainMeanings({
+        lexicon: 'SDBH',
+        kind: 'contextual',
+        code: '',
+        label: 'Human',
+      });
+      expect(human.meanings.map((meaning) => meaning.lexicalMeaningId)).toEqual(expected);
+      // As a meaning card names it
+      const humanFromCard = await dictionary.getDomainMeanings({
+        lexicon: 'SDBH',
+        kind: 'contextual',
+        code: '',
+        label: 'Human …',
+      });
+      expect(humanFromCard.meanings.map((meaning) => meaning.lexicalMeaningId)).toEqual(expected);
     });
 
     it('pages the meanings and keeps the Louw–Nida number of an SDBG meaning', async () => {

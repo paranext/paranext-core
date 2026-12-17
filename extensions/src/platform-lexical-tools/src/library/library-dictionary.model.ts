@@ -22,6 +22,7 @@ import type {
 } from 'platform-lexical-tools';
 import { Canon } from '@sillsdev/scripture';
 import { getErrorMessage } from 'platform-bible-utils';
+import { CONTEXTUAL_DOMAIN_LABEL_EDGE, toContextualDomainLabel } from '../utils/domain-label.utils';
 
 /** The Dictionary package format this model reads */
 const SUPPORTED_FORMAT = 'slt-dictionary';
@@ -123,7 +124,10 @@ function domainHitsQuery({ kind, code }: LibraryDomainKey): string {
         AND substr(d.code, 1, length($code)) = $code`;
   // A contextual domain is a lexical meaning's core domain, or a domain of one of its contextual
   // meanings. Only contextual meanings carry contextual domains without a code.
-  const matches = code === '' ? "d.code = '' AND d.label = $label" : 'd.code = $code';
+  const matches =
+    code === ''
+      ? `d.code = '' AND trim(d.label, '${CONTEXTUAL_DOMAIN_LABEL_EDGE}') = $label`
+      : 'd.code = $code';
   return `SELECT d.meaning_id FROM meaning_domains d
       WHERE d.lexicon = $lexicon AND d.kind = 'core' AND ${matches}
     UNION
@@ -425,7 +429,8 @@ export class LibraryDictionary {
     >();
     contextualRows.forEach((row) => {
       const code = asString(row.code);
-      const label = asString(row.label);
+      const label =
+        code === '' ? toContextualDomainLabel(asString(row.label)) : asString(row.label);
       const key = code === '' ? `label:${label}` : `code:${code}`;
       const domain = contextualDomains.get(key) ?? { code, label, meanings: new Set<string>() };
       domain.meanings.add(asString(row.lexical_meaning_id));
@@ -450,8 +455,13 @@ export class LibraryDictionary {
     start = 0,
     count = DEFAULT_LIST_COUNT,
     filter,
-    ...domain
+    ...selectedDomain
   }: LibraryDomainMeaningsSelector): Promise<LibraryDomainMeanings> {
+    // A meaning card names an uncoded contextual domain as SDBH writes it, ellipses and all
+    const domain =
+      selectedDomain.kind === 'contextual' && selectedDomain.code === ''
+        ? { ...selectedDomain, label: toContextualDomainLabel(selectedDomain.label) }
+        : selectedDomain;
     const { lexicon, kind, code, label } = domain;
     const hits = domainHitsQuery(domain);
     // Only the parameters the query uses: SQLite rejects any other
