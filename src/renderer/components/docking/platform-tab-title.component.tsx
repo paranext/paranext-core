@@ -1058,7 +1058,7 @@ export function PlatformTabTitle({
             aria-label={isIconOnly ? title : tabLabel}
             data-web-view-id={webViewId}
             // Resolves a middle click on this header to its tab; see
-            // `platform-dock-layout-middle-click-handlers.util.ts`
+            // `platform-dock-layout-tab-bar-press-handlers.util.ts`
             data-tab-header-id={id}
           >
             <span className={dragIgnoreClass.trim()}>{icon}</span>

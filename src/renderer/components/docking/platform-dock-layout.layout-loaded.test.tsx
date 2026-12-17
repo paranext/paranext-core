@@ -22,9 +22,7 @@ vi.mock('@renderer/services/dialog.service-shard', () => ({
   hasDialogRequest: () => false,
   resolveDialogRequest: vi.fn(),
 }));
-vi.mock('@renderer/components/docking/platform-dock-layout-middle-click-handlers.util', () => ({
-  installTabBarPressHandlers: vi.fn(),
-}));
+vi.mock('@renderer/components/docking/platform-dock-layout-tab-bar-press-handlers.util');
 
 // The service owns the initial layout load; these tests decide when it finishes
 const mocks = vi.hoisted(() => ({

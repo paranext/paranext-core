@@ -8,7 +8,7 @@ import { WebViewTabProps } from '@shared/models/docking-framework.model';
 import { resetActivationLatchForTesting } from '@renderer/services/window-activation.util';
 import { getDockLayoutSync } from '@renderer/services/web-view.service-shard';
 import { logger } from '@shared/services/logger.service';
-import { installTabBarPressHandlers } from '@renderer/components/docking/platform-dock-layout-middle-click-handlers.util';
+import { installTabBarPressHandlers } from '@renderer/components/docking/platform-dock-layout-tab-bar-press-handlers.util';
 
 // The same file-level stubs `platform-dock-layout-storage.document-focus.test.ts` needs to import
 // the storage util cleanly, since this file exercises that same module through the component.
@@ -41,9 +41,7 @@ vi.mock('@renderer/components/docking/dock-layout-wrapper.component', () => ({
   }),
 }));
 
-vi.mock('@renderer/components/docking/platform-dock-layout-middle-click-handlers.util', () => ({
-  installTabBarPressHandlers: vi.fn(),
-}));
+vi.mock('@renderer/components/docking/platform-dock-layout-tab-bar-press-handlers.util');
 
 // Imported after the mocks above so `vi.mock` hoisting wires them up before this pulls in the real
 // component and its real `platform-dock-layout-storage.util` dependency.
