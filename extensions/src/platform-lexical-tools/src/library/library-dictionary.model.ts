@@ -114,20 +114,20 @@ function domainCodePath(code: string): string[] {
 
 /**
  * The lexical meanings in a domain, as a query fragment over the meanings' domains. Parameters:
- * `$lexicon`, and `$label` for a contextual domain without a code or `$code` for any other.
+ * `$lexicon` and `$code`, and `$label` for a contextual domain.
  */
-function domainHitsQuery({ kind, code }: LibraryDomainKey): string {
+function domainHitsQuery({ kind }: LibraryDomainKey): string {
   if (kind === 'lexical')
     return `SELECT DISTINCT d.meaning_id FROM meaning_domains d
       JOIN meanings m ON m.lexicon = d.lexicon AND m.meaning_id = d.meaning_id
       WHERE d.lexicon = $lexicon AND d.kind = 'semantic' AND m.kind = 'LEX'
         AND substr(d.code, 1, length($code)) = $code`;
   // A contextual domain is a lexical meaning's core domain, or a domain of one of its contextual
-  // meanings. Only contextual meanings carry contextual domains without a code.
-  const matches =
-    code === ''
-      ? `d.code = '' AND trim(d.label, '${CONTEXTUAL_DOMAIN_LABEL_EDGE}') = $label`
-      : 'd.code = $code';
+  // meanings. Only contextual meanings carry contextual domains without a code; SDBH sometimes
+  // writes a coded domain that way too, so a domain is found by its code or by its label, which
+  // name one another one to one.
+  const matches = `(($code <> '' AND d.code = $code)
+      OR trim(d.label, '${CONTEXTUAL_DOMAIN_LABEL_EDGE}') = $label)`;
   return `SELECT d.meaning_id FROM meaning_domains d
       WHERE d.lexicon = $lexicon AND d.kind = 'core' AND ${matches}
     UNION
@@ -422,15 +422,20 @@ export class LibraryDictionary {
         depth: code.length / DOMAIN_CODE_STEP - 1,
       }));
 
-    // A contextual domain without a code is told apart by its label
+    // A contextual domain without a code is told apart by its label, unless a coded domain has
+    // that label: SDBH sometimes writes a coded domain without its code
+    const codesByLabel = new Map(
+      contextualRows
+        .filter((row) => asString(row.code) !== '')
+        .map((row) => [asString(row.label), asString(row.code)]),
+    );
     const contextualDomains = new Map<
       string,
       { code: string; label: string; meanings: Set<string> }
     >();
     contextualRows.forEach((row) => {
-      const code = asString(row.code);
-      const label =
-        code === '' ? toContextualDomainLabel(asString(row.label)) : asString(row.label);
+      const label = toContextualDomainLabel(asString(row.label));
+      const code = asString(row.code) || codesByLabel.get(label) || '';
       const key = code === '' ? `label:${label}` : `code:${code}`;
       const domain = contextualDomains.get(key) ?? { code, label, meanings: new Set<string>() };
       domain.meanings.add(asString(row.lexical_meaning_id));
@@ -457,19 +462,19 @@ export class LibraryDictionary {
     filter,
     ...selectedDomain
   }: LibraryDomainMeaningsSelector): Promise<LibraryDomainMeanings> {
-    // A meaning card names an uncoded contextual domain as SDBH writes it, ellipses and all
+    // A meaning card names a contextual domain as SDBH writes it, ellipses and all
     const domain =
-      selectedDomain.kind === 'contextual' && selectedDomain.code === ''
+      selectedDomain.kind === 'contextual'
         ? { ...selectedDomain, label: toContextualDomainLabel(selectedDomain.label) }
         : selectedDomain;
     const { lexicon, kind, code, label } = domain;
     const hits = domainHitsQuery(domain);
     // Only the parameters the query uses: SQLite rejects any other
-    const isUncodedContextual = kind === 'contextual' && code === '';
     const parameters = {
       $lexicon: lexicon,
       $key: filter ? toLemmaKey(filter) : '',
-      ...(isUncodedContextual ? { $label: label } : { $code: code }),
+      $code: code,
+      ...(kind === 'contextual' && { $label: label }),
     };
     // As in the alphabetical list: `substr` rather than LIKE, which would also fold ASCII case
     const meaningsInDomain = `FROM (${hits}) h
