@@ -141,6 +141,18 @@ describe('LibraryDictionary', () => {
     expect(entry?.forms[0]).toMatchObject({ relatedLemmas: ['אָבִי'], relatedNames: [] });
   });
 
+  it('reads the code of the domain an event domain applies to, where the package has it', async () => {
+    // The fixture's schema predates `parent_code`, so the entry above reads without it
+    databases.get(PACKAGE_URI)?.exec(`
+      ALTER TABLE meaning_domains ADD COLUMN parent_code TEXT;
+      UPDATE meaning_domains SET parent_code = '001001' WHERE label = 'Family';
+    `);
+    const entry = await dictionary.getEntry({ lexicon: 'SDBH', entryId: '000001000000000' });
+    expect(entry?.forms[0].meanings[0].domains).toEqual([
+      { code: '002001', label: 'Family', parentLabel: 'People', parentCode: '001001' },
+    ]);
+  });
+
   it('reads a whole entry with its contextual meanings under their lexical meaning', async () => {
     const entry = await dictionary.getEntry({ lexicon: 'SDBH', entryId: '000001000000000' });
     expect(entry).toMatchObject({

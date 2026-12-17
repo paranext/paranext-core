@@ -746,8 +746,17 @@ declare module 'platform-lexical-tools' {
     contextualMeaningId?: string;
   };
 
-  /** A semantic or core domain of a meaning */
-  export type LibraryDomain = { code: string; label: string; parentLabel?: string };
+  /**
+   * A semantic or core domain of a meaning. An SDBH event domain names the lexical domain it
+   * applies to as its parent: "Engage" of "Relatives".
+   */
+  export type LibraryDomain = {
+    code: string;
+    label: string;
+    parentLabel?: string;
+    /** The parent's lexical domain code, where the package has it */
+    parentCode?: string;
+  };
 
   /** A verse a meaning occurs in, in the Source text's versification */
   export type LibraryOccurrence = {

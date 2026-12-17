@@ -315,6 +315,9 @@ function DomainLinks({
   const tooltip = libraryString(localizedStrings, 'domainLinkTooltip', {
     kind: libraryString(localizedStrings, DOMAIN_KIND_NAMES[kind]),
   });
+  const lexicalTooltip = libraryString(localizedStrings, 'domainLinkTooltip', {
+    kind: libraryString(localizedStrings, DOMAIN_KIND_NAMES.lexical),
+  });
   // A lexical domain above another of the meaning's domains is already shown as that one's path
   const shown =
     kind === 'lexical'
@@ -340,8 +343,26 @@ function DomainLinks({
           >
             {domain.label}
           </button>
-          {/* SDBH's source of an event domain: "Engage > Relatives" */}
-          {domain.parentLabel && ` > ${domain.parentLabel}`}
+          {/* The lexical domain an SDBH event domain applies to: "Engage > Relatives" */}
+          {domain.parentLabel && ' > '}
+          {domain.parentLabel && domain.parentCode && (
+            <button
+              type="button"
+              className="tw:cursor-pointer tw:underline-offset-2 tw:hover:underline"
+              title={lexicalTooltip}
+              onClick={() =>
+                onDomainClick({
+                  lexicon,
+                  kind: 'lexical',
+                  code: domain.parentCode ?? '',
+                  label: domain.parentLabel ?? '',
+                })
+              }
+            >
+              {domain.parentLabel}
+            </button>
+          )}
+          {domain.parentLabel && !domain.parentCode && domain.parentLabel}
         </span>
       ))}
     </>
@@ -491,32 +512,35 @@ export function LibraryMeaningCard({
   );
 
   const { contextualMeanings } = meaning;
+  // A meaning in context is used here when the word uses it, or when the word uses this lexical
+  // meaning and the verse is listed under the meaning in context too: SDBH lists a verse under
+  // each of the contexts it fits
+  const isContextualMeaningUsedHere = (contextualMeaning: LibraryMeaning) =>
+    isUsedHere &&
+    (highlight?.contextualMeaningId === contextualMeaning.id ||
+      occursIn(contextualMeaning, focusVerse));
   const contextualMeaningsInFocus = contextualMeanings.filter(
     (contextualMeaning) =>
-      occursIn(contextualMeaning, focusVerse) ||
-      (isUsedHere && highlight?.contextualMeaningId === contextualMeaning.id),
+      occursIn(contextualMeaning, focusVerse) || isContextualMeaningUsedHere(contextualMeaning),
   );
 
   const renderContextualMeanings = (shown: LibraryMeaning[]) =>
     shown.length > 0 && (
       <div className="tw:flex tw:flex-col tw:gap-2 tw:ps-5 tw:pt-1">
         {shown.map((contextualMeaning) => {
-          const isContextualMeaningUsedHere =
-            isUsedHere && highlight?.contextualMeaningId === contextualMeaning.id;
+          const isMarked = isContextualMeaningUsedHere(contextualMeaning);
           return (
             <div
               key={contextualMeaning.id}
               className={`tw:flex tw:flex-col tw:gap-0.5 tw:rounded tw:p-2 ${
-                isContextualMeaningUsedHere
-                  ? 'tw:border-2 tw:border-primary'
-                  : 'tw:border-s-2 tw:border-border'
+                isMarked ? 'tw:border-2 tw:border-primary' : 'tw:border-s-2 tw:border-border'
               }`}
               data-meaning-id={contextualMeaning.id}
-              data-used-here={isContextualMeaningUsedHere || undefined}
+              data-used-here={isMarked || undefined}
             >
               <div className="tw:text-xs tw:uppercase tw:text-muted-foreground">
                 {libraryString(localizedStrings, CONTEXTUAL_KIND_NAMES[contextualMeaning.kind])}
-                {isContextualMeaningUsedHere && usedHereBadge}
+                {isMarked && usedHereBadge}
               </div>
               <MeaningBody
                 meaning={contextualMeaning}

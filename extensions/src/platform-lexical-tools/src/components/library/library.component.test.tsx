@@ -287,7 +287,7 @@ describe('Library', () => {
     expect(screen.getByText('בנה').closest('div')).toHaveTextContent('בנה, בן');
   });
 
-  it('names the source a domain applies to after the domain, and links the domain', async () => {
+  it('names the domain an event domain applies to after it, each a link to its entries', async () => {
     const [fatherMeaning, ...otherMeanings] = FATHER.forms[0].meanings;
     const father: LibraryEntry = {
       ...FATHER,
@@ -297,8 +297,15 @@ describe('Library', () => {
           meanings: [
             {
               ...fatherMeaning,
-              domains: [],
-              coreDomains: [{ code: '120', label: 'Engage', parentLabel: 'Relatives' }],
+              domains: [
+                {
+                  code: '002004001',
+                  label: 'Engage',
+                  parentLabel: 'Relatives',
+                  parentCode: '001001003012',
+                },
+              ],
+              coreDomains: [],
             },
             ...otherMeanings,
           ],
@@ -312,7 +319,15 @@ describe('Library', () => {
     fireEvent.click(engage);
     await waitFor(() =>
       expect(props.getDomainMeanings).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'contextual', code: '120', label: 'Engage' }),
+        expect.objectContaining({ kind: 'lexical', code: '002004001', label: 'Engage' }),
+      ),
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Relatives' }));
+    await waitFor(() =>
+      expect(props.getDomainMeanings).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'lexical', code: '001001003012', label: 'Relatives' }),
       ),
     );
   });
@@ -463,6 +478,55 @@ describe('Library', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /^Show only those in / }));
       expect(screen.queryByText('honoured father')).not.toBeInTheDocument();
+    });
+
+    it('marks every meaning in context that the verse is listed under as used here, and no other', async () => {
+      const [fatherMeaning, ...otherMeanings] = FATHER.forms[0].meanings;
+      const [humanFather, honouredFather] = fatherMeaning.contextualMeanings;
+      const father: LibraryEntry = {
+        ...FATHER,
+        forms: [
+          {
+            ...FATHER.forms[0],
+            meanings: [
+              {
+                ...fatherMeaning,
+                contextualMeanings: [
+                  humanFather,
+                  {
+                    ...honouredFather,
+                    occurrences: [
+                      ...honouredFather.occurrences,
+                      { book: 'GEN', chapter: 2, verse: 24 },
+                    ],
+                  },
+                  meaning('000001001001003', 'father of a nation', {
+                    kind: 'CON',
+                    occurrences: [{ book: 'EXO', chapter: 20, verse: 12 }],
+                  }),
+                ],
+              },
+              ...otherMeanings,
+            ],
+          },
+        ],
+      };
+      // The word uses "human father"; the verse is also listed under "honoured father"
+      renderLibrary({
+        isPowerMode: true,
+        getEntry: vi.fn(async () => father),
+        wordRequest: request(1, 'אָב', '00100202400010'),
+      });
+
+      await screen.findByText('human father');
+      const usedHere = () =>
+        [...document.querySelectorAll('[data-used-here]')].map((element) =>
+          element.getAttribute('data-meaning-id'),
+        );
+      fireEvent.click(screen.getByRole('button', { name: 'Show all 3 meanings in context' }));
+      // The lexical meaning the word uses, and both of its meanings in context listed under this
+      // verse; not the one listed elsewhere, nor another lexical meaning listed under this verse
+      expect(usedHere().sort()).toEqual(['000001001001000', '000001001001001', '000001001001002']);
     });
 
     it('follows the verse in focus', async () => {

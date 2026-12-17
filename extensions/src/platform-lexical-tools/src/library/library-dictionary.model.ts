@@ -227,7 +227,8 @@ export class LibraryDictionary {
         parameters,
       ),
       this.#select(
-        `SELECT d.meaning_id, d.kind, d.code, d.label, d.parent_label FROM meaning_domains d
+        // `d.*` so that a package built before `parent_code` was added still reads
+        `SELECT d.* FROM meaning_domains d
          JOIN meanings m ON m.lexicon = d.lexicon AND m.meaning_id = d.meaning_id
          WHERE m.lexicon = $lexicon AND m.entry_id = $entry ORDER BY d.kind, d.seq`,
         parameters,
@@ -245,10 +246,12 @@ export class LibraryDictionary {
       const id = asString(row.meaning_id);
       const forMeaning = domains.get(id) ?? { semantic: [], core: [] };
       const parentLabel = asOptionalString(row.parent_label);
+      const parentCode = asOptionalString(row.parent_code);
       const domain: LibraryDomain = {
         code: asString(row.code),
         label: asString(row.label),
         ...(parentLabel && { parentLabel }),
+        ...(parentLabel && parentCode && { parentCode }),
       };
       (row.kind === 'core' ? forMeaning.core : forMeaning.semantic).push(domain);
       domains.set(id, forMeaning);
