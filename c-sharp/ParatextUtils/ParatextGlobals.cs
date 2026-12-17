@@ -46,6 +46,9 @@ internal static class ParatextGlobals
 
             // Now tell Paratext.Data to use the specified folder
             SetParatextDataPath(dataFolderPath);
+
+            // After the line above, because touching Hg makes ParatextData look up its folders
+            UnicodeFolderHgRunner.Install();
         }
     }
 
