@@ -11,7 +11,7 @@ export const newProjectBet: CombinedBet = {
   id: 'newProject',
   name: 'New project',
   description:
-    'Open the title bar’s main menu (Paratext) and choose New project…, next to Get resources…. Step through Name and language (type a full name: the short name is proposed; click Language to see the languages on this computer, or type two letters to search), Books, and Registration (Register online now opens a stand-in for the Paratext Registry; close it without finishing to see Check again, or choose Create without registering). Create project is offered from Registration on, once every required step is complete; Advanced settings is optional. After Create project, a message points to adding the team.',
+    'The wizard opens when the story starts; later, open the title bar’s main menu (Paratext) and choose New project…, next to Get resources…. Step through Name and language (type a full name: the short name is proposed; click Language to see the languages on this computer, or type two letters to search), Books, and Registration (Register online now opens a stand-in for the Paratext Registry; close it without finishing to see Check again, or choose Create without registering). Create project is offered from Registration on, once every required step is complete; Advanced settings is optional. After Create project, a message points to adding the team.',
   tabs: [],
   initialActiveTabIds: [],
   mainMenuItems: [
@@ -24,5 +24,6 @@ export const newProjectBet: CombinedBet = {
       command: NEW_PROJECT_COMMAND,
     },
   ],
-  overlay: <NewProjectOverlay />,
+  // Its own story starts in the wizard.
+  overlay: ({ isOwnStory }) => <NewProjectOverlay isOpenOnStart={isOwnStory} />,
 };

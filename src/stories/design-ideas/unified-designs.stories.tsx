@@ -110,6 +110,7 @@ import {
   CurrentAppShellTab,
   toRcDockTab,
 } from '../platform/current-app-shell';
+import type { WindowControlsOs } from '../platform/current-app-window-controls';
 import {
   BIBLE_TEXTS_WEB_VIEW_TYPE,
   buildCurrentPowerWorkingLayout,
@@ -2381,6 +2382,8 @@ type UnifiedDesignsAppProps = {
    * and the bookmark inside the book/chapter/verse control.
    */
   isHistoryInBookmarkMenu?: boolean;
+  /** See `CurrentAppToolbar`'s prop of the same name. */
+  windowControlsOs?: WindowControlsOs;
   /** Hands the caller the dock once it mounts, to activate tabs. */
   onDockReady?: (dock: DockLayout | undefined) => void;
 };
@@ -2560,6 +2563,7 @@ export function UnifiedDesignsApp({
   isScrRefDisabled,
   scrRefDisabledReason,
   isHistoryInBookmarkMenu = false,
+  windowControlsOs,
   projectEditorMenu,
   hasProjectEditorParagraphStyle = true,
   isProjectEditorToolbarHidden = false,
@@ -3538,6 +3542,7 @@ export function UnifiedDesignsApp({
                           isHistoryButtonsPowerStyle
                           isHistoryButtonsBookmarked={!isHistoryInBookmarkMenu}
                           isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
+                          windowControlsOs={windowControlsOs}
                           // PT-5001: Power's user menu icon is the open `user-round`.
                           isUserMenuIconPerMode
                           onOpenHome={() => openHome()}

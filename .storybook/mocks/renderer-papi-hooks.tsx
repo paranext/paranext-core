@@ -20,8 +20,9 @@
  * data — qualifying setup languages, available-language autonyms, the current interface language
  * (interactive), the loading flag — and `internet-settings-mock-channel.ts` stands in the internet
  * settings provider and its settings, and `main-menu-mock-channel.ts` serves the title bar's main
- * menu, and `interface-mode-mock-channel.ts` shares one `platform.interfaceMode` across a story.
- * Real English strings are rendered either way.
+ * menu, `interface-mode-mock-channel.ts` shares one `platform.interfaceMode` across a story, and
+ * `theme-mock-channel.ts` lets the user menu's Appearance row read and set the theme. Real English
+ * strings are rendered either way.
  */
 import { useContext, useState } from 'react';
 import type { LanguageInfo } from 'platform-bible-react';
@@ -31,6 +32,7 @@ import { FirstRunLanguageMockContext } from './first-run-language-mock-channel';
 import { InternetSettingsMockContext } from './internet-settings-mock-channel';
 import { InterfaceModeMockContext } from './interface-mode-mock-channel';
 import { MainMenuMockContext } from './main-menu-mock-channel';
+import { ThemeMockContext } from './theme-mock-channel';
 
 // Pass every other renderer hook straight through to the real implementation (explicit re-export,
 // not `export *`, so it never collides with the four replaced exports below). Keep in sync if the
@@ -119,6 +121,7 @@ export function useData(): unknown {
   const language = useContext(FirstRunLanguageMockContext);
   const internetSettings = useContext(InternetSettingsMockContext);
   const mainMenu = useContext(MainMenuMockContext);
+  const theme = useContext(ThemeMockContext);
   return new Proxy(
     {},
     {
@@ -140,6 +143,20 @@ export function useData(): unknown {
         // Opt-in via `main-menu-mock-channel.ts`; without a provider this falls through unchanged.
         if (mainMenu && dataType === 'MainMenu')
           return (): [unknown, undefined, boolean] => [mainMenu, undefined, false];
+        // Opt-in via `theme-mock-channel.ts`: the user menu's Appearance row reads and sets these.
+        if (theme && dataType === 'CurrentTheme')
+          return (_selector: unknown, def: object) => [
+            { ...def, type: theme.effectiveColorScheme },
+            async ({ type }: { type: 'light' | 'dark' }) => theme.setColorScheme(type),
+            false,
+          ];
+        if (theme && dataType === 'ShouldMatchSystem')
+          return () => [
+            theme.colorScheme === 'system',
+            async (shouldMatch: boolean) =>
+              theme.setColorScheme(shouldMatch ? 'system' : theme.effectiveColorScheme),
+            false,
+          ];
         return (_selector: unknown, def: unknown): [unknown, undefined, boolean] => [
           def,
           undefined,

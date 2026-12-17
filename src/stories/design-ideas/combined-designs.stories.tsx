@@ -39,6 +39,7 @@ import {
 } from './combined/combined-editor.context';
 import { CombinedProjectText } from './combined/combined-project-text.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
+import { useWindowOs } from './combined/combined-design-options';
 import { findBet } from './combined/bets/find.bet';
 import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
 import { exegeticalBet } from './combined/bets/exegetical.bet';
@@ -168,6 +169,10 @@ body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .d
 body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-tab .dock-tab-btn {
   flex: 1 1 auto;
 }
+/* The Version history tab keeps room for its icon and its close button. */
+body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-nav-list .dock-tab:has(> [id$='-tab-combined-version-history-tab']) {
+  flex: 0 0 auto;
+}
 body[data-interface-mode='simple'] .dock-panel.dock-style-resources .dock-bar .dock-tab .drag-initiator {
   padding-inline: 0;
   justify-content: center;
@@ -237,6 +242,7 @@ function ConnectedUnifiedDesignsApp({
     isNavigationLocked,
     navigationLockReason,
   } = useCombinedEditorConnections();
+  const windowOs = useWindowOs();
   const scrRefRequest = useMemo<SerializedVerseRef | undefined>(
     () =>
       titleBarRequest && {
@@ -301,6 +307,8 @@ function ConnectedUnifiedDesignsApp({
         scrRefDisabledReason={navigationLockReason}
         // The history lives in a bookmark menu beside the reference.
         isHistoryInBookmarkMenu
+        // The strip's OS choice frames the title bar with that system's window buttons.
+        windowControlsOs={windowOs}
         projectEditorMenu={projectEditorMenu}
         hasProjectEditorParagraphStyle={false}
         isProjectEditorToolbarHidden={!!takeover?.hidesProjectToolbar}
@@ -336,7 +344,7 @@ const meta: Meta<typeof CombinedDesignsApp> = {
         component:
           '⚠️ **Prototype only.** The Unified designs window with the current bets built in: Find, ' +
           'Checking Assistant, Exegetical research in the source languages, Biblical terms, ' +
-          'Version history, Comments, Print and export, Automatic updates and New project. ' +
+          'Version history, Comments, Export to PDF, Automatic updates and New project. ' +
           'Clicking a card in a bet’s tab dims the project text around it or shows the bet’s ' +
           'content in the project editor; once the project text is back, the card keeps a muted ' +
           'background as the last one selected. The title bar’s book, chapter and verse control ' +
@@ -407,7 +415,7 @@ export const ExegeticalResearch: Story = betStory(exegeticalBet);
 export const BiblicalTerms: Story = betStory(biblicalTermsBet);
 export const VersionHistory: Story = betStory(versionHistoryBet);
 export const Comments: Story = betStory(commentsBet);
-export const PrintAndExport: Story = betStory(printExportBet);
+export const ExportToPdf: Story = betStory(printExportBet);
 export const AutomaticUpdates: Story = betStory(autoUpdateBet);
 export const NewProject: Story = betStory(newProjectBet);
 export const VerseOverview: Story = betStory(verseOverviewBet);

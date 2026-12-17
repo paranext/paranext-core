@@ -1004,10 +1004,15 @@ function CreatedDialog({
   );
 }
 
-/** The bet's overlay: opens the wizard from the main menu and walks it to the created message. */
-export function NewProjectOverlay() {
+/**
+ * The bet's overlay: opens the wizard from the main menu and walks it to the created message.
+ * `isOpenOnStart` opens the wizard as soon as the window does, as the bet's own story starts.
+ */
+export function NewProjectOverlay({ isOpenOnStart = false }: { isOpenOnStart?: boolean }) {
   const { onMainMenuCommand } = useCombinedEditor();
-  const [wizard, setWizard] = useState<Wizard | undefined>(undefined);
+  const [wizard, setWizard] = useState<Wizard | undefined>(
+    isOpenOnStart ? FRESH_WIZARD : undefined,
+  );
   const [isRegistryOpen, setIsRegistryOpen] = useState(false);
   const [created, setCreated] = useState<CreatedProject | undefined>(undefined);
 

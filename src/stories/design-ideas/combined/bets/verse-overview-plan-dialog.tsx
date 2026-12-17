@@ -50,6 +50,10 @@ import {
   useIsTaskDone,
   useStageIndex,
 } from './verse-overview-store';
+import {
+  FULL_APP_DIALOG_HEIGHT_CLASS_NAME,
+  FULL_APP_DIALOG_OVERLAY_CLASS_NAME,
+} from '../combined-full-app-dialog';
 
 const STRINGS = {
   badgeTitle: (at: number, count: number, name: string) =>
@@ -469,7 +473,9 @@ export function ProjectPlanBadge() {
       <Dialog open={isOpen} onOpenChange={setIsPlanOpen}>
         <DialogContent
           showCloseButton={false}
-          className="tw:start-4 tw:top-4 tw:bottom-4 tw:flex tw:h-auto tw:w-[50vw] tw:max-w-none tw:translate-x-0 tw:translate-y-0 tw:flex-col tw:gap-0 tw:overflow-hidden tw:p-0 tw:sm:max-w-none tw:rtl:translate-x-0"
+          // The window's left half, below the title bar.
+          className={`${FULL_APP_DIALOG_HEIGHT_CLASS_NAME} tw:start-0 tw:flex tw:w-[50vw] tw:max-w-none tw:flex-col tw:gap-0 tw:overflow-hidden tw:p-0 tw:sm:max-w-none`}
+          overlayClassName={FULL_APP_DIALOG_OVERLAY_CLASS_NAME}
         >
           <ProjectPlanBody />
         </DialogContent>

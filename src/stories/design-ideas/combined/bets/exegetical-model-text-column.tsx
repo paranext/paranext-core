@@ -12,16 +12,16 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  ToggleGroup,
+  ToggleGroupItem,
 } from 'platform-bible-react';
-import { Columns2, EllipsisVertical, Rows2 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { Columns2, EllipsisVertical, PanelTop, Rows2 } from 'lucide-react';
+import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import {
   ModelTextPanel,
   ModelTextPanelOptionsContext,
@@ -64,6 +64,25 @@ type Shown = Readonly<Record<TextKey, boolean>>;
 type ReferenceLayout = 'stacked' | 'sideBySide' | 'tabs';
 
 const TEXT_KEYS: readonly TextKey[] = ['source', 'base', 'model'];
+
+const REFERENCE_LAYOUT_BUTTONS: readonly {
+  value: ReferenceLayout;
+  label: string;
+  Icon: typeof Rows2;
+}[] = [
+  { value: 'stacked', label: STRINGS.stacked, Icon: Rows2 },
+  { value: 'sideBySide', label: STRINGS.sideBySide, Icon: Columns2 },
+  { value: 'tabs', label: STRINGS.asTabs, Icon: PanelTop },
+];
+
+/**
+ * Keeps keys pressed in a toggle group inside a dropdown menu from reaching the menu, whose
+ * typeahead and arrow keys would otherwise move focus away from the group. Escape and Tab still
+ * reach it, so they close the menu as usual.
+ */
+function keepKeysInGroup(event: KeyboardEvent) {
+  if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+}
 const TEXT_NAMES: Readonly<Record<TextKey, string>> = {
   source: STRINGS.sourceText,
   base: STRINGS.baseText,
@@ -119,28 +138,36 @@ function ReferenceTextItems({
     <>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{STRINGS.referenceTexts}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup
-        value={referenceLayout}
-        onValueChange={(value) => {
-          if (value === 'stacked' || value === 'sideBySide' || value === 'tabs')
-            onReferenceLayoutChange(value);
-        }}
-      >
-        {/* Each span carries its item's reason while the item is disabled. */}
-        <span className="tw:block" title={canArrange ? undefined : STRINGS.needsBothReferenceTexts}>
-          <DropdownMenuRadioItem value="stacked" disabled={!canArrange}>
-            {STRINGS.stacked}
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="sideBySide" disabled={!canArrange}>
-            {STRINGS.sideBySide}
-          </DropdownMenuRadioItem>
-        </span>
-        <span className="tw:block" title={canShowTabs ? undefined : STRINGS.needsTwoTexts}>
-          <DropdownMenuRadioItem value="tabs" disabled={!canShowTabs}>
-            {STRINGS.asTabs}
-          </DropdownMenuRadioItem>
-        </span>
-      </DropdownMenuRadioGroup>
+      {/* A control, not menu items: choosing a layout leaves the menu open. */}
+      <div className="tw:px-2 tw:py-1">
+        <ToggleGroup
+          onKeyDown={keepKeysInGroup}
+          type="single"
+          size="sm"
+          variant="outline"
+          aria-label={STRINGS.referenceTexts}
+          value={referenceLayout}
+          onValueChange={(value) => {
+            if (value === 'stacked' || value === 'sideBySide' || value === 'tabs')
+              onReferenceLayoutChange(value);
+          }}
+        >
+          {REFERENCE_LAYOUT_BUTTONS.map(({ value, label, Icon }) => {
+            const disabledReason =
+              value === 'tabs'
+                ? !canShowTabs && STRINGS.needsTwoTexts
+                : !canArrange && STRINGS.needsBothReferenceTexts;
+            return (
+              // The span carries the tooltip: the option's name, or why it is disabled.
+              <span key={value} title={disabledReason || label}>
+                <ToggleGroupItem value={value} aria-label={label} disabled={!!disabledReason}>
+                  <Icon className="tw:size-4" />
+                </ToggleGroupItem>
+              </span>
+            );
+          })}
+        </ToggleGroup>
+      </div>
       <DropdownMenuSeparator />
       <DropdownMenuCheckboxItem
         checked={areLabelsShown}

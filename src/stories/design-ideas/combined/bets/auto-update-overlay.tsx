@@ -2,7 +2,7 @@
  * Everything the automatic-updates bet draws over the window: the "Restart to update" badge in the
  * title bar, the toasts, the dialogs (Update Paratext now?, Check for updates, What's new, the
  * install-failure messages), the blank window while Paratext restarts or installs, the desktop
- * while Paratext is closed, and a small panel for walking through the design's states.
+ * while Paratext is closed.
  */
 import {
   Badge,
@@ -13,16 +13,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Label,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   SHRINK_STEP,
   sonner,
   Spinner,
@@ -32,7 +26,7 @@ import {
   useShrinkStep,
   Z_INDEX_OVERLAY,
 } from 'platform-bible-react';
-import { ChevronDown, ChevronUp, CircleArrowUp } from 'lucide-react';
+import { CircleArrowUp } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCombinedEditor } from '../combined-editor.context';
@@ -42,10 +36,8 @@ import {
   getAutoUpdateMenuItems,
 } from './auto-update-menu';
 import {
-  type AutoUpdateView,
   cancelDownload,
   checkStartDownload,
-  closeApp,
   closeCheckForUpdates,
   closeWhatsNew,
   DOWNLOAD_SIZE_MB,
@@ -61,7 +53,6 @@ import {
   setAlert,
   setAutomaticUpdates,
   setBadgeOpen,
-  showView,
   startAgain,
   startApp,
   stopAutoUpdate,
@@ -92,23 +83,6 @@ const READY_TOAST_MS = 10_000;
  * (`APP_TOOLBAR_SHRINK_THRESHOLDS_PX` in platform-bible-react, which the package does not export).
  */
 const TITLE_BAR_SHRINK_THRESHOLDS_PX = [950, 800, 700];
-
-/** The states the walkthrough panel's "Look at" offers, in the design sketch's order. */
-const VIEWS: readonly { view: AutoUpdateView; label: string }[] = [
-  { view: 'whole', label: 'The whole solution' },
-  { view: 'helpMenu', label: 'Help menu' },
-  { view: 'ready', label: 'Software updates message' },
-  { view: 'install', label: 'Update Paratext now?' },
-  { view: 'indicator', label: 'Update waiting' },
-  { view: 'badge', label: 'Restart to update' },
-  { view: 'check', label: 'Check for updates' },
-  { view: 'whatsNew', label: "What's new" },
-  { view: 'fail', label: 'Download did not succeed' },
-  { view: 'in-use', label: 'File in use' },
-  { view: 'permission', label: 'Give permission' },
-  { view: 'admin', label: 'Administrator needed' },
-  { view: 'manager', label: 'Update manager not found' },
-];
 
 function fill(template: string, values: readonly (string | number)[]): string {
   return values.reduce<string>(
@@ -163,16 +137,6 @@ function showReadyToast(duration: number) {
     ),
     duration,
   });
-}
-
-/** Clicks the title bar's Help menu open, as the "Look at" choices that show the menu do. */
-function openHelpMenu() {
-  const trigger = Array.from(document.querySelectorAll('[role="menubar"] [role="menuitem"]')).find(
-    (element) => element.textContent?.trim() === S.helpMenuLabel,
-  );
-  trigger?.dispatchEvent(
-    new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }),
-  );
 }
 
 /** Toasts for the updater's events, and the main menu entries' commands. */
@@ -576,88 +540,8 @@ function AlertMessages() {
   );
 }
 
-/**
- * The sketch's own controls, not part of the design: jump to a state, start again, or close
- * Paratext (the window has no window buttons in Storybook).
- */
-function WalkthroughPanel() {
-  const state = useAutoUpdateState();
-  const [isExpanded, setIsExpanded] = useState(true);
-  const [view, setView] = useState<AutoUpdateView>('whole');
-  const look = (next: AutoUpdateView) => {
-    setView(next);
-    sonner.dismiss(TOAST_IDS.ready);
-    const { isHelpMenuOpen } = showView(next);
-    if (next === 'ready') showReadyToast(Infinity);
-    if (isHelpMenuOpen) window.setTimeout(openHelpMenu, 100);
-  };
-  return (
-    <div
-      style={COVER_STYLE}
-      className="tw:fixed tw:right-3 tw:bottom-3 tw:w-64 tw:rounded-lg tw:border tw:bg-popover tw:p-2 tw:text-popover-foreground tw:shadow-md"
-    >
-      <button
-        type="button"
-        className="tw:flex tw:w-full tw:items-center tw:justify-between tw:gap-2 tw:text-start tw:text-xs tw:font-semibold"
-        aria-expanded={isExpanded}
-        onClick={() => setIsExpanded((expanded) => !expanded)}
-      >
-        <span>
-          {S.panelTitle} · {fill(S.panelVersion, [state.version])}
-        </span>
-        {isExpanded ? (
-          <ChevronDown className="tw:size-3.5" />
-        ) : (
-          <ChevronUp className="tw:size-3.5" />
-        )}
-      </button>
-      {isExpanded && (
-        <div className="tw:mt-2 tw:flex tw:flex-col tw:gap-2">
-          <Label htmlFor="auto-update-look-at" className="tw:text-xs tw:text-muted-foreground">
-            {S.lookAt}
-          </Label>
-          <Select value={view} onValueChange={(next: AutoUpdateView) => look(next)}>
-            <SelectTrigger id="auto-update-look-at" className="tw:h-8 tw:text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {VIEWS.map((entry) => (
-                <SelectItem key={entry.view} value={entry.view}>
-                  {entry.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="tw:flex tw:gap-2">
-            <Button size="sm" variant="outline" onClick={() => look('whole')}>
-              {S.startAgain}
-            </Button>
-            <span
-              className="tw:inline-flex"
-              title={state.app === 'closed' ? S.closeParatextDisabled : undefined}
-            >
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={state.app === 'closed'}
-                onClick={closeApp}
-              >
-                {S.closeParatext}
-              </Button>
-            </span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** The bet's overlay: rendered once in the window. */
-/**
- * `hasWalkthroughPanel` shows the sketch's state switcher, which only belongs in the bet's own
- * story.
- */
-export function AutoUpdateOverlay({ hasWalkthroughPanel }: { hasWalkthroughPanel: boolean }) {
+export function AutoUpdateOverlay() {
   useAutoUpdateWiring();
   useAutoUpdateMenuItems();
   const state = useAutoUpdateState();
@@ -672,7 +556,6 @@ export function AutoUpdateOverlay({ hasWalkthroughPanel }: { hasWalkthroughPanel
       <CheckForUpdatesDialog />
       <WhatsNewDialog />
       <AlertMessages />
-      {hasWalkthroughPanel && <WalkthroughPanel />}
     </>
   );
 }

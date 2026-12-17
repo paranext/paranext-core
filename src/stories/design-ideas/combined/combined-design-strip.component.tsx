@@ -1,7 +1,8 @@
 /**
- * The reviewer's control bar above the combined window: the artifact's story picker, the role and
- * the open design questions of the bets in the story. Styled apart from the app on purpose, so it
- * never reads as part of the design under review.
+ * The reviewer's control bar above the combined window: the artifact's story picker, the role, the
+ * operating system whose window buttons frame the title bar, and the open design questions of the
+ * bets in the story. Styled apart from the app on purpose, so it never reads as part of the design
+ * under review.
  */
 import {
   Tooltip,
@@ -11,14 +12,20 @@ import {
   TooltipTrigger,
 } from 'platform-bible-react';
 import type { CSSProperties, ReactNode } from 'react';
+import { ThemeMockContext } from '../../../../.storybook/mocks/theme-mock-channel';
+import { useFullAppDialogArea } from './combined-full-app-dialog';
+import { useCombinedThemeMock } from './combined-theme';
 import type { CombinedBet } from './combined-bet.model';
 import {
   type DesignOption,
   ROLES,
   setDesignOption,
   setRole,
+  setWindowOs,
   useDesignOption,
   useRole,
+  useWindowOs,
+  WINDOW_OSES,
 } from './combined-design-options';
 
 /** The strip's height; the window below it takes the rest of the screen. */
@@ -142,6 +149,7 @@ function Divider() {
 /** The strip itself. Scrolls sideways when the questions do not fit, so its height never changes. */
 export function CombinedDesignStrip({ bets }: { bets: readonly CombinedBet[] }) {
   const role = useRole();
+  const windowOs = useWindowOs();
   const options = bets.flatMap((bet) => bet.designOptions ?? []);
   return (
     <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
@@ -160,15 +168,18 @@ export function CombinedDesignStrip({ bets }: { bets: readonly CombinedBet[] }) 
           className="tw:flex tw:shrink-0 tw:items-center tw:empty:hidden"
         />
         <Labelled label="Role">
+          <Segments label="Role" choices={ROLES} value={role} onChange={setRole} />
+        </Labelled>
+        <Labelled label="OS">
           <select
-            aria-label="Role"
-            value={role}
+            aria-label="OS"
+            value={windowOs}
             onChange={(event) => {
-              const next = ROLES.find((each) => each.value === event.target.value);
-              if (next) setRole(next.value);
+              const next = WINDOW_OSES.find((each) => each.value === event.target.value);
+              if (next) setWindowOs(next.value);
             }}
           >
-            {ROLES.map((each) => (
+            {WINDOW_OSES.map((each) => (
               <option key={each.value} value={each.value}>
                 {each.label}
               </option>
@@ -193,7 +204,10 @@ const FRAME_CSS = `
   height: 100%;
 }`;
 
-/** The strip above `children`, together exactly the screen's height. */
+/**
+ * The strip above `children`, together exactly the screen's height. The window's user menu sets the
+ * appearance, and full-app dialogs learn where the app area starts.
+ */
 export function WithCombinedDesignStrip({
   bets,
   children,
@@ -201,13 +215,17 @@ export function WithCombinedDesignStrip({
   bets: readonly CombinedBet[];
   children: ReactNode;
 }) {
+  const themeMock = useCombinedThemeMock();
+  useFullAppDialogArea();
   return (
-    <div className="tw:flex tw:h-screen tw:w-full tw:flex-col tw:overflow-hidden">
-      <CombinedDesignStrip bets={bets} />
-      <div data-design-strip-frame className="tw:relative tw:min-h-0 tw:flex-1">
-        <style>{FRAME_CSS}</style>
-        {children}
+    <ThemeMockContext.Provider value={themeMock}>
+      <div className="tw:flex tw:h-screen tw:w-full tw:flex-col tw:overflow-hidden">
+        <CombinedDesignStrip bets={bets} />
+        <div data-design-strip-frame className="tw:relative tw:min-h-0 tw:flex-1">
+          <style>{FRAME_CSS}</style>
+          {children}
+        </div>
       </div>
-    </div>
+    </ThemeMockContext.Provider>
   );
 }

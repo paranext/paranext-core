@@ -107,6 +107,7 @@ import {
 import { InterfaceModeMockContext } from '../../../.storybook/mocks/interface-mode-mock-channel';
 import { MainMenuMockContext } from '../../../.storybook/mocks/main-menu-mock-channel';
 import { type CurrentAppMode, getCurrentAppMainMenu } from './current-app-menus';
+import { WindowControls, type WindowControlsOs } from './current-app-window-controls';
 
 export type { CurrentAppMode } from './current-app-menus';
 
@@ -546,7 +547,13 @@ export function CurrentAppToolbar({
   onScrRefChange,
   isScrRefDisabled = false,
   scrRefDisabledReason,
+  windowControlsOs,
 }: {
+  /**
+   * Draws the operating system's window buttons over the title bar, as a design story shows the
+   * window on Windows or macOS. None when unset.
+   */
+  windowControlsOs?: WindowControlsOs;
   /**
    * A reference to move the book/chapter/verse control to, as a design story navigates when its own
    * panels go to a verse. Each new object moves it once; the control stays free to move after.
@@ -635,7 +642,11 @@ export function CurrentAppToolbar({
   const [localizedStrings] = useLocalizedStrings(['%mainMenu_openHome%']);
 
   return (
-    <div data-testid="toolbar-reserved-space-wrapper">
+    <div
+      data-testid="toolbar-reserved-space-wrapper"
+      data-window-controls-os={windowControlsOs}
+      className={windowControlsOs ? 'tw:relative' : undefined}
+    >
       <Toolbar
         menuData={menuData}
         onSelectMenuItem={(item) => onSelectMainMenuItem?.(item.command)}
@@ -776,6 +787,7 @@ export function CurrentAppToolbar({
           />
         )}
       </Toolbar>
+      {windowControlsOs && <WindowControls os={windowControlsOs} />}
     </div>
   );
 }
@@ -817,6 +829,8 @@ export type CurrentAppShellProps = {
   isHistoryButtonsBookmarked?: boolean;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isHistoryInBookmarkMenu?: boolean;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  windowControlsOs?: WindowControlsOs;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isUserMenuIconPerMode?: boolean;
   /**
@@ -890,6 +904,7 @@ function ShellBody({
   isHistoryButtonsPowerStyle = false,
   isHistoryButtonsBookmarked = false,
   isHistoryInBookmarkMenu = false,
+  windowControlsOs,
   isUserMenuIconPerMode = false,
   sidebarExtra,
   toolbar = 'composed',
@@ -999,6 +1014,7 @@ function ShellBody({
             isHistoryButtonsPowerStyle={isHistoryButtonsPowerStyle}
             isHistoryButtonsBookmarked={isHistoryButtonsBookmarked}
             isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
+            windowControlsOs={windowControlsOs}
             isUserMenuIconPerMode={isUserMenuIconPerMode}
             extraMainMenuItems={extraMainMenuItems}
             onSelectMainMenuItem={onSelectMainMenuItem}

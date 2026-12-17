@@ -59,6 +59,8 @@ export type HistoryState = {
   /** The project's other books now; they change only by restoring or undoing here. */
   otherBooks: OtherBooks;
   scope: HistoryScope;
+  /** Simple's tab: whether it lists the versions of the editor's chapter or of the whole book. */
+  panelScope: 'chapter' | 'book';
   who: WhoFilter;
   when: WhenFilter;
   /** Searches version names. */
@@ -89,6 +91,7 @@ function initialState(): HistoryState {
     laterChapters: versions[versions.length - 1].chapters.slice(1),
     otherBooks: versions[versions.length - 1].otherBooks,
     scope: 'chapter',
+    panelScope: 'chapter',
     who: 'all',
     when: 'any',
     query: '',

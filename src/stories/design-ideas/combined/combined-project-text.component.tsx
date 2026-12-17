@@ -804,6 +804,10 @@ function BarEndButton({ ends }: { ends: 'takeover' | 'highlight' | 'focus' }) {
 const BAR_CLASS_NAME =
   'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5';
 
+/** A `'history'` bar: tinted with the primary colour, its controls wrapping below the title. */
+const HISTORY_BAR_CLASS_NAME =
+  'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-1 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-2';
+
 /**
  * The paragraph and character styles picked in the gutters, kept while a takeover replaces the
  * text.
@@ -873,6 +877,20 @@ function MatchSteps() {
 
 function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highlight' }) {
   const { highlight } = useCombinedEditor();
+  if (bar.variant === 'history')
+    return (
+      <div className={HISTORY_BAR_CLASS_NAME}>
+        {/* The title keeps at least 18rem (or the whole row) before the controls wrap below it. */}
+        <div className="tw:flex tw:min-w-[min(100%,18rem)] tw:flex-1 tw:items-center tw:gap-2">
+          <BarEndButton ends={ends} />
+          <BarTitle bar={bar} />
+        </div>
+        <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+          {bar.actions}
+          <BarSteps bar={bar} />
+        </div>
+      </div>
+    );
   if (ends === 'highlight' && highlight?.stepsThroughMatches)
     return (
       <div className={BAR_CLASS_NAME}>
@@ -887,6 +905,15 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
       <BarEndButton ends={ends} />
       <BarTitle bar={bar} />
       {bar.actions}
+      <BarSteps bar={bar} />
+    </div>
+  );
+}
+
+/** A bar's own Previous and Next, when it has them. */
+function BarSteps({ bar }: { bar: EditorBar }) {
+  return (
+    <>
       {bar.previous && (
         <BarStepButton
           direction="previous"
@@ -905,7 +932,7 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
           onClick={() => bar.next?.onSelect?.()}
         />
       )}
-    </div>
+    </>
   );
 }
 

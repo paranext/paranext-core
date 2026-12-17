@@ -17,12 +17,9 @@ export const autoUpdateBet: CombinedBet = {
     'A few seconds after the window opens, Paratext checks for an update and downloads it, with a ' +
     'progress message and Cancel (bottom centre); then "Restart to update" shows in the title bar ' +
     'and Help has "Restart to install update". Try Help › Automatically update Paratext (removing ' +
-    'the tick stops checks and downloads) and Help › Check for updates…. To put the update off, ' +
-    'use "Close Paratext" in the sketch panel (bottom right), start Paratext from the taskbar and ' +
-    'answer "Update Paratext now?". The panel’s "Look at" jumps to every state and message, ' +
-    'including the install-failure messages.',
+    'the tick stops checks and downloads) and Help › Check for updates….',
   tabs: [],
   initialActiveTabIds: [],
   mainMenuItems: AUTO_UPDATE_MENU_ITEMS,
-  overlay: ({ isOwnStory }) => <AutoUpdateOverlay hasWalkthroughPanel={isOwnStory} />,
+  overlay: <AutoUpdateOverlay />,
 };

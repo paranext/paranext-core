@@ -22,6 +22,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   sonner,
+  ToggleGroup,
+  ToggleGroupItem,
   TooltipProvider,
 } from 'platform-bible-react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, History, Info, Maximize2, X } from 'lucide-react';
@@ -38,8 +40,8 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
-import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
-import { PROJECT_SHORT_NAME, TEAM, type VerseRef, type Version } from './version-history-data';
+import { COMBINED_BOOK_NAME } from '../combined-text.data';
+import { PROJECT_SHORT_NAME, TEAM, type Version } from './version-history-data';
 import { VersionHistoryDialogs } from './version-history-dialogs';
 import {
   findVersion,
@@ -61,6 +63,10 @@ import {
   type WhenFilter,
   type WhoFilter,
 } from './version-history-store';
+import {
+  FULL_APP_DIALOG_CLASS_NAME,
+  FULL_APP_DIALOG_OVERLAY_CLASS_NAME,
+} from '../combined-full-app-dialog';
 
 const TAB_ID = VERSION_HISTORY_TAB_ID;
 const READ_ONLY_TOAST_ID = 'combined-version-history-read-only';
@@ -75,6 +81,10 @@ const STRINGS = {
   menuNotes: 'Design story: opens the Version history tab, also after it was closed',
   versionsLabel: 'Versions',
   toolbarLabel: 'Version history toolbar',
+  showVersionsOf: 'Show versions of',
+  chapterToggle: 'Chapter',
+  bookToggle: 'Book',
+  allOfBook: `All of ${COMBINED_BOOK_NAME}`,
   filters: 'Filters',
   clearFilters: 'Clear filters',
   versionCount: (count: number) => `${count} version${count === 1 ? '' : 's'}`,
@@ -238,7 +248,6 @@ function VersionRow({
   isActive,
   isTabStop,
   onToggle,
-  onOpenRef,
   isShownOverText,
 }: {
   version: Version;
@@ -247,7 +256,6 @@ function VersionRow({
   isShownOverText: boolean;
   isTabStop: boolean;
   onToggle: () => void;
-  onOpenRef: (ref?: VerseRef) => void;
 }) {
   const selection = useCardSelection('versionHistory', version.id);
   let shown: CardSelection = isActive ? 'active' : undefined;
@@ -264,11 +272,15 @@ function VersionRow({
       aria-selected={isActive}
       tabIndex={isTabStop ? 0 : -1}
       data-version-id={version.id}
-      className={`tw:flex tw:min-h-8 tw:cursor-pointer tw:items-start tw:border-b tw:px-3 tw:py-1.5 tw:text-sm ${cardSelectionClassName(shown)}`}
+      className={`tw:flex tw:min-h-8 tw:cursor-pointer tw:items-start tw:border-b tw:py-1.5 tw:pe-3 tw:text-sm tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring tw:focus-visible:ring-inset ${
+        shown === 'active'
+          ? 'tw:border-s-[3px] tw:border-s-primary tw:bg-primary/10 tw:ps-[9px]'
+          : `tw:ps-3 ${shown ? cardSelectionClassName(shown) : 'tw:hover:bg-muted/50'}`
+      }`}
       onClick={onToggle}
       onKeyDown={onKeyDown}
     >
-      <VersionSummary version={version} onOpenRef={onOpenRef} />
+      <VersionSummary version={version} isSelected={shown === 'active'} />
     </div>
   );
 }
@@ -385,7 +397,6 @@ function VersionListBox({
   listed,
   selectedId,
   onToggle,
-  onOpenRef,
   isShownOverText = false,
 }: {
   list: ReturnType<typeof useVersionList>;
@@ -393,7 +404,6 @@ function VersionListBox({
   listed: readonly Version[];
   selectedId: string | undefined;
   onToggle: (version: Version) => void;
-  onOpenRef: (version: Version, ref?: VerseRef) => void;
 }) {
   return (
     <div
@@ -415,7 +425,6 @@ function VersionListBox({
             isActive={version.id === selectedId}
             isTabStop={version.id === list.tabStopId}
             onToggle={() => onToggle(version)}
-            onOpenRef={(ref) => onOpenRef(version, ref)}
             isShownOverText={isShownOverText}
           />
         ))
@@ -425,16 +434,17 @@ function VersionListBox({
 }
 
 /**
- * Simple's tab: the editor's chapter's versions. Clicking one shows its change over the project
- * text; clicking it again goes back to the text. Open full history opens the full history in a
- * dialog over the whole window.
+ * Simple's tab: the versions of the editor's chapter or, with Book, of all of Genesis. Clicking one
+ * shows its change over the project text; clicking it again goes back to the text. Open full
+ * history opens the full history in a dialog over the whole window. The toolbar stays on one row:
+ * as the tab narrows, the version count goes first, then the buttons' labels.
  */
 function VersionHistoryPanel() {
   const history = useHistoryState();
-  const { takeover, showProjectText, location, goTo } = useCombinedEditor();
+  const { takeover, showProjectText, location } = useCombinedEditor();
   const selectVersion = useSelectVersion();
   const listed = listedVersions(
-    { ...history, scope: 'chapter', who: 'all', when: 'any', query: '' },
+    { ...history, scope: history.panelScope, who: 'all', when: 'any', query: '' },
     location.chapter,
   );
   const selectedId = takeover?.owner === 'versionHistory' ? takeover.cardId : undefined;
@@ -445,27 +455,54 @@ function VersionHistoryPanel() {
     deselect: showProjectText,
   });
   return (
-    <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
+    <div className="tw:@container tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <div
         role="toolbar"
         aria-label={STRINGS.toolbarLabel}
-        className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-2 tw:border-b tw:px-2 tw:py-1.5"
+        className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:overflow-hidden tw:border-b tw:px-2 tw:py-1.5"
       >
-        <span className="tw:text-xs tw:font-medium">{STRINGS.scopeChapter(location.chapter)}</span>
-        <span className="tw:shrink-0 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground">
+        <ToggleGroup
+          type="single"
+          size="sm"
+          variant="outline"
+          value={history.panelScope}
+          aria-label={STRINGS.showVersionsOf}
+          className="tw:shrink-0"
+          onValueChange={(value) => {
+            if (value === 'chapter' || value === 'book')
+              setHistoryState(() => ({ panelScope: value }));
+          }}
+        >
+          <ToggleGroupItem
+            value="chapter"
+            title={STRINGS.scopeChapter(location.chapter)}
+            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=on]:bg-primary/20"
+          >
+            {STRINGS.chapterToggle}
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            value="book"
+            title={STRINGS.allOfBook}
+            className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=on]:bg-primary/20"
+          >
+            {STRINGS.bookToggle}
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <span className="tw:hidden tw:shrink-0 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground tw:@min-[34rem]:inline">
           {STRINGS.versionCount(listed.length)}
         </span>
-        <NameVersionButton />
+        <NameVersionButton labelClassName="tw:hidden tw:@min-[25rem]:inline" />
         <Button
           variant="outline"
           size="sm"
           className="tw:h-7 tw:shrink-0 tw:gap-1 tw:px-2 tw:text-xs"
           aria-haspopup="dialog"
+          aria-label={STRINGS.openFullHistory}
           title={STRINGS.openFullHistoryTitle}
           onClick={() => setHistoryState(() => ({ isFullHistoryOpen: true }))}
         >
           <Maximize2 className="tw:size-3.5" />
-          {STRINGS.openFullHistory}
+          <span className="tw:hidden tw:@min-[30rem]:inline">{STRINGS.openFullHistory}</span>
         </Button>
         {list.steps}
       </div>
@@ -478,10 +515,6 @@ function VersionHistoryPanel() {
         onToggle={(version) =>
           version.id === selectedId ? showProjectText() : selectVersion(version.id)
         }
-        onOpenRef={(version, ref) => {
-          selectVersion(version.id);
-          if (ref) goTo({ book: COMBINED_BOOK, chapter: ref.chapter, verse: ref.verse });
-        }}
       />
     </div>
   );
@@ -495,7 +528,7 @@ function VersionHistoryPanel() {
  */
 function VersionHistoryWindow() {
   const history = useHistoryState();
-  const { location, goTo } = useCombinedEditor();
+  const { location } = useCombinedEditor();
   const listed = listedVersions(history, location.chapter);
   const selectedId = history.windowSelected;
   const select = (versionId: string) =>
@@ -559,10 +592,6 @@ function VersionHistoryWindow() {
           listed={listed}
           selectedId={selectedId}
           onToggle={(version) => select(version.id)}
-          onOpenRef={(version, ref) => {
-            select(version.id);
-            if (ref) goTo({ book: COMBINED_BOOK, chapter: ref.chapter, verse: ref.verse });
-          }}
         />
       </section>
       <section
@@ -581,7 +610,10 @@ function FullHistoryDialog() {
       open
       onOpenChange={(isOpen) => !isOpen && setHistoryState(() => ({ isFullHistoryOpen: false }))}
     >
-      <DialogContent className="tw:flex tw:h-[calc(100vh-2rem)] tw:w-[calc(100vw-2rem)] tw:max-w-none tw:flex-col tw:gap-0 tw:p-0 tw:sm:max-w-none">
+      <DialogContent
+        className={`${FULL_APP_DIALOG_CLASS_NAME} tw:flex tw:flex-col tw:gap-0 tw:p-0`}
+        overlayClassName={FULL_APP_DIALOG_OVERLAY_CLASS_NAME}
+      >
         <DialogHeader className="tw:border-b tw:px-4 tw:py-3">
           <DialogTitle className="tw:flex tw:items-center tw:gap-2">
             <History className="tw:size-4" />

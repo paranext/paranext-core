@@ -116,6 +116,12 @@ export type EditorBar = {
   next?: TakeoverStep;
   /** The tab the bar's content came from: its title is then a button that brings it forward. */
   openTab?: BarTab;
+  /**
+   * `'history'`: the bar of a version shown over the text, tinted with the primary colour as in the
+   * version history's own header; the title keeps room for itself and the actions, Previous and
+   * Next wrap below it when the bar is narrow.
+   */
+  variant?: 'history';
 };
 
 /** Other content replaces the project text until closed. */

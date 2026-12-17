@@ -74,7 +74,7 @@ const STRINGS = {
   showLegend: 'Show legend',
   needsSideBySide: 'Only available in the Side by side layout',
   needsColourByRole: 'Turn on Colour words by role first',
-  layout: 'Layout',
+  layout: 'Source language layout',
   sideBySide: 'Side by side',
   inline: 'Inline',
   copyright: 'Copyright information',
@@ -472,6 +472,15 @@ export function CopyrightDialog({
   );
 }
 
+/**
+ * Keeps keys pressed in a toggle group inside a dropdown menu from reaching the menu, whose
+ * typeahead and arrow keys would otherwise move focus away from the group. Escape and Tab still
+ * reach it, so they close the menu as usual.
+ */
+function keepKeysInGroup(event: KeyboardEvent) {
+  if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+}
+
 /** How the source text shows: its layout, role colours and legend; kept by the column. */
 export type SourceViewOptions = {
   layout: Layout;
@@ -508,15 +517,23 @@ export function SourceViewItems({ options }: { options: SourceViewOptions }) {
   return (
     <>
       <DropdownMenuLabel>{STRINGS.layout}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup
-        value={options.layout}
-        onValueChange={(value) => {
-          if (value === 'sideBySide' || value === 'inline') options.setLayout(value);
-        }}
-      >
-        <DropdownMenuRadioItem value="sideBySide">{STRINGS.sideBySide}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="inline">{STRINGS.inline}</DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>
+      {/* A control, not a menu item: choosing a layout leaves the menu open. */}
+      <div className="tw:px-2 tw:py-1">
+        <ToggleGroup
+          onKeyDown={keepKeysInGroup}
+          type="single"
+          size="sm"
+          variant="outline"
+          aria-label={STRINGS.layout}
+          value={options.layout}
+          onValueChange={(value) => {
+            if (value === 'sideBySide' || value === 'inline') options.setLayout(value);
+          }}
+        >
+          <ToggleGroupItem value="sideBySide">{STRINGS.sideBySide}</ToggleGroupItem>
+          <ToggleGroupItem value="inline">{STRINGS.inline}</ToggleGroupItem>
+        </ToggleGroup>
+      </div>
       <DropdownMenuSeparator />
       {/* Each span carries its item's reason while the item is disabled. */}
       <span className="tw:block" title={isSideBySide ? undefined : STRINGS.needsSideBySide}>

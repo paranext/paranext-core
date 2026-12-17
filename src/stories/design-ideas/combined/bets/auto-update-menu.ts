@@ -59,12 +59,6 @@ export const AUTO_UPDATE_STRINGS = {
   closedMessage: 'Paratext is closed.',
   closedHint: 'Click Paratext in the taskbar to start it again.',
   startParatext: 'Start Paratext',
-  panelTitle: 'Automatic updates sketch',
-  panelVersion: 'Paratext {0}',
-  lookAt: 'Look at',
-  startAgain: 'Start again',
-  closeParatext: 'Close Paratext',
-  closeParatextDisabled: 'Paratext is already closed',
 };
 
 export const AUTO_UPDATE_COMMANDS = {

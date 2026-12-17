@@ -16,6 +16,14 @@ export const ROLES: readonly { value: Role; label: string }[] = [
   { value: 'observer', label: 'Observer' },
 ];
 
+/** The operating system whose window buttons frame the title bar. */
+export type WindowOs = 'windows' | 'macos';
+
+export const WINDOW_OSES: readonly { value: WindowOs; label: string }[] = [
+  { value: 'windows', label: 'Windows' },
+  { value: 'macos', label: 'macOS' },
+];
+
 /** One open design question and the alternatives the strip can switch between. */
 export type DesignOption = {
   /** Unique across bets, e.g. `versionHistory.diffPlacement`. */
@@ -52,6 +60,18 @@ export function useRole(): Role {
 export function setRole(next: Role) {
   if (next === role) return;
   role = next;
+  notify();
+}
+
+let windowOs: WindowOs = 'windows';
+
+export function useWindowOs(): WindowOs {
+  return useSyncExternalStore(subscribe, () => windowOs);
+}
+
+export function setWindowOs(next: WindowOs) {
+  if (next === windowOs) return;
+  windowOs = next;
   notify();
 }
 

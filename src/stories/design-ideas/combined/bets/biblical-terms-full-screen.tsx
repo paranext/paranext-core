@@ -24,6 +24,10 @@ import { useCommentsLive } from './comments-live.store';
 import { shortDate } from './comments-data';
 import { findTerm } from './biblical-terms-data';
 import {
+  FULL_APP_DIALOG_CLASS_NAME,
+  FULL_APP_DIALOG_OVERLAY_CLASS_NAME,
+} from '../combined-full-app-dialog';
+import {
   BiblicalTermOccurrences,
   OccurrencesActions,
   OccurrencesTitle,
@@ -152,7 +156,10 @@ export function BiblicalTermsFullScreen({
 }) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="tw:flex tw:h-[calc(100vh-2rem)] tw:w-[calc(100vw-2rem)] tw:max-w-none tw:flex-col tw:gap-0 tw:p-0 tw:sm:max-w-none">
+      <DialogContent
+        className={`${FULL_APP_DIALOG_CLASS_NAME} tw:flex tw:flex-col tw:gap-0 tw:p-0`}
+        overlayClassName={FULL_APP_DIALOG_OVERLAY_CLASS_NAME}
+      >
         <DialogHeader className="tw:border-b tw:px-4 tw:py-3 tw:pe-12">
           <DialogTitle>{STRINGS.title}</DialogTitle>
           <DialogDescription className="tw:sr-only">{STRINGS.description}</DialogDescription>
