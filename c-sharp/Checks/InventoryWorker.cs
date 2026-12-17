@@ -227,10 +227,14 @@ internal sealed class InventoryWorker
     }
 
     /// <summary>
-    /// Finds every occurrence of every item in one pass over the text: the same occurrences as
-    /// <see cref="TextInventoryItemInstanceFinder"/> finds for each item in turn. There can be
-    /// millions, so it waits for the caller to retrieve them as it goes. Call it holding
-    /// <see cref="_lock"/>.
+    /// Finds every occurrence of every item in one pass over the text: those that the summary
+    /// counts. There can be millions, so it waits for the caller to retrieve them as it goes. Call it
+    /// holding <see cref="_lock"/>.
+    /// <br/>
+    /// <see cref="TextInventoryItemInstanceFinder"/> finds the same for each item in turn, except in
+    /// the Quotation inventory when the project's VerboseQuotes setting is on. The marks around each
+    /// problem are then items too, and asked for one mark, Paratext lists only those around a problem
+    /// with that same mark.
     /// </summary>
     private void FindAllItems(ItemizedInventoryJobStatus job)
     {
@@ -320,8 +324,8 @@ internal sealed class InventoryWorker
     /// <summary>
     /// Finds where the words of each paragraph and each note start: its first token with a letter, a
     /// mark or a digit, passing over chapter and verse numbers and the reference that a note opens
-    /// with. A note's words aren't part of the paragraph around it, so a paragraph that opens with a
-    /// note has its own start after it.
+    /// with. The words of a note and of a figure's caption aren't part of the paragraph around them,
+    /// so a paragraph that opens with a note or a figure has its own start after it.
     /// <br/>
     /// <see cref="ITextToken.IsParagraphStart"/> alone can't tell. It is on the paragraph's very
     /// first token, which is empty when a verse number, a note or a character style comes first.
@@ -331,10 +335,26 @@ internal sealed class InventoryWorker
         var starts = new HashSet<ITextToken>();
         bool needsParagraphStart = false;
         bool needsNoteStart = false;
+        ITextToken? previousToken = null;
         foreach (var token in tokens)
         {
             needsParagraphStart |= token.IsParagraphStart;
             needsNoteStart |= token.IsNoteStart;
+            var (previous, isFigure) = (previousToken, token.StyleName == "fig");
+            previousToken = token;
+            if (isFigure)
+            {
+                // A caption is one token, unless another style is nested in it. The figure's
+                // reference, such as 1:18, is the next one, and is given the same place
+                bool isReference =
+                    previous?.StyleName == "fig"
+                    && ((ParatextTextToken)previous).VerseOffset
+                        == ((ParatextTextToken)token).VerseOffset;
+                if (!isReference && CanHoldTheStart(token))
+                    starts.Add(token);
+                continue;
+            }
+
             bool isNote = token.TextType == TextType.Note;
             if (!(isNote ? needsNoteStart : needsParagraphStart) || !CanHoldTheStart(token))
                 continue;

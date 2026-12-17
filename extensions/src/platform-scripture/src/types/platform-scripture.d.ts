@@ -2610,13 +2610,13 @@ declare module 'platform-scripture' {
      */
     tokenLength?: number;
     /**
-     * Whether the words of a paragraph or of a note start in this instance's token, so it is the
-     * same for every instance in the token. Given only with `tokenIndex`.
+     * Whether the words of a paragraph, a note or a figure's caption start in this instance's
+     * token, so it is the same for every instance in the token. Given only with `tokenIndex`.
      *
      * It is the first token with a letter, a mark or a digit. These are passed over: chapter and
-     * verse numbers, the reference that a note opens with (`\fr` and `\xo`), and tokens with only
-     * punctuation, such as an opening quotation mark. A note is separate from the paragraph around
-     * it: each has its own start.
+     * verse numbers, the reference that a note opens with (`\fr` and `\xo`), a figure's reference,
+     * and tokens with only punctuation, such as an opening quotation mark. Notes and figures are
+     * separate from the paragraph around them: each has its own start.
      *
      * @experimental
      */
@@ -2642,12 +2642,16 @@ declare module 'platform-scripture' {
      *
      * There can be millions of results, so the job pauses while many are waiting to be retrieved.
      * Keep retrieving results until the job ends: if you only check its status, it may never end.
+     * Discarding the inventory summary stops the job.
      *
      * @experimental
      */
     allItems?: boolean;
     /**
      * Which occurrences to return, by the type of text they are in. Defaults to `'allText'`.
+     *
+     * A job for one item still measures its `percentComplete` against all of the item's
+     * occurrences, so with another text type it can jump to 100 at the end.
      *
      * @experimental
      */
@@ -2760,7 +2764,7 @@ declare module 'platform-scripture' {
      * Discard a previously built summarized inventory to free resources
      *
      * Note that once discarded, the summarized inventory ID can no longer be used to start itemized
-     * inventory jobs.
+     * inventory jobs. Its jobs for all items are stopped; they still need to be abandoned.
      *
      * @param summarizedInventoryId ID of the summarized inventory to discard
      */

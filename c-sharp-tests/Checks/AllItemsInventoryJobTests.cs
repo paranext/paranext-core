@@ -281,6 +281,46 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         });
     }
 
+    /// <summary>
+    /// With this option on, the Quotation inventory also lists the marks around each problem. Asked
+    /// for one mark, Paratext lists only those around a problem with that same mark.
+    /// </summary>
+    [Test]
+    public void AllItemsJob_MarksAroundQuotationProblems_ReturnsAllThatTheSummaryCounts()
+    {
+        _scrText.Settings.SetSetting("VerboseQuotes", "Yes");
+        PutGenesis(
+            "\\c 1\r\n\\p\r\n\\v 1 “one” “two”\r\n\\p\r\n\\v 2 three”\r\n\\p\r\n\\v 3 “four” “five”\r\n"
+        );
+        var summary = _provider.BuildInventorySummary(
+            CheckType.Quotation.InternalValue,
+            [WholeBook(1)]
+        );
+        int CountFromItemJob(string key) =>
+            _provider
+                .RunJob(new() { SummarizedInventoryId = summary.SummarizedInventoryId, Key = key })
+                .Count;
+
+        var occurrences = _provider.RunJob(
+            new() { SummarizedInventoryId = summary.SummarizedInventoryId, AllItems = true }
+        );
+
+        Assert.Multiple(() =>
+        {
+            // The unmatched mark in verse 2 counts twice: as a mark, and as a problem
+            Assert.That(
+                occurrences.CountBy(item => item.Key),
+                Is.EquivalentTo(new Dictionary<string, int> { ["“"] = 4, ["”"] = 6 })
+            );
+            Assert.That(
+                summary.InventoryCountLists.Single().Items.Select(item => (item.Key, item.Count)),
+                Is.EquivalentTo(new[] { ("“", 4), ("”", 6) })
+            );
+            Assert.That(CountFromItemJob("”"), Is.EqualTo(6));
+            Assert.That(CountFromItemJob("“"), Is.Zero);
+        });
+    }
+
     #endregion
 
     #region Placing occurrences in the text
@@ -376,6 +416,31 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         "\\p \\f + \\ft 1\\f*one\r\n\\p two\r\n",
         "1* one* two*",
         TestName = "A note with only a number"
+    )]
+    [TestCase(
+        "\\p \\fig A caption|src=\"a.jpg\" size=\"col\" ref=\"1.18\"\\fig* Word two\r\n",
+        "A* caption* 1 18 Word* two*",
+        TestName = "A figure at the start of a paragraph"
+    )]
+    [TestCase(
+        "\\p one \\nd two\\nd*\\fig A caption|src=\"a.jpg\" size=\"col\" ref=\"1.18\"\\fig* three\r\n",
+        "one* two A* caption* 1 18 three",
+        TestName = "A figure inside a paragraph, after a character style"
+    )]
+    [TestCase(
+        "\\p \\fig One|src=\"a.jpg\" size=\"col\" ref=\"1.18\"\\fig*\\fig Two|src=\"a.jpg\" size=\"col\" ref=\"1.18\"\\fig* Word\r\n",
+        "One* 1 18 Two* 1 18 Word*",
+        TestName = "A figure straight after another"
+    )]
+    [TestCase(
+        "\\p \\fig “…”|src=\"a.jpg\" size=\"col\" ref=\"1.18\"\\fig* Word\r\n",
+        "1 18 Word*",
+        TestName = "A figure with no word in its caption"
+    )]
+    [TestCase(
+        "\\p one\\f + \\fig Two|src=\"a.jpg\" size=\"col\" ref=\"1.18\"\\fig*\\ft three\\f* four\r\n",
+        "one* Two* 1 18 three* four",
+        TestName = "A figure inside a note"
     )]
     public void AllItemsJob_IsParagraphStart_MarksTheFirstTokenWithALetterMarkOrDigit(
         string usfm,
@@ -585,6 +650,41 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         Assert.That(
             _provider.RetrieveItemizedInventoryJobUpdate(jobId, 0).Status,
             Is.EqualTo(ItemizedInventoryJobStatus.Stopped)
+        );
+    }
+
+    [Test]
+    public void DiscardInventorySummary_AllItemsJobWaitingForTheCaller_Stops()
+    {
+        PutMoreResultsThanMayWait();
+        string jobId = BeginAllCharactersJob(out string summaryId);
+        WaitUntilResultsFillUp(jobId);
+
+        _provider.DiscardInventorySummary(summaryId);
+
+        Assert.That(
+            () => _provider.RetrieveItemizedInventoryJobUpdate(jobId, 0).Status,
+            Is.EqualTo(ItemizedInventoryJobStatus.Stopped).After(5_000, 5)
+        );
+    }
+
+    [Test]
+    public void DiscardInventorySummary_LeavesJobsOnOtherSummariesRunning()
+    {
+        int count = PutMoreResultsThanMayWait();
+        string jobId = BeginAllCharactersJob(out _);
+        BeginAllCharactersJob(out string otherSummaryId);
+        WaitUntilResultsFillUp(jobId);
+
+        _provider.DiscardInventorySummary(otherSummaryId);
+
+        int retrieved = 0;
+        Assert.That(
+            () =>
+                retrieved +=
+                    _provider.RetrieveItemizedInventoryJobUpdate(jobId, 10_000).NextResults?.Count
+                    ?? 0,
+            Is.EqualTo(count).After(30_000, 1)
         );
     }
 
