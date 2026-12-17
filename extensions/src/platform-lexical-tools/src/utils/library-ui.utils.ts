@@ -35,6 +35,7 @@ const LIBRARY_STRING_NAMES = [
   'showAllContextualMeanings',
   'showContextualMeaningsInVerse',
   'usedHere',
+  'inDomain',
   'kind_CON',
   'kind_VAL',
   'kind_COL',

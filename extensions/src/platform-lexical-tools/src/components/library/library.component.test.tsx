@@ -31,6 +31,7 @@ const STRINGS = {
   '%platformLexicalTools_library_thisVerse%': 'This verse',
   '%platformLexicalTools_library_allEntries%': 'All entries',
   '%platformLexicalTools_library_usedHere%': 'Used here',
+  '%platformLexicalTools_library_inDomain%': 'In {domain}',
   '%platformLexicalTools_library_noSeparateEntry%': '{lemma} has no separate entry',
   '%platformLexicalTools_library_noPackage%': 'The dictionary is not installed.',
   '%platformLexicalTools_library_occurrences%': '{count} occurrences',
@@ -162,6 +163,13 @@ const CONTEXTUAL_KINSHIP: LibraryDomainKey = {
   label: 'Kinship',
 };
 
+const CONTEXTUAL_HUMAN: LibraryDomainKey = {
+  lexicon: 'SDBH',
+  kind: 'contextual',
+  code: '084',
+  label: 'Human',
+};
+
 function request(requestNumber: number, lemma: string, marbleWordId?: string): LibraryWordRequest {
   return {
     requestNumber,
@@ -212,6 +220,7 @@ function renderLibrary(props: Partial<LibraryProps> = {}) {
       { ...LEXICAL_EVENTS, meaningCount: 2, depth: 0 },
       { ...LEXICAL_FAMILY, meaningCount: 2, depth: 1 },
       { ...CONTEXTUAL_KINSHIP, meaningCount: 1, depth: 0 },
+      { ...CONTEXTUAL_HUMAN, meaningCount: 1, depth: 0 },
     ]),
     getDomainMeanings: vi.fn(async (selector: LibraryDomainMeaningsSelector) => ({
       total: 2,
@@ -733,6 +742,57 @@ describe('Library', () => {
         expect(props.getDomainMeanings).toHaveBeenLastCalledWith(
           expect.objectContaining({ kind: 'contextual', code: '084', label: 'Human' }),
         ),
+      );
+    });
+
+    it("outlines the meanings in a domain when an entry is opened from the domain's list", async () => {
+      renderLibrary({ wordRequest: request(1, 'אָב', '00100202400010') });
+      fireEvent.click(await screen.findByRole('button', { name: 'Family' }));
+      fireEvent.click(await screen.findByRole('button', { name: /אָב/ }));
+      await screen.findByRole('heading', { name: 'אָב' });
+
+      const inDomain = [...document.querySelectorAll<HTMLElement>('[data-in-domain]')];
+      expect(inDomain.map((element) => element.getAttribute('data-meaning-id'))).toEqual([
+        '000001001001000',
+      ]);
+      expect(inDomain[0]).toHaveClass('tw:border-green-600');
+      expect(within(inDomain[0]).getAllByText('In Family')[0]).toBeInTheDocument();
+      // Opened from the list, not from a word: nothing is marked as used here
+      expect(document.querySelector('[data-used-here]')).toBeNull();
+    });
+
+    it('outlines a lexical meaning whose core domain is the contextual domain', async () => {
+      renderLibrary();
+      fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Kinship/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /אָב/ }));
+      await screen.findByRole('heading', { name: 'אָב' });
+
+      const inDomain = [...document.querySelectorAll('[data-in-domain]')];
+      expect(inDomain.map((element) => element.getAttribute('data-meaning-id'))).toEqual([
+        '000001001001000',
+      ]);
+      expect(inDomain[0]).toHaveClass('tw:border-purple-600');
+    });
+
+    it('shows and outlines a meaning in context in the domain, even where the verse does not list it', async () => {
+      const scrRef = { book: 'GEN', chapterNum: 1, verseNum: 1 };
+      renderLibrary({ scrRef, sourceTextScrRef: scrRef });
+      fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Human/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /אָב/ }));
+      await screen.findByRole('heading', { name: 'אָב' });
+
+      const humanFather = screen
+        .getByText('human father')
+        .closest<HTMLElement>('[data-meaning-id]');
+      if (!humanFather) throw new Error('No meaning for "human father"');
+      expect(humanFather).toHaveAttribute('data-in-domain');
+      expect(within(humanFather).getByText('In Human')).toBeInTheDocument();
+      // The other meaning in context is neither in the domain nor in this verse
+      expect(screen.queryByText('honoured father')).not.toBeInTheDocument();
+      expect(screen.getByText('father').closest('[data-meaning-id]')).not.toHaveAttribute(
+        'data-in-domain',
       );
     });
 

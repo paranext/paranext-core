@@ -1,9 +1,20 @@
-import type { LibraryDomainKind } from 'platform-lexical-tools';
+import type {
+  LibraryDomain,
+  LibraryDomainKey,
+  LibraryDomainKind,
+  LibraryMeaning,
+} from 'platform-lexical-tools';
 
 /** Domains are coloured by kind wherever they are shown, so lexical and contextual can be told apart */
 export const DOMAIN_KIND_CLASSES: { [kind in LibraryDomainKind]: string } = {
   lexical: 'tw:text-green-700 tw:dark:text-green-400',
   contextual: 'tw:text-purple-700 tw:dark:text-purple-400',
+};
+
+/** The outline of a meaning in the domain the user came from, in its kind's colour */
+export const DOMAIN_KIND_BORDER_CLASSES: { [kind in LibraryDomainKind]: string } = {
+  lexical: 'tw:border-green-600 tw:dark:border-green-400',
+  contextual: 'tw:border-purple-600 tw:dark:border-purple-400',
 };
 
 /** The characters an uncoded contextual domain's label may begin or end with: spaces and `…` */
@@ -22,4 +33,24 @@ const EDGE_PATTERN = /^[ …]+|[ …]+$/g;
  */
 export function toContextualDomainLabel(label: string): string {
   return label.replace(EDGE_PATTERN, '');
+}
+
+/**
+ * Whether a meaning carries a domain itself, as the domain's list of meanings finds it: a lexical
+ * meaning in a lexical domain or one below it, a lexical meaning with the contextual domain as a
+ * core domain, or a contextual meaning with the contextual domain. A contextual domain is matched
+ * by its code, or by its label without the ellipses at its edges.
+ */
+export function isMeaningInDomain(meaning: LibraryMeaning, domain: LibraryDomainKey): boolean {
+  if (domain.kind === 'lexical')
+    return (
+      meaning.kind === 'LEX' &&
+      domain.code !== '' &&
+      meaning.domains.some(({ code }) => code.startsWith(domain.code))
+    );
+  const label = toContextualDomainLabel(domain.label);
+  const matches = (candidate: LibraryDomain) =>
+    (domain.code !== '' && candidate.code === domain.code) ||
+    toContextualDomainLabel(candidate.label) === label;
+  return (meaning.kind === 'LEX' ? meaning.coreDomains : meaning.domains).some(matches);
 }

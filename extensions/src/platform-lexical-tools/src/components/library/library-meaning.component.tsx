@@ -14,7 +14,11 @@ import { formatScrRef, LanguageStrings } from 'platform-bible-utils';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { DefinitionText, EntryLinkClickHandler } from '../dictionary/definition-text.component';
 import { libraryCountString, libraryString, LibraryStringName } from '../../utils/library-ui.utils';
-import { DOMAIN_KIND_CLASSES } from '../../utils/domain-label.utils';
+import {
+  DOMAIN_KIND_BORDER_CLASSES,
+  DOMAIN_KIND_CLASSES,
+  isMeaningInDomain,
+} from '../../utils/domain-label.utils';
 import { groupOccurrences } from '../../utils/occurrence-groups.utils';
 
 /** A list of lemmas longer than this is folded behind a link */
@@ -493,11 +497,14 @@ export function LibraryMeaningCard({
   highlight,
   focusVerse,
   focusReference,
+  domain,
   onEntryLinkClick,
   onDomainClick,
   onSelectOccurrence,
 }: SharedProps & {
   meaning: LibraryMeaning;
+  /** The domain whose list the entry was opened from: the meanings in it are outlined */
+  domain?: LibraryDomainKey;
   /** `undefined` until the verse has been converted into the dictionary's versification */
   focusVerse: LibraryFocusVerse | undefined;
   /** The verse in focus, as the interface shows it */
@@ -511,6 +518,23 @@ export function LibraryMeaningCard({
     </Badge>
   );
 
+  const isInDomain = (candidate: LibraryMeaning) =>
+    domain !== undefined && isMeaningInDomain(candidate, domain);
+  const inDomainBadge = domain && (
+    <Badge
+      variant="outline"
+      className={`tw:ms-2 ${DOMAIN_KIND_BORDER_CLASSES[domain.kind]} ${DOMAIN_KIND_CLASSES[domain.kind]}`}
+    >
+      {libraryString(localizedStrings, 'inDomain', { domain: domain.label })}
+    </Badge>
+  );
+  // A meaning used here is outlined as used here; another in the domain, in the domain's colour
+  const outlineClass = (isMarked: boolean, isInTheDomain: boolean, otherwise: string) => {
+    if (isMarked) return 'tw:border-2 tw:border-primary';
+    if (isInTheDomain && domain) return `tw:border-2 ${DOMAIN_KIND_BORDER_CLASSES[domain.kind]}`;
+    return otherwise;
+  };
+
   const { contextualMeanings } = meaning;
   // A meaning in context is used here when the word uses it, or when the word uses this lexical
   // meaning and the verse is listed under the meaning in context too: SDBH lists a verse under
@@ -521,7 +545,9 @@ export function LibraryMeaningCard({
       occursIn(contextualMeaning, focusVerse));
   const contextualMeaningsInFocus = contextualMeanings.filter(
     (contextualMeaning) =>
-      occursIn(contextualMeaning, focusVerse) || isContextualMeaningUsedHere(contextualMeaning),
+      occursIn(contextualMeaning, focusVerse) ||
+      isContextualMeaningUsedHere(contextualMeaning) ||
+      isInDomain(contextualMeaning),
   );
 
   const renderContextualMeanings = (shown: LibraryMeaning[]) =>
@@ -529,18 +555,23 @@ export function LibraryMeaningCard({
       <div className="tw:flex tw:flex-col tw:gap-2 tw:ps-5 tw:pt-1">
         {shown.map((contextualMeaning) => {
           const isMarked = isContextualMeaningUsedHere(contextualMeaning);
+          const isInTheDomain = isInDomain(contextualMeaning);
           return (
             <div
               key={contextualMeaning.id}
-              className={`tw:flex tw:flex-col tw:gap-0.5 tw:rounded tw:p-2 ${
-                isMarked ? 'tw:border-2 tw:border-primary' : 'tw:border-s-2 tw:border-border'
-              }`}
+              className={`tw:flex tw:flex-col tw:gap-0.5 tw:rounded tw:p-2 ${outlineClass(
+                isMarked,
+                isInTheDomain,
+                'tw:border-s-2 tw:border-border',
+              )}`}
               data-meaning-id={contextualMeaning.id}
               data-used-here={isMarked || undefined}
+              data-in-domain={isInTheDomain || undefined}
             >
               <div className="tw:text-xs tw:uppercase tw:text-muted-foreground">
                 {libraryString(localizedStrings, CONTEXTUAL_KIND_NAMES[contextualMeaning.kind])}
                 {isMarked && usedHereBadge}
+                {isInTheDomain && inDomainBadge}
               </div>
               <MeaningBody
                 meaning={contextualMeaning}
@@ -586,21 +617,25 @@ export function LibraryMeaningCard({
   };
 
   const hasUsedHereBadge = isUsedHere && highlight?.contextualMeaningId === undefined;
+  const isCardInDomain = isInDomain(meaning);
   return (
     <div
-      className={`tw:rounded-md tw:border tw:p-3 tw:flex tw:items-baseline tw:gap-2 ${
-        isUsedHere ? 'tw:border-2 tw:border-primary' : 'tw:border-border'
-      }`}
+      className={`tw:rounded-md tw:border tw:p-3 tw:flex tw:items-baseline tw:gap-2 ${outlineClass(
+        isUsedHere,
+        isCardInDomain,
+        'tw:border-border',
+      )}`}
       style={{ marginInlineStart: `${meaning.indent * 1.25}rem` }}
       data-meaning-id={meaning.id}
       data-used-here={isUsedHere || undefined}
+      data-in-domain={isCardInDomain || undefined}
     >
       {/* The letter stands beside the meaning's first line, saving a line of its own */}
       {meaning.letter && (
         <span className="tw:min-w-4 tw:shrink-0 tw:font-bold">{meaning.letter}</span>
       )}
       <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-1">
-        {(meaning.code || meaning.isFallback || hasUsedHereBadge) && (
+        {(meaning.code || meaning.isFallback || hasUsedHereBadge || isCardInDomain) && (
           <div className="tw:flex tw:items-baseline tw:gap-2">
             {meaning.code && (
               <span className="tw:text-xs tw:text-muted-foreground">{meaning.code}</span>
@@ -609,6 +644,7 @@ export function LibraryMeaningCard({
               <Badge variant="secondary">{libraryString(localizedStrings, 'inEnglish')}</Badge>
             )}
             {hasUsedHereBadge && usedHereBadge}
+            {isCardInDomain && inDomainBadge}
           </div>
         )}
         <MeaningBody

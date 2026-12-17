@@ -61,7 +61,8 @@ export type LibraryView =
   /** Opened without a word: about to show the first entry of the verse, or of the dictionary */
   | { kind: 'start' }
   | { kind: 'verse' }
-  | { kind: 'entry'; key: LibraryEntryKey; highlight?: LibraryHighlight }
+  /** With `domain` when opened from a domain's list, to point out the meanings in that domain */
+  | { kind: 'entry'; key: LibraryEntryKey; highlight?: LibraryHighlight; domain?: LibraryDomainKey }
   | { kind: 'noEntry'; lemma: string }
   /**
    * The entries that match a search: by default all entries of a lexicon, or those whose lemma
@@ -461,7 +462,7 @@ export function Library({
               start={view.start}
               pageSize={LIST_PAGE_SIZE}
               onSelectDomain={openDomain}
-              onSelectEntry={openEntry}
+              onSelectEntry={(key) => show({ kind: 'entry', key, domain })}
               onChangeStart={(start) => replace({ ...view, start })}
               onClearDomain={() => replace({ ...withoutDomain, start: 0 })}
             />
@@ -524,6 +525,7 @@ export function Library({
         <LibraryEntryView
           entry={entry}
           highlight={view.highlight}
+          domain={view.domain}
           focusVerse={focusVerse}
           focusReference={reference}
           localizedStrings={localizedStrings}

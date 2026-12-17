@@ -32,6 +32,8 @@ export type LibraryEntryViewProps = {
   focusVerse: LibraryFocusVerse | undefined;
   /** The verse in focus, as the interface shows it */
   focusReference: string;
+  /** The domain whose list the entry was opened from: its meanings are outlined and scrolled to */
+  domain?: LibraryDomainKey;
   localizedStrings: LanguageStrings;
   onEntryLinkClick: EntryLinkClickHandler;
   /** Lists the entries in a domain */
@@ -52,6 +54,7 @@ export function LibraryEntryView({
   highlight,
   focusVerse,
   focusReference,
+  domain,
   localizedStrings,
   onEntryLinkClick,
   onDomainClick,
@@ -68,14 +71,16 @@ export function LibraryEntryView({
   const scrollToMeaningUsedHere = useRunWhenVisible(isViewVisible, () => {
     const container = containerRef.current;
     if (!container) return;
-    const usedHere = container.querySelectorAll<HTMLElement>('[data-used-here]');
-    const target = usedHere[usedHere.length - 1];
+    // Coming from a domain's list, the first meaning in that domain; otherwise the meaning used here
+    const target =
+      container.querySelector<HTMLElement>('[data-in-domain]') ??
+      [...container.querySelectorAll<HTMLElement>('[data-used-here]')].at(-1);
     if (target) target.scrollIntoView({ block: 'center' });
     else container.scrollTo({ top: 0 });
   });
   useEffect(() => {
     scrollToMeaningUsedHere();
-  }, [entry, highlight, scrollToMeaningUsedHere]);
+  }, [entry, highlight, domain, scrollToMeaningUsedHere]);
 
   const language = entry.lexicon === 'SDBG' ? 'grc' : 'hbo';
   const copyright =
@@ -110,13 +115,14 @@ export function LibraryEntryView({
           {form.meanings.map((meaning) => (
             <LibraryMeaningCard
               // Remount when the highlight changes, so the contextual meanings fold accordingly
-              key={`${meaning.id}:${highlight?.lexicalMeaningId}:${highlight?.contextualMeaningId}`}
+              key={`${meaning.id}:${highlight?.lexicalMeaningId}:${highlight?.contextualMeaningId}:${domain?.kind}:${domain?.code}:${domain?.label}`}
               meaning={meaning}
               localizedStrings={localizedStrings}
               lexicon={entry.lexicon}
               highlight={highlight}
               focusVerse={focusVerse}
               focusReference={focusReference}
+              domain={domain}
               onEntryLinkClick={onEntryLinkClick}
               onDomainClick={onDomainClick}
               onSelectOccurrence={onSelectOccurrence}
