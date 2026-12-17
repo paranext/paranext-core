@@ -518,13 +518,13 @@ describe('PlatformTabTitle responsive icon-only density (Simple mode)', () => {
     expect(container.querySelector('.platform-tab-title')).not.toHaveClass('icon-only');
   });
 
-  it('never observes for resize in Power mode', async () => {
+  it('never observes the panel for resize in Power mode', async () => {
     vi.mocked(useInterfaceMode).mockReturnValue(['power', undefined, true]);
-    renderTabTitle('web-view-1');
+    const { container } = renderTabTitle('web-view-1');
     // This tab mounts in Power mode, so it reads its contributed menu; let that settle first.
     await act(async () => {});
 
-    expect(mockResizeObserve).not.toHaveBeenCalled();
+    expect(mockResizeObserve).not.toHaveBeenCalledWith(container.querySelector('.dock-panel'));
   });
 
   it('recomputes icon-only state when tab content mutates without a panel resize (e.g. a sibling tab’s title resolving from a loading placeholder), via the MutationObserver fallback', async () => {
@@ -635,6 +635,102 @@ describe('PlatformTabTitle responsive icon-only density (Simple mode)', () => {
   });
 });
 
+describe('PlatformTabTitle shortened title tooltip (Power mode)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.mocked(useInterfaceMode).mockReturnValue(['power', undefined, true]);
+  });
+
+  /**
+   * Makes the title text report `textWidth` px of text in a `boxWidth` px box (jsdom has no
+   * layout), then lets the title re-check, as a real resize of its header would.
+   */
+  async function setTitleTextWidths(container: HTMLElement, textWidth: number, boxWidth: number) {
+    // A Power-mode tab reads its contributed menu, and the title's root swaps when it lands; let that
+    // settle first so the stubs go on the text element that is mounted now.
+    await act(async () => {});
+    const text = container.querySelector('.platform-tab-title-text');
+    if (!text) throw new Error('setTitleTextWidths: .platform-tab-title-text not found');
+    Object.defineProperty(text, 'scrollWidth', { configurable: true, value: textWidth });
+    Object.defineProperty(text, 'clientWidth', { configurable: true, value: boxWidth });
+    simulateColumnResize();
+  }
+
+  /** The text of each tooltip rendered, exactly (the tooltip stub keeps only its `<p>`). */
+  function tooltipTexts() {
+    return Array.from(document.querySelectorAll('p'), (paragraph) => paragraph.textContent);
+  }
+
+  it('shows the full title in a tooltip once the header has shortened it', async () => {
+    const { container } = renderTabTitle('web-view-1');
+
+    await setTitleTextWidths(container, 200, 80);
+
+    expect(screen.queryByText('Tab title', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('shows no tooltip while the whole title fits', async () => {
+    const { container } = renderTabTitle('web-view-1');
+
+    await setTitleTextWidths(container, 80, 80);
+
+    expect(screen.queryByText('Tab title', { selector: 'p' })).not.toBeInTheDocument();
+  });
+
+  it('drops the title from the tooltip again once the header widens enough to show it', async () => {
+    const { container } = renderTabTitle('web-view-1');
+    await setTitleTextWidths(container, 200, 80);
+
+    await setTitleTextWidths(container, 200, 200);
+
+    expect(screen.queryByText('Tab title', { selector: 'p' })).not.toBeInTheDocument();
+  });
+
+  it('puts the full title above a tooltip that says more than the title', async () => {
+    const { container } = renderTabTitle('web-view-1', 'Extra detail beyond the title');
+
+    await setTitleTextWidths(container, 200, 80);
+
+    expect(tooltipTexts()).toEqual(['Tab title\nExtra detail beyond the title']);
+  });
+
+  it('shows a tooltip that only repeats the title once, not twice', async () => {
+    const { container } = renderTabTitle('web-view-1', 'Tab title');
+
+    await setTitleTextWidths(container, 200, 80);
+
+    expect(tooltipTexts()).toEqual(['Tab title']);
+  });
+
+  it('renders a hidden copy of the title that sets a Power-mode header’s narrowest width', async () => {
+    const { container } = renderTabTitle('web-view-1');
+    await act(async () => {});
+
+    const floor = container.querySelector('.platform-tab-title-floor');
+    expect(floor).toHaveAttribute('data-title', 'Tab title');
+    expect(floor).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('renders no floor copy in Simple mode, whose headers size themselves differently', () => {
+    vi.mocked(useInterfaceMode).mockReturnValue(['simple', undefined, true]);
+    const { container } = renderTabTitle('web-view-1');
+
+    expect(container.querySelector('.platform-tab-title-floor')).toBeNull();
+  });
+
+  it('leaves Simple mode’s tooltip rules alone, even for a title cut short', async () => {
+    vi.mocked(useInterfaceMode).mockReturnValue(['simple', undefined, true]);
+    const { container } = renderTabTitle('web-view-1');
+    setPanelWidth(container, 900);
+    setMeasureCloneWidth(container, 500);
+
+    await setTitleTextWidths(container, 200, 80);
+
+    expect(container.querySelector('.platform-tab-title')).not.toHaveClass('icon-only');
+    expect(screen.queryByText('Tab title', { selector: 'p' })).not.toBeInTheDocument();
+  });
+});
+
 describe('PlatformTabTitle header id attribute', () => {
   afterEach(() => {
     cleanup();
@@ -717,5 +813,26 @@ describe('PlatformTabTitle icon', () => {
     const iconBox = title?.querySelector<HTMLElement>('.tab-menu-icon');
     expect(iconBox).not.toBeNull();
     expect(iconBox?.style.backgroundImage).toBe('');
+  });
+});
+
+describe('PlatformTabTitle title text in Power mode', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('holds its title as text once: the floor copy is drawn from an attribute', async () => {
+    vi.mocked(useInterfaceMode).mockReturnValue(['power', undefined, true]);
+    const { container } = render(<PlatformTabTitle text="Key terms" id="tab-1" />);
+    await act(async () => {});
+
+    const header = container.querySelector('.platform-tab-title');
+    expect(header?.textContent?.split('Key terms')).toHaveLength(2);
+    expect(screen.getAllByText('Key terms', { exact: true })).toHaveLength(1);
+    // The floor copy still exists, so a Power header keeps its floor width
+    expect(container.querySelector('.platform-tab-title-floor')).toHaveAttribute(
+      'data-title',
+      'Key terms',
+    );
   });
 });

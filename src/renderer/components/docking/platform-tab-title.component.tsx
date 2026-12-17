@@ -62,7 +62,15 @@ import {
   type Localized,
   type SingleColumnMenu,
 } from 'platform-bible-utils';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
 import { createPortal } from 'react-dom';
 import './platform-tab-title.component.scss';
 
@@ -979,6 +987,40 @@ export function PlatformTabTitle({
 
   const iconOnlyClass = isIconOnly ? ' icon-only' : '';
 
+  // Power mode headers shrink and cut their title short with an ellipsis (see the TAB HEADER region
+  // of dock-layout-wrapper.component.scss), so the tooltip then carries the full title. The text's
+  // own box is observed: it is what narrows as the header shrinks. A title that changes while the
+  // box stays the same width re-runs the check through `title`. The element is held in state, not a
+  // ref, because the title's root swaps between the plain and the menu-wrapped title as the
+  // contributed menu arrives, which mounts a new text element that must be observed instead.
+  const [titleText, setTitleText] = useState<HTMLSpanElement>();
+  const titleTextRef: RefCallback<HTMLSpanElement> = useCallback(
+    (element) => setTitleText(element ?? undefined),
+    [],
+  );
+  const [isTitleShortened, setIsTitleShortened] = useState(false);
+  useEffect(() => {
+    if (!isPowerMode || !titleText) {
+      setIsTitleShortened(false);
+      return undefined;
+    }
+    const recomputeIsTitleShortened = () =>
+      setIsTitleShortened(titleText.scrollWidth > titleText.clientWidth);
+    const resizeObserver = new ResizeObserver(recomputeIsTitleShortened);
+    resizeObserver.observe(titleText);
+    recomputeIsTitleShortened();
+    return () => resizeObserver.disconnect();
+  }, [isPowerMode, title, titleText]);
+
+  // A shortened title leads the tooltip, followed by the given tooltip when that says more. Otherwise
+  // a tooltip that only repeats the visible title is suppressed — several callers (e.g. Column 3
+  // resource tabs) pass a tooltip that mirrors `text` unconditionally, which is only non-redundant
+  // once the tab is collapsed to icon-only and the title text is hidden. A tooltip that differs from
+  // the title (conveying something extra) still shows regardless of collapse state.
+  let tooltipText: string | undefined;
+  if (isTitleShortened) tooltipText = tooltip && tooltip !== title ? `${title}\n${tooltip}` : title;
+  else if (tooltip && (isIconOnly || tooltip !== title)) tooltipText = tooltip;
+
   // A lucide icon name wins over an icon url. An unknown name falls through to the url and then to
   // the default logo, since `LucideIcon` renders nothing for a name it does not know
   const icon =
@@ -1020,9 +1062,19 @@ export function PlatformTabTitle({
             data-tab-header-id={id}
           >
             <span className={dragIgnoreClass.trim()}>{icon}</span>
-            <span className={`platform-tab-title-text ${dragIgnoreClass.trim()}`.trim()}>
+            <span
+              ref={titleTextRef}
+              className={`platform-tab-title-text ${dragIgnoreClass.trim()}`.trim()}
+            >
               {title}
             </span>
+            {/* Power mode's floor for a shrinking header: the title again, hidden and capped at the
+                floor width, in the text's grid cell. See `.platform-tab-title-floor`. It is drawn
+                by a pseudo-element from `data-title`, so the header holds its title as text only
+                once, for anything that reads its text or finds it by its title. */}
+            {isPowerMode && (
+              <span className="platform-tab-title-floor" aria-hidden="true" data-title={title} />
+            )}
             {/* Always-rendered, invisible full-size measurement clone — see the icon-only-density
                 effect above for why this is measured instead of the visible (possibly collapsed)
                 content. Not shown or reachable: aria-hidden and outside all interactive classes.
@@ -1040,16 +1092,10 @@ export function PlatformTabTitle({
             )}
           </div>
         </TooltipTrigger>
-        {/* Suppress a tooltip that would only repeat the already-visible title — several callers
-            (e.g. Column 3 resource tabs) pass a tooltip that mirrors `text` unconditionally, which
-            is only non-redundant once the tab is collapsed to icon-only and the title text is
-            hidden. A tooltip that differs from the title (conveying something extra) still shows
-            regardless of collapse state. */}
-        {tooltip &&
-          (isIconOnly || tooltip !== title) &&
+        {tooltipText &&
           createPortal(
             <TooltipContent className="platform-tab-tooltip" side="bottom">
-              <p>{tooltip}</p>
+              <p>{tooltipText}</p>
             </TooltipContent>,
             document.body,
           )}

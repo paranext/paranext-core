@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
 import DockLayout, { DragDropDiv, LayoutData, TabBase, TabData } from 'rc-dock';
 import { resetActivationLatchForTesting } from '@renderer/services/window-activation.util';
-import { installMiddleClickTabBarHandlers } from './platform-dock-layout-middle-click-handlers.util';
+import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
+import { useInterfaceMode } from '@renderer/hooks/use-interface-mode.hook';
+import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
+import { installTabBarPressHandlers } from './platform-dock-layout-middle-click-handlers.util';
 import { focusTab } from './platform-dock-layout-storage.util';
 import { createRCDockTabFromTabInfo } from './platform-dock-tab.component';
+import { getGroups } from './platform-dock-layout-positioning.util';
 
 vi.mock('@renderer/hooks/papi-hooks', () => ({
   useLocalizedStrings: vi.fn(() => [{}]),
@@ -92,6 +97,12 @@ const defaultLayout: LayoutData = {
   },
 };
 
+beforeEach(stubNoopResizeObserver);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 /**
  * Pins the rc-dock DOM details that tab focus and middle-click close depend on — `role="tab"` on
  * the element wrapping each header, the `.dock-bar` class, drags armed from `DragDropDiv`, and the
@@ -167,7 +178,7 @@ describe('PlatformDockLayout tab DOM contract', () => {
     beforeEach(() => {
       onCloseTab = vi.fn<(tabId: string) => void>();
       dragStartSpy = vi.spyOn(DragDropDiv.prototype, 'onDragStart').mockImplementation(() => {});
-      removeHandlers = installMiddleClickTabBarHandlers(document, {
+      removeHandlers = installTabBarPressHandlers(document, {
         findTab: (tabId) => dockLayout.find(tabId),
         onCloseTab,
       });
@@ -258,5 +269,131 @@ describe('PlatformDockLayout tab DOM contract', () => {
 
       expect(onCloseTab).not.toHaveBeenCalled();
     });
+
+    // Without the press guard, a left press on the "x" arms a drag of the tab (or, through the tab
+    // bar, of the whole group), so a slightly unsteady click moves the tab instead of closing it.
+    it('arms no drag, of the tab or of its group, on a left press on the close button', () => {
+      const closeButton = partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn');
+
+      pressOn(closeButton, 0);
+      closeButton.dispatchEvent(
+        new MouseEvent('mousemove', { bubbles: true, clientX: 200, clientY: 200 }),
+      );
+      document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+
+      expect(dragStartSpy).not.toHaveBeenCalled();
+      expect(dockLayout.find(CLOSABLE_TAB_ID)).toBeDefined();
+    });
+
+    // A touch on the "x" arms the same drag through React's `onTouchStart`; the press guard stops it
+    // at document capture, and leaves the tap's click alone so the tab still closes.
+    function touchOn(target: Element) {
+      const event = new Event('touchstart', { bubbles: true, cancelable: true });
+      // jsdom's `TouchEvent` takes no touch list; rc-dock reads `touches.length` to tell one finger
+      // from two
+      Object.defineProperty(event, 'touches', { value: [{ clientX: 0, clientY: 0 }] });
+      return target.dispatchEvent(event);
+    }
+
+    it('arms a drag on a touch on a tab title, so the drag spy can see a touch drag', () => {
+      touchOn(titleOf(CLOSABLE_TAB_ID));
+
+      expect(dragStartSpy).toHaveBeenCalled();
+    });
+
+    it('arms no drag, and leaves the default alone, on a touch on the close button', () => {
+      const notPrevented = touchOn(partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn'));
+
+      expect(notPrevented).toBe(true);
+      expect(dragStartSpy).not.toHaveBeenCalled();
+    });
+
+    // A press that focuses a tab makes rc-tabs scroll that tab into view. For a tab cut off at the
+    // bar's edge that moves the "x" out from under the pointer before the release, so the click
+    // never reaches it. The press guard cancels the press's default, which keeps focus put.
+    it('prevents the default of a left press on the close button, so the press moves no focus', () => {
+      const notPrevented = pressOn(partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn'), 0);
+
+      expect(notPrevented).toBe(false);
+    });
+
+    it('leaves the default of a left press on a tab title alone, so a press there still focuses it', () => {
+      const notPrevented = pressOn(titleOf(CLOSABLE_TAB_ID), 0);
+
+      expect(notPrevented).toBe(true);
+    });
+
+    it('closes the tab on a left click on its close button', () => {
+      const closeButton = partOf(CLOSABLE_TAB_ID, '.dock-tab-close-btn');
+
+      act(() => {
+        pressOn(closeButton, 0);
+        closeButton.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
+        );
+      });
+
+      expect(dockLayout.find(CLOSABLE_TAB_ID)).toBeUndefined();
+    });
+  });
+});
+
+/**
+ * The press guard is not limited to Power mode: in Simple mode it reaches the tabs that are
+ * closable there, which are floating tabs and dialogs (the tabs pinned in Simple mode's columns are
+ * not closable and get no "x").
+ */
+describe('Simple mode close button on a floating tab', () => {
+  let removeHandlers: () => void;
+
+  beforeEach(() => {
+    vi.mocked(useIsPowerMode).mockReturnValue(false);
+    vi.mocked(useInterfaceMode).mockReturnValue(['simple', vi.fn(), true]);
+    const floatLayout: LayoutData = {
+      dockbox: { mode: 'horizontal', children: [] },
+      floatbox: {
+        mode: 'float',
+        children: [
+          {
+            tabs: [loadTab({ id: CLOSABLE_TAB_ID })],
+            activeId: CLOSABLE_TAB_ID,
+            x: 100,
+            y: 100,
+            w: 400,
+            h: 300,
+          },
+        ],
+      },
+    };
+    render(
+      <DockLayout
+        defaultLayout={floatLayout}
+        loadTab={loadTab}
+        groups={getGroups(false)}
+        style={{ width: 1200, height: 800 }}
+      />,
+    );
+    removeHandlers = installTabBarPressHandlers(document, {
+      findTab: () => undefined,
+      onCloseTab: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    removeHandlers();
+    cleanup();
+    vi.mocked(useIsPowerMode).mockReturnValue(true);
+    vi.mocked(useInterfaceMode).mockReturnValue(['power', vi.fn(), true]);
+  });
+
+  it('keeps a press from moving focus', () => {
+    // `.dock-fbox` is rc-dock's float box: the close button of the floating tab
+    const closeButton = document.querySelector('.dock-fbox .dock-tab-close-btn');
+    if (!closeButton) throw new Error('a closable floating tab in Simple mode has no close button');
+
+    const notPrevented = closeButton.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }),
+    );
+    expect(notPrevented).toBe(false);
   });
 });

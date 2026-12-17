@@ -1,11 +1,19 @@
 import type { BoxData, PanelData, TabData } from 'rc-dock';
 import { isTab } from './docking-framework-internal.model';
 
+const PRIMARY_MOUSE_BUTTON = 0;
 const MIDDLE_MOUSE_BUTTON = 1;
+/**
+ * A tab's close button, in the tab bar or the overflow list. rc-dock's maximized panel "close all"
+ * button shares the `dock-tab-close-btn` class but sits outside both containers, so it is left
+ * out.
+ */
+const TAB_CLOSE_BUTTON_SELECTOR =
+  '.dock-tab .dock-tab-close-btn, .dock-dropdown .dock-tab-close-btn';
 const REPEAT_CLOSE_GUARD_MS = 500;
 const REPEAT_CLOSE_MAX_DISTANCE_PX = 4;
 
-export type MiddleClickTabBarHandlersOptions = {
+export type TabBarPressHandlersOptions = {
   /** Looks a tab up in the dock layout at click time; its `closable` gates the close */
   findTab: (tabId: string) => PanelData | TabData | BoxData | undefined;
   /** Called with the id of a closable tab whose header received a middle click */
@@ -30,21 +38,26 @@ function readTabHeaderId(target: EventTarget | null): string | undefined {
 }
 
 /**
- * Installs the listeners that stop a middle press on a tab header from arming rc-dock's drags and
- * close a closable tab on a middle click.
+ * Installs the listeners that stop a press on a tab bar from arming rc-dock's drags where it must
+ * not (a middle press on a tab header, a primary press or touch on a tab's close button) and close
+ * a closable tab on a middle click.
  *
  * They listen on the document because rc-tabs' overflow dropdown renders tab headers outside the
  * dock layout: rc-dock's `DockTabs` passes no `getPopupContainer` to rc-tabs, so rc-trigger portals
  * the dropdown into `document.body`. Drag-blocking is scoped to `.dock-bar` and `.dock-dropdown` so
  * it leaves other `role="tab"` UI in the app alone.
  *
+ * Rc-dock's `DragDropDiv` arms a drag only from React
+ * `onMouseDown(Capture)`/`onTouchStart(Capture)`, which run from React's root listener; the
+ * document-capture listeners here run first.
+ *
  * @param targetDocument The document the dock layout renders in.
- * @param options See {@link MiddleClickTabBarHandlersOptions}.
- * @returns A cleanup function that removes both listeners.
+ * @param options See {@link TabBarPressHandlersOptions}.
+ * @returns A cleanup function that removes every listener.
  */
-export function installMiddleClickTabBarHandlers(
+export function installTabBarPressHandlers(
   targetDocument: Document,
-  { findTab, onCloseTab }: MiddleClickTabBarHandlersOptions,
+  { findTab, onCloseTab }: TabBarPressHandlersOptions,
 ): () => void {
   const blockMiddleButtonDrag = (event: MouseEvent) => {
     if (event.button !== MIDDLE_MOUSE_BUTTON) return;
@@ -55,6 +68,27 @@ export function installMiddleClickTabBarHandlers(
     // too, the browser's own middle-click default action (autoscroll, and paste on Linux) would
     // still fire, since nothing else on this event's path calls it once propagation stops here.
     event.preventDefault();
+    event.stopPropagation();
+  };
+
+  // A press on a close button must close the tab, never drag it: a click whose pointer moves a
+  // little would otherwise pick up the tab (or, through the tab bar, the whole group). Cancelling
+  // the press's default also keeps it from focusing a tab, which makes rc-tabs scroll that tab into
+  // view and can move a button cut off at the bar's edge from under the pointer before the release.
+  const blockCloseButtonMouseDown = (event: MouseEvent) => {
+    if (event.button !== PRIMARY_MOUSE_BUTTON) return;
+    if (!(event.target instanceof Element) || !event.target.closest(TAB_CLOSE_BUTTON_SELECTOR))
+      return;
+
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  // No `preventDefault()` on a touch: that would cancel the tap's `click`, which does the closing.
+  const blockCloseButtonTouchStart = (event: TouchEvent) => {
+    if (!(event.target instanceof Element) || !event.target.closest(TAB_CLOSE_BUTTON_SELECTOR))
+      return;
+
     event.stopPropagation();
   };
 
@@ -88,12 +122,19 @@ export function installMiddleClickTabBarHandlers(
   // rc-dock arms drags from React `onMouseDown`/`onMouseDownCapture` for every button but the right
   // one, and React listens at its root container; a capture listener on `document` runs first.
   targetDocument.addEventListener('mousedown', blockMiddleButtonDrag, { capture: true });
+  targetDocument.addEventListener('mousedown', blockCloseButtonMouseDown, { capture: true });
+  targetDocument.addEventListener('touchstart', blockCloseButtonTouchStart, {
+    capture: true,
+    passive: true,
+  });
   // Closes on the click, not the press. `auxclick` targets the common ancestor of press and
   // release, so a press dragged off the tab resolves to no tab.
   targetDocument.addEventListener('auxclick', closeTabOnMiddleClick);
 
   return () => {
     targetDocument.removeEventListener('mousedown', blockMiddleButtonDrag, { capture: true });
+    targetDocument.removeEventListener('mousedown', blockCloseButtonMouseDown, { capture: true });
+    targetDocument.removeEventListener('touchstart', blockCloseButtonTouchStart, { capture: true });
     targetDocument.removeEventListener('auxclick', closeTabOnMiddleClick);
   };
 }
