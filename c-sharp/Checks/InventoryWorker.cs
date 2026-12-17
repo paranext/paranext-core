@@ -305,8 +305,9 @@ internal sealed class InventoryWorker
 
     /// <summary>
     /// Finds where the words of each paragraph and each note start: its first token with a letter, a
-    /// mark or a digit, passing over chapter and verse numbers. A note's words aren't part of the
-    /// paragraph around it, so a paragraph that opens with a note has its own start after it.
+    /// mark or a digit, passing over chapter and verse numbers and the reference that a note opens
+    /// with. A note's words aren't part of the paragraph around it, so a paragraph that opens with a
+    /// note has its own start after it.
     /// <br/>
     /// <see cref="ITextToken.IsParagraphStart"/> alone can't tell. It is on the paragraph's very
     /// first token, which is empty when a verse number, a note or a character style comes first.
@@ -321,7 +322,7 @@ internal sealed class InventoryWorker
             needsParagraphStart |= token.IsParagraphStart;
             needsNoteStart |= token.IsNoteStart;
             bool isNote = token.TextType == TextType.Note;
-            if (!(isNote ? needsNoteStart : needsParagraphStart) || !HasLetterMarkOrDigit(token))
+            if (!(isNote ? needsNoteStart : needsParagraphStart) || !CanHoldTheStart(token))
                 continue;
 
             starts.Add(token);
@@ -333,8 +334,10 @@ internal sealed class InventoryWorker
         return starts;
     }
 
-    private static bool HasLetterMarkOrDigit(ITextToken token) =>
+    private static bool CanHoldTheStart(ITextToken token) =>
         token.TextType is not (TextType.ChapterNumber or TextType.VerseNumber)
+        // The styles of the references that footnotes and cross references open with
+        && token.StyleName is not ("fr" or "xo")
         && token
             .Text.EnumerateRunes()
             .Any(rune =>

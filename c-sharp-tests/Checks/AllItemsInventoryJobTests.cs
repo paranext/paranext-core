@@ -337,8 +337,13 @@ internal class AllItemsInventoryJobTests : PapiTestBase
     )]
     [TestCase(
         "\\p one\\f + \\fr 1:1 \\ft two \\fq three\\f* four\r\n",
-        "one* 1* 1* two three four",
-        TestName = "A note inside a paragraph"
+        "one* 1 1 two* three four",
+        TestName = "A footnote with its reference"
+    )]
+    [TestCase(
+        "\\p one\\x - \\xo 1:1 \\xt Exo 2\\x* two\r\n",
+        "one* 1 1 Exo* 2* two",
+        TestName = "A cross reference with its reference"
     )]
     [TestCase(
         "\\p \\f + \\ft note text\\f* Word \\nd after\\nd*\r\n",
