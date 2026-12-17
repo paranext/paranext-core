@@ -9784,7 +9784,7 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   draws each rc-dock header once, and renders the overflow list's rows as `<li>` so rc-dock's
   patched `TabCache` ignores their refs. Simple mode keeps rc-tabs' tab list unchanged. A
   press on a tab's close "x" never starts a drag or moves focus; that guard is app-side (document
-  capture listeners in `platform-dock-layout-middle-click-handlers.util.ts`), not a patch hunk.
+  capture listeners in `platform-dock-layout-tab-bar-press-handlers.util.ts`), not a patch hunk.
 - **Alternatives:** (1) A large rc-tabs patch replacing its scrolling and visible-range logic —
   most of `TabNavList/index.js`, brittle on any rc-tabs upgrade, and the hiding attempt showed how
   fragile that road is. (2) A bundler alias replacing rc-tabs' `TabNavList` everywhere — global, so
