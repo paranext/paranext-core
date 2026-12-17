@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import type { BoxData, PanelData, TabData } from 'rc-dock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installTabBarPressHandlers } from './platform-dock-layout-middle-click-handlers.util';
+import { installTabBarPressHandlers } from './platform-dock-layout-tab-bar-press-handlers.util';
 
 /**
  * Builds a simplified stand-in for the dock layout's DOM: a `root` holding rc-dock's `.dock-bar`

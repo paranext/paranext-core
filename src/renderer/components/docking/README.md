@@ -269,7 +269,7 @@ Check each of these when upgrading rc-dock or rc-tabs, then run the docking unit
   `cross-window-drop-target.dom-contract.test.tsx`).
 - **Drag arming:** `DragDropDiv` arms a drag only from React `onMouseDown(Capture)` /
   `onTouchStart(Capture)` and checks `drag-ignore` on the pressed element. The press guard in
-  `platform-dock-layout-middle-click-handlers.util.ts` relies on that: its document-capture
+  `platform-dock-layout-tab-bar-press-handlers.util.ts` relies on that: its document-capture
   listeners run before React's root listener, so a press on a tab's close "x" never reaches
   `DragDropDiv`. It is app-side rather than a patch hunk so an upgrade carries one hunk fewer and the
   guard also works on an install whose patch is stale. The guard stops the press at document capture,
