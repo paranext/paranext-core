@@ -10,8 +10,8 @@ import { useSyncExternalStore } from 'react';
 export type Role = 'translator' | 'administrator' | 'consultant' | 'observer';
 
 export const ROLES: readonly { value: Role; label: string }[] = [
-  { value: 'translator', label: 'Translator' },
   { value: 'administrator', label: 'Administrator' },
+  { value: 'translator', label: 'Translator' },
   { value: 'consultant', label: 'Consultant' },
   { value: 'observer', label: 'Observer' },
 ];
