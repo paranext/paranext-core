@@ -275,6 +275,27 @@ function helloRock3Exception(message: string) {
   throw new Error(`Hello Rock3 Exception! ${message}`);
 }
 
+/**
+ * Encrypts and decrypts a test string with `papi.dataProtection`, logging a warning if it fails.
+ *
+ * Runs after activation rather than inside it: on macOS these calls can wait for the user to answer
+ * a keychain password prompt, and activation has a time limit.
+ */
+async function testDataProtection(): Promise<void> {
+  try {
+    const data = 'Hello, third rock!';
+    const isEncryptionAvailable = await papi.dataProtection.isEncryptionAvailable();
+    const dataEncrypted = await papi.dataProtection.encryptString(data);
+    const dataDecrypted = await papi.dataProtection.decryptString(dataEncrypted);
+    if (!isEncryptionAvailable || data === dataEncrypted || data !== dataDecrypted)
+      logger.warn(
+        `Hello Rock3 Data Protection test failed! data = '${data}'. dataEncrypted = '${dataEncrypted}'. dataDecrypted = '${dataDecrypted}'. isEncryptionAvailable = ${isEncryptionAvailable}`,
+      );
+  } catch (e) {
+    logger.warn(`Hello Rock3 Data Protection test failed! ${e}`);
+  }
+}
+
 export async function activate(context: ExecutionActivationContext): Promise<void> {
   logger.debug('Hello rock3 is activating!');
 
@@ -309,19 +330,9 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     );
   }
 
-  // test data protection
-  try {
-    const data = 'Hello, third rock!';
-    const isEncryptionAvailable = await papi.dataProtection.isEncryptionAvailable();
-    const dataEncrypted = await papi.dataProtection.encryptString(data);
-    const dataDecrypted = await papi.dataProtection.decryptString(dataEncrypted);
-    if (!isEncryptionAvailable || data === dataEncrypted || data !== dataDecrypted)
-      logger.warn(
-        `Hello Rock3 Data Protection test failed! data = '${data}'. dataEncrypted = '${dataEncrypted}'. dataDecrypted = '${dataDecrypted}'. isEncryptionAvailable = ${isEncryptionAvailable}`,
-      );
-  } catch (e) {
-    logger.warn(`Hello Rock3 Data Protection test failed! ${e}`);
-  }
+  // Need to start async floating promise that continues after activation
+  // eslint-disable-next-line @typescript-eslint/no-floating-promises
+  testDataProtection();
 
   async function readRawDataForAllProjects(): Promise<string> {
     try {
