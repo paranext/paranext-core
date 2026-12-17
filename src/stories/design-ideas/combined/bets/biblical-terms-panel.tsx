@@ -51,6 +51,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { HighlightPanel } from '../combined-highlight-panel.component';
+import { steppedIndex, useListStepper } from '../combined-list-steps';
 import {
   EditFlyout,
   FilterChoice,
@@ -254,6 +255,9 @@ type TermActionHandlers = {
  * primary colour while the term has comments. The bar keeps the element it was given, so the
  * buttons read the term's comments and the tab's handlers when they render and are clicked.
  */
+/** A bar button's label: hidden, leaving the icon, while the bar is narrow. */
+const BAR_ACTION_LABEL_CLASS_NAME = 'tw:hidden tw:@min-[38rem]:inline';
+
 function TermActions({
   termId,
   handlersRef,
@@ -265,12 +269,17 @@ function TermActions({
   const term = findTerm(termId);
   if (!term) return undefined;
   const commentCount = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, term.verses[0]).length;
+  const commentLabel = commentCount
+    ? fill(STRINGS.comments, { count: commentCount })
+    : STRINGS.addComment;
   return (
     <>
       <Button
         variant="outline"
         size="sm"
         className="tw:h-7 tw:shrink-0"
+        aria-label={commentLabel}
+        title={commentLabel}
         onClick={() => handlersRef.current?.onComments(term)}
       >
         {commentCount ? (
@@ -278,17 +287,18 @@ function TermActions({
         ) : (
           <MessageSquare />
         )}
-        {commentCount ? fill(STRINGS.comments, { count: commentCount }) : STRINGS.addComment}
+        <span className={BAR_ACTION_LABEL_CLASS_NAME}>{commentLabel}</span>
       </Button>
       <Button
         variant="outline"
         size="sm"
         className="tw:h-7 tw:shrink-0"
         title={STRINGS.editRenderingsTooltip}
+        aria-label={STRINGS.edit}
         onClick={() => handlersRef.current?.onEdit(term.id)}
       >
         <Pencil />
-        {STRINGS.edit}
+        <span className={BAR_ACTION_LABEL_CLASS_NAME}>{STRINGS.edit}</span>
       </Button>
     </>
   );
@@ -541,7 +551,8 @@ export function BiblicalTermsPanel() {
   // eslint-disable-next-line no-null/no-null
   const fullScreenListRef = useRef<HTMLDivElement>(null);
   const isWide = useIsWide(rootRef);
-  const [cursorId, setCursorId] = useState(BIBLICAL_TERMS[0].id);
+  // No term is selected until the user picks one.
+  const [cursorId, setCursorId] = useState<string | undefined>(undefined);
   const [editTermId, setEditTermId] = useState<string | undefined>(undefined);
   // A rendering Add rendering took from the occurrences, added in Edit renderings but not saved.
   const [addedRendering, setAddedRendering] = useState<string | undefined>(undefined);
@@ -607,7 +618,7 @@ export function BiblicalTermsPanel() {
         passesRange(term) &&
         (!search || includes(findText(term, snap, findBy).toLowerCase(), search))),
   );
-  const cursorTermId = shown.some((term) => term.id === cursorId) ? cursorId : shown[0]?.id;
+  const cursorTermId = shown.some((term) => term.id === cursorId) ? cursorId : undefined;
   const cursorTerm = BIBLICAL_TERMS.find((term) => term.id === cursorTermId);
 
   /**
@@ -635,7 +646,7 @@ export function BiblicalTermsPanel() {
       selectedMatch:
         selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
       title: (
-        <span className="tw:flex tw:items-baseline tw:gap-1.5">
+        <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-1.5">
           <span className="tw:font-normal">{STRINGS.barTitle}</span>
           <TermTitle termId={termId} />
         </span>
@@ -646,10 +657,17 @@ export function BiblicalTermsPanel() {
     });
   };
 
-  /** The term before or after the selected one in the list, selected and opened. */
+  /**
+   * The term before or after the selected one in the list, selected and opened; with none selected,
+   * the first (↓) or the last (↑).
+   */
   const cursorIndex = shown.findIndex((term) => term.id === cursorTermId);
-  const stepTerm = (by: number) => {
-    const term = shown[cursorIndex + by];
+  const termAfter = (by: 1 | -1) => {
+    const index = steppedIndex(cursorIndex, by, shown.length);
+    return index === undefined ? undefined : shown[index];
+  };
+  const stepTerm = (by: 1 | -1) => {
+    const term = termAfter(by);
     if (!term) return;
     setCursorId(term.id);
     openTerm(term.id);
@@ -657,14 +675,21 @@ export function BiblicalTermsPanel() {
       ?.querySelector(`[data-term-id="${term.id}"]`)
       ?.scrollIntoView({ block: 'nearest' });
   };
+  // Alt+↓ and Alt+↑ step the terms while no term's occurrences show (their bar steps those).
+  useListStepper('combined-biblical-terms-tab', () => listRef.current, stepTerm);
   const termSteps = [
     {
-      by: -1,
+      by: -1 as const,
       label: STRINGS.previousTerm,
       disabledReason: STRINGS.firstTerm,
       icon: <ArrowUp />,
     },
-    { by: 1, label: STRINGS.nextTerm, disabledReason: STRINGS.lastTerm, icon: <ArrowDown /> },
+    {
+      by: 1 as const,
+      label: STRINGS.nextTerm,
+      disabledReason: STRINGS.lastTerm,
+      icon: <ArrowDown />,
+    },
   ];
 
   // An added rendering, a deny or an edited verse changes the occurrences: the highlight follows.
@@ -826,7 +851,7 @@ export function BiblicalTermsPanel() {
               : termSteps.map((step) => ({
                   label: step.label,
                   icon: step.icon,
-                  isDisabled: !shown[cursorIndex + step.by],
+                  isDisabled: !termAfter(step.by),
                   disabledReason: step.disabledReason,
                   onClick: () => stepTerm(step.by),
                 }))
@@ -950,7 +975,7 @@ export function BiblicalTermsPanel() {
             <Table
               aria-label={STRINGS.terms}
               aria-labelledby={undefined}
-              aria-activedescendant={`${idPrefix}${cursorTermId}`}
+              aria-activedescendant={cursorTermId && `${idPrefix}${cursorTermId}`}
               onKeyDown={(event) => handleKeyDown(event, isInFullScreen)}
               className="tw:group/terms"
             >
@@ -987,7 +1012,7 @@ export function BiblicalTermsPanel() {
             role="listbox"
             tabIndex={0}
             aria-label={STRINGS.terms}
-            aria-activedescendant={`${idPrefix}${cursorTermId}`}
+            aria-activedescendant={cursorTermId && `${idPrefix}${cursorTermId}`}
             onKeyDown={(event) => handleKeyDown(event, isInFullScreen)}
             className="tw:group/terms tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
           >

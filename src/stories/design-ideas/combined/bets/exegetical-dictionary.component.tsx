@@ -21,6 +21,7 @@ import {
   type WordLocation,
 } from './exegetical-hebrew.data';
 import { HighlightPanel } from '../combined-highlight-panel.component';
+import { steppedIndex, useListStepper } from '../combined-list-steps';
 import {
   OccurrenceList,
   occurrencesCardId,
@@ -220,7 +221,27 @@ function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
 
 export function ExegeticalDictionaryPanel() {
   const { selectedWord } = useExegeticalState();
-  const { highlight, showProjectText } = useCombinedEditor();
+  const { highlight, showProjectText, showHighlight, verses, lastCardIds } = useCombinedEditor();
+  // Alt+↓ and Alt+↑ highlight the next or previous sense of the entry while no sense's occurrences
+  // show (their bar steps those), from the last one highlighted.
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const entryRef = useRef<HTMLDivElement>(null);
+  useListStepper(
+    'combined-exegetical-dictionary-tab',
+    () => entryRef.current,
+    (by) => {
+      const lemmaId = wordAt(selectedWord)?.lemmaId;
+      if (!lemmaId) return;
+      const last = lastCardIds.exegetical
+        ? parseOccurrencesCardId(lastCardIds.exegetical)
+        : undefined;
+      const at = last?.lemmaId === lemmaId && last.sense !== undefined ? last.sense - 1 : -1;
+      const index = steppedIndex(at, by, LEXICON[lemmaId].senses.length);
+      if (index !== undefined)
+        showHighlight(occurrencesHighlight(lemmaId, index + 1, verses, selectedWord));
+    },
+  );
   // The occurrences the project text highlights, listed in a panel beside it.
   const listed =
     highlight?.owner === 'exegetical' ? parseOccurrencesCardId(highlight.cardId) : undefined;
@@ -237,7 +258,7 @@ export function ExegeticalDictionaryPanel() {
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       {selectedWord && <VerseWords selected={selectedWord} />}
-      <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-3">
+      <div ref={entryRef} className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-3">
         <SelectedWord selected={selectedWord} />
       </div>
       {listed && (

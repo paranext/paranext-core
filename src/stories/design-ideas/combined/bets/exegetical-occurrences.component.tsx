@@ -14,18 +14,17 @@ import {
   chapterOccurrences,
   findPhrase,
   LEXICON,
-  type LexicalEntry,
   SOURCE_VERSES,
   type WordLocation,
 } from './exegetical-hebrew.data';
 import { type OccurrenceScope, setOccurrenceScope, useExegeticalState } from './exegetical-store';
 
 const STRINGS = {
-  title: (entry: LexicalEntry, sense: number | undefined) =>
-    sense === undefined
-      ? `Occurrences of ${entry.lemma} ${entry.transliteration} – all senses`
-      : `Occurrences of ‘${entry.senses[sense - 1]?.gloss}’ – sense ${sense}`,
+  occurrencesForSense: (sense: number) => `Occurrences for sense ${sense}:`,
+  occurrencesForAllSenses: 'Occurrences for all senses',
   barTitle: 'Dictionary:',
+  barSense: (sense: number, gloss: string) => `sense ${sense}: ${gloss}`,
+  barAllSenses: 'all senses',
   scope: 'Occurrences to show',
   chapterScope: `${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}`,
   allScope: 'All books',
@@ -254,16 +253,36 @@ export function parseOccurrencesCardId(
 
 /** The heading of a sense's occurrences, or of all of an entry's senses, over their list. */
 export function occurrencesTitle(lemmaId: string, sense: number | undefined) {
-  return STRINGS.title(LEXICON[lemmaId], sense);
+  if (sense === undefined) return STRINGS.occurrencesForAllSenses;
+  return (
+    <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-1.5">
+      <span>{STRINGS.occurrencesForSense(sense)}</span>
+      <span className="tw:font-serif tw:text-base tw:font-bold">
+        {LEXICON[lemmaId].senses[sense - 1]?.gloss}
+      </span>
+    </span>
+  );
 }
 
-/** The editor bar's title: the entry's lemma. The panel's heading names the sense. */
-function barTitle(lemmaId: string) {
+/**
+ * The editor bar's title: the entry's lemma, then its sense or all senses; narrow, the sense wraps
+ * below the lemma.
+ */
+function barTitle(lemmaId: string, sense: number | undefined) {
+  const entry = LEXICON[lemmaId];
+  const gloss = sense === undefined ? undefined : entry.senses[sense - 1]?.gloss;
   return (
-    <span className="tw:flex tw:items-baseline tw:gap-1.5">
-      <span className="tw:font-normal">{STRINGS.barTitle}</span>
-      <span lang="hbo" dir="rtl" className="tw:font-semibold">
-        {LEXICON[lemmaId].lemma}
+    <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2">
+      <span className="tw:flex tw:items-baseline tw:gap-1.5">
+        <span className="tw:font-normal">{STRINGS.barTitle}</span>
+        <span lang="hbo" dir="rtl" className="tw:font-semibold">
+          {entry.lemma}
+        </span>
+      </span>
+      <span className="tw:font-normal tw:text-muted-foreground">
+        {sense === undefined || gloss === undefined
+          ? STRINGS.barAllSenses
+          : STRINGS.barSense(sense, gloss)}
       </span>
     </span>
   );
@@ -313,7 +332,7 @@ export function occurrencesHighlight(
   return {
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
-    title: barTitle(lemmaId),
+    title: barTitle(lemmaId, sense),
     actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,

@@ -29,10 +29,17 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { useRole } from '../combined-design-options';
 import { useInterfaceMode } from '../combined-interface-mode';
-import { DIFF_STYLE_STRINGS, DiffStyleRadioGroup, useDiffClasses } from '../combined-diff-style';
+import {
+  DIFF_STYLE_STRINGS,
+  DiffStyleRadioGroup,
+  DiffTextOptionItems,
+  useDiffClasses,
+  useDiffTextDisplay,
+} from '../combined-diff-style';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
 import { BarStepButton } from '../combined-project-text.component';
@@ -145,6 +152,7 @@ export function isLatestVersion(state: HistoryState, version: Version) {
 /** Text runs, with removed and added words marked in the window's diff style. */
 export function SegmentsText({ segments }: { segments: readonly Segment[] }) {
   const classes = useDiffClasses();
+  const { show } = useDiffTextDisplay();
   // Each run is keyed by where it starts in the verse.
   let offset = 0;
   return (
@@ -152,16 +160,16 @@ export function SegmentsText({ segments }: { segments: readonly Segment[] }) {
       {segments.map((segment) => {
         const key = offset;
         offset += segment.text.length;
-        if (segment.kind === 'same') return <Fragment key={key}>{segment.text}</Fragment>;
+        if (segment.kind === 'same') return <Fragment key={key}>{show(segment.text)}</Fragment>;
         if (segment.kind === 'added')
           return (
             <ins key={key} className={classes.ins}>
-              {segment.text}
+              {show(segment.text)}
             </ins>
           );
         return (
           <del key={key} className={classes.del}>
-            {segment.text}
+            {show(segment.text)}
           </del>
         );
       })}
@@ -320,6 +328,7 @@ export function useSelectVersion() {
         owner: 'versionHistory',
         cardId: versionId,
         variant: 'history',
+        middle: <FirstRowDate versionId={versionId} onFitChange={setIsBarDateInFirstRow} />,
         title: <VersionBarTitle versionId={versionId} />,
         actions: <VersionBarActions versionId={versionId} />,
         content: <PanelScopeChangeText versionId={versionId} />,
@@ -751,6 +760,7 @@ function ViewOptionsMenu({ isLayoutShown = false }: { isLayoutShown?: boolean })
         >
           {STRINGS.hideUnchanged}
         </DropdownMenuCheckboxItem>
+        <DiffTextOptionItems />
         <DropdownMenuSeparator />
         <DropdownMenuLabel>{DIFF_STYLE_STRINGS.displayChangesAs}</DropdownMenuLabel>
         <DiffStyleRadioGroup />
@@ -768,10 +778,13 @@ function HeaderVersion({
   versionId,
   span,
   isNameShown,
+  isDateHidden = false,
 }: {
   versionId: string;
   span: ViewSpan;
   isNameShown: boolean;
+  /** Whether the date and the person are left out, shown on the first row by {@link FirstRowDate}. */
+  isDateHidden?: boolean;
 }) {
   const history = useHistoryState();
   const version = findVersion(history, versionId);
@@ -781,13 +794,15 @@ function HeaderVersion({
     : STRINGS.earlierVersion;
   return (
     <div className="tw:@container">
-      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
-        <h2 className="tw:font-semibold tw:tabular-nums">{formatWhen(version.time)}</h2>
-        <span className="tw:flex tw:items-center tw:gap-1.5">
-          <PersonDot user={version.user} />
-          {version.user}
-        </span>
-      </div>
+      {!isDateHidden && (
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
+          <h2 className="tw:font-semibold tw:tabular-nums">{formatWhen(version.time)}</h2>
+          <span className="tw:flex tw:items-center tw:gap-1.5">
+            <PersonDot user={version.user} />
+            {version.user}
+          </span>
+        </div>
+      )}
       {isNameShown && version.name && (
         <p
           className="tw:font-semibold tw:break-words tw:@max-[22rem]:line-clamp-2"
@@ -807,10 +822,114 @@ function HeaderVersion({
   );
 }
 
+/** A version's date and person on one line, as the first row of a history header shows them. */
+function VersionDateAndPerson({ version }: { version: Version }) {
+  return (
+    <div className="tw:flex tw:items-center tw:gap-x-2 tw:whitespace-nowrap">
+      <h2 className="tw:font-semibold tw:tabular-nums">{formatWhen(version.time)}</h2>
+      <span className="tw:flex tw:items-center tw:gap-1.5">
+        <PersonDot user={version.user} />
+        {version.user}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The space between Close (or Back to the list) and the actions on a history header's first row.
+ * The version's date and person move up into it only while the longest date and person of every
+ * version in the history would fit, so stepping between versions never moves them back and forth.
+ * Measured again whenever the space changes size; `onFitChange` tells the header to leave them out
+ * below. Expects the actions to be its next sibling: if they have wrapped onto a line of their own,
+ * the date stays below.
+ */
+function FirstRowDate({
+  versionId,
+  onFitChange,
+}: {
+  versionId: string;
+  onFitChange: (isInFirstRow: boolean) => void;
+}) {
+  const history = useHistoryState();
+  const version = findVersion(history, versionId);
+  // React refs passed to DOM elements must be initialized with null, not undefined.
+  // eslint-disable-next-line no-null/no-null
+  const slotRef = useRef<HTMLDivElement>(null);
+  // Likewise for the measuring element.
+  // eslint-disable-next-line no-null/no-null
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [isFitting, setIsFitting] = useState(false);
+
+  useEffect(() => {
+    const slot = slotRef.current;
+    const measure = measureRef.current;
+    if (!slot || !measure) return undefined;
+    const check = () => {
+      const longest = Math.max(
+        0,
+        ...Array.from(measure.children, (child) => child.getBoundingClientRect().width),
+      );
+      const slotBox = slot.getBoundingClientRect();
+      const actionsBox = slot.nextElementSibling?.getBoundingClientRect();
+      const centre = (box: DOMRect) => box.top + box.height / 2;
+      const isOnActionsLine = !actionsBox || Math.abs(centre(actionsBox) - centre(slotBox)) < 8;
+      setIsFitting(longest > 0 && longest <= slot.clientWidth && isOnActionsLine);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, [history.versions]);
+
+  useEffect(() => onFitChange(isFitting), [isFitting, onFitChange]);
+  useEffect(() => () => onFitChange(false), [onFitChange]);
+
+  return (
+    <div ref={slotRef} className="tw:relative tw:flex tw:min-w-0 tw:flex-1 tw:overflow-hidden">
+      {/* Every version's date and person, unseen, for the widest of them. */}
+      <div
+        ref={measureRef}
+        aria-hidden
+        className="tw:invisible tw:absolute tw:start-0 tw:top-0 tw:flex tw:w-max tw:flex-col tw:items-start"
+      >
+        {history.versions.map((each) => (
+          <VersionDateAndPerson key={each.id} version={each} />
+        ))}
+      </div>
+      {isFitting && version && <VersionDateAndPerson version={version} />}
+    </div>
+  );
+}
+
+/** Whether Simple's bar over the text shows the date and person on its first row. */
+let isBarDateInFirstRow = false;
+const barDateListeners = new Set<() => void>();
+
+function setIsBarDateInFirstRow(next: boolean) {
+  if (next === isBarDateInFirstRow) return;
+  isBarDateInFirstRow = next;
+  barDateListeners.forEach((listener) => listener());
+}
+
+function subscribeToBarDate(listener: () => void) {
+  barDateListeners.add(listener);
+  return () => {
+    barDateListeners.delete(listener);
+  };
+}
+
 /** Simple's bar over the project text, under Close and its actions: the version and its steps. */
 function VersionBarTitle({ versionId }: { versionId: string }) {
   const { panelScope } = useHistoryState();
-  return <HeaderVersion versionId={versionId} span={panelScope} isNameShown={false} />;
+  const isDateHidden = useSyncExternalStore(subscribeToBarDate, () => isBarDateInFirstRow);
+  return (
+    <HeaderVersion
+      versionId={versionId}
+      span={panelScope}
+      isNameShown={false}
+      isDateHidden={isDateHidden}
+    />
+  );
 }
 
 /** The actions on the first row of Simple's bar over the project text. */
@@ -826,6 +945,7 @@ function VersionBarActions({ versionId }: { versionId: string }) {
 export function VersionDetail({ versionId }: { versionId: string | undefined }) {
   const history = useHistoryState();
   const layout = useDiffLayout();
+  const [isDateInFirstRow, setIsDateInFirstRow] = useState(false);
   const version = findVersion(history, versionId);
   if (!version || !versionId)
     return <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.pickVersion}</p>;
@@ -841,9 +961,15 @@ export function VersionDetail({ versionId }: { versionId: string | undefined }) 
           >
             {STRINGS.backToList}
           </Button>
+          <FirstRowDate versionId={versionId} onFitChange={setIsDateInFirstRow} />
           <HeaderActions versionId={versionId} scope={scope} isLayoutShown />
         </div>
-        <HeaderVersion versionId={versionId} span="book" isNameShown />
+        <HeaderVersion
+          versionId={versionId}
+          span="book"
+          isNameShown
+          isDateHidden={isDateInFirstRow}
+        />
       </header>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
         <VersionChangeText versionId={versionId} span="book" layout={layout} />
@@ -1110,6 +1236,7 @@ export function VersionChangeText({
     return () => observer.disconnect();
   }, []);
   const isSideBySide = layout === 'sideBySide' && hasRoom && viewModeOf(history) === 'change';
+  const textDisplay = useDiffTextDisplay();
 
   // Follow the editor's reference: bring its verse into view (a change step, a version link or the
   // title bar).
@@ -1141,7 +1268,7 @@ export function VersionChangeText({
       ref={textRef}
       className={`tw:mx-auto tw:w-full ${
         isSideBySide ? 'tw:max-w-[64rem]' : 'tw:max-w-[42rem]'
-      } tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7`}
+      } tw:px-6 tw:py-4 ${textDisplay.fontClass} ${textDisplay.breakClass} tw:text-base tw:leading-7`}
     >
       {view.otherBook ? (
         <OtherBookText

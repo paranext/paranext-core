@@ -17,8 +17,9 @@ import {
   MessageSquarePlus,
   X,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { requestComments } from '../combined-comments.store';
+import { steppedIndex, useListStepper } from '../combined-list-steps';
 import {
   cardSelectionClassName,
   type EditorLocation,
@@ -351,8 +352,30 @@ function CheckRow({ entry }: { entry: CheckEntry }) {
  */
 export function VerseOverviewSections({ location }: { location: EditorLocation }) {
   const overview = useVerseOverview();
-  const { toggle } = useOpenVerseEntry(overview.checkingStore);
+  const { toggle, open } = useOpenVerseEntry(overview.checkingStore);
   const { stage, isFiltered, sections } = overview;
+  // Alt+↓ and Alt+↑ open the next or previous entry while none shows in the editor (its bar steps
+  // them then), from the last one opened.
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const listRef = useRef<HTMLDivElement>(null);
+  const lastEntryKey = useRef<string | undefined>(undefined);
+  useListStepper(
+    VERSE_OVERVIEW_TAB_ID,
+    () => listRef.current,
+    (by) => {
+      const { entries } = overview;
+      const at = entries.findIndex((entry) => entry.key === lastEntryKey.current);
+      const index = steppedIndex(at, by, entries.length);
+      if (index === undefined) return;
+      lastEntryKey.current = entries[index].key;
+      open(entries[index]);
+    },
+  );
+  const toggleEntry = (entry: VerseEntry) => {
+    lastEntryKey.current = entry.key;
+    toggle(entry);
+  };
   const stageName = isFiltered ? stage?.name : undefined;
 
   const renderEntry = (entry: VerseEntry) => {
@@ -362,7 +385,7 @@ export function VerseOverviewSections({ location }: { location: EditorLocation }
     else if (entry.kind === 'comment') row = <CommentRow entry={entry} />;
     else row = <CheckRow entry={entry} />;
     return (
-      <EntryButton key={entry.key} entry={entry} onToggle={toggle}>
+      <EntryButton key={entry.key} entry={entry} onToggle={toggleEntry}>
         {row}
       </EntryButton>
     );
@@ -371,7 +394,7 @@ export function VerseOverviewSections({ location }: { location: EditorLocation }
   return (
     <>
       {stage && <StageFilterRow stageName={stage.name} isFiltered={isFiltered} />}
-      <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">
+      <div ref={listRef} className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">
         {sections.map((section) => (
           <OverviewSection
             key={`${section.id}-${isFiltered}`}

@@ -27,9 +27,10 @@ import {
   TooltipProvider,
 } from 'platform-bible-react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, History, Info, Maximize2, X } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useRef } from 'react';
+import { type KeyboardEvent, useEffect, useId, useRef } from 'react';
 import { TAB_GROUP_RESOURCES } from '@renderer/components/docking/dock-tab-group.util';
 import { SIMPLE_PANEL_ID_RESOURCES } from '@renderer/components/docking/simple-layout.data';
+import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { type CurrentAppShellTab, toRcDockTab } from '../../../platform/current-app-shell';
 import type { CombinedBet } from '../combined-bet.model';
 import { FULL_APP_DIALOG_OVERLAY_CLASS_NAME } from '../combined-full-app-dialog';
@@ -383,6 +384,17 @@ function useVersionList({
       block: 'nearest',
     });
   };
+  // Alt+↓ and Alt+↑ select the older or newer version while the list shows and no change has its
+  // own bar over the text (which steps the changes then).
+  const stepperId = useId();
+  useListStepper(
+    `combined-version-history-${stepperId}`,
+    () => listRef.current,
+    (by) => {
+      const index = steppedIndex(selectedIndex, by, listed.length);
+      if (index !== undefined) step(listed[index]);
+    },
+  );
   // Newer is up the list; with nothing selected, Older opens the newest version.
   const stepButtons = [
     <StepButton

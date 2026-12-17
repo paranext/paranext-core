@@ -62,6 +62,7 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
+import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { COMBINED_BOOK } from '../combined-text.data';
 import {
   ConflictSummary,
@@ -1425,6 +1426,22 @@ function CommentsListPanel() {
     // Only on mount; later selections scroll from where they are made.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Alt+↓ and Alt+↑ select the next or previous comment while none shows in the editor (its bar
+  // steps them then), as a click on it does.
+  useListStepper(
+    COMMENTS_TAB_ID,
+    () => listElement.current,
+    (by) => {
+      if (!view) return;
+      const selectedId = view.selectedThread?.id ?? view.selectedElsewhereId;
+      const at = view.listed.findIndex((thread) => thread.id === selectedId);
+      const index = steppedIndex(at, by, view.listed.length);
+      const target = index === undefined ? undefined : view.listed[index];
+      if (!target) return;
+      view.toggleSelect(target, false);
+      scrollListTo(target.id);
+    },
+  );
   if (!view) return undefined;
   const {
     filter,

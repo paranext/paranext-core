@@ -1,10 +1,31 @@
 /**
- * How changed words show in every diff of the combined window — a comment's conflict, Find's
- * Replace preview and Version history — as one setting, so the same change reads the same
- * everywhere. Changing it in any of their menus changes it for all of them, and it is kept for the
- * next visit.
+ * How every diff of the combined window shows, as one set of view options, so the same change reads
+ * the same everywhere: the style of changed words ("Display changes as"), the layout, a monospace
+ * font and invisible characters. Changing an option in any diff's menu changes it for all of them,
+ * and the options are kept for the next visit.
+ *
+ * The places that show a diff and read these options:
+ *
+ * - Comments: a conflict comment's changes (`DiffText` and the ⋮ `DiffOptions` menu in
+ *   `bets/comments-thread.tsx`, used in the list and in `bets/comments-thread-dialog.tsx`). Style,
+ *   monospace and invisible characters; its two-column view is fixed by where it shows (the comment
+ *   window), so it ignores the layout.
+ * - Find's Replace preview: each result's change (`bets/find.bet.tsx`, menu in
+ *   `bets/find-view-options.tsx`). All options; the layout is Arrow, Inline or Block.
+ * - Version history: a version's change (`SegmentsText`, `VersionChangeText` and the ⋮
+ *   `ViewOptionsMenu` in `bets/version-history-editor.tsx`). All options; its layout reads Block as
+ *   Side by side and Arrow as Inline.
+ *
+ * Any new place that shows a diff must read these options (`useDiffViewOptions`, `useDiffClasses`,
+ * `useDiffTextDisplay`) and offer them in its menu with the shared pieces here
+ * (`DiffStyleRadioGroup` under "Display changes as", `DiffTextOptionItems`), and be added to this
+ * list.
  */
-import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from 'platform-bible-react';
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from 'platform-bible-react';
 import { useSyncExternalStore } from 'react';
 
 export type DiffStyle = 'blueGray' | 'greenRed' | 'underlineStrike' | 'underlineSuper';
@@ -41,26 +62,81 @@ export const DIFF_STYLE_STRINGS = {
   displayChangesAs: 'Display changes as',
   old: 'old',
   new: 'new',
+  monospace: 'Monospace',
+  monospaceDescription: 'Use fixed-width font',
+  showInvisible: 'Show invisible characters',
+  showInvisibleDescription: 'Show symbols for whitespace',
 };
 
-const STORAGE_KEY = 'combined-designs.diffStyle';
-const DEFAULT_STYLE: DiffStyle = 'greenRed';
+/**
+ * How a change is laid out: `'arrow'` the removed words, an arrow, then the added ones; `'inline'`
+ * one text with both marked; `'block'` the earlier and the new wording apart (two lines in Find,
+ * two columns in Version history).
+ */
+export type DiffLayout = 'arrow' | 'inline' | 'block';
+
+export type DiffViewOptions = {
+  style: DiffStyle;
+  layout: DiffLayout;
+  isMonospace: boolean;
+  isInvisibleShown: boolean;
+};
+
+const DIFF_VIEW_OPTION_KEYS: readonly (keyof DiffViewOptions)[] = [
+  'style',
+  'layout',
+  'isMonospace',
+  'isInvisibleShown',
+];
+
+const STORAGE_KEY = 'combined-designs.diffViewOptions';
+/** Where the style and Version history's layout were kept before they joined these options. */
+const EARLIER_STYLE_KEY = 'combined-designs.diffStyle';
+const EARLIER_HISTORY_LAYOUT_KEY = 'combined-designs.historyDiffLayout';
+
+const DEFAULT_OPTIONS: DiffViewOptions = {
+  style: 'greenRed',
+  layout: 'inline',
+  isMonospace: false,
+  isInvisibleShown: false,
+};
 
 function isDiffStyle(value: unknown): value is DiffStyle {
-  return DIFF_STYLES.some((style) => style.id === value);
+  return DIFF_STYLES.some((option) => option.id === value);
 }
 
-function readStoredStyle(): DiffStyle {
+function isDiffLayout(value: unknown): value is DiffLayout {
+  return value === 'arrow' || value === 'inline' || value === 'block';
+}
+
+function readStoredOptions(): DiffViewOptions {
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    return isDiffStyle(stored) ? stored : DEFAULT_STYLE;
+    const stored: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
+    if (stored && typeof stored === 'object') {
+      const record: Partial<Record<keyof DiffViewOptions, unknown>> = stored;
+      return {
+        style: isDiffStyle(record.style) ? record.style : DEFAULT_OPTIONS.style,
+        layout: isDiffLayout(record.layout) ? record.layout : DEFAULT_OPTIONS.layout,
+        isMonospace: record.isMonospace === true,
+        isInvisibleShown: record.isInvisibleShown === true,
+      };
+    }
+    const earlierStyle = window.localStorage.getItem(EARLIER_STYLE_KEY);
+    const isEarlierSideBySide =
+      window.localStorage.getItem(EARLIER_HISTORY_LAYOUT_KEY) === 'sideBySide';
+    return {
+      ...DEFAULT_OPTIONS,
+      style: isDiffStyle(earlierStyle) ? earlierStyle : DEFAULT_OPTIONS.style,
+      layout: isEarlierSideBySide ? 'block' : DEFAULT_OPTIONS.layout,
+    };
   } catch {
-    // Storage can be unavailable (a sandboxed frame); the default style is used then.
-    return DEFAULT_STYLE;
+    // Storage can be unavailable (a sandboxed frame), or hold something unreadable; the defaults
+    // are used then.
+    return DEFAULT_OPTIONS;
   }
 }
 
-let style: DiffStyle = readStoredStyle();
+let options: DiffViewOptions = readStoredOptions();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -70,19 +146,70 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function useDiffStyle(): DiffStyle {
-  return useSyncExternalStore(subscribe, () => style);
+export function useDiffViewOptions(): DiffViewOptions {
+  return useSyncExternalStore(subscribe, () => options);
 }
 
-export function setDiffStyle(next: DiffStyle) {
-  if (next === style) return;
-  style = next;
+export function setDiffViewOptions(patch: Partial<DiffViewOptions>) {
+  const next = { ...options, ...patch };
+  if (DIFF_VIEW_OPTION_KEYS.every((key) => next[key] === options[key])) return;
+  options = next;
   try {
-    window.localStorage.setItem(STORAGE_KEY, next);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Without storage the choice still holds until the page reloads.
   }
   listeners.forEach((listener) => listener());
+}
+
+export function useDiffStyle(): DiffStyle {
+  return useDiffViewOptions().style;
+}
+
+export function setDiffStyle(next: DiffStyle) {
+  setDiffViewOptions({ style: next });
+}
+
+/** Symbols for whitespace and invisible characters, as the real Find shows them. */
+const INVISIBLE_CHARACTER_SYMBOLS: Record<string, string> = {
+  '\u0020': '·',
+  '\u00a0': '[Nbsp]',
+  '\u200b': '‹ZW›',
+  '\u200c': '‹ZWN›',
+  '\u200d': '‹ZWJ›',
+  '\u200e': '‹LRM›',
+  '\u200f': '‹RLM›',
+  '\u2060': '‹WJ›',
+  '\u202f': '·',
+  '\u2009': '·',
+  '\u200a': '·',
+  '\u2002': '·',
+  '\u2003': '·',
+  '\u3000': '·',
+};
+// An alternation rather than a character class: the joiners would combine with their neighbours
+// inside a class.
+const INVISIBLE_CHARACTER_PATTERN = new RegExp(
+  Object.keys(INVISIBLE_CHARACTER_SYMBOLS).join('|'),
+  'g',
+);
+
+export function withInvisibleCharacters(text: string): string {
+  return text.replace(INVISIBLE_CHARACTER_PATTERN, (char) => INVISIBLE_CHARACTER_SYMBOLS[char]);
+}
+
+/**
+ * What the font and the invisible-characters options do to a diff's text: `show` turns its text
+ * into what to render, `fontClass` replaces the text's own font class, and `breakClass` lets a line
+ * without spaces (once they show as `·`) still wrap.
+ */
+export function useDiffTextDisplay(defaultFontClass = 'tw:font-serif') {
+  const { isMonospace, isInvisibleShown } = useDiffViewOptions();
+  return {
+    show: (text: string) => (isInvisibleShown ? withInvisibleCharacters(text) : text),
+    fontClass: isMonospace ? 'tw:font-mono' : defaultFontClass,
+    breakClass: isInvisibleShown ? 'tw:break-all' : '',
+  };
 }
 
 /** The classes for added and removed words in the style chosen now. */
@@ -111,5 +238,28 @@ export function DiffStyleRadioGroup() {
         </DropdownMenuRadioItem>
       ))}
     </DropdownMenuRadioGroup>
+  );
+}
+
+/** Monospace and Show invisible characters as checkbox items for a dropdown menu. */
+export function DiffTextOptionItems() {
+  const { isMonospace, isInvisibleShown } = useDiffViewOptions();
+  return (
+    <>
+      <DropdownMenuCheckboxItem
+        checked={isMonospace}
+        title={DIFF_STYLE_STRINGS.monospaceDescription}
+        onCheckedChange={(checked) => setDiffViewOptions({ isMonospace: checked === true })}
+      >
+        {DIFF_STYLE_STRINGS.monospace}
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem
+        checked={isInvisibleShown}
+        title={DIFF_STYLE_STRINGS.showInvisibleDescription}
+        onCheckedChange={(checked) => setDiffViewOptions({ isInvisibleShown: checked === true })}
+      >
+        {DIFF_STYLE_STRINGS.showInvisible}
+      </DropdownMenuCheckboxItem>
+    </>
   );
 }

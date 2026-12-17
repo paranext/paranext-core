@@ -49,14 +49,12 @@ export function HighlightPanel({
   title: ReactNode;
   /** Controls for the panel's content, on a row under its bar. */
   actions?: ReactNode;
-  /**
-   * Ends the highlight, as Close in the editor's bar does: the ✕ at the end of the panel's bar and
-   * Escape in the panel call it.
-   */
+  /** Ends the highlight, as Close in the editor's bar does: Escape in the panel calls it. */
   onClose: () => void;
   children: ReactNode;
 }) {
-  const { highlightPanelSlot } = useCombinedEditor();
+  const { highlightPanelSlot, isHighlightPanelClosed, setHighlightPanelClosed } =
+    useCombinedEditor();
   // The slot sits in a row with the text; the row is the width the share is of.
   const editorWidth = useWidth(highlightPanelSlot?.parentElement ?? undefined);
   const [share, setShare] = useState(DEFAULT_SHARE);
@@ -64,7 +62,8 @@ export function HighlightPanel({
     ? Math.min(Math.max(share * editorWidth, MIN_PX), MAX_SHARE * editorWidth)
     : MIN_PX;
 
-  if (!highlightPanelSlot) return undefined;
+  // Its ✕ closes only the panel; the highlight's bar title opens it again.
+  if (!highlightPanelSlot || isHighlightPanelClosed) return undefined;
 
   const startResize = (event: PointerEvent<HTMLDivElement>) => {
     const row = highlightPanelSlot.parentElement;
@@ -114,7 +113,7 @@ export function HighlightPanel({
           className="tw:size-7 tw:shrink-0"
           aria-label={STRINGS.close}
           title={STRINGS.close}
-          onClick={onClose}
+          onClick={() => setHighlightPanelClosed(true)}
         >
           <X className="tw:size-4" />
         </Button>

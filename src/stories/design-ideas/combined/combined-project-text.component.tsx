@@ -55,8 +55,6 @@ const STRINGS = {
   previousMatch: 'Previous occurrence',
   nextMatch: 'Next occurrence',
   matchPosition: '{index} of {count}',
-  matchCount: '{count} occurrences',
-  oneMatch: '1 occurrence',
   close: 'Close',
   onlyGenesis: 'This sample project has text only in Genesis and Exodus.',
   paragraphStyle: (marker: string, styleName: string | undefined) =>
@@ -616,17 +614,20 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         )}
         {currentPlace && (
           <>
-            <div
-              aria-hidden
-              data-current-paragraph-ring
-              className="tw:pointer-events-none tw:absolute tw:rounded-md tw:ring-2 tw:ring-primary"
-              style={{
-                top: currentPlace.top - RING_PADDING.block,
-                left: currentPlace.left - RING_PADDING.inline,
-                width: currentPlace.width + 2 * RING_PADDING.inline,
-                height: currentPlace.height + 2 * RING_PADDING.block,
-              }}
-            />
+            {/* Only in the plain project text: a highlight's bar means another view holds it. */}
+            {!highlight && (
+              <div
+                aria-hidden
+                data-current-paragraph-ring
+                className="tw:pointer-events-none tw:absolute tw:rounded-md tw:ring-2 tw:ring-primary"
+                style={{
+                  top: currentPlace.top - RING_PADDING.block,
+                  left: currentPlace.left - RING_PADDING.inline,
+                  width: currentPlace.width + 2 * RING_PADDING.inline,
+                  height: currentPlace.height + 2 * RING_PADDING.block,
+                }}
+              />
+            )}
             <div
               className="tw:absolute tw:end-1 tw:flex tw:h-7 tw:items-center"
               style={{ top: currentPlace.verseTop }}
@@ -683,7 +684,7 @@ const STEP_SHORTCUT = {
 
 /**
  * The text between a bar's buttons as a ghost button that brings the tab it came from forward, e.g.
- * the Find tab from "3 of 12".
+ * the Find tab from "Results for", and opens a highlight's list of matches again if it was closed.
  */
 export function BarTitleButton({
   tab,
@@ -694,14 +695,18 @@ export function BarTitleButton({
   className?: string;
   children: ReactNode;
 }) {
-  const { activateTab } = useCombinedEditor();
+  const { activateTab, isHighlightPanelClosed, setHighlightPanelClosed } = useCombinedEditor();
   return (
     <Button
       variant="ghost"
       size="sm"
       title={`Open ${tab.label}`}
       className={`tw:h-auto tw:min-h-7 tw:min-w-0 tw:flex-1 tw:justify-start tw:px-2 tw:py-0.5 tw:text-start tw:font-normal tw:whitespace-normal ${className}`}
-      onClick={() => activateTab(tab.tabId)}
+      onClick={() => {
+        activateTab(tab.tabId);
+        // A highlight whose list of matches was closed shows it again.
+        if (isHighlightPanelClosed) setHighlightPanelClosed(false);
+      }}
     >
       {children}
     </Button>
@@ -746,8 +751,9 @@ export function BarStepButton({
       event.preventDefault();
       onClickRef.current();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    // Capture: a focused dock tab header stops arrow keys from bubbling to the window.
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isDisabled, shortcut.key]);
 
   const tooltip = `${label} (${shortcut.label})`;
@@ -857,7 +863,8 @@ function MatchSteps() {
     if (selected !== undefined) next = (selected + by + count) % count;
     selectHighlightMatch(next);
   };
-  let position = count === 1 ? STRINGS.oneMatch : STRINGS.matchCount.replace('{count}', `${count}`);
+  // With none selected, only how many there are.
+  let position = `${count}`;
   if (selected !== undefined)
     position = STRINGS.matchPosition
       .replace('{index}', `${selected + 1}`)
@@ -880,6 +887,7 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
       <header className={HISTORY_BAR_CLASS_NAME}>
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
           <BarEndButton ends={ends} />
+          {bar.middle}
           <div className="tw:ms-auto tw:flex tw:min-w-0 tw:items-center tw:gap-1">
             {bar.actions}
           </div>

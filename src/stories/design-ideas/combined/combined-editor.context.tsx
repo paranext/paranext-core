@@ -128,6 +128,11 @@ export type EditorBar = {
    * are left to the title.
    */
   variant?: 'history';
+  /**
+   * With `variant` `'history'`: what goes between Close and the actions on the first row. It is
+   * given the row's leftover space (it does not push the actions onto a new line).
+   */
+  middle?: ReactNode;
 };
 
 /** Other content replaces the project text until closed. */
@@ -236,6 +241,12 @@ type CombinedEditorState = {
   highlightPanelSlot: HTMLElement | undefined;
   /** Registers {@link CombinedEditorState.highlightPanelSlot}; the editor calls it. */
   setHighlightPanelSlot: (element: HTMLElement | null) => void;
+  /**
+   * Whether the highlight's list of matches is closed while the highlight stays: its ✕ closes it,
+   * its bar's title opens it again, and a new highlight opens with it.
+   */
+  isHighlightPanelClosed: boolean;
+  setHighlightPanelClosed: (isClosed: boolean) => void;
   /**
    * Back to plain project text: ends the focus, the takeover or the highlight, keeping the card as
    * the last one.
@@ -505,6 +516,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
   const [focus, setFocus] = useState<EditorFocus | undefined>(undefined);
   const [takeover, setTakeover] = useState<EditorTakeover | undefined>(undefined);
   const [highlight, setHighlight] = useState<EditorHighlight | undefined>(undefined);
+  const [isHighlightPanelClosed, setHighlightPanelClosed] = useState(false);
   const [lastCardIds, setLastCardIds] = useState<Partial<Record<BetId, string>>>({});
   const [textDecorations, setAllTextDecorations] = useState<
     Partial<Record<BetId, readonly TextDecoration[]>>
@@ -577,6 +589,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setFocus(undefined);
       setTakeover(undefined);
       setHighlight(next);
+      if (highlight?.owner !== next.owner || highlight.cardId !== next.cardId)
+        setHighlightPanelClosed(false);
       // The same card again is an update, as when its matches change: the editor stays put unless
       // the selected match changes.
       const isUpdate = highlight?.owner === next.owner && highlight.cardId === next.cardId;
@@ -648,6 +662,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       selectHighlightMatch,
       highlightPanelSlot,
       setHighlightPanelSlot,
+      isHighlightPanelClosed,
+      setHighlightPanelClosed,
       showProjectText,
       endFocus,
       hideFocusAnnotation,
@@ -684,6 +700,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       selectHighlightMatch,
       highlightPanelSlot,
       setHighlightPanelSlot,
+      isHighlightPanelClosed,
+      setHighlightPanelClosed,
       showProjectText,
       endFocus,
       hideFocusAnnotation,
@@ -755,8 +773,9 @@ export function useCardSelection(owner: BetId, cardId: string): CardSelection {
 /**
  * Background for a card's or row's selection state. Active: a primary tint; a `'row'` (an item of a
  * straight list with no space between its items) also gets a primary bar on its start edge, as
- * Version history marks its selected version. Last: a muted background only, so it is findable
- * again without looking selected.
+ * Version history marks its selected version; it keeps its background under the pointer, also on a
+ * button with its own hover. Last: a muted background only, so it is findable again without looking
+ * selected.
  */
 export function cardSelectionClassName(
   selection: CardSelection,
@@ -764,8 +783,8 @@ export function cardSelectionClassName(
 ): string {
   if (selection === 'active')
     return shape === 'row'
-      ? 'tw:relative tw:bg-primary/10 tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
-      : 'tw:bg-primary/10';
+      ? 'tw:relative tw:bg-primary/10 tw:hover:bg-primary/10! tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
+      : 'tw:bg-primary/10 tw:hover:bg-primary/10!';
   if (selection === 'last') return 'tw:bg-muted';
   return '';
 }

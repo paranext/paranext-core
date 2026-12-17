@@ -34,6 +34,7 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
+import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import { basicCheckName, type CheckingResult } from './checking-assistant-results.data';
 import {
@@ -355,6 +356,22 @@ function CheckingAssistantPanel() {
     ? lists.shown.filter((result) => isOpenResult(state, result.id))
     : lists.shown;
 
+  // Alt+↓ and Alt+↑ open the next or previous result while none shows in the editor (its bar steps
+  // them then), from the last one opened.
+  const { open } = useCheckingSelection(store);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const listRef = useRef<HTMLDivElement>(null);
+  useListStepper(
+    CHECKING_ASSISTANT_TAB_ID,
+    () => listRef.current,
+    (by) => {
+      const at = inList.findIndex((result) => result.id === lastCardId);
+      const index = steppedIndex(at, by, inList.length);
+      if (index !== undefined) open(inList[index]);
+    },
+  );
+
   const toggleKind = (kind: CheckingResult['kind']) =>
     store.update((current) => ({
       ...current,
@@ -474,7 +491,7 @@ function CheckingAssistantPanel() {
           </Button>
         </div>
       </div>
-      <div className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:p-2">
+      <div ref={listRef} className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:p-2">
         <SetupStatusLine
           store={store}
           isClosed={isSetupMessageClosed}

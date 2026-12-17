@@ -59,7 +59,13 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { DIFF_STYLE_STRINGS, DiffStyleRadioGroup, useDiffClasses } from '../combined-diff-style';
+import {
+  DIFF_STYLE_STRINGS,
+  DiffStyleRadioGroup,
+  DiffTextOptionItems,
+  useDiffClasses,
+  useDiffTextDisplay,
+} from '../combined-diff-style';
 import { useCombinedEditor } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
 import {
@@ -855,6 +861,8 @@ export function DiffOptions() {
         <DropdownMenuContent collisionPadding={8} align="start">
           <DropdownMenuLabel>{DIFF_STYLE_STRINGS.displayChangesAs}</DropdownMenuLabel>
           <DiffStyleRadioGroup />
+          <DropdownMenuSeparator />
+          <DiffTextOptionItems />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -873,9 +881,10 @@ export function DiffText({
   side?: 'before' | 'after';
 }) {
   const classes = useDiffClasses();
+  const { show, fontClass, breakClass } = useDiffTextDisplay();
   let offset = 0;
   return (
-    <p className="tw:font-serif tw:text-sm tw:leading-6">
+    <p className={`${fontClass} ${breakClass} tw:text-sm tw:leading-6`}>
       {wordDiff(before, after)
         .filter(
           (part) =>
@@ -888,16 +897,16 @@ export function DiffText({
           // Each part's offset in the joined parts is unique, so it keys the part.
           const key = `${part.kind}-${offset}`;
           offset += part.text.length;
-          if (part.kind === 'same') return <span key={key}>{part.text}</span>;
+          if (part.kind === 'same') return <span key={key}>{show(part.text)}</span>;
           if (part.kind === 'ins')
             return (
               <ins key={key} className={classes.ins}>
-                {part.text}
+                {show(part.text)}
               </ins>
             );
           return (
             <del key={key} className={classes.del}>
-              {part.text}
+              {show(part.text)}
             </del>
           );
         })}

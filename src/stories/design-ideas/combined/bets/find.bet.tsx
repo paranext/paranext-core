@@ -24,16 +24,17 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { ArrowRight, Info, Replace, ReplaceAll, TextSearch, X } from 'lucide-react';
+import { ArrowRight, Info, Minus, Plus, Replace, ReplaceAll, TextSearch, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
-import { useDiffClasses } from '../combined-diff-style';
+import { useDiffViewOptions } from '../combined-diff-style';
 import {
   type CardSelection,
   cardSelectionClassName,
   type HighlightMatch,
   useCombinedEditor,
 } from '../combined-editor.context';
+import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { COMBINED_BOOK, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
   FindFiltersPopover,
@@ -42,6 +43,8 @@ import {
   scopeLabel,
   type SearchTextType,
 } from './find-options';
+import { FindViewOptionsMenu } from './find-view-options';
+import { DiffText } from './comments-thread';
 import {
   applyReplacements,
   type FindMatch,
@@ -132,52 +135,92 @@ function FindMark({ children }: { children: ReactNode }) {
   );
 }
 
+/** The match in context, marked, with a verse number where it crosses into the next verse. */
+function ResultSnippet({ verses, match }: { verses: readonly string[]; match: FindMatch }) {
+  const first = match.parts[0];
+  const last = match.parts[match.parts.length - 1];
+  const firstText = verses[first.verse - 1];
+  const lastText = verses[last.verse - 1];
+  return (
+    <p className="tw:font-serif tw:text-sm tw:leading-6">
+      {wordsBefore(firstText.slice(0, first.start))}
+      {match.parts.map((part, index) => (
+        <span key={part.verse}>
+          {index > 0 && (
+            <>
+              {' '}
+              <sup className="tw:text-xs tw:text-muted-foreground">{part.verse}</sup>
+            </>
+          )}
+          <FindMark>{verses[part.verse - 1].slice(part.start, part.end)}</FindMark>
+        </span>
+      ))}
+      {wordsAfter(lastText.slice(last.end))}
+    </p>
+  );
+}
+
+/** Where an empty replacement deletes the match, as the real Find marks it. */
+function DeletionBar() {
+  return (
+    <span
+      aria-hidden
+      className="tw:inline-block tw:h-[1lh] tw:w-0.5 tw:shrink-0 tw:bg-destructive tw:align-middle"
+    />
+  );
+}
+
 /**
- * The match in context, with a verse number where it crosses into the next verse. In Replace mode
- * the match shows struck through, followed by what Replace would put in its place.
+ * What Replace would change in a result, as a diff in the window's shared view options: Arrow (the
+ * found words → the replacement, over the match in context), Inline (one text with both marked) or
+ * Block (the earlier and the new wording on two lines).
  */
-function ResultSnippet({
+function ReplacePreview({
   verses,
   match,
   replacement,
 }: {
   verses: readonly string[];
   match: FindMatch;
-  replacement?: string;
+  replacement: string;
 }) {
+  const { layout } = useDiffViewOptions();
   const first = match.parts[0];
   const last = match.parts[match.parts.length - 1];
-  const firstText = verses[first.verse - 1];
-  const lastText = verses[last.verse - 1];
-  // The Replace preview marks words as every diff in the window does.
-  const diffClasses = useDiffClasses();
-  return (
-    <p className="tw:font-serif tw:text-sm tw:leading-6">
-      {wordsBefore(firstText.slice(0, first.start))}
-      {match.parts.map((part, index) => {
-        const text = verses[part.verse - 1].slice(part.start, part.end);
-        return (
-          <span key={part.verse}>
-            {index > 0 && (
-              <>
-                {' '}
-                <sup className="tw:text-xs tw:text-muted-foreground">{part.verse}</sup>
-              </>
-            )}
-            {replacement === undefined ? (
-              <FindMark>{text}</FindMark>
-            ) : (
-              <del className={diffClasses.del}>{text}</del>
-            )}
-          </span>
-        );
-      })}
-      {replacement !== undefined && replacement !== '' && (
-        <ins className={diffClasses.ins}>{replacement}</ins>
-      )}
-      {wordsAfter(lastText.slice(last.end))}
-    </p>
-  );
+  const before = wordsBefore(verses[first.verse - 1].slice(0, first.start));
+  const after = wordsAfter(verses[last.verse - 1].slice(last.end));
+  const earlier = `${before}${match.text}${after}`;
+  const changed = `${before}${replacement}${after}`;
+
+  if (layout === 'arrow')
+    return (
+      <div className="tw:space-y-1">
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
+          <DiffText before={match.text} after={replacement} side="before" />
+          <ArrowRight className="tw:size-3 tw:shrink-0 tw:rtl:rotate-180" />
+          {replacement ? (
+            <DiffText before={match.text} after={replacement} side="after" />
+          ) : (
+            <DeletionBar />
+          )}
+        </div>
+        <ResultSnippet verses={verses} match={match} />
+      </div>
+    );
+  if (layout === 'block')
+    return (
+      <div className="tw:space-y-0.5">
+        <div className="tw:flex tw:items-baseline tw:gap-1">
+          <Minus className="tw:size-3 tw:shrink-0 tw:text-muted-foreground" />
+          <DiffText before={earlier} after={changed} side="before" />
+        </div>
+        <div className="tw:flex tw:items-baseline tw:gap-1">
+          <Plus className="tw:size-3 tw:shrink-0" />
+          <DiffText before={earlier} after={changed} side="after" />
+        </div>
+      </div>
+    );
+  return <DiffText before={earlier} after={changed} />;
 }
 
 function FindResultCard({
@@ -214,7 +257,11 @@ function FindResultCard({
       <div className="tw:mb-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
         {verseRef(first, last)}
       </div>
-      <ResultSnippet verses={verses} match={match} replacement={replacement} />
+      {replacement === undefined ? (
+        <ResultSnippet verses={verses} match={match} />
+      ) : (
+        <ReplacePreview verses={verses} match={match} replacement={replacement} />
+      )}
     </button>
   );
 }
@@ -472,6 +519,21 @@ function CombinedFindPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const resultsRef = useRef<HTMLDivElement>(null);
+  // Alt+↓ and Alt+↑ show the next or previous result while the results are not highlighted (the
+  // bar steps them then), from the last one selected.
+  useListStepper(
+    FIND_TAB_ID,
+    () => resultsRef.current,
+    (by) => {
+      const at = matches.findIndex((match) => match.cardId === lastResultId);
+      const index = steppedIndex(at, by, matches.length);
+      if (index !== undefined) showResults(matches, verses, index);
+    },
+  );
+
   const select = (match: FindMatch) => {
     const index = matches.indexOf(match);
     if (isHighlightShowing && index === activeIndex) showProjectText();
@@ -557,6 +619,7 @@ function CombinedFindPanel() {
             searchTextType={searchTextType}
             onSearchTextTypeChange={setSearchTextType}
           />
+          <FindViewOptionsMenu />
         </div>
         {mode === 'replace' && (
           <>
@@ -632,7 +695,10 @@ function CombinedFindPanel() {
           )}
         </div>
       </div>
-      <div className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:px-3 tw:pb-3">
+      <div
+        ref={resultsRef}
+        className="tw:min-h-0 tw:flex-1 tw:space-y-2 tw:overflow-y-auto tw:px-3 tw:pb-3"
+      >
         {matches.length === 0 ? (
           <p className="tw:py-8 tw:text-center tw:text-sm tw:font-light tw:text-muted-foreground">
             {emptyMessage}
@@ -644,11 +710,7 @@ function CombinedFindPanel() {
               verses={verses}
               match={match}
               selection={selectionOf(match, index)}
-              replacement={
-                mode === 'replace' && (replaceTerm || preserveCase)
-                  ? replacementFor(match, replaceOptions)
-                  : undefined
-              }
+              replacement={mode === 'replace' ? replacementFor(match, replaceOptions) : undefined}
               onSelect={select}
             />
           ))
@@ -673,8 +735,10 @@ export const findBet: CombinedBet = {
     'verse boundary (try “dass wat wen happen. God wen call”) marks both verses. Previous result and Next ' +
     'result in the bar at the top of the project editor step through the results, and the tab’s ' +
     'list follows. ' +
-    'Switch to Replace for a replace field and Preserve case; the results preview each ' +
-    'replacement. Replace sits in the bar over the project text, next to Previous and Next result, ' +
+    'Switch to Replace for a replace field and Preserve case; each result shows its change as a ' +
+    'diff. The ⋮ at the end of the search row holds the view options — Layout (Arrow, Inline, ' +
+    'Block), Monospace, Show invisible characters and Display changes as — shared with the diffs ' +
+    'in Comments and Version history. Replace sits in the bar over the project text, next to Previous and Next result, ' +
     'and replaces the selected result, then moves on to the next. Replace all, in the tab, asks ' +
     'for confirmation first. The filters button holds ' +
     'the real Find’s options — match content in, match boundaries, match case, whitespace ' +

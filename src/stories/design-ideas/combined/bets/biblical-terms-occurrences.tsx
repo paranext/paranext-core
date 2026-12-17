@@ -90,7 +90,8 @@ export function TermTitle({ termId }: { termId: string }) {
   const term = findTerm(termId);
   if (!term) return undefined;
   return (
-    <span className="tw:flex tw:items-baseline tw:gap-2">
+    // Narrow, the gloss wraps below the term.
+    <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2">
       <span lang="hbo" dir="rtl" className="tw:font-semibold">
         {term.lemma}
       </span>
