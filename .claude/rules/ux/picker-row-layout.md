@@ -61,8 +61,10 @@ name and a narrow container — either alone can pass. jsdom tests are fine for 
 but assert the sizing classes, not a child index: an index is the same whether or not the reserved
 slot has any width.
 
-The hover label is split the same way, and for the same reason: jsdom sees every cell as unclipped,
-so it can pin "no label when the text fits" and nothing else. Whether the label appears when the
-text really is cut off needs a browser story (`RowHoverLabelsAppearOnlyWhenClipped` in
-`project-picker.stories.tsx`) — and assert both a clipped and an unclipped cell there, since a
-label that never appears and one that always appears each satisfy half the pair.
+The hover label needs both layers too. Left alone, jsdom sees every cell as unclipped, so pin the
+gate in jsdom by stubbing `scrollWidth`/`clientWidth` (see `while a column is clipped` in
+`project-picker.component.test.tsx`, which also drives a fake `ResizeObserver`); that runs in CI.
+Then confirm against real layout with a browser story (`RowHoverLabelsAppearOnlyWhenClipped` in
+`project-picker.stories.tsx`), which is what shows the measured element is the one that clips. In
+both, assert a clipped and an unclipped cell together, since a label that never appears and one
+that always appears each satisfy half the pair.

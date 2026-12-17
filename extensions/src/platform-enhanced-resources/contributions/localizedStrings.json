@@ -352,14 +352,23 @@
     "%enhancedResources_mediaViewer_zoomLevelAnnouncement%": {
       "notes": "ARIA-live announcement of the current zoom level. {percent} is the zoom percentage (100 = 1x)."
     },
+    "%enhancedResources_mediaViewer_close%": {
+      "notes": "Screen-reader name and hover tooltip of the X button that closes the MediaViewer dialog."
+    },
     "%enhancedResources_articleViewer_title%": {
       "notes": "DrawerTitle text for the ArticleViewer overlay (also the screen-reader fallback when no article is loaded)."
+    },
+    "%enhancedResources_articleViewer_close%": {
+      "notes": "Screen-reader name and hover tooltip of the X button that closes the ArticleViewer dialog."
     },
     "%enhancedResources_semanticDomain_title%": {
       "notes": "DrawerTitle text for the SemanticDomainViewer overlay."
     },
     "%enhancedResources_semanticDomain_description%": {
       "notes": "Screen-reader description for the SemanticDomainViewer drawer. Announces the drawer's purpose."
+    },
+    "%enhancedResources_semanticDomain_close%": {
+      "notes": "Screen-reader name and hover tooltip of the X button that closes the SemanticDomainViewer dialog."
     },
     "%enhancedResources_marbleGuide_title%": {
       "notes": "Title of the 'Getting started in Enhanced Resources' guide dialog. Mirrors PT9 string MarbleGuideForm_1."
@@ -590,9 +599,12 @@
       "%enhancedResources_mediaViewer_zoomOut%": "Zoom out",
       "%enhancedResources_mediaViewer_imageAlt%": "Image: {title}",
       "%enhancedResources_mediaViewer_zoomLevelAnnouncement%": "Zoom: {percent}%",
+      "%enhancedResources_mediaViewer_close%": "Close",
       "%enhancedResources_articleViewer_title%": "Article",
+      "%enhancedResources_articleViewer_close%": "Close",
       "%enhancedResources_semanticDomain_title%": "Semantic domains",
       "%enhancedResources_semanticDomain_description%": "Browse the semantic-domain hierarchy and the dictionary entries that belong to the focused domain.",
+      "%enhancedResources_semanticDomain_close%": "Close",
       "%enhancedResources_marbleGuide_title%": "Getting started in enhanced resources",
       "%enhancedResources_marbleGuide_description%": "Tutorial explaining word highlighting colors, research tab icons, and basic navigation in enhanced resources.",
       "%enhancedResources_marbleGuide_overview%": "An enhanced resource is a resource text in which many words and phrases have been linked, word-by-word, to the original Hebrew and Greek texts. These words and phrases have research material linked to them.",
@@ -632,7 +644,10 @@
       "%enhancedResources_ribbon_updateAvailable_downloadDisabled%": "Descargar ahora (deshabilitado)",
       "%enhancedResources_ribbon_imageWarning_title%": "Solo imagenes en miniatura",
       "%enhancedResources_ribbon_imageWarning_description%": "Solo las imagenes en miniatura estan instaladas. La descarga de imagenes estara disponible en una version futura.",
-      "%enhancedResources_footnotesPane_zoomAreaLabel%": "Notas al pie"
+      "%enhancedResources_footnotesPane_zoomAreaLabel%": "Notas al pie",
+      "%enhancedResources_mediaViewer_close%": "Cerrar",
+      "%enhancedResources_articleViewer_close%": "Cerrar",
+      "%enhancedResources_semanticDomain_close%": "Cerrar"
     }
   }
 }

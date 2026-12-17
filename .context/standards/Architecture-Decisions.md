@@ -9387,17 +9387,22 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   would make every picker row a tooltip trigger, which is what the native `title` was chosen to
   avoid, and the two mechanisms are not the problem once both are gated on the same condition.
   **Promote `useTruncationTitle` into `platform-bible-react` beside `useTruncationTooltip`** —
-  deferred until a second consumer wants it; one caller does not settle the shape of a shared hook.
+  deferred. The tab title in `platform-tab-title.component.tsx` already measures its own clipping
+  the same way (`scrollWidth > clientWidth`, re-measured by a `ResizeObserver`) and is the next
+  candidate to share it, but the two do not yet agree on a shape: the tab title holds its element
+  through a callback ref because that element remounts, which a `useRef` keyed on the text would
+  not re-observe. Settle that before extracting the hook.
   **Leave the `title` unconditional** — rejected: a tooltip that repeats the text under the pointer
   is noise on every row in the list, and it is the majority case.
-- **Consequences:** jsdom reports `scrollWidth` and `clientWidth` as `0`, so it sees every cell as
-  unclipped and can only pin the "no label when it fits" half. The other half needs real layout and
-  lives in the `RowHoverLabelsAppearOnlyWhenClipped` story in `project-picker.stories.tsx`, beside
-  the `LongNamesDoNotScrollHorizontally*` pair — which, as that file records, runs when someone
-  opens Storybook rather than on every push. A regression that made the label unconditional again
-  would therefore go unseen by CI; the jsdom half is what stands between it and a review.
+- **Consequences:** jsdom reports `scrollWidth` and `clientWidth` as `0`, so on its own it sees
+  every cell as unclipped. The jsdom suite therefore stubs those widths to pin both halves of the
+  gate, and its resize re-measure, in CI (`while a column is clipped` in
+  `project-picker.component.test.tsx`). What a stub cannot show is whether the measured element is
+  the one that really clips; that takes real layout, and lives in the
+  `RowHoverLabelsAppearOnlyWhenClipped` story in `project-picker.stories.tsx`, beside the
+  `LongNamesDoNotScrollHorizontally*` pair — which, as that file records, runs when someone opens
+  Storybook rather than on every push.
 - **Source:** PT-4675 item 3, deferred from PT-4551.
-
 
 ## adr-picker-row-truncates-never-scrolls: A picker row truncates and starts its short name at the leading edge; it never scrolls horizontally
 

@@ -318,3 +318,21 @@ describe.each(TEXT_CHANGED_TOAST_KEYS)('text-changed toast %s', (key) => {
     placeholders.forEach((placeholder) => expect(metadata[key]?.notes).toContain(placeholder));
   });
 });
+
+/** The screen-reader names and tooltips of the X buttons that close this extension's dialogs. */
+const DIALOG_CLOSE_BUTTON_STRING_KEYS = [
+  '%manageBooks_createEsther_closeButton%',
+  '%manageBooks_dialog_close%',
+  '%markersChecklist_settings_close%',
+];
+
+describe.each(DIALOG_CLOSE_BUTTON_STRING_KEYS)('dialog close button %s', (key) => {
+  it('has an English string', () => {
+    expect(localizedStrings.en[key]).toBeTruthy();
+  });
+
+  it('has a Spanish string that differs from English', () => {
+    expect(localizedStrings.es[key]).toBeTruthy();
+    expect(localizedStrings.es[key]).not.toBe(localizedStrings.en[key]);
+  });
+});

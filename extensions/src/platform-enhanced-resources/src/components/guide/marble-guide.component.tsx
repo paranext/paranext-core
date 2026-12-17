@@ -310,6 +310,7 @@ export function MarbleGuide({
       <DialogContent
         className="tw:flex tw:max-h-[80vh] tw:flex-col tw:gap-0 tw:p-0 tw:sm:w-[80vw] tw:sm:max-w-3xl"
         data-testid="marble-guide"
+        closeButtonLabel={closeLabel}
       >
         <DialogHeader className="tw:border-b tw:border-border tw:px-6 tw:py-4">
           <DialogTitle data-testid="marble-guide-title">{titleLabel}</DialogTitle>

@@ -194,11 +194,27 @@ export const LongNamesDoNotScrollHorizontally: Story = {
  * content inside the meta decorator's fixed-width shell, since a story-level decorator nests inside
  * that one rather than replacing it.
  */
+export const LongNamesDoNotScrollHorizontallyWhenNarrow: Story = {
+  decorators: [
+    (Story) => (
+      <div className="tw:flex tw:min-h-0 tw:w-[320px] tw:flex-col">
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    currentProject: undefined,
+    recentProjects: [],
+    allProjects: [LONG_NAME_PROJECT, WEB, KJV],
+  },
+  play: async ({ canvasElement }) => expectNoHorizontalScroll(canvasElement),
+};
+
 /**
- * Invariant 4 of `.claude/rules/ux/picker-row-layout.md` has two halves, and jsdom can only see
- * one. A cell carries its full text as a native `title` exactly while that text is clipped: the
- * jsdom suite pins the "not clipped, so no label" half, because jsdom reports every cell as
- * unclipped. Deciding the other half needs real layout, which only this story has.
+ * Invariant 4 of `.claude/rules/ux/picker-row-layout.md`: a cell carries its full text as a native
+ * `title` exactly while that text is clipped. The jsdom suite pins both halves against stubbed
+ * widths, since jsdom does no layout; this story checks them against real layout, which is what
+ * tells whether the cell that gets measured is the one that actually clips.
  *
  * Both rows in one story on purpose — a `title` that never appears and a `title` that always
  * appears each satisfy one of these assertions, and only the pair rules out both.
@@ -224,20 +240,4 @@ export const RowHoverLabelsAppearOnlyWhenClipped: Story = {
     // Comfortably inside the same column at this story's width, so it is the unclipped control.
     expect(await canvas.findByText(WEB_FULL_NAME)).not.toHaveAttribute('title');
   },
-};
-
-export const LongNamesDoNotScrollHorizontallyWhenNarrow: Story = {
-  decorators: [
-    (Story) => (
-      <div className="tw:flex tw:min-h-0 tw:w-[320px] tw:flex-col">
-        <Story />
-      </div>
-    ),
-  ],
-  args: {
-    currentProject: undefined,
-    recentProjects: [],
-    allProjects: [LONG_NAME_PROJECT, WEB, KJV],
-  },
-  play: async ({ canvasElement }) => expectNoHorizontalScroll(canvasElement),
 };

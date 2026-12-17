@@ -34,6 +34,7 @@ export const MARKER_SETTINGS_STRING_KEYS = Object.freeze([
   '%markersChecklist_settings_markerFilterHelp%',
   '%markersChecklist_settings_ok%',
   '%markersChecklist_settings_cancel%',
+  '%markersChecklist_settings_close%',
   '%markersChecklist_errorInvalidMarkerPair%',
   '%markersChecklist_settings_helpIconAriaLabel%',
 ] as const);
@@ -261,7 +262,7 @@ export function MarkerSettingsDialog({
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         className="tw:max-w-md"
-        // Localize the screen-reader close-button label injected by `DialogContent`.
+        closeButtonLabel={getLocalizedString('%markersChecklist_settings_close%')}
         aria-label={getLocalizedString('%markersChecklist_settings_title%')}
       >
         <DialogHeader>

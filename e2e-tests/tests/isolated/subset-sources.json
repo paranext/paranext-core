@@ -101,6 +101,35 @@
       "src/main/services/web-view.service-router.ts"
     ]
   },
+  "dialog-close-button": {
+    "main": ["lib/platform-bible-react/src/components/shadcn-ui/dialog.tsx"],
+    "incidental": ["lib/platform-bible-react/src/components/shadcn-ui/tooltip.tsx"]
+  },
+  "dialog-close-button/enhanced-resources-guide.spec.ts": {
+    "main": [
+      "extensions/src/platform-enhanced-resources/src/components/guide/marble-guide.component.tsx"
+    ],
+    "incidental": [
+      "extensions/src/platform-enhanced-resources/src/web-views/enhanced-resource.web-view.tsx",
+      "extensions/src/platform-enhanced-resources/src/lib/use-enhanced-resources-proxy.ts",
+      "extensions/src/platform-enhanced-resources/src/main.ts"
+    ]
+  },
+  "dialog-close-button/platform-scripture-dialogs.spec.ts": {
+    "main": [
+      "extensions/src/platform-scripture/src/components/marker-settings-dialog.component.tsx",
+      "extensions/src/platform-scripture/src/manage-books-dialog/delete-confirm-prompt.component.tsx",
+      "extensions/src/platform-scripture/src/manage-books-dialog/manage-books-dialog.types.ts"
+    ],
+    "incidental": [
+      "extensions/src/platform-scripture/src/manage-books-dialog/manage-books-dialog.component.tsx",
+      "extensions/src/platform-scripture/src/manage-books-dialog/manage-books-sidebar.component.tsx",
+      "extensions/src/platform-scripture/src/manage-books-dialog/book-grid.component.tsx",
+      "extensions/src/platform-scripture/src/manage-books.web-view.tsx",
+      "extensions/src/platform-scripture/src/checklist.web-view.tsx",
+      "extensions/src/platform-scripture/src/components/checklist.component.tsx"
+    ]
+  },
   "docking": {
     "main": [
       "src/renderer/components/docking/",

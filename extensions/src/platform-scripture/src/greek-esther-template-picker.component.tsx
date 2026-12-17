@@ -50,6 +50,7 @@ export const GREEK_ESTHER_TEMPLATE_PICKER_STRING_KEYS = Object.freeze([
   '%manageBooks_createEsther_modernScholars%',
   '%manageBooks_createEsther_okButton%',
   '%manageBooks_createEsther_cancelButton%',
+  '%manageBooks_createEsther_closeButton%',
   '%manageBooks_createEsther_radioGroupAriaLabel%',
 ] as const);
 
@@ -93,6 +94,7 @@ const ENGLISH_FALLBACKS: Record<GreekEstherTemplatePickerLocalizedStringKey, str
   '%manageBooks_createEsther_modernScholars%': 'Modern Scholars — additional chapters A through F',
   '%manageBooks_createEsther_okButton%': 'Choose',
   '%manageBooks_createEsther_cancelButton%': 'Cancel',
+  '%manageBooks_createEsther_closeButton%': 'Close',
   '%manageBooks_createEsther_radioGroupAriaLabel%': 'Greek Esther template options',
 };
 
@@ -132,7 +134,10 @@ export function GreekEstherTemplatePicker({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="tw:max-w-md">
+      <DialogContent
+        className="tw:max-w-md"
+        closeButtonLabel={t('%manageBooks_createEsther_closeButton%')}
+      >
         <DialogHeader>
           <DialogTitle>{t('%manageBooks_createEsther_dialogTitle%')}</DialogTitle>
           <DialogDescription>{t('%manageBooks_createEsther_dialogDescription%')}</DialogDescription>

@@ -2083,6 +2083,7 @@ export declare const SCOPE_SELECTOR_STRING_KEYS: readonly [
 	"%webView_scope_selector_ok%",
 	"%webView_scope_selector_cancel%",
 	"%webView_scope_selector_navigate%",
+	"%webView_scope_selector_close%",
 	"%webView_book_selector_books_selected%",
 	"%webView_book_selector_select_books%",
 	"%webView_book_selector_search_books%",
@@ -3665,10 +3666,11 @@ type DialogContentProps = React$1.ComponentProps<typeof DialogPrimitive.Content>
 	overlayStyle?: React$1.CSSProperties;
 	showCloseButton?: boolean;
 	/**
-	 * Screen-reader name for the close button. Pass a localized string; the default is English, so a
-	 * dialog that leaves it unset ships an untranslated label.
+	 * The close button's screen-reader name and tooltip text. Pass a localized string; the default is
+	 * English, so a dialog that leaves it unset ships an untranslated label.
 	 *
 	 * @default 'Close'
+	 * @experimental This prop is unstable and may change or disappear without notice
 	 */
 	closeButtonLabel?: string;
 };
@@ -3700,6 +3702,7 @@ export declare function DialogFooter({ className, showCloseButton, closeButtonLa
 	 * a dialog that leaves it unset ships an untranslated label.
 	 *
 	 * @default 'Close'
+	 * @experimental This prop is unstable and may change or disappear without notice
 	 */
 	closeButtonLabel?: string;
 }): import("react/jsx-runtime").JSX.Element;

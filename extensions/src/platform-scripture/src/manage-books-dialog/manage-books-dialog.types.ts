@@ -208,6 +208,7 @@ export const MANAGE_BOOKS_TITLE_WITH_PROJECT_KEY = '%manageBooks_dialog_titleWit
 export const MANAGE_BOOKS_DIALOG_STRING_KEYS = Object.freeze([
   // Header & dialog frame
   '%manageBooks_dialog_title%',
+  '%manageBooks_dialog_close%',
   '%manageBooks_header_projectLabel%',
   '%manageBooks_header_subtitle%',
   '%manageBooks_header_subtitleNoVersification%',

@@ -263,9 +263,9 @@ describe('ScopeSelector — range mode', () => {
     const dialog = await screen.findByRole('dialog');
     // The dialog renders an X close button (DialogContent's built-in close). Click it to
     // simulate the Esc / outside-click path through `onOpenChange(false)` →
-    // `handleDialogOpenChange(false)`. We use getByRole on the close button which carries
-    // an sr-only "Close" label from shadcn's DialogContent.
-    const closeBtn = within(dialog).getByRole('button', { name: /close/i });
+    // `handleDialogOpenChange(false)`. The close button is named by the
+    // `%webView_scope_selector_close%` string, which these tests leave unresolved.
+    const closeBtn = within(dialog).getByRole('button', { name: /scope_selector_close/i });
     await user.click(closeBtn);
     expect(onScopeChange).not.toHaveBeenCalled();
     expect(onRangeStartChange).not.toHaveBeenCalled();
@@ -297,7 +297,7 @@ describe('ScopeSelector — range mode', () => {
     await user.click(getByRole('combobox'));
     await user.click(await screen.findByText(/scope_selector_choose_books/i));
     const dialog = await screen.findByRole('dialog');
-    const closeBtn = within(dialog).getByRole('button', { name: /close/i });
+    const closeBtn = within(dialog).getByRole('button', { name: /scope_selector_close/i });
     await user.click(closeBtn);
     expect(onScopeChange).not.toHaveBeenCalled();
     expect(onSelectedBookIdsChange).not.toHaveBeenCalled();

@@ -526,6 +526,7 @@
   "%overlay_couldNotStart%": "{%product_name%} no pudo conectarse con el resto de la aplicación. Si esto sigue ocurriendo, cierre y vuelva a abrir {%product_name%}.",
   "%overlay_couldNotStartReload%": "Recargar",
   "%overlay_couldNotStartTitle%": "No se pudo iniciar",
+  "%overlay_dialog_close%": "Cerrar",
   "%overlay_dialog_title_alert%": "Alerta",
   "%overlay_dialog_title_confirm%": "Confirmar",
   "%overlay_dialog_title_dialog%": "Diálogo",
@@ -908,6 +909,7 @@
   "%webView_openProjectSettings_2%": "Configuración del proyecto",
   "%webView_project%": "Proyecto",
   "%webView_projectAssignmentsAndProgress%": "Asignaciones y progreso",
+  "%webView_scope_selector_close%": "Cerrar",
   "%webView_title_type_formatString%": "{type} {defaultTitle}",
   "%window_label_empty%": "Ventana vacía",
   "%wordList%": "Lista de palabras"

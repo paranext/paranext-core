@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { ComponentProps } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import {
   Dialog,
@@ -16,6 +17,7 @@ import {
   Z_INDEX_NESTED_MODAL,
   Z_INDEX_NESTED_MODAL_BACKDROP,
 } from '@/components/z-index';
+import { queryVisibleTooltips } from '@/components/shadcn-ui/tooltip.test-utils';
 
 /**
  * `DialogOverlay` sets its `zIndex` inline, and inline styles beat classes — so `overlayClassName`
@@ -71,7 +73,29 @@ describe('DialogContent overlay styling', () => {
  * `closeButtonLabel` unset therefore ships an untranslated label, so the default is a real part of
  * the contract rather than a placeholder — it is what every consumer that forgets the prop gets.
  */
+/** Radix's popper positioning needs a ResizeObserver, which jsdom does not ship. */
+function stubResizeObserver() {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      // jsdom stub: intentionally no `this` usage
+      // eslint-disable-next-line @typescript-eslint/class-methods-use-this
+      observe() {}
+      // jsdom stub: intentionally no `this` usage
+      // eslint-disable-next-line @typescript-eslint/class-methods-use-this
+      unobserve() {}
+      // jsdom stub: intentionally no `this` usage
+      // eslint-disable-next-line @typescript-eslint/class-methods-use-this
+      disconnect() {}
+    },
+  );
+}
+
 describe('dialog close button labelling', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('names DialogContent close button with the caller supplied label', () => {
     render(
       <Dialog open>
@@ -98,6 +122,49 @@ describe('dialog close button labelling', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  // The close button is icon-only, so for a sighted pointer user the tooltip is its only label.
+  it('shows the DialogContent close label as a tooltip on hover', async () => {
+    stubResizeObserver();
+    render(
+      <Dialog open>
+        <DialogContent closeButtonLabel="Cerrar">
+          <DialogTitle>Title</DialogTitle>
+          <DialogDescription>Description</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    await userEvent.hover(screen.getByRole('button', { name: 'Cerrar' }));
+
+    await waitFor(() => {
+      const tooltips = queryVisibleTooltips();
+      expect(tooltips).toHaveLength(1);
+      expect(tooltips[0]).toHaveTextContent('Cerrar');
+    });
+  });
+
+  // The dialog focuses this button as it opens when nothing else is focusable, and a tooltip opened
+  // by that focus would show "Close" on every such dialog before the user has done anything.
+  it('does not open the close tooltip from the focus the dialog gives it on opening', async () => {
+    stubResizeObserver();
+    render(
+      <Dialog open>
+        <DialogContent closeButtonLabel="Cerrar">
+          <DialogTitle>Title</DialogTitle>
+          <DialogDescription>Description</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    // The control: the button really did take the opening focus, so the guard is what is tested.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cerrar' })).toHaveFocus());
+    // Long enough for a focus-opened tooltip (delay 0) to have rendered.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(queryVisibleTooltips()).toHaveLength(0);
   });
 
   // `DialogFooter`'s close button carries the same string as visible text rather than as
