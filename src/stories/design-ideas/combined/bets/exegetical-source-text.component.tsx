@@ -525,13 +525,18 @@ export function SourceViewItems({ options }: { options: SourceViewOptions }) {
           size="sm"
           variant="outline"
           aria-label={STRINGS.layout}
+          className="tw:w-full"
           value={options.layout}
           onValueChange={(value) => {
             if (value === 'sideBySide' || value === 'inline') options.setLayout(value);
           }}
         >
-          <ToggleGroupItem value="sideBySide">{STRINGS.sideBySide}</ToggleGroupItem>
-          <ToggleGroupItem value="inline">{STRINGS.inline}</ToggleGroupItem>
+          <ToggleGroupItem value="sideBySide" className="tw:flex-1">
+            {STRINGS.sideBySide}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="inline" className="tw:flex-1">
+            {STRINGS.inline}
+          </ToggleGroupItem>
         </ToggleGroup>
       </div>
       <DropdownMenuSeparator />
@@ -574,7 +579,13 @@ type ExegeticalSourceTextPanelProps = {
    * The panel's own ⋮ View options: the column's entries around the source text's, then Copyright
    * information. Undefined when the column carries the menu itself (as tabs).
    */
-  menu?: { topItems: ReactNode; bottomItems: ReactNode; onCopyright: () => void };
+  menu?: {
+    topItems: ReactNode;
+    bottomItems: ReactNode;
+    onCopyright: () => void;
+    /** Kept by the column, so the menu stays open when a layout switch moves it here. */
+    menuOpen: { open: boolean; onOpenChange: (open: boolean) => void };
+  };
 };
 
 export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTextPanelProps) {
@@ -642,7 +653,7 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
           </DropdownMenuContent>
         </DropdownMenu>
         {menu && (
-          <DropdownMenu>
+          <DropdownMenu open={menu.menuOpen.open} onOpenChange={menu.menuOpen.onOpenChange}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"

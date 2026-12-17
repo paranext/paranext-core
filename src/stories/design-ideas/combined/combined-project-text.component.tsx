@@ -17,7 +17,7 @@ import {
   ContextMenuTrigger,
   TooltipProvider,
 } from 'platform-bible-react';
-import { ArrowDown, ArrowLeft, ArrowUp, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -52,11 +52,11 @@ import {
 } from './combined-editor.context';
 
 const STRINGS = {
-  backToText: 'Back to text',
   previousMatch: 'Previous occurrence',
   nextMatch: 'Next occurrence',
   matchPosition: '{index} of {count}',
   matchCount: '{count} occurrences',
+  oneMatch: '1 occurrence',
   close: 'Close',
   onlyGenesis: 'This sample project has text only in Genesis and Exodus.',
   paragraphStyle: (marker: string, styleName: string | undefined) =>
@@ -708,6 +708,7 @@ export function BarStepButton({
   isDisabled = false,
   disabledReason,
   onClick,
+  look = 'arrow',
 }: {
   direction: 'previous' | 'next';
   label: string;
@@ -715,6 +716,8 @@ export function BarStepButton({
   /** Why the button is disabled, shown as its tooltip while it is. */
   disabledReason?: string;
   onClick: () => void;
+  /** `'chevron'`: a ghost icon-only button with a chevron, as the version history's header has. */
+  look?: 'arrow' | 'chevron';
 }) {
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
@@ -739,7 +742,8 @@ export function BarStepButton({
   const tooltip = `${label} (${shortcut.label})`;
   // The bar holds a title and actions too: the label shows only where the bar is wide (56rem).
   const text = <span className="tw:hidden tw:@min-[56rem]:inline">{label}</span>;
-  const Icon = direction === 'previous' ? ArrowUp : ArrowDown;
+  let Icon = direction === 'previous' ? ArrowUp : ArrowDown;
+  if (look === 'chevron') Icon = direction === 'previous' ? ChevronUp : ChevronDown;
   return (
     // A disabled button gets no pointer events, so the span carries the tooltip then.
     <span
@@ -748,9 +752,9 @@ export function BarStepButton({
       title={isDisabled ? (disabledReason ?? label) : undefined}
     >
       <Button
-        variant="outline"
-        size="sm"
-        className="tw:h-7 tw:shrink-0"
+        variant={look === 'chevron' ? 'ghost' : 'outline'}
+        size={look === 'chevron' ? 'icon' : 'sm'}
+        className={look === 'chevron' ? 'tw:h-8 tw:w-7 tw:shrink-0' : 'tw:h-7 tw:shrink-0'}
         aria-label={label}
         aria-keyshortcuts={`Alt+${shortcut.key}`}
         title={tooltip}
@@ -758,44 +762,26 @@ export function BarStepButton({
         onClick={onClick}
       >
         <Icon />
-        {text}
+        {look === 'arrow' && text}
       </Button>
     </span>
   );
 }
 
 /**
- * The button at the very start of the editor bar, by what it ends:
- *
- * - `'takeover'`: "← Back to text", a primary button, for content that covers the text;
- * - `'highlight'`: "Close", a primary text-only button, for a highlight over the text;
- * - `'focus'`: "✕ Close", a ghost button that ends the focus only.
- *
- * The first two end the takeover or highlight and any focus. An icon button's text hides when the
- * bar is narrow, leaving the icon.
+ * The button at the very start of the editor bar: "Close", a primary text-only button, whatever it
+ * ends. A takeover's or a highlight's ends it (and any focus), bringing back the project text; a
+ * focus's ends the focus only.
  */
 function BarEndButton({ ends }: { ends: 'takeover' | 'highlight' | 'focus' }) {
   const { showProjectText, endFocus } = useCombinedEditor();
-  if (ends === 'highlight')
-    return (
-      <Button size="sm" className="tw:h-7 tw:shrink-0 tw:px-3" onClick={showProjectText}>
-        {STRINGS.close}
-      </Button>
-    );
-  const isTakeover = ends === 'takeover';
-  const label = isTakeover ? STRINGS.backToText : STRINGS.close;
-  const Icon = isTakeover ? ArrowLeft : X;
   return (
     <Button
-      variant={isTakeover ? 'default' : 'ghost'}
       size="sm"
-      className="tw:h-7 tw:shrink-0 tw:gap-1.5 tw:px-2"
-      aria-label={label}
-      title={label}
-      onClick={isTakeover ? showProjectText : endFocus}
+      className="tw:h-7 tw:shrink-0 tw:px-3"
+      onClick={ends === 'focus' ? endFocus : showProjectText}
     >
-      <Icon className="tw:size-4" />
-      <span className="tw:hidden tw:@lg:inline">{label}</span>
+      {STRINGS.close}
     </Button>
   );
 }
@@ -806,7 +792,7 @@ const BAR_CLASS_NAME =
 
 /** A `'history'` bar: tinted with the primary colour, its controls wrapping below the title. */
 const HISTORY_BAR_CLASS_NAME =
-  'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-1 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-2';
+  'tw:@container tw:shrink-0 tw:space-y-1.5 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-2 tw:text-sm';
 
 /**
  * The paragraph and character styles picked in the gutters, kept while a takeover replaces the
@@ -860,14 +846,15 @@ function MatchSteps() {
     if (selected !== undefined) next = (selected + by + count) % count;
     selectHighlightMatch(next);
   };
+  let position = count === 1 ? STRINGS.oneMatch : STRINGS.matchCount.replace('{count}', `${count}`);
+  if (selected !== undefined)
+    position = STRINGS.matchPosition
+      .replace('{index}', `${selected + 1}`)
+      .replace('{count}', `${count}`);
   return (
     <>
       <span className="tw:hidden tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums tw:@min-[28rem]:inline">
-        {selected === undefined
-          ? STRINGS.matchCount.replace('{count}', `${count}`)
-          : STRINGS.matchPosition
-              .replace('{index}', `${selected + 1}`)
-              .replace('{count}', `${count}`)}
+        {position}
       </span>
       <BarStepButton direction="previous" label={STRINGS.previousMatch} onClick={() => step(-1)} />
       <BarStepButton direction="next" label={STRINGS.nextMatch} onClick={() => step(1)} />
@@ -879,17 +866,15 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
   const { highlight } = useCombinedEditor();
   if (bar.variant === 'history')
     return (
-      <div className={HISTORY_BAR_CLASS_NAME}>
-        {/* The title keeps at least 18rem (or the whole row) before the controls wrap below it. */}
-        <div className="tw:flex tw:min-w-[min(100%,18rem)] tw:flex-1 tw:items-center tw:gap-2">
+      <header className={HISTORY_BAR_CLASS_NAME}>
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
           <BarEndButton ends={ends} />
-          <BarTitle bar={bar} />
+          <div className="tw:ms-auto tw:flex tw:min-w-0 tw:items-center tw:gap-1">
+            {bar.actions}
+          </div>
         </div>
-        <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-2">
-          {bar.actions}
-          <BarSteps bar={bar} />
-        </div>
-      </div>
+        {bar.title}
+      </header>
     );
   if (ends === 'highlight' && highlight?.stepsThroughMatches)
     return (

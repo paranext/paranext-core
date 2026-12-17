@@ -30,7 +30,7 @@ import {
 import {
   BiblicalTermOccurrences,
   OccurrencesActions,
-  OccurrencesTitle,
+  TermTitle,
 } from './biblical-terms-occurrences';
 
 const STRINGS = {
@@ -142,6 +142,7 @@ export function BiblicalTermsFullScreen({
   onOpenThread,
   onAddComment,
   onEdit,
+  onAddRendering,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -153,6 +154,8 @@ export function BiblicalTermsFullScreen({
   onAddComment: () => void;
   /** Opens Edit renderings for the selected term. */
   onEdit: () => void;
+  /** Opens Edit renderings for the selected term with `text` added, unsaved. */
+  onAddRendering: (text: string) => void;
 }) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -180,9 +183,9 @@ export function BiblicalTermsFullScreen({
                   <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col">
                     <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3">
                       <span className="tw:min-w-0 tw:flex-1 tw:truncate">
-                        <OccurrencesTitle termId={termId} />
+                        <TermTitle termId={termId} />
                       </span>
-                      <OccurrencesActions termId={termId} />
+                      <OccurrencesActions termId={termId} onAddRendering={onAddRendering} />
                       <Button
                         variant="outline"
                         size="sm"

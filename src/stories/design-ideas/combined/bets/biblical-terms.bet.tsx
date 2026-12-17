@@ -18,16 +18,15 @@ export const biblicalTermsBet: CombinedBet = {
     'Comparative texts…, Find by (gloss, Hebrew/Greek term, transliteration or renderings), ' +
     'Transliterate terms and Show definition. Full screen opens the terms table in a window-sized ' +
     'dialog, with the selected term’s occurrences below it and its rendering comments beside them. Comparative texts… opens Select Texts; each text ' +
-    'chosen (NIV, WEB, HNF2) adds a “Renderings <name>” column. In the occurrences panel, ' +
-    'Comments opens the term’s rendering discussion in a comment dialog (its icon is filled ' +
-    'when the term has comments) and Edit opens Edit renderings. Click a term (or use the arrow ' +
+    'chosen (NIV, WEB, HNF2) adds a “Renderings <name>” column. Click a term (or use the arrow ' +
     'keys and Enter) to highlight its occurrences in the project text, every verse that has ' +
-    'one undimmed, with the term and Previous and Next occurrence (“3 of 30”) in the bar above ' +
-    'the text, and to list them, one row per occurrence, in a panel beside the text. The ↑ ↓ ' +
+    'one undimmed, with “Biblical term: <term>”, Comments, Edit and Previous and Next ' +
+    'occurrence (“3 of 30”) in the bar above the text, and to list them, one row per occurrence, in a panel beside the text. The ↑ ↓ ' +
     'buttons in the tab step to the previous and next term. Click the term again, press ' +
-    'Escape, close the panel or use Close to return. In the occurrences, select words ' +
-    'in a verse and click Add rendering, approve a term’s guessed renderings (try “day” or ' +
-    '“bless”), click a red cross to deny that a verse needs the term (try “living creature” and ' +
+    'Escape or use Close to return. Comments opens the term’s rendering discussion in a comment ' +
+    'dialog (its icon is filled when the term has comments) and Edit opens Edit renderings. In the occurrences, select words ' +
+    'in a verse and click Add rendering to open Edit renderings with them added, unsaved; approve a term’s guessed renderings (try “day” or ' +
+    '“bless”), switch the panel to Missing to see only the verses without a rendering or denied, shown whole; click Deny to deny that a verse needs the term, or Undo denial (try “living creature” and ' +
     '“earth, land”), or click an occurrence to scroll the text to it and outline it there. ' +
     'Widen the right-hand column past 560px to see the terms as a table. Right-clicking a verse in the occurrences opens Comments on that verse.',
   tabs: [

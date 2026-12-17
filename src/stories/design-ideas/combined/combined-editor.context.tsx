@@ -103,8 +103,8 @@ export type TakeoverStep = {
 };
 
 /**
- * The bar at the top of the project editor while a takeover or a highlight shows: Back to text, the
- * title, the actions, then Previous and Next.
+ * The bar at the top of the project editor while a takeover or a highlight shows: Close, the title,
+ * the actions, then Previous and Next.
  */
 export type EditorBar = {
   /** The bar's heading, e.g. "Occurrences of ‘create’ (sense 1)". */
@@ -117,9 +117,9 @@ export type EditorBar = {
   /** The tab the bar's content came from: its title is then a button that brings it forward. */
   openTab?: BarTab;
   /**
-   * `'history'`: the bar of a version shown over the text, tinted with the primary colour as in the
-   * version history's own header; the title keeps room for itself and the actions, Previous and
-   * Next wrap below it when the bar is narrow.
+   * `'history'`: the bar of a version shown over the text, tinted with the primary colour: Close
+   * and the actions on the first row, the title (the rest of the bar) under them. Previous and Next
+   * are left to the title.
    */
   variant?: 'history';
 };
@@ -148,7 +148,7 @@ export type HighlightMatch = { verse: number; text?: string; start?: number };
  * pointer), and the text stays readable and editable. There is no annotation; the bar
  * ({@link EditorBar}) carries the title, the actions and Previous and Next.
  *
- * Show one with {@link CombinedEditorState.showHighlight}; it ends with Back to text
+ * Show one with {@link CombinedEditorState.showHighlight}; it ends with Close
  * ({@link CombinedEditorState.showProjectText}), or when a focus or a takeover replaces it. A click
  * in the text does not end it. Selecting one match
  * ({@link CombinedEditorState.selectHighlightMatch}), as clicking it in the bet's list does, scrolls

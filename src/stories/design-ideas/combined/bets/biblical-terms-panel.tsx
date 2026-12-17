@@ -80,7 +80,10 @@ import {
 import {
   BiblicalTermOccurrences,
   OccurrencesActions,
-  OccurrencesTitle,
+  filteredOccurrences,
+  type OccurrenceFilter,
+  OccurrenceFilterToggle,
+  TermTitle,
 } from './biblical-terms-occurrences';
 import { EditRenderingsDialog } from './biblical-terms-edit-renderings';
 import { ComparativeTextsDialog } from './biblical-terms-comparative-texts';
@@ -123,6 +126,8 @@ const STRINGS = {
   comments: 'Comments ({count})',
   addComment: 'Add comment',
   editRenderingsTooltip: 'Edit renderings',
+  barTitle: 'Biblical term:',
+  occurrencesHeading: 'Occurrences',
   previousTerm: 'Previous term',
   nextTerm: 'Next term',
   firstTerm: 'This is the first term in the list',
@@ -280,22 +285,36 @@ function rowSelection(editorSelection: CardSelection, isSelected: boolean | unde
 const CURSOR_RING =
   'tw:group-focus-within/terms:outline-2 tw:group-focus-within/terms:-outline-offset-2 tw:group-focus-within/terms:outline-ring';
 
+/** What the editor bar's Comments and Edit do: the tab's own, kept current on every render. */
+type TermActionHandlers = {
+  onComments: (term: BiblicalTerm) => void;
+  onEdit: (termId: string) => void;
+};
+
 /**
- * Comments and Edit for the open term, over its occurrences: the comments button is filled in the
- * primary colour while the term has comments.
+ * Comments and Edit for the open term, in the editor's bar: the comments button is filled in the
+ * primary colour while the term has comments. The bar keeps the element it was given, so the
+ * buttons read the term's comments and the tab's handlers when they render and are clicked.
  */
 function TermActions({
-  commentCount,
-  onComments,
-  onEdit,
+  termId,
+  handlersRef,
 }: {
-  commentCount: number;
-  onComments: () => void;
-  onEdit: () => void;
+  termId: string;
+  handlersRef: RefObject<TermActionHandlers | undefined>;
 }) {
+  const commentSummaries = useCommentSummaries();
+  const term = findTerm(termId);
+  if (!term) return undefined;
+  const commentCount = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, term.verses[0]).length;
   return (
     <>
-      <Button variant="outline" size="sm" className="tw:h-7" onClick={onComments}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:h-7 tw:shrink-0"
+        onClick={() => handlersRef.current?.onComments(term)}
+      >
         {commentCount ? (
           <MessageSquare className="tw:fill-primary tw:text-primary" />
         ) : (
@@ -306,9 +325,9 @@ function TermActions({
       <Button
         variant="outline"
         size="sm"
-        className="tw:h-7"
+        className="tw:h-7 tw:shrink-0"
         title={STRINGS.editRenderingsTooltip}
-        onClick={onEdit}
+        onClick={() => handlersRef.current?.onEdit(term.id)}
       >
         <Pencil />
         {STRINGS.edit}
@@ -566,6 +585,14 @@ export function BiblicalTermsPanel() {
   const isWide = useIsWide(rootRef);
   const [cursorId, setCursorId] = useState(BIBLICAL_TERMS[0].id);
   const [editTermId, setEditTermId] = useState<string | undefined>(undefined);
+  // A rendering Add rendering took from the occurrences, added in Edit renderings but not saved.
+  const [addedRendering, setAddedRendering] = useState<string | undefined>(undefined);
+  const openEditRenderings = (termId: string, added?: string) => {
+    setAddedRendering(added);
+    setEditTermId(termId);
+  };
+  const termActionsRef = useRef<TermActionHandlers | undefined>(undefined);
+  const [occurrenceFilter, setOccurrenceFilter] = useState<OccurrenceFilter>('all');
   const [filters, setFilters] = useState(FIRST_FILTERS);
   const [findBy, setFindBy] = useState<FindById>('gloss');
   const [comparativeNames, setComparativeNames] = useState<readonly string[]>([]);
@@ -621,14 +648,15 @@ export function BiblicalTermsPanel() {
   const cursorTerm = BIBLICAL_TERMS.find((term) => term.id === cursorTermId);
 
   /**
-   * Highlights a term's occurrences in the project text, under a bar with the term and Previous and
-   * Next term, and lists them beside the project text with their actions. `selectedMatch` keeps an
-   * occurrence selected, as when the occurrences change while the term shows.
+   * Highlights a term's occurrences (those All or Missing keeps) in the project text, under a bar
+   * with the term, Comments, Edit and Previous and Next occurrence, and lists them beside the text.
+   * `selectedMatch` keeps an occurrence selected, as when the occurrences change while the term
+   * shows.
    */
   const openTerm = (termId: string, selectedMatch?: number): void => {
     const term = findTerm(termId);
     const matches = term
-      ? termOccurrences(snap, term, verses).map((occurrence) => ({
+      ? filteredOccurrences(snap, term, verses, occurrenceFilter).map((occurrence) => ({
           verse: occurrence.verse,
           ...(occurrence.start !== undefined &&
             occurrence.end !== undefined && {
@@ -643,7 +671,13 @@ export function BiblicalTermsPanel() {
       matches,
       selectedMatch:
         selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
-      title: <OccurrencesTitle termId={termId} />,
+      title: (
+        <span className="tw:flex tw:items-baseline tw:gap-1.5">
+          <span className="tw:font-normal">{STRINGS.barTitle}</span>
+          <TermTitle termId={termId} />
+        </span>
+      ),
+      actions: <TermActions termId={termId} handlersRef={termActionsRef} />,
       openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
       stepsThroughMatches: true,
     });
@@ -680,6 +714,15 @@ export function BiblicalTermsPanel() {
     // Only a change in the occurrences calls for it; `openTerm` is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [occurrenceKey]);
+  // All or Missing changes which occurrences are matches: the highlight follows, from none selected.
+  const shownFilter = useRef(occurrenceFilter);
+  useEffect(() => {
+    if (shownFilter.current === occurrenceFilter) return;
+    shownFilter.current = occurrenceFilter;
+    if (highlightedTermId) openTerm(highlightedTermId);
+    // Only a change of filter calls for it; `openTerm` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [occurrenceFilter]);
 
   const toggleTerm = (termId: string) => {
     setCursorId(termId);
@@ -740,6 +783,8 @@ export function BiblicalTermsPanel() {
     });
   };
 
+  termActionsRef.current = { onComments: openTermComments, onEdit: openEditRenderings };
+
   const rowProps = (term: BiblicalTerm, isInFullScreen: boolean) => ({
     term,
     idPrefix: isInFullScreen ? 'biblical-terms-full-screen-row-' : 'biblical-terms-row-',
@@ -756,7 +801,7 @@ export function BiblicalTermsPanel() {
     onDoubleClick: () => {
       setCursorId(term.id);
       if (!isInFullScreen) openTerm(term.id);
-      setEditTermId(term.id);
+      openEditRenderings(term.id);
     },
   });
 
@@ -1072,25 +1117,25 @@ export function BiblicalTermsPanel() {
       {renderTerms(false)}
       {highlightedTermId && (
         <HighlightPanel
-          title={<OccurrencesTitle termId={highlightedTermId} />}
+          title={
+            <span className="tw:flex tw:items-center tw:gap-3">
+              {STRINGS.occurrencesHeading}
+              <OccurrenceFilterToggle value={occurrenceFilter} onChange={setOccurrenceFilter} />
+            </span>
+          }
           actions={
-            <>
-              <OccurrencesActions termId={highlightedTermId} />
-              {highlightedTerm && (
-                <TermActions
-                  commentCount={
-                    threadsOnVerse(commentSummaries, COMBINED_CHAPTER, highlightedTerm.verses[0])
-                      .length
-                  }
-                  onComments={() => openTermComments(highlightedTerm)}
-                  onEdit={() => setEditTermId(highlightedTerm.id)}
-                />
-              )}
-            </>
+            <OccurrencesActions
+              termId={highlightedTermId}
+              onAddRendering={(text) => openEditRenderings(highlightedTermId, text)}
+            />
           }
           onClose={showProjectText}
         >
-          <BiblicalTermOccurrences key={highlightedTermId} termId={highlightedTermId} />
+          <BiblicalTermOccurrences
+            key={highlightedTermId}
+            termId={highlightedTermId}
+            filter={occurrenceFilter}
+          />
         </HighlightPanel>
       )}
       <BiblicalTermsFullScreen
@@ -1102,9 +1147,17 @@ export function BiblicalTermsPanel() {
           requestComments({ kind: 'dialog', chapter: COMBINED_CHAPTER, verse, threadId })
         }
         onAddComment={() => cursorTerm && openTermComments(cursorTerm, true)}
-        onEdit={() => cursorTermId && setEditTermId(cursorTermId)}
+        onEdit={() => cursorTermId && openEditRenderings(cursorTermId)}
+        onAddRendering={(text) => cursorTermId && openEditRenderings(cursorTermId, text)}
       />
-      <EditRenderingsDialog termId={editTermId} onClose={() => setEditTermId(undefined)} />
+      <EditRenderingsDialog
+        termId={editTermId}
+        addedRendering={addedRendering}
+        onClose={() => {
+          setEditTermId(undefined);
+          setAddedRendering(undefined);
+        }}
+      />
       <ComparativeTextsDialog
         isOpen={isComparativeOpen}
         chosen={comparativeNames}

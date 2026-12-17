@@ -14,15 +14,18 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
   sonner,
+  ToggleGroup,
+  ToggleGroupItem,
 } from 'platform-bible-react';
 import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import { COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import {
   BIBLICAL_TERMS_OWNER,
+  type BiblicalTerm,
   findRenderings,
   findTerm,
   openVerseComments,
@@ -34,16 +37,9 @@ import {
 
 const STRINGS = {
   occurrences: 'Occurrences',
-  summary: '{count} {occurrences} in {book} {chapter} · {ok} with a rendering',
-  occurrence: 'occurrence',
-  occurrencesCount: 'occurrences',
-  missingCount: ' · {count} missing',
-  renderingsLabel: ' · Renderings: ',
-  noRenderingsYet: 'none yet',
   addRendering: 'Add rendering',
   addRenderingTooltip: 'Add “{text}” as a rendering',
   selectWordsFirst: 'Select words in a verse below first',
-  renderingAdded: 'Rendering “{text}” added to {gloss}.',
   alreadyRendering: '“{text}” is already a rendering of {gloss}.',
   found: 'Rendering found',
   foundCantDeny: 'Rendering found: only a verse with a missing rendering can be denied',
@@ -53,10 +49,13 @@ const STRINGS = {
   markedDenied: '{ref} marked as not needing “{gloss}”.',
   noLongerDenied: '{ref} no longer denied.',
   goToVerse: 'Show {ref} in the text',
-  help:
-    'Click an occurrence, or use the arrow keys, to show it in the text. Select words in a verse, ' +
-    'then Add rendering. A red cross marks a verse with no rendering; click it to deny that the ' +
-    'verse needs the term, and click again to undo. Right-click a verse to insert a note on it.',
+  help: 'Select words in a verse to add a rendering.',
+  filter: 'Occurrences to show',
+  filterAll: 'All',
+  filterMissing: 'Missing',
+  noMissing: 'No missing renderings',
+  deny: 'Deny',
+  undoDenial: 'Undo denial',
   approveGuessed: 'Approve guessed renderings',
   approveGuessedTooltip:
     'Approves all of this term’s guessed renderings. Guesses can’t be approved one at a time.',
@@ -70,25 +69,24 @@ const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole));
 
 /**
- * Add rendering: the words selected in a verse of the occurrences become a rendering of the term,
- * unless they already are one.
+ * Add rendering: the words selected in a verse of the occurrences, unless they already are a
+ * rendering of the term. Returns the words to add, and clears the selection's pending rendering.
  */
-export function addPendingRendering(snap: TermsSnapshot, termId: string) {
+export function takePendingRendering(snap: TermsSnapshot, termId: string): string | undefined {
   const term = findTerm(termId);
   const text = snap.pendingRendering;
-  if (!term || !text) return;
+  if (!term || !text) return undefined;
   const existing = snap.renderings[termId] ?? [];
   if (existing.some((rendering) => rendering.toLowerCase() === text.toLowerCase())) {
     sonner(fill(STRINGS.alreadyRendering, { text, gloss: term.gloss }));
-    return;
+    return undefined;
   }
-  termsStore.addRendering(termId, text);
   termsStore.setPendingRendering('');
-  sonner(fill(STRINGS.renderingAdded, { text, gloss: term.gloss }));
+  return text;
 }
 
-/** The heading for a term's occurrences, in the editor's bar and the occurrences panel. */
-export function OccurrencesTitle({ termId }: { termId: string }) {
+/** The term, as the editor's bar names it: its lemma and gloss. */
+export function TermTitle({ termId }: { termId: string }) {
   const term = findTerm(termId);
   if (!term) return undefined;
   return (
@@ -104,12 +102,22 @@ export function OccurrencesTitle({ termId }: { termId: string }) {
 /**
  * Approve guessed renderings (while the term has guesses) and Add rendering, over the occurrences
  * whose words Add rendering takes: in the occurrences panel, and in the full-screen dialog's
- * header.
+ * header. Add rendering hands the selected words to `onAddRendering`, which opens Edit renderings
+ * with them added.
  */
-export function OccurrencesActions({ termId }: { termId: string }) {
+export function OccurrencesActions({
+  termId,
+  onAddRendering,
+}: {
+  termId: string;
+  onAddRendering: (text: string) => void;
+}) {
   const snap = useTermsStore();
   const text = snap.pendingRendering;
-  const add = () => addPendingRendering(snap, termId);
+  const add = () => {
+    const added = takePendingRendering(snap, termId);
+    if (added) onAddRendering(added);
+  };
   const term = findTerm(termId);
   const isGuessed = snap.guessedTermIds.includes(termId);
   return (
@@ -150,6 +158,57 @@ export function OccurrencesActions({ termId }: { termId: string }) {
   );
 }
 
+/**
+ * The occurrences a list shows: all of them, or only the verses with no rendering (missing or
+ * denied).
+ */
+export type OccurrenceFilter = 'all' | 'missing';
+
+/**
+ * The term's occurrences that `filter` keeps. Missing keeps denied verses too, so a denial can be
+ * undone there.
+ */
+export function filteredOccurrences(
+  snap: TermsSnapshot,
+  term: BiblicalTerm,
+  verses: readonly string[],
+  filter: OccurrenceFilter,
+) {
+  const occurrences = termOccurrences(snap, term, verses);
+  return filter === 'missing'
+    ? occurrences.filter((occurrence) => occurrence.status !== 'found')
+    : occurrences;
+}
+
+/** All or Missing, beside the occurrences' heading. */
+export function OccurrenceFilterToggle({
+  value,
+  onChange,
+}: {
+  value: OccurrenceFilter;
+  onChange: (value: OccurrenceFilter) => void;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      size="sm"
+      variant="outline"
+      aria-label={STRINGS.filter}
+      value={value}
+      onValueChange={(next) => {
+        if (next === 'all' || next === 'missing') onChange(next);
+      }}
+    >
+      <ToggleGroupItem value="all" className="tw:h-7">
+        {STRINGS.filterAll}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="missing" className="tw:h-7">
+        {STRINGS.filterMissing}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
 /** Words selected inside one verse's text, without surrounding punctuation. */
 function selectedVerseWords(): string {
   const selection = document.getSelection();
@@ -169,8 +228,11 @@ function selectedVerseWords(): string {
 export function BiblicalTermOccurrences({
   termId,
   canDrillIn = true,
+  filter = 'all',
 }: {
   termId: string;
+  /** Which occurrences to list; the highlight's matches follow the same filter. */
+  filter?: OccurrenceFilter;
   /**
    * Whether selecting an occurrence (a click, or the arrow keys) shows it in the project text's
    * highlight. The full-screen dialog turns it off: the project text is behind the dialog there.
@@ -200,9 +262,7 @@ export function BiblicalTermOccurrences({
 
   if (!term) return undefined;
   const renderings = snap.renderings[term.id] ?? [];
-  const occurrences = termOccurrences(snap, term, verses);
-  const okCount = occurrences.filter((occurrence) => occurrence.status !== 'missing').length;
-  const missingCount = occurrences.length - okCount;
+  const occurrences = filteredOccurrences(snap, term, verses, filter);
   // In the tab, the selected occurrence is the one emphasised in the project text's highlight.
   const isHighlighted = highlight?.owner === BIBLICAL_TERMS_OWNER && highlight.cardId === term.id;
   let currentIndex = localIndex;
@@ -257,18 +317,11 @@ export function BiblicalTermOccurrences({
         className="tw:group/occurrences tw:@container tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
       >
         <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-1 tw:px-3 tw:py-3">
-          <p className="tw:m-0 tw:px-3 tw:pb-2 tw:text-xs tw:text-muted-foreground">
-            {fill(STRINGS.summary, {
-              count: occurrences.length,
-              occurrences: occurrences.length === 1 ? STRINGS.occurrence : STRINGS.occurrencesCount,
-              book: COMBINED_BOOK_NAME,
-              chapter: COMBINED_CHAPTER,
-              ok: okCount,
-            })}
-            {missingCount > 0 && fill(STRINGS.missingCount, { count: missingCount })}
-            {STRINGS.renderingsLabel}
-            {renderings.length ? renderings.join('; ') : STRINGS.noRenderingsYet}
-          </p>
+          {occurrences.length === 0 && filter === 'missing' && (
+            <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-sm tw:text-muted-foreground">
+              {STRINGS.noMissing}
+            </p>
+          )}
           {occurrences.map((occurrence, index) => {
             const { verse, status } = occurrence;
             const text = verses[verse - 1] ?? '';
@@ -322,11 +375,16 @@ export function BiblicalTermOccurrences({
                         data-occurrence-text
                         className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
                       >
-                        <OccurrenceSnippet
-                          text={text}
-                          start={occurrence.start}
-                          end={occurrence.end}
-                        />
+                        {/* A verse with no rendering shows whole, to find the words to add. */}
+                        {occurrence.start === undefined ? (
+                          text
+                        ) : (
+                          <OccurrenceSnippet
+                            text={text}
+                            start={occurrence.start}
+                            end={occurrence.end}
+                          />
+                        )}
                         {status === 'denied' && (
                           <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
                             {STRINGS.deniedTag}
@@ -348,8 +406,8 @@ export function BiblicalTermOccurrences({
                     ) : (
                       <Button
                         variant="outline"
-                        size="icon"
-                        className="tw:-my-1 tw:size-8 tw:shrink-0"
+                        size="sm"
+                        className="tw:-my-1 tw:h-8 tw:shrink-0 tw:px-2"
                         aria-label={STRINGS[status]}
                         title={STRINGS[status]}
                         onClick={(event) => {
@@ -359,6 +417,8 @@ export function BiblicalTermOccurrences({
                         }}
                       >
                         {statusIcon}
+                        {/* Named, so denying and undoing it read as actions, not a status. */}
+                        {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
                       </Button>
                     )}
                   </div>

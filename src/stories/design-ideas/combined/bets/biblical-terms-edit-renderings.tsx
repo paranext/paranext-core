@@ -55,6 +55,7 @@ const STRINGS = {
   descriptionLabel: 'Description',
   cancel: 'Cancel',
   saveChanges: 'Save changes',
+  nothingChanged: 'Nothing has changed yet',
   fixFirst: 'Fix this first: {error}',
   discardQuestion: 'Discard your changes to these renderings?',
   discardLabel: 'Discard changes',
@@ -219,14 +220,24 @@ function RenderingsHistoryDialog({
 }
 
 /** The dialog's body for one term, mounted fresh each time the dialog opens. */
-function EditRenderingsContent({ term, onClose }: { term: BiblicalTerm; onClose: () => void }) {
+function EditRenderingsContent({
+  term,
+  addedRendering,
+  onClose,
+}: {
+  term: BiblicalTerm;
+  addedRendering?: string;
+  onClose: () => void;
+}) {
   const snap = useTermsStore();
   const saved = snap.renderings[term.id] ?? [];
   const savedDescription = snap.descriptions[term.id] ?? '';
   const isGuessed = snap.guessedTermIds.includes(term.id);
   const termHistory = snap.history.filter((row) => row.termId === term.id);
 
-  const [renderingsText, setRenderingsText] = useState(saved.join('\n'));
+  const [renderingsText, setRenderingsText] = useState(
+    (addedRendering ? [...saved, addedRendering] : saved).join('\n'),
+  );
   const [description, setDescription] = useState(savedDescription);
   const [isApproved, setIsApproved] = useState(false);
   const [why, setWhy] = useState('');
@@ -238,6 +249,10 @@ function EditRenderingsContent({ term, onClose }: { term: BiblicalTerm; onClose:
   const isChanged = isRenderingsChanged || description !== savedDescription || isApproved;
   const error = check(renderingsText) ?? check(description);
   const canOpenHistory = isChanged || termHistory.length > 0;
+  // Save waits for a change from what is saved; an added rendering not yet saved is one.
+  let saveDisabledReason: string | undefined;
+  if (error) saveDisabledReason = fill(STRINGS.fixFirst, { error });
+  else if (!isChanged) saveDisabledReason = STRINGS.nothingChanged;
 
   const requestClose = () => {
     if (isChanged) setIsConfirmingDiscard(true);
@@ -356,11 +371,8 @@ function EditRenderingsContent({ term, onClose }: { term: BiblicalTerm; onClose:
           <Button variant="outline" onClick={requestClose}>
             {STRINGS.cancel}
           </Button>
-          <span
-            className="tw:inline-flex"
-            title={error ? fill(STRINGS.fixFirst, { error }) : undefined}
-          >
-            <Button disabled={!!error} onClick={save}>
+          <span className="tw:inline-flex" title={saveDisabledReason}>
+            <Button disabled={!!saveDisabledReason} onClick={save}>
               {STRINGS.saveChanges}
             </Button>
           </span>
@@ -388,18 +400,30 @@ function EditRenderingsContent({ term, onClose }: { term: BiblicalTerm; onClose:
   );
 }
 
-/** Edit renderings for `termId`; closed when it is undefined. */
+/**
+ * Edit renderings for `termId`; closed when it is undefined. `addedRendering` starts the dialog
+ * with that rendering added to the list, unsaved.
+ */
 export function EditRenderingsDialog({
   termId,
+  addedRendering,
   onClose,
 }: {
   termId: string | undefined;
+  addedRendering?: string;
   onClose: () => void;
 }) {
   const term = termId ? findTerm(termId) : undefined;
   return (
     <Dialog open={!!term} onOpenChange={(open) => !open && onClose()}>
-      {term && <EditRenderingsContent key={term.id} term={term} onClose={onClose} />}
+      {term && (
+        <EditRenderingsContent
+          key={term.id}
+          term={term}
+          addedRendering={addedRendering}
+          onClose={onClose}
+        />
+      )}
     </Dialog>
   );
 }

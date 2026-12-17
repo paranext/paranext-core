@@ -65,6 +65,13 @@ type ReferenceLayout = 'stacked' | 'sideBySide' | 'tabs';
 
 const TEXT_KEYS: readonly TextKey[] = ['source', 'base', 'model'];
 
+/** Corners and borders for a button of a joined toggle group, by its position in the group. */
+function joinedItemClasses(index: number, count: number): string {
+  if (index === 0) return 'tw:rounded-e-none!';
+  if (index === count - 1) return 'tw:rounded-s-none! tw:border-s-0!';
+  return 'tw:rounded-none! tw:border-s-0!';
+}
+
 const REFERENCE_LAYOUT_BUTTONS: readonly {
   value: ReferenceLayout;
   label: string;
@@ -88,6 +95,13 @@ const TEXT_NAMES: Readonly<Record<TextKey, string>> = {
   base: STRINGS.baseText,
   model: STRINGS.modelText,
 };
+
+/**
+ * Whether the column's ⋮ menu is open. The column keeps it, because switching the layout from the
+ * menu moves the menu to another row (the tab row, the source text's, a reference text's): the menu
+ * there opens already open, so the menu stays open while the user toggles.
+ */
+export type MenuOpen = { open: boolean; onOpenChange: (open: boolean) => void };
 
 type ColumnOptions = {
   shown: Shown;
@@ -146,21 +160,29 @@ function ReferenceTextItems({
           size="sm"
           variant="outline"
           aria-label={STRINGS.referenceTexts}
+          className="tw:w-full"
           value={referenceLayout}
           onValueChange={(value) => {
             if (value === 'stacked' || value === 'sideBySide' || value === 'tabs')
               onReferenceLayoutChange(value);
           }}
         >
-          {REFERENCE_LAYOUT_BUTTONS.map(({ value, label, Icon }) => {
+          {REFERENCE_LAYOUT_BUTTONS.map(({ value, label, Icon }, index) => {
             const disabledReason =
               value === 'tabs'
                 ? !canShowTabs && STRINGS.needsTwoTexts
                 : !canArrange && STRINGS.needsBothReferenceTexts;
             return (
-              // The span carries the tooltip: the option's name, or why it is disabled.
-              <span key={value} title={disabledReason || label}>
-                <ToggleGroupItem value={value} aria-label={label} disabled={!!disabledReason}>
+              // The span carries the tooltip: the option's name, or why it is disabled (a disabled
+              // button shows none). Inside its span each button is both first and last child, so
+              // the group's joined corners and borders are set here by position.
+              <span key={value} title={disabledReason || label} className="tw:flex tw:flex-1">
+                <ToggleGroupItem
+                  value={value}
+                  aria-label={label}
+                  disabled={!!disabledReason}
+                  className={`tw:w-full ${joinedItemClasses(index, REFERENCE_LAYOUT_BUTTONS.length)}`}
+                >
                   <Icon className="tw:size-4" />
                 </ToggleGroupItem>
               </span>
@@ -186,15 +208,17 @@ function ReferenceTextItems({
 function ColumnMenu({
   sourceOptions,
   onCopyright,
+  menuOpen,
   ...options
 }: ColumnOptions & {
   /** As tabs: the source text's own entries, between the Show and the Base and Model sections. */
   sourceOptions?: SourceViewOptions;
   /** As tabs: adds Copyright information at the end. */
   onCopyright?: () => void;
+  menuOpen: MenuOpen;
 }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu open={menuOpen.open} onOpenChange={menuOpen.onOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -250,6 +274,11 @@ export function ExegeticalModelTextColumn() {
   const [baseTextId, setBaseTextId] = useState(BASE_TEXTS[0].id);
   const modelShortName = useModelTextShortName();
   const [activeTab, setActiveTab] = useState<TextKey>('source');
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuOpen: MenuOpen = useMemo(
+    () => ({ open: isMenuOpen, onOpenChange: setIsMenuOpen }),
+    [isMenuOpen],
+  );
 
   const options: ColumnOptions = useMemo(
     () => ({
@@ -277,7 +306,7 @@ export function ExegeticalModelTextColumn() {
   const baseRowEnd = (
     <>
       {!isSideBySide && layoutToggle}
-      {menuOwner === 'base' && <ColumnMenu {...options} />}
+      {menuOwner === 'base' && <ColumnMenu {...options} menuOpen={menuOpen} />}
     </>
   );
   const modelTextOptions = useMemo(
@@ -292,11 +321,11 @@ export function ExegeticalModelTextColumn() {
               onReferenceLayoutChange={setReferenceLayout}
             />
           )}
-          {menuOwner === 'model' && <ColumnMenu {...options} />}
+          {menuOwner === 'model' && <ColumnMenu {...options} menuOpen={menuOpen} />}
         </div>
       ),
     }),
-    [areLabelsShown, isSideBySide, referenceLayout, menuOwner, options],
+    [areLabelsShown, isSideBySide, referenceLayout, menuOwner, options, menuOpen],
   );
 
   const basePanel = (
@@ -324,6 +353,7 @@ export function ExegeticalModelTextColumn() {
               topItems: <ColumnShowItems {...options} />,
               bottomItems: <ReferenceTextItems {...options} />,
               onCopyright: openCopyright,
+              menuOpen,
             }
       }
     />
@@ -367,6 +397,7 @@ export function ExegeticalModelTextColumn() {
           </div>
           <div className="tw:ms-auto tw:shrink-0">
             <ColumnMenu
+              menuOpen={menuOpen}
               {...options}
               // The source text's options and its copyright apply only on its own tab.
               sourceOptions={shownTab === 'source' ? sourceOptions : undefined}

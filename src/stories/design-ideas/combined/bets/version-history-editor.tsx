@@ -18,16 +18,7 @@ import {
   PopoverTrigger,
   sonner,
 } from 'platform-bible-react';
-import {
-  ArrowLeft,
-  ChevronDown,
-  EllipsisVertical,
-  Eye,
-  Info,
-  RotateCcw,
-  Tag,
-  Undo2,
-} from 'lucide-react';
+import { Ellipsis, Eye, Info, Tag, Undo2 } from 'lucide-react';
 import {
   Fragment,
   type KeyboardEvent,
@@ -64,7 +55,6 @@ import {
   permissionsOf,
   setHistoryState,
   useHistoryState,
-  VERSION_HISTORY_TAB_ID,
   type ViewMode,
   viewModeOf,
 } from './version-history-store';
@@ -89,13 +79,10 @@ export const VERSION_HISTORY_STRINGS = {
   unchangedHidden: 'Unchanged verses hidden',
   noChangedVerses: (where: string) =>
     `This version changed nothing in ${where}. Its text is shown in full.`,
-  openHistory: 'Version history',
   previousChange: 'Previous change',
   nextChange: 'Next change',
   firstChange: 'This is the first change',
   lastChange: 'This is the last change',
-  noChangesHere: 'This version changed nothing here',
-  changeCount: (count: number) => `${count} change${count === 1 ? '' : 's'}`,
   changePosition: (index: number, count: number) => `${index + 1} of ${count}`,
   changePositionTitle:
     'Changed verses in this version: Previous change and Next change step through them',
@@ -106,7 +93,9 @@ export const VERSION_HISTORY_STRINGS = {
   restoreOtherBooks: 'Restore other books',
   restoreOtherBooksTitle: 'Restore other books of the project to this version',
   undoVersionChange: 'Undo this change',
-  moreRestoreOptions: 'More actions',
+  moreActions: 'More actions',
+  changes: 'Changes',
+  changeWord: 'Change',
   earlierVersion: 'Earlier version. You can’t edit here.',
   currentVersionReadOnly: 'Current version. You can’t edit here.',
   isCurrent: 'This is the current version.',
@@ -300,44 +289,6 @@ export function VersionSummary({
 }
 
 /**
- * The version in the bar over the project text: its name on a line of its own (cut short with an
- * ellipsis only when the bar has no more room), then the date, the person and what changed, with
- * the Current version badge. An unnamed version takes the second line only.
- */
-function HeadlineSummary({ versionId }: { versionId: string }) {
-  const history = useHistoryState();
-  const version = findVersion(history, versionId);
-  if (!version) return undefined;
-  return (
-    <div className="tw:@container tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:items-stretch tw:text-start tw:text-sm tw:font-normal">
-      {version.name && (
-        <span className="tw:min-w-0 tw:truncate tw:font-semibold" title={version.name}>
-          {version.name}
-        </span>
-      )}
-      <span className="tw:flex tw:min-w-0 tw:items-center tw:gap-2 tw:whitespace-nowrap">
-        {/* Below 14rem the time hides, leaving the date. */}
-        <span
-          className={`tw:shrink-0 tw:tabular-nums ${version.name ? '' : 'tw:font-semibold'}`}
-          title={formatWhen(version.time)}
-        >
-          {formatWhen(version.time).split(', ')[0]}
-          <span className="tw:hidden tw:@min-[14rem]:inline">
-            , {formatWhen(version.time).split(', ')[1]}
-          </span>
-        </span>
-        <span className="tw:flex tw:shrink-0 tw:items-center tw:gap-1.5" title={version.user}>
-          <PersonDot user={version.user} />
-          {version.user}
-        </span>
-        <ChangeText version={version} className="tw:min-w-0 tw:truncate" />
-        {isLatestVersion(history, version) && <CurrentVersionBadge />}
-      </span>
-    </div>
-  );
-}
-
-/**
  * Opens a version. In Simple it shows over the project text; in Power, in the full history beside
  * the list (or, when the window is narrow, instead of it).
  */
@@ -354,9 +305,8 @@ export function useSelectVersion() {
         owner: 'versionHistory',
         cardId: versionId,
         variant: 'history',
-        title: <HeadlineSummary versionId={versionId} />,
+        title: <VersionBarTitle versionId={versionId} />,
         actions: <VersionBarActions versionId={versionId} />,
-        openTab: { tabId: VERSION_HISTORY_TAB_ID, label: STRINGS.openHistory },
         content: <VersionChangeText versionId={versionId} span="chapter" />,
         // The history has its own bar; the project's toolbar would edit text it doesn't show.
         hidesProjectToolbar: true,
@@ -498,83 +448,41 @@ function useSelectChange(view: VersionView | undefined) {
 
 // #region The header
 
-/**
- * The ⋮ menu at the header's end: Show difference, Hide unchanged verses, and how changed words
- * show (the window's shared diff style).
- */
-function ViewOptionsMenu() {
-  const history = useHistoryState();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="tw:size-7 tw:shrink-0"
-          aria-label={STRINGS.viewOptions}
-          title={STRINGS.viewOptions}
-        >
-          <EllipsisVertical className="tw:size-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuCheckboxItem
-          checked={history.isShowingDifference}
-          onCheckedChange={(checked) =>
-            setHistoryState(() => ({ isShowingDifference: checked === true }))
-          }
-        >
-          {STRINGS.showDifference}
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem
-          checked={history.isHidingUnchanged}
-          onCheckedChange={(checked) =>
-            setHistoryState(() => ({ isHidingUnchanged: checked === true }))
-          }
-        >
-          {STRINGS.hideUnchanged}
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>{DIFF_STYLE_STRINGS.displayChangesAs}</DropdownMenuLabel>
-        <DiffStyleRadioGroup />
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** "3 of 17" (or "17 changes" before stepping), Previous change and Next change. */
+/** "1 of 17" with Previous change and Next change, as chevrons; nothing when nothing changed. */
 function ChangeSteps({ versionId, span }: { versionId: string; span: ViewSpan }) {
   const view = useVersionView(versionId, span);
   const selectChange = useSelectChange(view);
-  if (!view) return undefined;
+  if (!view || view.changes.length === 0) return undefined;
   const count = view.changes.length;
-  const index = view.selectedIndex;
-  const previousReason = count === 0 ? STRINGS.noChangesHere : STRINGS.firstChange;
-  const nextReason = count === 0 ? STRINGS.noChangesHere : STRINGS.lastChange;
+  // Before stepping, the first change counts as the current one.
+  const index = view.selectedIndex ?? 0;
   return (
-    <>
+    <div className="tw:ms-auto tw:flex tw:items-center" role="group" aria-label={STRINGS.changes}>
       <span
-        className="tw:shrink-0 tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums"
+        className="tw:me-1 tw:whitespace-nowrap tw:tabular-nums"
         title={STRINGS.changePositionTitle}
         aria-live="polite"
       >
-        {index === undefined ? STRINGS.changeCount(count) : STRINGS.changePosition(index, count)}
+        <span className="tw:sr-only">{STRINGS.changeWord} </span>
+        {STRINGS.changePosition(index, count)}
       </span>
       <BarStepButton
+        look="chevron"
         direction="previous"
         label={STRINGS.previousChange}
-        isDisabled={index === undefined || index === 0}
-        disabledReason={previousReason}
-        onClick={() => index !== undefined && selectChange(index - 1)}
+        isDisabled={index === 0}
+        disabledReason={STRINGS.firstChange}
+        onClick={() => selectChange(index - 1)}
       />
       <BarStepButton
+        look="chevron"
         direction="next"
         label={STRINGS.nextChange}
-        isDisabled={count === 0 || index === count - 1}
-        disabledReason={nextReason}
-        onClick={() => selectChange(index === undefined ? 0 : index + 1)}
+        isDisabled={index === count - 1}
+        disabledReason={STRINGS.lastChange}
+        onClick={() => selectChange(index + 1)}
       />
-    </>
+    </div>
   );
 }
 
@@ -588,12 +496,15 @@ type RestoreAction = {
 };
 
 /**
- * Restore as a split button. The button restores what the list shows: the chapter ("Restore
- * chapter: GEN 1") or the book ("Restore book: Genesis"). The chevron offers the other of those
- * two, Undo this change and Restore other books. Only what the role allows is offered, so an
- * observer or a consultant sees none of it.
+ * What the header offers for restoring, by what the list shows (`scope`): the Restore button
+ * restores the chapter ("Restore chapter: Genesis 1") or the book ("Restore book: Genesis"); More
+ * actions offers the other of those two, Undo this change and Restore other books. Only what the
+ * role allows is offered: nothing for an observer or a consultant.
  */
-function RestoreSplitButton({ versionId, scope }: { versionId: string; scope: ViewSpan }) {
+function useRestoreActions(
+  versionId: string,
+  scope: ViewSpan,
+): { primary: RestoreAction; others: RestoreAction[] } | undefined {
   const history = useHistoryState();
   const role = useRole();
   const permissions = permissionsOf(role);
@@ -605,7 +516,7 @@ function RestoreSplitButton({ versionId, scope }: { versionId: string; scope: Vi
   const previous = history.versions[index - 1];
   const isLatest = isLatestVersion(history, version);
   const { chapter } = location;
-  const reference = `${COMBINED_BOOK} ${chapter}`;
+  const place = `${COMBINED_BOOK_NAME} ${chapter}`;
   const isSameNow =
     changedRefs([current[chapter - 1] ?? []], [version.chapters[chapter - 1] ?? []]).length === 0;
   const openRestore = (isBookPicked: boolean, choice: 'restore' | 'undo') =>
@@ -615,11 +526,11 @@ function RestoreSplitButton({ versionId, scope }: { versionId: string; scope: Vi
 
   let chapterReason: string | undefined;
   if (isLatest) chapterReason = STRINGS.isCurrent;
-  else if (isSameNow) chapterReason = STRINGS.sameNow(reference);
+  else if (isSameNow) chapterReason = STRINGS.sameNow(place);
   const chapterAction: RestoreAction = {
     key: 'chapter',
-    label: STRINGS.restoreChapter(reference),
-    title: STRINGS.restoreChapterTitle(reference),
+    label: STRINGS.restoreChapter(place),
+    title: STRINGS.restoreChapterTitle(place),
     reason: chapterReason,
     run: () => setHistoryState(() => ({ dialog: { kind: 'restoreChapter', versionId, chapter } })),
   };
@@ -655,24 +566,34 @@ function RestoreSplitButton({ versionId, scope }: { versionId: string; scope: Vi
   const others = [other, undoAction, otherBooksAction].filter(
     (action): action is RestoreAction => !!action,
   );
+  return { primary, others };
+}
 
-  const primaryButton = (
+/**
+ * The header's first row, after Close (or Back to the list): the Restore button, a primary text
+ * button, and More actions (⋯): the other ways to restore, then the view options — Show difference,
+ * Hide unchanged verses and how changed words show.
+ */
+function HeaderActions({ versionId, scope }: { versionId: string; scope: ViewSpan }) {
+  const history = useHistoryState();
+  const restore = useRestoreActions(versionId, scope);
+  const primary = restore?.primary;
+  const primaryButton = primary && (
     <Button
       size="sm"
-      className="tw:h-7 tw:gap-1 tw:rounded-e-none tw:px-2 tw:text-xs"
+      className="tw:h-auto tw:min-h-8 tw:min-w-0 tw:shrink tw:py-1 tw:whitespace-normal"
       title={primary.reason ? undefined : primary.title}
       disabled={!!primary.reason}
       onClick={primary.run}
     >
-      <RotateCcw className="tw:size-3.5" />
       {primary.label}
     </Button>
   );
   return (
-    <div className="tw:flex tw:shrink-0 tw:items-center">
-      {primary.reason ? (
+    <div className="tw:ms-auto tw:flex tw:min-w-0 tw:items-center tw:gap-1">
+      {primary?.reason ? (
         // A disabled button gets no pointer events, so the span carries the tooltip.
-        <span className="tw:inline-flex" title={primary.reason}>
+        <span className="tw:inline-flex tw:min-w-0" title={primary.reason}>
           {primaryButton}
         </span>
       ) : (
@@ -681,16 +602,17 @@ function RestoreSplitButton({ versionId, scope }: { versionId: string; scope: Vi
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            variant="ghost"
             size="icon"
-            className="tw:size-7 tw:rounded-s-none tw:border-s tw:border-s-primary-foreground/30"
-            aria-label={STRINGS.moreRestoreOptions}
-            title={STRINGS.moreRestoreOptions}
+            className="tw:size-8 tw:shrink-0"
+            aria-label={STRINGS.moreActions}
+            title={STRINGS.moreActions}
           >
-            <ChevronDown className="tw:size-3.5" />
+            <Ellipsis />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="tw:w-64 tw:max-w-[calc(100vw-1rem)]">
-          {others.map((action) => (
+          {restore?.others.map((action) => (
             <DropdownMenuItem
               key={action.key}
               disabled={!!action.reason}
@@ -703,6 +625,26 @@ function RestoreSplitButton({ versionId, scope }: { versionId: string; scope: Vi
               )}
             </DropdownMenuItem>
           ))}
+          {!!restore?.others.length && <DropdownMenuSeparator />}
+          <DropdownMenuCheckboxItem
+            checked={history.isShowingDifference}
+            onCheckedChange={(checked) =>
+              setHistoryState(() => ({ isShowingDifference: checked === true }))
+            }
+          >
+            {STRINGS.showDifference}
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            checked={history.isHidingUnchanged}
+            onCheckedChange={(checked) =>
+              setHistoryState(() => ({ isHidingUnchanged: checked === true }))
+            }
+          >
+            {STRINGS.hideUnchanged}
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{DIFF_STYLE_STRINGS.displayChangesAs}</DropdownMenuLabel>
+          <DiffStyleRadioGroup />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -710,19 +652,67 @@ function RestoreSplitButton({ versionId, scope }: { versionId: string; scope: Vi
 }
 
 /**
- * The controls of Simple's bar over the project text, after the version (a button back to the
- * history tab): the change steps, the Restore split button and the ⋮ menu at the far end.
+ * The header under its first row: why Restore is unavailable (when it is), the date and the person,
+ * the version's name, "Earlier version. You can't edit here." and the change steps.
  */
-function VersionBarActions({ versionId }: { versionId: string }) {
+function HeaderVersion({
+  versionId,
+  scope,
+  span,
+}: {
+  versionId: string;
+  scope: ViewSpan;
+  span: ViewSpan;
+}) {
   const history = useHistoryState();
-  if (!findVersion(history, versionId)) return undefined;
+  const restore = useRestoreActions(versionId, scope);
+  const version = findVersion(history, versionId);
+  if (!version) return undefined;
   return (
     <>
-      <ChangeSteps versionId={versionId} span="chapter" />
-      <RestoreSplitButton versionId={versionId} scope={history.panelScope} />
-      <ViewOptionsMenu />
+      {restore?.primary.reason && (
+        <p className="tw:text-end tw:text-xs tw:text-muted-foreground">{restore.primary.reason}</p>
+      )}
+      <div className="tw:@container">
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
+          <h2 className="tw:font-semibold tw:tabular-nums">{formatWhen(version.time)}</h2>
+          <span className="tw:flex tw:items-center tw:gap-1.5">
+            <PersonDot user={version.user} />
+            {version.user}
+          </span>
+        </div>
+        {version.name && (
+          <p
+            className="tw:font-semibold tw:break-words tw:@max-[22rem]:line-clamp-2"
+            title={version.name}
+          >
+            {version.name}
+          </p>
+        )}
+        <p className="tw:flex tw:items-start tw:gap-1.5">
+          <Eye className="tw:mt-0.5 tw:size-4 tw:shrink-0" />
+          {isLatestVersion(history, version)
+            ? STRINGS.currentVersionReadOnly
+            : STRINGS.earlierVersion}
+        </p>
+      </div>
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-1">
+        <ChangeSteps versionId={versionId} span={span} />
+      </div>
     </>
   );
+}
+
+/** Simple's bar over the project text, under Close and its actions: the version and its steps. */
+function VersionBarTitle({ versionId }: { versionId: string }) {
+  const history = useHistoryState();
+  return <HeaderVersion versionId={versionId} scope={history.panelScope} span="chapter" />;
+}
+
+/** The actions on the first row of Simple's bar over the project text. */
+function VersionBarActions({ versionId }: { versionId: string }) {
+  const history = useHistoryState();
+  return <HeaderActions versionId={versionId} scope={history.panelScope} />;
 }
 
 /**
@@ -734,52 +724,21 @@ export function VersionDetail({ versionId }: { versionId: string | undefined }) 
   const version = findVersion(history, versionId);
   if (!version || !versionId)
     return <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.pickVersion}</p>;
+  const scope = history.scope === 'chapter' ? 'chapter' : 'book';
   return (
     <>
       <header className="tw:shrink-0 tw:space-y-1.5 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-2 tw:text-sm">
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
           <Button
             size="sm"
-            className="tw:h-7 tw:shrink-0 tw:gap-1 tw:px-2 tw:@min-[45rem]/window:hidden"
+            className="tw:h-7 tw:shrink-0 tw:px-3 tw:@min-[45rem]/window:hidden"
             onClick={() => setHistoryState(() => ({ isDrilledDown: false }))}
           >
-            <ArrowLeft className="tw:size-4" />
             {STRINGS.backToList}
           </Button>
-          <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
-            <RestoreSplitButton
-              versionId={versionId}
-              scope={history.scope === 'chapter' ? 'chapter' : 'book'}
-            />
-            <ViewOptionsMenu />
-          </div>
+          <HeaderActions versionId={versionId} scope={scope} />
         </div>
-        <div>
-          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
-            <h2 className="tw:font-semibold tw:tabular-nums">{formatWhen(version.time)}</h2>
-            <span className="tw:flex tw:items-center tw:gap-1.5">
-              <PersonDot user={version.user} />
-              {version.user}
-            </span>
-          </div>
-          {version.name && (
-            <p className="tw:font-semibold tw:break-words" title={version.name}>
-              {version.name}
-            </p>
-          )}
-          <p className="tw:flex tw:items-start tw:gap-1.5">
-            <Eye className="tw:mt-0.5 tw:size-4 tw:shrink-0" />
-            {isLatestVersion(history, version)
-              ? STRINGS.currentVersionReadOnly
-              : STRINGS.earlierVersion}
-          </p>
-        </div>
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-1">
-          <ChangeText version={version} className="tw:min-w-0" />
-          <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
-            <ChangeSteps versionId={versionId} span="book" />
-          </div>
-        </div>
+        <HeaderVersion versionId={versionId} scope={scope} span="book" />
       </header>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
         <VersionChangeText versionId={versionId} span="book" />

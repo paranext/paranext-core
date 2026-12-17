@@ -23,8 +23,9 @@ import { type OccurrenceScope, setOccurrenceScope, useExegeticalState } from './
 const STRINGS = {
   title: (entry: LexicalEntry, sense: number | undefined) =>
     sense === undefined
-      ? `Occurrences of ${entry.lemma} ${entry.transliteration} — all senses`
-      : `Occurrences of ${entry.lemma} ‘${entry.senses[sense - 1]?.gloss}’ — sense ${sense}`,
+      ? `Occurrences of ${entry.lemma} ${entry.transliteration} – all senses`
+      : `Occurrences of ‘${entry.senses[sense - 1]?.gloss}’ – sense ${sense}`,
+  barTitle: (gloss: string) => `Dictionary: ${gloss}`,
   scope: 'Occurrences to show',
   chapterScope: `${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}`,
   allScope: 'All books',
@@ -241,9 +242,19 @@ export function parseOccurrencesCardId(
   return { lemmaId: match[1], sense: match[2] === 'all' ? undefined : Number(match[2]) };
 }
 
-/** The heading of a sense's occurrences, or of all of an entry's senses. */
+/** The heading of a sense's occurrences, or of all of an entry's senses, over their list. */
 export function occurrencesTitle(lemmaId: string, sense: number | undefined) {
   return STRINGS.title(LEXICON[lemmaId], sense);
+}
+
+/** The editor bar's title: the sense's gloss, or every sense's for all of them. */
+function barTitle(lemmaId: string, sense: number | undefined) {
+  const { senses } = LEXICON[lemmaId];
+  const gloss =
+    sense === undefined
+      ? senses.map((candidate) => candidate.gloss).join('; ')
+      : (senses[sense - 1]?.gloss ?? '');
+  return STRINGS.barTitle(gloss);
 }
 
 /**
@@ -266,7 +277,7 @@ export function entryWordsInVerse(verse: number): WordLocation[] {
  * in its panel while it shows.
  *
  * `word` is the word the Dictionary shows the entry for: its occurrence is the selected match. The
- * bar has no Previous or Next: the Dictionary tab is where another word is chosen.
+ * bar's Previous and Next step through the occurrences, after the Genesis 1 | All books toggle.
  */
 export function occurrencesHighlight(
   lemmaId: string,
@@ -290,7 +301,8 @@ export function occurrencesHighlight(
   return {
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
-    title: occurrencesTitle(lemmaId, sense),
+    title: barTitle(lemmaId, sense),
+    actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
     selectedMatch: wordMatch >= 0 ? wordMatch : undefined,
