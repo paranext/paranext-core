@@ -679,72 +679,56 @@ function ViewOptionsMenu() {
 }
 
 /**
- * The header under its first row: why Restore is unavailable (when it is), the date and the person
- * (and, with `isNameShown`, the version's name), then "Earlier version. You can't edit here." — cut
- * short with an ellipsis when narrow — with the change steps at the row's end.
+ * The header under its first row: the date and the person (and, with `isNameShown`, the version's
+ * name), then "Earlier version. You can't edit here." — cut short with an ellipsis when narrow —
+ * with the change steps at the row's end.
  */
 function HeaderVersion({
   versionId,
-  scope,
   span,
   isNameShown,
 }: {
   versionId: string;
-  scope: ViewSpan;
   span: ViewSpan;
   isNameShown: boolean;
 }) {
   const history = useHistoryState();
-  const restore = useRestoreActions(versionId, scope);
   const version = findVersion(history, versionId);
   if (!version) return undefined;
   const readOnly = isLatestVersion(history, version)
     ? STRINGS.currentVersionReadOnly
     : STRINGS.earlierVersion;
   return (
-    <>
-      {restore?.primary.reason && (
-        <p className="tw:text-end tw:text-xs tw:text-muted-foreground">{restore.primary.reason}</p>
-      )}
-      <div className="tw:@container">
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
-          <h2 className="tw:font-semibold tw:tabular-nums">{formatWhen(version.time)}</h2>
-          <span className="tw:flex tw:items-center tw:gap-1.5">
-            <PersonDot user={version.user} />
-            {version.user}
-          </span>
-        </div>
-        {isNameShown && version.name && (
-          <p
-            className="tw:font-semibold tw:break-words tw:@max-[22rem]:line-clamp-2"
-            title={version.name}
-          >
-            {version.name}
-          </p>
-        )}
-        <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-2">
-          <p className="tw:flex tw:min-w-0 tw:items-center tw:gap-1.5" title={readOnly}>
-            <Eye className="tw:size-4 tw:shrink-0" />
-            <span className="tw:truncate">{readOnly}</span>
-          </p>
-          <ChangeSteps versionId={versionId} span={span} />
-        </div>
+    <div className="tw:@container">
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
+        <h2 className="tw:font-semibold tw:tabular-nums">{formatWhen(version.time)}</h2>
+        <span className="tw:flex tw:items-center tw:gap-1.5">
+          <PersonDot user={version.user} />
+          {version.user}
+        </span>
       </div>
-    </>
+      {isNameShown && version.name && (
+        <p
+          className="tw:font-semibold tw:break-words tw:@max-[22rem]:line-clamp-2"
+          title={version.name}
+        >
+          {version.name}
+        </p>
+      )}
+      <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-2">
+        <p className="tw:flex tw:min-w-0 tw:items-center tw:gap-1.5" title={readOnly}>
+          <Eye className="tw:size-4 tw:shrink-0" />
+          <span className="tw:truncate">{readOnly}</span>
+        </p>
+        <ChangeSteps versionId={versionId} span={span} />
+      </div>
+    </div>
   );
 }
 
 /** Simple's bar over the project text, under Close and its actions: the version and its steps. */
 function VersionBarTitle({ versionId }: { versionId: string }) {
-  const history = useHistoryState();
-  return (
-    <HeaderVersion
-      versionId={versionId}
-      scope={history.panelScope}
-      span="chapter"
-      isNameShown={false}
-    />
-  );
+  return <HeaderVersion versionId={versionId} span="chapter" isNameShown={false} />;
 }
 
 /** The actions on the first row of Simple's bar over the project text. */
@@ -776,7 +760,7 @@ export function VersionDetail({ versionId }: { versionId: string | undefined }) 
           </Button>
           <HeaderActions versionId={versionId} scope={scope} />
         </div>
-        <HeaderVersion versionId={versionId} scope={scope} span="book" isNameShown />
+        <HeaderVersion versionId={versionId} span="book" isNameShown />
       </header>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
         <VersionChangeText versionId={versionId} span="book" />
