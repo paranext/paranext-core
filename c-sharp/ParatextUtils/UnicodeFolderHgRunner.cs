@@ -7,14 +7,13 @@ using Paratext.Data.Repository;
 namespace Paranext.DataProvider.ParatextUtils;
 
 /// <summary>
-/// Runs Mercurial on Windows so that it also works when a folder it is given has letters outside
-/// ASCII, such as the user's name in <c>C:\Users\José</c>. Mercurial reads paths in the system's old
-/// code page while ParatextData tells it that everything is UTF-8, so every command fails there.
-/// This gives it the folder's short name instead (<c>C:\Users\JOS~1</c>). Where all folders have
-/// plain letters, nothing changes.
+/// Lets Mercurial on Windows work in folders with letters outside ASCII, such as
+/// <c>C:\Users\José</c>. It reads paths in the system's old code page while ParatextData tells it
+/// everything is UTF-8, so it fails there. This gives it the short name (<c>C:\Users\JOS~1</c>).
+/// Where all folders have plain letters, nothing changes.
 /// <para>
-/// Not the UTF-8 code page for the Mercurial process: existing histories hold file names such as
-/// <c>Notes_José.xml</c> in the old code page, and would show those files as deleted.
+/// Not a UTF-8 code page for Mercurial: files such as <c>Notes_José.xml</c> in existing histories
+/// would show as deleted.
 /// </para>
 /// </summary>
 internal sealed class UnicodeFolderHgRunner(string installPath, string repository, string mergePath)
@@ -27,6 +26,12 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
         "keepShortPaths.py"
     );
 
+    /// <summary>
+    /// Held while a history is being made, so that one in the making is never taken for an
+    /// unfinished one
+    /// </summary>
+    private static readonly object s_initLock = new();
+
     /// <summary>Make ParatextData use this runner. Does nothing on macOS and Linux.</summary>
     public static void Install()
     {
@@ -35,90 +40,134 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
                 new UnicodeFolderHgRunner(installPath, repository, mergePath);
     }
 
+    public override void InitializeEnvironment(Dictionary<string, string> environment)
+    {
+        base.InitializeEnvironment(environment);
+        foreach (string name in environment.Keys.ToList())
+            environment[name] = ShortenPath(environment[name]);
+
+        // Mercurial writes the files to merge in the temporary folder. ParatextData has one beside
+        // the projects for such files.
+        string[] names = ["TMPDIR", "TEMP", "TMP"];
+        if (names.Any(name => !Ascii.IsValid(Environment.GetEnvironmentVariable(name) ?? "")))
+            foreach (string name in names)
+                environment[name] = ShortenPath(Hg.TemporaryFolder);
+    }
+
     public override void RunHg(string args)
     {
-        List<string> folders = FindUnreadableFolders(
-            [
-                ScrTextCollection.SettingsDirectory,
-                AppContext.BaseDirectory,
-                Path.GetDirectoryName(_installPath),
-                Path.GetDirectoryName(_mergePath),
-                _repository,
-            ]
-        );
-        if (folders.Count == 0)
+        // ParatextData gives no repository with `init`, only the path in the arguments
+        if (_repository.Length == 0)
+        {
+            lock (s_initLock)
+                RunWithShortPaths(args);
+            return;
+        }
+
+        if (!Ascii.IsValid(_repository) && HasUnfinishedHistory(_repository))
+            lock (s_initLock)
+                if (RemoveUnfinishedHistory(_repository))
+                    RunWithShortPaths(
+                        "--encoding utf-8 --config format.dotencode=0 "
+                            + $"init {Hg.InitFlags} \"{_repository}\""
+                    );
+        RunWithShortPaths(args);
+    }
+
+    private void RunWithShortPaths(string args)
+    {
+        string shortArgs = ReplacePaths(args, ShortenPath);
+        string shortInstallPath = ShortenPath(_installPath);
+        string shortRepository = ShortenPath(_repository);
+        if (shortArgs == args && shortInstallPath == _installPath && shortRepository == _repository)
         {
             base.RunHg(args);
             return;
         }
 
-        Dictionary<string, string> shortFolders = folders.ToDictionary(
-            folder => folder,
-            GetShortFolder
-        );
-        if (RemoveUnfinishedHistory(_repository))
-            RunWithShortFolders(
-                "--encoding utf-8 --config format.dotencode=0 "
-                    + $"init {Hg.InitFlags} \"{_repository}\"",
-                shortFolders
-            );
-        RunWithShortFolders(args, shortFolders);
-    }
-
-    private void RunWithShortFolders(string args, Dictionary<string, string> shortFolders)
-    {
-        string Shorten(string text) =>
-            shortFolders.Aggregate(
-                text,
-                (current, folder) => ReplaceFolder(current, folder.Key, folder.Value)
-            );
-
         Dictionary<string, string> environment = [];
         InitializeEnvironment(environment);
-        foreach (string name in environment.Keys.ToList())
-            environment[name] = Shorten(environment[name]);
-
-        ExecutableFullPath = Shorten(_installPath);
+        ExecutableFullPath = shortInstallPath;
         Run(
-            _repository.StartsWith("http", StringComparison.Ordinal) ? "" : Shorten(_repository),
-            Shorten($"{args} --config \"extensions.keepShortPaths={s_extensionPath}\""),
+            shortRepository.StartsWith("http", StringComparison.Ordinal) ? "" : shortRepository,
+            $"{shortArgs} --config \"extensions.keepShortPaths={ShortenPath(s_extensionPath)}\"",
             environment
         );
     }
 
     /// <summary>
-    /// The folders whose path has letters outside ASCII, each once, without those inside another
+    /// Replace each full path in command line arguments. A path ends where its quotation marks do,
+    /// and may have its backslashes doubled, as inside a Mercurial revision set.
+    /// <para>
+    /// The pattern has two alternatives. One finds a drive or network path that follows a single
+    /// quotation mark, as in a revision set, and runs to the next quotation mark of either kind. The
+    /// other finds a drive path that is not part of a longer word, or a network path that follows a
+    /// double quotation mark or an equals sign, and runs to the next double quotation mark.
+    /// </para>
     /// </summary>
-    internal static List<string> FindUnreadableFolders(IEnumerable<string?> folders)
-    {
-        List<string> found = [];
-        foreach (
-            string folder in folders
-                .OfType<string>()
-                .Where(folder => !Ascii.IsValid(folder) && Path.IsPathFullyQualified(folder))
-                .Select(Path.TrimEndingDirectorySeparator)
-                .OrderBy(folder => folder.Length)
-        )
-            if (!found.Exists(outer => ReplaceFolder(folder, outer, "") != folder))
-                found.Add(folder);
-        return found;
-    }
+    internal static string ReplacePaths(string args, Func<string, string> replace) =>
+        Regex.Replace(
+            args,
+            @"(?<=')(?:[A-Za-z]:\\|\\\\)[^'""]*|(?<![A-Za-z'])(?:[A-Za-z]:\\|(?<=[""=])\\\\)[^""]*",
+            match =>
+            {
+                bool isDoubled = Regex.IsMatch(match.Value, @"^(?:[A-Za-z]:\\\\|\\\\\\\\)");
+                string path = isDoubled ? match.Value.Replace(@"\\", @"\") : match.Value;
+                string replaced = replace(path);
+                return isDoubled ? replaced.Replace(@"\", @"\\") : replaced;
+            }
+        );
 
     /// <summary>
-    /// Replace a folder's path in command line arguments with another, also where the backslashes
-    /// are doubled, as in a path inside a Mercurial revision set. Leaves a folder alone whose name
-    /// only starts the same.
+    /// The path with its folder's short name, such as <c>C:\Users\JOS~1</c>. File names stay as they
+    /// are, and so does everything inside the repository: those names are in the history.
     /// </summary>
-    internal static string ReplaceFolder(string text, string folder, string replacement)
+    /// <exception cref="HgCommandException">
+    /// The path would still have a folder with letters outside ASCII. Mercurial must not run then:
+    /// it drops letters it can't read, and can so work in another folder.
+    /// </exception>
+    private string ShortenPath(string path)
     {
-        foreach (string separator in new[] { @"\\", @"\" })
-            text = Regex.Replace(
-                text,
-                Regex.Escape(folder.Replace(@"\", separator)) + @"(?=[\\/""']|$)",
-                _ => replacement.Replace(@"\", separator),
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-            );
-        return text;
+        if (Ascii.IsValid(path) || !Path.IsPathFullyQualified(path))
+            return path;
+
+        string repository = Path.TrimEndingDirectorySeparator(_repository);
+        bool isInRepository =
+            repository.Length > 0
+            && (path + @"\").StartsWith(repository + @"\", StringComparison.OrdinalIgnoreCase);
+        string folder = isInRepository ? repository : path;
+        // What doesn't exist yet: the file or folder that Mercurial is to make
+        if (!isInRepository)
+            while (!Directory.Exists(folder) && Path.GetDirectoryName(folder) is { } parent)
+                folder = parent;
+
+        string rest = path[folder.Length..];
+        bool isMissing = isInRepository
+            ? !Path.Exists(folder)
+            : !Ascii.IsValid(rest) && !File.Exists(path);
+        if (isMissing)
+            throw CannotRun(path, "it does not exist");
+        string shortFolder = Ascii.IsValid(folder) ? folder : GetShortPath(folder);
+        if (!Ascii.IsValid(shortFolder))
+            throw CannotRun(path, $"Windows has no short name for '{folder}'");
+        return shortFolder + rest;
+    }
+
+    private HgCommandException CannotRun(string path, string reason)
+    {
+        // A diagnostic for logs and error reports, like Mercurial's own messages: not localized
+        string message =
+            $"Project history does not work in '{path}': the path has letters that Mercurial cannot "
+            + $"read, and {reason}.";
+        Console.Error.WriteLine(message);
+        return new HgCommandException(255, message, "", message, _repository);
+    }
+
+    private static bool HasUnfinishedHistory(string repository)
+    {
+        string history = Path.Combine(repository, ".hg");
+        return Directory.Exists(history)
+            && !Directory.EnumerateFiles(history, "*", SearchOption.AllDirectories).Any();
     }
 
     /// <summary>
@@ -130,15 +179,11 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
     /// <returns>Whether there was one, so that the history has to be made again</returns>
     internal static bool RemoveUnfinishedHistory(string repository)
     {
-        string history = Path.Combine(repository, ".hg");
-        if (
-            Ascii.IsValid(repository)
-            || !Directory.Exists(history)
-            || Directory.EnumerateFiles(history, "*", SearchOption.AllDirectories).Any()
-        )
+        if (!HasUnfinishedHistory(repository))
             return false;
 
         // Deepest first and never recursive, so a file that appears meanwhile stops it
+        string history = Path.Combine(repository, ".hg");
         foreach (
             string folder in Directory
                 .GetDirectories(history, "*", SearchOption.AllDirectories)
@@ -149,27 +194,15 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
         return true;
     }
 
-    /// <summary>The short path of a folder, such as <c>C:\Users\JOS~1</c></summary>
-    /// <exception cref="HgCommandException">
-    /// The folder has no short name in plain letters, as on a drive where short names are switched
-    /// off. Don't run Mercurial with the long path then: it drops letters it can't read, and can so
-    /// work in another folder.
-    /// </exception>
-    private string GetShortFolder(string folder)
+    /// <summary>The short path, or the long one where Windows has no short name</summary>
+    internal static string GetShortPath(string path)
     {
         char[] buffer = new char[short.MaxValue];
-        uint length = GetShortPathNameW(folder, buffer, (uint)buffer.Length);
-        string shortFolder = new(buffer, 0, (int)Math.Min(length, buffer.Length));
-        if (shortFolder.Length > 0 && Ascii.IsValid(shortFolder))
-            return shortFolder;
-
-        string message =
-            $"Project history does not work in '{folder}': its path has letters that Mercurial "
-            + "cannot read, and Windows has no short name for it.";
-        Console.Error.WriteLine(message);
-        throw new HgCommandException(255, message, "", message, _repository);
+        uint length = GetShortPathNameW(path, buffer, (uint)buffer.Length);
+        return length == 0 || length > buffer.Length ? path : new string(buffer, 0, (int)length);
     }
 
+    // Not LibraryImport: that needs unsafe code enabled for the whole project, for one call
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern uint GetShortPathNameW(
         string longPath,

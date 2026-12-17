@@ -10,8 +10,6 @@ namespace TestParanextDataProvider.ParatextUtils;
 [ExcludeFromCodeCoverage]
 internal class UnicodeFolderHgRunnerTests
 {
-    private const string SHORT = @"C:\JOS~1";
-
     [Test]
     public void ParatextGlobals_UsesTheRunnerOnWindowsOnly()
     {
@@ -21,18 +19,41 @@ internal class UnicodeFolderHgRunnerTests
         Assert.That(runner.GetType().Name, Is.EqualTo(expected));
     }
 
-    [TestCase(@"--repository ""C:\José\P"" log", @"--repository ""C:\JOS~1\P"" log")]
-    [TestCase(@"--repository ""C:\José"" log", @"--repository ""C:\JOS~1"" log")]
-    [TestCase(@"c:\josé\P", @"C:\JOS~1\P")]
-    [TestCase(@"C:\José", SHORT)]
-    [TestCase(@"log -r ""outgoing('C:\\José\\P')""", @"log -r ""outgoing('C:\\JOS~1\\P')""")]
-    [TestCase(@"pull ""C:\José2\P""", @"pull ""C:\José2\P""")]
-    [TestCase(@"add ""Notes_José.xml"" -u ""José""", @"add ""Notes_José.xml"" -u ""José""")]
-    public void ReplaceFolder_ReplacesOnlyThatFolder(string arguments, string expected)
+    [TestCase(@"--repository ""C:\José\P"" log", @"C:\José\P")]
+    [TestCase(@"cat -r 1 ""C:\a b\x.SFM"" -o ""D:\t""", @"C:\a b\x.SFM", @"D:\t")]
+    [TestCase(@"pull ""\\server\José\P""", @"\\server\José\P")]
+    [TestCase(@"log -r ""outgoing('C:\\José\\P')"" -T x", @"C:\José\P")]
+    [TestCase(@"log -r ""heads(!outgoing('C:\José\P'))"" -T x", @"C:\José\P")]
+    [TestCase(@"pull ""C:\Users\O'Brien\é""", @"C:\Users\O'Brien\é")]
+    [TestCase(@"--config ""a.b=python:C:\é\m.py:merge""", @"C:\é\m.py:merge")]
+    [TestCase(@"add ""Notes_José.xml"" -u ""José""")]
+    [TestCase(@"pull ""https://example.com/José""")]
+    public void ReplacePaths_FindsEachFullPath(string args, params string[] expected)
+    {
+        List<string> found = [];
+
+        string same = UnicodeFolderHgRunner.ReplacePaths(
+            args,
+            path =>
+            {
+                found.Add(path);
+                return path;
+            }
+        );
+
+        Assert.That(found, Is.EqualTo(expected));
+        Assert.That(same, Is.EqualTo(args));
+    }
+
+    [Test]
+    public void ReplacePaths_KeepsBackslashesDoubled()
     {
         Assert.That(
-            UnicodeFolderHgRunner.ReplaceFolder(arguments, @"C:\José", SHORT),
-            Is.EqualTo(expected)
+            UnicodeFolderHgRunner.ReplacePaths(
+                @"log -r ""outgoing('C:\\José\\P')"" -R ""C:\José\P""",
+                _ => @"C:\JOS~1\P"
+            ),
+            Is.EqualTo(@"log -r ""outgoing('C:\\JOS~1\\P')"" -R ""C:\JOS~1\P""")
         );
     }
 }
@@ -48,6 +69,7 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
 {
     private string _root = null!;
     private Hg? _previousHg;
+    private readonly Dictionary<string, string?> _previousTemp = [];
 
     [SetUp]
     public void SetUp()
@@ -58,36 +80,20 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
         );
         Directory.CreateDirectory(_root);
         _previousHg = Hg.Default;
+        foreach (string name in new[] { "TEMP", "TMP" })
+            _previousTemp[name] = Environment.GetEnvironmentVariable(name);
     }
 
     [TearDown]
     public void TearDown()
     {
         Hg.Default = _previousHg;
+        foreach ((string name, string? value) in _previousTemp)
+            Environment.SetEnvironmentVariable(name, value);
         ParatextGlobals.Initialize(FixtureSetup.TestFolderPath);
         foreach (string file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
             File.SetAttributes(file, FileAttributes.Normal);
         Directory.Delete(_root, recursive: true);
-    }
-
-    [Test]
-    public void FindUnreadableFolders_OnlyOutermostFoldersWithSuchLetters()
-    {
-        Assert.That(
-            UnicodeFolderHgRunner.FindUnreadableFolders(
-                [
-                    @"C:\José\Projects\P",
-                    @"C:\José\Projects\",
-                    null,
-                    "",
-                    "https://example.com/é",
-                    @"C:\Program Files\App",
-                    @"D:\ทดสอบ",
-                    @"C:\José\Projects2",
-                ]
-            ),
-            Is.EquivalentTo(new[] { @"D:\ทดสอบ", @"C:\José\Projects", @"C:\José\Projects2" })
-        );
     }
 
     [Test]
@@ -112,6 +118,7 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
     [Test]
     public void RunHg_GivesTheProgramPlainPaths()
     {
+        IgnoreWithoutShortNames();
         string repository = Path.Combine(_root, "ทดสอบ");
         Directory.CreateDirectory(repository);
         // The command prompt stands in for Mercurial: it prints where it runs and what it was given
@@ -156,6 +163,44 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
         Assert.That(exception.StdErr, Does.Contain(pathWithoutShortName));
         Assert.That(exception.StdErr, Does.Contain("no short name"));
         Assert.That(File.Exists(marker), Is.False, "the program must not run");
+    }
+
+    [Test]
+    public void RunHg_InAMissingFolder_SaysSo()
+    {
+        string prompt = Environment.GetEnvironmentVariable("ComSpec")!;
+        using var runner = new UnicodeFolderHgRunner(prompt, Path.Combine(_root, "José"), prompt);
+        runner.Initialize();
+
+        var exception = Assert.Throws<HgCommandException>(() => runner.RunHg("/d /c ver"));
+
+        Assert.That(exception.StdErr, Does.Contain("does not exist"));
+    }
+
+    [Test]
+    public void RunHg_LeavesAHistoryInTheMakingAlone()
+    {
+        IgnoreWithoutShortNames();
+        string repository = Path.Combine(_root, "José");
+        Directory.CreateDirectory(repository);
+        string folder = Path.Combine(repository, ".hg", "store");
+        string file = Path.Combine(repository, ".hg", "requires");
+        string prompt = Environment.GetEnvironmentVariable("ComSpec")!;
+
+        // Stands in for `hg init`: empty folders first, and the first file two seconds later
+        Task init = Task.Run(() =>
+        {
+            using var runner = new UnicodeFolderHgRunner(prompt, "", prompt);
+            runner.Initialize();
+            runner.RunHg($"/d /c mkdir \"{folder}\" & ping -n 3 127.0.0.1 >nul & cd.> \"{file}\"");
+        });
+        Assert.That(() => Directory.Exists(folder), Is.True.After(10000, 20));
+        using var other = new UnicodeFolderHgRunner(prompt, repository, prompt);
+        other.Initialize();
+        other.RunHg("/d /c ver");
+        init.Wait();
+
+        Assert.That(File.Exists(file));
     }
 
     [TestCase("plain")]
@@ -208,6 +253,68 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
             Is.All.EqualTo(Hg.FileStatus.Clean)
         );
         Assert.That(Hg.Default.Verify(mine), Is.Null);
+    }
+
+    [TestCase("plain", "plain temp")]
+    [TestCase("plain", "José temp")]
+    [TestCase("plain", "ทดสอบ temp")]
+    [TestCase("José", "José temp")]
+    [TestCase("ทดสอบ", "ทดสอบ temp")]
+    public void Mercurial_MergesTheSameBookChangedByBoth(string name, string temp)
+    {
+        UseMercurialOrIgnore();
+        string projects = Path.Combine(_root, name);
+        (string mine, string theirs) = MakeTwoProjects(projects, "Mine", "Theirs");
+        string tempFolder = Path.Combine(_root, temp);
+        Directory.CreateDirectory(tempFolder);
+        Environment.SetEnvironmentVariable("TEMP", tempFolder);
+        Environment.SetEnvironmentVariable("TMP", tempFolder);
+
+        File.WriteAllText(Path.Combine(theirs, "01GEN.SFM"), @"\id GEN theirs");
+        File.WriteAllText(Path.Combine(theirs, "02EXO.SFM"), @"\id EXO theirs");
+        Hg.Default.AddRemove(theirs);
+        Hg.Default.Commit(theirs, "tester", "theirs");
+        File.WriteAllText(Path.Combine(mine, "01GEN.SFM"), @"\id GEN mine");
+        Hg.Default.Commit(mine, "tester", "mine");
+        Hg.Default.Pull(mine, theirs);
+        Hg.Default.Merge(mine, "tip");
+
+        // The stand-in for ParatextData's merge tool writes down what it was given
+        Assert.That(
+            File.ReadAllText(Path.Combine(mine, ".hg", "merged.txt")),
+            Is.EqualTo(@"\id GEN mine|\id GEN one|\id GEN theirs")
+        );
+        Hg.Default.Commit(mine, "tester", "merged");
+        Assert.That(Hg.Default.GetHeads(mine), Has.Count.EqualTo(1));
+        Assert.That(
+            Hg.Default.RunCommand(mine, "log -r tip --template \"{p2rev} {files}\"").StdOut,
+            Does.Match(@"^\d+ ").And.Not.Contain("02EXO.SFM"),
+            "the version has both sides as parents, and the other book isn't a change of mine"
+        );
+        Assert.That(
+            Hg.Default.GetStatuses(mine, null, null).Values,
+            Is.All.EqualTo(Hg.FileStatus.Clean)
+        );
+        Assert.That(Directory.GetFileSystemEntries(tempFolder), Is.Empty);
+    }
+
+    [TestCase("plain")]
+    [TestCase("José")]
+    public void Mercurial_WorksInAProjectFolderWithSuchLettersItself(string name)
+    {
+        UseMercurialOrIgnore();
+        string projects = Path.Combine(_root, name);
+        (string mine, string theirs) = MakeTwoProjects(projects, "Müller", "ทดสอบ");
+
+        Assert.That(Directory.Exists(Path.Combine(projects, ".hg")), Is.False);
+        Assert.That(Directory.Exists(Path.Combine(theirs, ".hg")));
+        File.WriteAllText(Path.Combine(mine, "01GEN.SFM"), @"\id GEN mine");
+        Hg.Default.Commit(mine, "tester", "mine");
+        Hg.Default.Push(mine, theirs);
+        Assert.That(
+            Hg.Default.GetRevision(theirs, "tip").Id,
+            Is.EqualTo(Hg.Default.GetRevision(mine, "tip").Id)
+        );
     }
 
     [Test]
@@ -280,8 +387,40 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
             );
     }
 
+    /// <summary>Two projects with the same first version, which has one book</summary>
+    private static (string Mine, string Theirs) MakeTwoProjects(
+        string projects,
+        string mineName,
+        string theirsName
+    )
+    {
+        string mine = Path.Combine(projects, mineName);
+        string theirs = Path.Combine(projects, theirsName);
+        Directory.CreateDirectory(mine);
+        Directory.CreateDirectory(theirs);
+        ParatextGlobals.Initialize(projects);
+        Hg.Default.Init(mine);
+        Hg.Default.Init(theirs);
+        File.WriteAllText(Path.Combine(mine, "01GEN.SFM"), @"\id GEN one");
+        Hg.Default.Add(mine, "01GEN.SFM");
+        Hg.Default.Commit(mine, "tester", "first");
+        Hg.Default.Pull(theirs, mine);
+        Hg.Default.Update(theirs);
+        return (mine, theirs);
+    }
+
+    private void IgnoreWithoutShortNames()
+    {
+        string folder = Path.Combine(_root, "é");
+        Directory.CreateDirectory(folder);
+        if (!Ascii.IsValid(UnicodeFolderHgRunner.GetShortPath(folder)))
+            Assert.Ignore("Short names are switched off on the drive with the temporary folder");
+        Directory.Delete(folder);
+    }
+
     private void UseMercurialOrIgnore()
     {
+        IgnoreWithoutShortNames();
         string? hg = new[]
         {
             Path.Combine(AppContext.BaseDirectory, "Repository", "HgResources", "Mercurial"),
@@ -302,7 +441,15 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
         File.WriteAllText(Path.Combine(resources, "Mercurial.ini.pt7"), "");
         File.WriteAllText(
             Path.Combine(resources, "ParatextMerge.py"),
-            "def merge(ui, repo, args, **kwargs):\n    return False\n"
+            """
+            import os
+
+            def merge(ui, repo, args, **kwargs):
+                texts = [open(path, 'rb').read() for path in args[:3]]
+                with open(os.path.join(repo.root, b'.hg', b'merged.txt'), 'wb') as merged:
+                    merged.write(b'|'.join(texts))
+                return False
+            """
         );
         File.WriteAllText(Path.Combine(resources, "changedChapter.py"), "");
         File.WriteAllText(
