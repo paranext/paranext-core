@@ -2,7 +2,7 @@
  * What the Version history bet shows for a selected version: its header (the version, Previous
  * change and Next change, the Restore split button and a ⋮ menu of view options) and the version's
  * change — the version compared with the one before it — read-only. In Simple it shows over the
- * project text, one chapter at a time; in the full window, beside the list, the whole book.
+ * project text, one chapter at a time; in the full history, beside the list, the whole book.
  */
 import {
   Button,
@@ -36,7 +36,8 @@ import {
   useEffect,
   useRef,
 } from 'react';
-import { useMode, useRole } from '../combined-design-options';
+import { useRole } from '../combined-design-options';
+import { useInterfaceMode } from '../combined-interface-mode';
 import { DIFF_STYLE_STRINGS, DiffStyleRadioGroup, useDiffClasses } from '../combined-diff-style';
 import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
@@ -410,12 +411,12 @@ function HeadlineSummary({
 }
 
 /**
- * Opens a version. In Simple it shows over the project text; in Power, in the full window beside
+ * Opens a version. In Simple it shows over the project text; in Power, in the full history beside
  * the list (or, when the window is narrow, instead of it).
  */
 export function useSelectVersion() {
   const { showTakeover } = useCombinedEditor();
-  const mode = useMode();
+  const mode = useInterfaceMode();
   return useCallback(
     (versionId: string) => {
       if (mode === 'power') {
@@ -663,7 +664,7 @@ type RestoreAction = {
  */
 function RestoreSplitButton({ versionId }: { versionId: string }) {
   const history = useHistoryState();
-  const mode = useMode();
+  const mode = useInterfaceMode();
   const permissions = permissionsOf(useRole());
   const { location } = useCombinedEditor();
   const current = useCurrentBook();
@@ -792,7 +793,7 @@ function VersionBar({ versionId }: { versionId: string }) {
 }
 
 /**
- * The full window's right side: the selected version's header and its change to the whole book. In
+ * The full history's right side: the selected version's header and its change to the whole book. In
  * a narrow window it replaces the list, with Back to the list.
  */
 export function VersionDetail({ versionId }: { versionId: string | undefined }) {
@@ -802,21 +803,25 @@ export function VersionDetail({ versionId }: { versionId: string | undefined }) 
     return <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.pickVersion}</p>;
   return (
     <>
-      <div className="tw:@container tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-2 tw:py-1.5">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="tw:size-7 tw:shrink-0 tw:@min-[45rem]/window:hidden"
-          aria-label={STRINGS.backToList}
-          title={STRINGS.backToList}
-          onClick={() => setHistoryState(() => ({ isDrilledDown: false }))}
-        >
-          <ArrowLeft className="tw:size-4" />
-        </Button>
-        <HeadlineSummary version={version} isCentered={false} />
-        <ChangeSteps versionId={versionId} span="book" />
-        <RestoreSplitButton versionId={versionId} />
-        <ViewOptionsMenu />
+      {/* The controls wrap below the version when there is no room for both on one row. */}
+      <div className="tw:@container tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-1 tw:border-b tw:px-2 tw:py-1.5">
+        <div className="tw:flex tw:min-w-[14rem] tw:flex-1 tw:items-center tw:gap-2">
+          <Button
+            size="icon"
+            className="tw:size-7 tw:shrink-0 tw:@min-[45rem]/window:hidden"
+            aria-label={STRINGS.backToList}
+            title={STRINGS.backToList}
+            onClick={() => setHistoryState(() => ({ isDrilledDown: false }))}
+          >
+            <ArrowLeft className="tw:size-4" />
+          </Button>
+          <HeadlineSummary version={version} isCentered={false} />
+        </div>
+        <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+          <ChangeSteps versionId={versionId} span="book" />
+          <RestoreSplitButton versionId={versionId} />
+          <ViewOptionsMenu />
+        </div>
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-auto">
         <VersionChangeText versionId={versionId} span="book" />

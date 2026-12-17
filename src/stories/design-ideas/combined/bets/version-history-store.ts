@@ -4,7 +4,7 @@
  * state. Also what each Paratext role may do in the history.
  */
 import { useSyncExternalStore } from 'react';
-import { personaOf, type Role } from '../combined-design-options';
+import type { Role } from '../combined-design-options';
 import {
   addDays,
   type BookText,
@@ -63,7 +63,7 @@ export type HistoryState = {
   when: WhenFilter;
   /** Searches version names. */
   query: string;
-  /** The person signed in: the mode's persona. */
+  /** The person signed in: a translator on the team. */
   me: string;
   /** On, the editor shows the selected version's change; off, its plain text. */
   isShowingDifference: boolean;
@@ -72,10 +72,15 @@ export type HistoryState = {
   windowSelected: string | undefined;
   /** In a narrow full window, whether the selected version's changes show instead of the list. */
   isDrilledDown: boolean;
+  /** Whether Simple's full history dialog is open. */
+  isFullHistoryOpen: boolean;
   /** The change Previous change and Next change last moved to, in the version shown. */
   selectedChange: { versionId: string; index: number } | undefined;
   dialog: HistoryDialog | undefined;
 };
+
+/** Who is signed in: Saroj, a translator, whether working in Simple or Power. */
+const SIGNED_IN_USER = 'Saroj';
 
 function initialState(): HistoryState {
   const versions = buildHistory();
@@ -87,12 +92,13 @@ function initialState(): HistoryState {
     who: 'all',
     when: 'any',
     query: '',
-    me: personaOf('simple'),
+    me: SIGNED_IN_USER,
     isShowingDifference: true,
     isHidingUnchanged: true,
     selectedChange: undefined,
     windowSelected: undefined,
     isDrilledDown: false,
+    isFullHistoryOpen: false,
     dialog: undefined,
   };
 }
@@ -105,9 +111,9 @@ export function setHistoryState(update: (current: HistoryState) => Partial<Histo
   listeners.forEach((listener) => listener());
 }
 
-/** Back to the sample history, as when the window opens again, keeping who is signed in. */
+/** Back to the sample history, as when the window opens again. */
 export function resetHistoryState() {
-  state = { ...initialState(), me: state.me };
+  state = initialState();
   listeners.forEach((listener) => listener());
 }
 
@@ -122,10 +128,8 @@ export function useHistoryState(): HistoryState {
   return useSyncExternalStore(subscribe, () => state);
 }
 
-/** The tab in Simple's third column, which floats in Power as the full window. */
+/** The tab in Simple's third column, which floats in Power as the full history. */
 export const VERSION_HISTORY_TAB_ID = 'combined-version-history-tab';
-/** Simple's full window, opened from the tab with Open full history. */
-export const VERSION_HISTORY_FULL_TAB_ID = 'combined-version-history-full-tab';
 
 /**
  * What a role may do in the history, as Paratext 9 allows it: everyone but an observer names
