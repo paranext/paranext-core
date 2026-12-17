@@ -14564,6 +14564,34 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   affected by this rule.
 - **Source:** PT-4694; the follow-up of `adr-toolbar-sync-status-is-local`.
 
+## adr-user-wait-calls-run-after-activation: A call that waits on the user lifts its request timeout and runs after `activate()`, not inside it
+
+- **Date:** 2026-12-17
+- **Status:** Accepted
+- **Context:** On macOS, Electron's `safeStorage` (behind `papi.dataProtection`) can open a keychain
+  password prompt and not return until the user answers. Extensions that awaited these calls inside
+  `activate()` ran past the activation time limit (`getExtensionActivationTimeoutMs` in
+  `src/extension-host/services/extension.service.ts`, 5 seconds by default) and were deactivated as
+  failed, even when the user then clicked Allow. Separately, the call itself was on the 30-second
+  default request timeout. Extensions activate one at a time, so the activation limit is also what
+  stops one extension from holding up the rest.
+- **Decision:** Follow the two patterns already in the code. Main lifts the request timeout (0) on
+  every `DataProtectionService` method before registering it (`IS_METHOD_TIMEOUT_LIFTED` in
+  `src/main/services/data-protection.service-host.ts`), as
+  `src/main/services/dialog.service-router.ts` does for dialogs. Extensions start user-waiting work
+  as a floating promise after activation, as `startBackgroundFetchResources()` in
+  `extensions/src/platform-get-resources/src/main.ts` does. The activation limit and the
+  one-at-a-time activation order are unchanged. The rule for extension authors lives in the
+  Extension Development Guide ("Don't wait on the user inside activate()").
+- **Alternatives:** Keep an extension whose `activate()` finishes after the limit instead of
+  deactivating it — rejected: a new pattern, it makes the "failed to start" notification wrong, and
+  extensions after it would run before it is ready. Exempt time spent on the keychain prompt from
+  the activation limit, or lengthen the limit — rejected: every later extension would wait on the
+  user.
+- **Consequences:** Third-party extensions that still await data protection calls in `activate()`
+  keep failing when the prompt is slow until they move the work out (Scripture Forge needs this).
+  Any new service method that can wait on the user needs its timeout lifted the same way.
+
 ## adr-usersnap-lives-in-product-patch: Usersnap keys and Help items live in the product's repo patch; core ships empty constants
 
 - **Date:** 2026-09-24
