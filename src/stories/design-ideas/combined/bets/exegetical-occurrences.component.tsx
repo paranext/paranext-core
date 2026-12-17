@@ -17,7 +17,12 @@ import {
   SOURCE_VERSES,
   type WordLocation,
 } from './exegetical-hebrew.data';
-import { type OccurrenceScope, setOccurrenceScope, useExegeticalState } from './exegetical-store';
+import {
+  type OccurrenceScope,
+  setOccurrenceScope,
+  useExegeticalState,
+  useWordScript,
+} from './exegetical-store';
 
 const STRINGS = {
   occurrencesForSense: (sense: number) => `Occurrences for sense ${sense}:`,
@@ -268,6 +273,24 @@ export function occurrencesTitle(lemmaId: string, sense: number | undefined) {
  * The editor bar's title: the entry's lemma, then its sense or all senses; narrow, the sense wraps
  * below the lemma.
  */
+/** The entry's word in the bar, written as the Dictionary's "Show words as" says. */
+function BarWord({ lemmaId }: { lemmaId: string }) {
+  const entry = LEXICON[lemmaId];
+  const script = useWordScript();
+  return (
+    <>
+      {script !== 'transliteration' && (
+        <span lang="hbo" dir="rtl" className="tw:font-semibold">
+          {entry.lemma}
+        </span>
+      )}
+      {script !== 'original' && (
+        <span className="tw:font-semibold tw:italic">{entry.transliteration}</span>
+      )}
+    </>
+  );
+}
+
 function barTitle(lemmaId: string, sense: number | undefined) {
   const entry = LEXICON[lemmaId];
   const gloss = sense === undefined ? undefined : entry.senses[sense - 1]?.gloss;
@@ -275,9 +298,7 @@ function barTitle(lemmaId: string, sense: number | undefined) {
     <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2">
       <span className="tw:flex tw:items-baseline tw:gap-1.5">
         <span className="tw:font-normal">{STRINGS.barTitle}</span>
-        <span lang="hbo" dir="rtl" className="tw:font-semibold">
-          {entry.lemma}
-        </span>
+        <BarWord lemmaId={lemmaId} />
       </span>
       <span className="tw:font-normal tw:text-muted-foreground">
         {sense === undefined || gloss === undefined

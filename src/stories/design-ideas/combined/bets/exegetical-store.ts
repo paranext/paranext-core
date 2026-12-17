@@ -49,3 +49,34 @@ export function selectWord(selectedWord: WordLocation) {
 export function setOccurrenceScope(occurrenceScope: OccurrenceScope) {
   update({ occurrenceScope });
 }
+
+/**
+ * How the Dictionary writes a Hebrew word, in its tab and in the project editor's bar: in Hebrew,
+ * transliterated, or both.
+ */
+export type WordScript = 'original' | 'transliteration' | 'both';
+
+export const WORD_SCRIPTS: readonly { id: WordScript; label: string }[] = [
+  { id: 'original', label: 'Original' },
+  { id: 'transliteration', label: 'Transliteration' },
+  { id: 'both', label: 'Both' },
+];
+
+let wordScript: WordScript = 'both';
+const wordScriptListeners = new Set<() => void>();
+
+function subscribeToWordScript(listener: () => void) {
+  wordScriptListeners.add(listener);
+  return () => {
+    wordScriptListeners.delete(listener);
+  };
+}
+
+export function setWordScript(next: WordScript) {
+  wordScript = next;
+  wordScriptListeners.forEach((listener) => listener());
+}
+
+export function useWordScript() {
+  return useSyncExternalStore(subscribeToWordScript, () => wordScript);
+}

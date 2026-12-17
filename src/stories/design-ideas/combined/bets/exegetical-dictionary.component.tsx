@@ -20,7 +20,7 @@ import {
   TooltipTrigger,
 } from 'platform-bible-react';
 import { EllipsisVertical, ListTree } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
 import {
   cardSelectionClassName,
   useCardSelection,
@@ -43,7 +43,13 @@ import {
   occurrencesTitle,
   parseOccurrencesCardId,
 } from './exegetical-occurrences.component';
-import { selectWord, useExegeticalState } from './exegetical-store';
+import {
+  selectWord,
+  setWordScript,
+  useExegeticalState,
+  useWordScript,
+  WORD_SCRIPTS,
+} from './exegetical-store';
 
 const STRINGS = {
   wordsInVerse: (verse: number) => `Words in ${verseRef(verse)}`,
@@ -60,38 +66,7 @@ const STRINGS = {
   sampleNote: 'Sample entries, simplified for this design.',
   viewOptions: 'View options',
   showWordsAs: 'Show words as',
-  original: 'Original',
-  transliteration: 'Transliteration',
-  both: 'Both',
 };
-
-/** How the Dictionary tab writes a Hebrew word: in Hebrew, transliterated, or both. */
-type WordScript = 'original' | 'transliteration' | 'both';
-
-const WORD_SCRIPTS: readonly { id: WordScript; label: string }[] = [
-  { id: 'original', label: STRINGS.original },
-  { id: 'transliteration', label: STRINGS.transliteration },
-  { id: 'both', label: STRINGS.both },
-];
-
-let wordScript: WordScript = 'both';
-const wordScriptListeners = new Set<() => void>();
-
-function subscribeToWordScript(listener: () => void) {
-  wordScriptListeners.add(listener);
-  return () => {
-    wordScriptListeners.delete(listener);
-  };
-}
-
-function setWordScript(next: WordScript) {
-  wordScript = next;
-  wordScriptListeners.forEach((listener) => listener());
-}
-
-function useWordScript() {
-  return useSyncExternalStore(subscribeToWordScript, () => wordScript);
-}
 
 /** Keeps arrow keys in the toggle rather than letting the menu move its highlight. */
 function keepKeysInGroup(event: KeyboardEvent) {
