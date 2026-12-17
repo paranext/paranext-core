@@ -317,6 +317,17 @@ describe('Library', () => {
     );
   });
 
+  it("puts a meaning's letter beside its first line, with the meaning indented beside it", async () => {
+    renderLibrary({ getEntry: vi.fn(async () => FATHER) });
+
+    await screen.findByRole('heading', { name: 'אָב' });
+    const card = document.querySelector<HTMLElement>('[data-meaning-id="000001001001000"]');
+    if (!card) throw new Error('No card for the first meaning');
+    const letter = within(card).getByText('a');
+    // The rest of the meaning is a column of its own beside the letter, starting with the glosses
+    expect(letter.nextElementSibling).toHaveTextContent(/^father/);
+  });
+
   it('puts the collocations first in a meaning, before its glosses', async () => {
     const [houseMeaning] = HOUSE.forms[0].meanings;
     const house: LibraryEntry = {

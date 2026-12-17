@@ -559,47 +559,55 @@ export function LibraryMeaningCard({
     );
   };
 
+  const hasUsedHereBadge = isUsedHere && highlight?.contextualMeaningId === undefined;
   return (
     <div
-      className={`tw:rounded-md tw:border tw:p-3 tw:flex tw:flex-col tw:gap-1 ${
+      className={`tw:rounded-md tw:border tw:p-3 tw:flex tw:items-baseline tw:gap-2 ${
         isUsedHere ? 'tw:border-2 tw:border-primary' : 'tw:border-border'
       }`}
       style={{ marginInlineStart: `${meaning.indent * 1.25}rem` }}
       data-meaning-id={meaning.id}
       data-used-here={isUsedHere || undefined}
     >
-      <div className="tw:flex tw:items-baseline tw:gap-2">
-        {meaning.letter && <span className="tw:font-bold">{meaning.letter}</span>}
-        {meaning.code && (
-          <span className="tw:text-xs tw:text-muted-foreground">{meaning.code}</span>
-        )}
-        {meaning.isFallback && (
-          <Badge variant="secondary">{libraryString(localizedStrings, 'inEnglish')}</Badge>
-        )}
-        {isUsedHere && highlight?.contextualMeaningId === undefined && usedHereBadge}
-      </div>
-      <MeaningBody
-        meaning={meaning}
-        localizedStrings={localizedStrings}
-        lexicon={lexicon}
-        onEntryLinkClick={onEntryLinkClick}
-        onDomainClick={onDomainClick}
-        onSelectOccurrence={onSelectOccurrence}
-      />
-      {contextualMeanings.length > 0 && isPowerMode && renderPowerModeContextualMeanings()}
-      {contextualMeanings.length > 0 && !isPowerMode && (
-        <div>
-          <FoldButton
-            isOpen={areContextualMeaningsOpen}
-            onToggle={() => setAreContextualMeaningsOpen(!areContextualMeaningsOpen)}
-          >
-            {libraryString(localizedStrings, 'contextualMeanings', {
-              count: contextualMeanings.length,
-            })}
-          </FoldButton>
-          {areContextualMeaningsOpen && renderContextualMeanings(contextualMeanings)}
-        </div>
+      {/* The letter stands beside the meaning's first line, saving a line of its own */}
+      {meaning.letter && (
+        <span className="tw:min-w-4 tw:shrink-0 tw:font-bold">{meaning.letter}</span>
       )}
+      <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-1">
+        {(meaning.code || meaning.isFallback || hasUsedHereBadge) && (
+          <div className="tw:flex tw:items-baseline tw:gap-2">
+            {meaning.code && (
+              <span className="tw:text-xs tw:text-muted-foreground">{meaning.code}</span>
+            )}
+            {meaning.isFallback && (
+              <Badge variant="secondary">{libraryString(localizedStrings, 'inEnglish')}</Badge>
+            )}
+            {hasUsedHereBadge && usedHereBadge}
+          </div>
+        )}
+        <MeaningBody
+          meaning={meaning}
+          localizedStrings={localizedStrings}
+          lexicon={lexicon}
+          onEntryLinkClick={onEntryLinkClick}
+          onDomainClick={onDomainClick}
+          onSelectOccurrence={onSelectOccurrence}
+        />
+        {contextualMeanings.length > 0 && isPowerMode && renderPowerModeContextualMeanings()}
+        {contextualMeanings.length > 0 && !isPowerMode && (
+          <div>
+            <FoldButton
+              isOpen={areContextualMeaningsOpen}
+              onToggle={() => setAreContextualMeaningsOpen(!areContextualMeaningsOpen)}
+            >
+              {libraryString(localizedStrings, 'contextualMeanings', {
+                count: contextualMeanings.length,
+              })}
+            </FoldButton>
+            {areContextualMeaningsOpen && renderContextualMeanings(contextualMeanings)}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
