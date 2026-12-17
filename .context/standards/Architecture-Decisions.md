@@ -2176,8 +2176,11 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `CSC_IDENTITY_AUTO_DISCOVERY=false` so electron-builder cannot pick up an identity from the
   runner's keychain. The optional S3 upload stays and uploads those unsigned installers.
   **Invariant:** a job that holds a signing or release-publishing secret runs no npm/pnpm install
-  scripts and no code from a tree those scripts could have changed. Core satisfies it by holding no
-  signing secret at all.
+  scripts and no code from a tree those scripts could have changed. Core meets only the signing
+  half today: it holds no signing secret, but its Publish job still runs `npm ci` while holding a
+  `contents: write` `GITHUB_TOKEN` ("Checkout git repo" persists it in `.git/config`, and "Publish
+  draft release" creates the release tag with it) and, for the S3 upload, the AWS release keys. See
+  **Open** under Consequences.
 - **Alternatives:**
   - *Split build and signing into two jobs* — build and package unsigned in a job with no secrets,
     hand the output over as an artifact, and sign in a job that installs nothing with scripts.
@@ -2201,12 +2204,18 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   `paratext-10-studio` packages this repository's `electron-builder.json5` and signs through them.
   Installers uploaded to S3 are unsigned, so Windows shows a SmartScreen warning and macOS
   Gatekeeper blocks the `.dmg` (`.erb/scripts/run-unsigned-build.macos.sh` installs one locally).
-  `paratext-10-studio` does distribute, so it cannot drop signing and takes the split described
-  under Alternatives instead, with no electron-builder in its signing job; the invariant above is
-  the rule both repositories follow. **Open:** the S3 upload still gives the AWS release keys to a
-  job that runs `npm ci`, and as of 2026-12-03 core's `AWS_S3_RELEASE_BUCKET_NAME` names the same
-  bucket `paratext-10-studio` uploads Paratext 10 to; since nothing was found that uses core's
-  uploads, removing the upload (or scoping core's key to its own prefix) is a candidate follow-up.
+  `paratext-10-studio` does distribute, so it cannot drop signing; the split described under
+  Alternatives is its target, and the invariant above applies to it too. As of 2026-12-17 it does
+  not meet it yet: the `build` job in its `publish.yml` runs `npm install` in "Install", then signs
+  macOS through electron-builder and core's `notarize.js` in "Prepare releases - macOS" and
+  Windows with `code-sign-action` in "Code signing - Windows". **Open:** core's Publish job still
+  holds two release-publishing secrets while it runs `npm ci`. The checkout step persists the
+  job's `contents: write` `GITHUB_TOKEN` in `.git/config`, and the S3 upload gets the AWS release
+  keys; as of 2026-12-03 core's `AWS_S3_RELEASE_BUCKET_NAME` names the same bucket
+  `paratext-10-studio` uploads Paratext 10 to. The candidate follow-up is to set
+  `persist-credentials: false` on the build checkout and move release creation, the version bump
+  and the S3 upload into a job that runs no npm code - or, since nothing was found that uses core's
+  uploads, to remove the upload (or scope core's key to its own prefix).
   **Revisit** if this repository ever needs to distribute a signed build.
 
 ## adr-create-element-guard-trusts-call-sites: The renderer's `createElement` guard identifies the caller by V8 call-site file name, built only from references captured before any web view runs

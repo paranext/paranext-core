@@ -216,8 +216,6 @@ jobs:
       - name: Prepare release - Windows
         if: ${{ runner.os == 'Windows' }}
         timeout-minutes: 90
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --win
           mkdir release\\staged
@@ -231,8 +229,6 @@ jobs:
           # runner's keychain. `.erb/scripts/notarize.js` skips signing and notarizing on its own
           # without `CSC_LINK` and the `APPLE_*` variables, which this workflow does not set.
           CSC_IDENTITY_AUTO_DISCOVERY: false
-          # This is used for uploading release assets to github
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --mac
           mkdir release/staged
@@ -252,8 +248,6 @@ jobs:
         env:
           # no hardlinks so dependencies are copied
           USE_HARD_LINKS: false
-          # This is used by electron-builder to prepare the release
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx electron-builder --publish never --linux
           # In the same block rather than a following step: a broken snap should fail the release
