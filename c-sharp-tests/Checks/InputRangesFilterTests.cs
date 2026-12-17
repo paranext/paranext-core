@@ -529,4 +529,40 @@ public class InputRangesFilterTests
             Assert.That(filter.AcceptReference(new VerseRef("GEN 1:32")), Is.False);
         });
     }
+
+    [Test]
+    public void AcceptReference_UnreadableVerseNumber_IsComparedAsVerseZero()
+    {
+        var inputRanges = new[]
+        {
+            new InputRange("project1", new VerseRef("GEN 2:1"), new VerseRef("GEN 3:999")),
+        };
+        var filter = new InputRangesFilter<TestItem>(inputRanges, GetReferences);
+
+        Assert.Multiple(() =>
+        {
+            // Before the range, which starts at verse 1
+            Assert.That(filter.AcceptReference(new VerseRef("GEN", "2", "“28", null)), Is.False);
+
+            Assert.That(filter.AcceptReference(new VerseRef("GEN", "3", "“28", null)), Is.True);
+
+            Assert.That(filter.AcceptReference(new VerseRef("GEN", "4", "“28", null)), Is.False);
+        });
+    }
+
+    [Test]
+    public void AcceptReference_VerseNumberOver999_IsComparedAsVerse999()
+    {
+        var inputRanges = new[]
+        {
+            new InputRange("project1", new VerseRef("GEN 2:1"), new VerseRef("GEN 2:999")),
+        };
+        var filter = new InputRangesFilter<TestItem>(inputRanges, GetReferences);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(filter.AcceptReference(new VerseRef(1, 1, 1000)), Is.False);
+            Assert.That(filter.AcceptReference(new VerseRef(1, 2, 1000)), Is.True);
+        });
+    }
 }

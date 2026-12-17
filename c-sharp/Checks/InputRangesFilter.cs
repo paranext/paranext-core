@@ -12,24 +12,21 @@ internal sealed class InputRangesFilter<T> : LocationFilter<T>
     /// Convert a VerseRef to a comparable integer, handling the special case of verse/chapter 999.
     /// VerseRef.BBBCCCVVV normalizes 999 in a way that doesn't work for our purposes, so we need
     /// to create our own representation.
+    /// <br/>
+    /// A verse number that can't be read (e.g., `\v “28`) is -1 in a VerseRef. It compares as verse 0
+    /// of its chapter, as in VerseRef.BBBCCCVVV. Inventory summaries are counted by BBBCCCVVV, so
+    /// this makes itemized inventory jobs return the occurrences the summary counts.
     /// </summary>
     private static int ToComparableBCV(VerseRef vref)
     {
         int bookNum = vref.BookNum;
         int chapterNum = vref.ChapterNum;
-        int verseNum = vref.VerseNum;
+        int verseNum = Math.Clamp(vref.VerseNum, 0, InputRange.MAX_CHAPTER_OR_VERSE_NUM);
 
-        if (
-            bookNum < 0
-            || bookNum > 999
-            || chapterNum < 0
-            || chapterNum > 999
-            || verseNum < 0
-            || verseNum > 999
-        )
+        if (bookNum < 0 || bookNum > 999 || chapterNum < 0 || chapterNum > 999)
             throw new ArgumentOutOfRangeException(
                 nameof(vref),
-                "Book, Chapter, and Verse numbers must be between 0 and 999 inclusive"
+                "Book and Chapter numbers must be between 0 and 999 inclusive"
             );
 
         return (bookNum * 1000000) + (chapterNum * 1000) + verseNum;
