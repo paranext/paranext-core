@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Paranext.DataProvider.Projects;
 using Paratext.Checks;
 using Paratext.Checks.Checks;
@@ -6,7 +8,6 @@ using Paratext.Data.Filters;
 using Paratext.Data.Find;
 using SIL.Linq;
 using SIL.Scripture;
-using UnicodeHelper;
 
 namespace Paranext.DataProvider.Checks;
 
@@ -291,14 +292,14 @@ internal sealed class InventoryWorker
     }
 
     /// <summary>
-    /// Finds where the words of each paragraph and each note start: its first token with a
-    /// word-forming character that isn't a digit. So the verse number and the reference at the start
-    /// of a footnote are passed over. A note's words aren't part of the paragraph around it.
+    /// Finds where the words of each paragraph and each note start: its first token with a letter, a
+    /// mark or a digit, passing over chapter and verse numbers. A note's words aren't part of the
+    /// paragraph around it, so a paragraph that opens with a note has its own start after it.
     /// <br/>
     /// <see cref="ITextToken.IsParagraphStart"/> alone can't tell. It is on the paragraph's very
     /// first token, which is empty when a verse number, a note or a character style comes first.
     /// </summary>
-    private HashSet<ITextToken> GetParagraphStarts(List<ITextToken> tokens)
+    private static HashSet<ITextToken> GetParagraphStarts(List<ITextToken> tokens)
     {
         var starts = new HashSet<ITextToken>();
         bool needsParagraphStart = false;
@@ -308,7 +309,7 @@ internal sealed class InventoryWorker
             needsParagraphStart |= token.IsParagraphStart;
             needsNoteStart |= token.IsNoteStart;
             bool isNote = token.TextType == TextType.Note;
-            if (!(isNote ? needsNoteStart : needsParagraphStart) || !HasLetter(token))
+            if (!(isNote ? needsNoteStart : needsParagraphStart) || !HasLetterMarkOrDigit(token))
                 continue;
 
             starts.Add(token);
@@ -320,16 +321,16 @@ internal sealed class InventoryWorker
         return starts;
     }
 
-    private bool HasLetter(ITextToken token) =>
-        // A verse number can have a letter in it
-        token.TextType
-            is not (TextType.ChapterNumber or TextType.VerseNumber)
+    private static bool HasLetterMarkOrDigit(ITextToken token) =>
+        token.TextType is not (TextType.ChapterNumber or TextType.VerseNumber)
         && token
-            .Text.Codepoints()
-            .Any(character =>
-                _dataSource.CharacterCategorizer.IsWordFormingCharacter(character, false)
-                // A project can list digits among its letters
-                && !UCodepoint.IsDigit(character)
+            .Text.EnumerateRunes()
+            .Any(rune =>
+                Rune.IsLetterOrDigit(rune)
+                || Rune.GetUnicodeCategory(rune)
+                    is UnicodeCategory.NonSpacingMark
+                        or UnicodeCategory.SpacingCombiningMark
+                        or UnicodeCategory.EnclosingMark
             );
 
     private static InventoryTextType GetTextType(ITextToken token)

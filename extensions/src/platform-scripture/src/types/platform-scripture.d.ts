@@ -2613,10 +2613,10 @@ declare module 'platform-scripture' {
      * Whether the words of a paragraph or of a note start in this instance's token, so it is the
      * same for every instance in the token. Given only with `tokenIndex`.
      *
-     * It is the first token with a word-forming character that is not a digit. Chapter and verse
-     * numbers are passed over, and so are tokens with only punctuation or numbers, such as an
-     * opening quotation mark or the reference at the start of a footnote. A note is separate from
-     * the paragraph around it: each has its own start.
+     * It is the first token with a letter, a mark or a digit. Chapter and verse numbers are passed
+     * over, and so are tokens with only punctuation, such as an opening quotation mark. A note is
+     * separate from the paragraph around it: each has its own start. A footnote often starts with
+     * its reference, such as `1:1`, and then that is where its words start.
      *
      * @experimental
      */

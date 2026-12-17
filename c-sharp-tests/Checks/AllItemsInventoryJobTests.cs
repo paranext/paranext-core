@@ -324,9 +324,10 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         "one* two",
         TestName = "After an opening quotation mark"
     )]
+    [TestCase("\\p 12 men went\r\n", "12* men* went*", TestName = "A number first in the token")]
     [TestCase(
         "\\p 12 \\nd one\\nd* two\r\n",
-        "12 one* two",
+        "12* one two",
         TestName = "After a token with only a number"
     )]
     [TestCase(
@@ -336,12 +337,12 @@ internal class AllItemsInventoryJobTests : PapiTestBase
     )]
     [TestCase(
         "\\p one\\f + \\fr 1:1 \\ft two \\fq three\\f* four\r\n",
-        "one* 1 1 two* three four",
+        "one* 1* 1* two three four",
         TestName = "A note inside a paragraph"
     )]
     [TestCase(
-        "\\p \\f + \\ft one\\f*two\r\n",
-        "one* two*",
+        "\\p \\f + \\ft note text\\f* Word \\nd after\\nd*\r\n",
+        "note* text* Word* after",
         TestName = "A note at the start of a paragraph"
     )]
     [TestCase(
@@ -351,10 +352,10 @@ internal class AllItemsInventoryJobTests : PapiTestBase
     )]
     [TestCase(
         "\\p \\f + \\ft 1\\f*one\r\n\\p two\r\n",
-        "1 one* two*",
-        TestName = "A note with no words"
+        "1* one* two*",
+        TestName = "A note with only a number"
     )]
-    public void AllItemsJob_IsParagraphStart_MarksTheFirstTokenWithWordFormingCharacters(
+    public void AllItemsJob_IsParagraphStart_MarksTheFirstTokenWithALetterMarkOrDigit(
         string usfm,
         string expected
     )
@@ -367,18 +368,6 @@ internal class AllItemsInventoryJobTests : PapiTestBase
             .Select(item => item.Key + (item.IsParagraphStart == true ? "*" : ""));
 
         Assert.That(string.Join(" ", words), Is.EqualTo(expected));
-    }
-
-    // Some projects list the digits among their letters
-    [Test]
-    public void AllItemsJob_DigitsAreLetters_IsParagraphStartStillPassesOverNumbers()
-    {
-        _scrText.Language.CharacterStr = string.Join("\n", "0123456789".ToCharArray());
-        PutGenesis("\\c 1\r\n\\p\r\n\\v 1 one\\f + \\fr 1:1 \\ft two\\f*\r\n");
-
-        var starts = FindAllItems(Words).Where(item => item.IsParagraphStart == true);
-
-        Assert.That(starts.Select(item => item.Key), Is.EquivalentTo(new[] { "one", "two" }));
     }
 
     [Test]
