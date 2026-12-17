@@ -2594,6 +2594,33 @@ declare module 'platform-scripture' {
      * @experimental
      */
     tokenIndex?: number;
+    /**
+     * Offset of this instance in its token, in UTF-16 code units. Given only with `tokenIndex`.
+     *
+     * @experimental
+     */
+    tokenOffset?: number;
+    /**
+     * Length of the token's whole text, in UTF-16 code units. Given only with `tokenIndex`.
+     *
+     * With the offsets, it tells what lies between instances: the characters inventory leaves out
+     * spaces, for example.
+     *
+     * @experimental
+     */
+    tokenLength?: number;
+    /**
+     * Whether the words of a paragraph or of a note start in this instance's token, so it is the
+     * same for every instance in the token. Given only with `tokenIndex`.
+     *
+     * It is the first token with a word-forming character that is not a digit. Chapter and verse
+     * numbers are passed over, and so are tokens with only punctuation or numbers, such as an
+     * opening quotation mark or the reference at the start of a footnote. A note is separate from
+     * the paragraph around it: each has its own start.
+     *
+     * @experimental
+     */
+    isParagraphStart?: boolean;
   };
 
   /**
@@ -2610,7 +2637,8 @@ declare module 'platform-scripture' {
     key?: string;
     /**
      * Whether to build the itemized inventory for all items in the inventory, in one pass over the
-     * text. Each result then has its `key`, `textType` and `tokenIndex`, and no `sourceText`.
+     * text. Each result then has its `key`, its `textType` and the details of its token, and no
+     * `sourceText`.
      *
      * There can be millions of results, so the job pauses while many are waiting to be retrieved.
      * Keep retrieving results until the job ends: if you only check its status, it may never end.

@@ -6,6 +6,7 @@ using Paratext.Data.Filters;
 using Paratext.Data.Find;
 using SIL.Linq;
 using SIL.Scripture;
+using UnicodeHelper;
 
 namespace Paranext.DataProvider.Checks;
 
@@ -247,12 +248,14 @@ internal sealed class InventoryWorker
             var indexesByToken = tokens
                 .Select((token, index) => (token, index))
                 .ToDictionary(pair => pair.token, pair => pair.index);
+            var paragraphStarts = GetParagraphStarts(tokens);
 
             var occurrences =
                 from reference in _inventory.GetReferences(tokens, "")
                 // An inventory can leave out some of what it finds, as Characters does spaces
                 where allTextInventory.ContainsKey(reference.InventoryText)
                 let token = (ParatextTextToken)reference.Token
+                let index = indexesByToken.TryGetValue(token, out int value) ? value : (int?)null
                 where IsSelectedTextType(token, job.JobScope.TextType)
                 where _inputRangesFilter.AcceptReference(token.VerseRef)
                 select new ItemizedInventoryItem(
@@ -263,7 +266,10 @@ internal sealed class InventoryWorker
                 {
                     Key = reference.InventoryText,
                     TextType = GetTextType(token),
-                    TokenIndex = indexesByToken.TryGetValue(token, out int index) ? index : null,
+                    TokenIndex = index,
+                    TokenOffset = index == null ? null : reference.Offset,
+                    TokenLength = index == null ? null : token.Text.Length,
+                    IsParagraphStart = index == null ? null : paragraphStarts.Contains(token),
                 };
             foreach (var batch in occurrences.Chunk(ResultsPerBatch))
             {
@@ -283,6 +289,48 @@ internal sealed class InventoryWorker
 
         job.PercentComplete = 100.0;
     }
+
+    /// <summary>
+    /// Finds where the words of each paragraph and each note start: its first token with a
+    /// word-forming character that isn't a digit. So the verse number and the reference at the start
+    /// of a footnote are passed over. A note's words aren't part of the paragraph around it.
+    /// <br/>
+    /// <see cref="ITextToken.IsParagraphStart"/> alone can't tell. It is on the paragraph's very
+    /// first token, which is empty when a verse number, a note or a character style comes first.
+    /// </summary>
+    private HashSet<ITextToken> GetParagraphStarts(List<ITextToken> tokens)
+    {
+        var starts = new HashSet<ITextToken>();
+        bool needsParagraphStart = false;
+        bool needsNoteStart = false;
+        foreach (var token in tokens)
+        {
+            needsParagraphStart |= token.IsParagraphStart;
+            needsNoteStart |= token.IsNoteStart;
+            bool isNote = token.TextType == TextType.Note;
+            if (!(isNote ? needsNoteStart : needsParagraphStart) || !HasLetter(token))
+                continue;
+
+            starts.Add(token);
+            if (isNote)
+                needsNoteStart = false;
+            else
+                needsParagraphStart = false;
+        }
+        return starts;
+    }
+
+    private bool HasLetter(ITextToken token) =>
+        // A verse number can have a letter in it
+        token.TextType
+            is not (TextType.ChapterNumber or TextType.VerseNumber)
+        && token
+            .Text.Codepoints()
+            .Any(character =>
+                _dataSource.CharacterCategorizer.IsWordFormingCharacter(character, false)
+                // A project can list digits among its letters
+                && !UCodepoint.IsDigit(character)
+            );
 
     private static InventoryTextType GetTextType(ITextToken token)
     {

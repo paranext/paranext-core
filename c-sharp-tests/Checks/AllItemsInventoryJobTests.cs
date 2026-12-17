@@ -110,7 +110,7 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         Assert.That(
             JsonSerializer.Serialize(note, SerializationOptions.CreateSerializationOptions()),
             Is.EqualTo(
-                """{"location":{"verseRef":{"book":"GEN","chapterNum":1,"verseNum":1,"verse":"1","versificationStr":"English"},"offset":16},"inventoryText":"no","sourceText":"","key":"no","textType":"nonVerseText","tokenIndex":6}"""
+                """{"location":{"verseRef":{"book":"GEN","chapterNum":1,"verseNum":1,"verse":"1","versificationStr":"English"},"offset":16},"inventoryText":"no","sourceText":"","key":"no","textType":"nonVerseText","tokenIndex":6,"tokenOffset":0,"tokenLength":2,"isParagraphStart":true}"""
             )
         );
     }
@@ -288,6 +288,113 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         );
         Assert.That(results[2].Location, Is.EqualTo(results[0].Location));
         Assert.That(results[2].TokenIndex, Is.GreaterThan(results[0].TokenIndex));
+    }
+
+    [Test]
+    public void AllItemsJob_TokenOffsetAndLength_GiveTheTextBetweenWords()
+    {
+        PutGenesis("\\c 1\r\n\\p\r\n\\v 1 One, “two\\nd three\\nd*  four.\r\n");
+
+        var results = FindAllItems(Words).Concat(FindAllItems(s_punctuation));
+
+        // Tokens: 3 "One, “two", 4 "three", 5 "  four. "
+        Assert.That(
+            results.Select(item => (item.Key, item.TokenIndex, item.TokenOffset, item.TokenLength)),
+            Is.EquivalentTo(
+                new (string?, int?, int?, int?)[]
+                {
+                    ("One", 3, 0, 9),
+                    (",_", 3, 3, 9),
+                    ("_“", 3, 5, 9),
+                    ("two", 3, 6, 9),
+                    ("three", 4, 0, 5),
+                    ("four", 5, 1, 7),
+                    ("._", 5, 5, 7),
+                }
+            )
+        );
+    }
+
+    // The words in the token marked with * are the ones expected to start a paragraph
+    [TestCase("\\p one two\r\n", "one* two*", TestName = "Every word in the first token")]
+    [TestCase("\\p\r\n\\v 1 one\r\n\\v 2 two\r\n", "one* two", TestName = "After a verse number")]
+    [TestCase("\\p\r\n\\v 1a one\r\n", "one*", TestName = "After a verse number with a letter")]
+    [TestCase(
+        "\\p “\\nd one\\nd* two\r\n",
+        "one* two",
+        TestName = "After an opening quotation mark"
+    )]
+    [TestCase(
+        "\\p 12 \\nd one\\nd* two\r\n",
+        "12 one* two",
+        TestName = "After a token with only a number"
+    )]
+    [TestCase(
+        "\\s one\r\n\\p\r\n\\v 1 two\r\n\\q three\r\n",
+        "one* two* three*",
+        TestName = "A heading, a paragraph and a poetry line"
+    )]
+    [TestCase(
+        "\\p one\\f + \\fr 1:1 \\ft two \\fq three\\f* four\r\n",
+        "one* 1 1 two* three four",
+        TestName = "A note inside a paragraph"
+    )]
+    [TestCase(
+        "\\p \\f + \\ft one\\f*two\r\n",
+        "one* two*",
+        TestName = "A note at the start of a paragraph"
+    )]
+    [TestCase(
+        "\\p one\\f + \\ft two\\f*\\x - \\xt three\\x* four\r\n",
+        "one* two* three* four",
+        TestName = "A note straight after another"
+    )]
+    [TestCase(
+        "\\p \\f + \\ft 1\\f*one\r\n\\p two\r\n",
+        "1 one* two*",
+        TestName = "A note with no words"
+    )]
+    public void AllItemsJob_IsParagraphStart_MarksTheFirstTokenWithWordFormingCharacters(
+        string usfm,
+        string expected
+    )
+    {
+        PutGenesis($"\\c 1\r\n{usfm}");
+
+        var words = FindAllItems(Words)
+            .OrderBy(item => item.TokenIndex)
+            .ThenBy(item => item.TokenOffset)
+            .Select(item => item.Key + (item.IsParagraphStart == true ? "*" : ""));
+
+        Assert.That(string.Join(" ", words), Is.EqualTo(expected));
+    }
+
+    // Some projects list the digits among their letters
+    [Test]
+    public void AllItemsJob_DigitsAreLetters_IsParagraphStartStillPassesOverNumbers()
+    {
+        _scrText.Language.CharacterStr = string.Join("\n", "0123456789".ToCharArray());
+        PutGenesis("\\c 1\r\n\\p\r\n\\v 1 one\\f + \\fr 1:1 \\ft two\\f*\r\n");
+
+        var starts = FindAllItems(Words).Where(item => item.IsParagraphStart == true);
+
+        Assert.That(starts.Select(item => item.Key), Is.EquivalentTo(new[] { "one", "two" }));
+    }
+
+    [Test]
+    public void AllItemsJob_OccurrencesOutsideTextTokens_HaveNoTokenDetails()
+    {
+        PutGenesis(UsfmWithANoteInsideAVerse);
+
+        var results = FindAllItems(CheckType.Marker.InternalValue);
+
+        Assert.That(results, Is.Not.Empty);
+        Assert.That(
+            results.Select(item =>
+                (item.TokenIndex, item.TokenOffset, item.TokenLength, item.IsParagraphStart)
+            ),
+            Is.All.EqualTo(((int?)null, (int?)null, (int?)null, (bool?)null))
+        );
     }
 
     [Test]

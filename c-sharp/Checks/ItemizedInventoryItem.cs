@@ -38,6 +38,24 @@ internal sealed class ItemizedInventoryItem(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? TokenIndex { get; init; }
 
+    /// <summary>The offset of this in its token. Null when it has no token index.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TokenOffset { get; init; }
+
+    /// <summary>
+    /// The length of the token's text. Null when this has no token index. With the offsets, it tells
+    /// what lies between occurrences: an inventory can leave things out, as Characters does spaces.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TokenLength { get; init; }
+
+    /// <summary>
+    /// Whether the words of a paragraph or of a note start in the token. Null when this has no token
+    /// index.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsParagraphStart { get; init; }
+
     public bool Equals(ItemizedInventoryItem? other)
     {
         if (other is null)
@@ -48,7 +66,10 @@ internal sealed class ItemizedInventoryItem(
             && SourceText == other.SourceText
             && Key == other.Key
             && TextType == other.TextType
-            && TokenIndex == other.TokenIndex;
+            && TokenIndex == other.TokenIndex
+            && TokenOffset == other.TokenOffset
+            && TokenLength == other.TokenLength
+            && IsParagraphStart == other.IsParagraphStart;
     }
 
     public override bool Equals(object? obj)
@@ -60,6 +81,14 @@ internal sealed class ItemizedInventoryItem(
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(Location, InventoryText, SourceText, Key, TextType, TokenIndex);
+        return HashCode.Combine(
+            Location,
+            InventoryText,
+            SourceText,
+            Key,
+            TextType,
+            TokenIndex,
+            TokenOffset
+        );
     }
 }
