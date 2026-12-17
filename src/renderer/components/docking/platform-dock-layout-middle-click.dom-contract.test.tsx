@@ -8,7 +8,7 @@ import { resetActivationLatchForTesting } from '@renderer/services/window-activa
 import { useIsPowerMode } from '@renderer/hooks/use-is-power-mode.hook';
 import { useInterfaceMode } from '@renderer/hooks/use-interface-mode.hook';
 import { stubNoopResizeObserver } from './__tests__/rc-dock.test-utils';
-import { installTabBarPressHandlers } from './platform-dock-layout-middle-click-handlers.util';
+import { installTabBarPressHandlers } from './platform-dock-layout-tab-bar-press-handlers.util';
 import { focusTab } from './platform-dock-layout-storage.util';
 import { createRCDockTabFromTabInfo } from './platform-dock-tab.component';
 import { getGroups } from './platform-dock-layout-positioning.util';
