@@ -292,7 +292,7 @@ async function testDataProtection(): Promise<void> {
         `Hello Rock3 Data Protection test failed! data = '${data}'. dataEncrypted = '${dataEncrypted}'. dataDecrypted = '${dataDecrypted}'. isEncryptionAvailable = ${isEncryptionAvailable}`,
       );
   } catch (e) {
-    logger.warn(`Hello Rock3 Data Protection test failed! ${e}`);
+    logger.warn(`Hello Rock3 Data Protection test failed! ${getErrorMessage(e)}`);
   }
 }
 

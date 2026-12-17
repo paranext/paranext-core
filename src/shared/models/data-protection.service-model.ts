@@ -65,6 +65,11 @@ export interface IDataProtectionService {
    * network connection. Please note that using this service passes the unencrypted string between
    * local processes using the PAPI WebSocket.
    *
+   * This call can reach the system's key store (the macOS keychain, or on Linux a keyring that it
+   * probes with an encrypt), which can wait for the user to answer a password prompt, for as long
+   * as they take. Don't await it inside an extension's `activate()`: start the work after
+   * activation returns, or the extension can fail to start.
+   *
    * @returns `true` if encryption is currently available; `false` otherwise
    */
   isEncryptionAvailable(): Promise<boolean>;

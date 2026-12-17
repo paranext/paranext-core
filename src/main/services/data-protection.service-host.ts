@@ -1,15 +1,11 @@
+import { liftRequestTimeouts } from '@main/services/request-timeout-lift.util';
 import {
   dataProtectionServiceNetworkObjectName,
   IDataProtectionService,
 } from '@shared/models/data-protection.service-model';
 import { logger } from '@shared/services/logger.service';
-import {
-  getNetworkObjectMethodRequestType,
-  networkObjectService,
-} from '@shared/services/network-object.service';
-import { sharedStoreService } from '@shared/services/shared-store.service';
+import { networkObjectService } from '@shared/services/network-object.service';
 import { safeStorage } from 'electron';
-import { getErrorMessage } from 'platform-bible-utils';
 
 const NO_LINUX_KEYRING_REASON =
   'No keyring service that safeStorage can encrypt with is available on this system. Install one of the supported services to continue; the setup steps are documented at https://github.com/paranext/paranext/wiki/How-to-set-up-Platform.Bible-on-Linux#how-secrets-are-stored';
@@ -117,31 +113,14 @@ const IS_METHOD_TIMEOUT_LIFTED = {
   isEncryptionAvailable: true,
 } as const satisfies Record<keyof IDataProtectionService, boolean>;
 
-/**
- * Disable the request timeout on this service's methods. Must run before the service is registered,
- * so no caller can reach a method while it is still on the default timeout.
- */
-function liftRequestTimeouts(): void {
-  Object.entries(IS_METHOD_TIMEOUT_LIFTED)
-    .filter(([, isLifted]) => isLifted)
-    .forEach(([methodName]) => {
-      const timeoutKey =
-        `platform.customNetworkTimeoutMs.${getNetworkObjectMethodRequestType(dataProtectionServiceNetworkObjectName, methodName)}` as const;
-      try {
-        sharedStoreService.set(timeoutKey, 0);
-      } catch (e) {
-        // A call would fail at the default timeout rather than waiting for the user, which is worth
-        // saying out loud, but it is not a reason to withhold the service
-        logger.warn(
-          `Could not disable the request timeout for ${timeoutKey}; data protection calls may time out before the user answers the keychain prompt: ${getErrorMessage(e)}`,
-        );
-      }
-    });
-}
-
 /** Register the network object that backs this service */
 export async function startDataProtectionService(): Promise<void> {
-  liftRequestTimeouts();
+  // Before registering, so no caller can reach a method while it is still on the default timeout
+  liftRequestTimeouts(
+    dataProtectionServiceNetworkObjectName,
+    IS_METHOD_TIMEOUT_LIFTED,
+    'data protection calls may time out before the user answers the keychain prompt',
+  );
   await networkObjectService.set<IDataProtectionService>(
     dataProtectionServiceNetworkObjectName,
     dataProtectionService,

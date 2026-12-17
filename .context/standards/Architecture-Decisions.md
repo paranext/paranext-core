@@ -14590,7 +14590,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   user.
 - **Consequences:** Third-party extensions that still await data protection calls in `activate()`
   keep failing when the prompt is slow until they move the work out (Scripture Forge needs this).
-  Any new service method that can wait on the user needs its timeout lifted the same way.
+  Any new service method that can wait on the user needs its timeout lifted the same way: an
+  exhaustive `IS_METHOD_TIMEOUT_LIFTED`-style map passed to `liftRequestTimeouts` in
+  `src/main/services/request-timeout-lift.util.ts`, which both services share.
 
 ## adr-usersnap-lives-in-product-patch: Usersnap keys and Help items live in the product's repo patch; core ships empty constants
 
