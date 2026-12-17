@@ -23,8 +23,9 @@
 //     (`getAutoSyncBlocking` / `onSyncWriteLockChanged`).
 // Also declared here with no upstream counterpart yet, though not a divergence in optionality:
 //   * `isAvailable` — ahead of the Paratext 10 patch that overrides core's answer to it.
-//   * `getBookUsfmAtRevision`, `getBooksChangedSince` and `restoreBooks`, the types only they use, and
-//     `RevisionInfo.parentRevisionIds` — ahead of an application that implements them.
+//   * `getBookUsfmAtRevision`, `getBooksChangedSince`, `getBookChapterChanges`, `restoreBooks` and
+//     `replaceBookText`, the types only they use, and `RevisionInfo.parentRevisionIds` and
+//     `RevisionInfo.listedAncestorIds` — ahead of an application that implements them.
 //
 // Why this lives in `src/@types` and not under an extension's `src/types`:
 //
@@ -670,6 +671,120 @@ declare module 'paratext-bible-send-receive' {
   };
 
   /**
+   * Options for `paratextBibleSendReceive.getBookChapterChanges`
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type GetBookChapterChangesOptions = {
+    /**
+     * Look for versions that changed this chapter: only they count towards `limit`. The answer
+     * holds the versions between them too. Chapter 1 includes what stands before it in the book.
+     * Without this, every version in the list counts.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    chapter?: number;
+    /**
+     * How many versions to look for. Defaults to 20. A value that is not accepted is rejected with
+     * `INVALID_ARGUMENT`. An answer can have fewer versions and still have a `next`.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    limit?: number;
+    /**
+     * Where to go on: the `next` of the page before
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    before?: string;
+  };
+
+  /**
+   * A version that changed a book, or that has a comment of its own
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type BookVersion = {
+    /**
+     * Id of the revision, as in {@link RevisionInfo}
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    id: string;
+    /**
+     * ISO 8601 date and time at which it was saved
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    commitTimeStamp: string;
+    /**
+     * Name of the user who saved it
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    userName: string;
+    /**
+     * Comment made when it was saved. Absent when there is none.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    revisionComment?: string;
+    /**
+     * Numbers of the chapters whose text it changed, compared with the version it was made from, in
+     * ascending order. Empty when it did not change the book and is listed for its comment. All
+     * chapters, when it added or removed the book.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    chapters: number[];
+    /**
+     * Whether it joined two lines of work, such as two people's. `chapters` then has only those
+     * whose text differs from both. Their edits may just have been joined there, or somebody may
+     * have changed the text while joining.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    isMerge: boolean;
+    /**
+     * Whether the book's text in this version cannot be read. `chapters` is then empty, because it
+     * is not known which ones changed: show the version for every chapter. The version after it is
+     * compared with the last one that can be read.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    isUnreadable: boolean;
+    /**
+     * Ids of its nearest ancestors that this command lists for the book, perhaps on a later page.
+     * Following them from version to version reaches exactly the listed versions that this one
+     * contains. This list is not that of {@link RevisionInfo}s, so an id need not be in that one.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    listedAncestorIds: string[];
+  };
+
+  /**
+   * Result of `paratextBibleSendReceive.getBookChapterChanges`: a page of a book's versions
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type BookChapterChanges = {
+    /**
+     * The versions, newest first by the time at which they were saved. Can be empty although there
+     * is a `next`.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    versions: BookVersion[];
+    /**
+     * What to pass as `before` to go on. Absent when there are no older versions.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    next?: string;
+  };
+
+  /**
    * Options for `paratextBibleSendReceive.restoreBooks`
    *
    * @experimental This type is unstable and may change shape or disappear without notice
@@ -746,14 +861,151 @@ declare module 'paratext-bible-send-receive' {
      */
     warnings: string[];
   };
+
+  /**
+   * What `paratextBibleSendReceive.replaceBookText` does to one book: replace its text, or take it
+   * out of the project
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type BookTextReplacement = {
+    /**
+     * Number of the book. It must be in the project; an empty book is.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    bookNum: number;
+    /**
+     * The whole book as `getBookUSFM` returned it. Nothing is replaced unless it still is exactly
+     * this. Only line ends do not count. For a book whose file is empty, an empty string, although
+     * `getBookUSFM` says that it is missing.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    expectedUsfm: string;
+  } & (
+    | {
+        /**
+         * The whole book as it is to be, also to change one chapter or verse. An empty one is
+         * refused: to take the book out, set `remove` instead.
+         *
+         * @experimental This field is unstable and may change or disappear without notice
+         */
+        newUsfm: string;
+        remove?: false;
+      }
+    | {
+        newUsfm?: undefined;
+        /**
+         * Take the book out of the project
+         *
+         * @experimental This field is unstable and may change or disappear without notice
+         */
+        remove: true;
+      }
+  );
+
+  /**
+   * Options for `paratextBibleSendReceive.replaceBookText`
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type ReplaceBookTextOptions = {
+    /**
+     * Comment of the version that has the new text. Without one, the version has no comment.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    comment?: string;
+  };
+
+  /**
+   * How a request to replace the text of books ended. Every status except `replaced` and
+   * `partlyReplaced` means that no book was replaced. Text that was not in the history yet may
+   * already have been saved as a version.
+   *
+   * - `replaced` = The books have the new text. Those that had other text before have it in a version
+   *   too. Those that had it already were left alone, so it may not be in any version yet
+   * - `partlyReplaced` = It stopped partway and could not be undone, or another program changed a
+   *   book right afterwards. The books in `bookNums` may hold other text than before, or a version
+   *   since may have the new text. Do not rely on the earlier text, or on what another program
+   *   wrote meanwhile, being in the version history: read the books again
+   * - `changedSince` = The text of the books in `bookNums` is not `expectedUsfm`. Read them again
+   * - `bookMissing` = The books in `bookNums` are not in the project
+   * - `bookUnderOtherName` = The books in `bookNums` exist under another name than the project uses,
+   *   so one could be taken for the other
+   * - `permissionDenied` = The user is an observer (`bookNums` is empty), or may not make this change
+   *   to the books in `bookNums`: a chapter that differs is not theirs to edit, or the book, or a
+   *   chapter of it, is not theirs to take out
+   * - `invalidNewText` = The new text of the books in `bookNums` is not valid for the book, such as
+   *   text that does not begin with the book's own `\id`
+   * - `unreadableBook` = The books in `bookNums` are not valid text in the project now
+   * - `notSaved` = The books in `bookNums` could not be saved in the version history first
+   * - `unsupportedProject` = The app cannot open this kind of project, such as Study Bible Additions,
+   *   or cannot change its text exactly as given
+   * - `busy` = A sync, or another operation that excludes one, is running or has not finished. Try
+   *   again later
+   * - `projectLocked` = Another part of the app holds the project and did not let go in time
+   * - `historyLocked` = Another program holds the project's version history
+   * - `timedOut` = It took too long and was stopped
+   *
+   * @experimental The set of values in this type may change
+   */
+  export type ReplaceBookTextStatus =
+    | 'replaced'
+    | 'partlyReplaced'
+    | 'changedSince'
+    | 'bookMissing'
+    | 'bookUnderOtherName'
+    | 'permissionDenied'
+    | 'invalidNewText'
+    | 'unreadableBook'
+    | 'notSaved'
+    | 'unsupportedProject'
+    | 'busy'
+    | 'projectLocked'
+    | 'historyLocked'
+    | 'timedOut';
+
+  /**
+   * Result of `paratextBibleSendReceive.replaceBookText`
+   *
+   * @experimental This type is unstable and may change shape or disappear without notice
+   */
+  export type ReplaceBookTextResult = {
+    /**
+     * Whether the books were replaced, fully or in part, and if not, why not
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    status: ReplaceBookTextStatus;
+    /**
+     * Numbers of the books `status` is about. Empty when it is about the whole project.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    bookNums: number[];
+    /**
+     * Messages reported while the books were saved and replaced, to show or log as they are. Not
+     * localized, usually English. Empty when there were none.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    warnings: string[];
+  };
 }
 
 declare module 'papi-shared-types' {
   import type {
+    BookChapterChanges,
     BooksChangedSince,
+    BookTextReplacement,
+    GetBookChapterChangesOptions,
     GetBooksChangedSinceOptions,
     GetBookUsfmAtRevisionOptions,
     ProjectSelectionRequestEvent,
+    ReplaceBookTextOptions,
+    ReplaceBookTextResult,
     RestoreBooksOptions,
     RestoreBooksResult,
     ResultsData,
@@ -1080,8 +1332,7 @@ declare module 'papi-shared-types' {
      * restored, unless it is in `underOtherName` as well.
      *
      * Only reads, and does not wait for a sync or a restore. While one of them replaces files, the
-     * answer can be a mix of before and after, so ask again when it ends (see
-     * `paratextBibleSendReceive.onSyncWriteLockChanged`).
+     * answer can be a mix of before and after, so ask again when it ends.
      *
      * @param projectId Id of the project
      * @param revisionId Id of the revision (the `id` of a `RevisionInfo`)
@@ -1105,6 +1356,43 @@ declare module 'papi-shared-types' {
     ) => Promise<BooksChangedSince>;
 
     /**
+     * Lists the versions in the project's version history that changed a book, newest first and a
+     * page at a time, with the chapters each one changed.
+     *
+     * Also lists the versions that have a comment but did not change the book. Leaves out those
+     * that changed only the book's line ends, and merges that brought no text of their own. A book
+     * that is not in the project now can be asked for as well.
+     *
+     * A version saved between two pages does not shift the later ones. It is on the first page when
+     * that is asked for again. When the version history may have changed, start again from there:
+     * after a sync, others' versions can belong anywhere in the list.
+     *
+     * Only reads. Text that is not saved as a version yet does not count.
+     *
+     * @param projectId Id of the project
+     * @param bookNum Number of the book (GEN is 1)
+     * @param options Optional {@link GetBookChapterChangesOptions}
+     * @returns A page of versions. It has none when the project has no version history.
+     * @throws When there is no project with this id. The error has no platform error code.
+     * @throws With the platform error code `INVALID_ARGUMENT` when `bookNum`, `options.chapter` or
+     *   `options.limit` is out of range
+     * @throws With the platform error code `NOT_FOUND` when the history has no version
+     *   `options.before`, perhaps no longer
+     * @throws With the platform error code `FAILED_PRECONDITION` when the book now, or every
+     *   version of it, is stored in a way in which chapters cannot be compared, or when the project
+     *   has no valid place for the book
+     * @throws With the platform error code `INTERNAL` when reading the history did not finish
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.getBookChapterChanges': (
+      projectId: string,
+      bookNum: number,
+      options?: GetBookChapterChangesOptions,
+    ) => Promise<BookChapterChanges>;
+
+    /**
      * Restores books to how they were at a revision of the project's version history and saves the
      * result as a new version. Text that was not in the history yet may be saved as a version
      * first. A book deleted since comes back.
@@ -1117,8 +1405,7 @@ declare module 'papi-shared-types' {
      * Cannot run at the same time as a sync: it answers `busy` while one runs, and a sync requested
      * while it runs may be refused as busy.
      *
-     * Editing the project may be paused while it runs, as during a sync (see
-     * `paratextBibleSendReceive.onSyncWriteLockChanged`). It is not a sync, so
+     * Editing the project may be paused while it runs, as during a sync. It is not a sync, so
      * `paratextBibleSendReceive.onSyncActivityChanged` need not report it.
      *
      * @example
@@ -1158,6 +1445,64 @@ declare module 'papi-shared-types' {
       bookNums: number[],
       options?: RestoreBooksOptions,
     ) => Promise<RestoreBooksResult>;
+
+    /**
+     * Replaces the text of books, or takes books out of the project, only if each of them still has
+     * exactly the text that the caller expects, and saves the result as a new version: all of them
+     * or none. For undoing a change, or bringing back one chapter or verse. Text that was not in
+     * the history yet may be saved as a version first.
+     *
+     * Do not assume that typing that the editor has not saved yet is noticed: it can be lost when
+     * the editor reloads the new text. Save it before calling this, and before reading
+     * `expectedUsfm`.
+     *
+     * The text is written as `setBookUSFM` writes it, which can normalize it. Read the books again
+     * to see what was stored.
+     *
+     * A user needs the right to edit every chapter that differs. Taking a book or a chapter out
+     * needs more rights than editing it. A book that the project does not have cannot be added;
+     * `paratextBibleSendReceive.restoreBooks` can bring a deleted one back.
+     *
+     * Cannot run at the same time as a sync, and editing the project may be paused while it runs,
+     * as for `paratextBibleSendReceive.restoreBooks`.
+     *
+     * @example
+     *
+     * ```typescript
+     * const expectedUsfm = await pdp.getBookUSFM(new VerseRef(1, 1, 0));
+     * const { status, bookNums } = await papi.commands.sendCommand(
+     *   'paratextBibleSendReceive.replaceBookText',
+     *   projectId,
+     *   [{ bookNum: 1, expectedUsfm, newUsfm: withoutTheChange(expectedUsfm) }],
+     *   { comment: 'Undid changes' },
+     * );
+     * if (status === 'partlyReplaced')
+     *   logger.error(`Some books may hold other text than before: ${bookNums}`);
+     * else if (status !== 'replaced')
+     *   logger.warn(`No book was replaced: ${status} ${bookNums}`);
+     * ```
+     *
+     * @param projectId Id of the project
+     * @param books The expected and the new text of each book
+     * @param options Optional {@link ReplaceBookTextOptions}
+     * @returns Whether the books were replaced, fully or in part, and if not, why not. Check
+     *   {@link ReplaceBookTextResult.status}: neither a refusal nor a partial result rejects.
+     * @throws When there is no project with this id. The error has no platform error code.
+     * @throws With the platform error code `INVALID_ARGUMENT`, at once and without any effect, when
+     *   `books` is empty, names a book twice or a number that is not a book's, lacks an
+     *   `expectedUsfm`, or has an empty `newUsfm` or none without `remove`, or both; or when a
+     *   version cannot hold the comment
+     * @throws When it failed for an unexpected reason. No book was replaced then. Text that was not
+     *   in the history yet may already have been saved as a version.
+     * @throws `PlatformUnimplementedException` if not running in an application that implements
+     *   this command (e.g., Paratext 10)
+     * @experimental This command is unstable and may change or disappear without notice
+     */
+    'paratextBibleSendReceive.replaceBookText': (
+      projectId: string,
+      books: BookTextReplacement[],
+      options?: ReplaceBookTextOptions,
+    ) => Promise<ReplaceBookTextResult>;
 
     /**
      * Syncs projects: sends/receives the given projects, then handles connected resources and

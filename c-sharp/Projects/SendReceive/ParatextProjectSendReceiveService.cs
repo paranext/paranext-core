@@ -235,6 +235,31 @@ internal class ParatextProjectSendReceiveService(
                 )
             ),
             PapiClient.RegisterRequestHandlerAsync(
+                "command:paratextBibleSendReceive.getBookChapterChanges",
+                GetBookChapterChanges,
+                s_sendReceiveTimeout,
+                documentation: Create(
+                    "Lists the versions in the project's version history that changed a book, "
+                        + "newest first and a page at a time, with the chapters each one "
+                        + "changed. Throws PlatformUnimplementedException in an application "
+                        + "that does not implement it.",
+                    [
+                        Param("projectId", "Id of the project", "string"),
+                        Param("bookNum", "Number of the book, as in GEN = 1", "number"),
+                        Param(
+                            "options",
+                            "`chapter`: look for versions that changed this chapter; `limit`: for "
+                                + "how many; `before`: the `next` of the page before",
+                            required: false
+                        ),
+                    ],
+                    ResultOf(
+                        "object",
+                        "`versions`, each with `chapters`, and `next` when there can be more"
+                    )
+                )
+            ),
+            PapiClient.RegisterRequestHandlerAsync(
                 "command:paratextBibleSendReceive.restoreBooks",
                 RestoreBooks,
                 s_sendReceiveTimeout,
@@ -259,6 +284,38 @@ internal class ParatextProjectSendReceiveService(
                         "object",
                         "`status`, which is `restored`, `partiallyRestored` or why no book was "
                             + "restored; `bookNums`, the books the status is about; and `warnings`"
+                    )
+                )
+            ),
+            PapiClient.RegisterRequestHandlerAsync(
+                "command:paratextBibleSendReceive.replaceBookText",
+                ReplaceBookText,
+                s_sendReceiveTimeout,
+                documentation: Create(
+                    "Replaces the text of books, or takes books out, only if each still has "
+                        + "exactly the expected text: all of them or none. Saves the result as a "
+                        + "new version. Text not yet in the history may be saved as a version "
+                        + "first. Throws PlatformUnimplementedException in an application that "
+                        + "does not implement it.",
+                    [
+                        Param("projectId", "Id of the project", "string"),
+                        Param(
+                            "books",
+                            "For each book `bookNum`, `expectedUsfm` (the whole book as "
+                                + "getBookUSFM returns it) and either `newUsfm` (the whole book) "
+                                + "or `remove` set to true",
+                            "array"
+                        ),
+                        Param(
+                            "options",
+                            "Set `comment` to give the new version a comment",
+                            required: false
+                        ),
+                    ],
+                    ResultOf(
+                        "object",
+                        "`status`, which is `replaced`, `partlyReplaced` or why no book was "
+                            + "replaced; `bookNums`, the books the status is about; and `warnings`"
                     )
                 )
             ),
@@ -542,6 +599,29 @@ internal class ParatextProjectSendReceiveService(
     }
 
     /// <summary>
+    /// Lists the versions that changed a book, newest first and a page at a time, with the chapters
+    /// each one changed.
+    /// Exception is thrown if this function is not implemented in the current application. The full
+    /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
+    /// </summary>
+    /// <param name="projectId">Id of the project</param>
+    /// <param name="bookNum">Number of the book, which need not be in the project now</param>
+    /// <param name="options">Which chapter to look for, how many versions, and where to go on</param>
+    /// <returns>A page of versions</returns>
+    protected Task<BookChapterChanges> GetBookChapterChanges(
+        string projectId,
+        int bookNum,
+        GetBookChapterChangesOptions? options = null
+    )
+    {
+        return Task.FromException<BookChapterChanges>(
+            new PlatformUnimplementedException(
+                $"Command '{nameof(GetBookChapterChanges)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
+            )
+        );
+    }
+
+    /// <summary>
     /// Restores books to how they were at a revision and saves the result as a new version.
     /// Exception is thrown if this function is not implemented in the current application. The full
     /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
@@ -564,6 +644,30 @@ internal class ParatextProjectSendReceiveService(
         return Task.FromException<RestoreBooksResult>(
             new PlatformUnimplementedException(
                 $"Command '{nameof(RestoreBooks)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
+            )
+        );
+    }
+
+    /// <summary>
+    /// Replaces the text of books, or takes books out of the project, only if each of them still has
+    /// exactly the expected text, and saves the result as a new version: all of them or none.
+    /// Exception is thrown if this function is not implemented in the current application. The full
+    /// contract is in <c>src/@types/paratext-bible-send-receive/index.d.ts</c>.
+    /// </summary>
+    /// <param name="projectId">Id of the project</param>
+    /// <param name="books">The expected and the new text of each book</param>
+    /// <param name="options">The comment of the new version</param>
+    /// <returns>Whether the books were replaced, fully or in part, and if not, why not (see
+    /// <see cref="ReplaceBookTextStatus"/>)</returns>
+    protected Task<ReplaceBookTextResult> ReplaceBookText(
+        string projectId,
+        BookTextReplacement[] books,
+        ReplaceBookTextOptions? options = null
+    )
+    {
+        return Task.FromException<ReplaceBookTextResult>(
+            new PlatformUnimplementedException(
+                $"Command '{nameof(ReplaceBookText)}' is not implemented in Platform.Bible. Must be running an application that implements it to use this command."
             )
         );
     }

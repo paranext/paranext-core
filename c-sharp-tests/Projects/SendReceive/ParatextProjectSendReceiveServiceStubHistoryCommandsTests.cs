@@ -21,14 +21,19 @@ namespace TestParanextDataProvider.Projects.SendReceive
             "command:paratextBibleSendReceive.getBookUsfmAtRevision";
         private const string GetChangedWireName =
             "command:paratextBibleSendReceive.getBooksChangedSince";
+        private const string GetChaptersWireName =
+            "command:paratextBibleSendReceive.getBookChapterChanges";
         private const string RestoreWireName = "command:paratextBibleSendReceive.restoreBooks";
+        private const string ReplaceWireName = "command:paratextBibleSendReceive.replaceBookText";
 
         [SetUp]
         public async Task RegisterCommands() => await CreateSendReceiveService().InitializeAsync();
 
         [TestCase(GetBookWireName, "projectId", "revisionId", "bookNum")]
         [TestCase(GetChangedWireName, "projectId", "revisionId")]
+        [TestCase(GetChaptersWireName, "projectId", "bookNum")]
         [TestCase(RestoreWireName, "projectId", "revisionId", "bookNums")]
+        [TestCase(ReplaceWireName, "projectId", "books")]
         public void Command_IsExperimental_AndDocumentsItsParameters(
             string wireName,
             params string[] requiredParams
@@ -69,8 +74,25 @@ namespace TestParanextDataProvider.Projects.SendReceive
             (GetBookWireName, ["", "", 0, new { parent = true }]),
             (GetChangedWireName, ["", ""]),
             (GetChangedWireName, ["", "", new { parent = true }]),
+            (GetChaptersWireName, ["", 0]),
+            (GetChaptersWireName, ["", 0, new { }]),
+            (
+                GetChaptersWireName,
+                [
+                    "",
+                    0,
+                    new
+                    {
+                        chapter = 1,
+                        limit = 5,
+                        before = "a1",
+                    },
+                ]
+            ),
             (RestoreWireName, ["", "", Array.Empty<int>()]),
             (RestoreWireName, ["", "", Array.Empty<int>(), new { beforeRevision = true }]),
+            (ReplaceWireName, ["", Array.Empty<object>()]),
+            (ReplaceWireName, ["", Array.Empty<object>(), new { comment = "Undid" }]),
         ];
 
         [TestCaseSource(nameof(s_acceptedCalls))]
@@ -153,6 +175,56 @@ namespace TestParanextDataProvider.Projects.SendReceive
             );
         }
 
+        /// <summary>The values of TS <c>ReplaceBookTextStatus</c>.</summary>
+        private static readonly string[] s_replaceStatusesOnTheWire =
+        [
+            "replaced",
+            "partlyReplaced",
+            "changedSince",
+            "bookMissing",
+            "bookUnderOtherName",
+            "permissionDenied",
+            "invalidNewText",
+            "unreadableBook",
+            "notSaved",
+            "unsupportedProject",
+            "busy",
+            "projectLocked",
+            "historyLocked",
+            "timedOut",
+        ];
+
+        [Test]
+        public void ReplaceBookTextStatus_HasTheDeclaredValues() =>
+            Assert.That(
+                Enum.GetValues<ReplaceBookTextStatus>()
+                    .Select(status => JsonSerializer.Serialize(status, WireSerializerOptions())),
+                Is.EquivalentTo(s_replaceStatusesOnTheWire.Select(status => $"\"{status}\""))
+            );
+
+        [Test]
+        public void ReplaceBookText_HasTheDeclaredWireShapes()
+        {
+            Assert.That(
+                JsonSerializer.Serialize(
+                    new ReplaceBookTextResult(ReplaceBookTextStatus.PartlyReplaced, [1, 2]),
+                    WireSerializerOptions()
+                ),
+                Is.EqualTo("{\"status\":\"partlyReplaced\",\"bookNums\":[1,2],\"warnings\":[]}"),
+                "lists are empty, never absent"
+            );
+            Assert.That(
+                Read<BookTextReplacement[]>(
+                    "[{\"bookNum\":1,\"expectedUsfm\":\"a\",\"newUsfm\":\"b\"},"
+                        + "{\"bookNum\":2,\"expectedUsfm\":\"c\",\"remove\":true}]"
+                ),
+                Is.EqualTo(
+                    new BookTextReplacement[] { new(1, "a", "b"), new(2, "c", Remove: true) }
+                )
+            );
+            Assert.That(Read<ReplaceBookTextOptions>("{}").Comment, Is.Null);
+        }
+
         [Test]
         public void BooksChangedSince_HasTheDeclaredWireShape() =>
             Assert.That(
@@ -175,6 +247,45 @@ namespace TestParanextDataProvider.Projects.SendReceive
                 Is.True
             );
             Assert.That(Read<RestoreBooksOptions>("{}").BeforeRevision, Is.False);
+        }
+
+        [Test]
+        public void BookChapterChangesAndOptions_HaveTheDeclaredWireShape()
+        {
+            var version = new BookVersion(
+                "a1",
+                new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero),
+                "Ana",
+                null,
+                [1, 2],
+                false,
+                false,
+                ["b2"]
+            );
+            const string json =
+                "{\"id\":\"a1\",\"commitTimeStamp\":\"2026-01-02T03:04:05+00:00\","
+                + "\"userName\":\"Ana\",\"chapters\":[1,2],\"isMerge\":false,"
+                + "\"isUnreadable\":false,"
+                + "\"listedAncestorIds\":[\"b2\"]}";
+
+            Assert.That(
+                JsonSerializer.Serialize(
+                    new BookChapterChanges([version], "b2"),
+                    WireSerializerOptions()
+                ),
+                Is.EqualTo($"{{\"versions\":[{json}],\"next\":\"b2\"}}")
+            );
+            Assert.That(
+                JsonSerializer.Serialize(new BookChapterChanges([]), WireSerializerOptions()),
+                Is.EqualTo("{\"versions\":[]}")
+            );
+            Assert.That(
+                JsonSerializer.Deserialize<GetBookChapterChangesOptions>(
+                    "{\"chapter\":3}",
+                    WireSerializerOptions()
+                ),
+                Is.EqualTo(new GetBookChapterChangesOptions(3, 20, null))
+            );
         }
 
         private static T Read<T>(string json) =>
