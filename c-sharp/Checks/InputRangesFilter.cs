@@ -13,9 +13,13 @@ internal sealed class InputRangesFilter<T> : LocationFilter<T>
     /// VerseRef.BBBCCCVVV normalizes 999 in a way that doesn't work for our purposes, so we need
     /// to create our own representation.
     /// <br/>
-    /// A verse number that can't be read (e.g., `\v “28`) is -1 in a VerseRef. It compares as verse 0
-    /// of its chapter, as in VerseRef.BBBCCCVVV. Inventory summaries are counted by BBBCCCVVV, so
-    /// this makes itemized inventory jobs return the occurrences the summary counts.
+    /// A verse marker whose number can't be read (e.g., `\v “28`) or is over 999 (e.g., `\v 1000`)
+    /// has verse number -1 in a VerseRef. It compares as verse 0 of its chapter, as in
+    /// VerseRef.BBBCCCVVV. Inventory summaries are counted by BBBCCCVVV, so this makes itemized
+    /// inventory jobs return the occurrences the summary counts.
+    /// <br/>
+    /// Only a VerseRef built in code can have a verse number over 999. It compares as verse 999,
+    /// which is not what BBBCCCVVV gives (verse 1 for 1000).
     /// </summary>
     private static int ToComparableBCV(VerseRef vref)
     {

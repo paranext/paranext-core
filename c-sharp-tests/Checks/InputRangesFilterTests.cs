@@ -530,8 +530,9 @@ public class InputRangesFilterTests
         });
     }
 
-    [Test]
-    public void AcceptReference_UnreadableVerseNumber_IsComparedAsVerseZero()
+    [TestCase("“28")]
+    [TestCase("1000")]
+    public void AcceptReference_MarkerWithUnreadableVerseNumber_IsComparedAsVerseZero(string verse)
     {
         var inputRanges = new[]
         {
@@ -542,16 +543,17 @@ public class InputRangesFilterTests
         Assert.Multiple(() =>
         {
             // Before the range, which starts at verse 1
-            Assert.That(filter.AcceptReference(new VerseRef("GEN", "2", "“28", null)), Is.False);
+            Assert.That(filter.AcceptReference(new VerseRef("GEN", "2", verse, null)), Is.False);
 
-            Assert.That(filter.AcceptReference(new VerseRef("GEN", "3", "“28", null)), Is.True);
+            Assert.That(filter.AcceptReference(new VerseRef("GEN", "3", verse, null)), Is.True);
 
-            Assert.That(filter.AcceptReference(new VerseRef("GEN", "4", "“28", null)), Is.False);
+            Assert.That(filter.AcceptReference(new VerseRef("GEN", "4", verse, null)), Is.False);
         });
     }
 
+    // A `\v 1000` marker has verse number -1 instead, so it compares as verse 0 (see above)
     [Test]
-    public void AcceptReference_VerseNumberOver999_IsComparedAsVerse999()
+    public void AcceptReference_VerseRefBuiltInCodeWithVerseOver999_IsComparedAsVerse999()
     {
         var inputRanges = new[]
         {
