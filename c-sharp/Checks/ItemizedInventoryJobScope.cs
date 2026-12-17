@@ -20,4 +20,10 @@ internal sealed class ItemizedInventoryJobScope
     /// Which occurrences to return, by the type of text they are in. All of them by default.
     /// </summary>
     public InventoryTextType TextType { get; set; } = InventoryTextType.AllText;
+
+    /// <summary>
+    /// Whether to return the occurrences of every item in the inventory, in place of those of
+    /// <see cref="Key"/>. An empty <see cref="Key"/> doesn't mean every item.
+    /// </summary>
+    public bool AllItems { get; set; }
 }

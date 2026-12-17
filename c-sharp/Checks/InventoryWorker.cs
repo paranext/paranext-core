@@ -17,6 +17,13 @@ using static InventoryTextType;
 /// </summary>
 internal sealed class InventoryWorker
 {
+    /// <summary>
+    /// How many results of a job for all items may wait to be retrieved before the job waits too.
+    /// </summary>
+    internal const int MaxResultsWaiting = 50_000;
+
+    private const int ResultsPerBatch = 10_000;
+
     private readonly object _lock = new();
     private bool _isInventoryBuilt = false;
     private readonly Dictionary<InventoryTextType, TextInventory> _summarizedInventoriesByType = [];
@@ -172,6 +179,12 @@ internal sealed class InventoryWorker
             if (!_isInventoryBuilt)
                 BuildInventory();
 
+            if (job.JobScope.AllItems)
+            {
+                FindAllItems(job);
+                return;
+            }
+
             var finder = new TextInventoryItemInstanceFinder(
                 _scrText,
                 _dataSource,
@@ -210,6 +223,84 @@ internal sealed class InventoryWorker
             job.PercentComplete = 100.0;
         }
     }
+
+    /// <summary>
+    /// Finds every occurrence of every item in one pass over the text: the same occurrences as
+    /// <see cref="TextInventoryItemInstanceFinder"/> finds for each item in turn. There can be
+    /// millions, so it waits for the caller to retrieve them as it goes. Call it holding
+    /// <see cref="_lock"/>.
+    /// </summary>
+    private void FindAllItems(ItemizedInventoryJobStatus job)
+    {
+        var allTextInventory = _summarizedInventoriesByType[AllText];
+        int itemsCount = allTextInventory.Values.Sum(item => item.Count);
+        foreach (int bookNum in _inputRanges.Select(range => range.Start.BookNum).Distinct())
+        {
+            if (job.StopRequested)
+                return;
+
+            // Whole books whatever the ranges, as the finder does: what comes before and after a
+            // chapter can decide whether some inventories find an item in it
+            // open-block: exempt — _dataSource is built in the constructor, which refuses the project
+            _dataSource.GetText(bookNum, 0, _inventory.NeededFormat | CheckDataFormat.TextTokens);
+            var tokens = _dataSource.TextTokens.ToList();
+            var indexesByToken = tokens
+                .Select((token, index) => (token, index))
+                .ToDictionary(pair => pair.token, pair => pair.index);
+
+            var occurrences =
+                from reference in _inventory.GetReferences(tokens, "")
+                // An inventory can leave out some of what it finds, as Characters does spaces
+                where allTextInventory.ContainsKey(reference.InventoryText)
+                let token = (ParatextTextToken)reference.Token
+                where IsSelectedTextType(token, job.JobScope.TextType)
+                where _inputRangesFilter.AcceptReference(token.VerseRef)
+                select new ItemizedInventoryItem(
+                    new UsfmLocation(token.VerseRef, token.VerseOffset + reference.Offset),
+                    reference.Text,
+                    ""
+                )
+                {
+                    Key = reference.InventoryText,
+                    TextType = GetTextType(token),
+                    TokenIndex = indexesByToken.TryGetValue(token, out int index) ? index : null,
+                };
+            foreach (var batch in occurrences.Chunk(ResultsPerBatch))
+            {
+                // Waiting gives up the lock, so other jobs on this summary can run meanwhile
+                while (job.AllResults.Count >= MaxResultsWaiting && !job.StopRequested)
+                    Monitor.Wait(_lock, TimeSpan.FromMilliseconds(10));
+                if (job.StopRequested)
+                    return;
+
+                job.AllResults.AddRange(batch);
+                // Rounded down, as a job at 100% counts as completed even if it is then stopped
+                job.PercentComplete = Math.Floor(
+                    100.0 * job.AllResults.TotalCountAdded / itemsCount
+                );
+            }
+        }
+
+        job.PercentComplete = 100.0;
+    }
+
+    private static InventoryTextType GetTextType(ITextToken token)
+    {
+        if (token.IsStudyBibleContent)
+            return StudyBibleContent;
+        return token.TextType == TextType.Verse ? VerseText : NonVerseText;
+    }
+
+    // Selects as the private method of the same name in TextInventoryItemInstanceFinder does
+    private static bool IsSelectedTextType(ITextToken token, InventoryTextType selected) =>
+        selected switch
+        {
+            VerseText => token.TextType == TextType.Verse,
+            NonVerseText => token.TextType != TextType.Verse && !token.IsStudyBibleContent,
+            RegularContent => !token.IsStudyBibleContent,
+            StudyBibleContent => token.IsStudyBibleContent,
+            _ => true,
+        };
 
     private static List<ItemizedInventoryItem> ConvertToItemizedInventoryItems(
         List<VerseListItem> instances,
