@@ -41,7 +41,7 @@ CREATE TABLE entries (lexicon TEXT, entry_id TEXT, lemma TEXT, lemma_key TEXT, s
   alternative_lemmas TEXT, authors TEXT, PRIMARY KEY (lexicon, entry_id));
 CREATE TABLE entry_notes (lexicon TEXT, entry_id TEXT, caller TEXT, text TEXT);
 CREATE TABLE forms (lexicon TEXT, form_id INTEGER, entry_id TEXT, seq INTEGER, parts_of_speech TEXT,
-  related_lemmas TEXT);
+  related_lemmas TEXT, related_names TEXT);
 CREATE TABLE meanings (lexicon TEXT, meaning_id TEXT, entry_id TEXT, form_id INTEGER,
   lexical_meaning_id TEXT, kind TEXT, seq INTEGER, letter TEXT, code TEXT, indent INTEGER,
   definition TEXT, long_definition TEXT, glosses TEXT, comment TEXT, forms TEXT, valency TEXT,
@@ -64,8 +64,10 @@ INSERT INTO entries VALUES
   ('SDBH','000002000000000','בַּיִת','בית','[]','["בָּתִּים"]',NULL),
   ('SDBG','000001000000000','λόγος','λογος','[]',NULL,NULL);
 INSERT INTO entry_notes VALUES ('SDBH','000001000000000','1','A note on {S:00100200300004}');
-INSERT INTO forms VALUES ('SDBH',1,'000001000000000',0,'["noun m"]','["אָבִי"]'),
-  ('SDBH',2,'000002000000000',0,'["noun m"]',NULL),('SDBG',1,'000001000000000',0,'["noun"]',NULL);
+INSERT INTO forms VALUES ('SDBH',1,'000001000000000',0,'["noun m"]','["אָבִי"]',
+  '["אֲבִיאֵל"]'),
+  ('SDBH',2,'000002000000000',0,'["noun m"]',NULL,NULL),
+  ('SDBG',1,'000001000000000',0,'["noun"]',NULL,NULL);
 INSERT INTO meanings VALUES
   ('SDBH','000001001001000','000001000000000',1,NULL,'LEX',0,'a','',0,'= male parent',NULL,
     '["father"]',NULL,NULL,NULL,NULL,NULL,'["אֵם"]',3,0),
@@ -133,6 +135,12 @@ describe('LibraryDictionary', () => {
     expect((await notADictionary.getPackageInfo()).isAvailable).toBe(false);
   });
 
+  it('reads a package built before forms had related names', async () => {
+    databases.get(PACKAGE_URI)?.exec('ALTER TABLE forms DROP COLUMN related_names');
+    const entry = await dictionary.getEntry({ lexicon: 'SDBH', entryId: '000001000000000' });
+    expect(entry?.forms[0]).toMatchObject({ relatedLemmas: ['אָבִי'], relatedNames: [] });
+  });
+
   it('reads a whole entry with its contextual meanings under their lexical meaning', async () => {
     const entry = await dictionary.getEntry({ lexicon: 'SDBH', entryId: '000001000000000' });
     expect(entry).toMatchObject({
@@ -144,7 +152,11 @@ describe('LibraryDictionary', () => {
       notes: [{ caller: '1', text: 'A note on {S:00100200300004}' }],
     });
     expect(entry?.forms).toHaveLength(1);
-    expect(entry?.forms[0]).toMatchObject({ partsOfSpeech: ['noun m'], relatedLemmas: ['אָבִי'] });
+    expect(entry?.forms[0]).toMatchObject({
+      partsOfSpeech: ['noun m'],
+      relatedLemmas: ['אָבִי'],
+      relatedNames: ['אֲבִיאֵל'],
+    });
     const [first, second] = entry?.forms[0].meanings ?? [];
     expect(first).toMatchObject({
       id: '000001001001000',

@@ -52,6 +52,11 @@ const STRINGS = {
   '%platformLexicalTools_library_filterDomainsPlaceholder%': 'Find a domain',
   '%platformLexicalTools_library_domainMeaningCount%': '{count} meanings',
   '%platformLexicalTools_library_noMatchingDomains%': 'No domains match',
+  '%platformLexicalTools_library_collocations%': 'Collocations',
+  '%platformLexicalTools_library_synonyms%': 'Synonyms',
+  '%platformLexicalTools_library_relatedNames%': 'Related names',
+  '%platformLexicalTools_library_showLemmas%': 'Show all {count}',
+  '%platformLexicalTools_library_hideLemmas%': 'Hide',
 };
 
 function meaning(id: string, gloss: string, extra: Partial<LibraryMeaning> = {}): LibraryMeaning {
@@ -87,6 +92,7 @@ const FATHER: LibraryEntry = {
     {
       partsOfSpeech: ['noun m'],
       relatedLemmas: [],
+      relatedNames: [],
       meanings: [
         meaning('000001001001000', 'father', {
           letter: 'a',
@@ -120,6 +126,7 @@ const HOUSE: LibraryEntry = {
     {
       partsOfSpeech: ['noun m'],
       relatedLemmas: [],
+      relatedNames: [],
       meanings: [
         meaning('000002001001000', 'house', {
           letter: 'a',
@@ -278,6 +285,80 @@ describe('Library', () => {
     expect(runs.filter((run) => run?.includes(','))).toEqual([]);
     expect(screen.getByText('אֹהֶל').closest('div')).toHaveTextContent('אֹהֶל, מִשְׁכָּן');
     expect(screen.getByText('בנה').closest('div')).toHaveTextContent('בנה, בן');
+  });
+
+  it('names the source a domain applies to after the domain, and links the domain', async () => {
+    const [fatherMeaning, ...otherMeanings] = FATHER.forms[0].meanings;
+    const father: LibraryEntry = {
+      ...FATHER,
+      forms: [
+        {
+          ...FATHER.forms[0],
+          meanings: [
+            {
+              ...fatherMeaning,
+              domains: [],
+              coreDomains: [{ code: '120', label: 'Engage', parentLabel: 'Relatives' }],
+            },
+            ...otherMeanings,
+          ],
+        },
+      ],
+    };
+    const { props } = renderLibrary({ getEntry: vi.fn(async () => father) });
+
+    const engage = await screen.findByRole('button', { name: 'Engage' });
+    expect(engage.parentElement).toHaveTextContent(/^Engage > Relatives$/);
+    fireEvent.click(engage);
+    await waitFor(() =>
+      expect(props.getDomainMeanings).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'contextual', code: '120', label: 'Engage' }),
+      ),
+    );
+  });
+
+  it('puts the collocations first in a meaning, before its glosses', async () => {
+    const [houseMeaning] = HOUSE.forms[0].meanings;
+    const house: LibraryEntry = {
+      ...HOUSE,
+      forms: [{ ...HOUSE.forms[0], meanings: [{ ...houseMeaning, collocations: ['בֵּית אָב'] }] }],
+    };
+    renderLibrary({ getEntry: vi.fn(async () => house) });
+
+    const collocation = await screen.findByText('בֵּית אָב');
+    const gloss = screen.getByText('house');
+    expect(collocation.compareDocumentPosition(gloss)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('hides a long list of synonyms or related names behind a link, and keeps a short one open', async () => {
+    const [houseMeaning] = HOUSE.forms[0].meanings;
+    const synonyms = ['א1', 'א2', 'א3', 'א4', 'א5', 'א6', 'א7', 'א8'];
+    const house: LibraryEntry = {
+      ...HOUSE,
+      forms: [
+        {
+          ...HOUSE.forms[0],
+          relatedNames: ['אֲבִיאֵל', 'אֲבִיגַיִל'],
+          meanings: [{ ...houseMeaning, synonyms }],
+        },
+      ],
+    };
+    renderLibrary({ getEntry: vi.fn(async () => house) });
+
+    const show = await screen.findByRole('button', { name: 'Show all 8' });
+    expect(show).toHaveAttribute('aria-expanded', 'false');
+    expect(show.parentElement).toHaveTextContent('Synonyms');
+    const row = show.parentElement;
+    expect(row).not.toHaveTextContent('א1');
+    fireEvent.click(show);
+    expect(row).toHaveTextContent('Synonyms: א1, א2, א3, א4, א5, א6, א7, א8 Hide');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(row).not.toHaveTextContent('א1');
+
+    // A short list stays open
+    expect(screen.getByText('אֲבִיאֵל').closest('div')).toHaveTextContent(
+      'Related names: אֲבִיאֵל, אֲבִיגַיִל',
+    );
   });
 
   it('folds contextual meanings away when the word does not use one of them', async () => {

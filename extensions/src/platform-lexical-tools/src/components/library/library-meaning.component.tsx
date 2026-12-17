@@ -16,6 +16,9 @@ import { DefinitionText, EntryLinkClickHandler } from '../dictionary/definition-
 import { libraryString, LibraryStringName } from '../../utils/library-ui.utils';
 import { groupOccurrences } from '../../utils/occurrence-groups.utils';
 
+/** A list of lemmas longer than this is folded behind a link */
+const LONG_LEMMA_LIST = 6;
+
 /** How many occurrences a list shows before "Show more" */
 const OCCURRENCE_PAGE = 100;
 
@@ -254,23 +257,46 @@ export function LemmaList({
   ));
 }
 
-/** A labelled row of lemmas (synonyms, collocations …), each a link to its entry where it has one */
-function LemmaRow({
+/**
+ * A labelled row of lemmas (synonyms, collocations …), each a link to its entry where it has one. A
+ * long list is folded behind a link that opens it.
+ */
+export function LemmaRow({
   label,
   lemmas,
   lexicon,
+  localizedStrings,
   onEntryLinkClick,
 }: {
   label: string;
   lemmas: string[];
   lexicon: string;
+  localizedStrings: LanguageStrings;
   onEntryLinkClick?: EntryLinkClickHandler;
 }) {
+  const [isOpen, setIsOpen] = useState(false);
   if (lemmas.length === 0) return undefined;
+  const isLong = lemmas.length > LONG_LEMMA_LIST;
+  const toggle = isLong && (
+    <button
+      type="button"
+      aria-expanded={isOpen}
+      className="tw:cursor-pointer tw:text-primary tw:underline-offset-2 tw:hover:underline"
+      onClick={() => setIsOpen((wasOpen) => !wasOpen)}
+    >
+      {isOpen
+        ? libraryString(localizedStrings, 'hideLemmas')
+        : libraryString(localizedStrings, 'showLemmas', { count: lemmas.length })}
+    </button>
+  );
   return (
     <div className="tw:text-sm">
       <span className="tw:text-muted-foreground">{label}: </span>
-      <LemmaList lemmas={lemmas} lexicon={lexicon} onEntryLinkClick={onEntryLinkClick} />
+      {(!isLong || isOpen) && (
+        <LemmaList lemmas={lemmas} lexicon={lexicon} onEntryLinkClick={onEntryLinkClick} />
+      )}
+      {isOpen && ' '}
+      {toggle}
     </div>
   );
 }
@@ -314,7 +340,8 @@ function DomainLinks({
           >
             {domain.label}
           </button>
-          {domain.parentLabel && ` (${domain.parentLabel})`}
+          {/* SDBH's source of an event domain: "Engage > Relatives" */}
+          {domain.parentLabel && ` > ${domain.parentLabel}`}
         </span>
       ))}
     </>
@@ -336,6 +363,13 @@ function MeaningBody({
   const domainLinksProps = { lexicon, localizedStrings, onDomainClick };
   return (
     <>
+      {/* First, because the meaning depends on them */}
+      <LemmaRow
+        label={libraryString(localizedStrings, 'collocations')}
+        lemmas={meaning.collocations}
+        lexicon={lexicon}
+        localizedStrings={localizedStrings}
+      />
       {meaning.glosses.length > 0 && (
         <div className="tw:font-semibold">
           {meaning.glosses.map((gloss, index) => (
@@ -385,27 +419,26 @@ function MeaningBody({
         label={libraryString(localizedStrings, 'forms')}
         lemmas={meaning.forms}
         lexicon={lexicon}
+        localizedStrings={localizedStrings}
       />
       <LemmaRow
         label={libraryString(localizedStrings, 'valency')}
         lemmas={meaning.valency}
         lexicon={lexicon}
-      />
-      <LemmaRow
-        label={libraryString(localizedStrings, 'collocations')}
-        lemmas={meaning.collocations}
-        lexicon={lexicon}
+        localizedStrings={localizedStrings}
       />
       <LemmaRow
         label={libraryString(localizedStrings, 'synonyms')}
         lemmas={meaning.synonyms}
         lexicon={lexicon}
+        localizedStrings={localizedStrings}
         onEntryLinkClick={onEntryLinkClick}
       />
       <LemmaRow
         label={libraryString(localizedStrings, 'antonyms')}
         lemmas={meaning.antonyms}
         lexicon={lexicon}
+        localizedStrings={localizedStrings}
         onEntryLinkClick={onEntryLinkClick}
       />
       <OccurrenceList

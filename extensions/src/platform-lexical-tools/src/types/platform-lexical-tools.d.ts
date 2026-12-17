@@ -797,6 +797,8 @@ declare module 'platform-lexical-tools' {
   export type LibraryForm = {
     partsOfSpeech: string[];
     relatedLemmas: string[];
+    /** Proper names formed from this word */
+    relatedNames: string[];
     meanings: LibraryMeaning[];
   };
 

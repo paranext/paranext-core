@@ -218,7 +218,8 @@ export class LibraryDictionary {
         parameters,
       ),
       this.#select(
-        'SELECT form_id, parts_of_speech, related_lemmas FROM forms WHERE lexicon = $lexicon AND entry_id = $entry ORDER BY seq',
+        // `*` so that a package built before `related_names` was added still reads
+        'SELECT * FROM forms WHERE lexicon = $lexicon AND entry_id = $entry ORDER BY seq',
         parameters,
       ),
       this.#select(
@@ -324,6 +325,7 @@ export class LibraryDictionary {
       forms: formRows.map((row) => ({
         partsOfSpeech: asStringList(row.parts_of_speech),
         relatedLemmas: asStringList(row.related_lemmas),
+        relatedNames: asStringList(row.related_names),
         meanings: meaningsByForm.get(asNumber(row.form_id)) ?? [],
       })),
     };

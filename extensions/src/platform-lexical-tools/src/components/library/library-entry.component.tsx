@@ -13,6 +13,7 @@ import {
   LibraryHighlight,
   LibraryMeaningCard,
   LemmaList,
+  LemmaRow,
 } from './library-meaning.component';
 import {
   libraryString,
@@ -124,18 +125,20 @@ export function LibraryEntryView({
               onSelectOccurrence={onSelectOccurrence}
             />
           ))}
-          {form.relatedLemmas.length > 0 && (
-            <div className="tw:text-sm">
-              <span className="tw:text-muted-foreground">
-                {libraryString(localizedStrings, 'relatedLemmas')}:{' '}
-              </span>
-              <LemmaList
-                lemmas={form.relatedLemmas}
-                lexicon={entry.lexicon}
-                onEntryLinkClick={onEntryLinkClick}
-              />
-            </div>
-          )}
+          <LemmaRow
+            label={libraryString(localizedStrings, 'relatedLemmas')}
+            lemmas={form.relatedLemmas}
+            lexicon={entry.lexicon}
+            localizedStrings={localizedStrings}
+            onEntryLinkClick={onEntryLinkClick}
+          />
+          <LemmaRow
+            label={libraryString(localizedStrings, 'relatedNames')}
+            lemmas={form.relatedNames}
+            lexicon={entry.lexicon}
+            localizedStrings={localizedStrings}
+            onEntryLinkClick={onEntryLinkClick}
+          />
         </section>
       ))}
 
