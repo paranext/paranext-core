@@ -22,7 +22,7 @@ vi.mock('@renderer/services/dialog.service-shard', () => ({
   resolveDialogRequest: vi.fn(),
 }));
 vi.mock('@renderer/components/docking/platform-dock-layout-middle-click-handlers.util', () => ({
-  installMiddleClickTabBarHandlers: vi.fn(),
+  installTabBarPressHandlers: vi.fn(),
 }));
 
 // What the component hands the service once its docked area has emptied is what these tests check
