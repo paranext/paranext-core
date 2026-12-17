@@ -199,10 +199,10 @@ export function OccurrenceFilterToggle({
         if (next === 'all' || next === 'missing') onChange(next);
       }}
     >
-      <ToggleGroupItem value="all" className="tw:h-7">
+      <ToggleGroupItem value="all" className="tw:h-7 tw:data-[state=on]:bg-primary/20">
         {STRINGS.filterAll}
       </ToggleGroupItem>
-      <ToggleGroupItem value="missing" className="tw:h-7">
+      <ToggleGroupItem value="missing" className="tw:h-7 tw:data-[state=on]:bg-primary/20">
         {STRINGS.filterMissing}
       </ToggleGroupItem>
     </ToggleGroup>
@@ -362,8 +362,8 @@ export function BiblicalTermOccurrences({
                     title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
                     className={`tw:flex tw:cursor-pointer tw:flex-col tw:gap-0.5 tw:rounded-lg tw:px-3 tw:py-2 ${
                       isCurrent
-                        ? 'tw:bg-muted tw:ring-1 tw:ring-ring/60 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-inset'
-                        : 'tw:hover:bg-muted/60'
+                        ? 'tw:relative tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
+                        : 'tw:hover:bg-muted/50'
                     }`}
                   >
                     {/* The reference line holds the status, the Denied badge and Deny or Undo

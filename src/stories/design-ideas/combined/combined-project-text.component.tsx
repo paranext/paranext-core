@@ -792,7 +792,7 @@ function BarEndButton({ ends }: { ends: 'takeover' | 'highlight' | 'focus' }) {
 
 /** The bar at the top of the project editor: as tall as the side columns' headers, or taller. */
 const BAR_CLASS_NAME =
-  'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1.5';
+  'tw:@container tw:box-border tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:border-primary/40 tw:bg-primary/10 tw:px-3 tw:py-1.5';
 
 /** A `'history'` bar: tinted with the primary colour, its controls wrapping below the title. */
 const HISTORY_BAR_CLASS_NAME =

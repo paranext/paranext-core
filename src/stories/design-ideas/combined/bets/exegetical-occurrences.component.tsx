@@ -93,7 +93,9 @@ function ChapterOccurrenceRow({
         aria-current={isSelected || undefined}
         onClick={() => selectHighlightMatch(index)}
         className={`tw:flex tw:w-full tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 tw:text-start ${
-          isSelected ? 'tw:bg-muted tw:ring-1 tw:ring-ring/60' : 'tw:hover:bg-muted/60'
+          isSelected
+            ? 'tw:relative tw:bg-primary/10 tw:before:absolute tw:before:inset-y-0 tw:before:start-0 tw:before:w-[3px] tw:before:bg-primary'
+            : 'tw:hover:bg-muted/50'
         }`}
       >
         <span className={ROW_BODY_CLASS_NAME}>
@@ -227,8 +229,12 @@ export function ScopeToggle() {
         if (value === 'chapter' || value === 'all') setOccurrenceScope(value);
       }}
     >
-      <ToggleGroupItem value="chapter">{STRINGS.chapterScope}</ToggleGroupItem>
-      <ToggleGroupItem value="all">{STRINGS.allScope}</ToggleGroupItem>
+      <ToggleGroupItem className="tw:data-[state=on]:bg-primary/20" value="chapter">
+        {STRINGS.chapterScope}
+      </ToggleGroupItem>
+      <ToggleGroupItem className="tw:data-[state=on]:bg-primary/20" value="all">
+        {STRINGS.allScope}
+      </ToggleGroupItem>
     </ToggleGroup>
   );
 }

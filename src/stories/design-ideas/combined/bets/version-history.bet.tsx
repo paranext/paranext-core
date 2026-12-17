@@ -284,9 +284,12 @@ function VersionRow({
   );
 }
 
-/** Closes the Version history tab: the ✕ at the right end of its toolbar, after the step buttons. */
+/**
+ * Closes the Version history tab, and a version it shows over the project text: the ✕ at the right
+ * end of its toolbar, after the step buttons.
+ */
 function CloseTabButton() {
-  const { closeTab } = useCombinedEditor();
+  const { closeTab, takeover, showProjectText } = useCombinedEditor();
   return (
     <Button
       variant="ghost"
@@ -294,7 +297,11 @@ function CloseTabButton() {
       className="tw:size-7 tw:shrink-0"
       aria-label={STRINGS.closeTab}
       title={STRINGS.closeTab}
-      onClick={() => closeTab(TAB_ID)}
+      onClick={() => {
+        // A version shown over the project text closes with the tab.
+        if (takeover?.owner === 'versionHistory') showProjectText();
+        closeTab(TAB_ID);
+      }}
     >
       <X className="tw:size-4" />
     </Button>
@@ -772,6 +779,7 @@ export const versionHistoryBet: CombinedBet = {
   projectMenuItems: [
     {
       label: STRINGS.menuLabel,
+      iconNameBefore: 'rotate-ccw-clock',
       localizeNotes: STRINGS.menuNotes,
       group: 'platform.projectTop',
       order: 5,

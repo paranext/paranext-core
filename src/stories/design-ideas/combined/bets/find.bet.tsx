@@ -293,8 +293,7 @@ function ConfirmReplaceAllDialog({
   );
 }
 
-const TOGGLE_ITEM_CLASS_NAME =
-  'tw:h-7 tw:border tw:border-transparent tw:px-3 tw:data-[state=on]:border-muted-foreground tw:data-[state=on]:!bg-background tw:data-[state=on]:!text-foreground tw:data-[state=off]:text-muted-foreground';
+const TOGGLE_ITEM_CLASS_NAME = 'tw:h-7 tw:px-3 tw:data-[state=on]:bg-primary/20';
 
 /**
  * A search's results as a highlight's matches: one per verse a result covers, so a result that runs
@@ -519,7 +518,9 @@ function CombinedFindPanel() {
           onValueChange={(value) => {
             if (value === 'find' || value === 'replace') setMode(value);
           }}
-          className="tw:w-fit tw:rounded-lg tw:bg-muted tw:p-1"
+          size="sm"
+          variant="outline"
+          className="tw:w-fit"
         >
           <ToggleGroupItem value="find" className={TOGGLE_ITEM_CLASS_NAME}>
             {STRINGS.findTab}

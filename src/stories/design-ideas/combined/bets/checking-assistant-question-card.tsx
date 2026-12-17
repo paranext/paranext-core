@@ -375,9 +375,9 @@ export function CheckingQuestionCard({
             <Button
               key={value}
               size="sm"
-              variant={answer === value ? 'secondary' : 'outline'}
+              variant="outline"
               aria-pressed={answer === value}
-              className={answer === value ? 'tw:ring-1 tw:ring-ring' : ''}
+              className={answer === value ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}
               onClick={() => setAnswer(value)}
             >
               {label}
@@ -450,8 +450,11 @@ export function CheckingQuestionCard({
             <Block className="tw:flex tw:flex-wrap tw:gap-1.5">
               <Button
                 size="sm"
-                variant={state.onlyHere[result.id] ? 'secondary' : 'outline'}
+                variant="outline"
                 aria-pressed={!!state.onlyHere[result.id]}
+                className={
+                  state.onlyHere[result.id] ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''
+                }
                 onClick={() =>
                   store.update((current) => ({
                     ...current,

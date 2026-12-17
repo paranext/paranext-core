@@ -181,7 +181,7 @@ function ReferenceTextItems({
                   value={value}
                   aria-label={label}
                   disabled={!!disabledReason}
-                  className={`tw:w-full ${joinedItemClasses(index, REFERENCE_LAYOUT_BUTTONS.length)}`}
+                  className={`tw:w-full ${joinedItemClasses(index, REFERENCE_LAYOUT_BUTTONS.length)} tw:data-[state=on]:bg-primary/20`}
                 >
                   <Icon className="tw:size-4" />
                 </ToggleGroupItem>

@@ -677,11 +677,13 @@ function ViewModeOptions({
           if (isResourceCollectionViewMode(value)) onViewModeChange(value);
         }}
       >
-        <ToggleGroupItem value="verse">{t(RESOURCE_COLLECTION_OPTIONS_KEYS.verse)}</ToggleGroupItem>
-        <ToggleGroupItem value="chapter">
+        <ToggleGroupItem value="verse" className="tw:data-[state=on]:bg-primary/20">
+          {t(RESOURCE_COLLECTION_OPTIONS_KEYS.verse)}
+        </ToggleGroupItem>
+        <ToggleGroupItem value="chapter" className="tw:data-[state=on]:bg-primary/20">
           {t(RESOURCE_COLLECTION_OPTIONS_KEYS.chapter)}
         </ToggleGroupItem>
-        <ToggleGroupItem value="aligned">
+        <ToggleGroupItem value="aligned" className="tw:data-[state=on]:bg-primary/20">
           {t(RESOURCE_COLLECTION_OPTIONS_KEYS.grid)}
         </ToggleGroupItem>
       </ToggleGroup>

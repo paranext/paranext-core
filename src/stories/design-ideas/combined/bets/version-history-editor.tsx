@@ -718,10 +718,16 @@ function ViewOptionsMenu({ isLayoutShown = false }: { isLayoutShown?: boolean })
                   if (value === 'inline' || value === 'sideBySide') setDiffLayout(value);
                 }}
               >
-                <ToggleGroupItem value="inline" className="tw:flex-1">
+                <ToggleGroupItem
+                  value="inline"
+                  className="tw:flex-1 tw:data-[state=on]:bg-primary/20"
+                >
                   {STRINGS.inline}
                 </ToggleGroupItem>
-                <ToggleGroupItem value="sideBySide" className="tw:flex-1">
+                <ToggleGroupItem
+                  value="sideBySide"
+                  className="tw:flex-1 tw:data-[state=on]:bg-primary/20"
+                >
                   {STRINGS.sideBySide}
                 </ToggleGroupItem>
               </ToggleGroup>

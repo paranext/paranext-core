@@ -125,9 +125,9 @@ function ToolButton({
       <TooltipTrigger asChild>
         <span className="tw:inline-flex">
           <Button
-            variant={isPressed ? 'secondary' : 'ghost'}
+            variant="ghost"
             size="icon"
-            className="tw:size-8"
+            className={`tw:size-8 ${isPressed ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
             aria-label={label}
             aria-pressed={isPressed}
             disabled={!!reason}

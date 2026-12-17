@@ -63,12 +63,12 @@ function VerseWords({ selected }: { selected: WordLocation }) {
         {firsts.map(({ lemmaId, index }) => (
           <Button
             key={lemmaId}
-            variant={lemmaId === selectedLemmaId ? 'secondary' : 'ghost'}
+            variant="ghost"
             size="sm"
             lang="he"
             title={`${LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
             aria-pressed={lemmaId === selectedLemmaId}
-            className="tw:h-7 tw:px-2 tw:font-serif tw:text-base"
+            className={`tw:h-7 tw:px-2 tw:font-serif tw:text-base ${lemmaId === selectedLemmaId ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
             onClick={() => selectWord({ verse: verse.verse, index })}
           >
             {LEXICON[lemmaId].lemma}

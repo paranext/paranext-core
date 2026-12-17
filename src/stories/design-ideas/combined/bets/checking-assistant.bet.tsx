@@ -319,7 +319,7 @@ function Tile({
       aria-pressed={isPressed}
       title={title}
       onClick={onClick}
-      className={`tw:flex tw:flex-1 tw:items-baseline tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:px-2.5 tw:py-1.5 tw:text-start tw:hover:bg-muted/50 ${isMeaning ? 'tw:border-s-violet-500' : 'tw:border-s-sky-500'} ${isPressed ? 'tw:bg-accent tw:ring-1 tw:ring-ring' : ''}`}
+      className={`tw:flex tw:flex-1 tw:items-baseline tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:px-2.5 tw:py-1.5 tw:text-start tw:hover:bg-muted/50 ${isMeaning ? 'tw:border-s-violet-500' : 'tw:border-s-sky-500'} ${isPressed ? 'tw:bg-primary/10' : ''}`}
     >
       <span className="tw:text-lg tw:font-semibold tw:tabular-nums">{count}</span>
       <span className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground">

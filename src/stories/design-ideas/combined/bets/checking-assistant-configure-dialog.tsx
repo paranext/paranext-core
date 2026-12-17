@@ -170,9 +170,9 @@ function IssuesSection({ store, state }: { store: CheckingStore; state: Checking
               {issue.options.map((option) => (
                 <Button
                   key={option.id}
-                  variant={chosen === option.id ? 'secondary' : 'outline'}
+                  variant="outline"
                   aria-pressed={chosen === option.id}
-                  className={`tw:h-auto tw:flex-col tw:items-start tw:py-1.5 ${chosen === option.id ? 'tw:ring-1 tw:ring-ring' : ''}`}
+                  className={`tw:h-auto tw:flex-col tw:items-start tw:py-1.5 ${chosen === option.id ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
                   onClick={() =>
                     store.update((current) => ({
                       ...current,

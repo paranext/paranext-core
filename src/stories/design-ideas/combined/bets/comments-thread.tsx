@@ -824,9 +824,9 @@ export function DiffOptions() {
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
-            variant={isChangesShown ? 'secondary' : 'outline'}
+            variant="outline"
             size="icon"
-            className="tw:size-8 tw:rounded-e-none"
+            className={`tw:size-8 tw:rounded-e-none ${isChangesShown ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
             aria-label={STRINGS.showChanges(isChangesShown)}
             aria-pressed={isChangesShown}
             onClick={() => setDiffOptions({ isChangesShown: !isChangesShown })}

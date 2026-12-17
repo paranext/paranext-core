@@ -531,10 +531,13 @@ export function SourceViewItems({ options }: { options: SourceViewOptions }) {
             if (value === 'sideBySide' || value === 'inline') options.setLayout(value);
           }}
         >
-          <ToggleGroupItem value="sideBySide" className="tw:flex-1">
+          <ToggleGroupItem
+            value="sideBySide"
+            className="tw:flex-1 tw:data-[state=on]:bg-primary/20"
+          >
             {STRINGS.sideBySide}
           </ToggleGroupItem>
-          <ToggleGroupItem value="inline" className="tw:flex-1">
+          <ToggleGroupItem value="inline" className="tw:flex-1 tw:data-[state=on]:bg-primary/20">
             {STRINGS.inline}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -608,13 +611,25 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
             if (value === 'source' || value === 'both' || value === 'english') setShown(value);
           }}
         >
-          <ToggleGroupItem value="source" aria-label={STRINGS.sourceLabel}>
+          <ToggleGroupItem
+            className="tw:data-[state=on]:bg-primary/20"
+            value="source"
+            aria-label={STRINGS.sourceLabel}
+          >
             {STRINGS.source}
           </ToggleGroupItem>
-          <ToggleGroupItem value="both" aria-label={STRINGS.bothLabel}>
+          <ToggleGroupItem
+            className="tw:data-[state=on]:bg-primary/20"
+            value="both"
+            aria-label={STRINGS.bothLabel}
+          >
             {STRINGS.both}
           </ToggleGroupItem>
-          <ToggleGroupItem value="english" aria-label={STRINGS.englishLabel}>
+          <ToggleGroupItem
+            className="tw:data-[state=on]:bg-primary/20"
+            value="english"
+            aria-label={STRINGS.englishLabel}
+          >
             {STRINGS.english}
           </ToggleGroupItem>
         </ToggleGroup>

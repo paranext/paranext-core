@@ -4,13 +4,14 @@
  * export, settings beside a PDF preview of the project's draft text, then open, save or print —
  * without really writing or printing anything.
  */
+import { Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CombinedBet } from '../combined-bet.model';
 import { useCombinedEditor } from '../combined-editor.context';
 import { ExportPdfDialog } from './print-export-dialog';
 
 const OPEN_EXPORT_PDF_COMMAND = 'combinedPrintExport.openExportPdf';
-const PRINTER_ICON = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23525252' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2'/><path d='M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6'/><rect x='6' y='14' width='12' height='8' rx='1'/></svg>`;
 
 const EXPORT_SUBMENU_ID = 'combinedPrintExport.exportOrPrint';
 const EXPORT_SUBMENU_GROUP = 'combinedPrintExport.exportOrPrintItems';
@@ -23,6 +24,28 @@ const STRINGS = {
 } as const;
 
 /**
+ * Lucide's printer on the Export or print row whenever the ☰ menu is open. A submenu row draws
+ * named icons only, from a curated set with no printer, so it goes into the row's empty icon slot.
+ */
+function PrinterOnSubmenuRow() {
+  const [slot, setSlot] = useState<Element>();
+  useEffect(() => {
+    const find = () => {
+      const row = [...document.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent?.trim() === STRINGS.submenuLabel,
+      );
+      setSlot(row?.querySelector('[data-slot="menu-icon-spacer"]') ?? undefined);
+    };
+    // Menus open in portals at the end of the page.
+    const observer = new MutationObserver(find);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+  if (!slot) return undefined;
+  return createPortal(<Printer className="tw:size-4" aria-hidden />, slot);
+}
+
+/**
  * Opens the dialog when its main menu entry is chosen; `isOpenOnStart` opens it as soon as the
  * window does, as the bet's own story starts.
  */
@@ -33,7 +56,12 @@ function PrintExportOverlay({ isOpenOnStart }: { isOpenOnStart: boolean }) {
     () => onMainMenuCommand(OPEN_EXPORT_PDF_COMMAND, () => setIsOpen(true)),
     [onMainMenuCommand],
   );
-  return <ExportPdfDialog isOpen={isOpen} onOpenChange={setIsOpen} />;
+  return (
+    <>
+      <PrinterOnSubmenuRow />
+      <ExportPdfDialog isOpen={isOpen} onOpenChange={setIsOpen} />
+    </>
+  );
 }
 
 export const printExportBet: CombinedBet = {
@@ -58,9 +86,6 @@ export const printExportBet: CombinedBet = {
     },
     {
       label: STRINGS.menuLabel,
-      // Menus draw named icons only from a curated lucide set, which has no printer, and a submenu
-      // row draws named icons only; this command item shows lucide's `printer` as an image.
-      iconPathBefore: PRINTER_ICON,
       localizeNotes: STRINGS.menuNotes,
       group: EXPORT_SUBMENU_GROUP,
       order: 1,

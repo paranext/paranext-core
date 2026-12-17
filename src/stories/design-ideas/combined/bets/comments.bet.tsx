@@ -330,7 +330,7 @@ function ListThread({ thread, isSelectedElsewhere, onSelect, onOpen, unsaved }: 
           onSelect(thread, isActive);
         }
       }}
-      className={`tw:cursor-pointer tw:border-b tw:px-3 tw:py-2 tw:outline-none tw:hover:bg-muted/30 tw:focus-visible:ring-1 tw:focus-visible:ring-ring ${cardSelectionClassName(selection)}`}
+      className={`tw:cursor-pointer tw:border-b tw:px-3 tw:py-2 tw:outline-none tw:hover:bg-muted/50 tw:focus-visible:ring-1 tw:focus-visible:ring-ring ${cardSelectionClassName(selection)}`}
     >
       <ThreadHeader thread={thread}>
         <span className="tw:ms-auto tw:inline-flex tw:shrink-0 tw:items-center tw:gap-2 tw:whitespace-nowrap">
@@ -1618,7 +1618,7 @@ function CommentsListPanel() {
                   work.onResume();
                 }
               }}
-              className="tw:cursor-pointer tw:border-b tw:px-3 tw:py-2 tw:outline-none tw:hover:bg-muted/30 tw:focus-visible:ring-1 tw:focus-visible:ring-ring"
+              className="tw:cursor-pointer tw:border-b tw:px-3 tw:py-2 tw:outline-none tw:hover:bg-muted/50 tw:focus-visible:ring-1 tw:focus-visible:ring-ring"
             >
               <p className="tw:text-sm tw:font-medium">{STRINGS.newCommentAt(work.reference)}</p>
               <UnsavedBlock work={work} />
