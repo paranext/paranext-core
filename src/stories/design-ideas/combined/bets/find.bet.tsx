@@ -24,10 +24,21 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { ArrowRight, Info, Minus, Plus, Replace, ReplaceAll, TextSearch, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Info,
+  Minus,
+  Plus,
+  Replace,
+  ReplaceAll,
+  SkipForward,
+  TextSearch,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
 import { useDiffViewOptions } from '../combined-diff-style';
+import { useInterfaceMode } from '../combined-interface-mode';
 import {
   type CardSelection,
   cardSelectionClassName,
@@ -73,6 +84,9 @@ const STRINGS = {
   replace: 'Replace',
   replaceAll: 'Replace all',
   replaceNeedsResult: 'Select a result to replace it',
+  skip: 'Skip',
+  skipTooltip: 'Leave this result unchanged and go to the next one',
+  skipNeedsResult: 'Select a result to skip it',
   replaceAllNeedsResults: 'No results to replace',
   cancel: 'Cancel',
   confirmReplaceAllTitle: 'Replace all matches?',
@@ -285,22 +299,45 @@ function ReasonedButton({
 }
 
 /**
- * Replace in the bar over the project text, next to Previous and Next result. It reads the
- * selection from the highlight, as the bar keeps the element it was given.
+ * Replace, and Skip to its right, in the bar over the project text, next to Previous and Next
+ * result. They read the selection from the highlight, as the bar keeps the element it was given.
  */
-function FindBarReplaceButton({ onReplace }: { onReplace: () => void }) {
+function FindBarReplaceButton({
+  onReplace,
+  onSkip,
+}: {
+  onReplace: () => void;
+  onSkip: () => void;
+}) {
   const { highlight } = useCombinedEditor();
   const hasSelection = highlight?.owner === 'find' && highlight.selectedMatch !== undefined;
   return (
-    <ReasonedButton
-      size="sm"
-      className="tw:h-7 tw:shrink-0"
-      onClick={onReplace}
-      disabledReason={hasSelection ? undefined : STRINGS.replaceNeedsResult}
-    >
-      <Replace className="tw:size-4" />
-      {STRINGS.replace}
-    </ReasonedButton>
+    <span className="tw:inline-flex tw:shrink-0 tw:gap-1">
+      <ReasonedButton
+        size="sm"
+        className="tw:h-7 tw:shrink-0"
+        onClick={onReplace}
+        disabledReason={hasSelection ? undefined : STRINGS.replaceNeedsResult}
+      >
+        <Replace className="tw:size-4" />
+        {STRINGS.replace}
+      </ReasonedButton>
+      <span
+        title={hasSelection ? STRINGS.skipTooltip : STRINGS.skipNeedsResult}
+        className="tw:inline-flex"
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          className="tw:h-7 tw:shrink-0"
+          onClick={onSkip}
+          disabled={!hasSelection}
+        >
+          <SkipForward className="tw:size-4" />
+          {STRINGS.skip}
+        </Button>
+      </span>
+    </span>
   );
 }
 
@@ -352,12 +389,20 @@ type HighlightPlan = {
   firstMatchOfResult: number[];
 };
 
-function highlightPlan(results: readonly FindMatch[], text: readonly string[]): HighlightPlan {
+function highlightPlan(
+  results: readonly FindMatch[],
+  text: readonly string[],
+  replacementOf?: (result: FindMatch) => string | undefined,
+): HighlightPlan {
   const plan: HighlightPlan = { matches: [], resultOfMatch: [], firstMatchOfResult: [] };
   results.forEach((result, resultIndex) => {
     plan.firstMatchOfResult.push(plan.matches.length);
-    result.parts.forEach((part) => {
-      plan.matches.push(markFor(text[part.verse - 1], part));
+    const replacement = replacementOf?.(result);
+    result.parts.forEach((part, partIndex) => {
+      const match: HighlightMatch = markFor(text[part.verse - 1], part);
+      // The replacement goes in the result's first verse, as Replace puts it.
+      if (replacement !== undefined && partIndex === 0) match.replacement = replacement;
+      plan.matches.push(match);
       plan.resultOfMatch.push(resultIndex);
     });
   });
@@ -414,12 +459,18 @@ function CombinedFindPanel() {
     () => findMatches(verses, query, options, searchKey),
     [verses, query, options, searchKey],
   );
-  const plan = useMemo(() => highlightPlan(matches, verses), [matches, verses]);
   const replaceOptions: ReplaceOptions = {
     replaceTerm,
     isRegexAllowed: options.isRegexAllowed,
     preserveCase,
   };
+  // Simple previews the selected result's replacement in the project text itself. Power leaves the
+  // preview to the result cards, as the real Find does.
+  const interfaceMode = useInterfaceMode();
+  const isInlinePreviewShown = mode === 'replace' && interfaceMode === 'simple';
+  const previewOf = (result: FindMatch) =>
+    isInlinePreviewShown ? replacementFor(result, replaceOptions) : undefined;
+  const plan = highlightPlan(matches, verses, previewOf);
 
   /** The highlight is the search's card: a new search is a new highlight. */
   const highlightCardId = `find:${searchKey}`;
@@ -465,7 +516,7 @@ function CombinedFindPanel() {
     text: readonly string[],
     selectedResult: number | undefined,
   ) {
-    const next = highlightPlan(list, text);
+    const next = highlightPlan(list, text, previewOf);
     showHighlight({
       owner: 'find',
       cardId: highlightCardId,
@@ -476,7 +527,10 @@ function CombinedFindPanel() {
       openTab: { tabId: FIND_TAB_ID, label: STRINGS.tabTooltip },
       center:
         mode === 'replace' ? (
-          <FindBarReplaceButton onReplace={() => replaceRef.current()} />
+          <FindBarReplaceButton
+            onReplace={() => replaceRef.current()}
+            onSkip={() => stepRef.current(1)}
+          />
         ) : undefined,
       position: <FindBarPosition total={list.length} resultOfMatch={next.resultOfMatch} />,
       previous: { label: STRINGS.previousResult, onSelect: () => stepRef.current(-1) },

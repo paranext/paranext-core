@@ -43,7 +43,7 @@ const STRINGS = {
   occurrences: 'Occurrences',
   addRendering: 'Add rendering',
   addRenderingTooltip: 'Add “{text}” as a rendering',
-  selectWordsFirst: 'Select words in a verse below first',
+  selectWordsFirst: 'Select words within one verse, in the project text or an occurrence, first',
   alreadyRendering: '“{text}” is already a rendering of {gloss}.',
   found: 'Rendering found',
   foundCantDeny: 'Rendering found: only a verse with a missing rendering can be denied',
@@ -245,13 +245,19 @@ export function OccurrenceFilterToggle({
   );
 }
 
-/** Words selected inside one verse's text, without surrounding punctuation. */
+/**
+ * Words selected inside one verse's text, of an occurrence or of the project text, without
+ * surrounding punctuation. A selection across verses gives none: a rendering is words of one
+ * verse.
+ */
 function selectedVerseWords(): string {
   const selection = document.getSelection();
   if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode)
     return '';
   const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
-  const verseText = elementOf(selection.anchorNode)?.closest('[data-occurrence-text]');
+  const verseText = elementOf(selection.anchorNode)?.closest(
+    '[data-occurrence-text], [data-project-text] [data-verse]',
+  );
   if (!verseText || !verseText.contains(selection.focusNode)) return '';
   return selection
     .toString()
@@ -292,7 +298,7 @@ export function BiblicalTermOccurrences({
   // eslint-disable-next-line no-null/no-null
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Add rendering follows the words selected in a verse.
+  // Add rendering follows the words selected in a verse, here or in the project text.
   useEffect(() => {
     const update = () => termsStore.setPendingRendering(selectedVerseWords());
     document.addEventListener('selectionchange', update);

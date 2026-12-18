@@ -61,6 +61,7 @@ import {
   useSelectedTextPlace,
 } from './combined-chapter-editing';
 import { useRole } from './combined-design-options';
+import { useDiffClasses } from './combined-diff-style';
 import { LIST_STEP_SHORTCUTS, useListStepKeys } from './combined-list-steps';
 import {
   type BarTab,
@@ -316,21 +317,28 @@ function rangeOf(text: string, run: { text: string; start?: number }): TextRange
 
 const covers = (range: TextRange, at: number) => at >= range.start && at < range.end;
 
-/** A run of words to mark; an emphasised one (a highlight's selected match) is outlined too. */
-type VerseMark = TextMark & { isEmphasised?: boolean };
+/**
+ * A run of words to mark; an emphasised one (a highlight's selected match) is outlined too. With a
+ * `replacement` the words are struck through and the replacement inserted after them.
+ */
+type VerseMark = TextMark & { isEmphasised?: boolean; replacement?: string };
 
 /**
  * Draws a verse with its marks (highlighted) and decorations (an icon button before the anchored
- * words, which get a dashed underline). Marks and decorations may overlap.
+ * words, which get a dashed underline). Marks and decorations may overlap. `diffClasses` style a
+ * mark's replacement preview.
  */
 function renderVerse(
   text: string,
   marks: readonly VerseMark[],
   decorations: readonly TextDecoration[],
+  diffClasses?: { ins: string; del: string },
 ): ReactNode {
   const markRanges = marks.flatMap((mark) => {
     const range = rangeOf(text, mark);
-    return range ? [{ ...range, isEmphasised: !!mark.isEmphasised }] : [];
+    return range
+      ? [{ ...range, isEmphasised: !!mark.isEmphasised, replacement: mark.replacement }]
+      : [];
   });
   const decorated = decorations.flatMap((decoration) => {
     const range = rangeOf(text, decoration);
@@ -378,7 +386,22 @@ function renderVerse(
         </span>
       );
     const coveringMarks = markRanges.filter((range) => covers(range, at));
-    if (coveringMarks.length > 0)
+    const previewed = diffClasses
+      ? coveringMarks.find((range) => range.replacement !== undefined)
+      : undefined;
+    if (previewed && diffClasses)
+      run = (
+        <span className="tw:rounded-sm tw:outline-2 tw:outline-offset-1 tw:outline-ring">
+          <del className={diffClasses.del}>{run}</del>
+          {end === previewed.end && previewed.replacement && (
+            // Not part of the verse's text when the verse is edited: it is only a preview.
+            <ins contentEditable={false} data-replace-preview className={diffClasses.ins}>
+              {previewed.replacement}
+            </ins>
+          )}
+        </span>
+      );
+    else if (coveringMarks.length > 0)
       run = (
         <mark
           className={`tw:rounded-sm tw:px-0.5 tw:text-inherit ${
@@ -454,6 +477,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     setVerseText,
   } = useCombinedEditor();
   const role = useRole();
+  const diffClasses = useDiffClasses();
   // A highlight shows only in the chapter its matches are in: Genesis 1 unless it names another.
   const highlight =
     editorHighlight &&
@@ -696,7 +720,15 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     const isOutsideRange = !isInRange(verse, focus);
     const highlightMarks: VerseMark[] = (highlight?.matches ?? []).flatMap((match) =>
       match.verse === verse && match.text
-        ? [{ verse, text: match.text, start: match.start, isEmphasised: match === selectedMatch }]
+        ? [
+            {
+              verse,
+              text: match.text,
+              start: match.start,
+              isEmphasised: match === selectedMatch,
+              replacement: match === selectedMatch ? match.replacement : undefined,
+            },
+          ]
         : [],
     );
     const marks: readonly VerseMark[] = [
@@ -739,7 +771,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
             editKey={`verse:${verse}`}
             onCommit={(typed) => commitVerse(verse, typed)}
           >
-            {renderVerse(text, marks, decorations)}
+            {renderVerse(text, marks, decorations, diffClasses)}
           </EditableText>{' '}
         </span>
         {focus?.annotation && !focus.isAnnotationHidden && focus.range.end === verse && (
@@ -752,7 +784,8 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   };
 
   const chapter = (
-    <div ref={scrollRef} className="tw:flex-1 tw:overflow-auto">
+    // Biblical terms' Add rendering takes words selected in a verse of the project text.
+    <div ref={scrollRef} data-project-text className="tw:flex-1 tw:overflow-auto">
       <div
         ref={setColumn}
         className={`tw:relative tw:mx-auto tw:py-4 tw:font-serif tw:text-base tw:leading-7 ${isDrafted ? 'tw:max-w-[44.5rem] tw:ps-16 tw:pe-16' : 'tw:max-w-[42rem] tw:ps-6 tw:pe-6'}`}

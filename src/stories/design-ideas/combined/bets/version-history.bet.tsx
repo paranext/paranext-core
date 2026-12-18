@@ -753,9 +753,12 @@ function VersionHistoryOverlay() {
   );
 
   // While a version shows over the project text, a toast says the text is read-only; it goes when
-  // the version closes, whether from the tab, the editor's Back to text, or another bet's card.
+  // the version closes, whether from the tab, the editor's Back to text, or another bet's card. It
+  // also steps aside while one of the history's dialogs (a restore's confirmation, naming a version)
+  // is open, so it does not sit on top of it, and comes back when the dialog is cancelled.
+  const isDialogOpen = !!history.dialog;
   useEffect(() => {
-    if (!selectedId) {
+    if (!selectedId || isDialogOpen) {
       sonner.dismiss(READ_ONLY_TOAST_ID);
       return;
     }
@@ -764,7 +767,7 @@ function VersionHistoryOverlay() {
       duration: Infinity,
       icon: <Info className="tw:size-4" />,
     });
-  }, [selectedId, isSelectedLatest]);
+  }, [selectedId, isSelectedLatest, isDialogOpen]);
   useEffect(
     () => () => {
       sonner.dismiss(READ_ONLY_TOAST_ID);

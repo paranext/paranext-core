@@ -149,7 +149,17 @@ export type EditorTakeover = EditorBar & {
  * A verse with a match in a highlight: the verse stays undimmed, and `text` (at character offset
  * `start` in the verse, or its first occurrence) is marked. Without `text` only the verse shows.
  */
-export type HighlightMatch = { verse: number; text?: string; start?: number };
+export type HighlightMatch = {
+  verse: number;
+  text?: string;
+  start?: number;
+  /**
+   * While this is the selected match, the project text previews replacing it: its words struck
+   * through and this inserted after them, in the window's diff style (Find's Replace in Simple). An
+   * empty string strikes the words through with nothing inserted.
+   */
+  replacement?: string;
+};
 
 /**
  * Many matches in the current chapter at once, as a list of results shows them: every verse with a

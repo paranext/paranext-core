@@ -237,7 +237,7 @@ type RowProps = {
   isDefinitionShown: boolean;
   isCursor: boolean;
   onClick: () => void;
-  /** Opens Edit renderings for the term. */
+  /** Keeps the term open: a double-click's two clicks would toggle it open and closed again. */
   onDoubleClick: () => void;
 };
 
@@ -865,12 +865,11 @@ export function BiblicalTermsPanel() {
     isDefinitionShown,
     isCursor: term.id === cursorTermId,
     onClick: () => (isInFullScreen ? setCursorId(term.id) : toggleTerm(term.id)),
-    // A double-click's two clicks toggle the term open and closed again; keep its occurrences
-    // showing behind the dialog.
+    // A double-click's two clicks toggle the term open and closed again; it leaves the term open.
+    // Edit renderings is in the bar and the ⋮ menu, not on a double-click.
     onDoubleClick: () => {
       setCursorId(term.id);
       if (!isInFullScreen) openTerm(term.id);
-      openEditRenderings(term.id);
     },
   });
 
@@ -1128,7 +1127,12 @@ export function BiblicalTermsPanel() {
               <OccurrenceFilterToggle value={occurrenceFilter} onChange={setOccurrenceFilter} />
             </span>
           }
-          actions={<OccurrencesActions termId={highlightedTermId} />}
+          // Its only action is Approve guessed renderings: with no guesses, no actions row.
+          actions={
+            snap.guessedTermIds.includes(highlightedTermId) ? (
+              <OccurrencesActions termId={highlightedTermId} />
+            ) : undefined
+          }
           onClose={showProjectText}
         >
           <BiblicalTermOccurrences
