@@ -183,6 +183,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         );
         retVal.Add(("canUserEditScripture", CanUserEditScripture));
         retVal.Add(("getCanUserEditScripture", GetCanUserEditScripture));
+        retVal.Add(("canUserChangeInventoryStatus", CanUserChangeInventoryStatus));
 
         retVal.Add(("getMarkerNames", GetMarkerNames));
         retVal.Add(("getStyleInfo", GetStyleInfo));
@@ -215,12 +216,15 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     /// Documentation marking ONLY the experimental projectInterfaces' methods experimental
     /// (<c>x-experimental: true</c>). This PDP exposes many projectInterfaces (USFM, USJ, comments,
     /// settings, versification, PT9 interlinear, ...) on a single network object, so only the methods
-    /// of the experimental interfaces (versification and PT9 interlinear) are listed in
+    /// of the experimental interfaces (versification and PT9 interlinear) and the experimental
+    /// methods of stable interfaces (<c>canUserChangeInventoryStatus</c>) are listed in
     /// <c>Methods</c> and the object-level <c>Experimental</c> flag is left unset - the stable
     /// interfaces and the <c>object:{name}</c> existence method stay unmarked. Mirrors the
     /// <c>@experimental</c> tags on <c>platformScripture.Versification</c> /
-    /// <c>IVersificationProjectDataProvider</c> and <c>platformScripture.Pt9Interlinear</c> /
-    /// <c>IPt9InterlinearProjectDataProvider</c> in <c>platform-scripture.d.ts</c>.
+    /// <c>IVersificationProjectDataProvider</c>, <c>platformScripture.Pt9Interlinear</c> /
+    /// <c>IPt9InterlinearProjectDataProvider</c> and
+    /// <c>IScriptureEditPermissionsProjectDataProvider.canUserChangeInventoryStatus</c> in
+    /// <c>platform-scripture.d.ts</c>.
     /// </summary>
     protected override NetworkObjectDocumentation GetNetworkObjectDocumentation() =>
         new()
@@ -386,6 +390,14 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     ExperimentalMethodDocumentation.ResultOf(
                         "boolean",
                         "Never returns; always throws"
+                    )
+                ),
+                ["canUserChangeInventoryStatus"] = ExperimentalMethodDocumentation.Create(
+                    "Whether the current user may change the status of the project's inventory "
+                        + "items: true for an Administrator or a Translator.",
+                    result: ExperimentalMethodDocumentation.ResultOf(
+                        "boolean",
+                        "False for a Consultant or an Observer, or if permissions cannot be read"
                     )
                 ),
             },

@@ -102,7 +102,11 @@ namespace TestParanextDataProvider.Projects
             bool canEdit = observerProvider.GetCanUserEditScripture();
 
             // Assert
-            Assert.That(canEdit, Is.False, "An Observer-role user must not be able to edit Scripture");
+            Assert.That(
+                canEdit,
+                Is.False,
+                "An Observer-role user must not be able to edit Scripture"
+            );
         }
 
         [Test]
@@ -131,7 +135,11 @@ namespace TestParanextDataProvider.Projects
             bool canEdit = nonObserverProvider.GetCanUserEditScripture();
 
             // Assert
-            Assert.That(canEdit, Is.True, "A non-Observer-role user must be able to edit Scripture");
+            Assert.That(
+                canEdit,
+                Is.True,
+                "A non-Observer-role user must be able to edit Scripture"
+            );
         }
 
         [Test]
@@ -175,6 +183,67 @@ namespace TestParanextDataProvider.Projects
             Assert.That(provider.CanUserChangeInventoryStatus(), Is.EqualTo(expected));
         }
 
+        [Test]
+        public void CanUserChangeInventoryStatus_ProjectRemovedFromCollection_ReturnsFalse()
+        {
+            // The default DummyScrText has no users list, which makes the user an administrator,
+            // so false here comes from the missing project and not from the role
+            Assert.That(_provider.CanUserChangeInventoryStatus(), Is.True);
+
+            ScrTextCollection.Remove(_scrText, false);
+
+            Assert.That(_provider.CanUserChangeInventoryStatus(), Is.False);
+        }
+
+        [Test]
+        public void CanUserChangeInventoryStatus_PermissionsUnreadable_ReturnsFalse()
+        {
+            var scrText = new UnreadablePermissionsScrText();
+            var details = CreateProjectDetails(scrText);
+            ParatextProjects.FakeAddProject(details, scrText);
+            var provider = new DummyParatextProjectDataProvider(
+                "inventoryStatusPermissionUnreadableTestProject",
+                Client,
+                details,
+                ParatextProjects
+            );
+            // The positive control: with no users list the user is an administrator
+            Assert.That(provider.CanUserChangeInventoryStatus(), Is.True);
+
+            // Only for the read: the test teardown reads every project's permissions too
+            scrText.CanReadPermissions = false;
+            bool canChangeStatus;
+            try
+            {
+                canChangeStatus = provider.CanUserChangeInventoryStatus();
+            }
+            finally
+            {
+                scrText.CanReadPermissions = true;
+            }
+
+            Assert.That(canChangeStatus, Is.False);
+        }
+
+        [Test]
+        public void CanUserChangeInventoryStatus_IsOnTheWireMarkedExperimental()
+        {
+            // The tests above call the method in-process; without its registration it does not
+            // exist over JSON-RPC, which is the only way an extension can reach it
+            string requestType = Client.RegisteredRequestTypes.Single(type =>
+                type.EndsWith(".canUserChangeInventoryStatus")
+            );
+            Assert.That(Client.GetDocumentationFor(requestType)?.Method.Experimental, Is.True);
+
+            string editRequestType = Client.RegisteredRequestTypes.Single(type =>
+                type.EndsWith(".canUserEditScripture")
+            );
+            Assert.That(
+                Client.GetDocumentationFor(editRequestType)?.Method.Experimental,
+                Is.Not.True
+            );
+        }
+
         private DummyParatextProjectDataProvider CreateProviderForRole(UserRoles role)
         {
             var scrText = new RoleScrText(role);
@@ -212,6 +281,22 @@ namespace TestParanextDataProvider.Projects
                     return data;
                 }
             }
+        }
+
+        /// <summary>
+        /// Test-local ScrText whose permissions can be made unreadable, as when the project's users
+        /// file is damaged.
+        /// </summary>
+        private sealed class UnreadablePermissionsScrText : DummyScrText
+        {
+            public bool CanReadPermissions { get; set; } = true;
+
+            public override PermissionManager Permissions =>
+                CanReadPermissions
+                    ? base.Permissions
+                    : throw new InvalidOperationException(
+                        "The project's permissions can't be read"
+                    );
         }
 
         /// <summary>
