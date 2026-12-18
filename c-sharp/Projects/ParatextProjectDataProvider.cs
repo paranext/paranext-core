@@ -242,7 +242,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     )
                 ),
                 ["setEditableBooks"] = ExperimentalMethodDocumentation.Create(
-                    "Read-only - throws. Editable books follow the project's user permissions.",
+                    "Read-only — throws. Editable books follow the project's user permissions.",
                     [ExperimentalMethodDocumentation.Param("value", "Ignored.", "array")],
                     ExperimentalMethodDocumentation.ResultOf(
                         "boolean",
@@ -2380,10 +2380,11 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         // When the versification setting changes, the platformScripture.Versification
         // projectInterface's derived values change too — notify subscribers on those data types so
         // they refetch.
+        // EditableBooks lists chapters up to the versification's last chapter, so it changes too.
         if (settingName == ProjectSettingsNames.PB_VERSIFICATION)
             SendDataUpdateEvent(
-                AllVersificationDataTypes,
-                "versification setting changed - re-derive final-chapter/final-verse data"
+                new List<string>(AllVersificationDataTypes) { ProjectDataType.EDITABLE_BOOKS },
+                "versification setting changed - re-derive final-chapter/final-verse data and editable books"
             );
 
         // No book can be edited in a project that is not editable.
@@ -2504,7 +2505,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     /// acting as temporary administrator gets every book as wholly editable, because ParatextData's
     /// whole-book check answers true for them (the same rule as typing in the editor), although
     /// its per-chapter check does not. Read-only; refreshes like GetCanUserEditScripture and when
-    /// the Editable setting changes.
+    /// the Editable or versification setting changes.
     /// </summary>
     /// <returns>The editable books, or none if permissions cannot be determined.</returns>
     public EditableBook[] GetEditableBooks(object? param = null)

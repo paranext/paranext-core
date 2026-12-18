@@ -1048,8 +1048,9 @@ declare module 'platform-scripture' {
      * versification. The introduction (chapter 0, text before chapter 1) is editable only with the
      * whole book: assigning chapter 1 does not include it. Empty if the user may edit nothing or
      * permissions cannot be determined. Refreshes automatically after a sync that brings in changes
-     * and when `platform.isEditable` changes; a change to the project's USFM version requirement
-     * does not refresh it by itself. Subscribe to react to changes; this data type cannot be set.
+     * and when `platform.isEditable` or the project's versification changes; a change to the
+     * project's USFM version requirement does not refresh it by itself. Subscribe to react to
+     * changes; this data type cannot be set.
      *
      * @experimental
      */

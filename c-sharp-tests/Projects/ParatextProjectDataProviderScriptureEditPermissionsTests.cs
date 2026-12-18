@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Services;
 using Paratext.Data;
@@ -372,6 +373,41 @@ namespace TestParanextDataProvider.Projects
         {
             // EditableBooks depends on the project's Editable setting, which a setting write alone
             // does not announce to EditableBooks subscribers.
+            bool refreshed = await SettingWriteRefreshesEditableBooksAsync(
+                ProjectSettingsNames.PB_IS_EDITABLE,
+                false
+            );
+
+            Assert.That(
+                refreshed,
+                Is.True,
+                "Changing whether the project is editable must refresh EditableBooks"
+            );
+            Assert.That(Describe(_provider.GetEditableBooks()), Is.Empty);
+        }
+
+        [Test]
+        public async Task SetProjectSetting_Versification_RefreshesEditableBooks()
+        {
+            // A book's editable chapters run to the versification's last chapter, so a new
+            // versification can add or remove listed chapters.
+            bool refreshed = await SettingWriteRefreshesEditableBooksAsync(
+                ProjectSettingsNames.PB_VERSIFICATION,
+                4
+            );
+
+            Assert.That(
+                refreshed,
+                Is.True,
+                "Changing the project's versification must refresh EditableBooks"
+            );
+        }
+
+        private async Task<bool> SettingWriteRefreshesEditableBooksAsync(
+            string settingName,
+            object value
+        )
+        {
             await Client.RegisterRequestHandlerAsync(
                 "object:ProjectSettingsService.isValid",
                 new Func<string, object?, object?, object?, bool>(
@@ -382,11 +418,11 @@ namespace TestParanextDataProvider.Projects
             while (Client.SentEventCount > 0)
                 _ = Client.NextSentEvent;
 
-            _provider.SetProjectSetting(ProjectSettingsNames.PB_IS_EDITABLE, false);
+            _provider.SetProjectSetting(settingName, value);
 
             // The write also sends other data-update events; wait for the EditableBooks one.
             var scopes = new List<object?>();
-            bool refreshed = SpinWait.SpinUntil(
+            return SpinWait.SpinUntil(
                 () =>
                 {
                     while (Client.SentEventCount > 0)
@@ -398,12 +434,27 @@ namespace TestParanextDataProvider.Projects
                 },
                 TimeSpan.FromSeconds(5)
             );
-            Assert.That(
-                refreshed,
-                Is.True,
-                "Changing whether the project is editable must refresh EditableBooks"
-            );
-            Assert.That(Describe(_provider.GetEditableBooks()), Is.Empty);
+        }
+
+        [Test]
+        public void EditableBook_OmitsChaptersForAWholeBook()
+        {
+            var options = new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(
+                    JsonSerializer.Serialize(new EditableBook(1), options),
+                    Is.EqualTo("{\"bookNum\":1}")
+                );
+                Assert.That(
+                    JsonSerializer.Serialize(new EditableBook(2, [1, 3]), options),
+                    Is.EqualTo("{\"bookNum\":2,\"chapters\":[1,3]}")
+                );
+            });
         }
 
         [Test]
