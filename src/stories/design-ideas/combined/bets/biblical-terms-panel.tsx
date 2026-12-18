@@ -268,8 +268,11 @@ type TermActionHandlers = {
  * colour while the term has comments. The bar keeps the element it was given, so the buttons read
  * the term's comments and the tab's handlers when they render and are clicked.
  */
-/** A bar button's label: hidden, leaving the icon, while the bar is narrow. */
-const BAR_ACTION_LABEL_CLASS_NAME = 'tw:hidden tw:@min-[38rem]:inline';
+/**
+ * A bar button's label: shown or hidden, leaving the icon, as the editor's bar fits it (its
+ * `WrappingMatchStepsBar`).
+ */
+const BAR_ACTION_LABEL_CLASS_NAME = 'tw:hidden tw:group-data-[action-labels=shown]/bar:inline';
 
 function TermActions({
   termId,
