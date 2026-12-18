@@ -23,9 +23,8 @@
 //     (`getAutoSyncBlocking` / `onSyncWriteLockChanged`).
 // Also declared here with no upstream counterpart yet, though not a divergence in optionality:
 //   * `isAvailable` — ahead of the Paratext 10 patch that overrides core's answer to it.
-//   * `getBookUsfmAtRevision`, `getBooksChangedSince`, `getBookChapterChanges`, `restoreBooks` and
-//     `replaceBookText`, the types only they use, and `RevisionInfo.parentRevisionIds` and
-//     `RevisionInfo.listedAncestorIds` — ahead of an application that implements them.
+//   * `getBookUsfmAtRevision`, `getBooksChangedSince`, `getBookChapterChanges`, `restoreBooks`,
+//     `replaceBookText` and the types only they use — ahead of an application that implements them.
 //
 // Why this lives in `src/@types` and not under an extension's `src/types`:
 //
@@ -105,22 +104,6 @@ declare module 'paratext-bible-send-receive' {
      * merge revision
      */
     parentRevisionUserNames: string[];
-    /**
-     * Ids of the direct parent revisions, first parent first; empty for a revision with no parent.
-     * Absent when a parent is not known, and from a build that does not report them.
-     *
-     * @experimental This field is unstable and may change or disappear without notice
-     */
-    parentRevisionIds?: string[];
-    /**
-     * Ids of the nearest ancestors that are in the same list as this revision, found through the
-     * ones that are not, such as merges. Following them from revision to revision reaches exactly
-     * this revision's ancestors in the list. Absent when the revision is not part of a project's
-     * whole list of revisions, and from an application that does not report them.
-     *
-     * @experimental This field is unstable and may change or disappear without notice
-     */
-    listedAncestorIds?: string[];
     fileChangesInfo: FileChangesInfo;
   };
 
@@ -756,7 +739,7 @@ declare module 'paratext-bible-send-receive' {
     /**
      * Ids of its nearest ancestors that this command lists for the book, perhaps on a later page.
      * Following them from version to version reaches exactly the listed versions that this one
-     * contains. This list is not that of {@link RevisionInfo}s, so an id need not be in that one.
+     * contains.
      *
      * @experimental This field is unstable and may change or disappear without notice
      */

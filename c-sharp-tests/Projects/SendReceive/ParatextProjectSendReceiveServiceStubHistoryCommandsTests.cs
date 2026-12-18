@@ -73,6 +73,7 @@ namespace TestParanextDataProvider.Projects.SendReceive
             (GetBookWireName, ["", "", 0, new { }]),
             (GetBookWireName, ["", "", 0, new { parent = true }]),
             (GetChangedWireName, ["", ""]),
+            (GetChangedWireName, ["", "", new { }]),
             (GetChangedWireName, ["", "", new { parent = true }]),
             (GetChaptersWireName, ["", 0]),
             (GetChaptersWireName, ["", 0, new { }]),
@@ -90,8 +91,10 @@ namespace TestParanextDataProvider.Projects.SendReceive
                 ]
             ),
             (RestoreWireName, ["", "", Array.Empty<int>()]),
+            (RestoreWireName, ["", "", Array.Empty<int>(), new { }]),
             (RestoreWireName, ["", "", Array.Empty<int>(), new { beforeRevision = true }]),
             (ReplaceWireName, ["", Array.Empty<object>()]),
+            (ReplaceWireName, ["", Array.Empty<object>(), new { }]),
             (ReplaceWireName, ["", Array.Empty<object>(), new { comment = "Undid" }]),
         ];
 
