@@ -63,6 +63,7 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
+import { useDesignOption } from '../combined-design-options';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { bookInfo, COMBINED_BOOK } from '../combined-text.data';
 import {
@@ -85,6 +86,10 @@ import {
   FIRST_FILTER,
   CONFLICT_CASE_OPTION,
   CONFLICT_READER_OPTION,
+  conflictReceiver,
+  decisionText,
+  DEMO_CONFLICT_ID,
+  toConflictCase,
   isInChapterOf,
   isWaitingForMe,
   type ListFilter,
@@ -477,6 +482,23 @@ function CommentsController() {
     setEditorActions,
   } = useCombinedEditor();
   const [threads, setThreads] = useState<Thread[]>(sampleThreads);
+  const conflictCase = toConflictCase(useDesignOption(CONFLICT_CASE_OPTION));
+  // The demo conflict note is authored by whoever received it, which its traced case decides.
+  useEffect(() => {
+    const receiver = conflictReceiver(conflictCase);
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === DEMO_CONFLICT_ID && thread.comments[0]?.user !== receiver
+          ? {
+              ...thread,
+              comments: thread.comments.map((comment, at) =>
+                at === 0 ? { ...comment, user: receiver } : comment,
+              ),
+            }
+          : thread,
+      ),
+    );
+  }, [conflictCase]);
   // The filter, with every filter before it to step back through.
   const {
     filter,
@@ -958,16 +980,20 @@ function CommentsController() {
   };
 
   /**
-   * Keep … and resolve: puts the chosen version in the verse. The conflict's History records the
-   * decision only when it differs from the last one, and the thread gets no comment row for it.
+   * Keep … and resolve: puts the chosen version in the verse and resolves the note, recording the
+   * decision in the thread as a resolving comment like any other.
    */
   const saveChoice = (threadId: string, choice: ConflictChoice) => {
     const thread = threads.find((candidate) => candidate.id === threadId);
     if (!thread?.conflict || conflictState(thread, verses) !== 'open') return;
     const date = nowIso();
-    const decision = { choice, who: ME, date };
-    const lastDecided = thread.conflict.history.findLast((entry) => entry.type === 'decided');
-    const isChange = lastDecided?.type !== 'decided' || lastDecided.choice !== choice;
+    const comment: ThreadComment = {
+      id: newId('c'),
+      user: ME,
+      date,
+      contents: decisionText(threadId === DEMO_CONFLICT_ID ? conflictCase : 'unknown', choice),
+      status: 'Resolved',
+    };
     setVerseText(thread.verse, conflictVersion(thread.conflict, choice));
     setThreads((current) =>
       current.map((candidate) =>
@@ -976,41 +1002,31 @@ function CommentsController() {
               ...candidate,
               status: 'Resolved',
               isRead: true,
-              conflict: {
-                ...candidate.conflict,
-                savedChoice: undefined,
-                decision,
-                history: isChange
-                  ? [...candidate.conflict.history, { type: 'decided', ...decision }]
-                  : candidate.conflict.history,
-              },
+              conflict: { ...candidate.conflict, decision: { choice, who: ME, date } },
+              comments: [...candidate.comments, comment],
             }
           : candidate,
       ),
-    ); // Resolving closes the note, in the text and in the dialog.
+    );
+    // Resolving closes the note, in the text and in the dialog.
     if (focus?.owner === OWNER && focus.cardId === threadId) showProjectText();
     if (dialog?.threadId === threadId) setDialog(undefined);
   };
 
-  /** Save on an open conflict note: its choice stays picked, the note unresolved. */
-  const keepChoice = (threadId: string, choice: ConflictChoice) =>
-    setThreads((current) =>
-      current.map((candidate) =>
-        candidate.id === threadId && candidate.conflict
-          ? { ...candidate, conflict: { ...candidate.conflict, savedChoice: choice } }
-          : candidate,
-      ),
-    );
-
   /**
-   * Reopen: brings the choice back, and the automatic result (A) back into the verse. Not recorded
-   * anywhere — only a changed decision is.
+   * Reopen: brings the choice back, and the automatic result (A) back into the verse. The thread
+   * records it as it records any reopening.
    */
   const reopen = (threadId: string) => {
     const thread = threads.find((candidate) => candidate.id === threadId);
     const conflict = thread?.conflict;
     if (!thread || !conflict?.decision || conflictState(thread, verses) !== 'decided') return;
     if (conflict.decision.choice !== 'A') setVerseText(thread.verse, conflict.a);
+    const date = nowIso();
+    const comments = cancelStatusChange(thread, 'Todo', date) ?? [
+      ...thread.comments,
+      { id: newId('c'), user: ME, date, contents: '', status: 'Todo' },
+    ];
     setThreads((current) =>
       current.map((candidate) =>
         candidate.id === threadId
@@ -1018,6 +1034,7 @@ function CommentsController() {
               ...candidate,
               status: 'Todo',
               conflict: { ...conflict, decision: undefined },
+              comments,
             }
           : candidate,
       ),
@@ -1174,7 +1191,6 @@ function CommentsController() {
     setDraft,
     saveReply: saveListReply,
     saveChoice,
-    keepChoice,
     reopen,
     popOut: openThreadFromCard,
     select: (thread) => {
@@ -1212,7 +1228,6 @@ function CommentsController() {
       setDraft: (...args) => latest.current.inTextActions.setDraft(...args),
       saveReply: (...args) => latest.current.inTextActions.saveReply(...args),
       saveChoice: (...args) => latest.current.inTextActions.saveChoice(...args),
-      keepChoice: (...args) => latest.current.inTextActions.keepChoice(...args),
       reopen: (...args) => latest.current.inTextActions.reopen(...args),
       popOut: (...args) => latest.current.inTextActions.popOut(...args),
       select: (...args) => latest.current.inTextActions.select(...args),
@@ -1446,7 +1461,6 @@ function CommentsController() {
             isNewInDialog ? saveNewFromDialog(false) : saveListReply(dialogThread, outcome)
           }
           onSaveChoice={(choice) => saveChoice(dialogThread.id, choice)}
-          onKeepChoice={(choice) => keepChoice(dialogThread.id, choice)}
           onReopen={() => reopen(dialogThread.id)}
           onClose={() => {
             setDialog(undefined);

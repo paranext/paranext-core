@@ -290,7 +290,6 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
               thread={thread}
               isSideBySide
               onSaveChoice={(choice) => actions.saveChoice(thread.id, choice)}
-              onKeepChoice={(choice) => actions.keepChoice(thread.id, choice)}
               onCancel={hideFocusAnnotation}
               onReopen={() => actions.reopen(thread.id)}
             />

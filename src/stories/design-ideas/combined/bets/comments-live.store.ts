@@ -61,8 +61,6 @@ export type CommentsActions = {
   /** Saves the reply (if any); `outcome` also resolves or reopens the thread. */
   saveReply: (thread: Thread, outcome?: ReplyOutcome) => void;
   saveChoice: (threadId: string, choice: ConflictChoice) => void;
-  /** Saves a conflict note's choice without resolving it. */
-  keepChoice: (threadId: string, choice: ConflictChoice) => void;
   reopen: (threadId: string) => void;
   /** Moves the thread out of the text into the thread dialog. */
   popOut: (thread: Thread) => void;

@@ -48,10 +48,6 @@ export type CommentTag = {
  */
 export type ConflictChoice = 'A' | 'B' | 'Combine';
 
-export type ConflictHistoryEntry =
-  | { type: 'auto' }
-  | { type: 'decided'; choice: ConflictChoice; who: string; date: string };
-
 export type ThreadComment = {
   id: string;
   user: string;
@@ -84,9 +80,6 @@ export type ConflictDetails = {
   reason?: string;
   /** The choice in force; cleared when the choice is reopened. */
   decision?: { choice: ConflictChoice; who: string; date: string };
-  /** The choice saved without resolving: the note opens with it picked. */
-  savedChoice?: ConflictChoice;
-  history: ConflictHistoryEntry[];
 };
 
 /** A comment thread, anchored to words of a verse (or to the verse, for a conflict). */
@@ -109,11 +102,8 @@ export type Thread = {
 };
 
 export const ME = 'Saroj';
-/**
- * The author a conflict note shows: it is a shared record Send/Receive made, not a comment by
- * whoever merged the copies.
- */
-export const SEND_RECEIVE = 'Send/Receive';
+/** The conflict note whose traced facts and wording the story's demo switches. */
+export const DEMO_CONFLICT_ID = 't-conflict-3';
 export const TEAM = 'Team';
 export const PROJECT = COMBINED_PROJECT_SHORT_NAME;
 const USERS = ['Anna', 'Daniel', 'Mei', ME];
@@ -611,7 +601,7 @@ export function sampleThreads(): Thread[] {
       ],
     },
     {
-      id: 't-conflict-3',
+      id: DEMO_CONFLICT_ID,
       chapter: 1,
       verse: 3,
       ...UNANCHORED,
@@ -626,10 +616,10 @@ export function sampleThreads(): Thread[] {
         a: verse(3),
         b: 'Den God wen say, “Light, come!” An light wen show up.',
         combine: 'Den God wen say, “Light, come!” An had light.',
-        history: [{ type: 'auto' }],
       },
       comments: [
-        { id: 'c10', user: SEND_RECEIVE, date: '2026-12-03T17:10:00', contents: '' },
+        // Its author follows the demo's conflict case: see `conflictReceiver`.
+        { id: 'c10', user: 'Mei', date: '2026-12-03T17:10:00', contents: '' },
         {
           id: 'c11',
           user: 'Anna',
@@ -655,19 +645,16 @@ export function sampleThreads(): Thread[] {
         a: 'God wen see how good da light was, an he wen separate da light from da da dark.',
         b: verse(4),
         decision: { choice: 'B', who: 'Anna', date: '2026-12-05T10:15:00' },
-        history: [
-          { type: 'auto' },
-          { type: 'decided', choice: 'B', who: 'Anna', date: '2026-12-05T10:15:00' },
-        ],
       },
       comments: [
-        { id: 'c40', user: SEND_RECEIVE, date: '2026-12-04T16:40:00', contents: '' },
+        { id: 'c40', user: 'Mei', date: '2026-12-04T16:40:00', contents: '' },
         {
           id: 'c41',
           user: 'Anna',
           date: '2026-12-05T10:15:00',
-          contents: '',
+          contents: 'Kept the change set aside.',
           assignedUser: ME,
+          status: 'Resolved',
         },
       ],
     },
@@ -686,9 +673,8 @@ export function sampleThreads(): Thread[] {
         reason: 'duplicate verse number',
         a: verse(6),
         b: 'Den God wen say, “Make get one roof in da middle of da watta.”',
-        history: [{ type: 'auto' }],
       },
-      comments: [{ id: 'c60', user: SEND_RECEIVE, date: '2026-12-03T17:10:00', contents: '' }],
+      comments: [{ id: 'c60', user: 'Mei', date: '2026-12-03T17:10:00', contents: '' }],
     },
     {
       id: 't-gen2-1',
@@ -938,26 +924,7 @@ export function conflictState(
  */
 export const canActOnConflict = (thread: Thread) => thread.assignedUser === ME;
 
-const CHOICE_NAME: Record<ConflictChoice, string> = {
-  A: 'change A',
-  B: 'change B',
-  Combine: 'the combined changes',
-};
-
 export const CHOOSE_CHANGE = 'Choose which change to keep.';
-
-/**
- * One line of a conflict's History. A reopen is not an entry; a later decision is one only when it
- * changes the choice (`isChange`).
- */
-export function historyText(entry: ConflictHistoryEntry, isSuperseded: boolean, isChange: boolean) {
-  if (entry.type === 'auto') return 'System kept change A automatically';
-  if (isChange)
-    return `${entry.who} changed the decision to keep ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`;
-  return isSuperseded
-    ? `${entry.who} decided to keep ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`
-    : `${entry.who} resolved the comment, keeping ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`;
-}
 
 /**
  * What Send/Receive traced about the two changes of a conflict note, as the story's demo switches
@@ -1029,6 +996,25 @@ const TRACED_CHANGES: Record<
     b: { who: ME, date: '2026-12-03T10:02:00', computer: 'SAROJ-LAPTOP', app: 'Paratext 10' },
   },
 };
+
+/**
+ * Who received the conflict: the user whose Send/Receive brought in the other change, and so the
+ * note's author. Their own change is the one in the text (A). When the changes can't be traced, the
+ * receiver is still known.
+ */
+export function conflictReceiver(conflictCase: ConflictCase): string {
+  return conflictCase === 'unknown' ? 'Mei' : TRACED_CHANGES[conflictCase].a.who;
+}
+
+/**
+ * A decision as the thread records it, in the wording anyone else reads (the record is shared):
+ * "Kept Joel’s change.", "Kept both changes."
+ */
+export function decisionText(conflictCase: ConflictCase, choice: ConflictChoice): string {
+  if (choice === 'Combine') return 'Kept both changes.';
+  const keep = conflictWording(conflictCase, false, '').keep[choice];
+  return `${keep.replace(/^Keep /, 'Kept ')}.`;
+}
 
 /** How a conflict note names its two changes, for one reader. */
 export type ConflictWording = {

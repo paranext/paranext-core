@@ -88,7 +88,6 @@ import {
   type ConflictWording,
   creatorOf,
   toConflictCase,
-  historyText,
   ME,
   refLabel,
   shortDate,
@@ -166,7 +165,6 @@ const STRINGS = {
   reopen: 'Reopen to choose which change to keep.',
   reopenRefused:
     'This choice can’t be reopened, because the verse was edited after the choice was made. To go back to an earlier version, use Verse history.',
-  history: 'History:',
   changeTag: 'Change comment tag (Alt+T)',
   showChanges: (isShown: boolean) =>
     `${isShown ? 'Hide' : 'Show'} changes since this comment was created`,
@@ -968,7 +966,6 @@ function ConflictChoosing({
   onPick,
   disabledReason,
   onSaveChoice,
-  onKeepChoice,
   onCancel,
 }: {
   thread: Thread;
@@ -979,7 +976,6 @@ function ConflictChoosing({
   /** Why the user can't keep a change, if they can't. */
   disabledReason: string | undefined;
   onSaveChoice: (choice: ConflictChoice) => void;
-  onKeepChoice: (choice: ConflictChoice) => void;
   onCancel: () => void;
 }) {
   const base = conflict.base ?? conflict.a;
@@ -1005,14 +1001,8 @@ function ConflictChoosing({
   const keep = picked === 'Combine' ? STRINGS.keepBoth : wording.keep[picked];
   return (
     <div className="tw:@container tw:space-y-3">
-      <p className="tw:flex tw:items-start tw:gap-2 tw:font-medium">
-        <TriangleAlert
-          className="tw:mt-0.5 tw:size-4 tw:shrink-0 tw:text-destructive"
-          aria-hidden
-        />
-        <span>
-          {wording.heading} {STRINGS.chooseWhichToKeep}
-        </span>
+      <p className="tw:font-medium">
+        {wording.heading} {STRINGS.chooseWhichToKeep}
       </p>
       <RadioGroup
         value={picked}
@@ -1029,19 +1019,11 @@ function ConflictChoosing({
         {STRINGS.notKeptStays}
       </p>
       <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
-        <Button variant="outline" size="sm" onClick={onCancel}>
-          {STRINGS.cancel}
-        </Button>
-        <WithReason reason={disabledReason}>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!!disabledReason}
-            onClick={() => onKeepChoice(picked)}
-          >
-            {STRINGS.save}
+        {picked !== 'A' && (
+          <Button variant="outline" size="sm" onClick={onCancel}>
+            {STRINGS.cancel}
           </Button>
-        </WithReason>
+        )}
         <WithReason reason={disabledReason}>
           <Button size="sm" disabled={!!disabledReason} onClick={() => onSaveChoice(picked)}>
             {STRINGS.andResolve(keep)}
@@ -1063,7 +1045,6 @@ export function ConflictBody({
   thread,
   isSideBySide = false,
   onSaveChoice,
-  onKeepChoice,
   onCancel,
   onReopen,
 }: {
@@ -1071,8 +1052,6 @@ export function ConflictBody({
   isSideBySide?: boolean;
   /** "Keep … and resolve": puts the choice in the verse and resolves the note. */
   onSaveChoice: (choice: ConflictChoice) => void;
-  /** Save: keeps the choice picked, the note unresolved. */
-  onKeepChoice: (choice: ConflictChoice) => void;
   /** Cancel: closes the note without changes. */
   onCancel: () => void;
   onReopen: () => void;
@@ -1081,7 +1060,7 @@ export function ConflictBody({
   const role = useRole();
   const conflictCase = toConflictCase(useDesignOption(CONFLICT_CASE_OPTION));
   const isChanger = useDesignOption(CONFLICT_READER_OPTION) === 'changer';
-  const [picked, setPicked] = useState<ConflictChoice>(thread.conflict?.savedChoice ?? 'A');
+  const [picked, setPicked] = useState<ConflictChoice>('A');
   const { conflict } = thread;
   if (!conflict) return undefined;
   const state = conflictState(thread, verses);
@@ -1142,7 +1121,7 @@ export function ConflictBody({
     // The clicks inside belong to the conflict, not to the list card around it.
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
-      className="tw:@container tw:space-y-2 tw:rounded-md tw:border tw:p-2 tw:text-sm"
+      className="tw:@container tw:space-y-2 tw:text-sm"
       onClick={(event) => event.stopPropagation()}
     >
       {isChoosing ? (
@@ -1154,9 +1133,8 @@ export function ConflictBody({
           onPick={setPicked}
           disabledReason={canAct ? undefined : actReason}
           onSaveChoice={onSaveChoice}
-          onKeepChoice={onKeepChoice}
           onCancel={() => {
-            setPicked(conflict.savedChoice ?? 'A');
+            setPicked('A');
             onCancel();
           }}
         />
@@ -1210,20 +1188,6 @@ export function ConflictBody({
           </Button>
         </WithReason>
       )}
-      <div>
-        <p className="tw:text-muted-foreground">{STRINGS.history}</p>
-        <ul className="tw:list-disc tw:ps-5">
-          {conflict.history.map((entry, index) => (
-            <li key={`${entry.type}-${'date' in entry ? entry.date : ''}`}>
-              {historyText(
-                entry,
-                isSuperseded,
-                conflict.history.slice(0, index).some((earlier) => earlier.type === 'decided'),
-              )}
-            </li>
-          ))}
-        </ul>
-      </div>
     </div>
   );
 }
