@@ -50,6 +50,7 @@ import {
   Badge,
   BOOK_CHAPTER_CONTROL_STRING_KEYS,
   BookChapterControl,
+  type BookChapterControlHandle,
   Button,
   cn,
   DropdownMenu,
@@ -83,6 +84,13 @@ import {
   type LocalizeKey,
   type MenuItemContainingCommand,
 } from 'platform-bible-utils';
+import {
+  getNextChapterRef,
+  getNextVerseRef,
+  getPreviousChapterRef,
+  getPreviousVerseRef,
+  type ScriptureBounds,
+} from 'platform-bible-utils/experimental';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import DockLayout, {
   type BoxBase,
@@ -525,7 +533,31 @@ export type BookChapterControlBookIds = {
   projectBookIds: readonly string[];
   /** Books listed only after "Show more books" is pressed. None: no such button. */
   moreBookIds?: readonly string[];
+  /** The project's last chapters and verses, so verse and chapter steps stop where its text does. */
+  bounds?: ScriptureBounds;
 };
+
+/**
+ * The app's reference shortcuts (`src/shared/data/keyboard-shortcuts.data.ts`: go-to-next-verse,
+ * go-to-previous-verse, go-to-next-chapter, go-to-previous-chapter, open-book-chapter-control), as
+ * each system shows them.
+ */
+const REFERENCE_SHORTCUT_LABELS = {
+  windows: {
+    previousVerse: 'Ctrl+↑',
+    nextVerse: 'Ctrl+↓',
+    previousChapter: 'Ctrl+F8',
+    nextChapter: 'F8',
+    open: 'Ctrl+B',
+  },
+  macos: {
+    previousVerse: '⌘↑',
+    nextVerse: '⌘↓',
+    previousChapter: '⌘F8',
+    nextChapter: 'F8',
+    open: '⌘B',
+  },
+} as const;
 
 /**
  * The title bar composed from the same components, props and classes `PlatformBibleToolbar` uses,
@@ -659,6 +691,60 @@ export function CurrentAppToolbar({
     bookChapterControlLocalizedStringKeys,
   );
   const [localizedStrings] = useLocalizedStrings(['%mainMenu_openHome%']);
+  const shortcutLabels = REFERENCE_SHORTCUT_LABELS[windowControlsOs ?? 'windows'];
+  // The control's step buttons name their shortcuts in their tooltips.
+  const referenceControlStrings = useMemo(() => {
+    const withShortcut = (key: LocalizeKey, shortcut: string) => {
+      const label = bookChapterControlLocalizedStrings[key];
+      return label ? { [key]: `${label} (${shortcut})` } : {};
+    };
+    return {
+      ...bookChapterControlLocalizedStrings,
+      ...withShortcut(
+        '%webView_bookChapterControl_previousChapter%',
+        shortcutLabels.previousChapter,
+      ),
+      ...withShortcut('%webView_bookChapterControl_nextChapter%', shortcutLabels.nextChapter),
+      ...withShortcut('%webView_bookChapterControl_previousVerse%', shortcutLabels.previousVerse),
+      ...withShortcut('%webView_bookChapterControl_nextVerse%', shortcutLabels.nextVerse),
+    };
+  }, [bookChapterControlLocalizedStrings, shortcutLabels]);
+  // React refs start as null until the control mounts.
+  // eslint-disable-next-line no-null/no-null
+  const referenceControlRef = useRef<BookChapterControlHandle>(null);
+  const isReferenceShortcutsOn = !referenceControlsSlot && !isScrRefDisabled;
+  // Ctrl+↑/↓ step the verse, F8 / Ctrl+F8 the chapter and Ctrl+B opens the control, from anywhere
+  // in the window, as the app's main-process shortcuts do (⌘ on macOS). Capture, so the editor's
+  // own handling of Ctrl+arrows and a focused dock tab header do not get them first.
+  const latestReference = useRef({ scrRef, setScrRef, bookIds });
+  latestReference.current = { scrRef, setScrRef, bookIds };
+  useEffect(() => {
+    if (!isReferenceShortcutsOn) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.shiftKey) return;
+      const hasModifier = event.ctrlKey || event.metaKey;
+      const { scrRef: at, setScrRef: goTo, bookIds: books } = latestReference.current;
+      const availableBooks = books?.projectBookIds ? [...books.projectBookIds] : undefined;
+      let target: SerializedVerseRef | undefined;
+      if (hasModifier && event.key === 'ArrowUp')
+        target = getPreviousVerseRef(at, availableBooks, books?.bounds);
+      else if (hasModifier && event.key === 'ArrowDown')
+        target = getNextVerseRef(at, availableBooks, books?.bounds);
+      else if (event.key === 'F8' && hasModifier)
+        target = getPreviousChapterRef(at, availableBooks ?? [at.book], books?.bounds);
+      else if (event.key === 'F8')
+        target = getNextChapterRef(at, availableBooks ?? [at.book], books?.bounds);
+      else if (hasModifier && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        referenceControlRef.current?.open();
+        return;
+      } else return;
+      event.preventDefault();
+      if (target) goTo(target);
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isReferenceShortcutsOn]);
   const getActiveBookIds = useMemo(
     () => (bookIds ? () => [...bookIds.projectBookIds] : undefined),
     [bookIds],
@@ -769,7 +855,9 @@ export function CurrentAppToolbar({
           // A disabled control gets no pointer events, so the span carries its tooltip.
           <span
             className="tw:inline-flex tw:shrink-0"
-            title={isScrRefDisabled ? scrRefDisabledReason : undefined}
+            title={
+              isScrRefDisabled ? scrRefDisabledReason : `Go to a reference (${shortcutLabels.open})`
+            }
           >
             <BookChapterControl
               scrRef={scrRef}
@@ -800,7 +888,8 @@ export function CurrentAppToolbar({
                   </>
                 ) : undefined
               }
-              localizedStrings={bookChapterControlLocalizedStrings}
+              ref={referenceControlRef}
+              localizedStrings={referenceControlStrings}
               // The bookmark menu holds the history, so the control keeps no recent list of its own.
               recentSearches={isHistoryInBookmarkMenu ? undefined : recentScriptureRefs}
               onAddRecentSearch={isHistoryInBookmarkMenu ? undefined : addRecentScriptureRef}

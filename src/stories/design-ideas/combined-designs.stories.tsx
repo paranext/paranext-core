@@ -51,6 +51,7 @@ import { autoUpdateBet } from './combined/bets/auto-update.bet';
 import { ClosedDesktop } from './combined/bets/auto-update-overlay';
 import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store';
 import { getItemBookIds } from './combined/combined-project-books';
+import { SCRIPTURE_BOUNDS } from './combined/combined-text.data';
 import { newProjectBet } from './combined/bets/new-project.bet';
 import { verseOverviewBet } from './combined/bets/verse-overview.bet';
 import { ProjectPlanBadge } from './combined/bets/verse-overview-plan-dialog';
@@ -324,6 +325,7 @@ function ConnectedUnifiedDesignsApp({
           onWindowClose={handleWindowClose}
           // The reference control lists the project's books: NNB has only Genesis, Exodus and John.
           getItemBookIds={getItemBookIds}
+          scriptureBounds={SCRIPTURE_BOUNDS}
           projectEditorMenu={projectEditorMenu}
           hasProjectEditorParagraphStyle={false}
           // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's

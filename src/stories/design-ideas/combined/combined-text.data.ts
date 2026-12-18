@@ -242,3 +242,9 @@ export function bookInfo(
   if (book === 'JHN') return { name: 'John', verseCounts: JOHN_VERSE_COUNTS };
   return undefined;
 }
+
+/** The chapters and verses of the books the editor knows, for stepping the reference. */
+export const SCRIPTURE_BOUNDS = {
+  getEndChapter: (book: string) => bookInfo(book)?.verseCounts.length,
+  getEndVerse: (book: string, chapter: number) => bookInfo(book)?.verseCounts[chapter - 1],
+};

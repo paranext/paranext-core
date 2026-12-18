@@ -15,6 +15,8 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
+  isRunningInWebView,
+  shouldSuppressFocusReturn,
   TooltipProvider,
 } from 'platform-bible-react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp } from 'lucide-react';
@@ -34,6 +36,7 @@ import {
   CharacterMarkerControl,
   CHARACTER_MARKER_CONTROL_STRING_KEYS,
 } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-control/character-marker-control.component';
+import { NO_MARKERS_TOOLTIP_KEY } from '../../../../extensions/src/platform-scripture-editor/src/character-marker-control/character-marker-control.const';
 import { PARAGRAPH_MARKERS } from '../simple-editor-toolbar.component';
 import {
   bookInfo,
@@ -44,9 +47,17 @@ import {
 } from './combined-text.data';
 import {
   canEditChapter,
-  EditableVerseText,
+  EditableText,
+  HELD_SELECTION_STYLE,
+  headingEditKey,
+  paintHeldSelection,
+  selectTextPlace,
+  setHeadingText,
   setOtherDraftVerse,
+  titleEditKey,
+  useHeadingTexts,
   useOtherDraftVerses,
+  useSelectedTextPlace,
 } from './combined-chapter-editing';
 import { useRole } from './combined-design-options';
 import {
@@ -78,6 +89,12 @@ const LOCALIZED_STRINGS = getLocalizedStrings([
   ...MARKER_MENU_STRING_KEYS,
 ]);
 
+/** The character-style control's strings, with why it is disabled: no text is selected. */
+const CHARACTER_STYLE_STRINGS = {
+  ...LOCALIZED_STRINGS,
+  [NO_MARKERS_TOOLTIP_KEY]: 'Select text to apply a character style',
+};
+
 /** The character styles the right gutter's control offers, as the editor's character-marker menu. */
 const CHARACTER_STYLES: readonly { marker: string; title: string }[] = [
   { marker: 'wj', title: 'Words of Jesus' },
@@ -102,25 +119,35 @@ type ParagraphStyles = {
  * `.psc-gutter-markers`).
  */
 const GUTTER_MARKER_CLASS_NAME =
-  'tw:absolute tw:end-full tw:top-0 tw:me-2 tw:cursor-pointer tw:rounded-sm tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:hover:bg-muted tw:hover:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring tw:data-[state=open]:bg-muted';
+  'tw:absolute tw:end-2 tw:top-0 tw:cursor-pointer tw:rounded-sm tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:group-hover:bg-muted tw:group-hover:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring tw:data-[state=open]:bg-muted';
+
+/** A line of text, the height of a marker's click area before its paragraph is measured. */
+const LINE_HEIGHT_PX = 28;
 const GUTTER_MARKER_REST_CLASS_NAME = 'tw:font-normal tw:text-[rgba(196,149,106,0.45)]';
 const GUTTER_MARKER_CURRENT_CLASS_NAME = 'tw:font-bold tw:text-[#c4956a]';
 
 /**
  * A paragraph's marker in the left gutter at the start of its first line, right-aligned against the
  * text, as the Simple editor draws it; the current paragraph's marker is bold in the full accent.
- * Clicking it opens the paragraph-style menu for that paragraph.
+ * Clicking it opens the paragraph-style menu for that paragraph. Its click area runs from the
+ * editor's start edge to the text, down the paragraph's whole height (`height`, in pixels; the
+ * height of its container when not given); only the label shows hover and focus.
  */
 function GutterMarker({
   marker,
   isCurrent,
   onMarkerChange,
+  height,
 }: {
   marker: string;
   isCurrent: boolean;
   onMarkerChange: (marker: string) => void;
+  height?: number;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  // React refs passed to DOM elements must be initialized with null, not undefined.
+  // eslint-disable-next-line no-null/no-null
+  const areaRef = useRef<HTMLDivElement>(null);
   const items = useMemo<MarkerMenuItem[]>(
     () =>
       PARAGRAPH_MARKERS.map((item) => ({
@@ -138,20 +165,39 @@ function GutterMarker({
   );
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-gutter-marker={marker}
-          aria-label={label}
-          title={label}
-          className={`${GUTTER_MARKER_CLASS_NAME} ${isCurrent ? GUTTER_MARKER_CURRENT_CLASS_NAME : GUTTER_MARKER_REST_CLASS_NAME}`}
-        >
-          {marker}
-        </button>
-      </PopoverTrigger>
+      {/* The label button is the control for the keyboard and assistive technology; the area
+          around it only widens the pointer's target. The area overflows the editor's start edge,
+          where the scrolling text clips it. */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+      <div
+        ref={areaRef}
+        data-gutter-marker-area
+        title={label}
+        className="tw:group tw:absolute tw:end-full tw:top-0 tw:w-screen tw:cursor-pointer"
+        style={{ height: height ?? '100%' }}
+        onClick={() => setIsOpen((wasOpen) => !wasOpen)}
+      >
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            data-gutter-marker={marker}
+            aria-label={label}
+            // The area's own click toggles the menu; the trigger already does.
+            onClick={(event) => event.stopPropagation()}
+            className={`${GUTTER_MARKER_CLASS_NAME} ${isCurrent ? GUTTER_MARKER_CURRENT_CLASS_NAME : GUTTER_MARKER_REST_CLASS_NAME}`}
+          >
+            {marker}
+          </button>
+        </PopoverTrigger>
+      </div>
       {/* The editor's paragraph-style menu, as `ParagraphStyleTrigger` opens it. */}
       <PopoverContent
         align="start"
+        onInteractOutside={(event) => {
+          // A press on the area closes the menu through the area's own click, not as outside.
+          if (event.target instanceof Node && areaRef.current?.contains(event.target))
+            event.preventDefault();
+        }}
         className="tw:w-96 tw:max-w-(--radix-popover-content-available-width) tw:p-0 tw:font-sans"
       >
         <MarkerMenu
@@ -176,6 +222,8 @@ function CharacterStyleControl({
   characterMarker: string | undefined;
   onCharacterMarkerChange: (marker: string | undefined) => void;
 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const selected = useSelectedTextPlace(isOpen);
   const items = useMemo<MarkerMenuItem[]>(
     () =>
       CHARACTER_STYLES.map((style) => ({
@@ -187,21 +235,41 @@ function CharacterStyleControl({
       })),
     [characterMarker, onCharacterMarkerChange],
   );
+  // A style applies to selected text: without a selection the control has no items, which
+  // disables it, and its tooltip says why.
   return (
-    <CharacterMarkerControl
-      className="tw:h-7 tw:gap-0.5 tw:px-1 tw:font-sans"
-      isLabelHidden
-      currentMarker={characterMarker}
-      currentMarkerLabel={CHARACTER_STYLES.find((style) => style.marker === characterMarker)?.title}
-      isMixed={false}
-      isSyncBlocked={false}
-      markerMenuItems={items}
-      menuAlign="end"
-      menuDirection="ltr"
-      onOpen={() => {}}
-      onClose={() => {}}
-      localizedStrings={LOCALIZED_STRINGS}
-    />
+    // Pressing the control leaves the focus, and so the selection, in the text.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+    <span className="tw:contents" onMouseDown={(event) => event.preventDefault()}>
+      <style>{HELD_SELECTION_STYLE}</style>
+      <CharacterMarkerControl
+        className="tw:h-7 tw:gap-0.5 tw:px-1 tw:font-sans"
+        isLabelHidden
+        currentMarker={characterMarker}
+        currentMarkerLabel={
+          CHARACTER_STYLES.find((style) => style.marker === characterMarker)?.title
+        }
+        isMixed={false}
+        isSyncBlocked={false}
+        markerMenuItems={selected ? items : []}
+        menuAlign="end"
+        menuDirection="ltr"
+        // The menu takes the focus, so the selection is painted as selected while it is open and
+        // selected again when it closes.
+        onOpen={() => {
+          setIsOpen(true);
+          paintHeldSelection(selected);
+        }}
+        onClose={() => {
+          setIsOpen(false);
+          paintHeldSelection(undefined);
+          if (!selected || shouldSuppressFocusReturn(document, isRunningInWebView())) return;
+          // After the menu has returned the focus to its trigger.
+          setTimeout(() => selectTextPlace(selected));
+        }}
+        localizedStrings={CHARACTER_STYLE_STRINGS}
+      />
+    </span>
   );
 }
 
@@ -407,6 +475,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     if (otherDraft) setOtherDraftVerse(location.book, location.chapter, verse, text);
     else if (text !== verses[verse - 1]) setVerseText(verse, text);
   };
+  const headingText = useHeadingTexts();
   const paragraphs = otherDraft?.paragraphs ?? DRAFT_GENESIS_1_PARAGRAPHS;
   const isDraftShown = isGenesisShown || !!otherDraft;
   // A focus dims the text around its own range, so the ring and the control give way to it.
@@ -478,6 +547,31 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     paragraphs,
   ]);
 
+  // Each verse paragraph's height, by its first verse, from its break to its last verse's last
+  // line: the height of its gutter marker's click area. Measured as the ring is.
+  const [paragraphHeights, setParagraphHeights] = useState<Record<number, number>>({});
+  useLayoutEffect(() => {
+    if (!column) return;
+    const next: Record<number, number> = {};
+    paragraphs.forEach((paragraph) => {
+      if (!('startVerse' in paragraph)) return;
+      const start = column.querySelector(`[data-paragraph-start="${paragraph.startVerse}"]`);
+      const lastLines = column
+        .querySelector(`[data-verse="${paragraph.endVerse}"]`)
+        ?.getClientRects();
+      const lastLine = lastLines?.[lastLines.length - 1];
+      if (start && lastLine)
+        next[paragraph.startVerse] = lastLine.bottom - start.getBoundingClientRect().top;
+    });
+    setParagraphHeights((previous) => {
+      const keys = Object.keys(next);
+      const isSame =
+        keys.length === Object.keys(previous).length &&
+        keys.every((key) => previous[Number(key)] === next[Number(key)]);
+      return isSame ? previous : next;
+    });
+  }, [column, paragraphs, verses, textDecorations, styles.paragraphMarkers, layoutVersion]);
+
   // Bring the focused range into view each time a card is clicked.
   useEffect(() => {
     if (!focus) return;
@@ -529,12 +623,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           {verse > 1 && (
             <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
           )}
-          <EditableVerseText
+          <EditableText
             isEditable={isEditable}
+            editKey={`verse:${verse}`}
             onCommit={(typed) => commitVerse(verse, typed)}
           >
             {text}
-          </EditableVerseText>{' '}
+          </EditableText>{' '}
         </span>
       );
     // A verse dimmed by a highlight or a spotlight shows undimmed under the pointer.
@@ -584,12 +679,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           {verse > 1 && (
             <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
           )}
-          <EditableVerseText
+          <EditableText
             isEditable={isEditable}
+            editKey={`verse:${verse}`}
             onCommit={(typed) => commitVerse(verse, typed)}
           >
             {renderVerse(text, marks, decorations)}
-          </EditableVerseText>{' '}
+          </EditableText>{' '}
         </span>
         {focus?.annotation && !focus.isAnnotationHidden && focus.range.end === verse && (
           <div className="tw:my-3 tw:font-sans tw:text-sm tw:leading-normal">
@@ -606,7 +702,15 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         ref={setColumn}
         className={`tw:relative tw:mx-auto tw:py-4 tw:font-serif tw:text-base tw:leading-7 ${isDrafted ? 'tw:max-w-[44.5rem] tw:ps-16 tw:pe-16' : 'tw:max-w-[42rem] tw:ps-6 tw:pe-6'}`}
       >
-        <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">{book.name}</h3>
+        <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">
+          <EditableText
+            isEditable={isEditable && isDrafted}
+            editKey="title"
+            onCommit={(typed) => setHeadingText(titleEditKey(location.book), typed)}
+          >
+            {headingText(titleEditKey(location.book), book.name)}
+          </EditableText>
+        </h3>
         {!isDrafted && (
           <UndraftedChapter
             chapter={location.chapter}
@@ -635,7 +739,21 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                       isCurrent={isCurrent}
                       onMarkerChange={setMarker}
                     />
-                    {paragraph.heading}
+                    <EditableText
+                      isEditable={isEditable}
+                      editKey={`heading:${paragraphIndex}`}
+                      onCommit={(typed) =>
+                        setHeadingText(
+                          headingEditKey(location.book, location.chapter, paragraphIndex),
+                          typed,
+                        )
+                      }
+                    >
+                      {headingText(
+                        headingEditKey(location.book, location.chapter, paragraphIndex),
+                        paragraph.heading,
+                      )}
+                    </EditableText>
                   </div>
                 );
               const isFirstVerseParagraph = !paragraphs
@@ -653,6 +771,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                       marker={marker}
                       isCurrent={isCurrent}
                       onMarkerChange={setMarker}
+                      height={paragraphHeights[paragraph.startVerse] ?? LINE_HEIGHT_PX}
                     />
                   </div>
                   {isFirstVerseParagraph && (
@@ -672,8 +791,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         )}
         {currentPlace && (
           <>
-            {/* Only in the plain project text: a highlight's bar means another view holds it. */}
-            {!highlight && (
+            {/* Only in the plain text of a chapter the user can edit: a highlight's bar means
+                another view holds the text, and a read-only chapter has no insertion point. */}
+            {!highlight && isEditable && (
               <div
                 aria-hidden
                 data-current-paragraph-ring

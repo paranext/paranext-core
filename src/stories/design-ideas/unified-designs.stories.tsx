@@ -74,6 +74,7 @@ import { TAB_GROUP } from '@renderer/components/docking/dock-tab-group.util';
 import { TabBarDropZone } from '@renderer/components/docking/tab-bar-drop-zone.component';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { formatProjectName } from 'platform-bible-utils';
+import type { ScriptureBounds } from 'platform-bible-utils/experimental';
 import {
   createContext,
   ReactNode,
@@ -2394,6 +2395,8 @@ type UnifiedDesignsAppProps = {
    * in the tab selected last. Every book without it.
    */
   getItemBookIds?: (itemId: string) => readonly string[] | undefined;
+  /** The project's last chapters and verses, where the reference control's steps stop. */
+  scriptureBounds?: ScriptureBounds;
   /** Hands the caller the dock once it mounts, to activate tabs. */
   onDockReady?: (dock: DockLayout | undefined) => void;
 };
@@ -2576,6 +2579,7 @@ export function UnifiedDesignsApp({
   windowControlsOs,
   onWindowClose,
   getItemBookIds,
+  scriptureBounds,
   projectEditorMenu,
   hasProjectEditorParagraphStyle = true,
   isProjectEditorToolbarHidden = false,
@@ -3184,11 +3188,18 @@ export function UnifiedDesignsApp({
     const isPower = interfaceMode === 'power';
     const projectBookIds = getItemBookIds(isPower ? powerProjectItemId : currentProjectId);
     if (!projectBookIds) return undefined;
-    if (isPower) return { projectBookIds };
+    if (isPower) return { projectBookIds, bounds: scriptureBounds };
     const moreBookIds = new Set(catalog.items.flatMap((item) => getItemBookIds(item.id) ?? []));
     projectBookIds.forEach((bookId) => moreBookIds.delete(bookId));
-    return { projectBookIds, moreBookIds: [...moreBookIds] };
-  }, [getItemBookIds, interfaceMode, powerProjectItemId, currentProjectId, catalog.items]);
+    return { projectBookIds, moreBookIds: [...moreBookIds], bounds: scriptureBounds };
+  }, [
+    getItemBookIds,
+    scriptureBounds,
+    interfaceMode,
+    powerProjectItemId,
+    currentProjectId,
+    catalog.items,
+  ]);
   const openTabsFor = (item: UnifiedItem): HomeOpenTab[] =>
     [...openTabIds]
       .flatMap((id) => {
