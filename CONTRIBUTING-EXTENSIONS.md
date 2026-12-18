@@ -66,10 +66,43 @@ If you need a Claude Team account, ask your support engineer, who arranges it.
 - A session started in your extension repository doesn't load any of that. When your support engineer sets up your repository, they add a short `CLAUDE.md` that points Claude to this guide and to `paranext-core`'s standards. The first time you start Claude Code in your repository, it asks to load this guide from `paranext-core`: approve it. If you decline, it won't ask again and Claude works without this guide. If your repository has no `CLAUDE.md`, ask your support engineer, and until then start sessions in `paranext-core` and point them at your repository.
 - Start from a template, not from a hand-written webpack setup.
 - Before asking for review, start a Claude Code session in `paranext-core` and ask it in words: "run review-paratext on `<repository and branch, or pull request URL>`". The review lives in `paranext-core`, which is why the session starts there. Typing `/review-paratext` followed by a repository name doesn't work: text after the slash command is read as the purpose of your changes, so it reviews `paranext-core`'s own branch instead. At the end it offers to put its summary in your pull request description: accept, because your reviewer looks for it there.
+- Tell `review-paratext` what matters most for this change, in the same request. For example: "run review-paratext on `<pull request URL>`. Especially review how it solves its Jira item, `<ticket link>`, and how it follows our code patterns."
 - Never commit secrets, and never build them into your extension: anything in the bundle reaches every user. See [Security](.context/standards/Security-Guide.md) and the repository's [no-secrets rule](.claude/rules/code-quality/no-secrets.md).
 - If your extension needs a key that each user provides, store it with Paratext 10's settings system.
 - If it needs a shared key, the same for every user, talk to your support engineer before you build it. How shared keys are handled is not decided yet.
 - In `paranext-core`, never skip pre-commit hooks (`--no-verify`); they run the secret checks. As of December 2026, your extension repository has no such hook, so run the same check yourself on your staged changes before each commit: `gitleaks git --pre-commit --staged --no-banner`. To install `gitleaks`, follow the "Install `gitleaks`" step in the setup list of [`paranext-core`'s README](README.md).
+
+## Claude skills and commands
+
+`paranext-core` has its own Claude Code skills and commands, in [`.claude/skills/`](.claude/skills/) and [`.claude/commands/`](.claude/commands/). They load only in a session started in `paranext-core`: to use one on your repository, start there and point the session at your repository, as for `review-paratext`. Claude starts a skill by itself when a task fits it, and you can also ask for one by name. A command runs when you type it.
+
+These are the ones most useful for your work:
+
+| Name                    | Use it to                                                                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `review-paratext`       | Review your changes before you ask for review (see [Working with Claude](#working-with-claude)).                                     |
+| `log-inspector`         | Read Platform.Bible's logs when something fails or behaves strangely.                                                                |
+| `papi-client`           | Call PAPI commands and query project data in the running app.                                                                        |
+| `app-runner`            | Start, stop or restart Platform.Bible from your `paranext-core` checkout.                                                            |
+| `visual-verification`   | Have Claude take screenshots, click through menus and check the interface in the running app.                                        |
+| `triage-feedback`       | Turn the review comments on a pull request into a sorted list of what to do. Pass the pull request number and `--repo <owner/name>`. |
+| `jira-creation`         | Draft a ticket in the `PT` Jira project, and search it for existing tickets first. Needs access to that Jira.                        |
+| `update-from-templates` | Bring the multi-extension template's latest changes into your repository.                                                            |
+
+`app-runner` and `visual-verification` were written for work in `paranext-core`: `app-runner` starts Platform.Bible without your extension, and `visual-verification` needs the app started with remote debugging. To check your extension in the app, start it with `npm start` in your repository (see [Where your code goes, and how it ships](#where-your-code-goes-and-how-it-ships)).
+
+Claude Code also has a built-in `/code-review` command, which works in any repository. It looks for correctness bugs in your changes, where `review-paratext` checks them against our standards, so the two complement each other. Run it with an effort level, such as `/code-review high`; `--fix` applies its findings. Don't use its `max` or `ultra` levels unless you need them: they cost the most.
+
+### Superpowers (optional)
+
+[Superpowers](https://github.com/obra/superpowers) is a Claude Code plugin of process skills: work out a design, write a plan, build it with tests, debug, and handle review comments. Some of our developers start every task with it. It isn't part of `paranext-core`: you install it once, and it then works in every repository, yours included.
+
+1. In Claude Code, run `/plugin install superpowers@claude-plugins-official`. If Claude Code says it doesn't know that marketplace, run `/plugin marketplace add anthropics/claude-plugins-official` first.
+2. Start a new session, so its skills load.
+
+To start a task, type `/superpowers:brainstorming` followed by what you want to build, or your Jira ticket's link. Have your PRD to hand: it asks about purpose, constraints and must-haves one question at a time, proposes two or three approaches, and writes up a design for you to correct and approve. It then writes a step-by-step plan and builds from it. Tell it what else it needs to know, such as "Read the ticket and its comments in Jira first".
+
+When review comments arrive, type `/superpowers:receiving-code-review <pull request URL>`. It checks each comment against the code before changing anything, so you can tell your reviewer which comments you acted on and why.
 
 ## Where your code goes, and how it ships
 
@@ -103,7 +136,7 @@ These standards are yours to meet, and your support engineer helps.
 
 - Pull requests to `paranext-core` follow its [Code Review Guide](.context/standards/Code-Review-Guide.md) and [Git Guide](.context/standards/Git-Guide.md).
 - In your own extension repository, follow the flow below for your group.
-- Before you ask for review, run `review-paratext` on your changes: see [Working with Claude](#working-with-claude) for how.
+- Before you ask for review, run `review-paratext` on your changes: see [Working with Claude](#working-with-claude) for how. Claude Code's `/code-review` is a useful extra check (see [Claude skills and commands](#claude-skills-and-commands)).
 - APMs who code: a developer from our team reviews your pull requests. Reviewers come from our wider pool of developers, not only your support engineer. As of December 2026, request a review in the [#reviews](https://discord.com/channels/1064938364597436416/1369016160485511222) channel on the Paratext Collaboration Discord server ([join it here](https://discord.gg/tzw22PUEAY)). A bot to help with review requests is planned. Once your review is approved, you merge pull requests in your own extension repository. Pull requests to `paranext-core` are merged by us once approved.
 - Partner teams: you review and merge in your own extension repository; pull requests to `paranext-core` are reviewed by our team, and merged by us once approved.
 - You're responsible for the code you submit, whoever wrote it. Read and understand every change before asking for review, and be ready to explain it.
