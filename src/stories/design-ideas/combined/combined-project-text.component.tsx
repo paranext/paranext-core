@@ -1205,13 +1205,14 @@ export const WRAPPING_BAR_ACTION_LABEL_CLASS_NAME =
 
 /**
  * A bar stepping through its matches that gives its title the room to show on one line, in this
- * order as it narrows: one row with every label; one row with only the first action's label; one
- * row icon-only; the actions on a second row (under Previous and Next, at the bar's end) with their
- * labels, then with only the first action's, then icon-only, and Previous and Next keeping theirs
- * where the first row has room and the first action's label shows. The first that fits is used, so
- * the first action's label is never hidden while another label shows. Each layout's widths are
- * measured from copies of the parts, never from the layout shown, so the bar does not flip between
- * layouts at a boundary. The first action's label carries
+ * order as it narrows: one row with every label; one row with the actions' labels and Previous and
+ * Next icon-only; one row with only the first action's label; one row icon-only; the actions on a
+ * second row (under Previous and Next, at the bar's end) with their labels, then with only the
+ * first action's, then icon-only, and Previous and Next keeping theirs where the first row has room
+ * and every action's label shows. The first that fits is used, so the labels give way in order:
+ * Previous and Next's first, then the other actions', the first action's last. Each layout's widths
+ * are measured from copies of the parts, never from the layout shown, so the bar does not flip
+ * between layouts at a boundary. The first action's label carries
  * {@link WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME}, the others'
  * {@link WRAPPING_BAR_ACTION_LABEL_CLASS_NAME}.
  */
@@ -1265,8 +1266,8 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
           : 0;
       const firstRow = (stepLabelsShown: boolean) =>
         fixed + (title ? titleWidth : 0) + stepsWidth(stepLabelsShown) + (parts.length - 1) * gap;
-      const oneRow = (isFirstShown: boolean, areOthersShown: boolean) =>
-        firstRow(areOthersShown) +
+      const oneRow = (isFirstShown: boolean, areOthersShown: boolean, areStepsShown: boolean) =>
+        firstRow(areStepsShown) +
         (hasActions ? actionsWidth(isFirstShown, areOthersShown) + gap : 0);
       const layoutOf = (
         isWrapped: boolean,
@@ -1280,16 +1281,18 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
         areStepLabelsShown,
       });
       let next: WrappingBarLayout;
-      if (oneRow(true, true) <= room) next = layoutOf(false, true, true, true);
-      else if (oneRow(true, false) <= room) next = layoutOf(false, true, false, false);
-      else if (oneRow(false, false) <= room) next = layoutOf(false, false, false, false);
+      if (oneRow(true, true, true) <= room) next = layoutOf(false, true, true, true);
+      else if (oneRow(true, true, false) <= room) next = layoutOf(false, true, true, false);
+      else if (oneRow(true, false, false) <= room) next = layoutOf(false, true, false, false);
+      else if (oneRow(false, false, false) <= room) next = layoutOf(false, false, false, false);
       else {
         const isFirstShown = actionsWidth(true, false) <= room;
+        const areOthersShown = isFirstShown && actionsWidth(true, true) <= room;
         next = layoutOf(
           true,
           isFirstShown,
-          isFirstShown && actionsWidth(true, true) <= room,
-          isFirstShown && firstRow(true) <= room,
+          areOthersShown,
+          areOthersShown && firstRow(true) <= room,
         );
       }
       setLayout((current) =>

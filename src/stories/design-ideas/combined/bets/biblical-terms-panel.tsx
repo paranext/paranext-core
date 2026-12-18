@@ -271,10 +271,10 @@ type TermActionHandlers = {
 };
 
 /**
- * Edit and Comments for the open term, in the editor's bar; the comments button is filled in the
- * primary colour while the term has comments. The bar fits their labels, Edit's first (its
- * `WrappingMatchStepsBar`). The bar keeps the element it was given, so the buttons read the term's
- * comments and the tab's handlers when they render and are clicked.
+ * Edit (a primary button) and Comments for the open term, in the editor's bar; the comments icon is
+ * filled in the primary colour while the term has comments. The bar fits their labels, Edit's
+ * first, then Comments' (its `WrappingMatchStepsBar`). The bar keeps the element it was given, so
+ * the buttons read the term's comments and the tab's handlers when they render and are clicked.
  */
 function TermActions({
   termId,
@@ -316,8 +316,9 @@ function TermActions({
   );
   return (
     <>
+      {/* Edit is the bar's primary action. */}
       <Button
-        variant="outline"
+        variant="default"
         size="sm"
         className="tw:h-7 tw:shrink-0"
         title={STRINGS.editRenderingsTooltip}
