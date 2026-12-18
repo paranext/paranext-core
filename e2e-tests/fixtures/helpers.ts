@@ -7,13 +7,13 @@ import {
   Locator,
   Page,
 } from '@playwright/test';
-import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import WebSocket from 'ws';
 import { suppressOnboardingTour } from './onboarding-tour.page';
 import { WINDOW_ID_SHAPE_SOURCE } from './window-id-shape';
+import { isPidAlive, killProcessTree } from '../../.erb/scripts/process-tree.util';
 
 export const DEFAULT_WEBSOCKET_PORT = 8876;
 
@@ -21,6 +21,14 @@ export const DEFAULT_WEBSOCKET_PORT = 8876;
 // place. It is defined in its own import-free module so the drift guard can read it without pulling
 // Playwright into the unit suite.
 export { WINDOW_ID_SHAPE_SOURCE } from './window-id-shape';
+
+// Shared with `npm start`'s library watcher, which ends its builds the same way. Re-exported so the
+// specs and fixtures keep importing every helper from here.
+export {
+  isPidAlive,
+  killProcessTree,
+  type KillProcessTreeDeps,
+} from '../../.erb/scripts/process-tree.util';
 
 /**
  * Fixed GUID of the bundled sample WEB project (`c-sharp/assets/WEB/Settings.xml` `<Guid>`).
@@ -868,75 +876,6 @@ function unreachableDescription(lastReadError: unknown): string {
   return `unknown (every read of the settings service failed; the last said: ${reason})`;
 }
 
-/** Seams {@link killProcessTree} calls through, so a test can watch or fake them. */
-export interface KillProcessTreeDeps {
-  isPidAlive: (pid: number) => boolean;
-  execFileSync: (file: string, args: readonly string[], options: ExecFileSyncOptions) => unknown;
-  kill: (pid: number, signal: NodeJS.Signals) => boolean;
-}
-
-const defaultKillProcessTreeDeps: KillProcessTreeDeps = {
-  isPidAlive,
-  execFileSync,
-  kill: (pid, signal) => process.kill(pid, signal),
-};
-
-/**
- * Kill an OS process AND everything it spawned, addressed the way the platform actually makes that
- * possible.
- *
- * On POSIX, `-pid` signals the whole process group a `detached: true` launch put the process in;
- * `pid` alone is the fallback for whatever that misses. Windows has no process groups, so `-pid`
- * throws there and a plain `process.kill(pid, …)` reaches exactly one process — and for an Electron
- * app launched by Playwright that process is not even the app: on Windows Playwright starts
- * Electron through `shell: true` (`playwright-core/lib/server/electron/electron.js`), so
- * `electronApp.process().pid` names a `cmd.exe` wrapper, and killing it leaves `electron.exe` and
- * its whole tree — renderer and utility processes, the extension host, the `dotnet watch` .NET data
- * provider with its own descendants — running as if nothing happened. The orphaned app keeps the
- * fixed WebSocket port bound, so the next launch's server fails with EADDRINUSE and its renderer
- * connects to the leftover app instead of its own, and it holds the Chromium cache files the
- * profile cleanup then cannot delete. `taskkill /pid <pid> /t /f` asks Windows to walk the tree
- * down from that wrapper instead of signalling one pid.
- *
- * `deps` lets a test substitute every OS call this makes without touching a real process.
- *
- * On win32, `signal` is not used: `taskkill /f` is always a forced kill, so passing `'SIGTERM'`
- * there does not ask for — or get — a graceful stop.
- */
-export function killProcessTree(
-  pid: number,
-  signal: NodeJS.Signals,
-  platform: NodeJS.Platform = process.platform,
-  deps: KillProcessTreeDeps = defaultKillProcessTreeDeps,
-): void {
-  if (platform === 'win32') {
-    if (!deps.isPidAlive(pid)) return;
-    try {
-      deps.execFileSync('taskkill', ['/pid', String(pid), '/t', '/f'], {
-        stdio: 'pipe',
-        timeout: 10_000,
-      });
-    } catch (error) {
-      console.warn(
-        `taskkill for pid ${pid} did not complete cleanly: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
-    return;
-  }
-  try {
-    deps.kill(-pid, signal);
-  } catch {
-    // Process group may already be gone — fall back to single-process kill
-    try {
-      deps.kill(pid, signal);
-    } catch {
-      /* already dead */
-    }
-  }
-}
-
 /**
  * The project root the most recent {@link launchElectronApp} pointed the app at through
  * `PLATFORM_BIBLE_PROJECT_ROOT_FOLDER`, or `undefined` when that launch did not ask for one. Set
@@ -1553,24 +1492,6 @@ export async function waitForMainMenuItem(
 
 /** Who wrote a backup, from this process's point of view. */
 type BackupOwner = 'ours' | 'orphaned' | 'live';
-
-/**
- * Whether a process is still running.
- *
- * EPERM counts as ALIVE. The signal was refused, which only happens for a process that exists — on
- * Windows, and for a pid owned by another user. Reading that as dead is the dangerous direction,
- * because every caller uses this to decide whether destroying a developer's files is safe.
- */
-export function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // `catch` binds `unknown`; reading `.code` is the only way to tell EPERM from ESRCH
-    // eslint-disable-next-line no-type-assertion/no-type-assertion
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 /**
  * Who owns a backup: this process, nobody (the run that wrote it is gone), or a run still going.
