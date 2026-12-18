@@ -218,7 +218,7 @@ internal sealed class ManageBooksService : NetworkObject
         new()
         {
             ["deleteBooks"] = Create(
-                "Delete books from a project.",
+                "Delete books from a project. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes.",
                 [Param("request", "Delete-books request.")],
                 ResultOf("object", "Delete-books result")
             ),
@@ -251,7 +251,7 @@ internal sealed class ManageBooksService : NetworkObject
                 )
             ),
             ["copyBooks"] = Create(
-                "Copy books from a source project to a destination project.",
+                "Copy books from a source project to a destination project. First saves a version of the destination project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes.",
                 [Param("request", "Copy-books request.")],
                 ResultOf("object", "Copy-books result")
             ),
@@ -279,7 +279,7 @@ internal sealed class ManageBooksService : NetworkObject
                 ResultOf("object", "Validation result")
             ),
             ["importBooks"] = Create(
-                "Import books into a project from files.",
+                "Import books into a project from files. First saves a version of the project if the latest one lacks any of the books' text, which can take up to about 20 seconds; fails with FAILED_PRECONDITION if no version can be saved, and then no book changes.",
                 [Param("input", "Import-books input.")],
                 ResultOf("object", "Import-books result")
             ),

@@ -21,6 +21,14 @@ describe('stripJsonRpcErrorPrefix', () => {
     );
   });
 
+  it('keeps the editing-paused marker of a prefixed message', () => {
+    expect(
+      stripJsonRpcErrorPrefix(
+        'JSON-RPC Request error (-32000): Editing is paused (SR_EDIT_BLOCKED)',
+      ),
+    ).toBe('Editing is paused (SR_EDIT_BLOCKED)');
+  });
+
   it('removes only a prefix at the start', () => {
     expect(stripJsonRpcErrorPrefix('Failed: JSON-RPC Request error (1): x')).toBe(
       'Failed: JSON-RPC Request error (1): x',

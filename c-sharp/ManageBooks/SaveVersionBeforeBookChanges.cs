@@ -21,7 +21,7 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
     // the reason, which can be Paratext itself that is using the version history.
     internal const string VersionNotSavedKey = "%manageBooks_error_versionNotSaved%";
     internal const string VersionNotSavedFallback =
-        "No book was changed, because a version of the project could not be saved first. Try again in a moment.";
+        "No book was changed because a version of the project could not be saved first. Try again in a moment.";
 
     // One save, and one more for text that was written to the project during the first.
     private const int MaxSaves = 2;
@@ -71,15 +71,6 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
         using (SendReceiveWriteLock.EnterWrite(projectId))
             checkedScrText = check().ScrText;
 
-        // ParatextData answers a commit by an Observer by discarding the project's uncommitted
-        // changes, so no version can be saved for one. An Observer who is a temporary administrator
-        // passes the administrator checks, and is refused here like any user for whom no version can
-        // be saved: no book is changed without a version.
-        if (!checkedScrText.Permissions.HaveRoleNotObserver)
-            throw VersionNotSaved(
-                projectId,
-                "the user has no editing role, so no version can be saved"
-            );
         bool needsVersion = true;
 
         return Task.Run(async () =>
@@ -120,6 +111,15 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
 
                 if (saves == MaxSaves)
                     throw VersionNotSaved(projectId, "its books had unsaved text after every save");
+                // ParatextData answers a commit by an Observer by discarding the project's unsaved
+                // changes. An Observer who is a temporary administrator passes the administrator
+                // checks, so is refused here, even where the application has no version history: only
+                // a save would tell.
+                if (!checkedScrText.Permissions.HaveRoleNotObserver)
+                    throw VersionNotSaved(
+                        projectId,
+                        "the user has no editing role, so no version can be saved"
+                    );
                 needsVersion = await SaveVersionAsync(projectId, comment, elapsed);
             }
         });
@@ -218,6 +218,7 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
 
     private static void ThrowIfSyncing(string projectId)
     {
+        // Entering while a sync runs throws the gate's own error; the dispose is never reached
         if (SendReceiveWriteLock.IsBlocked(projectId))
             SendReceiveWriteLock.EnterWrite(projectId).Dispose();
     }
@@ -229,8 +230,7 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
     /// </summary>
     private static bool IsVersionHistoryLocked(ScrText scrText)
     {
-        // Null where Mercurial is not installed
-        if (Hg.Default is null || !Hg.Default.IsRepository(scrText.Directory))
+        if (!IsMercurialRepository(scrText.Directory))
             return false;
         try
         {
@@ -244,6 +244,10 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
             return false;
         }
     }
+
+    // Hg.Default is null where Mercurial is not installed
+    private static bool IsMercurialRepository(string directory) =>
+        Hg.Default is not null && Hg.Default.IsRepository(directory);
 
     /// <summary>
     /// Whether the latest version lacks any text of the given books. Only a file that Mercurial calls
@@ -269,8 +273,7 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
     /// </summary>
     internal static bool HasFilesInNoVersion(string directory, IEnumerable<string> files)
     {
-        // Null where Mercurial is not installed
-        if (Hg.Default is null || !Hg.Default.IsRepository(directory))
+        if (!IsMercurialRepository(directory))
             return true;
         try
         {

@@ -98,6 +98,7 @@ public static class DeleteBooksOrchestrator
             if (heldLock is null)
                 writeLock.ReleaseAndNotify();
             else
+                // The caller releases later, so listeners that run after release run under its lock
                 writeLock.NotifyChange();
         }
     }

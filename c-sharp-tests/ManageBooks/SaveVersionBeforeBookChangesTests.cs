@@ -24,11 +24,14 @@ namespace TestParanextDataProvider.ManageBooks
         private const string CommitChangesRequest =
             "command:paratextBibleSendReceive.commitChanges";
         private const string NotSavedMessage =
-            "No book was changed, because a version of the project could not be saved first. Try again in a moment.";
+            "No book was changed because a version of the project could not be saved first. Try again in a moment.";
         private const string OldText = "\\id GEN Old\r\n\\c 1\r\n\\p\r\n\\v 1 old";
         private const string NewText = "\\id GEN New\r\n\\c 1\r\n\\p\r\n\\v 1 new";
 
         private const string ExodusText = "\\id EXO Old\r\n\\c 1\r\n\\p\r\n\\v 1 old";
+
+        // A chapter that Genesis lacks, so "only copy chapters that don't exist yet" writes it
+        private const string NewChapterTwo = "\r\n\\c 2\r\n\\p\r\n\\v 1 added";
 
         private DummyScrText _scrText = null!;
         private string _projectId = null!;
@@ -60,7 +63,7 @@ namespace TestParanextDataProvider.ManageBooks
 
             _sourceScrText = CreateDummyProject();
             _sourceProjectId = AddProject(_sourceScrText);
-            _sourceScrText.PutText(1, 0, false, NewText, null);
+            _sourceScrText.PutText(1, 0, false, NewText + NewChapterTwo, null);
 
             var pdpFactory = new ParatextProjectDataProviderFactory(Client, ParatextProjects);
             await pdpFactory.InitializeAsync();
@@ -95,6 +98,8 @@ namespace TestParanextDataProvider.ManageBooks
         [TestCase("delete", "Before deleting books")]
         [TestCase("copy", "Before copying books to this project")]
         [TestCase("import", "Before importing books")]
+        [TestCase("copy only new chapters", "Before copying books to this project")]
+        [TestCase("import only new chapters", "Before importing books")]
         public async Task ChangingBooks_SavesOneVersionOfTheChangingProjectFirst(
             string operation,
             string expectedComment
@@ -266,7 +271,14 @@ namespace TestParanextDataProvider.ManageBooks
         /// </summary>
         [Test]
         public async Task ChangingBooks_NothingIsWrittenFromTheLastLookToTheEndOfTheChange(
-            [Values("delete", "copy", "import")] string operation
+            [Values(
+                "delete",
+                "copy",
+                "import",
+                "copy only new chapters",
+                "import only new chapters"
+            )]
+                string operation
         )
         {
             await RegisterCommitChangesAsync(() => true);
@@ -603,18 +615,21 @@ namespace TestParanextDataProvider.ManageBooks
 
         /// <summary>
         /// Saving a version as an Observer makes ParatextData discard the project's unsaved changes,
-        /// so no version is saved and an Observer who passes the administrator check is refused too.
+        /// so no version is saved and an Observer who passes the administrator check is refused when
+        /// the books have unsaved text.
         /// </summary>
         [Test]
-        public async Task ChangingBooks_Observer_SavesNoVersionAndChangesNothing(
+        public async Task ChangingBooks_ObserverAndTextIsUnsaved_SavesNoVersionAndChangesNothing(
             [Values("delete", "copy", "import")] string operation,
             [Values] bool passesAdministratorCheck
         )
         {
             await RegisterCommitChangesAsync(() => true);
-            using var observerScrText = new ObserverScrText(passesAdministratorCheck);
-            _projectId = AddProject(observerScrText);
-            observerScrText.Settings.BooksPresentSet = _scrText.Settings.BooksPresentSet;
+            using ObserverScrText observerScrText = AddObserverProject(
+                passesAdministratorCheck,
+                isGenesisSaved: false
+            );
+            string textBefore = observerScrText.GetText(1);
 
             Exception? thrown = null;
             string errors = await CaptureErrorsAsync(
@@ -624,14 +639,12 @@ namespace TestParanextDataProvider.ManageBooks
             Assert.That(_savedVersions, Is.Empty);
             if (passesAdministratorCheck)
             {
-                // No version can be saved for an Observer, so no book is changed
                 Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
                 Assert.That(
                     thrown?.Data["platformErrorCode"],
                     Is.EqualTo(PlatformErrorCodes.FailedPrecondition)
                 );
                 Assert.That(errors, Does.Contain("no editing role").And.Contain(_projectId));
-                Assert.That(observerScrText.BooksPresentSet.IsSelected(1), Is.True);
             }
             else
             {
@@ -640,6 +653,61 @@ namespace TestParanextDataProvider.ManageBooks
                     Is.EqualTo(PlatformErrorCodes.PermissionDenied)
                 );
             }
+            Assert.That(observerScrText.BooksPresentSet.IsSelected(1), Is.True);
+            Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
+        }
+
+        /// <summary>
+        /// An Observer who passes the administrator check needs no save when the latest version
+        /// already has the books' text, so the request goes ahead as before this check existed. (Copy
+        /// and import then meet ParatextData's own refusal of an Observer's edit of a book it has, so
+        /// only delete changes Genesis here.)
+        /// </summary>
+        [Test]
+        public async Task ChangingBooks_ObserverAndLatestVersionHasTheText_ChangesBooksWithoutAVersion(
+            [Values("delete", "copy", "import")] string operation
+        )
+        {
+            await RegisterCommitChangesAsync(() => true);
+            using ObserverScrText observerScrText = AddObserverProject(
+                passesAdministratorCheck: true,
+                isGenesisSaved: true
+            );
+
+            await ChangeGenesisAsync(operation);
+
+            Assert.That(_savedVersions, Is.Empty);
+            if (operation == "delete")
+                AssertGenesisChanged(operation, observerScrText);
+        }
+
+        /// <summary>
+        /// Only a save tells whether this application has a version history, and asking for one as an
+        /// Observer discards the unsaved text. So unsaved text stops an Observer even where there is
+        /// no version history.
+        /// </summary>
+        [Test]
+        public async Task ChangingBooks_ObserverAndNoVersionHistoryAndTextIsUnsaved_NeverAsksForASave(
+            [Values("delete", "copy", "import")] string operation
+        )
+        {
+            await RegisterCommitChangesAsync(
+                () => throw new PlatformUnimplementedException("not in this application")
+            );
+            using ObserverScrText observerScrText = AddObserverProject(
+                passesAdministratorCheck: true,
+                isGenesisSaved: false
+            );
+            string textBefore = observerScrText.GetText(1);
+
+            Exception? thrown = null;
+            await CaptureErrorsAsync(
+                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
+            );
+
+            Assert.That(_savedVersions, Is.Empty, "commitChanges was never called");
+            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
+            Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
         }
 
         [Test]
@@ -651,6 +719,29 @@ namespace TestParanextDataProvider.ManageBooks
 
             Assert.That(_scrText.BooksPresentSet.IsSelected(2), Is.True);
             Assert.That(_savedVersions, Is.Empty);
+        }
+
+        /// <summary>
+        /// Makes the changing project one whose user is an Observer, with Genesis holding
+        /// <see cref="OldText"/>, saved in the latest version or not.
+        /// </summary>
+        private ObserverScrText AddObserverProject(
+            bool passesAdministratorCheck,
+            bool isGenesisSaved
+        )
+        {
+            // ParatextData lets only an administrator Observer write the book
+            var observerScrText = new ObserverScrText(isAdministrator: true);
+            observerScrText.PutText(1, 0, false, OldText, null);
+            observerScrText.IsAdministrator = passesAdministratorCheck;
+            _projectId = AddProject(observerScrText);
+            // The fake Mercurial answers for this project's Genesis file too: both are named the same
+            Assert.That(
+                observerScrText.Settings.BookFileName(1, true),
+                Is.EqualTo(_hg.GenesisFile)
+            );
+            _hg.IsGenesisSaved = () => isGenesisSaved;
+            return observerScrText;
         }
 
         private string AddProject(ScrText scrText)
@@ -682,6 +773,16 @@ namespace TestParanextDataProvider.ManageBooks
                 "import" => _service.ImportBooksAsync(
                     new(_projectId, [new("gen.sfm", NewText, Included: true)], true)
                 ),
+                "copy only new chapters" => _service.CopyBooksAsync(
+                    new(_sourceProjectId, _projectId, [1], ReplaceEntireBook: false)
+                ),
+                "import only new chapters" => _service.ImportBooksAsync(
+                    new(
+                        _projectId,
+                        [new("gen.sfm", NewText + NewChapterTwo, Included: true)],
+                        false
+                    )
+                ),
                 _ => throw new ArgumentOutOfRangeException(nameof(operation)),
             };
 
@@ -690,6 +791,13 @@ namespace TestParanextDataProvider.ManageBooks
             scrText ??= _scrText;
             if (operation == "delete")
                 Assert.That(scrText.BooksPresentSet.IsSelected(1), Is.False);
+            else if (operation.EndsWith("only new chapters", StringComparison.Ordinal))
+                Assert.That(
+                    scrText.GetText(1),
+                    Does.Contain("\\v 1 old")
+                        .And.Contain("\\v 1 added")
+                        .And.Not.Contain("\\v 1 new")
+                );
             else
                 Assert.That(scrText.GetText(1), Does.Contain("\\v 1 new"));
         }
@@ -784,17 +892,28 @@ namespace TestParanextDataProvider.ManageBooks
         /// A shared project whose current user is an Observer. ParatextData can still count an Observer
         /// as an administrator (a temporary administrator whose role was changed afterwards).
         /// </summary>
-        private sealed class ObserverScrText(bool isAdministrator) : DummyScrText
+        private sealed class ObserverScrText : DummyScrText
         {
-            private readonly ObserverPermissionManager _permissions = new(isAdministrator);
+            private readonly ObserverPermissionManager _permissions;
+
+            public ObserverScrText(bool isAdministrator) =>
+                _permissions = new() { IsAdministrator = isAdministrator };
+
+            public bool IsAdministrator
+            {
+                get => _permissions.IsAdministrator;
+                set => _permissions.IsAdministrator = value;
+            }
 
             public override PermissionManager Permissions => _permissions;
 
-            private sealed class ObserverPermissionManager(bool isAdministrator) : PermissionManager
+            private sealed class ObserverPermissionManager : PermissionManager
             {
+                public bool IsAdministrator { get; set; }
+
                 protected override InternalProjectUserAccessData Data { get; set; } = new();
 
-                public override bool AmAdministrator => isAdministrator;
+                public override bool AmAdministrator => IsAdministrator;
 
                 public override bool HaveRoleNotObserver => false;
             }

@@ -408,7 +408,7 @@
       "%manageBooks_error_missingSourceProjectType%": "SourceProjectType is required when purpose is CopyDestination",
       "%manageBooks_error_missingSourceProjectTypeForFilter%": "Source project type is required for copy destination filtering",
       "%manageBooks_error_sameSourceAndDest%": "Source and destination projects must be different",
-      "%manageBooks_error_versionNotSaved%": "No book was changed, because a version of the project could not be saved first. Try again in a moment.",
+      "%manageBooks_error_versionNotSaved%": "No book was changed because a version of the project could not be saved first. Try again in a moment.",
       "%manageBooks_error_writeLockUnavailable%": "Could not obtain write lock for the project",
       "%manageBooks_import_errorOverlappingFiles%": "Two files contain information for the same book. They can not both be selected.",
       "%manageBooks_internal_unexpectedNullOverlapMessage%": "Internal error: overlap message was null",
