@@ -47,13 +47,17 @@ function oneItem(key: string): InventorySummaryItem[] {
 const shared = {
   setVerseRef: vi.fn(),
   localizedStrings: {},
+  scope: 'chapter' as const,
+  onScopeChange: vi.fn(),
+  areInventoryItemsLoading: false,
+};
+
+/** For every inventory but the markers inventory, whose items have no statuses */
+const statusProps = {
   approvedItems: [],
   onApprovedItemsChange: vi.fn(),
   unapprovedItems: [],
   onUnapprovedItemsChange: vi.fn(),
-  scope: 'chapter' as const,
-  onScopeChange: vi.fn(),
-  areInventoryItemsLoading: false,
 };
 
 const CASES = [
@@ -63,6 +67,7 @@ const CASES = [
     () => (
       <CharacterInventory
         {...shared}
+        {...statusProps}
         inventoryItems={oneItem('a')}
         characterInventoryStrings={{}}
       />
@@ -74,6 +79,7 @@ const CASES = [
     () => (
       <RepeatedWordsInventory
         {...shared}
+        {...statusProps}
         inventoryItems={oneItem('the the')}
         repeatedWordsInventoryStrings={{}}
       />
@@ -97,6 +103,7 @@ const CASES = [
     () => (
       <PunctuationInventory
         {...shared}
+        {...statusProps}
         inventoryItems={oneItem('”')}
         punctuationInventoryStrings={{}}
       />
