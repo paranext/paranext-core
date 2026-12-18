@@ -1056,10 +1056,10 @@ declare module 'platform-scripture' {
       canUserEditScripture(): Promise<boolean>;
       /**
        * One-shot, non-reactive check for whether the current user may change the status of this
-       * project's inventory items (mark an item valid or invalid). That is the user's role only:
+       * project's inventory items (mark an item valid or invalid). It reports the user's role only:
        * true for an Administrator or a Translator, as in Paratext 9's inventories. It does not
-       * account for whether the project is editable, and `setInventoryItemStatus` does not check
-       * it; windows that let the user change a status are expected to.
+       * consider whether the project is editable. `setInventoryItemStatus` checks no role, so a
+       * window that lets the user change a status should check this first.
        *
        * @returns `true` if the user is an Administrator or a Translator on this project, `false` if
        *   they are a Consultant or an Observer, have no role, or if permissions cannot be
