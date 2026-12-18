@@ -1,8 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Xml.Linq;
+using Paranext.DataProvider;
 using Paranext.DataProvider.Checks;
 using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Projects.SendReceive;
+using Paratext.Data;
+using Paratext.Data.ProjectSettingsAccess;
 using TestParanextDataProvider.Projects;
 
 namespace TestParanextDataProvider.Checks;
@@ -185,6 +188,28 @@ internal class OldPunctuationStatusesTests
             beforeTheMove,
             sample.SnapshotProjectFolder(),
             "after a move refused by the sync"
+        );
+    }
+
+    [Test]
+    public void MoveToParatext9Lists_ProjectPlatformBibleCannotOpen_RefusesAndWritesNothing()
+    {
+        var sample = InstallSample();
+        SaveOldStatuses(valid: "#", invalid: "@");
+        var beforeTheMove = sample.SnapshotProjectFolder();
+        SampleProjectInTempDir.Project.Settings.TranslationInfo = new TranslationInformation(
+            ProjectType.StudyBibleAdditions,
+            "PlaceholderBase"
+        );
+
+        Assert.Throws<ProjectOpenBlockedException>(
+            () => OldPunctuationStatuses.MoveToParatext9Lists(sample.ProjectId)
+        );
+
+        SampleProjectInTempDir.AssertSameFiles(
+            beforeTheMove,
+            sample.SnapshotProjectFolder(),
+            "after a move refused because Platform.Bible can't open the project"
         );
     }
 

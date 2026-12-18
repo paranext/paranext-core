@@ -25,6 +25,10 @@ internal static class OldPunctuationStatuses
     /// <exception cref="InvalidOperationException">
     /// The project is syncing (see <see cref="SendReceiveWriteLock.EnterWrite"/>); nothing is written.
     /// </exception>
+    /// <exception cref="ProjectOpenBlockedException">
+    /// Platform.Bible can't open the project (see <see cref="ScrTextExtensions.ThrowIfOpenBlocked"/>);
+    /// nothing is written.
+    /// </exception>
     public static void MoveToParatext9Lists(string projectId)
     {
         var scrText = LocalParatextProjects.GetParatextProject(projectId);
@@ -40,6 +44,7 @@ internal static class OldPunctuationStatuses
     private static void Move(string projectId, ScrText scrText)
     {
         using var _ = SendReceiveWriteLock.EnterWrite(projectId);
+        scrText.ThrowIfOpenBlocked();
 
         var inventory = InventoryFactory.CreateInventory(
             CheckType.Punctuation.InternalValue,
