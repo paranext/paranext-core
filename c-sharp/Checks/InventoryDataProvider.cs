@@ -56,6 +56,7 @@ internal sealed class InventoryDataProvider(
             ("buildInventorySummary", BuildInventorySummary),
             ("discardInventorySummary", DiscardInventorySummary),
             ("getAvailableInventories", GetAvailableInventories),
+            ("getInventoryAlwaysValidItems", GetInventoryAlwaysValidItems),
             ("getInventoryItemStatus", GetInventoryItemStatus),
             ("getInventoryOptionValues", GetInventoryOptionValues),
             ("retrieveItemizedInventoryJobUpdate", RetrieveItemizedInventoryJobUpdate),
@@ -146,6 +147,21 @@ internal sealed class InventoryDataProvider(
             return (item == default) ? [] : [item];
         }
         return allItemsStatus;
+    }
+
+    private List<string> GetInventoryAlwaysValidItems(InventoryAlwaysValidItemsSelector selector)
+    {
+        ScrText scrText = GetOpenableProject(selector.ProjectId);
+        ArgumentException.ThrowIfNullOrEmpty(selector.InventoryId);
+
+        // The characters inventory reads its letters and word-medial punctuation from the data
+        // source when it is initialized
+        var inventory = InventoryFactory.CreateInventoryInItsOwnWriteScope(
+            selector.ProjectId,
+            selector.InventoryId,
+            new ChecksDataSource(scrText)
+        );
+        return [.. inventory.AlwaysValidItems];
     }
 
     private bool SetInventoryItemStatus(InventoryItemStatusSelector selector, JsonElement status)

@@ -102,6 +102,14 @@
         "default": "\\s+",
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
+      "platformScripture.letterPairs": {
+        "label": "%project_settings_platformScripture_letterPairs_label%",
+        "description": "%project_settings_platformScripture_letterPairs_description%",
+        "default": [],
+        "isHidden": true,
+        "isReadOnly": true,
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
       "platformScripture.modelTexts": {
         "label": "%project_settings_platformScripture_modelTexts_label%",
         "description": "%project_settings_platformScripture_modelTexts_description%",

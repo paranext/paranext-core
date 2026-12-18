@@ -2511,6 +2511,14 @@ declare module 'platform-scripture' {
     key?: string;
   };
 
+  /** Selector for the items an inventory always counts as valid */
+  export type InventoryAlwaysValidItemsSelector = {
+    /** ID of the project */
+    projectId: string;
+    /** ID of the inventory */
+    inventoryId: string;
+  };
+
   /**
    * Range of project text to evaluate for inventory data
    *
@@ -2650,6 +2658,30 @@ declare module 'platform-scripture' {
       InventoryItemStatusSelector,
       InventoryItemStatus[],
       InventoryItemStatus[] | boolean | undefined
+    >;
+    /**
+     * Get the items an inventory always counts as valid, whatever its lists say (get only, no set).
+     * These are Paratext's `ScriptureInventoryBase.AlwaysValidItems`:
+     *
+     * - Characters: space, carriage return, line feed, the letters of the project's language
+     *   (multigraphs included) and its word-medial punctuation, leaving out control characters.
+     * - Punctuation: the word-medial punctuation.
+     * - Every other inventory: none.
+     *
+     * Getting inventory item status reports these items as valid, the same as items the team
+     * approved, so this is how to tell the two apart.
+     *
+     * Like getting inventory item status, this initializes the inventory, which applies Paratext's
+     * first-use defaults. The first time a project's characters inventory is used, they are saved
+     * to the project, unless the user can't write to it, such as an Observer. The matched pairs
+     * inventory's default pairs are kept for the project's next save.
+     *
+     * @experimental
+     */
+    InventoryAlwaysValidItems: DataProviderDataType<
+      InventoryAlwaysValidItemsSelector,
+      string[],
+      never
     >;
   };
 
@@ -3670,6 +3702,25 @@ declare module 'papi-shared-types' {
      * regex-escaped.
      */
     'platformScripture.wordBreakRegex': string;
+
+    /**
+     * The letters of the project's alphabet, read the way Paratext pairs them from the character
+     * lines of its language settings (`ScrLanguage.CharacterLines`, in the project's LDML file).
+     * Each entry of the lines is one array, in the order written, split on `/` as Paratext's
+     * `LanguageCharacters` splits it:
+     *
+     * - `[lower, upper]`, such as `['a', 'A']` or the multigraph `['ch', 'Ch']`: Paratext takes the
+     *   second as the capital of the first, even where Unicode doesn't pair them.
+     * - `[letter]`, such as `['ŋ']`: a letter with no case partner.
+     *
+     * An entry with more than two parts is kept as written; Paratext pairs no case in it. Empty
+     * when the language has no character lines, or defines its sort order with ICU rules, since
+     * Paratext finds no letters there. This is a computed, read-only setting — it is not stored in
+     * Settings.xml.
+     *
+     * @experimental
+     */
+    'platformScripture.letterPairs': string[][];
 
     /**
      * Translations/resources used as translation models. In the vast majority of projects there

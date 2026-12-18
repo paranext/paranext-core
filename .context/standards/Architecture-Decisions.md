@@ -6212,6 +6212,44 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`adr-sample-project-dev-runs-only`), so "Disable access…" during onboarding would now leave a
   new user with no project at all. That strengthens the reason not to offer the list in the wizard.
 
+## adr-language-letters-and-always-valid-items: The language's letters are a computed project setting; an inventory's always-valid items are read from the inventory data provider
+
+- **Date:** 2026-12-17
+- **Status:** Proposed — both are `@experimental`. The first consumer is the Checking Assistant's
+  Basic checks settings review.
+- **Context:** Paratext's inventories count some items as valid whatever the team's lists say
+  (`ScriptureInventoryBase.AlwaysValidItems`). For Characters, these are space, carriage return,
+  line feed, the language's letters and its word-medial punctuation; for Punctuation, the
+  word-medial punctuation; every other inventory has none. `getInventoryItemStatus` reports them as
+  valid, the same as items the team approved, and saving a status through `setInventoryItemStatus`
+  also writes them into the stored valid list, so neither tells them apart. A consumer that pairs
+  small and capital letters as Paratext does also needs the alphabet's letters with their pairs.
+  The computed character-class settings (`baseCharacterClassRegex` and the others) give classes,
+  not letters, and `CharacterCategorizer.Letters` is a flat list whose case pairs leave out
+  multigraphs.
+- **Decision:**
+  - The inventory data provider has a get-only data type, `InventoryAlwaysValidItems`, which
+    returns `AlwaysValidItems` from the inventory initialized with the project's
+    `ChecksDataSource`, exactly as `InventoryItemStatus` initializes it. The characters check reads
+    its categorizer from the data source when it is initialized, so the list belongs with the
+    inventory.
+  - The Paratext project data provider computes a hidden, read-only project setting,
+    `platformScripture.letterPairs`, from `ScrLanguage.CharacterLines`: each entry split on
+    `ScrLanguage.defaultSeparator`, as `LanguageCharacters` splits it, in the order written. It is
+    language data, so it sits with the computed character-class settings, and a reader finds what
+    the language settings say in one place.
+- **Alternatives:**
+  - The letters on the inventory data provider: they are language data, not inventory data.
+  - The letters from `CharacterCategorizer` (`Letters`, `IsUpper`, `IsLower`): it keeps case pairs
+    only for single characters, so multigraph pairs would be lost.
+  - The always-valid items built from the categorizer without initializing the inventory: nothing
+    would be saved on first use, but Paratext's rule would be copied and could drift from it.
+- **Consequences:** Reading always-valid items applies Paratext's first-use defaults, as getting
+  item status does: the first use of a project's characters inventory saves them, unless the user
+  is an Observer, and the matched pairs inventory's default pairs wait for the project's next save.
+  A language whose sort order is written as ICU rules has no character lines, so no letters.
+  Saving letters to the alphabet (the LDML file, with its own change notice) is left for later.
+
 ## adr-launch-token-withdrawn: A launch token is required to deliver launch parameters to an already-open web view — WITHDRAWN
 
 - **Formerly:** ADR-0018
