@@ -56,6 +56,67 @@ function typedText(element: HTMLElement): string {
   return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
+/** Whether the caret is at the start (`'start'`) or end (`'end'`) of the element's text. */
+function isCaretAt(element: HTMLElement, edge: 'start' | 'end'): boolean {
+  const selection = window.getSelection();
+  if (!selection?.isCollapsed || !selection.focusNode) return false;
+  if (!element.contains(selection.focusNode)) return false;
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  if (edge === 'end') range.setStart(selection.focusNode, selection.focusOffset);
+  else range.setEnd(selection.focusNode, selection.focusOffset);
+  return range.toString().trim() === '';
+}
+
+/**
+ * Moves the caret into the editable verse after (`1`) or before (`-1`) this one: to its start going
+ * forward, to its end going back. The move is a click on the verse too, so the editor's reference
+ * follows it as it does a click. Answers whether there was such a verse.
+ */
+function moveToAdjacentVerse(element: HTMLElement, by: 1 | -1): boolean {
+  const all = [
+    ...document.querySelectorAll<HTMLElement>('[data-verse-text][contenteditable="true"]'),
+  ];
+  const index = all.indexOf(element);
+  const target = all[index + by];
+  if (!target) return false;
+  const verseOf = (candidate: HTMLElement) => candidate.closest('[data-verse]');
+  const targetVerse = verseOf(target)?.getAttribute('data-verse');
+  target.click();
+  // Leaving this verse saves it and the chapter draws afresh, so the caret is placed once that is
+  // done, in the target verse as it is then.
+  requestAnimationFrame(() => {
+    const current = [
+      ...document.querySelectorAll<HTMLElement>('[data-verse-text][contenteditable="true"]'),
+    ].find((candidate) => verseOf(candidate)?.getAttribute('data-verse') === targetVerse);
+    if (!current) return;
+    current.focus();
+    // The caret goes into the verse's first or last text, not beside a control in it.
+    const walker = document.createTreeWalker(current, NodeFilter.SHOW_TEXT, (node) =>
+      node.parentElement?.closest('button, [contenteditable="false"]') || !node.textContent?.trim()
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+    );
+    const texts: Text[] = [];
+    while (walker.nextNode())
+      if (walker.currentNode instanceof Text) texts.push(walker.currentNode);
+    const range = document.createRange();
+    const text = by === 1 ? texts[0] : texts[texts.length - 1];
+    if (text) {
+      const offset = by === 1 ? 0 : text.data.trimEnd().length;
+      range.setStart(text, offset);
+      range.collapse(true);
+    } else {
+      range.selectNodeContents(current);
+      range.collapse(by === 1);
+    }
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+  return true;
+}
+
 /**
  * A verse's text, with an insertion point where the user may edit it. The browser edits the text in
  * place while the caret is in it; leaving the verse (or Enter) hands the typed text to `onCommit`
@@ -91,10 +152,26 @@ export function EditableVerseText({
       data-verse-text
       className="tw:cursor-text tw:outline-none"
       onKeyDown={(event) => {
+        const element = event.currentTarget;
+        // At a verse's end → goes on into the next verse, and ← at its start back into the one
+        // before, as if the verses were one text (mirrored in right-to-left text).
+        if (
+          (event.key === 'ArrowRight' || event.key === 'ArrowLeft') &&
+          !event.shiftKey &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey
+        ) {
+          const isRtl = getComputedStyle(element).direction === 'rtl';
+          const by = (event.key === 'ArrowRight') !== isRtl ? 1 : -1;
+          if (isCaretAt(element, by === 1 ? 'end' : 'start') && moveToAdjacentVerse(element, by))
+            event.preventDefault();
+          return;
+        }
         // A verse stays one run of text: Enter ends the edit rather than breaking it.
         if (event.key !== 'Enter') return;
         event.preventDefault();
-        event.currentTarget.blur();
+        element.blur();
       }}
       onPaste={insertPlainText}
       onDrop={(event) => event.preventDefault()}
