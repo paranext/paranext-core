@@ -416,6 +416,16 @@ const HISTORY_BUTTONS_BOOKMARKED_CSS = `
 [data-history-buttons-bookmarked] svg.lucide-arrow-left { mask: ${bookmarkArrowMask('left')} center / contain no-repeat; }
 [data-history-buttons-bookmarked] svg.lucide-arrow-right { mask: ${bookmarkArrowMask('right')} center / contain no-repeat; }`;
 
+/**
+ * Keeps the title bar's Configure area (Sync, version, user menu) at its full width. The toolbar
+ * lets that area shrink to nothing (`min-w-0`, no basis) while the content area in the middle keeps
+ * its whole content width: without a floor, a narrowing window slides the Configure buttons under
+ * each other before the project name or reference gives up a pixel. With it, the narrowing goes to
+ * the content area, whose labels know how to shorten.
+ */
+const CONFIGURE_AREA_FULL_WIDTH_CSS = `
+[data-testid="toolbar-reserved-space-wrapper"] [data-testid="toolbar-content-row"] > :last-child { min-width: max-content; }`;
+
 /** How many past places the history menu's Recent group lists. */
 const HISTORY_MENU_RECENT_LIMIT = 8;
 
@@ -915,6 +925,7 @@ export function CurrentAppToolbar({
       data-window-controls-os={windowControlsOs}
       className={windowControlsOs ? 'tw:relative' : undefined}
     >
+      <style>{CONFIGURE_AREA_FULL_WIDTH_CSS}</style>
       <Toolbar
         menuData={menuData}
         onSelectMenuItem={(item) => onSelectMainMenuItem?.(item.command)}

@@ -9,7 +9,9 @@
  */
 import {
   Button,
+  DropdownMenu,
   DropdownMenuCheckboxItem,
+  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -23,11 +25,13 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  DropdownMenuTrigger,
 } from 'platform-bible-react';
 import { includes } from 'platform-bible-utils';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   CircleCheck,
   CircleX,
   ListTree,
@@ -102,6 +106,8 @@ import {
 } from './biblical-terms-occurrences';
 import { EditRenderingsDialog } from './biblical-terms-edit-renderings';
 import { ComparativeTextsDialog } from './biblical-terms-comparative-texts';
+import type { UnifiedItem } from '../../home-unified.component';
+import { UnifiedProjectPicker } from '../../unified-project-picker.component';
 import { BiblicalTermsFullScreen } from './biblical-terms-full-screen';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 
@@ -121,8 +127,8 @@ const STRINGS = {
   nothingToUndo: 'Nothing to undo yet',
   nothingToRedo: 'Nothing to redo',
   comparativeTexts: 'Comparative texts…',
-  comparativeValue: 'Comparative: {names}',
   noComparative: 'No comparative texts',
+  searchComparative: 'Search comparative texts',
   fullScreen: 'Full screen',
   findBy: 'Find by',
   transliterate: 'Transliterate terms',
@@ -138,6 +144,15 @@ const STRINGS = {
   noteDraft: 'Rendering discussion: {gloss} ({lemma}): ',
   headFound: 'Found',
   headTermGloss: 'Term · Gloss',
+  sort: 'Sort: {sort}',
+  sortListOrder: 'List order',
+  sortTermAscending: 'Term, A to Z',
+  sortTermDescending: 'Term, Z to A',
+  sortGlossAscending: 'Gloss, A to Z',
+  sortGlossDescending: 'Gloss, Z to A',
+  sortFoundAscending: 'Found, missing first',
+  sortFoundDescending: 'Found, complete first',
+  sortBy: 'Sort by {column}',
   headRenderings: 'Renderings',
   headComparative: 'Renderings {name}',
   comments: 'Comments ({count})',
@@ -201,6 +216,69 @@ const LISTS: readonly { id: string; label: string; disabledReason?: string }[] =
 ];
 
 type FindById = 'gloss' | 'term' | 'transliteration' | 'renderings';
+
+/** How the terms are ordered: by a column, either way, or (undefined) in the list's own order. */
+type TermSort = { key: 'term' | 'gloss' | 'found'; isDescending: boolean } | undefined;
+
+const SORTS: readonly { sort: TermSort; label: string }[] = [
+  { sort: undefined, label: STRINGS.sortListOrder },
+  { sort: { key: 'term', isDescending: false }, label: STRINGS.sortTermAscending },
+  { sort: { key: 'term', isDescending: true }, label: STRINGS.sortTermDescending },
+  { sort: { key: 'gloss', isDescending: false }, label: STRINGS.sortGlossAscending },
+  { sort: { key: 'gloss', isDescending: true }, label: STRINGS.sortGlossDescending },
+  { sort: { key: 'found', isDescending: false }, label: STRINGS.sortFoundAscending },
+  { sort: { key: 'found', isDescending: true }, label: STRINGS.sortFoundDescending },
+];
+
+const isSameSort = (a: TermSort, b: TermSort) =>
+  a?.key === b?.key && a?.isDescending === b?.isDescending;
+
+/**
+ * A table heading that sorts by its column: a click sorts ascending, then descending, then back to
+ * the list's order. The arrow shows the column's sort.
+ */
+function SortableHead({
+  label,
+  column,
+  sort,
+  onSort,
+  isLabelHidden = false,
+}: {
+  label: string;
+  column: NonNullable<TermSort>['key'];
+  sort: TermSort;
+  onSort: (sort: TermSort) => void;
+  isLabelHidden?: boolean;
+}) {
+  const isSorted = sort?.key === column;
+  let next: TermSort = { key: column, isDescending: false };
+  if (isSorted) next = sort.isDescending ? undefined : { key: column, isDescending: true };
+  let ariaSort: 'ascending' | 'descending' | undefined;
+  if (isSorted) ariaSort = sort.isDescending ? 'descending' : 'ascending';
+  let arrow: ReactNode;
+  if (isSorted)
+    arrow = sort.isDescending ? (
+      <ArrowDown className="tw:size-3" />
+    ) : (
+      <ArrowUp className="tw:size-3" />
+    );
+  return (
+    <TableHead
+      aria-sort={ariaSort}
+      className={`tw:h-8 tw:px-2 tw:text-muted-foreground ${isLabelHidden ? 'tw:w-[1%]' : ''}`}
+    >
+      <button
+        type="button"
+        title={fill(STRINGS.sortBy, { column: label })}
+        className="tw:inline-flex tw:items-center tw:gap-1 tw:rounded-sm tw:hover:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring"
+        onClick={() => onSort(next)}
+      >
+        <span className={isLabelHidden ? 'tw:sr-only' : ''}>{label}</span>
+        {arrow}
+      </button>
+    </TableHead>
+  );
+}
 
 const FIND_BY: readonly { id: FindById; label: string }[] = [
   { id: 'gloss', label: 'Gloss' },
@@ -393,6 +471,43 @@ export function Renderings({
   );
 }
 
+/** The comparative texts as the project and resource picker lists them, by short name. */
+const COMPARATIVE_ITEMS: UnifiedItem[] = COMPARATIVE_TEXTS.map((text) => ({
+  id: text.shortName,
+  shortName: text.shortName,
+  fullName: text.fullName,
+  language: text.language,
+  type: text.type === 'Project' ? 'Project' : 'ScriptureResource',
+  status: text.type === 'Project' ? 'installedProject' : 'installedResource',
+}));
+
+/**
+ * The comparative texts, picked straight from the project and resource picker: each one picked adds
+ * its "Renderings <short name>" column, in the order picked.
+ */
+function ComparativeTextsPicker({
+  chosen,
+  onChoose,
+}: {
+  chosen: readonly string[];
+  onChoose: (shortNames: readonly string[]) => void;
+}) {
+  return (
+    <UnifiedProjectPicker
+      items={COMPARATIVE_ITEMS}
+      kind="resources"
+      isUngrouped
+      selectedIds={chosen}
+      onChangeSelectedIds={onChoose}
+      placeholder={STRINGS.noComparative}
+      searchPlaceholder={STRINGS.searchComparative}
+      hasViewOptions={false}
+      buttonVariant="ghost"
+      buttonClassName="tw:h-6 tw:max-w-56 tw:min-w-0 tw:px-1 tw:text-xs tw:font-medium"
+    />
+  );
+}
+
 /** A comparative text's renderings of a term, or a dash when it has none. */
 function comparativeRenderings(text: ComparativeText, termId: string): string {
   const renderings = text.renderings[termId] ?? [];
@@ -533,31 +648,32 @@ function WideTermRow({
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
       } ${isCursor ? CURSOR_RING : ''}`}
     >
-      <TableCell className="tw:w-[1%] tw:px-2 tw:py-1.5 tw:text-center tw:align-top">
-        {found}
-      </TableCell>
-      {/* The term leads, with the project's renderings below it as in the narrow list. */}
-      <TableCell className="tw:px-2 tw:py-1.5 tw:align-top">
+      <TableCell className="tw:w-[1%] tw:px-2 tw:py-1 tw:text-center">{found}</TableCell>
+      {/* The term leads, then the project's renderings. */}
+      <TableCell className="tw:px-2 tw:py-1">
         <TermName
           term={term}
           isTransliterated={isTransliterated}
           className="tw:text-[14.5px] tw:font-semibold tw:whitespace-nowrap"
         />
-        <div className="tw:mt-0.5 tw:text-[13.5px] tw:leading-snug tw:break-words">
-          <Renderings renderings={renderings} isGuessed={isGuessed} />
-        </div>
       </TableCell>
-      <TableCell className="tw:px-2 tw:py-1.5 tw:align-top">
+      <TableCell className="tw:px-2 tw:py-1 tw:whitespace-pre">
+        {renderings.length ? (
+          <span className={isGuessed ? 'tw:text-muted-foreground tw:italic' : ''}>
+            {renderings.join('    ')}
+          </span>
+        ) : (
+          <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.noRenderingsYet}</span>
+        )}
+      </TableCell>
+      <TableCell className="tw:px-2 tw:py-1">
         {term.gloss}
         {isDefinitionShown && (
           <div className="tw:text-xs tw:text-muted-foreground">{term.definition}</div>
         )}
       </TableCell>
       {comparativeTexts.map((text) => (
-        <TableCell
-          key={text.shortName}
-          className="tw:px-2 tw:py-1.5 tw:align-top tw:text-muted-foreground"
-        >
+        <TableCell key={text.shortName} className="tw:px-2 tw:py-1 tw:text-muted-foreground">
           {comparativeRenderings(text, term.id)}
         </TableCell>
       ))}
@@ -641,6 +757,8 @@ export function BiblicalTermsPanel() {
   const [comparativeNames, setComparativeNames] = useState<readonly string[]>([]);
   const [isComparativeOpen, setIsComparativeOpen] = useState(false);
   const [isTransliterated, setIsTransliterated] = useState(false);
+  // Shared by the table's headings and the narrow list's sort menu.
+  const [sort, setSort] = useState<TermSort>(undefined);
   const [isDefinitionShown, setIsDefinitionShown] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const interfaceMode = useInterfaceMode();
@@ -689,13 +807,31 @@ export function BiblicalTermsPanel() {
     filters.range !== 'verse' || term.verses.includes(location.verse);
   // The term whose occurrences show stays listed, so a deny or an added rendering that takes it out
   // of the filter doesn't lose the user's place.
-  const shown = chapterTerms.filter(
+  const filteredTerms = chapterTerms.filter(
     (term) =>
       term.id === activeTermId ||
       (passesTermsFilter(term) &&
         passesRange(term) &&
         (!search || includes(findText(term, snap, findBy).toLowerCase(), search))),
   );
+  /** A term's value for the sort: its name as shown, its gloss, or its share found. */
+  const sortValue = (term: BiblicalTerm, key: NonNullable<TermSort>['key']): string | number => {
+    if (key === 'term') return isTransliterated ? term.transliteration : term.lemma;
+    if (key === 'gloss') return term.gloss;
+    const counts = countsOf(term);
+    return counts.all ? counts.ok / counts.all : 1;
+  };
+  const shown = sort
+    ? [...filteredTerms].sort((a, b) => {
+        const first = sortValue(a, sort.key);
+        const second = sortValue(b, sort.key);
+        const order =
+          typeof first === 'number' && typeof second === 'number'
+            ? first - second
+            : String(first).localeCompare(String(second));
+        return sort.isDescending ? -order : order;
+      })
+    : filteredTerms;
   const cursorTermId = shown.some((term) => term.id === cursorId) ? cursorId : undefined;
   const cursorTerm = chapterTerms.find((term) => term.id === cursorTermId);
   // The highlighted term's chapter and draft, for its occurrences.
@@ -779,6 +915,15 @@ export function BiblicalTermsPanel() {
     setCursorId(term.id);
     openTerm(term.id);
     listRef.current
+      ?.querySelector(`[data-term-id="${term.id}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  };
+  /** The full view's term steps: they move its selected term, whose occurrences show below. */
+  const stepFullScreenTerm = (by: 1 | -1) => {
+    const term = termAfter(by);
+    if (!term) return;
+    setCursorId(term.id);
+    fullScreenListRef.current
       ?.querySelector(`[data-term-id="${term.id}"]`)
       ?.scrollIntoView({ block: 'nearest' });
   };
@@ -990,6 +1135,8 @@ export function BiblicalTermsPanel() {
     </>
   );
 
+  const sortLabel = SORTS.find((option) => isSameSort(option.sort, sort))?.label ?? '';
+
   const renderTerms = (isInFullScreen: boolean) => {
     const asTable = isInFullScreen || isWide;
     const idPrefix = isInFullScreen ? 'biblical-terms-full-screen-row-' : 'biblical-terms-row-';
@@ -1026,19 +1173,15 @@ export function BiblicalTermsPanel() {
           search={filters.search}
           searchLabel={fill(STRINGS.find, { what: findByLabel })}
           onSearch={(value) => applyFilters({ search: value })}
-          // Previous and Next term: select the term and highlight its occurrences.
-          steps={
-            isInFullScreen
-              ? undefined
-              : termSteps.map((step) => ({
-                  label: step.label,
-                  icon: step.icon,
-                  isDisabled: !termAfter(step.by),
-                  disabledReason: step.disabledReason,
-                  onClick: () => stepTerm(step.by),
-                  shortcut: LIST_STEP_SHORTCUTS[step.by === 1 ? 'next' : 'previous'],
-                }))
-          }
+          // Previous and Next term: select the term; the tab also highlights its occurrences.
+          steps={termSteps.map((step) => ({
+            label: step.label,
+            icon: step.icon,
+            isDisabled: !termAfter(step.by),
+            disabledReason: step.disabledReason,
+            onClick: () => (isInFullScreen ? stepFullScreenTerm(step.by) : stepTerm(step.by)),
+            shortcut: LIST_STEP_SHORTCUTS[step.by === 1 ? 'next' : 'previous'],
+          }))}
           viewOptionsLabel={STRINGS.viewOptions}
           // Keep the words selected in the occurrences for Add rendering: a mouse-down on the
           // button would otherwise clear them first.
@@ -1053,13 +1196,18 @@ export function BiblicalTermsPanel() {
           }
           viewOptions={
             <>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <ListTree className="tw:size-4" />
-                  {STRINGS.listFilter}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent collisionPadding={8}>{listChoices}</DropdownMenuSubContent>
-              </DropdownMenuSub>
+              {/* The full view has the list beside its title and the comparative texts in this row. */}
+              {!isInFullScreen && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <ListTree className="tw:size-4" />
+                    {STRINGS.listFilter}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent collisionPadding={8}>
+                    {listChoices}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
               <EditFlyout>
                 <WithReason reason={snap.canUndo ? undefined : STRINGS.nothingToUndo}>
                   <DropdownMenuItem disabled={!snap.canUndo} onSelect={termsStore.undo}>
@@ -1080,9 +1228,11 @@ export function BiblicalTermsPanel() {
                   {STRINGS.fullScreen}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={() => setIsComparativeOpen(true)}>
-                {STRINGS.comparativeTexts}
-              </DropdownMenuItem>
+              {!isInFullScreen && (
+                <DropdownMenuItem onSelect={() => setIsComparativeOpen(true)}>
+                  {STRINGS.comparativeTexts}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
                   <TextSearch className="tw:size-4" />
@@ -1125,30 +1275,41 @@ export function BiblicalTermsPanel() {
           // The full view shows the comparative texts in use in its filter row.
           afterSearch={
             isInFullScreen && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:px-1 tw:text-xs tw:font-medium"
-                title={STRINGS.comparativeTexts}
-                onClick={() => setIsComparativeOpen(true)}
-              >
-                <span data-filter-value className="tw:truncate">
-                  {comparativeNames.length
-                    ? fill(STRINGS.comparativeValue, { names: comparativeNames.join(', ') })
-                    : STRINGS.noComparative}
-                </span>
-              </Button>
+              <ComparativeTextsPicker chosen={comparativeNames} onChoose={setComparativeNames} />
             )
           }
         />
         {!asTable && shown.length > 0 && (
-          <div
-            aria-hidden
-            className="tw:grid tw:shrink-0 tw:grid-cols-[52px_minmax(0,1fr)] tw:border-b tw:py-1 tw:ps-3 tw:pe-2.5 tw:text-[11.5px] tw:leading-snug tw:font-semibold tw:text-muted-foreground"
-          >
-            <span>{STRINGS.headFound}</span>
-            <span>{STRINGS.headTermGloss}</span>
-            <span className="tw:col-start-2">{STRINGS.headRenderings}</span>
+          <div className="tw:grid tw:shrink-0 tw:grid-cols-[52px_minmax(0,1fr)_auto] tw:border-b tw:py-1 tw:ps-3 tw:pe-1 tw:text-[11.5px] tw:leading-snug tw:font-semibold tw:text-muted-foreground">
+            <span aria-hidden>{STRINGS.headFound}</span>
+            <span aria-hidden>{STRINGS.headTermGloss}</span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={`tw:col-start-3 tw:row-span-2 tw:row-start-1 tw:size-6 tw:self-center ${sort ? 'tw:text-foreground' : ''}`}
+                  aria-label={fill(STRINGS.sort, { sort: sortLabel })}
+                  title={fill(STRINGS.sort, { sort: sortLabel })}
+                >
+                  <ArrowUpDown className="tw:size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent collisionPadding={8} align="end">
+                {SORTS.map((option) => (
+                  <FilterChoice
+                    key={option.label}
+                    isChecked={isSameSort(option.sort, sort)}
+                    onSelect={() => setSort(option.sort)}
+                  >
+                    {option.label}
+                  </FilterChoice>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <span aria-hidden className="tw:col-start-2">
+              {STRINGS.headRenderings}
+            </span>
           </div>
         )}
         {shown.length === 0 && (
@@ -1170,13 +1331,30 @@ export function BiblicalTermsPanel() {
             >
               <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
                 <tr className="tw:border-b">
-                  {/* The found marker's column is narrow and named for screen readers only. */}
-                  <TableHead className="tw:h-8 tw:w-[1%] tw:px-2">
-                    <span className="tw:sr-only">{STRINGS.headFound}</span>
+                  {/* The found marker's column is narrow, its heading named for screen readers. */}
+                  <SortableHead
+                    label={STRINGS.headFound}
+                    column="found"
+                    sort={sort}
+                    onSort={setSort}
+                    isLabelHidden
+                  />
+                  <SortableHead
+                    label={STRINGS.headTerm}
+                    column="term"
+                    sort={sort}
+                    onSort={setSort}
+                  />
+                  <TableHead className="tw:h-8 tw:px-2 tw:text-muted-foreground">
+                    {STRINGS.headRenderings}
                   </TableHead>
+                  <SortableHead
+                    label={STRINGS.headGloss}
+                    column="gloss"
+                    sort={sort}
+                    onSort={setSort}
+                  />
                   {[
-                    STRINGS.headTerm,
-                    STRINGS.headGloss,
                     ...comparativeTexts.map((text) =>
                       fill(STRINGS.headComparative, { name: text.shortName }),
                     ),

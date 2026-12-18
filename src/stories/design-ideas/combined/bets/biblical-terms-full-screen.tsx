@@ -16,7 +16,7 @@ import {
   ResizablePanelGroup,
 } from 'platform-bible-react';
 import { MessageSquarePlus, Pencil } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_CHAPTER, verseRef } from '../combined-text.data';
@@ -175,6 +175,9 @@ export function BiblicalTermsFullScreen({
     onChange: (value: OccurrenceScope) => void;
   };
 }) {
+  // The occurrences row's places for the occurrences' steps and summary, once they mount.
+  const [stepsSlot, setStepsSlot] = useState<HTMLElement | undefined>(undefined);
+  const [summarySlot, setSummarySlot] = useState<HTMLElement | undefined>(undefined);
   return (
     // Not modal, so the title bar above it stays usable; a non-modal dialog has no backdrop of its
     // own, so the blurred one covering the rest of the app is drawn here.
@@ -217,8 +220,15 @@ export function BiblicalTermsFullScreen({
                   <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col">
                     {/* The term, its actions centred, and the chapter | All toggle at the end. */}
                     <div className="tw:grid tw:min-h-10 tw:shrink-0 tw:grid-cols-[1fr_auto_1fr] tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1">
-                      <span className="tw:min-w-0 tw:truncate">
-                        <TermTitle termId={termId} />
+                      <span className="tw:flex tw:min-w-0 tw:items-baseline tw:gap-2">
+                        <span className="tw:min-w-0 tw:truncate">
+                          <TermTitle termId={termId} />
+                        </span>
+                        {/* The term's category and found count. */}
+                        <span
+                          ref={(element) => setSummarySlot(element ?? undefined)}
+                          className="tw:min-w-0 tw:shrink"
+                        />
                       </span>
                       <span className="tw:flex tw:items-center tw:gap-2">
                         <OccurrencesActions termId={termId} onAddRendering={onAddRendering} />
@@ -233,7 +243,12 @@ export function BiblicalTermsFullScreen({
                           {STRINGS.edit}
                         </Button>
                       </span>
-                      <span className="tw:flex tw:justify-end">
+                      <span className="tw:flex tw:items-center tw:justify-end tw:gap-2">
+                        {/* The occurrences' position, Previous and Next occurrence. */}
+                        <span
+                          ref={(element) => setStepsSlot(element ?? undefined)}
+                          className="tw:flex tw:items-center tw:gap-1"
+                        />
                         <ChapterScopeToggle
                           chapter={scope.chapter}
                           value={scope.value}
@@ -249,6 +264,8 @@ export function BiblicalTermsFullScreen({
                         isAllBooks={isAllBooks}
                         isWholeVerse
                         isReferenceBeside
+                        stepsContainer={stepsSlot}
+                        summaryContainer={summarySlot}
                       />
                     </div>
                   </div>

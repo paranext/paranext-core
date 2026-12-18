@@ -19,6 +19,8 @@ import {
 } from 'platform-bible-react';
 import { Ban, Check, CircleCheck, CircleX, Plus } from 'lucide-react';
 import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { BarStepButton } from '../combined-project-text.component';
 import { useCombinedEditor } from '../combined-editor.context';
 import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
@@ -63,6 +65,9 @@ const STRINGS = {
   noMissing: 'No missing renderings',
   summary: '{category} · {ok}/{all} found',
   summaryTooltip: '{ok} of {all} verses have a rendering or were denied',
+  previousOccurrence: 'Previous occurrence',
+  nextOccurrence: 'Next occurrence',
+  position: '{index} of {count}',
   notInChapter: '{gloss} does not occur in {ref} in the sample data.',
   deny: 'Deny',
   undoDenial: 'Undo denial',
@@ -279,8 +284,17 @@ export function BiblicalTermOccurrences({
   isAllBooks = false,
   isWholeVerse = false,
   isReferenceBeside = false,
+  stepsContainer,
+  summaryContainer,
 }: {
   termId: string;
+  /** Where to show the term's category and found count, in place of above the list. */
+  summaryContainer?: HTMLElement;
+  /**
+   * Where to show the occurrences' position with Previous and Next occurrence, as the editor's bar
+   * shows them for the highlight: the full view's occurrences row.
+   */
+  stepsContainer?: HTMLElement;
   /** Whether each occurrence's reference is in a column of its own, left of its verse. */
   isReferenceBeside?: boolean;
   /**
@@ -369,6 +383,48 @@ export function BiblicalTermOccurrences({
         ?.scrollIntoView({ block: 'nearest' });
   };
 
+  const summary = (
+    <p
+      title={fill(STRINGS.summaryTooltip, counts)}
+      className={`tw:m-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums ${summaryContainer ? 'tw:truncate' : 'tw:px-3'}`}
+    >
+      {fill(STRINGS.summary, { category: term.category, ...counts })}
+    </p>
+  );
+  // As the editor bar's steps: from none, Next takes the first and Previous the last; both wrap.
+  const stepOccurrence = (by: 1 | -1) => {
+    const count = occurrences.length;
+    if (count === 0) return;
+    let next = by > 0 ? 0 : count - 1;
+    if (currentIndex >= 0) next = (currentIndex + by + count) % count;
+    select(next, true);
+  };
+  const steps =
+    stepsContainer &&
+    occurrences.length > 0 &&
+    createPortal(
+      <>
+        <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+          {currentIndex >= 0
+            ? fill(STRINGS.position, { index: currentIndex + 1, count: occurrences.length })
+            : occurrences.length}
+        </span>
+        <BarStepButton
+          direction="previous"
+          label={STRINGS.previousOccurrence}
+          onClick={() => stepOccurrence(-1)}
+          labelClassName=""
+        />
+        <BarStepButton
+          direction="next"
+          label={STRINGS.nextOccurrence}
+          onClick={() => stepOccurrence(1)}
+          labelClassName=""
+        />
+      </>,
+      stepsContainer,
+    );
+
   const toggleDenied = (each: BiblicalTerm, verse: number, ref: string) => {
     const wasDenied = snap.denied.includes(`${each.id}:${verse}`);
     termsStore.toggleDenied(each.id, verse);
@@ -396,6 +452,7 @@ export function BiblicalTermOccurrences({
 
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:font-sans">
+      {steps}
       <div
         ref={listRef}
         role="listbox"
@@ -407,13 +464,11 @@ export function BiblicalTermOccurrences({
         onKeyDown={handleKeyDown}
         className="tw:group/occurrences tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
       >
-        <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-1 tw:px-3 tw:py-3">
-          <p
-            title={fill(STRINGS.summaryTooltip, counts)}
-            className="tw:m-0 tw:px-3 tw:text-xs tw:text-muted-foreground tw:tabular-nums"
-          >
-            {fill(STRINGS.summary, { category: term.category, ...counts })}
-          </p>
+        <div
+          className={`tw:mx-auto tw:max-w-[48rem] tw:px-3 ${isReferenceBeside ? 'tw:py-1' : 'tw:space-y-1 tw:py-3'}`}
+        >
+          {/* With a header to show it in (the full view's), the summary goes there. */}
+          {summaryContainer ? createPortal(summary, summaryContainer) : summary}
           {!isInShownChapter && (
             <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-sm tw:text-muted-foreground">
               {fill(STRINGS.notInChapter, {
@@ -455,7 +510,7 @@ export function BiblicalTermOccurrences({
                 )}
                 {status === 'found' ? (
                   <span
-                    className="tw:ms-auto tw:flex tw:size-7 tw:shrink-0 tw:items-center tw:justify-center"
+                    className={`tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:justify-center ${isReferenceBeside ? 'tw:size-6' : 'tw:size-7'}`}
                     role="img"
                     aria-label={STRINGS.found}
                     title={STRINGS.foundCantDeny}
@@ -466,7 +521,7 @@ export function BiblicalTermOccurrences({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="tw:ms-auto tw:h-7 tw:shrink-0 tw:px-2"
+                    className={`tw:ms-auto tw:shrink-0 tw:px-2 ${isReferenceBeside ? 'tw:h-6' : 'tw:h-7'}`}
                     aria-label={STRINGS[status]}
                     title={STRINGS[status]}
                     onClick={(event) => {
@@ -528,7 +583,7 @@ export function BiblicalTermOccurrences({
                         setNoteAnchor(isInThisVerse ? selectedVerseWords() : '');
                       }}
                       title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
-                      className={`tw:flex tw:cursor-pointer tw:rounded-lg tw:px-3 tw:py-2 ${isReferenceBeside ? 'tw:items-start tw:gap-3' : 'tw:flex-col tw:gap-0.5'} ${
+                      className={`tw:flex tw:cursor-pointer tw:rounded-lg tw:px-3 ${isReferenceBeside ? 'tw:items-start tw:gap-3 tw:py-0.5' : 'tw:flex-col tw:gap-0.5 tw:py-2'} ${
                         isCurrent
                           ? 'tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset'
                           : 'tw:hover:bg-muted/50'

@@ -200,19 +200,31 @@ export function FilterDropdown({ filter }: { filter: ToolFilter }) {
   );
 }
 
-/** The search field: applies what is typed after a pause, as one filter step. */
+/**
+ * The search field: applies what is typed after a pause, as one filter step. In a narrow row
+ * (`expandsOver`), a click or focus widens it over the row's other controls up to the buttons at
+ * its end; leaving it or Escape narrows it again, keeping what was typed.
+ */
 function SearchField({
   search,
   label,
   onSearch,
   ref,
+  expandsOver,
 }: {
   search: string;
   label: string;
   onSearch: (search: string) => void;
   ref?: Ref<HTMLDivElement>;
+  /** While the row is narrow: the width the expanded field leaves at the row's end. */
+  expandsOver?: () => number;
 }) {
   const [value, setValue] = useState(search);
+  const [endInset, setEndInset] = useState<number | undefined>(undefined);
+  const isExpanded = endInset !== undefined && !!expandsOver;
+  const expand = () => {
+    if (expandsOver && endInset === undefined) setEndInset(expandsOver());
+  };
   useEffect(() => setValue(search), [search]);
   useEffect(() => {
     if (value === search) return undefined;
@@ -222,16 +234,36 @@ function SearchField({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
-    <div ref={ref} className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
-      <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
-      <Input
-        className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
-        placeholder={label}
-        aria-label={label}
-        title={label}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
+    // The field keeps its place in the row while expanded, so the row's layout does not change.
+    <div ref={ref} className={`tw:min-w-24 tw:flex-1 tw:basis-24 ${isExpanded ? 'tw:h-8' : ''}`}>
+      <div
+        className={
+          isExpanded
+            ? 'tw:absolute tw:start-1 tw:top-1 tw:z-10 tw:animate-in tw:bg-background tw:duration-150 tw:fade-in-0'
+            : 'tw:relative'
+        }
+        style={isExpanded ? { insetInlineEnd: endInset } : undefined}
+      >
+        <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
+        <Input
+          className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
+          placeholder={label}
+          aria-label={label}
+          title={label}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onFocus={expand}
+          onClick={expand}
+          onBlur={() => setEndInset(undefined)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && isExpanded) {
+              event.preventDefault();
+              event.stopPropagation();
+              setEndInset(undefined);
+            }
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -253,6 +285,7 @@ function useStepsFit(isOn: boolean) {
   // eslint-disable-next-line no-null/no-null
   const searchRef = useRef<HTMLDivElement>(null);
   const [areStepsShown, setAreStepsShown] = useState(true);
+  const [isCut, setIsCut] = useState(false);
   // The arrows' width with the gap after them, as measured while they showed.
   const stepsWidth = useRef(0);
 
@@ -270,6 +303,7 @@ function useStepsFit(isOn: boolean) {
       0,
     );
     const slack = search.offsetWidth - (parseFloat(getComputedStyle(search).minWidth) || 0);
+    setIsCut(overflow > 0);
     setAreStepsShown((wereShown) => {
       if (wereShown) return overflow === 0;
       // A pixel to spare, so a fraction of rounding cannot flip it back and forth.
@@ -286,7 +320,14 @@ function useStepsFit(isOn: boolean) {
     return () => observer.disconnect();
   }, [isOn, measure]);
 
-  return { rowRef, stepsRef, searchRef, areStepsShown: !isOn || areStepsShown };
+  return {
+    rowRef,
+    stepsRef,
+    searchRef,
+    areStepsShown: !isOn || areStepsShown,
+    // Narrow: the arrows are hidden or the dropdowns cut.
+    isNarrow: isOn && (!areStepsShown || isCut),
+  };
 }
 
 // #endregion
@@ -330,12 +371,18 @@ export function ToolFilterBar({
   /** More compact controls after the search, styled as the filter and scope. */
   afterSearch?: ReactNode;
 }) {
-  const { rowRef, stepsRef, searchRef, areStepsShown } = useStepsFit(isOneRow);
+  const { rowRef, stepsRef, searchRef, areStepsShown, isNarrow } = useStepsFit(isOneRow);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const endButtonsRef = useRef<HTMLDivElement>(null);
+  // The expanded search leaves the expand and ⋮ buttons uncovered: their width, the row's padding
+  // and a gap.
+  const endInset = () => (endButtonsRef.current?.offsetWidth ?? 0) + 8;
   return (
     <>
       <div
         ref={rowRef}
-        className={`tw:flex tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:p-1 ${isOneRow ? 'tw:flex-nowrap' : 'tw:flex-wrap'}`}
+        className={`tw:relative tw:flex tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:p-1 ${isOneRow ? 'tw:flex-nowrap' : 'tw:flex-wrap'}`}
       >
         <div
           role="group"
@@ -348,7 +395,13 @@ export function ToolFilterBar({
           </span>
           <FilterDropdown filter={scope} />
         </div>
-        <SearchField ref={searchRef} search={search} label={searchLabel} onSearch={onSearch} />
+        <SearchField
+          ref={searchRef}
+          search={search}
+          label={searchLabel}
+          onSearch={onSearch}
+          expandsOver={isNarrow ? endInset : undefined}
+        />
         {afterSearch && (
           <div className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
             {afterSearch}
@@ -383,41 +436,43 @@ export function ToolFilterBar({
               ))}
             </div>
           )}
-          {expand && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="tw:size-7"
-              aria-label={expand.label}
-              title={expand.label}
-              onClick={expand.onClick}
-            >
-              <Maximize2 className="tw:size-4" />
-            </Button>
-          )}
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="tw:size-8"
-                    aria-label={viewOptionsLabel}
-                    onMouseDown={
-                      keepsSelectionOnViewOptions ? (event) => event.preventDefault() : undefined
-                    }
-                  >
-                    <EllipsisVertical />
-                  </Button>
-                </DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent>{viewOptionsLabel}</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent collisionPadding={8} align="end">
-              {viewOptions}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div ref={endButtonsRef} className="tw:flex tw:items-center tw:gap-1">
+            {expand && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="tw:size-7"
+                aria-label={expand.label}
+                title={expand.label}
+                onClick={expand.onClick}
+              >
+                <Maximize2 className="tw:size-4" />
+              </Button>
+            )}
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="tw:size-8"
+                      aria-label={viewOptionsLabel}
+                      onMouseDown={
+                        keepsSelectionOnViewOptions ? (event) => event.preventDefault() : undefined
+                      }
+                    >
+                      <EllipsisVertical />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>{viewOptionsLabel}</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent collisionPadding={8} align="end">
+                {viewOptions}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </div>
       {history.canGoBack && (

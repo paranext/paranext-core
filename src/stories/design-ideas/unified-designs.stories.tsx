@@ -3841,6 +3841,12 @@ export function UnifiedDesignsApp({
                                 })}
                                 inFlightIds={catalog.inFlightIds}
                                 buttonVariant="ghost"
+                                // A floor that keeps a short name and the chevron whole once the
+                                // name has dropped to it, so the reference control beside it gives
+                                // way instead. Above 100px, where the picker drops its chevron.
+                                buttonClassName={
+                                  isTitleBarProjectNameShrinking ? 'tw:min-w-26' : undefined
+                                }
                                 // With no project open the picker shows its own placeholder.
                                 renderTriggerLabel={
                                   isTitleBarProjectNameShrinking &&
