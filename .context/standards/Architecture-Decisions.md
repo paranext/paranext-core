@@ -8163,6 +8163,50 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   coverage) is expected to supersede the list; its rule must measure app-wide coverage, not only
   `%firstRun_`. Revisit when French is ready.
 
+## adr-old-punctuation-statuses-move-on-open: The Punctuation inventory keeps its statuses in Paratext 9's lists; statuses saved under its old names move across once, when the project opens
+
+- **Date:** 2026-12-18
+- **Status:** Accepted
+- **Context:** The Punctuation inventory saved the team's approvals as the project settings
+  `platformScripture.validPunctuation` and `platformScripture.invalidPunctuation`. `ProjectSettingsNames`
+  maps neither name, so Settings.xml stored them as they were, where neither the Punctuation check
+  nor Paratext 9 reads them: an approval never reached the check, or a Paratext 9 teammate after
+  Send/Receive. The inventory data provider's `getInventoryItemStatus` / `setInventoryItemStatus`
+  already read and write Paratext 9's `ValidPunctuation` / `InvalidPunctuation`. Projects that used
+  the inventory hold answers under the old names.
+- **Decision:**
+  - The Punctuation inventory reads its statuses through the inventory data provider and saves each
+    changed item with one keyed `setInventoryItemStatus` (`useInventoryItemStatuses`). An
+    `INVENTORY_TYPE_CONFIG` entry names `statusSettings` only for an inventory that still keeps its
+    statuses in project settings. The old settings, their validator and their strings are gone.
+  - `OldPunctuationStatuses.MoveToParatext9Lists` runs when `ParatextProjectDataProviderFactoryBase`
+    first creates a project's data provider. If the project holds either old setting, then inside
+    `SendReceiveWriteLock.EnterWrite` and in one save, it adds each old item that Paratext 9's
+    verse-text lists don't mention, keeps Paratext 9's status where both hold one, and removes the
+    old settings. A project without them is only read.
+  - If the move fails, because the project is syncing or Platform.Bible can't open it, the failure
+    is logged and the project opens. The old settings stay, and the move runs on the next open.
+- **Alternatives:**
+  - Mapping the old names to Paratext 9's in `ProjectSettingsNames`, as the Characters inventory's
+    settings are: each save would write the whole list read earlier, overwriting a change made
+    meanwhile in another window or by a teammate. Answers under the old names would still need
+    moving.
+  - Moving the answers from the web view: the check and Paratext 9 would not see them until someone
+    opened the inventory, and the old settings would have to stay contributed.
+  - Letting the old answer win a clash: Paratext 9's lists are what the check and Paratext 9
+    teammates already act on.
+  - Keeping the old settings after the move, with a marker that it ran: removing them is the marker,
+    and leaves nothing under the old names.
+- **Consequences:**
+  - Opening a project that holds the old settings writes its Settings.xml once, which reaches
+    teammates at the next Send/Receive. Opening any other project still writes nothing
+    (`ProjectOpenWritesNothingTests`).
+  - The move adds the project's always-valid punctuation to `ValidPunctuation`, as any save through
+    `setInventoryItemStatus` does.
+  - Remove `OldPunctuationStatuses` once no project is expected to hold the old names.
+  - The Characters, Repeated words and Markers inventories still keep their statuses in project
+    settings. Moving one of them to the data provider takes the same steps.
+
 ## adr-one-reference-scroll-hook-parameterized-by-verse-anchor: The Text Collection has one reference-scroll controller, parameterized by how a verse is found
 
 - **Date:** 2026-09-16
