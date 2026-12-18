@@ -52,6 +52,13 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { HighlightPanel } from '../combined-highlight-panel.component';
+import { useInterfaceMode } from '../combined-interface-mode';
+import { ChapterScopeToggle, OccurrencesHeading } from './exegetical-occurrences.component';
+import type { OccurrenceScope } from './exegetical-store';
+import {
+  WRAPPING_BAR_ACTION_LABEL_CLASS_NAME,
+  WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME,
+} from '../combined-project-text.component';
 import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-list-steps';
 import {
   EditFlyout,
@@ -84,7 +91,6 @@ import {
 } from './biblical-terms-data';
 import {
   BiblicalTermOccurrences,
-  AddRenderingButton,
   OccurrencesActions,
   filteredOccurrences,
   type OccurrenceFilter,
@@ -133,7 +139,9 @@ const STRINGS = {
   addComment: 'Add comment',
   editRenderingsTooltip: 'Edit renderings',
   barTitle: 'Biblical term:',
-  occurrencesHeading: 'Occurrences',
+  expandOccurrences: 'Expand the occurrences over the project text, with whole verses',
+  collapseOccurrences: 'Collapse the occurrences beside the project text',
+  expand: 'Expand Biblical terms',
   previousTerm: 'Previous term',
   nextTerm: 'Next term',
   firstTerm: 'This is the first term in the list',
@@ -263,17 +271,11 @@ type TermActionHandlers = {
 };
 
 /**
- * Add rendering, Edit and Comments for the open term, in the editor's bar: Add rendering takes the
- * words selected in a verse of the occurrences, and the comments button is filled in the primary
- * colour while the term has comments. The bar keeps the element it was given, so the buttons read
- * the term's comments and the tab's handlers when they render and are clicked.
+ * Edit and Comments for the open term, in the editor's bar; the comments button is filled in the
+ * primary colour while the term has comments. The bar fits their labels, Edit's first (its
+ * `WrappingMatchStepsBar`). The bar keeps the element it was given, so the buttons read the term's
+ * comments and the tab's handlers when they render and are clicked.
  */
-/**
- * A bar button's label: shown or hidden, leaving the icon, as the editor's bar fits it (its
- * `WrappingMatchStepsBar`).
- */
-const BAR_ACTION_LABEL_CLASS_NAME = 'tw:hidden tw:group-data-[action-labels=shown]/bar:inline';
-
 function TermActions({
   termId,
   handlersRef,
@@ -308,17 +310,12 @@ function TermActions({
         ) : (
           <MessageSquare />
         )}
-        <span className={BAR_ACTION_LABEL_CLASS_NAME}>{commentLabel}</span>
+        <span className={WRAPPING_BAR_ACTION_LABEL_CLASS_NAME}>{commentLabel}</span>
       </Button>
     </span>
   );
   return (
     <>
-      <AddRenderingButton
-        termId={term.id}
-        onAddRendering={(text) => handlersRef.current?.onEdit(term.id, text)}
-        labelClassName={BAR_ACTION_LABEL_CLASS_NAME}
-      />
       <Button
         variant="outline"
         size="sm"
@@ -328,7 +325,7 @@ function TermActions({
         onClick={() => handlersRef.current?.onEdit(term.id)}
       >
         <Pencil />
-        <span className={BAR_ACTION_LABEL_CLASS_NAME}>{STRINGS.edit}</span>
+        <span className={WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME}>{STRINGS.edit}</span>
       </Button>
       {comments}
     </>
@@ -591,6 +588,11 @@ export function BiblicalTermsPanel() {
   };
   const termActionsRef = useRef<TermActionHandlers | undefined>(undefined);
   const [occurrenceFilter, setOccurrenceFilter] = useState<OccurrenceFilter>('all');
+  // The occurrences' chapter or All books, as the occurrences panel's header toggles it.
+  const [occurrenceScope, setOccurrenceScope] = useState<OccurrenceScope>('chapter');
+  const isAcrossBooks = occurrenceScope === 'all';
+  // Whether the occurrences panel is expanded over the project text, with whole verses.
+  const [isOccurrencesExpanded, setIsOccurrencesExpanded] = useState(false);
   // The filters, with every filter before them to step back through.
   const {
     filter: filters,
@@ -608,6 +610,9 @@ export function BiblicalTermsPanel() {
   // All books lists every book's terms, one per lemma; a term's occurrences are its lemma's in every
   // book, in canonical order.
   const isAllBooks = filters.range === 'allBooks';
+  // Missing renderings lists the terms missing some: their occurrences toggle All | Missing.
+  const isMissingListed = filters.terms === 'missing';
+  const shownOccurrences: OccurrenceFilter = isMissingListed ? occurrenceFilter : 'all';
   let chapterTerms = termsInChapter(location.book, location.chapter);
   if (isBookRange) chapterTerms = bookTerms;
   if (isAllBooks) chapterTerms = termsInAllBooks();
@@ -619,6 +624,7 @@ export function BiblicalTermsPanel() {
   const [isTransliterated, setIsTransliterated] = useState(false);
   const [isDefinitionShown, setIsDefinitionShown] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const interfaceMode = useInterfaceMode();
   const commentSummaries = useCommentSummaries();
 
   const current = focus ?? takeover ?? highlight;
@@ -699,10 +705,10 @@ export function BiblicalTermsPanel() {
     /** A term's occurrences as matches; with All books each names its chapter. */
     const matchesOf = (each: BiblicalTerm) => {
       const { book, chapter } = termChapter(each);
-      const termVerses = isAllBooks ? draftOf(book, chapter) : versesOf(each);
-      return filteredOccurrences(snap, each, termVerses, occurrenceFilter).map((occurrence) => ({
+      const termVerses = isAcrossBooks ? draftOf(book, chapter) : versesOf(each);
+      return filteredOccurrences(snap, each, termVerses, shownOccurrences).map((occurrence) => ({
         verse: occurrence.verse,
-        ...(isAllBooks && { book, chapter }),
+        ...(isAcrossBooks && { book, chapter }),
         ...(occurrence.start !== undefined &&
           occurrence.end !== undefined && {
             text: (termVerses[occurrence.verse - 1] ?? '').slice(occurrence.start, occurrence.end),
@@ -711,14 +717,14 @@ export function BiblicalTermsPanel() {
       }));
     };
     let matches: HighlightMatch[] = [];
-    if (term && isAllBooks) matches = termCounterparts(term).flatMap(matchesOf);
+    if (term && isAcrossBooks) matches = termCounterparts(term).flatMap(matchesOf);
     else if (term && isSameChapter(termChapter(term), target)) matches = matchesOf(term);
     showHighlight({
       owner: BIBLICAL_TERMS_OWNER,
       cardId: termId,
       matches,
       // Genesis 1 is the editor's default chapter for a highlight; All books names each match's.
-      ...(isAllBooks || isSameChapter(target, { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER })
+      ...(isAcrossBooks || isSameChapter(target, { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER })
         ? {}
         : target),
       keepsEditorPlace,
@@ -777,7 +783,7 @@ export function BiblicalTermsPanel() {
   // An added rendering, a deny or an edited verse changes the occurrences: the highlight follows.
   const occurrenceKey = highlightedTerm
     ? JSON.stringify(
-        (isAllBooks ? termCounterparts(highlightedTerm) : [highlightedTerm]).map((each) =>
+        (isAcrossBooks ? termCounterparts(highlightedTerm) : [highlightedTerm]).map((each) =>
           termOccurrences(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
         ),
       )
@@ -787,24 +793,34 @@ export function BiblicalTermsPanel() {
     // Only a change in the occurrences calls for it; `openTerm` is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [occurrenceKey]);
+  // The All books range lists every book's terms, so its occurrences are every book's too; the
+  // other ranges show the chapter's until the header's toggle says All.
+  const shownRange = useRef(filters.range);
+  useEffect(() => {
+    const wasAllBooks = shownRange.current === 'allBooks';
+    shownRange.current = filters.range;
+    if (filters.range === 'allBooks') setOccurrenceScope('all');
+    else if (wasAllBooks) setOccurrenceScope('chapter');
+  }, [filters.range]);
   // Moving to another chapter or book, or changing the range, shows the open term's occurrences in
   // the chapter they now belong to: the same lemma's term there if it has one, else the term with
-  // none, so the list shows an empty state rather than another chapter's rows.
-  // All books shows the lemma's first term, across every book, wherever the editor moves.
+  // none, so the list shows an empty state rather than another chapter's rows. Across all books
+  // the occurrences are the lemma's in every book wherever the editor moves, under the listed term
+  // (with the All books range, the lemma's first).
   const highlightTarget = highlightedTerm ? targetChapter(highlightedTerm) : undefined;
   let highlightTargetKey = highlightTarget
     ? `${highlightTarget.book} ${highlightTarget.chapter}`
     : '';
-  if (isAllBooks) highlightTargetKey = 'allBooks';
-  const wasAllBooks = useRef(isAllBooks);
+  if (isAcrossBooks) highlightTargetKey = `allBooks ${filters.range}`;
+  const wasAcrossBooks = useRef(isAcrossBooks);
   useEffect(() => {
-    const isLeavingAllBooks = wasAllBooks.current && !isAllBooks;
-    wasAllBooks.current = isAllBooks;
+    const isLeavingAllBooks = wasAcrossBooks.current && !isAcrossBooks;
+    wasAcrossBooks.current = isAcrossBooks;
     if (!highlightedTerm || !highlight) return;
-    if (isAllBooks) {
-      const first = termCounterparts(highlightedTerm)[0];
-      setCursorId(first.id);
-      openTerm(first.id, undefined, true);
+    if (isAcrossBooks) {
+      const listed = isAllBooks ? termCounterparts(highlightedTerm)[0] : highlightedTerm;
+      setCursorId(listed.id);
+      openTerm(listed.id, undefined, true);
       return;
     }
     if (!highlightTarget) return;
@@ -824,14 +840,18 @@ export function BiblicalTermsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [highlightTargetKey]);
   // All or Missing changes which occurrences are matches: the highlight follows, from none selected.
-  const shownFilter = useRef(occurrenceFilter);
+  const shownFilter = useRef(shownOccurrences);
   useEffect(() => {
-    if (shownFilter.current === occurrenceFilter) return;
-    shownFilter.current = occurrenceFilter;
+    if (shownFilter.current === shownOccurrences) return;
+    shownFilter.current = shownOccurrences;
     if (highlightedTermId) openTerm(highlightedTermId);
     // Only a change of filter calls for it; `openTerm` is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [occurrenceFilter]);
+  }, [shownOccurrences]);
+  // Closing the occurrences collapses them, so they open again beside the text.
+  useEffect(() => {
+    if (!highlightedTermId) setIsOccurrencesExpanded(false);
+  }, [highlightedTermId]);
 
   const toggleTerm = (termId: string) => {
     setCursorId(termId);
@@ -986,6 +1006,12 @@ export function BiblicalTermsPanel() {
           keepsSelectionOnViewOptions
           // One row at any width: the up and down hide first, then the dropdowns truncate.
           isOneRow
+          // Simple's tab opens the same view in a dialog below the title bar.
+          expand={
+            !isInFullScreen && interfaceMode === 'simple'
+              ? { label: STRINGS.expand, onClick: () => setIsFullScreen(true) }
+              : undefined
+          }
           viewOptions={
             <>
               <DropdownMenuSub>
@@ -1162,24 +1188,42 @@ export function BiblicalTermsPanel() {
       {highlightedTermId && (
         <HighlightPanel
           title={
-            <span className="tw:flex tw:items-center tw:gap-3">
-              {STRINGS.occurrencesHeading}
-              <OccurrenceFilterToggle value={occurrenceFilter} onChange={setOccurrenceFilter} />
-            </span>
+            <OccurrencesHeading
+              toggle={
+                <ChapterScopeToggle
+                  chapter={highlightTarget ?? editorChapter}
+                  value={occurrenceScope}
+                  onChange={setOccurrenceScope}
+                />
+              }
+            />
           }
-          // Its only action is Approve guessed renderings: with no guesses, no actions row.
+          // All | Missing while the terms missing renderings are listed, and Approve guessed
+          // renderings while the term has guesses; with neither, no actions row.
           actions={
-            snap.guessedTermIds.includes(highlightedTermId) ? (
-              <OccurrencesActions termId={highlightedTermId} />
+            isMissingListed || snap.guessedTermIds.includes(highlightedTermId) ? (
+              <>
+                {isMissingListed && (
+                  <OccurrenceFilterToggle value={occurrenceFilter} onChange={setOccurrenceFilter} />
+                )}
+                <OccurrencesActions termId={highlightedTermId} />
+              </>
             ) : undefined
           }
           onClose={showProjectText}
+          expansion={{
+            isExpanded: isOccurrencesExpanded,
+            onToggle: () => setIsOccurrencesExpanded((wasExpanded) => !wasExpanded),
+            expandLabel: STRINGS.expandOccurrences,
+            collapseLabel: STRINGS.collapseOccurrences,
+          }}
         >
           <BiblicalTermOccurrences
             key={highlightedTermId}
             termId={highlightedTermId}
-            filter={occurrenceFilter}
-            isAllBooks={isAllBooks}
+            filter={shownOccurrences}
+            isAllBooks={isAcrossBooks}
+            isWholeVerse={isOccurrencesExpanded}
           />
         </HighlightPanel>
       )}
@@ -1194,7 +1238,7 @@ export function BiblicalTermsPanel() {
         onAddComment={() => cursorTerm && openTermComments(cursorTerm, true)}
         onEdit={() => cursorTermId && openEditRenderings(cursorTermId)}
         onAddRendering={(text) => cursorTermId && openEditRenderings(cursorTermId, text)}
-        isAllBooks={isAllBooks}
+        isAllBooks={isAcrossBooks}
       />
       <EditRenderingsDialog
         termId={editTermId}

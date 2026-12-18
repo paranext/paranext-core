@@ -335,11 +335,20 @@ export function OccurrenceList({
   );
 }
 
-/** The editor's chapter or All books: the occurrences the list shows. */
-export function ScopeToggle() {
-  const { occurrenceScope } = useExegeticalState();
-  const { location } = useCombinedEditor();
-  const chapter = { book: location.book, chapter: location.chapter };
+/**
+ * A chapter or All books, as an occurrences panel's header has it ("GEN 1 | All"): the occurrences
+ * its list shows. The Dictionary and Biblical terms both use it.
+ */
+export function ChapterScopeToggle({
+  chapter,
+  value,
+  onChange,
+}: {
+  /** The chapter the occurrences show in while it is chosen. */
+  chapter: ChapterKey;
+  value: OccurrenceScope;
+  onChange: (value: OccurrenceScope) => void;
+}) {
   return (
     <ToggleGroup
       type="single"
@@ -347,9 +356,9 @@ export function ScopeToggle() {
       variant="outline"
       aria-label={STRINGS.scope}
       className="tw:shrink-0"
-      value={occurrenceScope}
-      onValueChange={(value) => {
-        if (value === 'chapter' || value === 'all') setOccurrenceScope(value);
+      value={value}
+      onValueChange={(next) => {
+        if (next === 'chapter' || next === 'all') onChange(next);
       }}
     >
       <ToggleGroupItem
@@ -386,11 +395,29 @@ export function parseOccurrencesCardId(
  * sense listed shows in the editor's bar title and as the selected sense in the Dictionary tab.
  */
 export function OccurrencesHeader() {
+  return <OccurrencesHeading toggle={<ScopeToggle />} />;
+}
+
+/** The editor's chapter or All books: the occurrences the Dictionary's list shows. */
+function ScopeToggle() {
+  const { occurrenceScope } = useExegeticalState();
+  const { location } = useCombinedEditor();
+  return (
+    <ChapterScopeToggle
+      chapter={{ book: location.book, chapter: location.chapter }}
+      value={occurrenceScope}
+      onChange={setOccurrenceScope}
+    />
+  );
+}
+
+/** "Occurrences", with a toggle at the header's end. */
+export function OccurrencesHeading({ toggle }: { toggle: ReactNode }) {
   return (
     // At the panel's narrowest the heading truncates before the toggle does.
     <span className="tw:flex tw:items-center tw:justify-between tw:gap-2">
       <span className="tw:min-w-0 tw:truncate">{STRINGS.occurrences}</span>
-      <ScopeToggle />
+      {toggle}
     </span>
   );
 }

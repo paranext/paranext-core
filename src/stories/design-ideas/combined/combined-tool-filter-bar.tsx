@@ -27,7 +27,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { ArrowLeft, Check, ChevronDown, EllipsisVertical, Pencil, Search, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  EllipsisVertical,
+  Maximize2,
+  Pencil,
+  Search,
+  X,
+} from 'lucide-react';
 import {
   type ReactNode,
   type Ref,
@@ -293,6 +302,7 @@ export function ToolFilterBar({
   viewOptions,
   keepsSelectionOnViewOptions = false,
   isOneRow = false,
+  expand,
   history,
 }: {
   filter: ToolFilter;
@@ -312,6 +322,8 @@ export function ToolFilterBar({
    * scope truncate. Otherwise the filter and scope take a row of their own when narrow.
    */
   isOneRow?: boolean;
+  /** An expand button before the ⋮ menu, which opens the tool in a larger view. */
+  expand?: { label: string; onClick: () => void };
   history: { canGoBack: boolean; onBack: () => void; onCloseRow: () => void };
 }) {
   const { rowRef, stepsRef, searchRef, areStepsShown } = useStepsFit(isOneRow);
@@ -361,6 +373,18 @@ export function ToolFilterBar({
                 </span>
               ))}
             </div>
+          )}
+          {expand && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="tw:size-7"
+              aria-label={expand.label}
+              title={expand.label}
+              onClick={expand.onClick}
+            >
+              <Maximize2 className="tw:size-4" />
+            </Button>
           )}
           <DropdownMenu>
             <Tooltip>

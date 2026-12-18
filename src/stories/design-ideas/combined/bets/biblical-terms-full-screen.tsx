@@ -162,10 +162,13 @@ export function BiblicalTermsFullScreen({
   isAllBooks?: boolean;
 }) {
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    // Not modal, so the title bar above it stays usable: the dialog covers the rest of the app.
+    <Dialog modal={false} open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         className={`${FULL_APP_DIALOG_CLASS_NAME} tw:flex tw:flex-col tw:gap-0 tw:p-0`}
         overlayClassName={FULL_APP_DIALOG_OVERLAY_CLASS_NAME}
+        // A click on the title bar leaves it open; its ✕ and Escape close it.
+        onInteractOutside={(event) => event.preventDefault()}
       >
         <DialogHeader className="tw:border-b tw:px-4 tw:py-3 tw:pe-12">
           <DialogTitle>{STRINGS.title}</DialogTitle>

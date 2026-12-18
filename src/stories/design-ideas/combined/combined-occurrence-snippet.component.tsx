@@ -3,10 +3,11 @@
  * before and after the occurrence, which is marked, with "…" where the verse goes on.
  */
 
-/** Words before and after the occurrence. A word keeps the punctuation attached to it. */
+/**
+ * Words before and after the occurrence, unless a list asks for another number. A word keeps the
+ * punctuation attached to it.
+ */
 const WORDS_AROUND = 3;
-/** Words of a verse with no occurrence to mark, from its start. */
-const WORDS_WITHOUT_OCCURRENCE = 2 * WORDS_AROUND + 1;
 
 const ELLIPSIS = '…';
 
@@ -37,13 +38,17 @@ export function OccurrenceSnippet({
   text,
   start,
   end,
+  wordsAround = WORDS_AROUND,
 }: {
   text: string;
   start?: number;
   end?: number;
+  /** Words kept before and after the occurrence; without one, the verse's first words. */
+  wordsAround?: number;
 }) {
   if (start === undefined || end === undefined) {
-    const { kept, isCut } = firstWords(text, WORDS_WITHOUT_OCCURRENCE - 1);
+    // As many words as an occurrence with the words around it.
+    const { kept, isCut } = firstWords(text, 2 * wordsAround);
     return (
       <>
         {kept}
@@ -51,8 +56,8 @@ export function OccurrenceSnippet({
       </>
     );
   }
-  const before = lastWords(text.slice(0, start), WORDS_AROUND);
-  const after = firstWords(text.slice(end), WORDS_AROUND);
+  const before = lastWords(text.slice(0, start), wordsAround);
+  const after = firstWords(text.slice(end), wordsAround);
   return (
     <>
       {before.isCut && ELLIPSIS}

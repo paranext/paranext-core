@@ -110,18 +110,16 @@ export function TermTitle({ termId }: { termId: string }) {
 /**
  * Add rendering: takes the words selected in a verse of the occurrences and hands them to
  * `onAddRendering`, which opens Edit renderings with them added. Disabled, with the reason, until
- * words are selected. `labelClassName` lets the editor's bar hide the label while it is narrow.
+ * words are selected.
  */
 export function AddRenderingButton({
   termId,
   onAddRendering,
   variant,
-  labelClassName,
 }: {
   termId: string;
   onAddRendering: (text: string) => void;
   variant?: 'default' | 'outline';
-  labelClassName?: string;
 }) {
   const snap = useTermsStore();
   const text = snap.pendingRendering;
@@ -146,7 +144,7 @@ export function AddRenderingButton({
         onClick={add}
       >
         <Plus />
-        <span className={labelClassName}>{STRINGS.addRendering}</span>
+        {STRINGS.addRendering}
       </Button>
     </span>
   );
@@ -274,8 +272,14 @@ export function BiblicalTermOccurrences({
   canDrillIn = true,
   filter = 'all',
   isAllBooks = false,
+  isWholeVerse = false,
 }: {
   termId: string;
+  /**
+   * Whether each occurrence shows its whole verse, as while the list is expanded over the project
+   * text; otherwise a word before and after it.
+   */
+  isWholeVerse?: boolean;
   /**
    * Whether to list the term's lemma in every book with sample data, in canonical order under each
    * book's chapter, as the highlight's matches are with All books.
@@ -514,6 +518,7 @@ export function BiblicalTermOccurrences({
                             text={text}
                             start={occurrence.start}
                             end={occurrence.end}
+                            wordsAround={isWholeVerse ? Number.POSITIVE_INFINITY : 1}
                           />
                         )}
                       </p>

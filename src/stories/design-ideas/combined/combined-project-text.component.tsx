@@ -1153,12 +1153,12 @@ const WRAPPING_BAR_STEP_LABEL_CLASS_NAME = 'tw:hidden tw:group-data-[step-labels
 
 /**
  * The width an element takes on one line: a copy of it laid out beside it (out of sight, outside
- * its own subtree) with nothing in it wrapping, and its bar labels (`labels`, by a class they
- * carry) shown or hidden.
+ * its own subtree) with nothing in it wrapping, and each set of its bar labels (`labels`, by a
+ * class they carry) shown or hidden.
  */
 function oneLineWidth(
   element: HTMLElement,
-  labels?: { selector: string; isShown: boolean },
+  labels: readonly { selector: string; isShown: boolean }[] = [],
 ): number {
   const copy = element.cloneNode(true);
   const host = element.parentElement?.parentElement;
@@ -1167,10 +1167,11 @@ function oneLineWidth(
     part.style.whiteSpace = 'nowrap';
     part.style.flexWrap = 'nowrap';
   });
-  if (labels)
-    copy.querySelectorAll<HTMLElement>(labels.selector).forEach((label) => {
-      label.style.display = labels.isShown ? 'inline' : 'none';
-    });
+  labels.forEach(({ selector, isShown }) =>
+    copy.querySelectorAll<HTMLElement>(selector).forEach((label) => {
+      label.style.display = isShown ? 'inline' : 'none';
+    }),
+  );
   Object.assign(copy.style, {
     position: 'absolute',
     visibility: 'hidden',
@@ -1187,18 +1188,32 @@ function oneLineWidth(
 /** How a {@link WrappingMatchStepsBar} lays out: its rows, and which of its labels show. */
 type WrappingBarLayout = {
   isWrapped: boolean;
+  isFirstActionLabelShown: boolean;
   areActionLabelsShown: boolean;
   areStepLabelsShown: boolean;
 };
 
 /**
+ * The label of a {@link WrappingMatchStepsBar}'s first action, such as Biblical terms' Edit: it
+ * shows whenever there is room for it, before any other label.
+ */
+export const WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME =
+  'tw:hidden tw:group-data-[first-action-label=shown]/bar:inline';
+/** The labels of a {@link WrappingMatchStepsBar}'s other actions. */
+export const WRAPPING_BAR_ACTION_LABEL_CLASS_NAME =
+  'tw:hidden tw:group-data-[action-labels=shown]/bar:inline';
+
+/**
  * A bar stepping through its matches that gives its title the room to show on one line, in this
- * order as it narrows: one row with every label; one row with the actions and the steps icon-only;
- * the actions on a second row (under Previous and Next, at the bar's end) with their labels, and
- * Previous and Next keeping theirs where the first row has room; the second row icon-only. The
- * first that fits is used. Each layout's widths are measured from copies of the parts, never from
- * the layout shown, so the bar does not flip between layouts at a boundary. The actions' labels
- * carry `group-data-[action-labels=shown]/bar:inline`.
+ * order as it narrows: one row with every label; one row with only the first action's label; one
+ * row icon-only; the actions on a second row (under Previous and Next, at the bar's end) with their
+ * labels, then with only the first action's, then icon-only, and Previous and Next keeping theirs
+ * where the first row has room and the first action's label shows. The first that fits is used, so
+ * the first action's label is never hidden while another label shows. Each layout's widths are
+ * measured from copies of the parts, never from the layout shown, so the bar does not flip between
+ * layouts at a boundary. The first action's label carries
+ * {@link WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME}, the others'
+ * {@link WRAPPING_BAR_ACTION_LABEL_CLASS_NAME}.
  */
 function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight' }) {
   // React refs start as null until the element mounts.
@@ -1209,6 +1224,7 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
   const actionsRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<WrappingBarLayout>({
     isWrapped: false,
+    isFirstActionLabelShown: true,
     areActionLabelsShown: true,
     areStepLabelsShown: true,
   });
@@ -1216,6 +1232,7 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
     const element = barRef.current;
     const actions = actionsRef.current;
     if (!element || !actions) return undefined;
+    const firstActionLabel = '[class*="first-action-label=shown"]';
     const actionLabels = '[class*="action-labels=shown"]';
     const stepLabels = '[class*="step-labels=shown"]';
     const measure = () => {
@@ -1234,27 +1251,50 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
         .reduce((sum, part) => sum + part.getBoundingClientRect().width, 0);
       const titleWidth = title instanceof HTMLElement ? oneLineWidth(title) : 0;
       const stepsWidth = (isShown: boolean) =>
-        steps.reduce((sum, part) => sum + oneLineWidth(part, { selector: stepLabels, isShown }), 0);
+        steps.reduce(
+          (sum, part) => sum + oneLineWidth(part, [{ selector: stepLabels, isShown }]),
+          0,
+        );
       const hasActions = actions.children.length > 0;
-      const actionsWidth = (isShown: boolean) =>
-        hasActions ? oneLineWidth(actions, { selector: actionLabels, isShown }) : 0;
+      const actionsWidth = (isFirstShown: boolean, areOthersShown: boolean) =>
+        hasActions
+          ? oneLineWidth(actions, [
+              { selector: firstActionLabel, isShown: isFirstShown },
+              { selector: actionLabels, isShown: areOthersShown },
+            ])
+          : 0;
       const firstRow = (stepLabelsShown: boolean) =>
         fixed + (title ? titleWidth : 0) + stepsWidth(stepLabelsShown) + (parts.length - 1) * gap;
-      const oneRow = (labelsShown: boolean) =>
-        firstRow(labelsShown) + (hasActions ? actionsWidth(labelsShown) + gap : 0);
+      const oneRow = (isFirstShown: boolean, areOthersShown: boolean) =>
+        firstRow(areOthersShown) +
+        (hasActions ? actionsWidth(isFirstShown, areOthersShown) + gap : 0);
+      const layoutOf = (
+        isWrapped: boolean,
+        isFirstActionLabelShown: boolean,
+        areActionLabelsShown: boolean,
+        areStepLabelsShown: boolean,
+      ): WrappingBarLayout => ({
+        isWrapped,
+        isFirstActionLabelShown,
+        areActionLabelsShown,
+        areStepLabelsShown,
+      });
       let next: WrappingBarLayout;
-      if (oneRow(true) <= room)
-        next = { isWrapped: false, areActionLabelsShown: true, areStepLabelsShown: true };
-      else if (oneRow(false) <= room)
-        next = { isWrapped: false, areActionLabelsShown: false, areStepLabelsShown: false };
-      else
-        next = {
-          isWrapped: true,
-          areActionLabelsShown: actionsWidth(true) <= room,
-          areStepLabelsShown: firstRow(true) <= room,
-        };
+      if (oneRow(true, true) <= room) next = layoutOf(false, true, true, true);
+      else if (oneRow(true, false) <= room) next = layoutOf(false, true, false, false);
+      else if (oneRow(false, false) <= room) next = layoutOf(false, false, false, false);
+      else {
+        const isFirstShown = actionsWidth(true, false) <= room;
+        next = layoutOf(
+          true,
+          isFirstShown,
+          isFirstShown && actionsWidth(true, true) <= room,
+          isFirstShown && firstRow(true) <= room,
+        );
+      }
       setLayout((current) =>
         current.isWrapped === next.isWrapped &&
+        current.isFirstActionLabelShown === next.isFirstActionLabelShown &&
         current.areActionLabelsShown === next.areActionLabelsShown &&
         current.areStepLabelsShown === next.areStepLabelsShown
           ? current
@@ -1285,6 +1325,7 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
   return (
     <div
       ref={barRef}
+      data-first-action-label={layout.isFirstActionLabelShown ? 'shown' : 'hidden'}
       data-action-labels={layout.areActionLabelsShown ? 'shown' : 'hidden'}
       data-step-labels={layout.areStepLabelsShown ? 'shown' : 'hidden'}
       className={`tw:group/bar ${BAR_CLASS_NAME} ${isWrapped ? 'tw:flex-wrap' : ''}`}
@@ -1447,8 +1488,9 @@ function ProjectTextOrTakeover() {
             </div>
           )}
           <ReadOnlyBanner />
-          {/* The text, and beside it whatever list the highlight's owner shows of its matches. */}
-          <div className="tw:flex tw:min-h-0 tw:flex-1">
+          {/* The text, and beside it whatever list the highlight's owner shows of its matches; the
+              row contains the list when the list expands over the text. */}
+          <div className="tw:relative tw:flex tw:min-h-0 tw:flex-1">
             <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col">
               <ChapterWithFocus styles={styles} />
             </div>

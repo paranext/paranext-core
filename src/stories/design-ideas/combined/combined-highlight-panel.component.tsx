@@ -4,7 +4,7 @@
  * covering it.
  */
 import { Button } from 'platform-bible-react';
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { type PointerEvent, type ReactNode, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCombinedEditor } from './combined-editor.context';
@@ -43,6 +43,7 @@ export function HighlightPanel({
   title,
   actions,
   onClose,
+  expansion,
   children,
 }: {
   /** The heading in the panel's own bar. */
@@ -51,6 +52,16 @@ export function HighlightPanel({
   actions?: ReactNode;
   /** Ends the highlight, as Close in the editor's bar does: Escape in the panel calls it. */
   onClose: () => void;
+  /**
+   * A button on the panel's start edge, centred, that expands the panel over the project text and
+   * collapses it again; without it the panel only sits beside the text.
+   */
+  expansion?: {
+    isExpanded: boolean;
+    onToggle: () => void;
+    expandLabel: string;
+    collapseLabel: string;
+  };
   children: ReactNode;
 }) {
   const { highlightPanelSlot, isHighlightPanelClosed, setHighlightPanelClosed } =
@@ -85,26 +96,51 @@ export function HighlightPanel({
     grip.addEventListener('pointercancel', end);
   };
 
+  const isExpanded = !!expansion?.isExpanded;
+  const expansionLabel = isExpanded ? expansion?.collapseLabel : expansion?.expandLabel;
   return createPortal(
     // Escape anywhere in the panel closes it; the panel itself takes no input.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <aside
       data-highlight-panel
-      className="tw:relative tw:flex tw:animate-in tw:flex-col tw:border-l tw:bg-background tw:font-sans tw:text-sm tw:text-foreground tw:duration-200 tw:slide-in-from-right-8"
-      style={{ width }}
+      data-expanded={isExpanded || undefined}
+      // Expanded, it covers the text's row (the editor makes the row its containing block).
+      className={`tw:flex tw:animate-in tw:flex-col tw:border-l tw:bg-background tw:font-sans tw:text-sm tw:text-foreground tw:duration-200 tw:slide-in-from-right-8 ${isExpanded ? 'tw:absolute tw:inset-0 tw:z-20' : 'tw:relative'}`}
+      style={isExpanded ? undefined : { width }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
         onClose();
       }}
     >
-      {/* The panel's start edge: drag it to resize the panel. */}
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div
-        onPointerDown={startResize}
-        title={STRINGS.resize}
-        className="tw:absolute tw:inset-y-0 tw:left-0 tw:z-10 tw:w-2 tw:-translate-x-1 tw:cursor-col-resize tw:hover:bg-ring/30"
-      />
+      {!isExpanded && (
+        // The panel's start edge: drag it to resize the panel. A pointer drag has no keyboard
+        // equivalent here; the panel keeps a usable default width.
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+        <div
+          onPointerDown={startResize}
+          title={STRINGS.resize}
+          className="tw:absolute tw:inset-y-0 tw:left-0 tw:z-10 tw:w-2 tw:-translate-x-1 tw:cursor-col-resize tw:hover:bg-ring/30"
+        />
+      )}
+      {expansion && (
+        // Straddles the start edge beside the text; expanded, it sits just inside the edge.
+        <Button
+          variant="outline"
+          size="icon"
+          className={`tw:absolute tw:top-1/2 tw:left-0 tw:z-20 tw:size-6 tw:-translate-y-1/2 tw:rounded-full tw:bg-background tw:shadow-sm ${isExpanded ? 'tw:ms-1' : 'tw:-translate-x-1/2'}`}
+          aria-label={expansionLabel}
+          aria-expanded={isExpanded}
+          title={expansionLabel}
+          onClick={expansion.onToggle}
+        >
+          {isExpanded ? (
+            <ChevronRight className="tw:size-4" />
+          ) : (
+            <ChevronLeft className="tw:size-4" />
+          )}
+        </Button>
+      )}
       <div className="tw:flex tw:min-h-11 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1.5">
         <div className="tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium">{title}</div>
         <Button
