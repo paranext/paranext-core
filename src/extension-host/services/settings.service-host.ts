@@ -28,6 +28,7 @@ import {
 import { joinUriPaths } from '@node/utils/util';
 import * as nodeFS from '@node/services/node-file-system.service';
 import { isJsonRpcMethodNotFoundError } from '@shared/data/rpc.model';
+import { logger } from '@shared/services/logger.service';
 import { serializeRequestType } from '@shared/utils/util';
 import { LocalizedSettingsContributionInfo } from '@shared/utils/settings-document-combiner-base';
 import {
@@ -157,13 +158,34 @@ class SettingDataProviderEngine
     key: SettingName,
     newSetting: SettingTypes[SettingName],
   ): Promise<DataProviderUpdateInstructions<SettingDataTypes>> {
+    // TODO(PT-4957): temporary timing logs for the cold-start language-switch delay; remove before
+    // merging the fix.
+    const isLanguageSwitch = key === 'platform.interfaceLanguage';
+    const setStart = performance.now();
+    const elapsed = () => `${Math.round(performance.now() - setStart)}ms`;
+    if (isLanguageSwitch)
+      logger.info(
+        `[PT-4957 timing] ${new Date().toISOString()} extension host: set request received for ${JSON.stringify(newSetting)}`,
+      );
     try {
       if (!(await this.validateSetting(key, newSetting, await this.get(key))))
         throw new Error('validation failed');
+      if (isLanguageSwitch)
+        logger.info(
+          `[PT-4957 timing] ${new Date().toISOString()} extension host: value checked after ${elapsed()}`,
+        );
 
       this.settingsData[key] = newSetting;
       await writeSettingsDataToFile(this.settingsData);
+      if (isLanguageSwitch)
+        logger.info(
+          `[PT-4957 timing] ${new Date().toISOString()} extension host: settings file written after ${elapsed()}`,
+        );
     } catch (error) {
+      if (isLanguageSwitch)
+        logger.info(
+          `[PT-4957 timing] ${new Date().toISOString()} extension host: set failed after ${elapsed()}: ${getErrorMessage(error)}`,
+        );
       throw new Error(`Error setting value for key '${key}': ${getErrorMessage(error)}`);
     }
     return true;

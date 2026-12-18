@@ -328,6 +328,11 @@ class LocalizationDataProviderEngine
             this.#lastInterfaceLanguageSerialized = serialized;
             // Seed the baseline on the first emit; nothing is mounted to re-render at startup.
             if (isSeed) return;
+            // TODO(PT-4957): temporary timing log for the cold-start language-switch delay; remove
+            // before merging the fix.
+            logger.info(
+              `[PT-4957 timing] ${new Date().toISOString()} extension host: localization service heard the change to ${serialized}; telling string subscribers`,
+            );
             this.notifyUpdate(['LocalizedString', 'LocalizedStrings']);
           },
           { retrieveDataImmediately: true },

@@ -47,7 +47,7 @@ vi.mock('@renderer/hooks/papi-hooks', () => ({
 vi.mock('@shared/services/localization.service', () => ({
   localizationService: { dataProviderName: 'platform.localizationDataServiceDataProvider' },
 }));
-vi.mock('@shared/services/logger.service', () => ({ logger: { warn: vi.fn() } }));
+vi.mock('@shared/services/logger.service', () => ({ logger: { warn: vi.fn(), info: vi.fn() } }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 const offerRestart = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@renderer/services/interface-language-restart-prompt', () => ({

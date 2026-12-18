@@ -5,7 +5,7 @@ import { localizationService } from '@shared/services/localization.service';
 import { logger } from '@shared/services/logger.service';
 import { InterfaceLanguagePicker, type LanguageInfo } from 'platform-bible-react';
 import { getErrorMessage, isPlatformError, LocalizeKey } from 'platform-bible-utils';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 import { FirstRunStepProps } from '../first-run-step-props.model';
 import { WizardStepHeading } from '../wizard-step-heading.component';
@@ -20,6 +20,16 @@ const KEYS: LocalizeKey[] = [
 ];
 
 const ENGLISH_FALLBACK_LANGUAGES: Record<string, LanguageInfo> = { en: { autonym: 'English' } };
+
+// TODO(PT-4957): temporary timing logs for the cold-start language-switch delay; remove before
+// merging the fix.
+function logLanguageSwitchTiming(clickTime: number | undefined, message: string) {
+  const sinceClick =
+    clickTime === undefined
+      ? ''
+      : ` ${Math.round(performance.now() - clickTime)}ms after the click`;
+  logger.info(`[PT-4957 timing] ${new Date().toISOString()} wizard: ${message}${sinceClick}`);
+}
 
 /**
  * First-run wizard step: choose the interface language. Lists the offered interface languages whose
@@ -38,6 +48,19 @@ export function LanguageStep({ setCanProceed }: FirstRunStepProps) {
       ? ['en']
       : interfaceLanguage;
   const primaryLanguage = safeInterfaceLanguage[0] ?? 'en';
+
+  // TODO(PT-4957): temporary timing logs; remove before merging the fix.
+  const clickTimeRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    logLanguageSwitchTiming(
+      clickTimeRef.current,
+      `interface language setting is now '${primaryLanguage}'`,
+    );
+  }, [primaryLanguage]);
+  const titleString = strings['%firstRun_language_title%'];
+  useEffect(() => {
+    logLanguageSwitchTiming(clickTimeRef.current, `step title text is now '${titleString}'`);
+  }, [titleString]);
 
   const [setupLanguagesPossiblyError, , isLoading] = useData(
     localizationService.dataProviderName,
@@ -61,6 +84,8 @@ export function LanguageStep({ setCanProceed }: FirstRunStepProps) {
 
   const handleChange = (tag: string) => {
     if (tag === primaryLanguage) return;
+    clickTimeRef.current = performance.now();
+    logLanguageSwitchTiming(undefined, `clicked '${tag}' (current '${primaryLanguage}')`);
     // A missing setter is a real runtime state, not a type formality — `useSetting` has no setter
     // while the subscription is throttled — and this step gates first-run progress, so surface it
     // the same way a rejected write is surfaced rather than leaving the picker silently inert.
@@ -69,12 +94,14 @@ export function LanguageStep({ setCanProceed }: FirstRunStepProps) {
       toast.error(strings['%firstRun_language_setFailed%']);
       return;
     }
-    setInterfaceLanguage(switchInterfaceLanguage(safeInterfaceLanguage, tag)).catch(
-      (e: unknown) => {
+    const clickTime = clickTimeRef.current;
+    setInterfaceLanguage(switchInterfaceLanguage(safeInterfaceLanguage, tag))
+      .then(() => logLanguageSwitchTiming(clickTime, 'save request answered'))
+      .catch((e: unknown) => {
+        logLanguageSwitchTiming(clickTime, `save request failed: ${getErrorMessage(e)}`);
         logger.warn(`LanguageStep: failed to set interface language: ${getErrorMessage(e)}`);
         toast.error(strings['%firstRun_language_setFailed%']);
-      },
-    );
+      });
   };
 
   return (
