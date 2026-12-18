@@ -116,6 +116,12 @@ export type EditorBar = {
   title: ReactNode;
   /** Optional controls after the title, before Previous and Next. */
   actions?: ReactNode;
+  /**
+   * When the bar's title on one line and its controls do not fit on one row, the actions go to a
+   * second row, under Previous and Next at its end. Only a bar that steps through its matches has
+   * it.
+   */
+  areActionsWrapped?: boolean;
   /** The bar's main action, such as Replace: a primary button in the bar's centre. */
   center?: ReactNode;
   /** Where the selection is, such as "2 of 30", right before Previous and Next. */

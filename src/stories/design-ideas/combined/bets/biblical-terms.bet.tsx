@@ -18,7 +18,7 @@ export const biblicalTermsBet: CombinedBet = {
     'Comparative texts…, Find by (gloss, Hebrew/Greek term, transliteration or renderings), ' +
     'Transliterate terms and Show definition. Full screen opens the terms table in a window-sized ' +
     'dialog, with the selected term’s occurrences below it and its rendering comments beside them. Comparative texts… opens Select Texts; each text ' +
-    'chosen (NIV, WEB, HNF2) adds a “Renderings <name>” column. Click a term (or use the arrow ' +
+    'chosen (NIV, WEB, HPB-BT) adds a “Renderings <name>” column. Click a term (or use the arrow ' +
     'keys and Enter) to highlight its occurrences in the project text, every verse that has ' +
     'one undimmed, with “Biblical term: <term>”, Comments, Edit and Previous and Next ' +
     'occurrence (“3 of 30”) in the bar above the text, and to list them, one row per occurrence, in a panel beside the text. The ↑ ↓ ' +

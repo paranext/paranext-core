@@ -24,6 +24,7 @@ import type {
 } from '../platform/current-app-shell';
 import {
   type ProjectEditorMenu,
+  type RenamedItems,
   TextCollectionOptionsContext,
   UnifiedDesignsApp,
 } from './unified-designs.stories';
@@ -55,7 +56,11 @@ import { autoUpdateBet } from './combined/bets/auto-update.bet';
 import { ClosedDesktop } from './combined/bets/auto-update-overlay';
 import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store';
 import { getItemBookIds } from './combined/combined-project-books';
-import { bookInfo, SCRIPTURE_BOUNDS } from './combined/combined-text.data';
+import {
+  bookInfo,
+  COMBINED_PROJECT_SHORT_NAME,
+  SCRIPTURE_BOUNDS,
+} from './combined/combined-text.data';
 import { canEditChapter } from './combined/combined-chapter-editing';
 import {
   setHistoryFavorites,
@@ -69,6 +74,19 @@ import { ProjectPlanBadge } from './combined/bets/verse-overview-plan-dialog';
 
 /** The Text collection's View Options button is a ⋮, as the story's other view options menus are. */
 const TEXT_COLLECTION_OPTIONS = { isViewOptionsEllipsis: true };
+
+/**
+ * The sample project's text is in Hawaiʻi Pidgin (see `combined-text.data.ts`), so the project and
+ * its back translation are named for it; the shared sample's catalog ids stay as they are.
+ */
+const COMBINED_PROJECT_NAMES: RenamedItems = {
+  'p-nnb': {
+    shortName: COMBINED_PROJECT_SHORT_NAME,
+    fullName: 'Hawaiʻi Pidgin Bible — Working Draft',
+    language: 'Hawaiʻi Pidgin',
+  },
+  'p-nnb-bt': { shortName: 'HPB-BT', fullName: 'Hawaiʻi Pidgin Bible — Back Translation' },
+};
 
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
@@ -342,6 +360,7 @@ function ConnectedUnifiedDesignsApp({
         {!isClosed && (
           <UnifiedDesignsApp
             {...unifiedProps}
+            renamedItems={COMBINED_PROJECT_NAMES}
             projectEditorBody={<CombinedProjectText />}
             extraMainMenuItems={mainMenuItems}
             onMainMenuCommand={dispatchMainMenuCommand}
@@ -357,7 +376,7 @@ function ConnectedUnifiedDesignsApp({
             // The strip's OS choice frames the title bar with that system's window buttons.
             windowControlsOs={windowOs}
             onWindowClose={handleWindowClose}
-            // The reference control lists the project's books: NNB has only Genesis, Exodus and John.
+            // The reference control lists the project's books: HPB has only Genesis, Exodus and John.
             getItemBookIds={getItemBookIds}
             // Only an administrator may edit the team layout.
             isTeamLayoutEditable={role === 'administrator'}
@@ -448,6 +467,7 @@ export const FirstUse: Story = {
   beforeEach: firstUseBeforeEach,
   render: () => (
     <FirstUseExperience
+      renamedItems={COMBINED_PROJECT_NAMES}
       renderApp={({ firstRun, startTour }) => (
         <CombinedDesignsApp
           firstRun={firstRun}

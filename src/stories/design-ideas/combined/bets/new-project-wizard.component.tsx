@@ -215,7 +215,7 @@ const PROJECT_TYPES = [
 ];
 
 /** The projects and resources on this computer, as the window's project lists show them. */
-const SHORT_NAMES_ON_THIS_COMPUTER = ['HNF', 'NNB', 'MYDRAFT', 'TPTS', 'ESV', 'NIV11'];
+const SHORT_NAMES_ON_THIS_COMPUTER = ['HNF', 'HPB', 'MYDRAFT', 'TPTS', 'ESV', 'NIV11'];
 
 const ENCODINGS = ['65001 (UTF-8)', '1252 (Western European)'];
 const NORMALIZATIONS = ['Composed characters (NFC)', 'Decomposed characters (NFD)'];

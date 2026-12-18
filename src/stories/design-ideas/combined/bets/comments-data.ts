@@ -8,7 +8,7 @@
  */
 import type { DesignOption } from '../combined-design-options';
 import type { EditorLocation } from '../combined-editor.context';
-import { COMBINED_BOOK, DRAFT_GENESIS_1 } from '../combined-text.data';
+import { COMBINED_BOOK, COMBINED_PROJECT_SHORT_NAME, DRAFT_GENESIS_1 } from '../combined-text.data';
 
 export type TagIconName =
   | 'flag'
@@ -115,7 +115,7 @@ export const ME = 'Saroj';
  */
 export const SEND_RECEIVE = 'Send/Receive';
 export const TEAM = 'Team';
-export const PROJECT = 'HNF';
+export const PROJECT = COMBINED_PROJECT_SHORT_NAME;
 const USERS = ['Anna', 'Daniel', 'Mei', ME];
 /** Everyone a comment can be assigned to; the empty string is "unassigned". */
 export const ASSIGNEES = [...USERS, TEAM, ''];

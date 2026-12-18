@@ -223,8 +223,8 @@ export const COMPARATIVE_TEXTS: readonly ComparativeText[] = [
     },
   },
   {
-    shortName: 'HNF2',
-    fullName: 'HNF back translation',
+    shortName: 'HPB-BT',
+    fullName: 'Hawaiʻi Pidgin Bible — Back Translation',
     type: 'Project',
     language: 'English',
     renderings: {

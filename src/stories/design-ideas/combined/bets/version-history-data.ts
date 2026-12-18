@@ -12,10 +12,11 @@ import {
   DRAFT_GENESIS_1,
   GENESIS_VERSE_COUNTS,
   otherDraftedChapter,
+  COMBINED_PROJECT_SHORT_NAME,
 } from '../combined-text.data';
 
 /** The project's short name, as the window's project picker shows it. */
-export const PROJECT_SHORT_NAME = 'HNF';
+export const PROJECT_SHORT_NAME = COMBINED_PROJECT_SHORT_NAME;
 
 /** Each team member's colour dot in the history list. */
 export const PERSON_COLORS: Record<string, string> = {

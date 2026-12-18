@@ -7,10 +7,14 @@
  * log leaves out (the Basic tab, the Printers tab, the cover wizard, the Strong's index,
  * Transcelerator, custom scripts, the Help tab's tools and the Select font steps).
  */
-import { COMBINED_BOOK_NAME, GENESIS_VERSE_COUNTS } from '../combined-text.data';
+import {
+  COMBINED_BOOK_NAME,
+  COMBINED_PROJECT_SHORT_NAME,
+  GENESIS_VERSE_COUNTS,
+} from '../combined-text.data';
 
 /** The project's short name, as the dialog's title and the PDF's file name show it. */
-export const PRINT_PROJECT_SHORT_NAME = 'HNF';
+export const PRINT_PROJECT_SHORT_NAME = COMBINED_PROJECT_SHORT_NAME;
 
 /** View levels, from fewest settings shown to all of them. */
 export type ViewLevel = 2 | 4 | 5 | 6;

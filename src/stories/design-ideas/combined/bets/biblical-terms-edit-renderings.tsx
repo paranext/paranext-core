@@ -36,8 +36,9 @@ import {
   termsStore,
   useTermsStore,
 } from './biblical-terms-data';
+import { COMBINED_PROJECT_SHORT_NAME } from '../combined-text.data';
 
-const PROJECT_NAME = 'HNF';
+const PROJECT_NAME = COMBINED_PROJECT_SHORT_NAME;
 
 const STRINGS = {
   title: 'Edit renderings: {project}',

@@ -728,6 +728,7 @@ export function BiblicalTermsPanel() {
         </span>
       ),
       actions: <TermActions termId={termId} handlersRef={termActionsRef} />,
+      areActionsWrapped: true,
       openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
       // As the Dictionary's: the text reads normally until an occurrence is selected.
       isUndimmedUntilSelected: true,

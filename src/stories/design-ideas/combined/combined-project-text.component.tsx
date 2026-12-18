@@ -1136,6 +1136,111 @@ function MatchSteps() {
   );
 }
 
+/**
+ * The width an element's content takes on one line: a copy of it laid out beside it (out of sight,
+ * outside its own subtree) with nothing in it wrapping.
+ */
+function oneLineWidth(element: HTMLElement): number {
+  const copy = element.cloneNode(true);
+  const host = element.parentElement?.parentElement;
+  if (!(copy instanceof HTMLElement) || !host) return element.getBoundingClientRect().width;
+  [copy, ...copy.querySelectorAll<HTMLElement>('*')].forEach((part) => {
+    part.style.whiteSpace = 'nowrap';
+    part.style.flexWrap = 'nowrap';
+  });
+  Object.assign(copy.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    width: 'max-content',
+    left: '0',
+    top: '0',
+  });
+  host.appendChild(copy);
+  const { width } = copy.getBoundingClientRect();
+  copy.remove();
+  return width;
+}
+
+/**
+ * A bar stepping through its matches whose actions go to a second row, under Previous and Next at
+ * the bar's end, only when the bar's controls and its title on one line do not fit on one row. What
+ * one row needs is measured from the parts' natural widths, never from the layout shown, so the bar
+ * does not flip between one and two rows at the boundary.
+ */
+function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight' }) {
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const barRef = useRef<HTMLDivElement>(null);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [isWrapped, setIsWrapped] = useState(false);
+  useLayoutEffect(() => {
+    const element = barRef.current;
+    const actions = actionsRef.current;
+    if (!element || !actions) return undefined;
+    const measure = () => {
+      const style = getComputedStyle(element);
+      const gap = parseFloat(style.columnGap) || 0;
+      const room =
+        element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const actionItems = [...actions.children].filter(
+        (child): child is HTMLElement =>
+          child instanceof HTMLElement && child.getClientRects().length > 0,
+      );
+      const actionsWidth =
+        actionItems.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0) +
+        Math.max(0, actionItems.length - 1) *
+          (parseFloat(getComputedStyle(actions).columnGap) || 0);
+      const parts = [...element.children].filter(
+        (child): child is HTMLElement =>
+          child instanceof HTMLElement && child !== actions && child.getClientRects().length > 0,
+      );
+      const title = actions.previousElementSibling;
+      const partsWidth = parts.reduce(
+        (sum, part) =>
+          sum + (part === title ? oneLineWidth(part) : part.getBoundingClientRect().width),
+        0,
+      );
+      const items = parts.length + (actionItems.length > 0 ? 1 : 0);
+      const needed = partsWidth + actionsWidth + Math.max(0, items - 1) * gap;
+      setIsWrapped(needed > room + 0.5);
+    };
+    // The bar's width, and each part's: a label that shows or hides, or a font arriving, changes
+    // what one row needs. Parts already watched are not watched twice.
+    const resizeObserver = new ResizeObserver(measure);
+    const watch = () =>
+      [element, ...element.children, ...actions.children].forEach((part) =>
+        resizeObserver.observe(part),
+      );
+    watch();
+    measure();
+    // A new term or its count changes the parts.
+    const mutationObserver = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+    mutationObserver.observe(element, { childList: true, characterData: true, subtree: true });
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+    };
+  }, []);
+  return (
+    <div ref={barRef} className={`${BAR_CLASS_NAME} ${isWrapped ? 'tw:flex-wrap' : ''}`}>
+      <BarEndButton ends={ends} />
+      <BarTitle bar={bar} />
+      <div
+        ref={actionsRef}
+        className={`tw:flex tw:items-center tw:gap-2 ${isWrapped ? 'tw:order-last tw:basis-full tw:justify-end' : 'tw:shrink-0'}`}
+      >
+        {bar.actions}
+      </div>
+      <MatchSteps />
+    </div>
+  );
+}
+
 function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highlight' }) {
   const { highlight } = useCombinedEditor();
   if (bar.variant === 'history')
@@ -1151,6 +1256,8 @@ function TakeoverBar({ bar, ends }: { bar: EditorBar; ends: 'takeover' | 'highli
         {bar.title}
       </header>
     );
+  if (ends === 'highlight' && highlight?.stepsThroughMatches && bar.areActionsWrapped)
+    return <WrappingMatchStepsBar bar={bar} ends={ends} />;
   if (ends === 'highlight' && highlight?.stepsThroughMatches)
     return (
       <div className={BAR_CLASS_NAME}>

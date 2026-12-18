@@ -2343,8 +2343,27 @@ const PARATEXT_9_IMPORTABLE = [
   },
 ] as const;
 
+/** A catalog item's new names: see `UnifiedDesignsApp`'s `renamedItems`. */
+export type RenamedItems = Readonly<
+  Record<string, Partial<Pick<UnifiedItem, 'shortName' | 'fullName' | 'language'>>>
+>;
+
+function withRenames(catalog: readonly UnifiedItem[], renamedItems: RenamedItems): UnifiedItem[] {
+  return catalog.map((item) =>
+    renamedItems[item.id] ? { ...item, ...renamedItems[item.id] } : item,
+  );
+}
+
 /** Paratext ▸ Import from Paratext 9…: what Paratext 9 has on this computer, to copy across. */
-function ImportFromParatext9Dialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function ImportFromParatext9Dialog({
+  open,
+  onClose,
+  renamedItems = {},
+}: {
+  open: boolean;
+  onClose: () => void;
+  renamedItems?: RenamedItems;
+}) {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set(PARATEXT_9_IMPORTABLE.map((item) => item.id)),
   );
@@ -2365,29 +2384,33 @@ function ImportFromParatext9Dialog({ open, onClose }: { open: boolean; onClose: 
         {/* `min-w-0` lets the list shrink to the dialog, so long names truncate instead of widening
             the dialog's grid past its edge (and the footer's buttons with it). */}
         <ul className="tw:flex tw:min-w-0 tw:flex-col tw:rounded-lg tw:border tw:p-2">
-          {PARATEXT_9_IMPORTABLE.map((item) => (
-            <li key={item.id}>
-              <label
-                htmlFor={`import-p9-${item.id}`}
-                className="tw:flex tw:cursor-pointer tw:items-center tw:gap-2.5 tw:rounded-sm tw:px-1 tw:py-1 tw:text-sm tw:hover:bg-accent"
-              >
-                <Checkbox
-                  id={`import-p9-${item.id}`}
-                  checked={selectedIds.has(item.id)}
-                  onCheckedChange={() => toggle(item.id)}
-                />
-                {item.kind === 'project' ? (
-                  <Paratext9Logo size={16} />
-                ) : (
-                  <BookOpen size={15} className="tw:shrink-0" aria-hidden />
-                )}
-                <span className="tw:w-20 tw:shrink-0 tw:font-medium">{item.shortName}</span>
-                <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-muted-foreground">
-                  {item.fullName}
-                </span>
-              </label>
-            </li>
-          ))}
+          {PARATEXT_9_IMPORTABLE.map((importable) => {
+            // Paratext 9's copy of a catalog project has the catalog id without its `p-`.
+            const item = { ...importable, ...renamedItems[`p-${importable.id}`] };
+            return (
+              <li key={item.id}>
+                <label
+                  htmlFor={`import-p9-${item.id}`}
+                  className="tw:flex tw:cursor-pointer tw:items-center tw:gap-2.5 tw:rounded-sm tw:px-1 tw:py-1 tw:text-sm tw:hover:bg-accent"
+                >
+                  <Checkbox
+                    id={`import-p9-${item.id}`}
+                    checked={selectedIds.has(item.id)}
+                    onCheckedChange={() => toggle(item.id)}
+                  />
+                  {item.kind === 'project' ? (
+                    <Paratext9Logo size={16} />
+                  ) : (
+                    <BookOpen size={15} className="tw:shrink-0" aria-hidden />
+                  )}
+                  <span className="tw:w-20 tw:shrink-0 tw:font-medium">{item.shortName}</span>
+                  <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-muted-foreground">
+                    {item.fullName}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
         </ul>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -2424,6 +2447,11 @@ type UnifiedDesignsAppProps = {
   startTour?: boolean;
   /** The project the window opens on, unless first-run setup says otherwise. Defaults to NNB. */
   initialProjectId?: string;
+  /**
+   * New names for catalog items, by item id, for a story whose sample project is in another
+   * language than the shared sample's. Paratext 9's copy in Import from Paratext 9 follows them.
+   */
+  renamedItems?: RenamedItems;
   /** The project the window opens on starts with no texts chosen, whatever the sample says. */
   isInitialProjectEmpty?: boolean;
   /**
@@ -2673,6 +2701,7 @@ export function UnifiedDesignsApp({
   modelTextNaming = 'baseModel',
   startTour = false,
   initialProjectId = 'p-nnb',
+  renamedItems,
   isInitialProjectEmpty = false,
   isPickerListConcept = false,
   isRecentTextsConcept = false,
@@ -2749,7 +2778,10 @@ export function UnifiedDesignsApp({
   const isRowMenuSeparate = isMoreResourcesGetResources;
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>('simple');
   // Read once: setup's handoff describes the moment the window opened.
-  const [startCatalog] = useState(() => (firstRun ? catalogAfterFirstRun(firstRun) : undefined));
+  const [startCatalog] = useState(() => {
+    const catalog = firstRun ? catalogAfterFirstRun(firstRun) : undefined;
+    return renamedItems ? withRenames(catalog ?? FULL_CATALOG, renamedItems) : catalog;
+  });
   const fullCatalog = useUnifiedCatalog(startCatalog);
   // Without a valid registration the user administers nothing: every project shows as a member's,
   // so nothing offers a team layout. "Registration information" in the user menu toggles it.
@@ -2831,11 +2863,13 @@ export function UnifiedDesignsApp({
     (projectId: string) => {
       if (projectId !== currentProjectId)
         setOpeningProjectName(
-          FULL_CATALOG.find((item) => item.id === projectId)?.shortName ?? projectId,
+          renamedItems?.[projectId]?.shortName ??
+            FULL_CATALOG.find((item) => item.id === projectId)?.shortName ??
+            projectId,
         );
       setCurrentProjectIdNow(projectId);
     },
-    [currentProjectId],
+    [currentProjectId, renamedItems],
   );
   useEffect(() => {
     if (!openingProjectName) return undefined;
@@ -3972,6 +4006,7 @@ export function UnifiedDesignsApp({
                       <ImportFromParatext9Dialog
                         open={isImportOpen}
                         onClose={() => setIsImportOpen(false)}
+                        renamedItems={renamedItems}
                       />
                       {interfaceMode === 'simple' && (
                         <TourDesign

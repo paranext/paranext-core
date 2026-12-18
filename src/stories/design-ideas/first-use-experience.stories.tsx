@@ -82,7 +82,11 @@ import {
 import { withFirstRunLanguage } from '../../../.storybook/mocks/first-run-language-mock-channel';
 import { withInternetSettings } from '../../../.storybook/mocks/internet-settings-mock-channel';
 import { getLocalizationMap, getLocalizedStrings } from '../../../.storybook/localization.utils';
-import { type FirstRunHandoff, UnifiedDesignsApp } from './unified-designs.stories';
+import {
+  type FirstRunHandoff,
+  type RenamedItems,
+  UnifiedDesignsApp,
+} from './unified-designs.stories';
 import { ParatextProjectLogo } from './paratext-project-logo.component';
 import { Paratext9Logo } from './paratext-9-logo.component';
 
@@ -318,6 +322,21 @@ const CATALOG_IDS: Readonly<Record<string, string>> = {
   tnn: 'r-tnn',
   hbkeng: 'r-hbkeng',
 };
+/** A project's or resource's names, as setup shows them. */
+type Named = { id: string; shortName: string; fullName: string };
+
+/** An item's names, with any new ones the window's catalog gives it (by its catalog id). */
+function namesWith(renamedItems: RenamedItems, item: Named): Named {
+  const renamed = renamedItems[CATALOG_IDS[item.id] ?? ''];
+  return renamed
+    ? {
+        id: item.id,
+        shortName: renamed.shortName ?? item.shortName,
+        fullName: renamed.fullName ?? item.fullName,
+      }
+    : item;
+}
+
 const catalogIdsOf = (ids: Iterable<string>) =>
   [...ids].flatMap((id) => (CATALOG_IDS[id] ? [CATALOG_IDS[id]] : []));
 
@@ -573,6 +592,8 @@ type FirstUseSync = {
   skipImport: () => void;
   importDoneCount: number;
   copiedIds: ReadonlySet<string>;
+  /** An item's names as setup shows them: see `FirstUseExperience`'s `renamedItems`. */
+  namesOf: (item: Named) => Named;
 };
 const FirstUseSyncContext = createContext<FirstUseSync | undefined>(undefined);
 
@@ -812,13 +833,16 @@ function ProjectDropdown({
   onSelect: (id: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const { namesOf } = useFirstUseSync();
   const selected = projects.find((item) => item.id === selectedId);
   const projectLabel = (item: SyncItem) => (
     <>
       <ParatextProjectLogo isEditable size={16} />
-      <span className="tw:w-20 tw:shrink-0 tw:text-start tw:font-medium">{item.shortName}</span>
+      <span className="tw:w-20 tw:shrink-0 tw:text-start tw:font-medium">
+        {namesOf(item).shortName}
+      </span>
       <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-start tw:text-muted-foreground">
-        {item.fullName}
+        {namesOf(item).fullName}
       </span>
     </>
   );
@@ -851,7 +875,7 @@ function ProjectDropdown({
             {projects.map((item) => (
               <CommandItem
                 key={item.id}
-                value={`${item.shortName} ${item.fullName}`}
+                value={`${namesOf(item).shortName} ${namesOf(item).fullName}`}
                 onSelect={() => {
                   onSelect(item.id);
                   setIsOpen(false);
@@ -1021,6 +1045,7 @@ function ImportView({ onBack }: { onBack?: () => void }) {
     skipImport,
     importDoneCount,
     copiedIds,
+    namesOf,
   } = useFirstUseSync();
   // Coming back from step 5, what was copied stays copied: only the rest can be picked.
   const copyable = PARATEXT_9_ITEMS.filter((item) => !copiedIds.has(item.id));
@@ -1052,9 +1077,9 @@ function ImportView({ onBack }: { onBack?: () => void }) {
         ) : (
           <BookOpen size={15} className="tw:shrink-0" aria-hidden />
         )}
-        <span className="tw:w-20 tw:shrink-0 tw:font-medium">{item.shortName}</span>
+        <span className="tw:w-20 tw:shrink-0 tw:font-medium">{namesOf(item).shortName}</span>
         <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-muted-foreground">
-          {item.fullName}
+          {namesOf(item).fullName}
         </span>
         {isCopied && <Badge variant="muted">{STRINGS.importCopied}</Badge>}
         {item.isOnlyHere && (
@@ -1109,7 +1134,7 @@ function ImportView({ onBack }: { onBack?: () => void }) {
               />
               {current && (
                 <span className="tw:shrink-0 tw:text-sm tw:text-muted-foreground">
-                  {format(STRINGS.importingBody, { name: current.shortName })}
+                  {format(STRINGS.importingBody, { name: namesOf(current).shortName })}
                 </span>
               )}
             </div>
@@ -1202,6 +1227,7 @@ function ConsentStep(props: FirstRunStepProps) {
     importedProjects,
     backToImport,
     serverProjects,
+    namesOf,
   } = useFirstUseSync();
   useOwnFooter(props);
   if (syncState !== 'idle') return <SyncingView />;
@@ -1275,7 +1301,7 @@ function ConsentStep(props: FirstRunStepProps) {
               <Button disabled={!isFound || !isProjectPicked} onClick={startSync}>
                 {/* Until a project is picked there is none to name. */}
                 {isFound && isProjectPicked
-                  ? format(STRINGS.syncAndOpen, { name: selectedProject.shortName })
+                  ? format(STRINGS.syncAndOpen, { name: namesOf(selectedProject).shortName })
                   : STRINGS.syncAndOpenNone}
               </Button>
             </>
@@ -1295,10 +1321,10 @@ function ConsentStep(props: FirstRunStepProps) {
  * is clear why they download with it. Large guides wait for after setup.
  */
 function SyncingView() {
-  const { syncState, syncFraction, backFromSync, selectedProject, backgroundResources } =
+  const { syncState, syncFraction, backFromSync, selectedProject, backgroundResources, namesOf } =
     useFirstUseSync();
   const isReady = syncState === 'ready';
-  const name = selectedProject.shortName;
+  const name = namesOf(selectedProject).shortName;
   return (
     <>
       <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:gap-4">
@@ -1325,7 +1351,7 @@ function SyncingView() {
               role="list"
               className="tw:grid tw:min-h-0 tw:grid-cols-2 tw:content-start tw:gap-x-4 tw:gap-y-1 tw:overflow-y-auto"
             >
-              {backgroundResources.map((item) => (
+              {backgroundResources.map(namesOf).map((item) => (
                 <li key={item.id} className="tw:flex tw:min-w-0 tw:gap-2" title={item.fullName}>
                   <span className="tw:shrink-0 tw:font-medium tw:whitespace-nowrap tw:text-foreground">
                     {item.shortName}
@@ -1570,6 +1596,8 @@ function AppWindow({
   );
 }
 
+const NO_RENAMED_ITEMS: RenamedItems = {};
+
 type FirstUseExperienceProps = {
   /** Who starts the story: what the registration step finds. */
   user?: StoryUser;
@@ -1582,6 +1610,11 @@ type FirstUseExperienceProps = {
    * passes its own, built on that window.
    */
   renderApp?: (props: { firstRun: FirstRunHandoff; startTour: boolean }) => ReactNode;
+  /**
+   * New names for projects and resources, by their id in the window's catalog, as the window
+   * `renderApp` draws gives them (see `UnifiedDesignsApp`'s `renamedItems`).
+   */
+  renamedItems?: RenamedItems;
 };
 
 export function FirstUseExperience({
@@ -1589,6 +1622,7 @@ export function FirstUseExperience({
   startAt = 'language',
   speed = 1,
   renderApp,
+  renamedItems = NO_RENAMED_ITEMS,
 }: FirstUseExperienceProps) {
   const [phase, setPhase] = useState<Phase>(() => {
     if (startAt === 'app') return 'app';
@@ -1800,8 +1834,10 @@ export function FirstUseExperience({
       backToImport: () => setImportState('offer'),
       importDoneCount,
       copiedIds,
+      namesOf: (item) => namesWith(renamedItems, item),
     }),
     [
+      renamedItems,
       serverProjects,
       isImportFlow,
       importedProjects,
@@ -1841,7 +1877,11 @@ export function FirstUseExperience({
               <OpeningProject
                 hostRef={hostRef}
                 // The window opens on the project only if it synced; otherwise on the workspace.
-                syncedName={handoff.openProjectId ? selectedProject.shortName : undefined}
+                syncedName={
+                  handoff.openProjectId
+                    ? namesWith(renamedItems, selectedProject).shortName
+                    : undefined
+                }
               />
             )}
           </div>

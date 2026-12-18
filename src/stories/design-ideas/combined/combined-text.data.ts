@@ -8,6 +8,9 @@
  * (they are listed in {@link DRAFT_SLIPS}); keep them when editing the text, or update that list.
  */
 
+/** The project's short name, as the window's project picker shows it. */
+export const COMBINED_PROJECT_SHORT_NAME = 'HPB';
+
 /** Book and chapter the project editor shows. */
 export const COMBINED_BOOK = 'GEN';
 export const COMBINED_BOOK_NAME = 'Genesis';

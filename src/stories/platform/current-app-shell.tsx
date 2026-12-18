@@ -419,6 +419,36 @@ const HISTORY_BUTTONS_BOOKMARKED_CSS = `
 /** How many past places the history menu's Recent group lists. */
 const HISTORY_MENU_RECENT_LIMIT = 8;
 
+/** The ring the history split button flashes when the book or chapter changes. */
+const REFERENCE_FLASH_RING = '0 0 0 3px color-mix(in oklab, var(--primary) 45%, transparent)';
+
+/**
+ * Flashes `element` with a ring once, to draw the eye to a new book or chapter: a pulse of about
+ * 800 ms, or under reduced motion a ring that just shows briefly and goes. While it runs the
+ * element carries `data-reference-flash`.
+ */
+function flashReference(element: HTMLElement | null) {
+  if (!element) return;
+  element.getAnimations().forEach((animation) => animation.cancel());
+  const isReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const animation = element.animate(
+    isReducedMotion
+      ? [{ boxShadow: REFERENCE_FLASH_RING }, { boxShadow: REFERENCE_FLASH_RING }]
+      : [
+          { boxShadow: '0 0 0 0 transparent' },
+          { boxShadow: REFERENCE_FLASH_RING, offset: 0.25 },
+          { boxShadow: '0 0 0 0 transparent' },
+        ],
+    { duration: isReducedMotion ? 700 : 800, easing: 'ease-out' },
+  );
+  element.setAttribute('data-reference-flash', '');
+  const clear = () => {
+    if (!element.getAnimations().length) element.removeAttribute('data-reference-flash');
+  };
+  animation.addEventListener('finish', clear);
+  animation.addEventListener('cancel', clear);
+}
+
 /**
  * Design idea: the reference history as a bookmark dropdown beside the book/chapter/verse control,
  * holding Back, Forward and the recent places. Reads and moves the scroll group's real history, as
@@ -806,6 +836,33 @@ export function CurrentAppToolbar({
     // None rather than an empty list, so the control offers no "Show more books" button.
     return moreBookIds && moreBookIds.length > 0 ? () => [...moreBookIds] : undefined;
   }, [bookIds]);
+  // The split button flashes when the book or chapter changes, unless the control itself made the
+  // change: its own popover and step buttons all go through `handleSubmit`, which notes the
+  // reference they asked for. A change within the chapter does not flash.
+  // React refs start as null until the group mounts.
+  // eslint-disable-next-line no-null/no-null
+  const referenceGroupRef = useRef<HTMLDivElement>(null);
+  const referenceFromControl = useRef<SerializedVerseRef | undefined>(undefined);
+  const submitFromControl = useCallback(
+    (next: SerializedVerseRef) => {
+      referenceFromControl.current = next;
+      setScrRef(next);
+    },
+    [setScrRef],
+  );
+  const previousPlace = useRef({ book: scrRef.book, chapterNum: scrRef.chapterNum });
+  useEffect(() => {
+    const previous = previousPlace.current;
+    const fromControl = referenceFromControl.current;
+    previousPlace.current = { book: scrRef.book, chapterNum: scrRef.chapterNum };
+    referenceFromControl.current = undefined;
+    const isSamePlace = (place: { book: string; chapterNum: number } | undefined) =>
+      place?.book === scrRef.book && place.chapterNum === scrRef.chapterNum;
+    if (!historySplitButton || isSamePlace(previous) || isSamePlace(fromControl)) return;
+    flashReference(referenceGroupRef.current);
+    // Only a new reference flashes; the favorites changing does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrRef]);
   const bookChapterControl = (
     // A disabled control gets no pointer events, so the span carries its tooltip.
     <span
@@ -817,7 +874,7 @@ export function CurrentAppToolbar({
     >
       <ReferenceControl
         scrRef={scrRef}
-        handleSubmit={setScrRef}
+        handleSubmit={historySplitButton ? submitFromControl : setScrRef}
         getActiveBookIds={getActiveBookIds}
         getAdditionalBookIds={getAdditionalBookIds}
         disabled={isScrRefDisabled}
@@ -950,7 +1007,12 @@ export function CurrentAppToolbar({
           </span>
         )}
         {!referenceControlsSlot && historySplitButton && typeof scrollGroupId === 'number' ? (
-          <ButtonGroup data-testid="toolbar-history-split-button">
+          <ButtonGroup
+            ref={referenceGroupRef}
+            data-testid="toolbar-history-split-button"
+            // Rounded like its buttons, so the flash's ring follows the control's outline.
+            className="tw:rounded-lg"
+          >
             <HistorySplitButtonMenu
               key={scrollGroupId}
               scrollGroupId={scrollGroupId}
