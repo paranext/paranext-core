@@ -83,5 +83,20 @@ namespace TestParanextDataProvider.Checks
             foreach (string inventoryId in otherInventoryIds)
                 Assert.That(await GetAlwaysValidItemsAsync(inventoryId), Is.Empty, inventoryId);
         }
+
+        [Test]
+        public void RegisterDataProvider_MarksOnlyTheAlwaysValidItemsReadExperimental()
+        {
+            var docs = Client.GetDocumentationFor(
+                $"{InventoryPrefix}.getInventoryAlwaysValidItems"
+            );
+            Assert.That(docs?.Method.Experimental, Is.True);
+            Assert.That(docs!.Method.Params.Select(p => p.Name), Is.EqualTo(new[] { "selector" }));
+
+            var itemStatusDocs = Client.GetDocumentationFor(
+                $"{InventoryPrefix}.getInventoryItemStatus"
+            );
+            Assert.That(itemStatusDocs?.Method.Experimental, Is.Not.True);
+        }
     }
 }

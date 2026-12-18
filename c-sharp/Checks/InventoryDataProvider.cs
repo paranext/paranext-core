@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Paranext.DataProvider.JsonUtils;
 using Paranext.DataProvider.NetworkObjects;
+using Paranext.DataProvider.NetworkObjects.Documentation;
 using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Projects.SendReceive;
 using Paratext.Checks;
@@ -65,6 +66,29 @@ internal sealed class InventoryDataProvider(
             ("stopItemizedInventoryJob", StopItemizedInventoryJob),
         ];
     }
+
+    /// <summary>
+    /// Marks only <c>getInventoryAlwaysValidItems</c> experimental (<c>x-experimental: true</c>);
+    /// the rest of the inventory contract is stable. Mirrors the <c>@experimental</c> tag on
+    /// <c>InventoryAlwaysValidItems</c> in <c>platform-scripture.d.ts</c>.
+    /// </summary>
+    protected override NetworkObjectDocumentation GetNetworkObjectDocumentation() =>
+        new()
+        {
+            Methods = new Dictionary<string, OpenRpcSingleMethodDocumentation>
+            {
+                ["getInventoryAlwaysValidItems"] = ExperimentalMethodDocumentation.Create(
+                    "The items an inventory always counts as valid, whatever its lists say.",
+                    [
+                        ExperimentalMethodDocumentation.Param(
+                            "selector",
+                            "InventoryAlwaysValidItemsSelector: { projectId, inventoryId }"
+                        ),
+                    ],
+                    ExperimentalMethodDocumentation.ResultOf("array", "The items, as strings")
+                ),
+            },
+        };
 
     protected override Task StartDataProviderAsync()
     {

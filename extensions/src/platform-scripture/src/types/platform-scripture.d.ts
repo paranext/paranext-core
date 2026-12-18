@@ -2511,7 +2511,11 @@ declare module 'platform-scripture' {
     key?: string;
   };
 
-  /** Selector for the items an inventory always counts as valid */
+  /**
+   * Selector for the items an inventory always counts as valid
+   *
+   * @experimental
+   */
   export type InventoryAlwaysValidItemsSelector = {
     /** ID of the project */
     projectId: string;
@@ -2673,9 +2677,20 @@ declare module 'platform-scripture' {
      * approved, so this is how to tell the two apart.
      *
      * Like getting inventory item status, this initializes the inventory, which applies Paratext's
-     * first-use defaults. The first time a project's characters inventory is used, they are saved
-     * to the project, unless the user can't write to it, such as an Observer. The matched pairs
-     * inventory's default pairs are kept for the project's next save.
+     * first-use defaults:
+     *
+     * - The first time a project's characters inventory is used, Paratext saves its valid lists:
+     *   `ValidCharacters` gets every always-valid item, plus zero width non-joiner and zero width
+     *   joiner, and `ValidCharacters_NonText` is created with the always-valid items. So from the
+     *   first read on, the stored valid list mixes the alphabet with the team's approvals. Nothing
+     *   is saved when the user can't write to the project, such as an Observer.
+     * - The matched pairs inventory sets its `Pairs`, `ClosedByParagraph`, `PoeticStyles` and
+     *   `IntroductionOutlineStyles` defaults in memory, and the project's next settings save writes
+     *   them.
+     *
+     * Because it can write, this takes the project's Send/Receive write gate, as getting inventory
+     * item status does: it is refused while an automatic Send/Receive of the project is running.
+     * Callers must handle that sync-blocked error.
      *
      * @experimental
      */
@@ -3711,7 +3726,8 @@ declare module 'papi-shared-types' {
      * `LanguageCharacters` splits it:
      *
      * - `[lower, upper]`, such as `['a', 'A']` or the multigraph `['ch', 'Ch']`: Paratext takes the
-     *   second as the capital of the first, even where Unicode doesn't pair them.
+     *   second as the capital of the first, even where Unicode doesn't pair them. It pairs them
+     *   only when both are single letters or both are multigraphs: `['ch', 'C']` pairs nothing.
      * - `[letter]`, such as `['ŋ']`: a letter with no case partner.
      *
      * An entry with more than two parts is kept as written; Paratext pairs no case in it. Empty

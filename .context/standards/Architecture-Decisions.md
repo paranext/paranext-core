@@ -6244,11 +6244,25 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     only for single characters, so multigraph pairs would be lost.
   - The always-valid items built from the categorizer without initializing the inventory: nothing
     would be saved on first use, but Paratext's rule would be copied and could drift from it.
-- **Consequences:** Reading always-valid items applies Paratext's first-use defaults, as getting
-  item status does: the first use of a project's characters inventory saves them, unless the user
-  is an Observer, and the matched pairs inventory's default pairs wait for the project's next save.
-  A language whose sort order is written as ICU rules has no character lines, so no letters.
-  Saving letters to the alphabet (the LDML file, with its own change notice) is left for later.
+  - `getInventoryAlwaysValidItems` is marked `x-experimental` on the wire; the rest of the
+    inventory data provider stays stable.
+- **Consequences:**
+  - Reading always-valid items applies Paratext's first-use defaults, as getting item status does.
+    The first use of a project's characters inventory saves `ValidCharacters`, with every
+    always-valid item plus zero width non-joiner and zero width joiner, and creates
+    `ValidCharacters_NonText` with the always-valid items, unless the user is an Observer. So from
+    the first read on, the stored list mixes the letters with the team's approvals; only this read
+    tells them apart. The matched pairs inventory sets its `Pairs`, `ClosedByParagraph`,
+    `PoeticStyles` and `IntroductionOutlineStyles` defaults in memory, and the project's next
+    settings save writes them.
+  - Because it can write, the read takes the Send/Receive write gate, so it is refused while an
+    automatic Send/Receive of the project runs; callers handle the sync-blocked error.
+  - Paratext pairs an entry's two parts only when both are single letters or both are multigraphs,
+    so a mixed entry such as `ch/C` pairs nothing; the setting returns it as written.
+  - A language whose sort order is written as ICU rules has no character lines, so no letters.
+  - Saving letters to the alphabet (the LDML file, with its own change notice) is left for later.
+    Since the stored valid list keeps every letter, a letter taken out of the alphabet later stays
+    approved there.
 
 ## adr-launch-token-withdrawn: A launch token is required to deliver launch parameters to an already-open web view — WITHDRAWN
 
