@@ -108,7 +108,10 @@ export function AnswerChip({ answer }: { answer: ResultAnswer | undefined }) {
   );
 }
 
-/** Opens a result in the project editor, or toggles it closed when it is already open. */
+/**
+ * Opens a result in the project editor, or toggles it closed when it is already open. A result
+ * whose card was closed opens its card again instead.
+ */
 export function useCheckingSelection(store: CheckingStore) {
   const { focus, showFocus, showProjectText } = useCombinedEditor();
   const open = useCallback(
@@ -128,7 +131,12 @@ export function useCheckingSelection(store: CheckingStore) {
   );
   const toggle = useCallback(
     (result: CheckingResult) => {
-      if (focus?.owner === 'checkingAssistant' && focus.cardId === result.id) showProjectText();
+      if (
+        focus?.owner === 'checkingAssistant' &&
+        focus.cardId === result.id &&
+        !focus.isAnnotationHidden
+      )
+        showProjectText();
       else open(result);
     },
     [focus, open, showProjectText],

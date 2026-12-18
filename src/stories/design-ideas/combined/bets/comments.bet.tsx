@@ -58,6 +58,7 @@ import {
   cardSelectionClassName,
   type CardSelection,
   type EditorActionTarget,
+  type EditorFocus,
   type TextDecoration,
   useCardSelection,
   useCombinedEditor,
@@ -74,6 +75,7 @@ import {
 } from './comments-thread';
 import {
   anchorStart,
+  hasVerseChanged,
   type ConflictChoice,
   conflictHeading,
   conflictState,
@@ -677,19 +679,20 @@ function CommentsController() {
     if (thread.chapter === 1) {
       setSelectedElsewhereId(undefined);
       const verseText = verses[thread.verse - 1] ?? '';
+      // A conflict is about the whole verse, and a comment whose verse has changed since may no
+      // longer find its words, so both mark the verse.
+      const isWholeVerse = thread.type === 'Conflict' || hasVerseChanged(thread, verses);
+      let marks: EditorFocus['marks'];
+      if (isWholeVerse && verseText) marks = [{ verse: thread.verse, text: verseText, start: 0 }];
+      else if (thread.selectedText)
+        marks = [
+          { verse: thread.verse, text: thread.selectedText, start: anchorStart(verseText, thread) },
+        ];
       showFocus({
         owner: OWNER,
         cardId: thread.id,
         range: { start: thread.verse, end: thread.verse },
-        marks: thread.selectedText
-          ? [
-              {
-                verse: thread.verse,
-                text: thread.selectedText,
-                start: anchorStart(verseText, thread),
-              },
-            ]
-          : undefined,
+        marks,
         // A new key each time: showing a thread starts its card afresh (original text hidden).
         annotation: isInText ? (
           <InTextThreadCard key={`${thread.id}-${Date.now()}`} threadId={thread.id} />
@@ -711,8 +714,14 @@ function CommentsController() {
    * Previous / Next comment in the editor's bar.
    */
   const select = (thread: Thread, isInText = true) => showThread(thread, isInText);
+  /**
+   * A click on a thread in the list: selects it, or, selected already, unselects it. A selected
+   * thread whose card was closed shows its card again instead.
+   */
   const toggleSelect = (thread: Thread, isActive: boolean) => {
-    if (!isActive) select(thread);
+    const isCardClosed =
+      focus?.owner === OWNER && focus.cardId === thread.id && !!focus.isAnnotationHidden;
+    if (!isActive || isCardClosed) select(thread);
     else if (thread.chapter === 1) showProjectText();
     else setSelectedElsewhereId(undefined);
   };
