@@ -2534,7 +2534,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     /// Reactive getter for the CanUserChangeInventoryStatus project data type. Delegates to
     /// CanUserChangeInventoryStatus() so the one-shot RPC method and the reactive data type share
     /// identical logic. Not settable - subscribers refresh when SendFullProjectUpdateEvent() runs,
-    /// as they do for CanUserEditScripture.
+    /// which core's book management emits; a Send/Receive implementation that changes the user's
+    /// roles must call it. It fires a wildcard data-update event and republishes the context keys.
     /// </summary>
     public bool GetCanUserChangeInventoryStatus(object? param = null)
     {

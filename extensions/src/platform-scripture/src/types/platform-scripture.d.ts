@@ -1045,8 +1045,9 @@ declare module 'platform-scripture' {
      * reports the role only, not whether the project is editable; combine it with the project's
      * `platform.isEditable` setting, as Paratext 9's inventories do. `setInventoryItemStatus`
      * checks no role, so a window that lets the user change a status should check this first.
-     * Refreshes automatically after every Send/Receive sync. Subscribe to react to changes; this
-     * data type cannot be set.
+     * Subscribers are updated when the project data provider announces a full project update:
+     * core's book management announces one, and a Send/Receive that changes the user's roles must
+     * announce one too. This data type cannot be set.
      *
      * @experimental
      */
@@ -1074,8 +1075,8 @@ declare module 'platform-scripture' {
        * lets the user change a status should check this first. Prefer subscribing to the
        * `CanUserChangeInventoryStatus` data type
        * (`getCanUserChangeInventoryStatus`/`subscribeCanUserChangeInventoryStatus`) for anything
-       * that should react to a role change landing via sync, such as a window's buttons; this
-       * method is for one-off checks.
+       * that should follow a role change, such as a window's buttons; this method is for one-off
+       * checks.
        *
        * @returns `true` if the user is an Administrator or a Translator on this project, `false` if
        *   they are a Consultant or an Observer, have no role, or if permissions cannot be
