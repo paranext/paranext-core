@@ -22,18 +22,47 @@ function applyTheme(state){
 }
 function lsGet(){try{return localStorage.getItem('artifact-story')}catch(e){return null}}
 function lsSet(v){try{localStorage.setItem('artifact-story',v)}catch(e){}}
-var fromHash='';try{fromHash=decodeURIComponent((location.hash||'').slice(1))}catch(e){}
+// Links to one story: the artifact's URL passes only a plain #name to the page, so each story is
+// named in the hash by the part of its id after "--" (e.g. #biblical-terms) when no other story
+// shares it, and by its whole id otherwise. Either form is accepted.
+function suffixOf(id){var i=id.indexOf('--');return i<0?id:id.slice(i+2)}
+function hashNameOf(id){
+  var suffix=suffixOf(id);
+  return IDS.filter(function(x){return suffixOf(x)===suffix}).length===1?suffix:id;
+}
+function idFromHash(hash){
+  var name='';try{name=decodeURIComponent((hash||'').replace(/^#/,''))}catch(e){}
+  if(!name)return '';
+  if(IDS.indexOf(name)>=0)return name;
+  var matches=IDS.filter(function(x){return suffixOf(x)===name});
+  return matches.length===1?matches[0]:'';
+}
+function writeHash(id){
+  var name='#'+hashNameOf(id);
+  if(location.hash!==name)try{location.hash=name}catch(e){}
+}
+var fromHash=idFromHash(location.hash);
 var fromQuery='';try{fromQuery=new URLSearchParams(location.search).get('id')||''}catch(e){}
 var initial=[fromHash,fromQuery,lsGet()].filter(function(x){return x&&IDS.indexOf(x)>=0})[0]||IDS[0];
 try{var u=new URL(location.href);u.searchParams.set('id',initial);u.searchParams.set('viewMode','story');rs.call(history,null,'',u.toString())}catch(e){}
 window.__ARTIFACT_STORIES__={groups:GROUPS,initial:initial};
 function select(id){
   lsSet(id);
+  writeHash(id);
   var ch=window.__STORYBOOK_ADDONS_CHANNEL__;
   if(ch)ch.emit('setCurrentStory',{storyId:id,viewMode:'story'});
   if(sel&&sel.value!==id)sel.value=id;
 }
 window.__ARTIFACT_SELECT_STORY__=select;
+// A link opened in a tab that already shows the artifact, or the browser's back and forward.
+function followHash(){
+  var id=idFromHash(location.hash);
+  var p=window.__STORYBOOK_PREVIEW__;
+  var cur=p&&p.currentSelection&&p.currentSelection.storyId;
+  if(id&&id!==cur)select(id);
+}
+window.addEventListener('hashchange',followHash);
+window.addEventListener('popstate',followHash);
 var sel;
 function buildPicker(){
   var host=document.createElement('div');
@@ -97,7 +126,7 @@ var tries=0;(function wait(){
   var p=window.__STORYBOOK_PREVIEW__,ch=window.__STORYBOOK_ADDONS_CHANNEL__;
   if(p&&ch&&p.storyStoreValue){
     var cur=p.currentSelection&&p.currentSelection.storyId;
-    if(cur!==initial)select(initial);
+    if(cur!==initial)select(initial);else writeHash(initial);
     return;
   }
   if(++tries<200)setTimeout(wait,50);
