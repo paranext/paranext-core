@@ -3,12 +3,14 @@ import { ESLintUtils, TSESTree } from '@typescript-eslint/utils';
 const createRule = ESLintUtils.RuleCreator(() => '');
 
 /**
- * Text written into an ID-reference attribute: a capitalized word followed by more words ("This
- * describes the element"), or sentence punctuation (`,` `;` `!` `?` or a `.` ending a word). An ID
- * list is any whitespace-separated tokens, so this cannot catch every sentence; in exchange, IDs
- * written in kebab-case or camelCase never match it.
+ * Text written into an ID-reference attribute: a capitalized word followed only by plain words
+ * (letters and digits, capitalized at most on their first letter), as in "This describes the
+ * element", or sentence punctuation (`,` `;` `!` `?` or a `.` ending a word). An ID list is any
+ * whitespace-separated tokens, so no check can tell every sentence from every ID list. A list
+ * containing a kebab-case or camelCase ID never matches; a list of plain words that starts with a
+ * capitalized one, such as "Description footnote", does.
  */
-const TEXT_IN_ID_REFERENCE = /^[A-Z][a-z]*\s+\S|[,;!?]|\.(\s|$)/;
+const TEXT_IN_ID_REFERENCE = /^[A-Z][a-z]*(\s+[A-Za-z0-9][a-z0-9]*)+\s*$|[,;!?]|\.(\s|$)/;
 
 /**
  * The string a JSX attribute value always holds, or `undefined` when it is computed. Covers a
@@ -56,7 +58,7 @@ export default createRule({
     schema: [],
     messages: {
       hardcodedAria:
-        "aria-{{attrName}} has hardcoded string '{{value}}'. Use localized string reference instead.",
+        "aria-label has hardcoded string '{{value}}'. Use localized string reference instead.",
       textInIdReference:
         "aria-describedby takes element IDs, but '{{value}}' reads as text. Put the localized text in an element and reference its id instead.",
     },
@@ -79,7 +81,7 @@ export default createRule({
             context.report({
               node,
               messageId: 'hardcodedAria',
-              data: { attrName: 'label', value },
+              data: { value },
             });
           return;
         }

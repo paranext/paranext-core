@@ -82,7 +82,7 @@ module.exports = {
 
     // === Localization ===
 
-    // aria-label must use localized strings
+    // aria-label must use localized strings, and aria-describedby must hold element IDs, not text
     // See: Code-Style-Guide.md "Localization"
     'paranext/require-localized-aria': 'warn',
 

@@ -29,6 +29,10 @@ ruleTester.run('require-localized-aria', rule, {
     { code: '<input aria-describedby={`email-hint`} />' },
     { code: `<input aria-describedby="emailHint form.error" />` },
     { code: `<input aria-describedby="Hint" />` },
+    // A capitalized first ID followed by a kebab-case, camelCase or PascalCase ID
+    { code: `<input aria-describedby="Hint email-error" />` },
+    { code: `<input aria-describedby="Hint fieldError" />` },
+    { code: `<input aria-describedby="FieldHint error" />` },
     // Template literal with expressions: the code sample is meant to contain `${...}` in a string
     // eslint-disable-next-line no-template-curly-in-string
     { code: '<input aria-describedby={`${fieldId}-hint`} />' },
@@ -59,7 +63,11 @@ ruleTester.run('require-localized-aria', rule, {
       errors: [{ messageId: 'textInIdReference' }],
     },
     {
-      code: '<input aria-describedby={`Must be at least 8 characters`} />',
+      code: '<input aria-describedby={`Must be at least 10 characters`} />',
+      errors: [{ messageId: 'textInIdReference' }],
+    },
+    {
+      code: `<input aria-describedby="Enter your Paratext username" />`,
       errors: [{ messageId: 'textInIdReference' }],
     },
     // Text in aria-describedby: sentence punctuation
