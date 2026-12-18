@@ -219,6 +219,8 @@ export type EditorHighlight = EditorBar & {
    * selected match's position ("3 of 30") before them. Takes the place of `previous` and `next`.
    */
   stepsThroughMatches?: boolean;
+  /** Whether a click on a match's marked words in the project text selects that match. */
+  areMatchesClickable?: boolean;
 };
 
 /**

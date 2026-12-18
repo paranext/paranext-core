@@ -96,12 +96,25 @@ function RenderingComments({
       );
   return (
     <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col">
-      <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:justify-between tw:gap-2 tw:border-b tw:px-3">
-        <span className="tw:text-sm tw:font-semibold">{STRINGS.comments}</span>
-        <span className="tw:inline-flex" title={term ? undefined : STRINGS.noTerm}>
-          <Button variant="outline" size="sm" disabled={!term} onClick={onAddComment}>
+      {/* Narrow, the heading wraps first; narrower still, Add comment shows its icon only. */}
+      <div className="tw:@container tw:flex tw:min-h-10 tw:shrink-0 tw:items-center tw:justify-between tw:gap-2 tw:border-b tw:px-3 tw:py-1">
+        <span className="tw:min-w-0 tw:text-sm tw:leading-tight tw:font-semibold">
+          {STRINGS.comments}
+        </span>
+        <span
+          className="tw:inline-flex tw:shrink-0"
+          title={term ? STRINGS.addComment : STRINGS.noTerm}
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            className="tw:px-2 tw:@min-[15rem]:px-3"
+            aria-label={STRINGS.addComment}
+            disabled={!term}
+            onClick={onAddComment}
+          >
             <MessageSquarePlus />
-            {STRINGS.addComment}
+            <span className="tw:hidden tw:@min-[15rem]:inline">{STRINGS.addComment}</span>
           </Button>
         </span>
       </div>

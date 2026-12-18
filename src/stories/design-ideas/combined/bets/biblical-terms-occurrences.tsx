@@ -35,7 +35,7 @@ import {
   openVerseComments,
   termChapter,
   termCounterparts,
-  termCounts,
+  sumOfTermCounts,
   termOccurrences,
   termScript,
   termsStore,
@@ -64,7 +64,7 @@ const STRINGS = {
   filterMissing: 'Missing',
   noMissing: 'No missing renderings',
   summary: '{category} · {ok}/{all} found',
-  summaryTooltip: '{ok} of {all} verses have a rendering or were denied',
+  summaryTooltip: '{ok} of {all} occurrences have a rendering or were denied',
   previousOccurrence: 'Previous occurrence',
   nextOccurrence: 'Next occurrence',
   position: '{index} of {count}',
@@ -288,7 +288,7 @@ export function BiblicalTermOccurrences({
   summaryContainer,
 }: {
   termId: string;
-  /** Where to show the term's category and found count, in place of above the list. */
+  /** Where to show the term's category and found count; without it they don't show. */
   summaryContainer?: HTMLElement;
   /**
    * Where to show the occurrences' position with Previous and Next occurrence, as the editor's bar
@@ -339,6 +339,14 @@ export function BiblicalTermOccurrences({
     };
   }, []);
 
+  // The selected occurrence stays in view as it changes, from the list or the bar's steps.
+  const selectedMatch = highlight?.selectedMatch;
+  useEffect(() => {
+    listRef.current
+      ?.querySelector('[role="option"][aria-selected="true"]')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [selectedMatch, localIndex]);
+
   if (!term) return undefined;
   // In the tab, the selected occurrence is the one emphasised in the project text's highlight.
   const isHighlighted = highlight?.owner === BIBLICAL_TERMS_OWNER && highlight.cardId === term.id;
@@ -365,12 +373,8 @@ export function BiblicalTermOccurrences({
         }));
       })
     : [];
-  // The term's category and found count, over every verse listed with All (the table's count).
-  const counts = listedTerms
-    .map((each) =>
-      termCounts(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
-    )
-    .reduce((sum, each) => ({ ok: sum.ok + each.ok, all: sum.all + each.all }), { ok: 0, all: 0 });
+  // The term's category and found count, counted as the terms list counts it.
+  const counts = sumOfTermCounts(snap, listedTerms, draftOf);
   let currentIndex = localIndex;
   if (canDrillIn) currentIndex = isHighlighted ? (highlight.selectedMatch ?? -1) : -1;
 
@@ -386,7 +390,7 @@ export function BiblicalTermOccurrences({
   const summary = (
     <p
       title={fill(STRINGS.summaryTooltip, counts)}
-      className={`tw:m-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums ${summaryContainer ? 'tw:truncate' : 'tw:px-3'}`}
+      className="tw:m-0 tw:truncate tw:text-xs tw:text-muted-foreground tw:tabular-nums"
     >
       {fill(STRINGS.summary, { category: term.category, ...counts })}
     </p>
@@ -413,13 +417,13 @@ export function BiblicalTermOccurrences({
           direction="previous"
           label={STRINGS.previousOccurrence}
           onClick={() => stepOccurrence(-1)}
-          labelClassName=""
+          labelClassName="tw:hidden"
         />
         <BarStepButton
           direction="next"
           label={STRINGS.nextOccurrence}
           onClick={() => stepOccurrence(1)}
-          labelClassName=""
+          labelClassName="tw:hidden"
         />
       </>,
       stepsContainer,
@@ -467,8 +471,8 @@ export function BiblicalTermOccurrences({
         <div
           className={`tw:mx-auto tw:max-w-[48rem] tw:px-3 ${isReferenceBeside ? 'tw:py-1' : 'tw:space-y-1 tw:py-3'}`}
         >
-          {/* With a header to show it in (the full view's), the summary goes there. */}
-          {summaryContainer ? createPortal(summary, summaryContainer) : summary}
+          {/* Only the full view shows the summary, in its header; the tab's bar shows the term. */}
+          {summaryContainer && createPortal(summary, summaryContainer)}
           {!isInShownChapter && (
             <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-sm tw:text-muted-foreground">
               {fill(STRINGS.notInChapter, {

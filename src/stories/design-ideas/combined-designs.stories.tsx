@@ -32,6 +32,7 @@ import {
   FIRST_USE_DECORATORS,
   FirstUseExperience,
   firstUseBeforeEach,
+  type StoryUser,
 } from './first-use-experience.stories';
 import type { BetTab, CombinedBet, SimpleColumn } from './combined/combined-bet.model';
 import {
@@ -44,13 +45,20 @@ import {
 } from './combined/combined-editor.context';
 import { CombinedProjectText } from './combined/combined-project-text.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
-import { useRole, useWindowOs } from './combined/combined-design-options';
+import {
+  type DesignOption,
+  useDesignOption,
+  useRole,
+  useWindowOs,
+} from './combined/combined-design-options';
 import { findBet } from './combined/bets/find.bet';
 import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
 import { exegeticalBet } from './combined/bets/exegetical.bet';
 import { biblicalTermsBet } from './combined/bets/biblical-terms.bet';
+import { OCCURRENCES_PLACE_OPTION } from './combined/bets/biblical-terms-data';
 import { versionHistoryBet } from './combined/bets/version-history.bet';
 import { commentsBet } from './combined/bets/comments.bet';
+import { CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION } from './combined/bets/comments-data';
 import { printExportBet } from './combined/bets/print-export.bet';
 import { autoUpdateBet } from './combined/bets/auto-update.bet';
 import { ClosedDesktop } from './combined/bets/auto-update-overlay';
@@ -447,7 +455,10 @@ const meta: Meta<typeof CombinedDesignsApp> = {
   // Every story gets the reviewer's strip above the window, with the questions of its own bets.
   decorators: [
     (Story, context) => (
-      <WithCombinedDesignStrip bets={context.args.bets ?? ALL_BETS}>
+      <WithCombinedDesignStrip
+        bets={context.args.bets ?? ALL_BETS}
+        storyOptions={context.parameters.combinedStoryOptions}
+      >
         <Story />
       </WithCombinedDesignStrip>
     ),
@@ -468,15 +479,34 @@ export const Default: Story = {
       ...exegeticalBet.initialActiveTabIds,
     ],
   },
+  parameters: { combinedStoryOptions: [OCCURRENCES_PLACE_OPTION] },
 };
 
 /** The first-use wizard, opening into the combined window. */
-export const FirstUse: Story = {
-  name: 'First use',
-  decorators: FIRST_USE_DECORATORS,
-  beforeEach: firstUseBeforeEach,
-  render: () => (
+/** Demo only: who starts Paratext for the first time, which decides what setup finds. */
+const FIRST_USE_USER_OPTION: DesignOption = {
+  id: 'firstUse.user',
+  label: 'Starting user',
+  question:
+    'Demo only: who starts Paratext for the first time. A Paratext 9 user is offered to copy their Paratext 9 projects and resources; a user with projects gets theirs from the server; a user without projects finds none and starts without one, to get or create one.',
+  choices: [
+    { value: 'paratext9Import', label: 'Paratext 9 user' },
+    { value: 'prefilled', label: 'User with projects' },
+    { value: 'noServerProjects', label: 'User without projects' },
+  ],
+  defaultValue: 'prefilled',
+};
+
+const FIRST_USE_USERS: readonly StoryUser[] = ['paratext9Import', 'prefilled', 'noServerProjects'];
+
+/** First use for the user the strip picks; picking another starts setup over for them. */
+function CombinedFirstUse() {
+  const choice = useDesignOption(FIRST_USE_USER_OPTION);
+  const user = FIRST_USE_USERS.find((each) => each === choice) ?? 'prefilled';
+  return (
     <FirstUseExperience
+      key={user}
+      user={user}
       renamedItems={COMBINED_PROJECT_NAMES}
       renderApp={({ firstRun, startTour }) => (
         <CombinedDesignsApp
@@ -489,7 +519,15 @@ export const FirstUse: Story = {
         />
       )}
     />
-  ),
+  );
+}
+
+export const FirstUse: Story = {
+  name: 'First use',
+  decorators: FIRST_USE_DECORATORS,
+  beforeEach: firstUseBeforeEach,
+  parameters: { combinedStoryOptions: [FIRST_USE_USER_OPTION] },
+  render: () => <CombinedFirstUse />,
 };
 
 function betStory(bet: CombinedBet): Story {
@@ -502,10 +540,26 @@ function betStory(bet: CombinedBet): Story {
 
 export const Find: Story = betStory(findBet);
 export const CheckingAssistant: Story = betStory(checkingAssistantBet);
-export const ExegeticalResearch: Story = betStory(exegeticalBet);
-export const BiblicalTerms: Story = betStory(biblicalTermsBet);
+/** A bet's story with the Biblical terms occurrences switch in the strip. */
+function withOccurrencesPlace(story: Story): Story {
+  return {
+    ...story,
+    parameters: { ...story.parameters, combinedStoryOptions: [OCCURRENCES_PLACE_OPTION] },
+  };
+}
+
+export const ExegeticalResearch: Story = withOccurrencesPlace(betStory(exegeticalBet));
+export const BiblicalTerms: Story = withOccurrencesPlace(betStory(biblicalTermsBet));
 export const VersionHistory: Story = betStory(versionHistoryBet);
-export const Comments: Story = betStory(commentsBet);
+const commentsStory = betStory(commentsBet);
+// The conflict note's demo switches matter only where the Comments tab is the story.
+export const Comments: Story = {
+  ...commentsStory,
+  parameters: {
+    ...commentsStory.parameters,
+    combinedStoryOptions: [CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION],
+  },
+};
 export const AutomaticUpdates: Story = betStory(autoUpdateBet);
 export const VerseOverview: Story = betStory(verseOverviewBet);
 // The dialog stories come last: each starts in its own dialog.

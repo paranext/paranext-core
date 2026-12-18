@@ -147,10 +147,17 @@ function Divider() {
 }
 
 /** The strip itself. Scrolls sideways when the questions do not fit, so its height never changes. */
-export function CombinedDesignStrip({ bets }: { bets: readonly CombinedBet[] }) {
+export function CombinedDesignStrip({
+  bets,
+  storyOptions = [],
+}: {
+  bets: readonly CombinedBet[];
+  /** The story's own demo controls, shown before its bets' questions. */
+  storyOptions?: readonly DesignOption[];
+}) {
   const role = useRole();
   const windowOs = useWindowOs();
-  const options = bets.flatMap((bet) => bet.designOptions ?? []);
+  const options = [...storyOptions, ...bets.flatMap((bet) => bet.designOptions ?? [])];
   return (
     <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
       <div
@@ -210,9 +217,12 @@ const FRAME_CSS = `
  */
 export function WithCombinedDesignStrip({
   bets,
+  storyOptions,
   children,
 }: {
   bets: readonly CombinedBet[];
+  /** See {@link CombinedDesignStrip}. */
+  storyOptions?: readonly DesignOption[];
   children: ReactNode;
 }) {
   const themeMock = useCombinedThemeMock();
@@ -220,7 +230,7 @@ export function WithCombinedDesignStrip({
   return (
     <ThemeMockContext.Provider value={themeMock}>
       <div className="tw:flex tw:h-screen tw:w-full tw:flex-col tw:overflow-hidden">
-        <CombinedDesignStrip bets={bets} />
+        <CombinedDesignStrip bets={bets} storyOptions={storyOptions} />
         <div data-design-strip-frame className="tw:relative tw:min-h-0 tw:flex-1">
           <style>{FRAME_CSS}</style>
           {children}

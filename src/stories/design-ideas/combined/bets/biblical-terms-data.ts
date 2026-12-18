@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { BetId } from '../combined-editor.context';
+import type { DesignOption } from '../combined-design-options';
 import {
   type CommentThreadSummary,
   requestComments,
@@ -248,6 +249,23 @@ export const COMPARATIVE_TEXTS: readonly ComparativeText[] = [
 ];
 
 export const BIBLICAL_TERMS_OWNER: BetId = 'biblicalTerms';
+
+/**
+ * Where a selected term's occurrences show: listed in a panel beside the project text, or only
+ * highlighted in the text, where the bar's Previous and Next and a click on one select it, with the
+ * list in the full view alone.
+ */
+export const OCCURRENCES_PLACE_OPTION: DesignOption = {
+  id: 'biblicalTerms.occurrencesPlace',
+  label: 'Term occurrences',
+  question:
+    'Where a selected term’s occurrences show: listed in a panel beside the project text, or only highlighted in the text (step with the bar’s arrows or click one), with the list in the full view only.',
+  choices: [
+    { value: 'panel', label: 'Panel beside text' },
+    { value: 'textOnly', label: 'In the text only' },
+  ],
+  defaultValue: 'panel',
+};
 
 /** Every chapter's terms. */
 const ALL_TERMS: readonly BiblicalTerm[] = [
@@ -584,20 +602,45 @@ export function termOccurrences(
   });
 }
 
-/** Verses with a rendering or denied, out of all the term's verses. */
+/**
+ * A term's occurrences (as {@link termOccurrences} lists them, so a verse with a rendering twice
+ * counts twice) found or denied, out of all of them, and those denied. Counted the same way as the
+ * occurrences listed and stepped through, so the list's count and the occurrences' agree.
+ */
 export function termCounts(
   snap: TermsSnapshot,
   term: BiblicalTerm,
   verses: readonly string[],
 ): { ok: number; all: number; denied: number } {
-  const statuses = term.verses.map((verse) =>
-    occurrenceStatus(snap, term.id, verse, verses[verse - 1] ?? ''),
-  );
+  const statuses = termOccurrences(snap, term, verses).map((occurrence) => occurrence.status);
   return {
     ok: statuses.filter((status) => status !== 'missing').length,
-    all: term.verses.length,
+    all: statuses.length,
     denied: statuses.filter((status) => status === 'denied').length,
   };
+}
+
+/**
+ * The counts of the terms listed together, summed: one term in its chapter, or a lemma's terms in
+ * every book. The terms list and the occurrences' header both count with it.
+ */
+export function sumOfTermCounts(
+  snap: TermsSnapshot,
+  terms: readonly BiblicalTerm[],
+  draftOf: (book: string, chapter: number) => readonly string[],
+): { ok: number; all: number; denied: number } {
+  return terms
+    .map((each) =>
+      termCounts(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
+    )
+    .reduce(
+      (sum, counts) => ({
+        ok: sum.ok + counts.ok,
+        all: sum.all + counts.all,
+        denied: sum.denied + counts.denied,
+      }),
+      { ok: 0, all: 0, denied: 0 },
+    );
 }
 
 /**

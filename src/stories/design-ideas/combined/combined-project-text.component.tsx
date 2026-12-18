@@ -322,7 +322,12 @@ const covers = (range: TextRange, at: number) => at >= range.start && at < range
  * A run of words to mark; an emphasised one (a highlight's selected match) is outlined too. With a
  * `replacement` the words are struck through and the replacement inserted after them.
  */
-type VerseMark = TextMark & { isEmphasised?: boolean; replacement?: string };
+type VerseMark = TextMark & {
+  isEmphasised?: boolean;
+  replacement?: string;
+  /** The highlight's match it marks, when a click on it selects that match. */
+  matchIndex?: number;
+};
 
 /**
  * Draws a verse with its marks (highlighted) and decorations (an icon button before the anchored
@@ -338,7 +343,14 @@ function renderVerse(
   const markRanges = marks.flatMap((mark) => {
     const range = rangeOf(text, mark);
     return range
-      ? [{ ...range, isEmphasised: !!mark.isEmphasised, replacement: mark.replacement }]
+      ? [
+          {
+            ...range,
+            isEmphasised: !!mark.isEmphasised,
+            replacement: mark.replacement,
+            matchIndex: mark.matchIndex,
+          },
+        ]
       : [];
   });
   const decorated = decorations.flatMap((decoration) => {
@@ -402,10 +414,12 @@ function renderVerse(
           )}
         </span>
       );
-    else if (coveringMarks.length > 0)
+    else if (coveringMarks.length > 0) {
+      const matchIndex = coveringMarks.find((range) => range.matchIndex !== undefined)?.matchIndex;
       run = (
         <mark
-          className={`tw:rounded-sm tw:px-0.5 tw:text-inherit ${
+          data-match-index={matchIndex}
+          className={`tw:rounded-sm tw:px-0.5 tw:text-inherit ${matchIndex === undefined ? '' : 'tw:cursor-pointer'} ${
             coveringMarks.some((range) => range.isEmphasised)
               ? 'tw:bg-yellow-300 tw:outline-2 tw:outline-offset-1 tw:outline-ring tw:dark:bg-yellow-600'
               : 'tw:bg-yellow-200 tw:dark:bg-yellow-700/60'
@@ -414,6 +428,7 @@ function renderVerse(
           {run}
         </mark>
       );
+    }
     parts.push(<Fragment key={at}>{run}</Fragment>);
   });
   return parts;
@@ -476,6 +491,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     editorActions,
     isVerseSpotlit,
     setVerseText,
+    selectHighlightMatch,
   } = useCombinedEditor();
   const role = useRole();
   const diffClasses = useDiffClasses();
@@ -723,6 +739,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
               start: match.start,
               isEmphasised: match === selectedMatch,
               replacement: match === selectedMatch ? match.replacement : undefined,
+              matchIndex: editorHighlight?.areMatchesClickable
+                ? editorHighlight.matches.indexOf(match)
+                : undefined,
             },
           ]
         : [],
@@ -744,6 +763,15 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         <span
           data-verse={verse}
           onClick={(event) => {
+            // A click on a clickable match's words selects that match, unless words are selected.
+            const matchWords =
+              event.target instanceof Element
+                ? event.target.closest<HTMLElement>('[data-match-index]')
+                : undefined;
+            if (matchWords && event.detail > 0 && document.getSelection()?.isCollapsed) {
+              selectHighlightMatch(Number(matchWords.dataset.matchIndex));
+              return;
+            }
             // A click on another verse goes there as a full navigation; the caret keys moving
             // into it (a click with no pointer) only follow it.
             if (event.detail > 0 && verse !== location.verse) {

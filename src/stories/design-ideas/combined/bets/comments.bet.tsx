@@ -85,7 +85,6 @@ import {
   DEFAULT_LANGUAGE,
   FIRST_FILTER,
   CONFLICT_CASE_OPTION,
-  CONFLICT_READER_OPTION,
   conflictReceiver,
   decisionText,
   DEMO_CONFLICT_ID,
@@ -1752,9 +1751,6 @@ function CommentsListPanel() {
 export const commentsBet: CombinedBet = {
   id: 'comments',
   name: 'Comments',
-  // The conflict note's wording depends on what was traced and on who reads it; the story has no
-  // real user, so the strip switches both.
-  designOptions: [CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION],
   description:
     'The Comments tab as the Comments list: filters in its caption (after a change, “Back to previous filter” undoes it), ' +
     'search and ⋮. Click a comment, or its icon in the text: the whole thread shows under its ' +

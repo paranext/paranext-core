@@ -59,6 +59,7 @@ import { HighlightPanel } from '../combined-highlight-panel.component';
 import { useInterfaceMode } from '../combined-interface-mode';
 import { ChapterScopeToggle, OccurrencesHeading } from './exegetical-occurrences.component';
 import type { OccurrenceScope } from './exegetical-store';
+import { useDesignOption } from '../combined-design-options';
 import {
   WRAPPING_BAR_ACTION_LABEL_CLASS_NAME,
   WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME,
@@ -77,6 +78,7 @@ import { isSameChapter } from './exegetical-chapters';
 import { useDraftedVersesOf, useDraftVerses } from '../combined-draft-verses';
 import {
   BIBLICAL_TERMS_OWNER,
+  OCCURRENCES_PLACE_OPTION,
   type BiblicalTerm,
   COMPARATIVE_TEXTS,
   type ComparativeText,
@@ -85,7 +87,7 @@ import {
   isGenesisTerm,
   termChapter,
   termCounterparts,
-  termCounts,
+  sumOfTermCounts,
   termOccurrences,
   termScript,
   termsInAllBooks,
@@ -175,7 +177,7 @@ const STRINGS = {
   comparativeTooltip: '{name} ({fullName}) renderings',
   guessed: 'Guessed',
   guessedTooltip: 'Guessed renderings are approved for the whole term',
-  foundTooltip: '{ok} of {all} verses have a rendering or were denied',
+  foundTooltip: '{ok} of {all} occurrences have a rendering or were denied',
   missingSr: 'Renderings missing in one or more verses',
   foundEvery: 'Renderings found in every verse',
   foundOrDenied: 'Renderings found or denied in every verse',
@@ -642,7 +644,8 @@ function WideTermRow({
       aria-selected={selection === 'active'}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className={`tw:cursor-default tw:border-b ${
+      // Kept clear of the sticky heading when stepping scrolls the row into view.
+      className={`tw:cursor-default tw:scroll-mt-8 tw:border-b ${
         (selection === 'active' ? SELECTED_TABLE_ROW_CLASS_NAME : '') ||
         cardSelectionClassName(selection, 'row') ||
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
@@ -726,6 +729,9 @@ export function BiblicalTermsPanel() {
   // The occurrences' chapter or All books, as the occurrences panel's header toggles it.
   const [occurrenceScope, setOccurrenceScope] = useState<OccurrenceScope>('chapter');
   const isAcrossBooks = occurrenceScope === 'all';
+  // In the text only: the occurrences are only highlighted in the project text, never listed
+  // beside it; the full view still lists them.
+  const isInTextOnly = useDesignOption(OCCURRENCES_PLACE_OPTION) === 'textOnly';
   // Whether the occurrences panel is expanded over the project text, with whole verses.
   const [isOccurrencesExpanded, setIsOccurrencesExpanded] = useState(false);
   // The filters, with every filter before them to step back through.
@@ -777,15 +783,7 @@ export function BiblicalTermsPanel() {
   const search = filters.search.trim().toLowerCase();
   /** A term's found counts: in its chapter, or with All books summed over every book's. */
   const countsOf = (term: BiblicalTerm) =>
-    (isAllBooks ? termCounterparts(term) : [term])
-      .map((each) =>
-        termCounts(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
-      )
-      .reduce((sum, counts) => ({
-        ok: sum.ok + counts.ok,
-        all: sum.all + counts.all,
-        denied: sum.denied + counts.denied,
-      }));
+    sumOfTermCounts(snap, isAllBooks ? termCounterparts(term) : [term], draftOf);
   const passesTermsFilter = (term: BiblicalTerm) => {
     const counts = countsOf(term);
     switch (filters.terms) {
@@ -897,6 +895,7 @@ export function BiblicalTermsPanel() {
       // As the Dictionary's: the text reads normally until an occurrence is selected.
       isUndimmedUntilSelected: true,
       stepsThroughMatches: true,
+      areMatchesClickable: isInTextOnly,
     });
   };
 
@@ -944,13 +943,14 @@ export function BiblicalTermsPanel() {
     },
   ];
 
-  // An added rendering, a deny or an edited verse changes the occurrences: the highlight follows.
+  // An added rendering, a deny or an edited verse changes the occurrences, and the occurrences
+  // option whether they are clickable in the text: the highlight follows.
   const occurrenceKey = highlightedTerm
     ? JSON.stringify(
         (isAcrossBooks ? termCounterparts(highlightedTerm) : [highlightedTerm]).map((each) =>
           termOccurrences(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
         ),
-      )
+      ) + String(isInTextOnly)
     : '';
   useEffect(() => {
     if (highlightedTermId) openTerm(highlightedTermId, highlight?.selectedMatch);
@@ -1405,7 +1405,7 @@ export function BiblicalTermsPanel() {
   return (
     <div ref={rootRef} className="tw:h-full tw:min-h-0">
       {renderTerms(false)}
-      {highlightedTermId && (
+      {highlightedTermId && !isInTextOnly && (
         <HighlightPanel
           title={
             <OccurrencesHeading

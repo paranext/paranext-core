@@ -58,6 +58,7 @@ import {
   PanelsTopLeft,
   Plus,
   Search,
+  Sun,
 } from 'lucide-react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import DockLayout, {
@@ -2660,12 +2661,25 @@ body [data-testid='user-profile-action-registration-dot'] {
 /**
  * The user menu's rows as this design lays them out, from outside the app's menu: Appearance's
  * label starts where the rows' labels do (past their icons: 8px padding, 14px icon, 8px gap, of
- * which its row already has the 8px), and a row's dot sits in its start padding, left of its icon
- * and label, instead of at its end. The registration row's dot shows only when the app draws it.
+ * which its row already has the 8px), with a sun in the icons' place drawn in the label's color,
+ * and a row's dot sits in its start padding, left of its icon and label, instead of at its end. The
+ * registration row's dot shows only when the app draws it.
  */
 const USER_MENU_ROWS_CSS = `
 body div:has(> [role='group'] [data-testid='user-profile-appearance-light']) > span:first-child {
+  position: relative;
   padding-inline-start: 23px;
+}
+body div:has(> [role='group'] [data-testid='user-profile-appearance-light']) > span:first-child::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  background-color: currentColor;
+  mask: url("${lucideIconUrl(Sun)}") center / contain no-repeat;
 }
 body [data-testid='user-profile-action-registration'],
 body [data-testid='user-profile-action-network'] {

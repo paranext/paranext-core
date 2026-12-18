@@ -470,7 +470,12 @@ const VALIDATION_DELAY_MS = 300;
 const VALIDATION_MS = 800;
 
 /** Who starts the story. */
-type StoryUser = 'prefilled' | 'paratext9Import' | 'newUser' | 'invalidCode' | 'noServerProjects';
+export type StoryUser =
+  | 'prefilled'
+  | 'paratext9Import'
+  | 'newUser'
+  | 'invalidCode'
+  | 'noServerProjects';
 
 /**
  * A user with Paratext 9, whose registration setup reads from Paratext 9's settings. Every such
