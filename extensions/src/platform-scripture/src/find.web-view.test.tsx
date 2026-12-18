@@ -391,6 +391,14 @@ const FAILED_NOTIFICATION = {
   message: '%webView_find_replace_failedMessage%',
   severity: 'error',
 };
+const UNDO_FAILED_NOTIFICATION = {
+  message: '%webView_find_replace_undoFailedMessage%',
+  severity: 'error',
+};
+const REPLACE_ONE_FAILED_NOTIFICATION = {
+  message: '%webView_find_replaceOne_failedMessage%',
+  severity: 'error',
+};
 const BLOCKED_ERROR_MESSAGE = 'Cannot save a version now (SR_EDIT_BLOCKED)';
 
 /**
@@ -954,6 +962,7 @@ describe('Find web view — Replace on a match that includes markers', () => {
               ([notification]) => notification.message === SYNC_BLOCKED_NOTIFICATION.message,
             ),
         ).toHaveLength(1);
+        expect(papi.notifications.send).not.toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION);
         expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
       } finally {
         usfmBookPdp.setBookUSFM.mockReset();
@@ -961,15 +970,18 @@ describe('Find web view — Replace on a match that includes markers', () => {
       }
     });
 
-    it('shows no notice when undoing a replace fails for any other reason', async () => {
+    it('says the undo failed when undoing a replace fails for any other reason', async () => {
       usfmBookPdp.setBookUSFM.mockRejectedValueOnce(new Error('disk full'));
       await replaceAll([PLAIN_RESULT], 'X');
       await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(1));
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
 
-      await waitFor(() => expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(1));
-      expect(papi.notifications.send).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 
     it('does not say nothing was saved when the save after the replace is refused for sync', async () => {
@@ -1039,12 +1051,14 @@ describe('Find web view — Replace on a match that includes markers', () => {
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacedOneOccurrence%');
     });
 
-    it('shows no notice when the replace is refused for any other reason', async () => {
+    it('says the replace failed when it is refused for any other reason', async () => {
       replacePdp.replace.mockRejectedValueOnce(new Error('disk full'));
       await clickCardReplace(PLAIN_RESULT);
 
-      await waitFor(() => expect(replacePdp.replace).toHaveBeenCalledTimes(1));
-      expect(papi.notifications.send).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(REPLACE_ONE_FAILED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
     });
 
     it('shows the editing-paused notice when undoing the replace is refused for sync', async () => {
@@ -1058,13 +1072,16 @@ describe('Find web view — Replace on a match that includes markers', () => {
       expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 
-    it('shows no notice when undoing the replace fails for any other reason', async () => {
+    it('says the undo failed when undoing the replace fails for any other reason', async () => {
       usfmBookPdp.setBookUSFM.mockRejectedValueOnce(new Error('disk full'));
       const user = await clickCardReplace(PLAIN_RESULT);
       await user.click(await screen.findByRole('button', { name: '%general_cancel%' }));
 
-      await waitFor(() => expect(usfmBookPdp.setBookUSFM).toHaveBeenCalledTimes(1));
-      expect(papi.notifications.send).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(UNDO_FAILED_NOTIFICATION),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalledWith(SYNC_BLOCKED_NOTIFICATION);
+      expect(sonner).not.toHaveBeenCalledWith('%webView_find_replacementReverted%');
     });
 
     it('does not say nothing was saved when the save after the replace is refused for sync', async () => {

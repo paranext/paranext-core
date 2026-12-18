@@ -135,6 +135,8 @@ const WEB_VIEW_LOCALIZED_STRINGS: LocalizeKey[] = [
   '%webView_find_replacedNOfMResultsTextChanged%',
   '%webView_find_replacedNOfMResultsTextChangedOrMarker%',
   '%webView_find_replacementReverted%',
+  '%webView_find_replaceOne_failedMessage%',
+  '%webView_find_replace_undoFailedMessage%',
   '%webView_find_replace_oneEndedMarkerError%',
   '%webView_find_replace_textChangedAllResults%',
   '%webView_find_replace_textChangedError%',
@@ -189,6 +191,32 @@ function cancellableDelay(
       },
     };
   });
+}
+
+/**
+ * Undoes a replace by writing the books' snapshots back. A refusal for sync shows the
+ * paused-editing notice; any other failure shows an error, so the user knows the replacement
+ * stayed.
+ */
+async function undoReplace(
+  snapshots: Map<string, string>,
+  pdp:
+    | { setBookUSFM: (verseRef: SerializedVerseRef, usfm: string) => Promise<unknown> }
+    | undefined,
+  undoFailedMessage: string,
+): Promise<boolean> {
+  let wasRefusedForSync = false;
+  const isReverted =
+    snapshots.size > 0 && pdp
+      ? await revertBookSnapshots(snapshots, pdp, () => {
+          wasRefusedForSync = true;
+          // The undo was refused, so the text keeps the replacement and "not saved" is true.
+          notifySyncEditBlocked();
+        })
+      : false;
+  if (!isReverted && !wasRefusedForSync)
+    papi.notifications.send({ message: undoFailedMessage, severity: 'error' });
+  return isReverted;
 }
 
 async function revertBookSnapshots(
@@ -2142,16 +2170,13 @@ global.webViewComponent = function FindWebView({
         if (isCancelled) {
           if (!isMountedRef.current) return; // Unmount — keep the replacement, don't revert
           try {
-            if (bookSnapshot !== undefined && usfmBookPdp) {
-              revertSucceeded = await revertBookSnapshots(
-                new Map([[bookVerseRef.book, bookSnapshot]]),
-                usfmBookPdp,
-                // The undo was refused, so the text keeps the replacement and "not saved" is true.
-                notifySyncEditBlocked,
-              );
-            } else {
+            if (bookSnapshot === undefined)
               logger.error('Error reverting replace: book snapshot unavailable');
-            }
+            revertSucceeded = await undoReplace(
+              bookSnapshot === undefined ? new Map() : new Map([[bookVerseRef.book, bookSnapshot]]),
+              usfmBookPdp,
+              localizedStrings['%webView_find_replace_undoFailedMessage%'],
+            );
             sonner.dismiss(replacedToastId);
             if (revertSucceeded) {
               sonner(localizedStrings['%webView_find_replacementReverted%']);
@@ -2184,6 +2209,11 @@ global.webViewComponent = function FindWebView({
         } else {
           // `replace()` writes nothing when refused, so the notice's "not saved" is true.
           if (isSyncEditBlockedError(error)) notifySyncEditBlocked();
+          else
+            papi.notifications.send({
+              message: localizedStrings['%webView_find_replaceOne_failedMessage%'],
+              severity: 'error',
+            });
           logger.error(`Error replacing result: ${message}`);
         }
       } finally {
@@ -2516,16 +2546,13 @@ global.webViewComponent = function FindWebView({
           replaceOutcomes,
           rangeCountsInReplaceOrder,
         );
-        if (writtenBookSnapshots.size > 0 && usfmBookPdp) {
-          revertSucceeded = await revertBookSnapshots(
-            writtenBookSnapshots,
-            usfmBookPdp,
-            // The undo was refused, so the text keeps the replacement and "not saved" is true.
-            notifySyncEditBlocked,
-          );
-        } else {
+        if (writtenBookSnapshots.size === 0)
           logger.error('Error reverting replace all: book snapshots unavailable');
-        }
+        revertSucceeded = await undoReplace(
+          writtenBookSnapshots,
+          usfmBookPdp,
+          localizedStrings['%webView_find_replace_undoFailedMessage%'],
+        );
         sonner.dismiss(replacedAllToastId);
         if (revertSucceeded) {
           sonner(localizedStrings['%webView_find_replacementReverted%']);
