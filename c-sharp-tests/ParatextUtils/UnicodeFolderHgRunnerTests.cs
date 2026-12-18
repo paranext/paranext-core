@@ -178,6 +178,30 @@ internal class UnicodeFolderHgRunnerOnWindowsTests
     }
 
     [Test]
+    public void RunHg_WhenMakingTheHistoryAgainFails_SaysSoAndRunsNothingElse()
+    {
+        IgnoreWithoutShortNames();
+        string repository = Path.Combine(_root, "José");
+        Directory.CreateDirectory(Path.Combine(repository, ".hg", "store"));
+        // Stands in for Mercurial: `init` fails, and any other command leaves a file behind
+        string marker = Path.Combine(_root, "ran.txt");
+        string program = Path.Combine(_root, "hg.cmd");
+        File.WriteAllText(
+            program,
+            "@echo off\r\n"
+                + "echo %* | findstr /c:\" init \" >nul && (echo init failed 1>&2 & exit /b 255)\r\n"
+                + $"cd.> \"{marker}\"\r\n"
+        );
+        using var runner = new UnicodeFolderHgRunner(program, repository, program);
+        runner.Initialize();
+
+        var exception = Assert.Throws<HgCommandException>(() => runner.RunHg("status"));
+
+        Assert.That(exception.StdErr, Does.Contain("init failed"));
+        Assert.That(File.Exists(marker), Is.False, "the command must not run");
+    }
+
+    [Test]
     public void RunHg_LeavesAHistoryInTheMakingAlone()
     {
         IgnoreWithoutShortNames();

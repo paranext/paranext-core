@@ -49,9 +49,13 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
 
         // Mercurial writes the files to merge in the temporary folder. ParatextData has one beside
         // the projects for such files.
-        string[] names = ["TMPDIR", "TEMP", "TMP"];
-        if (names.Any(name => !Ascii.IsValid(Environment.GetEnvironmentVariable(name) ?? "")))
-            foreach (string name in names)
+        string[] tempVariableNames = ["TMPDIR", "TEMP", "TMP"];
+        if (
+            tempVariableNames.Any(name =>
+                !Ascii.IsValid(Environment.GetEnvironmentVariable(name) ?? "")
+            )
+        )
+            foreach (string name in tempVariableNames)
                 environment[name] = ShortenPath(Hg.TemporaryFolder);
     }
 
@@ -66,14 +70,30 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
         }
 
         if (!Ascii.IsValid(_repository))
+        {
             lock (s_initLock)
+            {
                 if (RemoveUnfinishedHistory(_repository))
-                    // The same options as ParatextData's own init (Hg.cs), which this stands in for
-                    RunWithShortPaths(
-                        "--encoding utf-8 --config format.dotencode=0 "
-                            + $"init {Hg.InitFlags} \"{_repository}\""
-                    );
+                    MakeHistoryAgain();
+            }
+        }
         RunWithShortPaths(args);
+    }
+
+    /// <exception cref="HgCommandException"><c>init</c> failed, so no other command may run</exception>
+    private void MakeHistoryAgain()
+    {
+        // The same format options as ParatextData's own init (Hg.cs), which this stands in for
+        RunWithShortPaths(
+            $"--encoding utf-8 --config format.dotencode=0 init {Hg.InitFlags} \"{_repository}\""
+        );
+        if (ExitCode != 0)
+            throw Fail(
+                $"Could not make the history in '{_repository}' again: {StandardError}",
+                _repository,
+                ExitCode,
+                StandardOutput
+            );
     }
 
     private void RunWithShortPaths(string args)
@@ -155,14 +175,27 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
         return shortFolder + rest;
     }
 
-    private HgCommandException CannotRun(string path, string reason)
-    {
-        // A diagnostic for logs and error reports, like Mercurial's own messages: not localized
-        string message =
+    private HgCommandException CannotRun(string path, string reason) =>
+        Fail(
             $"Project history does not work in '{path}': the path has letters that Mercurial cannot "
-            + $"read, and {reason}.";
+                + $"read, and {reason}.",
+            _repository
+        );
+
+    /// <summary>
+    /// Logs the message and makes the exception through which ParatextData's handling of failed
+    /// Mercurial commands sees it. A diagnostic for logs and error reports, like Mercurial's own
+    /// messages: not localized.
+    /// </summary>
+    private static HgCommandException Fail(
+        string message,
+        string repository,
+        int exitCode = 255,
+        string standardOutput = ""
+    )
+    {
         Console.Error.WriteLine(message);
-        return new HgCommandException(255, message, "", message, _repository);
+        return new HgCommandException(exitCode, message, standardOutput, message, repository);
     }
 
     private static bool HasUnfinishedHistory(string repository)
@@ -181,13 +214,13 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
     /// <returns>Whether there was one, so that the history has to be made again</returns>
     internal static bool RemoveUnfinishedHistory(string repository)
     {
-        if (!HasUnfinishedHistory(repository))
-            return false;
-
         // Deepest first and never recursive, so a file that appears meanwhile stops it
         string history = Path.Combine(repository, ".hg");
         try
         {
+            if (!HasUnfinishedHistory(repository))
+                return false;
+
             foreach (
                 string folder in Directory
                     .GetDirectories(history, "*", SearchOption.AllDirectories)
@@ -198,11 +231,10 @@ internal sealed class UnicodeFolderHgRunner(string installPath, string repositor
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // So that ParatextData's handling of failed Mercurial commands sees it
-            string message =
-                $"Could not remove the unfinished history in '{repository}': {ex.Message}";
-            Console.Error.WriteLine(message);
-            throw new HgCommandException(255, message, "", message, repository);
+            throw Fail(
+                $"Could not remove the unfinished history in '{repository}': {ex.Message}",
+                repository
+            );
         }
         return true;
     }
