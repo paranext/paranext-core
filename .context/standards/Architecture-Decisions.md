@@ -9690,6 +9690,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     slip through; and `CodeAnalysisTreatWarningsAsErrors`, which covers only the CA rules.
     `IDE0076` is on as a warning, so a `[SuppressMessage]` whose `Target` no longer names a member
     fails the step too.
+- **Amended 2026-12-18 (#3123):** four `paranext/*` rules that came with the strict config are
+  removed. `no-tailwind-shadows` encoded no current design guidance: platform-bible-react's
+  overlays, UX's Home design prototype in Storybook and the PT-4535 menu requirement all use
+  shadows. The other three, `require-provenance-comment`, `service-file-naming` and
+  `require-localized-strings-array`, flagged naming and comment conventions the codebase does not
+  follow; between them they made 817 of the 920 warnings `npm run lint:strict` reported. The `lib/`
+  exclusion above still stands on its color and localization grounds.
 
 ## adr-primary-window-owns-app-lifetime: The primary window's close decides whether the app quits; the role stays a role
 
