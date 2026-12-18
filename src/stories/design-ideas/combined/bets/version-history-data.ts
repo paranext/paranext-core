@@ -6,7 +6,13 @@
  * 1's. The newest version's chapter 1 is the draft as `combined-text.data.ts` has it; older
  * versions are built back from it.
  */
-import { COMBINED_BOOK, DRAFT_GENESIS_1, GENESIS_VERSE_COUNTS } from '../combined-text.data';
+import {
+  bookInfo,
+  COMBINED_BOOK,
+  DRAFT_GENESIS_1,
+  GENESIS_VERSE_COUNTS,
+  otherDraftedChapter,
+} from '../combined-text.data';
 
 /** The project's short name, as the window's project picker shows it. */
 export const PROJECT_SHORT_NAME = 'HNF';
@@ -23,7 +29,7 @@ export const TEAM = Object.keys(PERSON_COLORS);
 /** "Today" in the sample, for the date filters. */
 export const TODAY = '2026-12-12';
 
-/** Genesis as a list of chapters, chapter 1 first; each chapter is its verses ('' = no text yet). */
+/** A book as a list of chapters, chapter 1 first; each chapter is its verses ('' = no text yet). */
 export type BookText = readonly (readonly string[])[];
 
 /** The project's books other than Genesis, by book code: chapter 1's verses. */
@@ -40,7 +46,7 @@ const RUTH_1: readonly string[] = [
   'Bout ten years afta dat, both boys wen mahke too, an Naomi was all by herself.',
 ];
 
-/** A verse of Genesis. */
+/** A verse of the book the history is of. */
 export type VerseRef = { chapter: number; verse: number };
 
 export type Version = {
@@ -222,7 +228,7 @@ const HISTORY: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
 ];
 
 /** The sample history, oldest first; the last version's chapter 1 is the current draft. */
-export function buildHistory(): Version[] {
+function buildHistory(): Version[] {
   let chapters: BookText = GENESIS_VERSE_COUNTS.map((count, chapterIndex) =>
     chapterIndex === 0
       ? DRAFT_GENESIS_1.map((text, index) => FIRST_DRAFT[index + 1] ?? text)
@@ -247,6 +253,107 @@ export function buildHistory(): Version[] {
       ),
     );
     return { ...rest, id: `v${index + 1}`, chapters, otherBooks };
+  });
+}
+
+/** A drafted book's history: each version as the verses of chapter 1 it set, oldest first. */
+type ChapterHistory = {
+  /** Chapter 1's first draft, where it differs from the current draft (by verse number). */
+  firstDraft: Record<number, string>;
+  entries: readonly (Omit<Version, 'id' | 'chapters' | 'otherBooks'> & {
+    edits: Record<number, string>;
+  })[];
+};
+
+const EXODUS_1 = otherDraftedChapter('EXO', 1)?.verses ?? [];
+const JOHN_1 = otherDraftedChapter('JHN', 1)?.verses ?? [];
+
+/**
+ * Exodus 1 and John 1's sample histories: a first draft and a few edits by the team, ending at the
+ * draft `combined-text.data.ts` has. Saroj, the translator signed in, is not assigned these books,
+ * so the versions are by the others.
+ */
+const OTHER_BOOK_HISTORIES: Readonly<Record<string, ChapterHistory>> = {
+  EXO: {
+    firstDraft: {
+      7: 'But Israel kids wen get plenny babies. Dey wen come plenny an real strong, so da land wen come full wit dem.',
+      11: 'So dey wen put bosses ova dem fo make dem work hard. Dey wen build storage towns fo Pharaoh: Pithom an Rameses.',
+      15: 'Den da king of Egypt wen talk to da Hebrew midwife ladies. One was name Shiphrah, da odda one Puah.',
+      17: 'But da midwife ladies wen respeck God. Dey neva do wat da king wen tell dem; dey wen let da baby boys live.',
+      19: 'Da midwife ladies wen tell Pharaoh, “Da Hebrew ladies not jalike da Egypt ladies. Dey strong, an dey have da baby befo da midwife come.”',
+      22: 'Den Pharaoh wen tell all his peopo, “Every boy dat get born, throw him in da river. But every girl, let her live.”',
+    },
+    entries: [
+      { time: '2026-11-02 09:40', user: 'Grace', name: 'Exodus 1 first draft', edits: {} },
+      { time: '2026-11-12 14:05', user: 'Donna', edits: { 7: EXODUS_1[6], 11: EXODUS_1[10] } },
+      {
+        time: '2026-11-24 10:15',
+        user: 'Grace',
+        name: 'Baby-helper ladies',
+        edits: {
+          15: EXODUS_1[14],
+          17: EXODUS_1[16],
+          19: 'Da baby-helper ladies wen tell Pharaoh, “Da Hebrew ladies not jalike da Egypt ladies. Dey strong, an dey have da baby befo da midwife come.”',
+        },
+      },
+      { time: '2026-12-08 16:20', user: 'Donna', edits: { 19: EXODUS_1[18], 22: EXODUS_1[21] } },
+    ],
+  },
+  JHN: {
+    firstDraft: {
+      5: 'Da light stay shining in da dark, an da dark no can win ova um.',
+      9: 'Da true light, da one dat give light to everybody, was coming inside da world.',
+      14: 'Da Word wen come one real person an wen live wit us. We wen see how awesome he stay, jalike da only Son from da Fadda, full of grace an full of da trut.',
+      17: 'God wen give da Law thru Moses, but da grace an da trut wen come thru Jesus Christ.',
+      29: JOHN_1[28]?.replace('God’s Lamb', 'da Lamb of God') ?? '',
+    },
+    entries: [
+      { time: '2026-10-28 11:00', user: 'Donna', name: 'John 1 first draft', edits: {} },
+      { time: '2026-11-09 15:30', user: 'Grace', edits: { 5: JOHN_1[4], 9: JOHN_1[8] } },
+      {
+        time: '2026-11-20 09:50',
+        user: 'Donna',
+        name: 'Key terms: grace, law',
+        edits: {
+          14: JOHN_1[13],
+          17: JOHN_1[16],
+        },
+      },
+      { time: '2026-12-03 13:25', user: 'Grace', edits: { 29: JOHN_1[28] ?? '' } },
+    ],
+  },
+};
+
+/** A version's id: Genesis's are `v1`, `v2` …; another book's carry its code, as `exo-v1`. */
+export function versionIdOf(book: string, number: number): string {
+  return book === COMBINED_BOOK ? `v${number}` : `${book.toLowerCase()}-v${number}`;
+}
+
+/** A book's name, as "Exodus", for the books the editor shows and the other books of the sample. */
+export function bookNameOf(book: string): string {
+  return bookInfo(book)?.name ?? OTHER_BOOK_NAMES[book] ?? book;
+}
+
+/**
+ * A book's sample history, oldest first: Genesis's from {@link buildHistory}, Exodus's and John's
+ * from their own few versions; any other book has one version, as it is now.
+ */
+export function buildBookHistory(book: string): Version[] {
+  if (book === COMBINED_BOOK) return buildHistory();
+  const verseCounts = bookInfo(book)?.verseCounts ?? [];
+  const draft = otherDraftedChapter(book, 1)?.verses ?? [];
+  const history = OTHER_BOOK_HISTORIES[book];
+  let chapter1 = draft.map((text, index) => history?.firstDraft[index + 1] ?? text);
+  const later = verseCounts.slice(1).map((count) => new Array<string>(count).fill(''));
+  const entries = history?.entries ?? [{ time: `${TODAY} 09:00`, user: 'Donna', edits: {} }];
+  return entries.map(({ edits, ...rest }, index) => {
+    chapter1 = chapter1.map((text, verseIndex) => edits[verseIndex + 1] ?? text);
+    return {
+      ...rest,
+      id: versionIdOf(book, index + 1),
+      chapters: [chapter1, ...later],
+      otherBooks: {},
+    };
   });
 }
 
@@ -371,9 +478,9 @@ export function byChapter(refs: readonly VerseRef[]): { chapter: number; verses:
   return groups;
 }
 
-/** "GEN 2:3". */
-export function bookRef(ref: VerseRef): string {
-  return `${COMBINED_BOOK} ${ref.chapter}:${ref.verse}`;
+/** "GEN 2:3"; `book` is Genesis unless given. */
+export function bookRef(ref: VerseRef, book = COMBINED_BOOK): string {
+  return `${book} ${ref.chapter}:${ref.verse}`;
 }
 
 type Token = { word: string; hasSpaceBefore: boolean; isChanged: boolean };

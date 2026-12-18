@@ -70,6 +70,7 @@ import {
   type EditorFocus,
   type TextDecoration,
   type TextMark,
+  highlightInChapter,
   useCombinedEditor,
 } from './combined-editor.context';
 
@@ -479,12 +480,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const role = useRole();
   const diffClasses = useDiffClasses();
   // A highlight shows only in the chapter its matches are in: Genesis 1 unless it names another.
-  const highlight =
-    editorHighlight &&
-    (editorHighlight.book ?? COMBINED_BOOK) === location.book &&
-    (editorHighlight.chapter ?? COMBINED_CHAPTER) === location.chapter
-      ? editorHighlight
-      : undefined;
+  const highlight = highlightInChapter(editorHighlight, location.book, location.chapter);
   // A spotlight on the current verse dims the others, the way a focus does, while no focus or
   // highlight holds the editor; a dimmed verse shows undimmed under the pointer, and clicking it
   // moves there.

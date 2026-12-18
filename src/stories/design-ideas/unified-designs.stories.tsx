@@ -187,6 +187,14 @@ import {
 import { UnifiedCatalog, useUnifiedCatalog } from './use-unified-catalog.hook';
 import { FULL_CATALOG } from './unified-items.data';
 import {
+  chapterName,
+  isGenesis1,
+  noSampleText,
+  type SampleChapter,
+  sampleChapterVerses,
+  useSampleChapter,
+} from './sample-chapter-texts.data';
+import {
   TourDesign,
   type TourDesignDialog,
   type TourDesignStep,
@@ -253,6 +261,7 @@ const STRINGS = {
   bibleTextPlaceholder: 'Bible text',
   commentaryPlaceholder: 'Commentary',
   otherCommentaries: 'Other',
+  noSampleCommentary: (chapter: string) => `No sample commentary for ${chapter}`,
   newTeamLayout: 'New team layout',
   openingProject: 'Opening {name}…',
   noProjectOpen: 'No project on this computer yet.',
@@ -923,11 +932,62 @@ function LayoutArrivalGate({ panel, children }: { panel: LayoutPanel; children: 
   );
 }
 
-function VerseText({ item }: { item: UnifiedItem }) {
+/** A text's verses in a chapter: its one sample verse in Genesis 1, its sample verses elsewhere. */
+const chapterVersesFor = (item: UnifiedItem, where: SampleChapter) =>
+  isGenesis1(where) ? [verseTextFor(item)] : sampleChapterVerses(item.shortName, where);
+
+/** In place of a text's verses, where it has no sample text. */
+function NoSampleTextNote({ where }: { where: SampleChapter }) {
+  return (
+    <p className="tw:px-6 tw:py-8 tw:text-center tw:text-sm tw:text-muted-foreground">
+      {noSampleText(where)}
+    </p>
+  );
+}
+
+/** Verses from verse 1 on, or the note that there is no sample text. */
+function SampleVerses({
+  verses,
+  where,
+}: {
+  verses: readonly string[] | undefined;
+  where: SampleChapter;
+}) {
+  if (!verses) return <NoSampleTextNote where={where} />;
   return (
     <p dir="auto" className="tw:px-6 tw:py-4 tw:font-serif tw:text-lg tw:leading-loose">
-      <sup className="tw:text-xs">1</sup> {verseTextFor(item)}
+      {verses.map((verse, index) => (
+        <span key={verse}>
+          <sup className="tw:text-xs">{index + 1}</sup> {verse}{' '}
+        </span>
+      ))}
     </p>
+  );
+}
+
+/** A text in the title bar's chapter. */
+function VerseText({ item }: { item: UnifiedItem }) {
+  const where = useSampleChapter();
+  return <SampleVerses verses={chapterVersesFor(item, where)} where={where} />;
+}
+
+/**
+ * A resource open in a Power tab: the mock editor's Genesis 1, and elsewhere the resource's sample
+ * text in the title bar's chapter.
+ */
+function PowerResourcePanel({ shortName, toolbar }: { shortName: string; toolbar: ReactNode }) {
+  const where = useSampleChapter();
+  return (
+    <MockScriptureEditorPanel
+      toolbar={toolbar}
+      body={
+        isGenesis1(where) ? undefined : (
+          <div className="tw:flex-1 tw:overflow-auto">
+            <SampleVerses verses={sampleChapterVerses(shortName, where)} where={where} />
+          </div>
+        )
+      }
+    />
   );
 }
 
@@ -1130,6 +1190,7 @@ function BibleTextsPanel() {
   } = useSelection();
   const name = useModelTextName();
   const selected = catalog.items.find((item) => item.id === bibleTextId);
+  const where = useSampleChapter();
   // Bible text resources and projects only: commentaries and other resources have panels of their
   // own.
   const bibleTexts = useMemo(() => catalog.items.filter(isBibleText), [catalog.items]);
@@ -1211,12 +1272,21 @@ function BibleTextsPanel() {
         />
       </div>
     );
+  const verses = chapterVersesFor(selected, where);
+  if (!verses)
+    return (
+      <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background">
+        <PanelPickerRow>{picker}</PanelPickerRow>
+        <NoSampleTextNote where={where} />
+      </div>
+    );
   return (
     <MockBibleTextsPanel
       state="ready"
       shortName={selected?.shortName}
       fullName={selected?.fullName}
-      verses={selected ? [verseTextFor(selected)] : []}
+      verses={[...verses]}
+      chapterNum={where.chapter}
       dir={selected?.language === 'Hebrew' ? 'rtl' : 'ltr'}
       onDownloadResources={openDownloadOverlay}
       chooserSlot={<PanelPickerRow>{picker}</PanelPickerRow>}
@@ -1271,6 +1341,7 @@ function TextCollectionPanel() {
     onMoreCollectionTexts,
   } = useSelection();
   const name = useModelTextName();
+  const where = useSampleChapter();
   // The team's texts are always in the collection and cannot be taken out — except the model text,
   // which the collection lists first and can show or leave out like any other text. The team's
   // commentaries start in it too, but each can be taken out.
@@ -1301,7 +1372,8 @@ function TextCollectionPanel() {
     id: item.id,
     shortName: item.shortName,
     fullName: item.fullName,
-    verses: [verseTextFor(item)],
+    // No sample text in this chapter: the cell says the verse has no text.
+    verses: [...(chapterVersesFor(item, where) ?? [])],
     dir: item.language === 'Hebrew' ? 'rtl' : 'ltr',
     source,
   });
@@ -1478,6 +1550,7 @@ function CommentaryPanel() {
   });
   const recentTextsProps = useRecentTextsProps('commentary', [selected?.id]);
   const recentPerProjectProps = useRecentPerProjectProps('commentary', [selected?.id]);
+  const where = useSampleChapter();
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background">
       <PanelPickerRow>
@@ -1506,7 +1579,12 @@ function CommentaryPanel() {
         />
       </PanelPickerRow>
       {isDownloading && <PanelDownloading label={STRINGS.downloadingCommentaries} />}
-      {!isDownloading && selected && (
+      {!isDownloading && selected && !isGenesis1(where) && (
+        <p className="tw:px-6 tw:py-8 tw:text-center tw:text-sm tw:text-muted-foreground">
+          {STRINGS.noSampleCommentary(chapterName(where))}
+        </p>
+      )}
+      {!isDownloading && selected && isGenesis1(where) && (
         <div className="tw:flex-1 tw:space-y-3 tw:overflow-auto tw:p-4 tw:text-sm">
           <p className="tw:font-semibold">1:1 In the beginning</p>
           <p className="tw:text-muted-foreground">
@@ -1778,7 +1856,8 @@ function withPowerTabIcons(box: CurrentAppShellBox): CurrentAppShellBox {
             tabIconUrl: undefined,
             tabIconName: 'book-open',
             content: (
-              <MockScriptureEditorPanel
+              <PowerResourcePanel
+                shortName={POWER_RESOURCE_TAB.shortName}
                 toolbar={
                   <SimpleEditorToolbar
                     interfaceMode="power"
@@ -1847,8 +1926,13 @@ function itemTab(item: UnifiedItem, id: string): CurrentAppShellTab {
     ...(isProject
       ? { tabIconUrl: paratextProjectLogoUrl(!isReadOnly) }
       : { tabIconName: 'book-open' }),
-    content: (
+    content: isProject ? (
       <MockScriptureEditorPanel
+        toolbar={<SimpleEditorToolbar interfaceMode="power" isReadOnly={isReadOnly} />}
+      />
+    ) : (
+      <PowerResourcePanel
+        shortName={item.shortName}
         toolbar={<SimpleEditorToolbar interfaceMode="power" isReadOnly={isReadOnly} />}
       />
     ),

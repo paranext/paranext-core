@@ -21,7 +21,6 @@ import {
 } from 'platform-bible-react';
 import { History, Info, RotateCcw, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useRole } from '../combined-design-options';
 import { useDiffTextDisplay } from '../combined-diff-style';
 import { useCombinedEditor } from '../combined-editor.context';
@@ -29,6 +28,7 @@ import {
   type BookChange,
   type BookText,
   bookChangesOf,
+  bookNameOf,
   bookRef,
   changedRefs,
   changesOf,
@@ -100,7 +100,7 @@ const STRINGS = {
   notInProject: '(not in the project)',
   youWillLose: (count: number, who: string) =>
     `You'll lose ${count} later change${count === 1 ? '' : 's'} by ${who}`,
-  changesYouWillLose: `Changes you'll lose in ${COMBINED_BOOK_NAME}`,
+  changesYouWillLose: (name: string) => `Changes you'll lose in ${name}`,
   verseCount: (count: number) => `${count} verse${count === 1 ? '' : 's'}`,
   now: 'Now',
   afterRestoring: 'After restoring',
@@ -129,8 +129,8 @@ const STRINGS = {
     `The verses changed on ${when} go back to how they were before. Later edits stay as they are.`,
   nameTitle: 'Name this version',
   nameIntro: 'Save the current text as a new version',
-  nameSince: (when: string, changed: boolean) =>
-    `Since the last version (${when}): ${changed ? `${COMBINED_BOOK_NAME} changed.` : 'no changes.'}`,
+  nameSince: (when: string, changedBook: string | undefined) =>
+    `Since the last version (${when}): ${changedBook ? `${changedBook} changed.` : 'no changes.'}`,
   nameAfter: 'After saving, the new version is at the top of the list with this name.',
   nameLabel: 'Name',
   nameHelp:
@@ -301,6 +301,7 @@ function bookName(book: string) {
 
 /** Verses side by side: now on the left, after the action on the right. */
 function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel: string }) {
+  const { book } = useHistoryState();
   // With invisible characters shown, a verse has no spaces left to wrap at.
   const { breakClass } = useDiffTextDisplay();
   const grid = 'tw:grid tw:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)] tw:gap-x-3';
@@ -324,7 +325,7 @@ function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel
       <div className={`${grid} tw:mt-2 tw:gap-y-2`}>
         {rows.map((row) => {
           const diff = sideBySideDiff(row.before, row.after);
-          const label = row.label ?? bookRef(row.ref);
+          const label = row.label ?? bookRef(row.ref, book);
           return (
             <div key={label} className="tw:contents" role="row">
               <span className="tw:text-xs tw:text-muted-foreground" role="rowheader">
@@ -476,7 +477,7 @@ function RestoreDialog({
               <div className="tw:flex tw:min-w-0 tw:flex-col">
                 <Label htmlFor="combined-version-history-pick-book" className="tw:font-normal">
                   <span>
-                    <span className="tw:font-medium">{COMBINED_BOOK_NAME}</span>
+                    <span className="tw:font-medium">{bookNameOf(history.book)}</span>
                     {STRINGS.bookGoesBack(when)}
                   </span>
                 </Label>
@@ -488,7 +489,9 @@ function RestoreDialog({
                       </Button>
                     </PopoverTrigger>
                     <PopoverContent align="start" className="tw:max-h-64 tw:w-96 tw:overflow-auto">
-                      <p className="tw:text-sm tw:font-semibold">{STRINGS.changesYouWillLose}</p>
+                      <p className="tw:text-sm tw:font-semibold">
+                        {STRINGS.changesYouWillLose(bookNameOf(history.book))}
+                      </p>
                       <ul className="tw:mt-2 tw:space-y-2">
                         {lost.map(({ later, refs }) => (
                           <li key={later.id} className="tw:text-sm">
@@ -507,7 +510,10 @@ function RestoreDialog({
                             <p className="tw:text-xs tw:text-muted-foreground">
                               {STRINGS.verseCount(refs.length)}:{' '}
                               {refs
-                                .map((ref) => `${COMBINED_BOOK_NAME} ${ref.chapter}:${ref.verse}`)
+                                .map(
+                                  (ref) =>
+                                    `${bookNameOf(history.book)} ${ref.chapter}:${ref.verse}`,
+                                )
                                 .join(', ')}
                             </p>
                           </li>
@@ -560,7 +566,11 @@ function RestoreDialog({
             ))}
           </fieldset>
           {isBookPicked && (
-            <BookTable name={COMBINED_BOOK_NAME} rows={rows} rightLabel={STRINGS.afterRestoring} />
+            <BookTable
+              name={bookNameOf(history.book)}
+              rows={rows}
+              rightLabel={STRINGS.afterRestoring}
+            />
           )}
           {bookChanges.filter(isPicked).map((change) => (
             <BookTable
@@ -616,8 +626,8 @@ function RestoreDialog({
     const againList = (
       <ul className="tw:list-disc tw:ps-5 tw:text-muted-foreground">
         {editedAgain.map((ref) => (
-          <li key={bookRef(ref)}>
-            {bookRef(ref)}
+          <li key={bookRef(ref, history.book)}>
+            {bookRef(ref, history.book)}
             {changedAgainBy(ref)}
           </li>
         ))}
@@ -660,7 +670,7 @@ function RestoreDialog({
         <>
           {undoable.length > 0 && (
             <BookTable
-              name={COMBINED_BOOK_NAME}
+              name={bookNameOf(history.book)}
               rows={undoable.map((ref) => ({
                 ref,
                 before: textAt(current, ref),
@@ -815,7 +825,9 @@ function NameDialog({ name }: { name: string }) {
           <p>
             {STRINGS.nameSince(
               formatWhen(latest.time),
-              changedRefs(latest.chapters, current).length > 0,
+              changedRefs(latest.chapters, current).length > 0
+                ? bookNameOf(history.book)
+                : undefined,
             )}
           </p>
           <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.nameAfter}</p>
@@ -852,6 +864,7 @@ function NameDialog({ name }: { name: string }) {
 
 /** Side-by-side rows under a heading per chapter, when they span more than one. */
 function ChapterTables({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel: string }) {
+  const { book } = useHistoryState();
   const chapters = [...new Set(rows.map((row) => row.ref.chapter))];
   if (chapters.length < 2) return <SideBySide rows={rows} rightLabel={rightLabel} />;
   return (
@@ -859,7 +872,7 @@ function ChapterTables({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLa
       {chapters.map((chapter) => (
         <BookTable
           key={chapter}
-          name={`${COMBINED_BOOK_NAME} ${chapter}`}
+          name={`${bookNameOf(book)} ${chapter}`}
           rows={rows.filter((row) => row.ref.chapter === chapter)}
           rightLabel={rightLabel}
         />
@@ -891,7 +904,8 @@ function RestoreScopeDialog({
   if (!version) return undefined;
   const when = formatWhen(version.time);
   const close = () => setHistoryState(() => ({ dialog: undefined }));
-  const reference = action === 'chapter' ? `${COMBINED_BOOK_NAME} ${chapter}` : COMBINED_BOOK_NAME;
+  const shownBook = bookNameOf(history.book);
+  const reference = action === 'chapter' ? `${shownBook} ${chapter}` : shownBook;
 
   let title = STRINGS.restoreChapterTitle(reference);
   let intro = STRINGS.restoreChapterIntro(reference, when);
@@ -956,7 +970,7 @@ function RestoreScopeDialog({
               <p className="tw:font-medium">{STRINGS.changedAgain}</p>
               <ul className="tw:list-disc tw:ps-5 tw:text-muted-foreground">
                 {editedAgain.map((ref) => (
-                  <li key={bookRef(ref)}>{bookRef(ref)}</li>
+                  <li key={bookRef(ref, history.book)}>{bookRef(ref, history.book)}</li>
                 ))}
               </ul>
             </div>

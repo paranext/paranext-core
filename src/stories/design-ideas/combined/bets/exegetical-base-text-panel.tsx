@@ -1,6 +1,6 @@
 /**
  * The left column's Base text: a literal translation, picked with a ghost dropdown in the panel's
- * top row like Model text's, shown as Genesis 1:1–5 of sample data.
+ * top row like Model text's, shown as verses 1–5 of sample data in the chapter the editor is in.
  */
 import {
   Button,
@@ -17,7 +17,14 @@ import {
 } from 'platform-bible-react';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER } from '../combined-text.data';
+import { useCombinedEditor } from '../combined-editor.context';
+import {
+  bookName,
+  chapterName,
+  isGenesis1,
+  noSampleText,
+  sampleChapterVerses,
+} from '../../sample-chapter-texts.data';
 import { BASE_TEXTS, LABEL_TIPS } from './exegetical-base-text.data';
 
 const STRINGS = {
@@ -25,7 +32,7 @@ const STRINGS = {
   changeBaseText: (name: string) => `${name} – change Base text`,
   base: 'Base',
   model: 'Model',
-  sampleNote: 'Sample data: Genesis 1:1–5',
+  sampleNote: (chapter: string) => `Sample data: ${chapter}:1–5`,
 };
 
 /**
@@ -69,6 +76,8 @@ export function BaseTextPanel({
   rowEnd,
 }: BaseTextPanelProps) {
   const text = BASE_TEXTS.find((candidate) => candidate.id === textId) ?? BASE_TEXTS[0];
+  const { location } = useCombinedEditor();
+  const verses = isGenesis1(location) ? text.verses : sampleChapterVerses(text.name, location);
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background">
       <div className="tw:flex tw:h-[42px] tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-2">
@@ -100,30 +109,37 @@ export function BaseTextPanel({
         {rowEnd && <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center">{rowEnd}</div>}
       </div>
       <div className="tw:flex-1 tw:overflow-auto">
-        <div
-          lang={text.lang}
-          className="tw:mx-auto tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7"
-        >
-          <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">
-            {COMBINED_BOOK_NAME}
-          </h3>
-          <p>
-            <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
-              {COMBINED_CHAPTER}
-            </span>
-            {text.verses.map((verse, index) => (
-              <span key={verse}>
-                {index > 0 && (
-                  <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{index + 1}</sup>
-                )}
-                {verse}{' '}
+        {!verses && (
+          <p className="tw:px-6 tw:py-8 tw:text-center tw:text-sm tw:text-muted-foreground">
+            {noSampleText(location)}
+          </p>
+        )}
+        {verses && (
+          <div
+            lang={text.lang}
+            className="tw:mx-auto tw:max-w-[42rem] tw:px-6 tw:py-4 tw:font-serif tw:text-base tw:leading-7"
+          >
+            <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">
+              {bookName(location.book)}
+            </h3>
+            <p>
+              <span className="tw:me-1 tw:align-top tw:text-2xl tw:font-bold">
+                {location.chapter}
               </span>
-            ))}
-          </p>
-          <p className="tw:mt-3 tw:font-sans tw:text-xs tw:text-muted-foreground">
-            {STRINGS.sampleNote}
-          </p>
-        </div>
+              {verses.map((verse, index) => (
+                <span key={verse}>
+                  {index > 0 && (
+                    <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{index + 1}</sup>
+                  )}
+                  {verse}{' '}
+                </span>
+              ))}
+            </p>
+            <p className="tw:mt-3 tw:font-sans tw:text-xs tw:text-muted-foreground">
+              {STRINGS.sampleNote(chapterName(location))}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

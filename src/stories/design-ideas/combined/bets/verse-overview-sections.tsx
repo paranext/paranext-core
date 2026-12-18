@@ -26,11 +26,12 @@ import {
   useCardSelection,
 } from '../combined-editor.context';
 import { Renderings } from './biblical-terms-panel';
-import type { OccurrenceStatus } from './biblical-terms-data';
+import { type OccurrenceStatus, termScript } from './biblical-terms-data';
+import { COMBINED_BOOK } from '../combined-text.data';
 import { AnswerChip, ResultChip } from './checking-assistant-question-card';
 import { creatorOf, shortDate } from './comments-data';
 import { ThreadIcon } from './comments-thread';
-import { LEXICON } from './exegetical-hebrew.data';
+import { entryScript, LEXICON } from './exegetical-chapters';
 import {
   type CheckEntry,
   type CommentEntry,
@@ -78,6 +79,7 @@ const STRINGS = {
   } satisfies Record<OccurrenceStatus, string>,
   senseInVerse: (sense: number, gloss: string) => `Here: sense ${sense}, ${gloss}`,
   addComment: 'Add comment',
+  commentsOnlyGenesis: 'Comments in this sketch are in Genesis only',
   resolved: 'Resolved',
   commentOnVerse: 'Comment on this verse',
 };
@@ -253,8 +255,8 @@ function TermRow({ entry }: { entry: TermEntry }) {
       <span className="tw:min-w-0 tw:flex-1">
         <span className="tw:flex tw:min-w-0 tw:items-baseline tw:gap-2">
           <span
-            lang="hbo"
-            dir="rtl"
+            lang={termScript(term).lang}
+            dir={termScript(term).dir}
             className="tw:text-[14.5px] tw:font-semibold tw:whitespace-nowrap"
           >
             {term.lemma}
@@ -275,7 +277,11 @@ function WordRow({ entry }: { entry: WordEntry }) {
   return (
     <>
       <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-2">
-        <span dir="rtl" lang="he" className="tw:font-serif tw:text-base">
+        <span
+          lang={entryScript(entry.lemmaId).lang}
+          dir={entryScript(entry.lemmaId).dir}
+          className="tw:font-serif tw:text-base"
+        >
           {lexical.lemma}
         </span>
         <span className="tw:text-[13px] tw:italic">{lexical.transliteration}</span>
@@ -354,6 +360,7 @@ export function VerseOverviewSections({ location }: { location: EditorLocation }
   const overview = useVerseOverview();
   const { toggle, open } = useOpenVerseEntry(overview.checkingStore);
   const { stage, isFiltered, sections } = overview;
+  const hasComments = location.book === COMBINED_BOOK;
   // Alt+↓ and Alt+↑ open the next or previous entry while none shows in the editor (its bar steps
   // them then), from the last one opened.
   // React refs start as null until the element mounts.
@@ -403,24 +410,31 @@ export function VerseOverviewSections({ location }: { location: EditorLocation }
             renderEntry={renderEntry}
             action={
               section.id === 'comments' ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="tw:h-6 tw:gap-1 tw:px-1.5 tw:text-xs"
-                  onClick={() =>
-                    // The new comment's card shows under the verse; the Comments tab offers a way
-                    // back here.
-                    requestComments({
-                      kind: 'new',
-                      chapter: location.chapter,
-                      verse: location.verse,
-                      returnTo: { tabId: VERSE_OVERVIEW_TAB_ID, label: VERSE_OVERVIEW_TAB_LABEL },
-                    })
-                  }
+                // A disabled button gets no pointer events, so the span carries the tooltip.
+                <span
+                  className="tw:inline-flex"
+                  title={hasComments ? undefined : STRINGS.commentsOnlyGenesis}
                 >
-                  <MessageSquarePlus className="tw:size-3.5" />
-                  {STRINGS.addComment}
-                </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="tw:h-6 tw:gap-1 tw:px-1.5 tw:text-xs"
+                    disabled={!hasComments}
+                    onClick={() =>
+                      // The new comment's card shows under the verse; the Comments tab offers a way
+                      // back here.
+                      requestComments({
+                        kind: 'new',
+                        chapter: location.chapter,
+                        verse: location.verse,
+                        returnTo: { tabId: VERSE_OVERVIEW_TAB_ID, label: VERSE_OVERVIEW_TAB_LABEL },
+                      })
+                    }
+                  >
+                    <MessageSquarePlus className="tw:size-3.5" />
+                    {STRINGS.addComment}
+                  </Button>
+                </span>
               ) : undefined
             }
           />

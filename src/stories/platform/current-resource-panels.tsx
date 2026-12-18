@@ -72,6 +72,7 @@ import {
 import { ResourceCollectionOptions } from '../../../extensions/src/platform-scripture-editor/src/resource-collection-options/resource-collection-options.component';
 import { ResourceCellView } from '../../../extensions/src/platform-scripture-editor/src/scripture-text-grid/resource-cell-view.component';
 import {
+  CHAPTER_EMPTY_KEY,
   EMPTY_KEY,
   RESET_ZOOM_KEY,
   RESOURCE_CELL_STRING_KEYS,
@@ -889,11 +890,23 @@ export function MockTextCollectionPanel({
       : 'tw:shadow-[inset_2px_0_0_var(--primary)]';
   };
 
+  // A text with no verses in this chapter says so, as the real cell does.
+  const emptyMessageOf = (
+    resource: MockTextResource,
+    mode: 'verse' | 'chapter',
+    verseText: string | undefined,
+  ) => {
+    if (mode === 'verse') return verseText === undefined ? t(EMPTY_KEY) : undefined;
+    return resource.verses.length === 0 ? t(CHAPTER_EMPTY_KEY) : undefined;
+  };
+
   const renderCell = (resource: MockTextResource, mode: 'verse' | 'chapter', index: number) => {
     const verseText = resource.verses[shownVerseNum - 1];
     let editor: ReactNode;
-    if (mode === 'chapter')
-      editor = <EditorialText verses={resource.verses} chapterNum={1} dir={resource.dir} />;
+    if (mode === 'chapter' && resource.verses.length > 0)
+      editor = (
+        <EditorialText verses={resource.verses} chapterNum={scrRef.chapterNum} dir={resource.dir} />
+      );
     else if (verseText !== undefined)
       editor = (
         <EditorialText verses={[verseText]} firstVerseNum={shownVerseNum} dir={resource.dir} />
@@ -910,7 +923,7 @@ export function MockTextCollectionPanel({
         localizedStrings={STRINGS}
         copyLimit={undefined}
         editor={editor}
-        emptyMessage={mode === 'verse' && verseText === undefined ? t(EMPTY_KEY) : undefined}
+        emptyMessage={emptyMessageOf(resource, mode, verseText)}
         nameDisplay={mode === 'verse' ? 'inline' : 'header'}
         zoomMenuLabels={ZOOM_MENU_LABELS}
         canReset={false}

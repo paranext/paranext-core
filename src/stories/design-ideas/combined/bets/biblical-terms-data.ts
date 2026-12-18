@@ -272,6 +272,19 @@ export function termsInChapter(book: string, chapter: number): readonly Biblical
   });
 }
 
+/**
+ * A term and the same lemma's terms in the other chapters with sample data, in canonical order: the
+ * term across all books.
+ */
+export function termCounterparts(term: BiblicalTerm): readonly BiblicalTerm[] {
+  return ALL_TERMS.filter((candidate) => candidate.lemma === term.lemma);
+}
+
+/** Every book's terms, one per lemma (its first in canonical order), for All books. */
+export function termsInAllBooks(): readonly BiblicalTerm[] {
+  return ALL_TERMS.filter((term) => termCounterparts(term)[0] === term);
+}
+
 /** The terms of a book, in its chapters' order; none for a book with no sample terms. */
 export function termsInBook(book: string): readonly BiblicalTerm[] {
   return ALL_TERMS.filter((term) => termChapter(term).book === book);

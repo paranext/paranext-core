@@ -5,12 +5,13 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { Role } from '../combined-design-options';
+import { COMBINED_BOOK } from '../combined-text.data';
 import { setDiffViewOptions, useDiffViewOptions } from '../combined-diff-style';
 import {
   addDays,
   type BookText,
   type OtherBooks,
-  buildHistory,
+  buildBookHistory,
   bookChangesOf,
   changesOf,
   TODAY,
@@ -54,11 +55,13 @@ export type HistoryDialog =
   | { kind: 'undoVersion'; versionId: string };
 
 export type HistoryState = {
-  /** Oldest first; the last is the current version. */
+  /** The book the history is of: the editor's book, by code (Genesis, Exodus or John). */
+  book: string;
+  /** The book's versions, oldest first; the last is the current version. */
   versions: readonly Version[];
   /**
-   * The project's text of Genesis 2–50. Chapter 1's is the editor's own (`useCombinedEditor`); the
-   * later chapters change only by restoring or undoing here.
+   * The project's text of the book's chapters after the first. Chapter 1's is the editor's own
+   * (`useCurrentBook`); the later chapters change only by restoring or undoing here.
    */
   laterChapters: BookText;
   /** The project's other books now; they change only by restoring or undoing here. */
@@ -90,8 +93,9 @@ export type HistoryState = {
 const SIGNED_IN_USER = 'Saroj';
 
 function initialState(): HistoryState {
-  const versions = buildHistory();
+  const versions = buildBookHistory(COMBINED_BOOK);
   return {
+    book: COMBINED_BOOK,
     versions,
     laterChapters: versions[versions.length - 1].chapters.slice(1),
     otherBooks: versions[versions.length - 1].otherBooks,
@@ -119,10 +123,33 @@ export function setHistoryState(update: (current: HistoryState) => Partial<Histo
   listeners.forEach((listener) => listener());
 }
 
+/** Each book's versions and later chapters, kept while another book's history shows. */
+const otherBookStates = new Map<string, Pick<HistoryState, 'versions' | 'laterChapters'>>();
+
 /** Back to the sample history, as when the window opens again. */
 export function resetHistoryState() {
+  otherBookStates.clear();
   state = initialState();
   listeners.forEach((listener) => listener());
+}
+
+/**
+ * Shows the history of another book, as the editor moves to it: the book's versions (as they were
+ * left, or its sample history) replace the shown book's, which are kept for its return. A selected
+ * change and an open dialog belong to the book left, so they close.
+ */
+export function showHistoryOfBook(book: string) {
+  if (state.book === book) return;
+  otherBookStates.set(state.book, { versions: state.versions, laterChapters: state.laterChapters });
+  const kept = otherBookStates.get(book);
+  const versions = kept?.versions ?? buildBookHistory(book);
+  setHistoryState(() => ({
+    book,
+    versions,
+    laterChapters: kept?.laterChapters ?? versions[versions.length - 1].chapters.slice(1),
+    selectedChange: undefined,
+    dialog: undefined,
+  }));
 }
 
 function subscribe(listener: () => void) {
@@ -200,7 +227,7 @@ function startOfWhen(when: WhenFilter): string {
 
 /**
  * The versions the list shows, newest first. In chapter scope a version shows if it changed the
- * editor's chapter, in book scope if it changed Genesis, in project scope always; a version that
+ * editor's chapter, in book scope if it changed the book, in project scope always; a version that
  * changed nothing (a named checkpoint) shows in every scope.
  */
 export function listedVersions(current: HistoryState, chapter: number): Version[] {

@@ -41,12 +41,14 @@ import {
   useDiffClasses,
   useDiffTextDisplay,
 } from '../combined-diff-style';
-import { COMBINED_BOOK, COMBINED_BOOK_NAME } from '../combined-text.data';
+import { COMBINED_BOOK } from '../combined-text.data';
 import { useCombinedEditor } from '../combined-editor.context';
 import { BarStepButton } from '../combined-project-text.component';
 import {
   type BookChange,
   bookChangesOf,
+  bookNameOf,
+  bookRef,
   byChapter,
   changedRefs,
   changesOf,
@@ -110,8 +112,8 @@ export const VERSION_HISTORY_STRINGS = {
     'Changed verses in this version: Previous change and Next change step through them',
   restoreChapter: (place: string) => `Restore chapter: ${place}`,
   restoreChapterTitle: (place: string) => `Restore ${place} to this version`,
-  restoreBook: `Restore book: ${COMBINED_BOOK_NAME}`,
-  restoreBookTitle: `Restore ${COMBINED_BOOK_NAME} to this version`,
+  restoreBook: (bookName: string) => `Restore book: ${bookName}`,
+  restoreBookTitle: (bookName: string) => `Restore ${bookName} to this version`,
   restoreOtherBooks: 'Restore other books',
   restoreOtherBooksTitle: 'Restore other books of the project to this version',
   undoVersionChange: 'Undo this change',
@@ -228,21 +230,15 @@ function ChangeText({ version, className = '' }: { version: Version; className?:
         key: change.book,
         node: <span title={OTHER_BOOK_NAMES[change.book] ?? change.book}>{change.book}</span>,
       }));
-  const genesisAdded: ChangeItem[] =
-    history.versions[0] === version
-      ? [
-          {
-            key: COMBINED_BOOK,
-            node: `${COMBINED_BOOK} 1`,
-          },
-        ]
-      : [];
-  const genesisEdited: ChangeItem[] = byChapter(changes).map((group, index) => ({
-    key: `${COMBINED_BOOK} ${group.chapter}`,
-    node: `${index === 0 ? `${COMBINED_BOOK} ` : ''}${group.chapter}`,
+  const { book } = history;
+  const bookAdded: ChangeItem[] =
+    history.versions[0] === version ? [{ key: book, node: `${book} 1` }] : [];
+  const bookEdited: ChangeItem[] = byChapter(changes).map((group, index) => ({
+    key: `${book} ${group.chapter}`,
+    node: `${index === 0 ? `${book} ` : ''}${group.chapter}`,
   }));
-  const added = [...genesisAdded, ...bookItems('added')];
-  const edited = [...genesisEdited, ...bookItems('edited')];
+  const added = [...bookAdded, ...bookItems('added')];
+  const edited = [...bookEdited, ...bookItems('edited')];
   const deleted = bookItems('deleted');
   if (added.length + edited.length + deleted.length === 0)
     return (
@@ -456,10 +452,9 @@ function useVersionView(versionId: string, span: ViewSpan): VersionView | undefi
   // The text always shows: when the version changed nothing here, it shows in full under a note.
   if (chapters.length === 0) {
     chapters = build(false);
+    const bookName = bookNameOf(history.book);
     note = STRINGS.noChangedVerses(
-      chapterNumbers.length === 1
-        ? `${COMBINED_BOOK_NAME} ${chapterNumbers[0]}`
-        : COMBINED_BOOK_NAME,
+      chapterNumbers.length === 1 ? `${bookName} ${chapterNumbers[0]}` : bookName,
     );
   }
   const otherBook =
@@ -472,11 +467,12 @@ function useVersionView(versionId: string, span: ViewSpan): VersionView | undefi
 /** Moves to one of a version's changes: the editor's reference follows, and the text scrolls. */
 function useSelectChange(view: VersionView | undefined) {
   const { goTo } = useCombinedEditor();
+  const { book } = useHistoryState();
   return (index: number) => {
     const ref = view?.changes[index];
     if (!view || !ref) return;
     setHistoryState(() => ({ selectedChange: { versionId: view.version.id, index } }));
-    goTo({ book: COMBINED_BOOK, chapter: ref.chapter, verse: ref.verse });
+    goTo({ book, chapter: ref.chapter, verse: ref.verse });
   };
 }
 
@@ -551,12 +547,16 @@ function useRestoreActions(
   const { location } = useCombinedEditor();
   const current = useCurrentBook();
   const version = findVersion(history, versionId);
-  if (!version || permissions.restoreGenesisReason) return undefined;
+  // Restoring writes the book's text, so it needs a book the role may edit: for a translator, only
+  // the one assigned to them.
+  if (!version || permissions.restoreGenesisReason || !canEditChapter(role, history.book, 1))
+    return undefined;
+  const bookName = bookNameOf(history.book);
   const index = history.versions.indexOf(version);
   const previous = history.versions[index - 1];
   const isLatest = isLatestVersion(history, version);
   const { chapter } = location;
-  const place = `${COMBINED_BOOK_NAME} ${chapter}`;
+  const place = `${bookName} ${chapter}`;
   const isSameNow =
     changedRefs([current[chapter - 1] ?? []], [version.chapters[chapter - 1] ?? []]).length === 0;
   const openRestore = (isBookPicked: boolean, choice: 'restore' | 'undo') =>
@@ -577,11 +577,11 @@ function useRestoreActions(
   let bookReason: string | undefined;
   if (isLatest) bookReason = STRINGS.isCurrent;
   else if (changedRefs(current, version.chapters).length === 0)
-    bookReason = STRINGS.sameNow(COMBINED_BOOK_NAME);
+    bookReason = STRINGS.sameNow(bookName);
   const bookAction: RestoreAction = {
     key: 'book',
-    label: STRINGS.restoreBook,
-    title: STRINGS.restoreBookTitle,
+    label: STRINGS.restoreBook(bookName),
+    title: STRINGS.restoreBookTitle(bookName),
     reason: bookReason,
     run: () => setHistoryState(() => ({ dialog: { kind: 'restoreBook', versionId } })),
   };
@@ -600,7 +600,7 @@ function useRestoreActions(
       };
   // Only an administrator may restore the books not assigned to them.
   const otherBooksAction: RestoreAction | undefined =
-    role === 'administrator'
+    role === 'administrator' && history.book === COMBINED_BOOK
       ? {
           key: 'otherBooks',
           label: STRINGS.restoreOtherBooks,
@@ -1047,13 +1047,13 @@ function useUndoChange() {
     const previous = history.versions[history.versions.indexOf(version) - 1];
     const before = previous?.chapters[verseRef.chapter - 1]?.[verseRef.verse - 1] ?? '';
     const now = current[verseRef.chapter - 1]?.[verseRef.verse - 1] ?? '';
-    const reference = `${COMBINED_BOOK} ${verseRef.chapter}:${verseRef.verse}`;
+    const reference = bookRef(verseRef, history.book);
     let whyNot = permissions.undoReason ?? '';
     // A translator may undo a verse's wording where they may edit: their assigned chapters.
     if (role === 'translator')
-      whyNot = canEditChapter(role, COMBINED_BOOK, verseRef.chapter)
+      whyNot = canEditChapter(role, history.book, verseRef.chapter)
         ? ''
-        : STRINGS.chapterNotYours(`${COMBINED_BOOK_NAME} ${verseRef.chapter}`);
+        : STRINGS.chapterNotYours(`${bookNameOf(history.book)} ${verseRef.chapter}`);
     if (!whyNot && before === now) whyNot = STRINGS.alreadyUndone;
     return {
       reference,
@@ -1297,7 +1297,7 @@ export function VersionChangeText({
       ) : (
         <>
           <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">
-            {COMBINED_BOOK_NAME}
+            {bookNameOf(history.book)}
           </h3>
           {view.note && (
             <p className="tw:mb-3 tw:text-center tw:font-sans tw:text-sm tw:text-muted-foreground">

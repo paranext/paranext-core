@@ -6,17 +6,27 @@ import { Badge, Button } from 'platform-bible-react';
 import { Ban, BookA, CircleCheck, CircleX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
-import { verseRef } from '../combined-text.data';
+import { useDraftVerses } from '../combined-draft-verses';
 import {
   findTerm,
   occurrenceStatus,
   type OccurrenceStatus,
+  termScript,
   useTermsStore,
 } from './biblical-terms-data';
 import { Renderings } from './biblical-terms-panel';
 import { DICTIONARY_TAB_ID } from './exegetical.bet';
-import { LEXICON, SOURCE_VERSES } from './exegetical-hebrew.data';
+import {
+  chapterVerseRef,
+  entryScript,
+  LEXICON,
+  wordAt,
+  type WordLocation,
+} from './exegetical-chapters';
 import { selectWord } from './exegetical-store';
+
+/** A verse of any chapter: the one the card is under. */
+export type VerseLocation = { book: string; chapter: number; verse: number };
 
 const STRINGS = {
   termIn: (reference: string) => `Biblical term in ${reference}`,
@@ -57,16 +67,20 @@ function StatusLine({ status }: { status: OccurrenceStatus }) {
 }
 
 /** A Biblical term in its verse: lemma, gloss and definition, its renderings, and found status. */
-export function TermAnnotation({ termId, verse }: { termId: string; verse: number }) {
-  const { verses } = useCombinedEditor();
+export function TermAnnotation({ termId, at }: { termId: string; at: VerseLocation }) {
+  const verses = useDraftVerses(at.book, at.chapter);
   const snap = useTermsStore();
   const term = findTerm(termId);
   if (!term) return undefined;
-  const status = occurrenceStatus(snap, termId, verse, verses[verse - 1] ?? '');
+  const status = occurrenceStatus(snap, termId, at.verse, verses[at.verse - 1] ?? '');
   return (
-    <AnnotationCard heading={STRINGS.termIn(verseRef(verse))}>
+    <AnnotationCard heading={STRINGS.termIn(chapterVerseRef(at, at.verse))}>
       <div className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2">
-        <span lang="hbo" dir="rtl" className="tw:text-base tw:font-semibold">
+        <span
+          lang={termScript(term).lang}
+          dir={termScript(term).dir}
+          className="tw:text-base tw:font-semibold"
+        >
           {term.lemma}
         </span>
         <span className="tw:italic">{term.transliteration}</span>
@@ -92,15 +106,19 @@ export function TermAnnotation({ termId, verse }: { termId: string; verse: numbe
  * A source-language word in its verse: its dictionary entry, with the sense this verse uses marked,
  * and a way to open the entry in the Dictionary tab.
  */
-export function WordAnnotation({ verse, index }: { verse: number; index: number }) {
+export function WordAnnotation({ word: location }: { word: WordLocation }) {
   const { activateTab } = useCombinedEditor();
-  const word = SOURCE_VERSES.find((candidate) => candidate.verse === verse)?.words[index];
+  const word = wordAt(location);
   const entry = word?.lemmaId ? LEXICON[word.lemmaId] : undefined;
-  if (!word || !entry) return undefined;
+  if (!word?.lemmaId || !entry) return undefined;
   return (
-    <AnnotationCard heading={STRINGS.wordIn(verseRef(verse))}>
+    <AnnotationCard heading={STRINGS.wordIn(chapterVerseRef(location, location.verse))}>
       <div className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2">
-        <span dir="rtl" lang="he" className="tw:font-serif tw:text-xl">
+        <span
+          lang={entryScript(word.lemmaId).lang}
+          dir={entryScript(word.lemmaId).dir}
+          className="tw:font-serif tw:text-xl"
+        >
           {entry.lemma}
         </span>
         <span className="tw:italic">{entry.transliteration}</span>
@@ -137,7 +155,7 @@ export function WordAnnotation({ verse, index }: { verse: number; index: number 
           size="sm"
           className="tw:h-7 tw:px-2 tw:text-xs"
           onClick={() => {
-            selectWord({ book: 'GEN', chapter: 1, verse, index });
+            selectWord(location);
             activateTab(DICTIONARY_TAB_ID);
           }}
         >

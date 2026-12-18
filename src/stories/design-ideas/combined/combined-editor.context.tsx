@@ -159,6 +159,12 @@ export type HighlightMatch = {
    * empty string strikes the words through with nothing inserted.
    */
   replacement?: string;
+  /**
+   * The chapter the match is in, for a highlight across books (All books in a list of occurrences);
+   * without them the match is in the highlight's chapter.
+   */
+  book?: string;
+  chapter?: number;
 };
 
 /**
@@ -208,6 +214,35 @@ export type EditorHighlight = EditorBar & {
    */
   stepsThroughMatches?: boolean;
 };
+
+/**
+ * A highlight as the project text shows it in a chapter: its matches in that chapter, with the
+ * selected one among them; undefined when it has none there. A highlight whose matches name no
+ * chapter shows whole in its own chapter.
+ */
+export function highlightInChapter(
+  highlight: EditorHighlight | undefined,
+  book: string,
+  chapter: number,
+): EditorHighlight | undefined {
+  if (!highlight) return undefined;
+  const isHere = (match?: HighlightMatch) =>
+    (match?.book ?? highlight.book ?? COMBINED_BOOK) === book &&
+    (match?.chapter ?? highlight.chapter ?? COMBINED_CHAPTER) === chapter;
+  if (!highlight.matches.some((match) => match.book !== undefined))
+    return isHere() ? highlight : undefined;
+  const indexes = highlight.matches.flatMap((match, index) => (isHere(match) ? [index] : []));
+  if (indexes.length === 0) return undefined;
+  const selected =
+    highlight.selectedMatch === undefined ? -1 : indexes.indexOf(highlight.selectedMatch);
+  return {
+    ...highlight,
+    book,
+    chapter,
+    matches: indexes.map((index) => highlight.matches[index]),
+    selectedMatch: selected >= 0 ? selected : undefined,
+  };
+}
 
 /** A dock tab, by its id, and its name for the "Open …" tooltip. */
 export type BarTab = { tabId: string; label: string };
@@ -688,7 +723,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       if (isUpdate && next.selectedMatch === highlight.selectedMatch) return;
       if (next.keepsEditorPlace) return;
       const target = next.matches[next.selectedMatch ?? 0];
-      if (target) moveToDraftVerse(target.verse, next.book, next.chapter);
+      if (target)
+        moveToDraftVerse(target.verse, target.book ?? next.book, target.chapter ?? next.chapter);
     },
     [focus, takeover, highlight, remember, isRefused, moveToDraftVerse],
   );
@@ -697,7 +733,12 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       if (!highlight || isRefused(highlight.owner)) return;
       setHighlight({ ...highlight, selectedMatch: index, isUndimmed: false });
       const target = index === undefined ? undefined : highlight.matches[index];
-      if (target) moveToDraftVerse(target.verse, highlight.book, highlight.chapter);
+      if (target)
+        moveToDraftVerse(
+          target.verse,
+          target.book ?? highlight.book,
+          target.chapter ?? highlight.chapter,
+        );
     },
     [highlight, isRefused, moveToDraftVerse],
   );

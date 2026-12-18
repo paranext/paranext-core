@@ -47,6 +47,7 @@ import {
 import {
   type CardSelection,
   cardSelectionClassName,
+  type HighlightMatch,
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
@@ -60,7 +61,7 @@ import {
 } from '../combined-tool-filter-bar';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import { isSameChapter } from './exegetical-chapters';
-import { useDraftVerses } from '../combined-draft-verses';
+import { useDraftedVersesOf, useDraftVerses } from '../combined-draft-verses';
 import {
   BIBLICAL_TERMS_OWNER,
   type BiblicalTerm,
@@ -70,9 +71,11 @@ import {
   findTerm,
   isGenesisTerm,
   termChapter,
+  termCounterparts,
   termCounts,
   termOccurrences,
   termScript,
+  termsInAllBooks,
   termsInBook,
   termsInChapter,
   termsStore,
@@ -119,8 +122,7 @@ const STRINGS = {
   glossLanguage: 'Gloss language column',
   notInSketch: 'Not part of this design sketch',
   commentsOnlyGenesis: 'Comments in this sketch are on Genesis 1 only',
-  sampleIsChapterOne:
-    'Not part of this design sketch: the sample data covers chapter 1 of Genesis, Exodus and John only',
+  allBooksReference: 'GEN 1, EXO 1, JHN 1',
   find: 'Find: {what}',
   noteDraft: 'Rendering discussion: {gloss} ({lemma}): ',
   headFound: 'Found',
@@ -178,7 +180,7 @@ const RANGES: readonly { id: RangeId; label: string; disabledReason?: string }[]
   { id: 'verse', label: 'Current verse' },
   { id: 'chapter', label: 'Current chapter' },
   { id: 'book', label: 'Current book' },
-  { id: 'allBooks', label: 'All books', disabledReason: STRINGS.sampleIsChapterOne },
+  { id: 'allBooks', label: 'All books' },
 ];
 
 const LISTS: readonly { id: string; label: string; disabledReason?: string }[] = [
@@ -231,7 +233,8 @@ type RowProps = {
   /** In the full-screen table, whether the row is the selected term; the tab leaves it out. */
   isSelected?: boolean;
   snap: TermsSnapshot;
-  verses: readonly string[];
+  /** The term's found counts, as the Found column shows them. */
+  counts: { ok: number; all: number; denied: number };
   comparativeTexts: readonly ComparativeText[];
   isTransliterated: boolean;
   isDefinitionShown: boolean;
@@ -387,7 +390,7 @@ function NarrowTermRow({
   idPrefix,
   isSelected,
   snap,
-  verses,
+  counts,
   comparativeTexts,
   isTransliterated,
   isDefinitionShown,
@@ -396,7 +399,6 @@ function NarrowTermRow({
   onDoubleClick,
 }: RowProps) {
   const selection = rowSelection(useCardSelection(BIBLICAL_TERMS_OWNER, term.id), isSelected);
-  const counts = termCounts(snap, term, verses);
   const isMissing = counts.ok < counts.all;
   return (
     // The listbox handles the keyboard (arrow keys and Enter); a click opens the term too.
@@ -468,7 +470,7 @@ function WideTermRow({
   idPrefix,
   isSelected,
   snap,
-  verses,
+  counts,
   comparativeTexts,
   isTransliterated,
   isDefinitionShown,
@@ -477,7 +479,6 @@ function WideTermRow({
   onDoubleClick,
 }: RowProps) {
   const selection = rowSelection(useCardSelection(BIBLICAL_TERMS_OWNER, term.id), isSelected);
-  const counts = termCounts(snap, term, verses);
   const isMissing = counts.ok < counts.all;
   const isGuessed = snap.guessedTermIds.includes(term.id);
   const renderings = snap.renderings[term.id] ?? [];
@@ -601,8 +602,14 @@ export function BiblicalTermsPanel() {
   const isBookRange = filters.range === 'book';
   const bookTerms = termsInBook(location.book);
   const listChapter = isBookRange && bookTerms[0] ? termChapter(bookTerms[0]) : editorChapter;
-  const chapterTerms = isBookRange ? bookTerms : termsInChapter(location.book, location.chapter);
+  // All books lists every book's terms, one per lemma; a term's occurrences are its lemma's in every
+  // book, in canonical order.
+  const isAllBooks = filters.range === 'allBooks';
+  let chapterTerms = termsInChapter(location.book, location.chapter);
+  if (isBookRange) chapterTerms = bookTerms;
+  if (isAllBooks) chapterTerms = termsInAllBooks();
   const verses = useDraftVerses(listChapter.book, listChapter.chapter);
+  const draftOf = useDraftedVersesOf();
   const [findBy, setFindBy] = useState<FindById>('gloss');
   const [comparativeNames, setComparativeNames] = useState<readonly string[]>([]);
   const [isComparativeOpen, setIsComparativeOpen] = useState(false);
@@ -622,8 +629,19 @@ export function BiblicalTermsPanel() {
     .filter((text): text is ComparativeText => !!text);
 
   const search = filters.search.trim().toLowerCase();
+  /** A term's found counts: in its chapter, or with All books summed over every book's. */
+  const countsOf = (term: BiblicalTerm) =>
+    (isAllBooks ? termCounterparts(term) : [term])
+      .map((each) =>
+        termCounts(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
+      )
+      .reduce((sum, counts) => ({
+        ok: sum.ok + counts.ok,
+        all: sum.all + counts.all,
+        denied: sum.denied + counts.denied,
+      }));
   const passesTermsFilter = (term: BiblicalTerm) => {
-    const counts = termCounts(snap, term, verses);
+    const counts = countsOf(term);
     switch (filters.terms) {
       case 'missing':
         return counts.ok < counts.all;
@@ -674,28 +692,32 @@ export function BiblicalTermsPanel() {
    */
   const openTerm = (termId: string, selectedMatch?: number, keepsEditorPlace = false): void => {
     const term = findTerm(termId);
-    const termVerses = term ? versesOf(term) : verses;
     const target = term ? targetChapter(term) : editorChapter;
-    const isInTarget = !!term && isSameChapter(termChapter(term), target);
-    const matches = isInTarget
-      ? filteredOccurrences(snap, term, termVerses, occurrenceFilter).map((occurrence) => ({
-          verse: occurrence.verse,
-          ...(occurrence.start !== undefined &&
-            occurrence.end !== undefined && {
-              text: (termVerses[occurrence.verse - 1] ?? '').slice(
-                occurrence.start,
-                occurrence.end,
-              ),
-              start: occurrence.start,
-            }),
-        }))
-      : [];
+    /** A term's occurrences as matches; with All books each names its chapter. */
+    const matchesOf = (each: BiblicalTerm) => {
+      const { book, chapter } = termChapter(each);
+      const termVerses = isAllBooks ? draftOf(book, chapter) : versesOf(each);
+      return filteredOccurrences(snap, each, termVerses, occurrenceFilter).map((occurrence) => ({
+        verse: occurrence.verse,
+        ...(isAllBooks && { book, chapter }),
+        ...(occurrence.start !== undefined &&
+          occurrence.end !== undefined && {
+            text: (termVerses[occurrence.verse - 1] ?? '').slice(occurrence.start, occurrence.end),
+            start: occurrence.start,
+          }),
+      }));
+    };
+    let matches: HighlightMatch[] = [];
+    if (term && isAllBooks) matches = termCounterparts(term).flatMap(matchesOf);
+    else if (term && isSameChapter(termChapter(term), target)) matches = matchesOf(term);
     showHighlight({
       owner: BIBLICAL_TERMS_OWNER,
       cardId: termId,
       matches,
-      // Genesis 1 is the editor's default chapter for a highlight.
-      ...(isSameChapter(target, { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER }) ? {} : target),
+      // Genesis 1 is the editor's default chapter for a highlight; All books names each match's.
+      ...(isAllBooks || isSameChapter(target, { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER })
+        ? {}
+        : target),
       keepsEditorPlace,
       selectedMatch:
         selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
@@ -750,7 +772,11 @@ export function BiblicalTermsPanel() {
 
   // An added rendering, a deny or an edited verse changes the occurrences: the highlight follows.
   const occurrenceKey = highlightedTerm
-    ? JSON.stringify(termOccurrences(snap, highlightedTerm, highlightedVerses))
+    ? JSON.stringify(
+        (isAllBooks ? termCounterparts(highlightedTerm) : [highlightedTerm]).map((each) =>
+          termOccurrences(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
+        ),
+      )
     : '';
   useEffect(() => {
     if (highlightedTermId) openTerm(highlightedTermId, highlight?.selectedMatch);
@@ -760,17 +786,29 @@ export function BiblicalTermsPanel() {
   // Moving to another chapter or book, or changing the range, shows the open term's occurrences in
   // the chapter they now belong to: the same lemma's term there if it has one, else the term with
   // none, so the list shows an empty state rather than another chapter's rows.
+  // All books shows the lemma's first term, across every book, wherever the editor moves.
   const highlightTarget = highlightedTerm ? targetChapter(highlightedTerm) : undefined;
-  const highlightTargetKey = highlightTarget
+  let highlightTargetKey = highlightTarget
     ? `${highlightTarget.book} ${highlightTarget.chapter}`
     : '';
+  if (isAllBooks) highlightTargetKey = 'allBooks';
+  const wasAllBooks = useRef(isAllBooks);
   useEffect(() => {
-    if (!highlightedTerm || !highlightTarget || !highlight) return;
+    const isLeavingAllBooks = wasAllBooks.current && !isAllBooks;
+    wasAllBooks.current = isAllBooks;
+    if (!highlightedTerm || !highlight) return;
+    if (isAllBooks) {
+      const first = termCounterparts(highlightedTerm)[0];
+      setCursorId(first.id);
+      openTerm(first.id, undefined, true);
+      return;
+    }
+    if (!highlightTarget) return;
     const shownIn = {
       book: highlight.book ?? COMBINED_BOOK,
       chapter: highlight.chapter ?? COMBINED_CHAPTER,
     };
-    if (isSameChapter(shownIn, highlightTarget)) return;
+    if (!isLeavingAllBooks && isSameChapter(shownIn, highlightTarget)) return;
     const counterpart = isSameChapter(termChapter(highlightedTerm), highlightTarget)
       ? highlightedTerm
       : chapterTerms.find((term) => term.lemma === highlightedTerm.lemma);
@@ -859,7 +897,7 @@ export function BiblicalTermsPanel() {
     idPrefix: isInFullScreen ? 'biblical-terms-full-screen-row-' : 'biblical-terms-row-',
     isSelected: isInFullScreen ? term.id === cursorTermId : undefined,
     snap,
-    verses,
+    counts: countsOf(term),
     comparativeTexts,
     isTransliterated,
     isDefinitionShown,
@@ -877,6 +915,7 @@ export function BiblicalTermsPanel() {
   const termsLabel = TERMS_FILTERS.find((filter) => filter.id === filters.terms)?.label ?? '';
   const findByLabel = FIND_BY.find((option) => option.id === findBy)?.label ?? '';
   let reference = `${location.book} ${location.chapter}`;
+  if (isAllBooks) reference = STRINGS.allBooksReference;
   if (filters.range === 'verse')
     reference = `${location.book} ${location.chapter}:${location.verse}`;
   if (isBookRange) reference = location.book;
@@ -1139,6 +1178,7 @@ export function BiblicalTermsPanel() {
             key={highlightedTermId}
             termId={highlightedTermId}
             filter={occurrenceFilter}
+            isAllBooks={isAllBooks}
           />
         </HighlightPanel>
       )}
@@ -1153,6 +1193,7 @@ export function BiblicalTermsPanel() {
         onAddComment={() => cursorTerm && openTermComments(cursorTerm, true)}
         onEdit={() => cursorTermId && openEditRenderings(cursorTermId)}
         onAddRendering={(text) => cursorTermId && openEditRenderings(cursorTermId, text)}
+        isAllBooks={isAllBooks}
       />
       <EditRenderingsDialog
         termId={editTermId}

@@ -1,8 +1,10 @@
 /**
  * The Find bet: Simple's Find tab with the real Find web view's Replace and filters. Running a
- * search, or clicking a result, highlights every match in the chapter at once: verses with a match
- * stay undimmed with the match marked, the others dim, and the selected result is emphasised. The
- * bar's Previous and Next step through the results, and the tab's list follows.
+ * search, or clicking a result, highlights every match in the scope at once: in the chapter the
+ * editor shows, verses with a match stay undimmed with the match marked, the others dim, and the
+ * selected result is emphasised. The bar's Previous and Next step through the results, into the
+ * scope's other chapters too, and the tab's list follows. The results follow the editor's chapter
+ * and book.
  */
 import { FIND_WEBVIEW_TYPE } from '@shared/models/web-view.model';
 import {
@@ -35,9 +37,13 @@ import {
   TextSearch,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { CombinedBet } from '../combined-bet.model';
+import { canEditChapter, setOtherDraftVerse } from '../combined-chapter-editing';
+import { useRole } from '../combined-design-options';
 import { useDiffViewOptions } from '../combined-diff-style';
+import { useDraftedVersesOf } from '../combined-draft-verses';
+import { PROJECT_BOOK_IDS } from '../combined-project-books';
 import { useInterfaceMode } from '../combined-interface-mode';
 import {
   type CardSelection,
@@ -46,7 +52,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
-import { COMBINED_BOOK, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import { bookInfo, COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
   FindFiltersPopover,
   FindScopePopover,
@@ -84,17 +90,31 @@ const STRINGS = {
   replace: 'Replace',
   replaceAll: 'Replace all',
   replaceNeedsResult: 'Select a result to replace it',
+  replaceReadOnly: (chapter: string) =>
+    `You can't edit ${chapter}, so its results can't be replaced`,
+  replaceAllReadOnly: "These results are all in chapters you can't edit",
   skip: 'Skip',
   skipTooltip: 'Leave this result unchanged and go to the next one',
   skipNeedsResult: 'Select a result to skip it',
   replaceAllNeedsResults: 'No results to replace',
   cancel: 'Cancel',
   confirmReplaceAllTitle: 'Replace all matches?',
-  confirmReplaceAll: (count: number, query: string, replaceTerm: string, scope: string) =>
-    replaceTerm
+  confirmReplaceAll: (
+    count: number,
+    query: string,
+    replaceTerm: string,
+    scope: string,
+    readOnlyCount: number,
+  ) =>
+    (replaceTerm
       ? `Replace all ${count} ${count === 1 ? 'match' : 'matches'} of ‘${query}’ with ‘${replaceTerm}’ in ${scope}?`
-      : `Delete all ${count} ${count === 1 ? 'match' : 'matches'} of ‘${query}’ in ${scope}? The replacement is empty.`,
-  replacedToast: (count: number) => `Replaced ${count} in ${COMBINED_BOOK} ${COMBINED_CHAPTER}`,
+      : `Delete all ${count} ${count === 1 ? 'match' : 'matches'} of ‘${query}’ in ${scope}? The replacement is empty.`) +
+    (readOnlyCount > 0 ? ` ${readOnlyCount} more in chapters you can't edit stay unchanged.` : ''),
+  replacedToast: (count: number, chapters: string, readOnlyCount: number) =>
+    `Replaced ${count} in ${chapters}${
+      readOnlyCount > 0 ? `; ${readOnlyCount} in chapters you can't edit left unchanged` : ''
+    }`,
+  noTextInScope: 'There is no drafted text to search in this scope',
   tryLabel: 'Try:',
   resultCount: (count: number) => `${count} ${count === 1 ? 'result' : 'results'}`,
   resultsFor: 'Results for',
@@ -122,9 +142,55 @@ const DEFAULT_OPTIONS: FindSearchOptions = {
   isRegexAllowed: false,
 };
 
+/** A result, with the chapter it is in. */
+type FindResult = FindMatch & { book: string; chapter: number };
+
+/** A chapter the scope covers, with its verses as the editor shows them. */
+type SearchedChapter = { book: string; chapter: number; verses: readonly string[] };
+
+/** A drafted chapter's verses; none for an undrafted chapter. */
+type VersesOf = (book: string, chapter: number) => readonly string[];
+
+const isInChapter = (result: FindResult, book: string, chapter: number) =>
+  result.book === book && result.chapter === chapter;
+
+/** Searches each chapter, in the order given, and lists the results chapter by chapter. */
+function searchChapters(
+  chapters: readonly SearchedChapter[],
+  query: string,
+  options: FindSearchOptions,
+  searchKey: string,
+): { results: FindResult[]; isInvalidPattern: boolean } {
+  let isInvalidPattern = false;
+  const results = chapters.flatMap(({ book, chapter, verses }) => {
+    const found = findMatches(verses, query, options, `${searchKey}|${book} ${chapter}`);
+    if (found.isInvalidPattern) isInvalidPattern = true;
+    return found.matches.map((match) => ({ ...match, book, chapter }));
+  });
+  return { results, isInvalidPattern };
+}
+
+/** "EXO 1:3", or "GEN 1:3-4" for a result that runs across a verse boundary. */
+function resultRef(result: FindResult): string {
+  const first = result.parts[0].verse;
+  const last = result.parts[result.parts.length - 1].verse;
+  return `${result.book} ${result.chapter}:${first === last ? first : `${first}-${last}`}`;
+}
+
 /** The editor's mark for a match's part in one verse, at its exact offset. */
 function markFor(text: string, part: VersePart): HighlightMatch {
   return { verse: part.verse, text: text.slice(part.start, part.end), start: part.start };
+}
+
+/** Whether two highlight matches mark the same words. */
+function isSameMatch(one: HighlightMatch, other: HighlightMatch): boolean {
+  return (
+    one.book === other.book &&
+    one.chapter === other.chapter &&
+    one.verse === other.verse &&
+    one.start === other.start &&
+    one.text === other.text
+  );
 }
 
 function wordsBefore(text: string): string {
@@ -245,14 +311,12 @@ function FindResultCard({
   onSelect,
 }: {
   verses: readonly string[];
-  match: FindMatch;
+  match: FindResult;
   selection: CardSelection;
   replacement?: string;
-  onSelect: (match: FindMatch) => void;
+  onSelect: (match: FindResult) => void;
 }) {
   const [element, setElement] = useState<HTMLButtonElement>();
-  const first = match.parts[0].verse;
-  const last = match.parts[match.parts.length - 1].verse;
 
   // Keeps the active result in view when the bar's Previous and Next move through the results. While the tab is
   // hidden this does nothing, which is fine: the card is where the user left it when they return.
@@ -269,7 +333,7 @@ function FindResultCard({
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} ${cardSelectionClassName(selection)}`}
     >
       <div className="tw:mb-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
-        {verseRef(first, last)}
+        {resultRef(match)}
       </div>
       {replacement === undefined ? (
         <ResultSnippet verses={verses} match={match} />
@@ -310,14 +374,25 @@ function FindBarReplaceButton({
   onSkip: () => void;
 }) {
   const { highlight } = useCombinedEditor();
-  const hasSelection = highlight?.owner === 'find' && highlight.selectedMatch !== undefined;
+  const role = useRole();
+  const selected =
+    highlight?.owner === 'find' && highlight.selectedMatch !== undefined
+      ? highlight.matches[highlight.selectedMatch]
+      : undefined;
+  const hasSelection = !!selected;
+  const book = selected?.book ?? COMBINED_BOOK;
+  const chapter = selected?.chapter ?? COMBINED_CHAPTER;
+  let replaceReason: string | undefined;
+  if (!hasSelection) replaceReason = STRINGS.replaceNeedsResult;
+  else if (!canEditChapter(role, book, chapter))
+    replaceReason = STRINGS.replaceReadOnly(`${bookInfo(book)?.name ?? book} ${chapter}`);
   return (
     <span className="tw:inline-flex tw:shrink-0 tw:gap-1">
       <ReasonedButton
         size="sm"
         className="tw:h-7 tw:shrink-0"
         onClick={onReplace}
-        disabledReason={hasSelection ? undefined : STRINGS.replaceNeedsResult}
+        disabledReason={replaceReason}
       >
         <Replace className="tw:size-4" />
         {STRINGS.replace}
@@ -390,16 +465,22 @@ type HighlightPlan = {
 };
 
 function highlightPlan(
-  results: readonly FindMatch[],
-  text: readonly string[],
-  replacementOf?: (result: FindMatch) => string | undefined,
+  results: readonly FindResult[],
+  textOf: VersesOf,
+  replacementOf?: (result: FindResult) => string | undefined,
 ): HighlightPlan {
   const plan: HighlightPlan = { matches: [], resultOfMatch: [], firstMatchOfResult: [] };
   results.forEach((result, resultIndex) => {
     plan.firstMatchOfResult.push(plan.matches.length);
     const replacement = replacementOf?.(result);
+    const text = textOf(result.book, result.chapter);
     result.parts.forEach((part, partIndex) => {
-      const match: HighlightMatch = markFor(text[part.verse - 1], part);
+      // Each match names its chapter, so the project text marks those of the chapter it shows.
+      const match: HighlightMatch = {
+        ...markFor(text[part.verse - 1], part),
+        book: result.book,
+        chapter: result.chapter,
+      };
       // The replacement goes in the result's first verse, as Replace puts it.
       if (replacement !== undefined && partIndex === 0) match.replacement = replacement;
       plan.matches.push(match);
@@ -435,48 +516,88 @@ function FindBarPosition({
 
 function CombinedFindPanel() {
   const {
-    verses,
     setVerseText,
     highlight,
+    location,
     showHighlight,
     selectHighlightMatch,
     showProjectText,
     lastCardIds,
   } = useCombinedEditor();
+  const role = useRole();
+  const versesOf = useDraftedVersesOf();
   const [mode, setMode] = useState<FindMode>('find');
   const [query, setQuery] = useState(DEFAULT_QUERY);
   const [replaceTerm, setReplaceTerm] = useState('');
   const [preserveCase, setPreserveCase] = useState(false);
   const [options, setOptions] = useState<FindSearchOptions>(DEFAULT_OPTIONS);
-  // Every option of these two gives the same results here: the sample has only verse text, and
-  // only Genesis 1 has any. They are kept so the controls read like the real Find's.
+  // Every option of "Match content in" gives the same results here: the sample has only verse
+  // text. It is kept so the controls read like the real Find's.
   const [searchTextType, setSearchTextType] = useState<SearchTextType>('all');
   const [scope, setScope] = useState<FindScope>('chapter');
+  const [selectedBookIds, setSelectedBookIds] = useState<readonly string[]>(PROJECT_BOOK_IDS);
   const [isConfirmingReplaceAll, setIsConfirmingReplaceAll] = useState(false);
 
-  const searchKey = `${query}|${JSON.stringify(options)}`;
-  const { matches, isInvalidPattern } = useMemo(
-    () => findMatches(verses, query, options, searchKey),
-    [verses, query, options, searchKey],
+  // The chapters the scope covers, in canonical order: the editor's chapter, the drafted chapters
+  // of its book, or those of the chosen books. They follow the editor as it moves.
+  const chaptersOfBook = (book: string) =>
+    (bookInfo(book)?.verseCounts ?? [])
+      .map((_, index) => index + 1)
+      .filter((chapter) => versesOf(book, chapter).length > 0);
+  let searched: { book: string; chapter: number }[] = [];
+  if (scope === 'chapter')
+    searched =
+      versesOf(location.book, location.chapter).length > 0
+        ? [{ book: location.book, chapter: location.chapter }]
+        : [];
+  else if (scope === 'book')
+    searched = chaptersOfBook(location.book).map((chapter) => ({ book: location.book, chapter }));
+  else
+    searched = PROJECT_BOOK_IDS.filter((book) => selectedBookIds.includes(book)).flatMap((book) =>
+      chaptersOfBook(book).map((chapter) => ({ book, chapter })),
+    );
+  const searchedChapters: SearchedChapter[] = searched.map(({ book, chapter }) => ({
+    book,
+    chapter,
+    verses: versesOf(book, chapter),
+  }));
+
+  const searchKey = `${query}|${JSON.stringify(options)}|${scope}|${selectedBookIds.join(',')}`;
+  const { results: matches, isInvalidPattern } = searchChapters(
+    searchedChapters,
+    query,
+    options,
+    searchKey,
   );
   const replaceOptions: ReplaceOptions = {
     replaceTerm,
     isRegexAllowed: options.isRegexAllowed,
     preserveCase,
   };
+  const canEdit = (book: string, chapter: number) => canEditChapter(role, book, chapter);
   // Simple previews the selected result's replacement in the project text itself. Power leaves the
-  // preview to the result cards, as the real Find does.
+  // preview to the result cards, as the real Find does. A chapter the user cannot edit gets none.
   const interfaceMode = useInterfaceMode();
   const isInlinePreviewShown = mode === 'replace' && interfaceMode === 'simple';
-  const previewOf = (result: FindMatch) =>
-    isInlinePreviewShown ? replacementFor(result, replaceOptions) : undefined;
-  const plan = highlightPlan(matches, verses, previewOf);
+  const previewOf = (result: FindResult) =>
+    isInlinePreviewShown && canEdit(result.book, result.chapter)
+      ? replacementFor(result, replaceOptions)
+      : undefined;
+  const plan = highlightPlan(matches, versesOf, previewOf);
 
   /** The highlight is the search's card: a new search is a new highlight. */
   const highlightCardId = `find:${searchKey}`;
   const isHighlightShowing = highlight?.owner === 'find' && highlight.cardId === highlightCardId;
-  const selectedMatch = isHighlightShowing ? highlight.selectedMatch : undefined;
-  const activeIndex = selectedMatch === undefined ? undefined : plan.resultOfMatch[selectedMatch];
+  // The selected match, found by where it is rather than by its index, which changes as the
+  // results do (an edit, or the editor moving to another chapter of the scope).
+  const shownMatch =
+    isHighlightShowing && highlight.selectedMatch !== undefined
+      ? highlight.matches[highlight.selectedMatch]
+      : undefined;
+  const selectedMatch = shownMatch
+    ? plan.matches.findIndex((match) => isSameMatch(match, shownMatch))
+    : -1;
+  const activeIndex = selectedMatch < 0 ? undefined : plan.resultOfMatch[selectedMatch];
   const currentMatch = activeIndex === undefined ? undefined : matches[activeIndex];
 
   // The result last selected keeps a muted background once the editor is back to project text.
@@ -501,28 +622,33 @@ function CombinedFindPanel() {
   const replaceRef = useRef<() => void>(() => {});
   stepRef.current = (by: number) => {
     if (!isHighlightShowing || matches.length === 0) return;
-    // All of the sample's results are in Genesis 1, so stepping wraps around within the chapter.
+    // Stepping wraps around, and crosses into the next chapter of the scope when a chapter's
+    // results run out: the editor follows the selected result there.
     let next = by > 0 ? 0 : matches.length - 1;
     if (activeIndex !== undefined) next = (activeIndex + by + matches.length) % matches.length;
     selectHighlightMatch(plan.firstMatchOfResult[next]);
   };
 
   /**
-   * Highlights all of a search's results in the chapter, with `selectedResult` emphasised. Takes
-   * the results and text it belongs to, so a replace can show them before its edit renders.
+   * Highlights all of a search's results, in every chapter of the scope, with `selectedResult`
+   * emphasised: the project text marks those in the chapter it shows. Takes the results and text
+   * they belong to, so a replace can show them before its edit renders. `keepsEditorPlace` leaves
+   * the editor where it is, for an update as the results change.
    */
   function showResults(
-    list: readonly FindMatch[],
-    text: readonly string[],
+    list: readonly FindResult[],
+    textOf: VersesOf,
     selectedResult: number | undefined,
+    keepsEditorPlace = false,
   ) {
-    const next = highlightPlan(list, text, previewOf);
+    const next = highlightPlan(list, textOf, previewOf);
     showHighlight({
       owner: 'find',
       cardId: highlightCardId,
       matches: next.matches,
       selectedMatch:
         selectedResult === undefined ? undefined : next.firstMatchOfResult[selectedResult],
+      keepsEditorPlace,
       title: <FindBarTitle query={query} />,
       openTab: { tabId: FIND_TAB_ID, label: STRINGS.tabTooltip },
       center:
@@ -544,19 +670,22 @@ function CombinedFindPanel() {
   useEffect(() => {
     if (previousSearchKey.current === searchKey) return;
     previousSearchKey.current = searchKey;
-    if (matches.length > 0) showResults(matches, verses, undefined);
+    if (matches.length > 0) showResults(matches, versesOf, undefined);
     else if (highlight?.owner === 'find') showProjectText();
     // Only a new search calls for it; `showResults` is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchKey]);
 
-  // An edit to the text (a replace, or typing in the editor) changes the results: the highlight
-  // follows, keeping the selected result.
+  // The results change with an edit to the text (a replace, or typing in the editor), and, for the
+  // Current chapter and Current book scopes, as the editor moves to another chapter or book: the
+  // highlight follows, keeping the selected result while it is still among them, and the editor
+  // stays where it is. Hidden case: this is data, not layout, so it runs while the tab is hidden
+  // too, and the tab's list is current when it is shown.
   const resultsKey = JSON.stringify(plan.matches);
   useEffect(() => {
     if (!isHighlightShowing) return;
     if (matches.length === 0) showProjectText();
-    else showResults(matches, verses, activeIndex);
+    else showResults(matches, versesOf, activeIndex, true);
     // Only a change in the results calls for it; `showResults` is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resultsKey]);
@@ -568,7 +697,7 @@ function CombinedFindPanel() {
     if (previousMode.current === mode) return;
     previousMode.current = mode;
     if (isHighlightShowing || (mode === 'replace' && matches.length > 0))
-      showResults(matches, verses, activeIndex);
+      showResults(matches, versesOf, activeIndex);
     // Only a change of mode calls for it; `showResults` is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
@@ -584,46 +713,89 @@ function CombinedFindPanel() {
     (by) => {
       const at = matches.findIndex((match) => match.cardId === lastResultId);
       const index = steppedIndex(at, by, matches.length);
-      if (index !== undefined) showResults(matches, verses, index);
+      if (index !== undefined) showResults(matches, versesOf, index);
     },
   );
 
-  const select = (match: FindMatch) => {
+  const select = (match: FindResult) => {
     const index = matches.indexOf(match);
     if (isHighlightShowing && index === activeIndex) showProjectText();
     else if (isHighlightShowing) selectHighlightMatch(plan.firstMatchOfResult[index]);
-    else showResults(matches, verses, index);
+    else showResults(matches, versesOf, index);
   };
 
-  /** Writes the changed verses back to the project. */
-  const commit = (nextVerses: readonly string[]) =>
+  /** Writes a chapter's changed verses back to the project. */
+  const commit = (book: string, chapter: number, nextVerses: readonly string[]) => {
+    const current = versesOf(book, chapter);
     nextVerses.forEach((text, index) => {
-      if (text !== verses[index]) setVerseText(index + 1, text);
+      if (text === current[index]) return;
+      if (book === COMBINED_BOOK && chapter === COMBINED_CHAPTER) setVerseText(index + 1, text);
+      else setOtherDraftVerse(book, chapter, index + 1, text);
     });
+  };
+  const chapterOrder = (result: FindResult) =>
+    searchedChapters.findIndex((searchedChapter) =>
+      isInChapter(result, searchedChapter.book, searchedChapter.chapter),
+    );
 
   /** Replaces the selected result and moves on to the next one, as the real Find does. */
   const replaceCurrent = () => {
-    if (!currentMatch) return;
-    const nextVerses = applyReplacements(verses, [currentMatch], replaceOptions);
-    commit(nextVerses);
-    const next = findMatches(nextVerses, query, options, searchKey).matches;
+    if (!currentMatch || !canEdit(currentMatch.book, currentMatch.chapter)) return;
+    const { book, chapter } = currentMatch;
+    const nextVerses = applyReplacements(versesOf(book, chapter), [currentMatch], replaceOptions);
+    commit(book, chapter, nextVerses);
+    const textOf: VersesOf = (otherBook, otherChapter) =>
+      otherBook === book && otherChapter === chapter
+        ? nextVerses
+        : versesOf(otherBook, otherChapter);
+    const next = searchChapters(
+      searchedChapters.map((searchedChapter) => ({
+        ...searchedChapter,
+        verses: textOf(searchedChapter.book, searchedChapter.chapter),
+      })),
+      query,
+      options,
+      searchKey,
+    ).results;
+    if (next.length === 0) {
+      showProjectText();
+      return;
+    }
     const resumeAt = currentMatch.from + replacementFor(currentMatch, replaceOptions).length;
-    const nextIndex = next.findIndex((match) => match.from >= resumeAt);
-    if (next.length === 0) showProjectText();
-    else showResults(next, nextVerses, Math.max(nextIndex, 0));
+    const order = chapterOrder(currentMatch);
+    const nextIndex = next.findIndex(
+      (result) =>
+        chapterOrder(result) > order || (chapterOrder(result) === order && result.from >= resumeAt),
+    );
+    showResults(next, textOf, Math.max(nextIndex, 0));
   };
   replaceRef.current = replaceCurrent;
 
+  // Replace all changes the results in chapters the user can edit, and leaves the others as they
+  // are.
+  const editableMatches = matches.filter((match) => canEdit(match.book, match.chapter));
+  const readOnlyCount = matches.length - editableMatches.length;
   const replaceAll = () => {
     setIsConfirmingReplaceAll(false);
-    if (matches.length === 0) return;
-    commit(applyReplacements(verses, matches, replaceOptions));
+    if (editableMatches.length === 0) return;
+    searchedChapters.forEach(({ book, chapter, verses }) => {
+      const inChapter = editableMatches.filter((match) => isInChapter(match, book, chapter));
+      if (inChapter.length > 0)
+        commit(book, chapter, applyReplacements(verses, inChapter, replaceOptions));
+    });
     if (highlight?.owner === 'find') showProjectText();
-    sonner.success(STRINGS.replacedToast(matches.length));
+    const chapters = [
+      ...new Set(editableMatches.map((match) => `${match.book} ${match.chapter}`)),
+    ].join(', ');
+    sonner.success(STRINGS.replacedToast(editableMatches.length, chapters, readOnlyCount));
   };
+  let replaceAllReason: string | undefined;
+  if (matches.length === 0) replaceAllReason = STRINGS.replaceAllNeedsResults;
+  else if (editableMatches.length === 0) replaceAllReason = STRINGS.replaceAllReadOnly;
 
   let emptyMessage = STRINGS.emptyQuery;
   if (isInvalidPattern) emptyMessage = STRINGS.invalidPattern;
+  else if (searchedChapters.length === 0) emptyMessage = STRINGS.noTextInScope;
   else if (query.trim()) emptyMessage = STRINGS.noResults;
 
   return (
@@ -720,7 +892,7 @@ function CombinedFindPanel() {
                   variant="outline"
                   size="sm"
                   onClick={() => setIsConfirmingReplaceAll(true)}
-                  disabledReason={matches.length === 0 ? STRINGS.replaceAllNeedsResults : undefined}
+                  disabledReason={replaceAllReason}
                 >
                   <ReplaceAll className="tw:size-4" />
                   {STRINGS.replaceAll}
@@ -744,7 +916,13 @@ function CombinedFindPanel() {
           ))}
         </div>
         <div className="tw:flex tw:min-w-0 tw:items-center tw:justify-between tw:gap-2">
-          <FindScopePopover scope={scope} onScopeChange={setScope} />
+          <FindScopePopover
+            scope={scope}
+            onScopeChange={setScope}
+            location={location}
+            selectedBookIds={selectedBookIds}
+            onSelectedBookIdsChange={setSelectedBookIds}
+          />
           {matches.length > 0 && (
             <span className="tw:shrink-0 tw:text-sm tw:text-muted-foreground tw:tabular-nums">
               {STRINGS.resultCount(matches.length)}
@@ -764,7 +942,7 @@ function CombinedFindPanel() {
           matches.map((match, index) => (
             <FindResultCard
               key={match.cardId}
-              verses={verses}
+              verses={versesOf(match.book, match.chapter)}
               match={match}
               selection={selectionOf(match, index)}
               replacement={mode === 'replace' ? replacementFor(match, replaceOptions) : undefined}
@@ -775,7 +953,13 @@ function CombinedFindPanel() {
       </div>
       <ConfirmReplaceAllDialog
         isOpen={isConfirmingReplaceAll}
-        message={STRINGS.confirmReplaceAll(matches.length, query, replaceTerm, scopeLabel(scope))}
+        message={STRINGS.confirmReplaceAll(
+          editableMatches.length,
+          query,
+          replaceTerm,
+          scopeLabel(scope, location, selectedBookIds),
+          readOnlyCount,
+        )}
         onConfirm={replaceAll}
         onCancel={() => setIsConfirmingReplaceAll(false)}
       />
@@ -799,8 +983,11 @@ export const findBet: CombinedBet = {
     'and replaces the selected result, then moves on to the next. Replace all, in the tab, asks ' +
     'for confirmation first. The filters button holds ' +
     'the real Find’s options — match content in, match boundaries, match case, whitespace ' +
-    'flexibility and regex — and “Showing” picks the scope. Options this Genesis 1 sample cannot ' +
-    'honour show disabled with the reason.',
+    'flexibility and regex — and “Showing” picks the scope: Current chapter and Current book ' +
+    'follow the editor as it moves to another chapter or book, and Choose books searches the ' +
+    'chosen books’ drafted chapters (Genesis 1, Exodus 1 and John 1; All books when all are ' +
+    'chosen) in canonical order. Replace works in any chapter the role may edit; elsewhere it is ' +
+    'disabled with the reason.',
   tabs: [
     {
       column: 'resources',

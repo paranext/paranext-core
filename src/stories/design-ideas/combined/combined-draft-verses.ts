@@ -19,3 +19,19 @@ export function useDraftVerses(book: string, chapter: number): readonly string[]
   );
   return isGenesis ? verses : (other ?? NO_VERSES);
 }
+
+/**
+ * Every drafted chapter's verses (Genesis 1, Exodus 1 and John 1), for a list across books: a
+ * lookup by book and chapter, with none for an undrafted chapter.
+ */
+export function useDraftedVersesOf(): (book: string, chapter: number) => readonly string[] {
+  const genesis = useDraftVerses(COMBINED_BOOK, COMBINED_CHAPTER);
+  const exodus = useDraftVerses('EXO', 1);
+  const john = useDraftVerses('JHN', 1);
+  return (book, chapter) => {
+    if (book === COMBINED_BOOK && chapter === COMBINED_CHAPTER) return genesis;
+    if (book === 'EXO' && chapter === 1) return exodus;
+    if (book === 'JHN' && chapter === 1) return john;
+    return NO_VERSES;
+  };
+}

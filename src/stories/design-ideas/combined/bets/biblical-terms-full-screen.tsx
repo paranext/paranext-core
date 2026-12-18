@@ -144,6 +144,7 @@ export function BiblicalTermsFullScreen({
   onAddComment,
   onEdit,
   onAddRendering,
+  isAllBooks = false,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -157,6 +158,8 @@ export function BiblicalTermsFullScreen({
   onEdit: () => void;
   /** Opens Edit renderings for the selected term with `text` added, unsaved. */
   onAddRendering: (text: string) => void;
+  /** Whether the occurrences are the term's in every book (the All books range). */
+  isAllBooks?: boolean;
 }) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -199,7 +202,12 @@ export function BiblicalTermsFullScreen({
                       </Button>
                     </div>
                     <div className="tw:min-h-0 tw:flex-1">
-                      <BiblicalTermOccurrences key={termId} termId={termId} canDrillIn={false} />
+                      <BiblicalTermOccurrences
+                        key={termId}
+                        termId={termId}
+                        canDrillIn={false}
+                        isAllBooks={isAllBooks}
+                      />
                     </div>
                   </div>
                 ) : (

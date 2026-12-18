@@ -19,11 +19,11 @@ import {
 import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
-  BIBLICAL_TERMS,
   type BiblicalTerm,
   findRenderings,
   occurrenceStatus,
   type OccurrenceStatus,
+  termsInChapter,
   useTermsStore,
 } from './biblical-terms-data';
 import type { CheckingResult } from './checking-assistant-results.data';
@@ -31,6 +31,7 @@ import {
   type CheckingStore,
   currentResults,
   isOpenResult,
+  otherChapterResults,
   type ResultAnswer,
   useCheckingState,
   useMountedCheckingStore,
@@ -39,7 +40,9 @@ import { CheckingQuestionCard } from './checking-assistant-question-card';
 import { anchorStart, type Thread } from './comments-data';
 import { InTextThreadCard } from './comments-in-text';
 import { useCommentsLive } from './comments-live.store';
-import { findPhrase, type HebrewWord, SOURCE_VERSES } from './exegetical-hebrew.data';
+import { findPhrase, type HebrewWord } from './exegetical-hebrew.data';
+import { sourceVerse } from './exegetical-chapters';
+import { useDraftVerses } from '../combined-draft-verses';
 import { selectWord } from './exegetical-store';
 import type { PlanStage, VerseSectionId } from './verse-overview-plan.data';
 import {
@@ -49,7 +52,7 @@ import {
   VERSE_OVERVIEW_TAB_ID,
   VERSE_OVERVIEW_TAB_LABEL,
 } from './verse-overview-store';
-import { TermAnnotation, WordAnnotation } from './verse-overview-annotations';
+import { TermAnnotation, type VerseLocation, WordAnnotation } from './verse-overview-annotations';
 
 const STRINGS = {
   previous: 'Previous in this verse',
@@ -158,7 +161,10 @@ function isKept(entry: VerseEntry, stage: PlanStage): boolean {
 
 /** The editor's current verse as the tab lists it. */
 export function useVerseOverview(): VerseOverview {
-  const { verses, location } = useCombinedEditor();
+  const { location } = useCombinedEditor();
+  const { book, chapter, verse } = location;
+  // Every section reads the editor's chapter: Genesis 1, Exodus 1 and John 1 have sample data.
+  const verses = useDraftVerses(book, chapter);
   const isStageFiltered = useIsStageFiltered();
   const snap = useTermsStore();
   const summaries = useCommentSummaries();
@@ -166,26 +172,23 @@ export function useVerseOverview(): VerseOverview {
   const checkingStore = useMountedCheckingStore() ?? FALLBACK_CHECKING_STORE;
   const checkingState = useCheckingState(checkingStore);
 
-  const isDrafted = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
-  const { verse } = location;
-  const verseText = isDrafted ? (verses[verse - 1] ?? '') : '';
+  const isGenesis1 = book === COMBINED_BOOK && chapter === COMBINED_CHAPTER;
+  const verseText = verses[verse - 1] ?? '';
 
-  const terms: VerseEntry[] = isDrafted
-    ? BIBLICAL_TERMS.filter((term) => term.verses.includes(verse)).map((term) => ({
-        kind: 'term',
-        key: keyOf(OWNER, `term:${term.id}`),
-        owner: OWNER,
-        cardId: `term:${term.id}`,
-        term,
-        status: occurrenceStatus(snap, term.id, verse, verseText),
-        renderings: snap.renderings[term.id] ?? [],
-        isGuessed: snap.guessedTermIds.includes(term.id),
-      }))
-    : [];
+  const terms: VerseEntry[] = termsInChapter(book, chapter)
+    .filter((term) => term.verses.includes(verse))
+    .map((term) => ({
+      kind: 'term',
+      key: keyOf(OWNER, `term:${term.id}`),
+      owner: OWNER,
+      cardId: `term:${term.id}`,
+      term,
+      status: occurrenceStatus(snap, term.id, verse, verseText),
+      renderings: snap.renderings[term.id] ?? [],
+      isGuessed: snap.guessedTermIds.includes(term.id),
+    }));
 
-  const source = isDrafted
-    ? SOURCE_VERSES.find((candidate) => candidate.verse === verse)
-    : undefined;
+  const source = sourceVerse({ book, chapter, verse });
   // One entry per dictionary entry, at the word that first uses it, as the Dictionary's buttons do.
   const seen = new Set<string>();
   const words: VerseEntry[] = (source?.words ?? []).flatMap((word, index) => {
@@ -206,8 +209,7 @@ export function useVerseOverview(): VerseOverview {
   });
 
   // The sample comments are all in Genesis.
-  const genesisThreads =
-    location.book === COMBINED_BOOK ? threadsOnVerse(summaries, location.chapter, verse) : [];
+  const genesisThreads = book === COMBINED_BOOK ? threadsOnVerse(summaries, chapter, verse) : [];
   const comments: VerseEntry[] = genesisThreads.map((summary) => ({
     kind: 'comment',
     key: keyOf('comments', summary.id),
@@ -217,21 +219,23 @@ export function useVerseOverview(): VerseOverview {
     thread: live?.threads.find((candidate) => candidate.id === summary.id),
   }));
 
-  const checks: VerseEntry[] = isDrafted
+  // Genesis 1 has the Assistant's questions too; Exodus 1 and John 1 only Basic findings.
+  const chapterResults = isGenesis1
     ? currentResults(verses, checkingState)
-        .filter((result) => result.verse === verse)
-        .map((result) => ({
-          kind: 'check',
-          key: keyOf('checkingAssistant', result.id),
-          owner: 'checkingAssistant',
-          cardId: result.id,
-          result,
-          answer: checkingState.answers[result.id],
-          isOpen: isOpenResult(checkingState, result.id),
-        }))
-    : [];
+    : otherChapterResults(book, chapter, verses, checkingState);
+  const checks: VerseEntry[] = chapterResults
+    .filter((result) => result.verse === verse)
+    .map((result) => ({
+      kind: 'check',
+      key: keyOf('checkingAssistant', result.id),
+      owner: 'checkingAssistant',
+      cardId: result.id,
+      result,
+      answer: checkingState.answers[result.id],
+      isOpen: isOpenResult(checkingState, result.id),
+    }));
 
-  const stage = useStage(location.book, location.chapter);
+  const stage = useStage(book, chapter);
   const isFiltered = isStageFiltered && !!stage;
   const all: Record<VerseSectionId, VerseEntry[]> = {
     terms,
@@ -298,12 +302,12 @@ function marksOf(entry: VerseEntry, verse: number, verseText: string) {
   }
 }
 
-function annotationOf(entry: VerseEntry, verse: number, store: CheckingStore) {
+function annotationOf(entry: VerseEntry, at: VerseLocation, store: CheckingStore) {
   switch (entry.kind) {
     case 'term':
-      return <TermAnnotation termId={entry.term.id} verse={verse} />;
+      return <TermAnnotation termId={entry.term.id} at={at} />;
     case 'word':
-      return <WordAnnotation verse={verse} index={entry.index} />;
+      return <WordAnnotation word={{ ...at, index: entry.index }} />;
     case 'comment':
       // The Comments bet's own card under the verse: reply, resolve or open the thread from it.
       return <InTextThreadCard key={`${entry.cardId}-${Date.now()}`} threadId={entry.cardId} />;
@@ -314,19 +318,23 @@ function annotationOf(entry: VerseEntry, verse: number, store: CheckingStore) {
 
 /** Opens an entry in context, or (`toggle`) closes it when it is the one showing. */
 export function useOpenVerseEntry(checkingStore: CheckingStore) {
-  const { verses, location, focus, showFocus, showProjectText } = useCombinedEditor();
+  const { location, focus, showFocus, showProjectText } = useCombinedEditor();
+  const verses = useDraftVerses(location.book, location.chapter);
   const open = useCallback(
     (entry: VerseEntry) => {
-      const { verse } = location;
+      const { book, chapter, verse } = location;
       const verseText = verses[verse - 1] ?? '';
       // The Dictionary follows the word, without coming forward.
-      if (entry.kind === 'word') selectWord({ book: 'GEN', chapter: 1, verse, index: entry.index });
+      if (entry.kind === 'word') selectWord({ book, chapter, verse, index: entry.index });
+      const isGenesis1 = book === COMBINED_BOOK && chapter === COMBINED_CHAPTER;
       const next: EditorFocus = {
         owner: entry.owner,
         cardId: entry.cardId,
+        // The focus stays in the editor's chapter.
+        place: isGenesis1 ? undefined : { book, chapter },
         range: { start: verse, end: verse },
         marks: marksOf(entry, verse, verseText),
-        annotation: annotationOf(entry, verse, checkingStore),
+        annotation: annotationOf(entry, { book, chapter, verse }, checkingStore),
         toolbar: <VerseEntryStepper entryKey={entry.key} />,
         isUndimmedOnHover: true,
         endsOnClick: 'outsideRange',

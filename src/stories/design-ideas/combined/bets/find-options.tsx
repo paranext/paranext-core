@@ -1,8 +1,8 @@
 /**
  * The Find bet's filter and scope popovers, laid out like the real Find web view's
  * (`extensions/src/platform-scripture/src/find/find-filters.component.tsx` and the scope row of
- * `find.component.tsx`). Options this sample cannot honour (it has text for Genesis 1 only) show
- * disabled with the reason.
+ * `find.component.tsx`). Options this sample cannot honour show disabled with the reason. The
+ * project's books (Genesis, Exodus and John) each have chapter 1 drafted.
  */
 import {
   Button,
@@ -20,7 +20,9 @@ import {
 } from 'platform-bible-react';
 import { ChevronDown, Info, SlidersHorizontal } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER } from '../combined-text.data';
+import type { EditorLocation } from '../combined-editor.context';
+import { PROJECT_BOOK_IDS } from '../combined-project-books';
+import { bookInfo } from '../combined-text.data';
 import type { FindSearchOptions, WordRestriction } from './find-search';
 
 const STRINGS = {
@@ -52,7 +54,8 @@ const STRINGS = {
   currentChapter: 'Current chapter',
   currentBook: 'Current book',
   chooseBooks: 'Choose books',
-  onlyGenesis1: `Only ${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER} has text in this sample`,
+  allBooks: 'All books',
+  noBooks: 'No books',
 };
 
 /** What text the search looks in, as the real Find's "Match content in". */
@@ -61,10 +64,22 @@ export type SearchTextType = 'all' | 'verseOnly';
 /** The real Find's scopes (`FIND_AVAILABLE_SCOPES`). */
 export type FindScope = 'chapter' | 'book' | 'selectedBooks';
 
-/** The scope as the "Showing" trigger summarizes it. */
-export function scopeLabel(scope: FindScope): string {
-  if (scope === 'chapter') return `${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}`;
-  return COMBINED_BOOK_NAME;
+const bookName = (book: string) => bookInfo(book)?.name ?? book;
+
+/**
+ * The scope as the "Showing" trigger summarizes it: the editor's chapter or book, or the chosen
+ * books ("All books" when every book of the project is chosen), as the real Find does.
+ */
+export function scopeLabel(
+  scope: FindScope,
+  location: EditorLocation,
+  selectedBookIds: readonly string[],
+): string {
+  if (scope === 'chapter') return `${bookName(location.book)} ${location.chapter}`;
+  if (scope === 'book') return bookName(location.book);
+  if (selectedBookIds.length === 0) return STRINGS.noBooks;
+  if (PROJECT_BOOK_IDS.every((book) => selectedBookIds.includes(book))) return STRINGS.allBooks;
+  return PROJECT_BOOK_IDS.filter((book) => selectedBookIds.includes(book)).join(', ');
 }
 
 function InfoTip({ text }: { text: string }) {
@@ -274,19 +289,28 @@ export function FindFiltersPopover({
   );
 }
 
-const SCOPES: readonly (readonly [FindScope, string, string | undefined])[] = [
-  ['chapter', STRINGS.currentChapter, undefined],
-  ['book', STRINGS.currentBook, undefined],
-  ['selectedBooks', STRINGS.chooseBooks, STRINGS.onlyGenesis1],
+const SCOPES: readonly (readonly [FindScope, string])[] = [
+  ['chapter', STRINGS.currentChapter],
+  ['book', STRINGS.currentBook],
+  ['selectedBooks', STRINGS.chooseBooks],
 ];
 
-/** The real Find's "Showing [scope ▾]" trigger and its scope popover. */
+/**
+ * The real Find's "Showing [scope ▾]" trigger and its scope popover. Choose books lists the
+ * project's books to tick, in canonical order.
+ */
 export function FindScopePopover({
   scope,
   onScopeChange,
+  location,
+  selectedBookIds,
+  onSelectedBookIdsChange,
 }: {
   scope: FindScope;
   onScopeChange: (scope: FindScope) => void;
+  location: EditorLocation;
+  selectedBookIds: readonly string[];
+  onSelectedBookIdsChange: (bookIds: readonly string[]) => void;
 }) {
   return (
     <Popover>
@@ -298,7 +322,7 @@ export function FindScopePopover({
         >
           <span className="tw:shrink-0 tw:text-sm tw:text-muted-foreground">{STRINGS.showing}</span>
           <span className="tw:min-w-0 tw:flex-1 tw:truncate tw:text-sm tw:font-medium">
-            {scopeLabel(scope)}
+            {scopeLabel(scope, location, selectedBookIds)}
           </span>
           <ChevronDown className="tw:size-3 tw:shrink-0 tw:text-muted-foreground" />
         </Button>
@@ -313,22 +337,39 @@ export function FindScopePopover({
             }}
             className="tw:gap-1"
           >
-            {SCOPES.map(([value, label, disabledReason]) => (
+            {SCOPES.map(([value, label]) => (
               <OptionRow
                 key={value}
                 id={`combined-find-scope-${value}`}
                 label={label}
-                disabledReason={disabledReason}
-                control={
-                  <RadioGroupItem
-                    value={value}
-                    id={`combined-find-scope-${value}`}
-                    disabled={!!disabledReason}
-                  />
-                }
+                control={<RadioGroupItem value={value} id={`combined-find-scope-${value}`} />}
               />
             ))}
           </RadioGroup>
+          {scope === 'selectedBooks' && (
+            <div className="tw:ms-6">
+              {PROJECT_BOOK_IDS.map((book) => (
+                <OptionRow
+                  key={book}
+                  id={`combined-find-book-${book}`}
+                  label={bookName(book)}
+                  control={
+                    <Checkbox
+                      id={`combined-find-book-${book}`}
+                      checked={selectedBookIds.includes(book)}
+                      onCheckedChange={(checked) =>
+                        onSelectedBookIdsChange(
+                          PROJECT_BOOK_IDS.filter((other) =>
+                            other === book ? checked === true : selectedBookIds.includes(other),
+                          ),
+                        )
+                      }
+                    />
+                  }
+                />
+              ))}
+            </div>
+          )}
         </Group>
       </PopoverContent>
     </Popover>

@@ -42,8 +42,7 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
-import { COMBINED_BOOK_NAME } from '../combined-text.data';
-import { PROJECT_SHORT_NAME, TEAM, type Version } from './version-history-data';
+import { bookNameOf, PROJECT_SHORT_NAME, TEAM, type Version } from './version-history-data';
 import { VersionHistoryDialogs } from './version-history-dialogs';
 import {
   findVersion,
@@ -60,6 +59,7 @@ import {
   listedVersions,
   resetHistoryState,
   setHistoryState,
+  showHistoryOfBook,
   useHistoryState,
   VERSION_HISTORY_TAB_ID,
   type WhenFilter,
@@ -83,7 +83,7 @@ const STRINGS = {
   showVersionsOf: 'Show versions of',
   chapterToggle: 'Chapter',
   bookToggle: 'Book',
-  allOfBook: `All of ${COMBINED_BOOK_NAME}`,
+  allOfBook: (bookName: string) => `All of ${bookName}`,
   filters: 'Filters',
   clearFilters: 'Clear filters',
   versionCount: (count: number) => `${count} version${count === 1 ? '' : 's'}`,
@@ -103,8 +103,7 @@ const STRINGS = {
   readOnlyEarlier: 'Viewing an earlier version — read-only',
   readOnlyLatest: 'Viewing version history — read-only',
   scopeFilter: 'Versions of',
-  scopeChapter: (chapter: number) => `${COMBINED_BOOK_NAME} ${chapter}`,
-  scopeBook: COMBINED_BOOK_NAME,
+  scopeChapter: (bookName: string, chapter: number) => `${bookName} ${chapter}`,
   scopeProject: `All books (${PROJECT_SHORT_NAME})`,
   newerVersion: 'Newer version',
   olderVersion: 'Older version',
@@ -126,9 +125,9 @@ const WHO_OPTIONS: readonly WhoFilter[] = [
 ];
 const WHEN_OPTIONS: readonly WhenFilter[] = ['any', 'today', '7', '30'];
 
-function scopeLabel(scope: HistoryScope, chapter: number) {
-  if (scope === 'chapter') return STRINGS.scopeChapter(chapter);
-  return scope === 'book' ? STRINGS.scopeBook : STRINGS.scopeProject;
+function scopeLabel(scope: HistoryScope, book: string, chapter: number) {
+  if (scope === 'chapter') return STRINGS.scopeChapter(bookNameOf(book), chapter);
+  return scope === 'book' ? bookNameOf(book) : STRINGS.scopeProject;
 }
 
 function whoLabel(who: WhoFilter) {
@@ -202,7 +201,7 @@ function InlineFilters({ hasScope }: { hasScope: boolean }) {
             name={STRINGS.scopeFilter}
             value={history.scope}
             options={SCOPES}
-            labelOf={(scope) => scopeLabel(scope, location.chapter)}
+            labelOf={(scope) => scopeLabel(scope, history.book, location.chapter)}
             onChange={(scope) => setHistoryState(() => ({ scope }))}
           />
           {dot}
@@ -511,14 +510,14 @@ function VersionHistoryPanel() {
         >
           <ToggleGroupItem
             value="chapter"
-            title={STRINGS.scopeChapter(location.chapter)}
+            title={STRINGS.scopeChapter(bookNameOf(history.book), location.chapter)}
             className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
           >
             {STRINGS.chapterToggle}
           </ToggleGroupItem>
           <ToggleGroupItem
             value="book"
-            title={STRINGS.allOfBook}
+            title={STRINGS.allOfBook(bookNameOf(history.book))}
             className="tw:h-7 tw:px-2 tw:text-xs tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
           >
             {STRINGS.bookToggle}
@@ -727,13 +726,17 @@ function placementFor(mode: InterfaceMode): TabPlacement {
 function VersionHistoryOverlay() {
   const history = useHistoryState();
   const mode = useInterfaceMode();
-  const { takeover, placeTab, onMainMenuCommand, showProjectText } = useCombinedEditor();
+  const { takeover, placeTab, onMainMenuCommand, showProjectText, location } = useCombinedEditor();
   const selectedId = takeover?.owner === 'versionHistory' ? takeover.cardId : undefined;
   const selected = findVersion(history, selectedId);
   const isSelectedLatest = !!selected && isLatestVersion(history, selected);
 
   // A new window starts from the sample history.
   useEffect(() => resetHistoryState(), []);
+
+  // The history is of the editor's book: moving to another book shows that book's versions. The
+  // lists then select their newest version, as when a filter leaves the selected one out.
+  useEffect(() => showHistoryOfBook(location.book), [location.book]);
 
   // Power shows a version in the floating tab, not over the project text, and has no dialog for it.
   useEffect(() => {

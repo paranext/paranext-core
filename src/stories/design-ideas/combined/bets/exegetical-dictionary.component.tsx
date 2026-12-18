@@ -23,10 +23,13 @@ import { ChevronLeft, ChevronRight, EllipsisVertical, ListTree } from 'lucide-re
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
 import {
   cardSelectionClassName,
+  type EditorHighlight,
+  type HighlightMatch,
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
-import { useDraftVerses } from '../combined-draft-verses';
+import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
+import { useDraftedVersesOf } from '../combined-draft-verses';
 import {
   type ChapterKey,
   chapterName,
@@ -48,6 +51,7 @@ import {
   OccurrenceList,
   occurrencesCardId,
   occurrencesHighlight,
+  type OccurrencesListing,
   occurrencesTitle,
   parseOccurrencesCardId,
 } from './exegetical-occurrences.component';
@@ -95,9 +99,15 @@ const isSameVerse = (a: VerseKey, b: VerseKey) => isSameChapter(a, b) && a.verse
  */
 function useEditorChapter() {
   const { location } = useCombinedEditor();
+  const { occurrenceScope } = useExegeticalState();
+  const versesOf = useDraftedVersesOf();
   const { book, chapter, verse } = location;
-  const verses = useDraftVerses(book, chapter);
-  return { chapter: { book, chapter }, here: { book, chapter, verse }, verses };
+  const listing: OccurrencesListing = {
+    chapter: { book, chapter },
+    scope: occurrenceScope,
+    versesOf,
+  };
+  return { chapter: { book, chapter }, here: { book, chapter, verse }, listing };
 }
 
 /** Keeps arrow keys in the toggle rather than letting the menu move its highlight. */
@@ -352,7 +362,7 @@ function SenseCard({
   isNumbered: boolean;
 }) {
   const { highlight, showHighlight, showProjectText } = useCombinedEditor();
-  const { chapter, verses } = useEditorChapter();
+  const { chapter, listing } = useEditorChapter();
   const cardId = occurrencesCardId(lemmaId, sense);
   const selection = useCardSelection('exegetical', cardId);
   const data = LEXICON[lemmaId].senses[sense - 1];
@@ -374,7 +384,7 @@ function SenseCard({
       aria-pressed={selection === 'active'}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, sense, verses, chapter));
+        else showHighlight(occurrencesHighlight(lemmaId, sense, listing));
       }}
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} ${cardSelectionClassName(selection)}`}
     >
@@ -406,7 +416,7 @@ function SenseCard({
 
 function AllSensesButton({ lemmaId }: { lemmaId: string }) {
   const { highlight, showHighlight, showProjectText } = useCombinedEditor();
-  const { chapter, verses } = useEditorChapter();
+  const { listing } = useEditorChapter();
   const cardId = occurrencesCardId(lemmaId, undefined);
   const selection = useCardSelection('exegetical', cardId);
   return (
@@ -418,7 +428,7 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
       className={`tw:h-7 ${cardSelectionClassName(selection)}`}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, undefined, verses, chapter));
+        else showHighlight(occurrencesHighlight(lemmaId, undefined, listing));
       }}
     >
       <ListTree className="tw:size-4" />
@@ -505,7 +515,7 @@ export function ExegeticalDictionaryPanel() {
   const { selectedWord } = useExegeticalState();
   useFollowEditorVerse();
   const { highlight, showProjectText, showHighlight, lastCardIds } = useCombinedEditor();
-  const { chapter, here, verses } = useEditorChapter();
+  const { chapter, here, listing } = useEditorChapter();
   // Alt+↓ and Alt+↑ highlight the next or previous sense of the entry, from the last one
   // highlighted; the bar's buttons step a sense's occurrences.
   // React refs start as null until the element mounts.
@@ -523,8 +533,7 @@ export function ExegeticalDictionaryPanel() {
       const last = lastCardId ? parseOccurrencesCardId(lastCardId) : undefined;
       const at = last?.lemmaId === lemmaId && last.sense !== undefined ? last.sense - 1 : -1;
       const index = steppedIndex(at, by, LEXICON[lemmaId].senses.length);
-      if (index !== undefined)
-        showHighlight(occurrencesHighlight(lemmaId, index + 1, verses, chapter));
+      if (index !== undefined) showHighlight(occurrencesHighlight(lemmaId, index + 1, listing));
     },
   );
   // The occurrences the project text highlights, listed in a panel beside it.
@@ -541,23 +550,59 @@ export function ExegeticalDictionaryPanel() {
     if (!listedLemmaId || listedLemmaId === lemmaId) return;
     if (isAllSensesListed && lemmaId)
       showHighlight({
-        ...occurrencesHighlight(lemmaId, undefined, verses, chapter),
+        ...occurrencesHighlight(lemmaId, undefined, listing),
         keepsEditorPlace: true,
       });
     else showProjectText();
     // Only a change of entry calls for it; the draft and the chapter are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lemmaId, listedLemmaId]);
-  // Moving to another chapter with the occurrences listed lists them in that chapter instead.
+  // Moving to another chapter with the occurrences listed lists them in that chapter instead; All
+  // books lists every book's, wherever the editor is.
+  const isAllBooks = listing.scope === 'all';
   const listedChapter = listed && highlight ? highlightChapter(highlight) : undefined;
-  const isListedElsewhere = !!listed && !isSameChapter(listedChapter, chapter);
+  const isListedElsewhere = !!listed && !isAllBooks && !isSameChapter(listedChapter, chapter);
   useEffect(() => {
     if (isListedElsewhere && listed)
       showHighlight({
-        ...occurrencesHighlight(listed.lemmaId, listed.sense, verses, chapter),
+        ...occurrencesHighlight(listed.lemmaId, listed.sense, listing),
         keepsEditorPlace: true,
       });
-  }, [isListedElsewhere, listed, verses, chapter, showHighlight]);
+    // Only moving to another chapter calls for it; the drafts are read as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isListedElsewhere, listed, chapter.book, chapter.chapter, showHighlight]);
+  // The editor's chapter or All books changes the matches: the selected occurrence stays selected
+  // when the new matches have it.
+  const shownScope = useRef(listing.scope);
+  useEffect(() => {
+    if (shownScope.current === listing.scope) return;
+    shownScope.current = listing.scope;
+    if (!listed || !highlight) return;
+    const next = occurrencesHighlight(listed.lemmaId, listed.sense, listing);
+    const selected =
+      highlight.selectedMatch === undefined
+        ? undefined
+        : highlight.matches[highlight.selectedMatch];
+    const at = (match: HighlightMatch | undefined, owner: EditorHighlight) => ({
+      book: match?.book ?? owner.book ?? COMBINED_BOOK,
+      chapter: match?.chapter ?? owner.chapter ?? COMBINED_CHAPTER,
+    });
+    const index = selected
+      ? next.matches.findIndex(
+          (match) =>
+            match.verse === selected.verse &&
+            match.start === selected.start &&
+            isSameChapter(at(match, next), at(selected, highlight)),
+        )
+      : -1;
+    showHighlight({
+      ...next,
+      selectedMatch: index >= 0 ? index : undefined,
+      keepsEditorPlace: true,
+    });
+    // Only a change of scope calls for it; the rest is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listing.scope]);
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <VerseWords shownVerse={here} selected={selectedWord} />
