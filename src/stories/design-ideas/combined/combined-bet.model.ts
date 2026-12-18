@@ -23,6 +23,11 @@ export type BetTab = {
   /** Placed right after the tab with this web view type (whether a bet replaced it or not). */
   insertsAfterWebViewType?: string;
   /**
+   * Moved, once every tab is placed, to right after the tab with this id; works with
+   * `replacesWebViewType` too, so a replacing tab can sit somewhere else in the column.
+   */
+  movesAfterTabId?: string;
+  /**
    * With `replacesWebViewType`: keep the replaced tab (its id, title and icon) and swap only its
    * content.
    */

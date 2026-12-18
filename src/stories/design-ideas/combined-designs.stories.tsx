@@ -150,7 +150,16 @@ function withBetTabs(
     if (at >= 0) tabs.splice(at + 1, 0, tab);
     else tabs.push(tab);
   });
-  return { ...panel, tabs: [...tabs, ...lastTabs] };
+  const placed = [...tabs, ...lastTabs];
+  betTabs.forEach(({ tab, movesAfterTabId }) => {
+    if (!movesAfterTabId) return;
+    const from = placed.findIndex((existing) => existing.id === tab.id);
+    if (from < 0) return;
+    const [moved] = placed.splice(from, 1);
+    const at = placed.findIndex((existing) => existing.id === movesAfterTabId);
+    placed.splice(at >= 0 ? at + 1 : from, 0, moved);
+  });
+  return { ...panel, tabs: placed };
 }
 
 function withActiveTab(

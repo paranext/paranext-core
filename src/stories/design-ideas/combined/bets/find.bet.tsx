@@ -60,6 +60,7 @@ import {
   scopeLabel,
   type SearchTextType,
 } from './find-options';
+import { CHECKING_ASSISTANT_TAB_ID } from './checking-assistant-question-card';
 import { FindViewOptionsMenu } from './find-view-options';
 import { DiffText } from './comments-thread';
 import {
@@ -996,6 +997,7 @@ export const findBet: CombinedBet = {
     {
       column: 'resources',
       replacesWebViewType: FIND_WEBVIEW_TYPE,
+      movesAfterTabId: CHECKING_ASSISTANT_TAB_ID,
       tab: {
         id: FIND_TAB_ID,
         tabTitle: STRINGS.tabTitle,
