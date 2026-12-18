@@ -120,7 +120,34 @@ function buildPicker(){
   place();
   new MutationObserver(place).observe(document.body,{childList:true,subtree:true});
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',buildPicker);else buildPicker();
+// A notice over the whole page on every load: what this artifact is, and that nothing in it is
+// decided. It closes with its button, Escape or a click outside the card.
+function buildNotice(){
+  var host=document.createElement('div');
+  host.id='artifact-notice';
+  host.setAttribute('data-tour-passthrough','');
+  host.style.cssText='position:fixed;inset:0;z-index:2147483647;';
+  var root=host.attachShadow({mode:'open'});
+  root.innerHTML='<style>:host{all:initial}.scrim{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:rgba(10,14,20,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}.card{box-sizing:border-box;max-width:620px;width:100%;background:#fff;color:#16181d;border-radius:14px;padding:36px 40px 30px;box-shadow:0 24px 60px rgba(0,0,0,.35)}h1{margin:0 0 16px;font-size:clamp(26px,4vw,38px);line-height:1.1;font-weight:700}p{margin:0 0 12px}.warn{margin-top:18px;padding:12px 14px;border-radius:8px;background:#fff4d6;color:#5a4300}.sign{margin-top:22px;font-weight:600}.row{display:flex;justify-content:flex-end;margin-top:22px}button{font:inherit;font-weight:600;cursor:pointer;border:0;border-radius:8px;padding:10px 22px;background:#16181d;color:#fff;min-height:44px}button:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}@media(prefers-color-scheme:dark){.card{background:#1d2027;color:#eef0f3}.warn{background:#3a3214;color:#f3e2a6}button{background:#eef0f3;color:#16181d}}@media(max-width:520px){.card{padding:26px 22px 22px}}</style>'+
+    '<div class="scrim"><div class="card" role="dialog" aria-modal="true" aria-labelledby="t">'+
+    '<h1 id="t">A design artifact, not a decision</h1>'+
+    '<p>This is a design artifact by Sebastian. It explores ideas for how different parts of the application could come together.</p>'+
+    '<p><b>Nothing here is decided.</b> Things may never be implemented like this, but maybe they will.</p>'+
+    '<p class="warn">All data is example data that Claude invented. Take it with care.</p>'+
+    '<p class="sign">Happy inspiration. Cheers, Sebastian</p>'+
+    '<div class="row"><button type="button">Start exploring</button></div>'+
+    '</div></div>';
+  var button=root.querySelector('button');
+  function close(){host.remove();document.removeEventListener('keydown',onKey,true)}
+  function onKey(e){if(e.key==='Escape'){e.stopPropagation();close()}}
+  button.addEventListener('click',close);
+  root.querySelector('.scrim').addEventListener('click',function(e){if(e.target===e.currentTarget)close()});
+  document.addEventListener('keydown',onKey,true);
+  document.documentElement.appendChild(host);
+  setTimeout(function(){try{button.focus()}catch(e){}},0);
+}
+function start(){buildPicker();buildNotice()}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 // If the ?id= could not be set (sandboxed URL), select the story once the preview is up.
 var tries=0;(function wait(){
   var p=window.__STORYBOOK_PREVIEW__,ch=window.__STORYBOOK_ADDONS_CHANNEL__;
