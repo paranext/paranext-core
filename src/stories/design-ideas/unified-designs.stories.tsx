@@ -105,6 +105,7 @@ import type {
 } from 'platform-bible-utils';
 import {
   type BookChapterControlBookIds,
+  type BookChapterControlComponent,
   CurrentAppShell,
   CurrentAppShellBox,
   CurrentAppShellLayout,
@@ -113,6 +114,7 @@ import {
   toRcDockTab,
 } from '../platform/current-app-shell';
 import type { WindowControlsOs } from '../platform/current-app-window-controls';
+import type { HistoryFavorites } from '../platform/current-app-history-split-button';
 import {
   BIBLE_TEXTS_WEB_VIEW_TYPE,
   buildCurrentPowerWorkingLayout,
@@ -2474,6 +2476,13 @@ type UnifiedDesignsAppProps = {
    * and the bookmark inside the book/chapter/verse control.
    */
   isHistoryInBookmarkMenu?: boolean;
+  /**
+   * See `CurrentAppToolbar`'s prop of the same name. Like `isHistoryInBookmarkMenu`, replaces the
+   * bookmarked back/forward buttons and the bookmark inside the book/chapter/verse control.
+   */
+  historySplitButton?: HistoryFavorites;
+  /** See `CurrentAppToolbar`'s prop of the same name. */
+  bookChapterControlComponent?: BookChapterControlComponent;
   /** See `CurrentAppToolbar`'s prop of the same name. */
   windowControlsOs?: WindowControlsOs;
   /** See `CurrentAppToolbar`'s prop of the same name. */
@@ -2671,6 +2680,8 @@ export function UnifiedDesignsApp({
   isScrRefDisabled,
   scrRefDisabledReason,
   isHistoryInBookmarkMenu = false,
+  historySplitButton,
+  bookChapterControlComponent,
   windowControlsOs,
   onWindowClose,
   getItemBookIds,
@@ -3703,10 +3714,16 @@ export function UnifiedDesignsApp({
                           // The profile menu's Simple / Power switch drives the whole window, as in the app.
                           onModeChange={setInterfaceMode}
                           // The reference controls as in Design ideas/BCV control.
-                          isBookChapterControlBookmarked={!isHistoryInBookmarkMenu}
+                          isBookChapterControlBookmarked={
+                            !isHistoryInBookmarkMenu && !historySplitButton
+                          }
                           isHistoryButtonsPowerStyle
-                          isHistoryButtonsBookmarked={!isHistoryInBookmarkMenu}
+                          isHistoryButtonsBookmarked={
+                            !isHistoryInBookmarkMenu && !historySplitButton
+                          }
                           isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
+                          historySplitButton={historySplitButton}
+                          bookChapterControlComponent={bookChapterControlComponent}
                           windowControlsOs={windowControlsOs}
                           onWindowClose={onWindowClose}
                           bookIds={bookChapterControlBookIds}

@@ -51,7 +51,14 @@ import { autoUpdateBet } from './combined/bets/auto-update.bet';
 import { ClosedDesktop } from './combined/bets/auto-update-overlay';
 import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store';
 import { getItemBookIds } from './combined/combined-project-books';
-import { SCRIPTURE_BOUNDS } from './combined/combined-text.data';
+import { bookInfo, SCRIPTURE_BOUNDS } from './combined/combined-text.data';
+import { canEditChapter } from './combined/combined-chapter-editing';
+import {
+  setHistoryFavorites,
+  useHistoryFavorites,
+} from './combined/combined-history-favorites.store';
+import { BookChapterControl as BookChapterControlFork } from './book-chapter-control-fork/book-chapter-control.component';
+import { BookReadOnlyContext } from './book-chapter-control-fork/book-read-only.context';
 import { newProjectBet } from './combined/bets/new-project.bet';
 import { verseOverviewBet } from './combined/bets/verse-overview.bet';
 import { ProjectPlanBadge } from './combined/bets/verse-overview-plan-dialog';
@@ -244,6 +251,21 @@ function ConnectedUnifiedDesignsApp({
   } = useCombinedEditorConnections();
   const windowOs = useWindowOs();
   const role = useRole();
+  // A book is read-only in the reference control when the role may edit none of its chapters.
+  const isBookReadOnly = useCallback(
+    (book: string) => {
+      const chapterCount = bookInfo(book)?.verseCounts.length ?? 0;
+      return !Array.from({ length: chapterCount }, (_, index) => index + 1).some((chapter) =>
+        canEditChapter(role, book, chapter),
+      );
+    },
+    [role],
+  );
+  const historyFavorites = useHistoryFavorites();
+  const historySplitButton = useMemo(
+    () => ({ favorites: historyFavorites, onFavoritesChange: setHistoryFavorites }),
+    [historyFavorites],
+  );
   // The window's close button closes Paratext. With the Automatic updates bet in the story, its
   // store closes and starts Paratext, so an update waiting is offered at the next start; otherwise
   // the story closes it itself. Closed, the window is gone: starting again opens it afresh.
@@ -307,7 +329,8 @@ function ConnectedUnifiedDesignsApp({
     [betKey, mainMenuItemsByBet],
   );
   return (
-    <>
+    // Tells the forked reference control which books the role may edit no chapter of.
+    <BookReadOnlyContext.Provider value={isBookReadOnly}>
       {!isClosed && (
         <UnifiedDesignsApp
           {...unifiedProps}
@@ -319,8 +342,10 @@ function ConnectedUnifiedDesignsApp({
           onDockReady={setDock}
           isScrRefDisabled={isNavigationLocked}
           scrRefDisabledReason={navigationLockReason}
-          // The history lives in a bookmark menu beside the reference.
-          isHistoryInBookmarkMenu
+          // The history is a dropdown joined to the reference control as one split button, with
+          // the favorites; the control is the fork with "read-only" badges and collapsible sections.
+          historySplitButton={historySplitButton}
+          bookChapterControlComponent={BookChapterControlFork}
           // The strip's OS choice frames the title bar with that system's window buttons.
           windowControlsOs={windowOs}
           onWindowClose={handleWindowClose}
@@ -356,7 +381,7 @@ function ConnectedUnifiedDesignsApp({
             ),
         )}
       </TooltipProvider>
-    </>
+    </BookReadOnlyContext.Provider>
   );
 }
 

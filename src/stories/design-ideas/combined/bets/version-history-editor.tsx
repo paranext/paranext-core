@@ -543,6 +543,7 @@ function useRestoreActions(
 ): { primary: RestoreAction; others: RestoreAction[] } | undefined {
   const history = useHistoryState();
   const role = useRole();
+  const mode = useInterfaceMode();
   const permissions = permissionsOf(role);
   const { location } = useCombinedEditor();
   const current = useCurrentBook();
@@ -598,9 +599,10 @@ function useRestoreActions(
         reason: undoReason,
         run: () => setHistoryState(() => ({ dialog: { kind: 'undoVersion', versionId } })),
       };
-  // Only an administrator may restore the books not assigned to them.
+  // Only an administrator may restore the books not assigned to them, and only in Power: Simple's
+  // history does not show the other books.
   const otherBooksAction: RestoreAction | undefined =
-    role === 'administrator' && history.book === COMBINED_BOOK
+    role === 'administrator' && mode === 'power' && history.book === COMBINED_BOOK
       ? {
           key: 'otherBooks',
           label: STRINGS.restoreOtherBooks,

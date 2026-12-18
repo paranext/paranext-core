@@ -51,7 +51,9 @@ import {
   BOOK_CHAPTER_CONTROL_STRING_KEYS,
   BookChapterControl,
   type BookChapterControlHandle,
+  type BookChapterControlProps,
   Button,
+  ButtonGroup,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -101,7 +103,15 @@ import DockLayout, {
   type TabData,
   type TabGroup,
 } from 'rc-dock';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentType,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 // The same three stylesheets, in the same order, that `dock-layout-wrapper.component.tsx` imports.
 import 'rc-dock/dist/rc-dock.css';
 import '../../renderer/components/docking/dock-layout-wrapper.component.scss';
@@ -115,6 +125,7 @@ import {
 import { InterfaceModeMockContext } from '../../../.storybook/mocks/interface-mode-mock-channel';
 import { MainMenuMockContext } from '../../../.storybook/mocks/main-menu-mock-channel';
 import { type CurrentAppMode, getCurrentAppMainMenu } from './current-app-menus';
+import { type HistoryFavorites, HistorySplitButtonMenu } from './current-app-history-split-button';
 import { WindowControls, type WindowControlsOs } from './current-app-window-controls';
 
 export type { CurrentAppMode } from './current-app-menus';
@@ -537,10 +548,13 @@ export type BookChapterControlBookIds = {
   bounds?: ScriptureBounds;
 };
 
+/** A book/chapter/verse control the title bar can draw: the real one, or a design story's fork. */
+export type BookChapterControlComponent = ComponentType<BookChapterControlProps>;
+
 /**
  * The app's reference shortcuts (`src/shared/data/keyboard-shortcuts.data.ts`: go-to-next-verse,
- * go-to-previous-verse, go-to-next-chapter, go-to-previous-chapter, open-book-chapter-control), as
- * each system shows them.
+ * go-to-previous-verse, go-to-next-chapter, go-to-previous-chapter, open-book-chapter-control,
+ * reference-history-back, reference-history-forward), as each system shows them.
  */
 const REFERENCE_SHORTCUT_LABELS = {
   windows: {
@@ -549,6 +563,8 @@ const REFERENCE_SHORTCUT_LABELS = {
     previousChapter: 'Ctrl+F8',
     nextChapter: 'F8',
     open: 'Ctrl+B',
+    back: 'Alt+←',
+    forward: 'Alt+→',
   },
   macos: {
     previousVerse: '⌘↑',
@@ -556,6 +572,8 @@ const REFERENCE_SHORTCUT_LABELS = {
     previousChapter: '⌘F8',
     nextChapter: 'F8',
     open: '⌘B',
+    back: '⌘[',
+    forward: '⌘]',
   },
 } as const;
 
@@ -578,6 +596,8 @@ export function CurrentAppToolbar({
   isHistoryButtonsPowerStyle = false,
   isHistoryButtonsBookmarked = false,
   isHistoryInBookmarkMenu = false,
+  historySplitButton,
+  bookChapterControlComponent: ReferenceControl = BookChapterControl,
   isUserMenuIconPerMode = false,
   referenceControlsSlot,
   afterMenusSlot,
@@ -647,6 +667,18 @@ export function CurrentAppToolbar({
    * then shows the whole reference with no history of its own.
    */
   isHistoryInBookmarkMenu?: boolean;
+  /**
+   * Design idea: the reference history moves into a dropdown joined to the book/chapter/verse
+   * control as one split button — a history icon, then the control — replacing the back/forward
+   * buttons. The dropdown saves and lists favorites, and Alt+←/→ (⌘[ / ⌘] on macOS) step back and
+   * forward. The control then shows the whole reference with no history of its own.
+   */
+  historySplitButton?: HistoryFavorites;
+  /**
+   * The book/chapter/verse control to draw, as a design story swaps in a fork of it. The real one
+   * when unset. It gets the same props either way.
+   */
+  bookChapterControlComponent?: BookChapterControlComponent;
   /** Interface mode to draw. */
   mode: CurrentAppMode;
   /** Replaces the app icon at the title bar's start, for a design story's own logo. */
@@ -662,7 +694,8 @@ export function CurrentAppToolbar({
   onOpenHome?: () => void;
 }) {
   const isPowerMode = mode === 'power';
-  const isReferenceOutlined = isBookChapterControlBookmarked || isHistoryInBookmarkMenu;
+  const isHistoryInMenu = isHistoryInBookmarkMenu || !!historySplitButton;
+  const isReferenceOutlined = isBookChapterControlBookmarked || isHistoryInMenu;
   const menuData = useMemo(() => {
     const menu = getCurrentAppMainMenu(mode);
     return extraMainMenuItems ? { ...menu, items: [...menu.items, ...extraMainMenuItems] } : menu;
@@ -716,11 +749,30 @@ export function CurrentAppToolbar({
   // Ctrl+↑/↓ step the verse, F8 / Ctrl+F8 the chapter and Ctrl+B opens the control, from anywhere
   // in the window, as the app's main-process shortcuts do (⌘ on macOS). Capture, so the editor's
   // own handling of Ctrl+arrows and a focused dock tab header do not get them first.
-  const latestReference = useRef({ scrRef, setScrRef, bookIds });
-  latestReference.current = { scrRef, setScrRef, bookIds };
+  const latestReference = useRef({ scrRef, setScrRef, bookIds, scrollGroupId });
+  latestReference.current = { scrRef, setScrRef, bookIds, scrollGroupId };
+  const isMacOs = windowControlsOs === 'macos';
+  const isHistoryShortcutsOn = isReferenceShortcutsOn && !!historySplitButton;
   useEffect(() => {
     if (!isReferenceShortcutsOn) return undefined;
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Alt+←/→ (⌘[ / ⌘] on macOS) step the history, which the app's main process does.
+      if (isHistoryShortcutsOn && !event.shiftKey) {
+        const historyStep = (() => {
+          const [modifier, otherModifier, backKey, forwardKey] = isMacOs
+            ? [event.metaKey, event.altKey, '[', ']']
+            : [event.altKey, event.metaKey, 'ArrowLeft', 'ArrowRight'];
+          if (!modifier || otherModifier || event.ctrlKey) return 0;
+          if (event.key === backKey) return -1;
+          return event.key === forwardKey ? 1 : 0;
+        })();
+        const { scrollGroupId: historyGroupId } = latestReference.current;
+        if (historyStep !== 0 && typeof historyGroupId === 'number') {
+          event.preventDefault();
+          navigateReferenceHistorySync(historyGroupId, historyStep);
+          return;
+        }
+      }
       if (event.altKey || event.shiftKey) return;
       const hasModifier = event.ctrlKey || event.metaKey;
       const { scrRef: at, setScrRef: goTo, bookIds: books } = latestReference.current;
@@ -744,7 +796,7 @@ export function CurrentAppToolbar({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isReferenceShortcutsOn]);
+  }, [isReferenceShortcutsOn, isHistoryShortcutsOn, isMacOs]);
   const getActiveBookIds = useMemo(
     () => (bookIds ? () => [...bookIds.projectBookIds] : undefined),
     [bookIds],
@@ -754,6 +806,48 @@ export function CurrentAppToolbar({
     // None rather than an empty list, so the control offers no "Show more books" button.
     return moreBookIds && moreBookIds.length > 0 ? () => [...moreBookIds] : undefined;
   }, [bookIds]);
+  const bookChapterControl = (
+    // A disabled control gets no pointer events, so the span carries its tooltip.
+    <span
+      className="tw:inline-flex tw:shrink-0"
+      title={isScrRefDisabled ? scrRefDisabledReason : `Go to a reference (${shortcutLabels.open})`}
+    >
+      <ReferenceControl
+        scrRef={scrRef}
+        handleSubmit={setScrRef}
+        getActiveBookIds={getActiveBookIds}
+        getAdditionalBookIds={getAdditionalBookIds}
+        disabled={isScrRefDisabled}
+        className={cn(
+          isPowerMode ? 'tw:w-96' : 'tw:w-fit',
+          // Wide enough for the whole reference, which the bookmark designs show in Simple too.
+          isReferenceOutlined && !isPowerMode && 'tw:max-w-none tw:min-w-40 tw:shrink-0',
+          // Joined to the history dropdown on its left as one split button.
+          historySplitButton && 'tw:rounded-s-none tw:border-s-0',
+        )}
+        triggerVariant={isPowerMode || isReferenceOutlined ? undefined : 'ghost'}
+        showTriggerChevron={!isPowerMode && !isReferenceOutlined}
+        triggerContent={
+          isReferenceOutlined ? (
+            <>
+              {isBookChapterControlBookmarked && !isHistoryInMenu && (
+                <Bookmark className="tw:me-2 tw:size-4 tw:shrink-0 tw:opacity-50" aria-hidden />
+              )}
+              <ToolbarCompoundLabel
+                primary={formatScrRef(scrRef, 'English')}
+                fullText={formatScrRef(scrRef, 'English')}
+              />
+            </>
+          ) : undefined
+        }
+        ref={referenceControlRef}
+        localizedStrings={referenceControlStrings}
+        // The history menu holds the history, so the control keeps no recent list of its own.
+        recentSearches={isHistoryInMenu ? undefined : recentScriptureRefs}
+        onAddRecentSearch={isHistoryInMenu ? undefined : addRecentScriptureRef}
+      />
+    </span>
+  );
 
   return (
     <div
@@ -825,76 +919,50 @@ export function CurrentAppToolbar({
         )}
         {!isPowerMode && (projectPickerSlot ?? <CurrentAppProjectPicker />)}
         {referenceControlsSlot}
-        {!referenceControlsSlot && typeof scrollGroupId === 'number' && isHistoryInBookmarkMenu && (
-          <HistoryBookmarkMenu
-            key={scrollGroupId}
-            scrollGroupId={scrollGroupId}
-            isDisabled={isScrRefDisabled}
-            disabledReason={scrRefDisabledReason}
-          />
-        )}
         {!referenceControlsSlot &&
           typeof scrollGroupId === 'number' &&
-          !isHistoryInBookmarkMenu && (
-            <span
-              data-history-buttons-bookmarked={isHistoryButtonsBookmarked || undefined}
-              className="tw:contents"
-            >
-              {isHistoryButtonsBookmarked && <style>{HISTORY_BUTTONS_BOOKMARKED_CSS}</style>}
-              {isHistoryButtonsPowerStyle && !isPowerMode ? (
-                // The buttons choose their look from the interface mode, so they are told it is Power.
-                <InterfaceModeMockContext.Provider value={POWER_MODE_FOR_HISTORY_BUTTONS}>
-                  <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
-                </InterfaceModeMockContext.Provider>
-              ) : (
-                <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
-              )}
-            </span>
-          )}
-        {!referenceControlsSlot && (
-          // A disabled control gets no pointer events, so the span carries its tooltip.
-          <span
-            className="tw:inline-flex tw:shrink-0"
-            title={
-              isScrRefDisabled ? scrRefDisabledReason : `Go to a reference (${shortcutLabels.open})`
-            }
-          >
-            <BookChapterControl
-              scrRef={scrRef}
-              handleSubmit={setScrRef}
-              getActiveBookIds={getActiveBookIds}
-              getAdditionalBookIds={getAdditionalBookIds}
-              disabled={isScrRefDisabled}
-              className={cn(
-                isPowerMode ? 'tw:w-96' : 'tw:w-fit',
-                // Wide enough for the whole reference, which the bookmark designs show in Simple too.
-                isReferenceOutlined && !isPowerMode && 'tw:max-w-none tw:min-w-40 tw:shrink-0',
-              )}
-              triggerVariant={isPowerMode || isReferenceOutlined ? undefined : 'ghost'}
-              showTriggerChevron={!isPowerMode && !isReferenceOutlined}
-              triggerContent={
-                isReferenceOutlined ? (
-                  <>
-                    {isBookChapterControlBookmarked && !isHistoryInBookmarkMenu && (
-                      <Bookmark
-                        className="tw:me-2 tw:size-4 tw:shrink-0 tw:opacity-50"
-                        aria-hidden
-                      />
-                    )}
-                    <ToolbarCompoundLabel
-                      primary={formatScrRef(scrRef, 'English')}
-                      fullText={formatScrRef(scrRef, 'English')}
-                    />
-                  </>
-                ) : undefined
-              }
-              ref={referenceControlRef}
-              localizedStrings={referenceControlStrings}
-              // The bookmark menu holds the history, so the control keeps no recent list of its own.
-              recentSearches={isHistoryInBookmarkMenu ? undefined : recentScriptureRefs}
-              onAddRecentSearch={isHistoryInBookmarkMenu ? undefined : addRecentScriptureRef}
+          isHistoryInBookmarkMenu &&
+          !historySplitButton && (
+            <HistoryBookmarkMenu
+              key={scrollGroupId}
+              scrollGroupId={scrollGroupId}
+              isDisabled={isScrRefDisabled}
+              disabledReason={scrRefDisabledReason}
             />
+          )}
+        {!referenceControlsSlot && typeof scrollGroupId === 'number' && !isHistoryInMenu && (
+          <span
+            data-history-buttons-bookmarked={isHistoryButtonsBookmarked || undefined}
+            className="tw:contents"
+          >
+            {isHistoryButtonsBookmarked && <style>{HISTORY_BUTTONS_BOOKMARKED_CSS}</style>}
+            {isHistoryButtonsPowerStyle && !isPowerMode ? (
+              // The buttons choose their look from the interface mode, so they are told it is Power.
+              <InterfaceModeMockContext.Provider value={POWER_MODE_FOR_HISTORY_BUTTONS}>
+                <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
+              </InterfaceModeMockContext.Provider>
+            ) : (
+              <ReferenceHistoryButtons key={scrollGroupId} scrollGroupId={scrollGroupId} />
+            )}
           </span>
+        )}
+        {!referenceControlsSlot && historySplitButton && typeof scrollGroupId === 'number' ? (
+          <ButtonGroup data-testid="toolbar-history-split-button">
+            <HistorySplitButtonMenu
+              key={scrollGroupId}
+              scrollGroupId={scrollGroupId}
+              scrRef={scrRef}
+              onGoTo={setScrRef}
+              favorites={historySplitButton.favorites}
+              onFavoritesChange={historySplitButton.onFavoritesChange}
+              isDisabled={isScrRefDisabled}
+              disabledReason={scrRefDisabledReason}
+              shortcutLabels={shortcutLabels}
+            />
+            {bookChapterControl}
+          </ButtonGroup>
+        ) : (
+          !referenceControlsSlot && bookChapterControl
         )}
         {isPowerMode && (
           <ScrollGroupSelector
@@ -948,6 +1016,10 @@ export type CurrentAppShellProps = {
   isHistoryButtonsBookmarked?: boolean;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isHistoryInBookmarkMenu?: boolean;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  historySplitButton?: HistoryFavorites;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  bookChapterControlComponent?: BookChapterControlComponent;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   windowControlsOs?: WindowControlsOs;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
@@ -1027,6 +1099,8 @@ function ShellBody({
   isHistoryButtonsPowerStyle = false,
   isHistoryButtonsBookmarked = false,
   isHistoryInBookmarkMenu = false,
+  historySplitButton,
+  bookChapterControlComponent,
   windowControlsOs,
   onWindowClose,
   bookIds,
@@ -1139,6 +1213,8 @@ function ShellBody({
             isHistoryButtonsPowerStyle={isHistoryButtonsPowerStyle}
             isHistoryButtonsBookmarked={isHistoryButtonsBookmarked}
             isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
+            historySplitButton={historySplitButton}
+            bookChapterControlComponent={bookChapterControlComponent}
             windowControlsOs={windowControlsOs}
             onWindowClose={onWindowClose}
             bookIds={bookIds}

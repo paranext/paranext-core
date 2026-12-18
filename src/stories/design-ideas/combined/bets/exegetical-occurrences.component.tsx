@@ -143,6 +143,7 @@ function LiveRow({
   cardId,
   index,
   reference,
+  aside,
   children,
 }: {
   /** The card of the list the row is in: a sense, or all of an entry's senses. */
@@ -150,6 +151,8 @@ function LiveRow({
   /** The row's place among the list's live rows, as in the highlight's matches. */
   index: number;
   reference: string;
+  /** Beside the reference and the text, at the row's end: the occurrence's Hebrew or Greek word. */
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   const { highlight, selectHighlightMatch } = useCombinedEditor();
@@ -180,28 +183,30 @@ function LiveRow({
           <span className={ROW_REFERENCE_CLASS_NAME}>{reference}</span>
           {children}
         </span>
+        {aside}
       </button>
     </li>
   );
 }
 
-/** An occurrence in a tagged chapter: its verse of that chapter's draft, the rendering marked. */
+/**
+ * An occurrence in a tagged chapter: its verse of that chapter's draft, the rendering marked. Its
+ * Hebrew or Greek word goes beside the row's body, not in it, so it stays at the row's end while
+ * the body stacks the reference above the text.
+ */
 function TaggedOccurrence({ occurrence }: { occurrence: ChapterOccurrence }) {
   const verses = useDraftVerses(occurrence.book, occurrence.chapter);
   const text = verses[occurrence.verse - 1] ?? '';
   const range = occurrence.word.draft ? findPhrase(text, occurrence.word.draft) : undefined;
   return (
-    <>
-      <span className="tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6">
-        <OccurrenceSnippet text={text} start={range?.start} end={range?.end} />
-        {!occurrence.word.draft && (
-          <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
-            {STRINGS.notRendered}
-          </Badge>
-        )}
-      </span>
-      <HebrewForm occurrence={occurrence} />
-    </>
+    <span className="tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6">
+      <OccurrenceSnippet text={text} start={range?.start} end={range?.end} />
+      {!occurrence.word.draft && (
+        <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
+          {STRINGS.notRendered}
+        </Badge>
+      )}
+    </span>
   );
 }
 
@@ -259,6 +264,8 @@ function SenseOccurrences({
             ) : (
               <ElsewhereVerse text={row.text} />
             );
+          const aside =
+            row.kind === 'tagged' ? <HebrewForm occurrence={row.occurrence} /> : undefined;
           const reference =
             row.kind === 'tagged' ? chapterVerseRef(row.occurrence, row.occurrence.verse) : row.ref;
           const key =
@@ -274,12 +281,13 @@ function SenseOccurrences({
                   <span className={ROW_REFERENCE_CLASS_NAME}>{reference}</span>
                   {body}
                 </span>
+                {aside}
               </li>
             );
           const index = nextIndex;
           nextIndex += 1;
           return (
-            <LiveRow key={key} cardId={cardId} index={index} reference={reference}>
+            <LiveRow key={key} cardId={cardId} index={index} reference={reference} aside={aside}>
               {body}
             </LiveRow>
           );
