@@ -427,3 +427,25 @@ export function EditableText({
     </span>
   );
 }
+
+/**
+ * The edit key of the heading (`title` or `heading:<index>`) in `container` that holds the
+ * insertion point, while one does: set as the focus goes into a heading, ended as it goes into a
+ * verse or as `verse` changes (the editor moving to another verse).
+ */
+export function useCaretHeading(container: HTMLElement | null, verse: number): string | undefined {
+  const [key, setKey] = useState<string>();
+  useEffect(() => setKey(undefined), [verse]);
+  useEffect(() => {
+    if (!container) return undefined;
+    const onFocusIn = (event: FocusEvent) => {
+      const run = event.target instanceof Node ? editableTextOf(event.target) : undefined;
+      const runKey = run?.dataset.editableText;
+      if (!runKey) return;
+      setKey(runKey.startsWith('verse:') ? undefined : runKey);
+    };
+    container.addEventListener('focusin', onFocusIn);
+    return () => container.removeEventListener('focusin', onFocusIn);
+  }, [container]);
+  return key;
+}

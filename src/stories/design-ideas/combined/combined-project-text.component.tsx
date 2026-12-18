@@ -55,6 +55,7 @@ import {
   setHeadingText,
   setOtherDraftVerse,
   titleEditKey,
+  useCaretHeading,
   useHeadingTexts,
   useOtherDraftVerses,
   useSelectedTextPlace,
@@ -435,6 +436,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     textDecorations,
     scrollRequest,
     followVerse,
+    navigateToVerse,
     editorActions,
     isVerseSpotlit,
     setVerseText,
@@ -461,6 +463,8 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // eslint-disable-next-line no-null/no-null
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const [currentPlace, setCurrentPlace] = useState<CurrentPlace>();
+  // The heading holding the insertion point, if one does: the ring goes round it instead.
+  const caretHeading = useCaretHeading(column, location.verse);
   // Bumped when the column resizes, to measure the current paragraph's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
   const isGenesisShown = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
@@ -512,17 +516,22 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     const verseLine = column
       ?.querySelector(`[data-verse="${location.verse}"]`)
       ?.getClientRects()[0];
-    if (!isCurrentMarked || !column || !start || !lastLine || !verseLine) {
+    const headingRow = caretHeading
+      ? column?.querySelector(`[data-heading-row="${caretHeading}"]`)
+      : undefined;
+    if (!isCurrentMarked || !column || !verseLine || (!headingRow && (!start || !lastLine))) {
       setCurrentPlace(undefined);
       return;
     }
     const columnBox = column.getBoundingClientRect();
-    const startBox = start.getBoundingClientRect();
+    const box = headingRow?.getBoundingClientRect() ?? start?.getBoundingClientRect();
+    const bottom = headingRow ? box?.bottom : lastLine?.bottom;
+    if (!box || bottom === undefined) return;
     const next: CurrentPlace = {
-      top: startBox.top - columnBox.top,
-      left: startBox.left - columnBox.left,
-      width: startBox.width,
-      height: lastLine.bottom - startBox.top,
+      top: box.top - columnBox.top,
+      left: box.left - columnBox.left,
+      width: box.width,
+      height: bottom - box.top,
       verseTop: verseLine.top - columnBox.top,
     };
     setCurrentPlace((previous) =>
@@ -546,6 +555,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     styles.paragraphMarkers,
     layoutVersion,
     paragraphs,
+    caretHeading,
   ]);
 
   // Each verse paragraph's height, by its first verse, from its break to its last verse's last
@@ -618,7 +628,12 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         <span
           key={verse}
           data-verse={verse}
-          onClick={() => followVerse(verse)}
+          onClick={(event) => {
+            // A click on another verse goes there as a full navigation; the caret keys moving
+            // into it (a click with no pointer) only follow it.
+            if (event.detail > 0) navigateToVerse(verse);
+            else followVerse(verse);
+          }}
           className={poetryIndentClassName(paragraphMarker)}
         >
           {verse > 1 && (
@@ -638,7 +653,11 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     // The editor's current verse is never dimmed or greyed by a highlight.
     const isCurrentVerse = verse === location.verse;
     const isUndimmedOnHover =
-      isSpotlightDimmed(verse) || (!!highlight && !hasMatch && !isCurrentVerse);
+      isSpotlightDimmed(verse) ||
+      (!!highlight &&
+        (!highlight.isUndimmedUntilSelected || !!selectedMatch) &&
+        !hasMatch &&
+        !isCurrentVerse);
     // With a match selected (an occurrence or a result clicked), the other verses with matches
     // turn grey, keeping their matches' yellow, and show in full under the pointer.
     const isOtherMatchVerse =
@@ -667,7 +686,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
         <span
           data-verse={verse}
-          onClick={() => {
+          onClick={(event) => {
+            // A click on another verse goes there as a full navigation; the caret keys moving
+            // into it (a click with no pointer) only follow it.
+            if (event.detail > 0 && verse !== location.verse) {
+              navigateToVerse(verse);
+              return;
+            }
             if (focus && (focus.endsOnClick === 'anywhere' || isOutsideRange)) endFocus();
             followVerse(verse);
           }}
@@ -703,7 +728,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
         ref={setColumn}
         className={`tw:relative tw:mx-auto tw:py-4 tw:font-serif tw:text-base tw:leading-7 ${isDrafted ? 'tw:max-w-[44.5rem] tw:ps-16 tw:pe-16' : 'tw:max-w-[42rem] tw:ps-6 tw:pe-6'}`}
       >
-        <h3 className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">
+        <h3 data-heading-row="title" className="tw:mb-2 tw:text-center tw:text-lg tw:font-semibold">
           <EditableText
             isEditable={isEditable && isDrafted}
             editKey="title"
@@ -716,7 +741,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           <UndraftedChapter
             chapter={location.chapter}
             verseCount={book.verseCounts[location.chapter - 1] ?? 0}
-            onVerseClick={followVerse}
+            onVerseClick={navigateToVerse}
           />
         )}
         {isDrafted && (
@@ -733,6 +758,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
                 return (
                   <div
                     key={`paragraph-${paragraph.marker}-${paragraph.heading}`}
+                    data-heading-row={`heading:${paragraphIndex}`}
                     className="tw:relative tw:mt-2 tw:mb-1 tw:text-center tw:font-sans tw:font-semibold"
                   >
                     <GutterMarker

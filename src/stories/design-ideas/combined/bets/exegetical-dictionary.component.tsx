@@ -19,7 +19,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from 'platform-bible-react';
-import { EllipsisVertical, ListTree } from 'lucide-react';
+import { ChevronLeft, ChevronRight, EllipsisVertical, ListTree } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
 import {
   cardSelectionClassName,
@@ -37,6 +37,7 @@ import {
 import { HighlightPanel } from '../combined-highlight-panel.component';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
 import {
+  entryWordsInVerse,
   OccurrenceList,
   occurrencesCardId,
   occurrencesHighlight,
@@ -66,6 +67,10 @@ const STRINGS = {
   sampleNote: 'Sample entries, simplified for this design.',
   viewOptions: 'View options',
   showWordsAs: 'Show words as',
+  previousWord: 'Previous word',
+  nextWord: 'Next word',
+  atFirstWord: 'This is the verse’s first word',
+  atLastWord: 'This is the verse’s last word',
 };
 
 /** Keeps arrow keys in the toggle rather than letting the menu move its highlight. */
@@ -127,18 +132,116 @@ function DictionaryViewOptionsMenu() {
   );
 }
 
-/** The verse's words that have an entry, one per entry. */
+/** How far a word button stays from the row's edge when it is scrolled into view, in pixels. */
+const WORD_SCROLL_MARGIN = 8;
+
+/**
+ * Scrolls the row sideways so the button shows in full. Scrolls only the row, never the panels
+ * around it; a hidden tab has no layout, so this does nothing until the row has a width.
+ */
+function scrollWordIntoView(row: HTMLElement, button: HTMLElement, behavior: ScrollBehavior) {
+  const rowBox = row.getBoundingClientRect();
+  if (rowBox.width === 0) return;
+  const box = button.getBoundingClientRect();
+  if (box.left < rowBox.left + WORD_SCROLL_MARGIN)
+    row.scrollBy({ left: box.left - rowBox.left - WORD_SCROLL_MARGIN, behavior });
+  else if (box.right > rowBox.right - WORD_SCROLL_MARGIN)
+    row.scrollBy({ left: box.right - rowBox.right + WORD_SCROLL_MARGIN, behavior });
+}
+
+/** An arrow beside the word row; its span carries the tooltip, which a disabled button shows not. */
+function WordStepButton({
+  label,
+  disabledReason,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabledReason: string | undefined;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <span className="tw:shrink-0" title={disabledReason ?? label}>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="tw:size-7"
+        aria-label={label}
+        disabled={!!disabledReason}
+        onClick={onClick}
+      >
+        {children}
+      </Button>
+    </span>
+  );
+}
+
+/**
+ * The verse's words that have an entry, one per entry, in one row that scrolls sideways (its
+ * scrollbar hidden: the arrows beside it step through the words). The selected word is kept in view
+ * however it changes.
+ */
 function VerseWords({ selected }: { selected: WordLocation }) {
   const script = useWordScript();
   const verse = SOURCE_VERSES.find((candidate) => candidate.verse === selected.verse);
+  const selectedLemmaId = verse?.words[selected.index]?.lemmaId;
+  const firsts = entryWordsInVerse(selected.verse);
+  const selectedPosition = firsts.findIndex(
+    ({ index }) => verse?.words[index]?.lemmaId === selectedLemmaId,
+  );
+  const isRtl = script !== 'transliteration';
+
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const rowRef = useRef<HTMLDivElement>(null);
+  const selectedButton = () =>
+    rowRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? undefined;
+  useEffect(() => {
+    const row = rowRef.current;
+    const button = selectedButton();
+    if (row && button) scrollWordIntoView(row, button, 'smooth');
+  }, [selected.verse, selected.index, script]);
+  // Hidden case: while the tab is hidden the row has no width, so the scroll above does nothing.
+  // The row's size changes when the tab shows again (and when the column is resized), and the
+  // selected word is brought into view then.
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row) return undefined;
+    const observer = new ResizeObserver(() => {
+      const button = selectedButton();
+      if (button) scrollWordIntoView(row, button, 'auto');
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
+
   if (!verse) return undefined;
-  const selectedLemmaId = verse.words[selected.index]?.lemmaId;
-  const seen = new Set<string>();
-  const firsts = verse.words.flatMap((word, index) => {
-    if (!word.lemmaId || seen.has(word.lemmaId)) return [];
-    seen.add(word.lemmaId);
-    return [{ lemmaId: word.lemmaId, index }];
-  });
+  const step = (by: number) => {
+    // From a small word without an entry (position -1), Next goes to the first word.
+    const target = firsts[selectedPosition + by];
+    if (target) selectWord(target);
+  };
+  const isFirst = selectedPosition <= 0;
+  const isLast = selectedPosition === firsts.length - 1;
+  const previous = (
+    <WordStepButton
+      label={STRINGS.previousWord}
+      disabledReason={isFirst ? STRINGS.atFirstWord : undefined}
+      onClick={() => step(-1)}
+    >
+      {isRtl ? <ChevronRight /> : <ChevronLeft />}
+    </WordStepButton>
+  );
+  const next = (
+    <WordStepButton
+      label={STRINGS.nextWord}
+      disabledReason={isLast ? STRINGS.atLastWord : undefined}
+      onClick={() => step(1)}
+    >
+      {isRtl ? <ChevronLeft /> : <ChevronRight />}
+    </WordStepButton>
+  );
   return (
     <div className="tw:shrink-0 tw:space-y-1.5 tw:border-b tw:px-3 tw:py-2">
       <div className="tw:flex tw:items-center tw:justify-between tw:gap-2">
@@ -147,32 +250,43 @@ function VerseWords({ selected }: { selected: WordLocation }) {
         </div>
         <DictionaryViewOptionsMenu />
       </div>
-      <div
-        dir={script === 'transliteration' ? 'ltr' : 'rtl'}
-        className="tw:flex tw:flex-wrap tw:gap-1"
-      >
-        {firsts.map(({ lemmaId, index }) => (
-          <Button
-            key={lemmaId}
-            variant="ghost"
-            size="sm"
-            title={`${script === 'transliteration' ? LEXICON[lemmaId].lemma : LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
-            aria-pressed={lemmaId === selectedLemmaId}
-            className={`tw:h-auto tw:min-h-7 tw:gap-1.5 tw:px-2 tw:py-0.5 ${lemmaId === selectedLemmaId ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
-            onClick={() => selectWord({ verse: verse.verse, index })}
-          >
-            {script !== 'transliteration' && (
-              <span lang="he" className="tw:font-serif tw:text-base">
-                {LEXICON[lemmaId].lemma}
-              </span>
-            )}
-            {script !== 'original' && (
-              <span dir="ltr" className="tw:text-xs tw:font-normal tw:italic">
-                {LEXICON[lemmaId].transliteration}
-              </span>
-            )}
-          </Button>
-        ))}
+      {/* The arrows point the way the words read: in Hebrew, the next word is to the left. */}
+      <div className="tw:flex tw:items-center tw:gap-1" dir="ltr">
+        {isRtl ? next : previous}
+        <div
+          ref={rowRef}
+          dir={isRtl ? 'rtl' : 'ltr'}
+          data-word-row
+          className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-nowrap tw:gap-1 tw:overflow-x-auto tw:[scrollbar-width:none] tw:[&::-webkit-scrollbar]:hidden"
+        >
+          {firsts.map(({ index }) => {
+            const lemmaId = verse.words[index]?.lemmaId;
+            if (!lemmaId) return undefined;
+            return (
+              <Button
+                key={lemmaId}
+                variant="ghost"
+                size="sm"
+                title={`${script === 'transliteration' ? LEXICON[lemmaId].lemma : LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
+                aria-pressed={lemmaId === selectedLemmaId}
+                className={`tw:h-auto tw:min-h-7 tw:shrink-0 tw:gap-1.5 tw:px-2 tw:py-0.5 ${lemmaId === selectedLemmaId ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
+                onClick={() => selectWord({ verse: verse.verse, index })}
+              >
+                {script !== 'transliteration' && (
+                  <span lang="he" className="tw:font-serif tw:text-base">
+                    {LEXICON[lemmaId].lemma}
+                  </span>
+                )}
+                {script !== 'original' && (
+                  <span dir="ltr" className="tw:text-xs tw:font-normal tw:italic">
+                    {LEXICON[lemmaId].transliteration}
+                  </span>
+                )}
+              </Button>
+            );
+          })}
+        </div>
+        {isRtl ? previous : next}
       </div>
     </div>
   );
@@ -190,7 +304,6 @@ function SenseCard({
   isNumbered: boolean;
 }) {
   const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
-  const { selectedWord } = useExegeticalState();
   const cardId = occurrencesCardId(lemmaId, sense);
   const selection = useCardSelection('exegetical', cardId);
   const data = LEXICON[lemmaId].senses[sense - 1];
@@ -206,7 +319,7 @@ function SenseCard({
       aria-pressed={selection === 'active'}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, sense, verses, selectedWord));
+        else showHighlight(occurrencesHighlight(lemmaId, sense, verses));
       }}
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} ${cardSelectionClassName(selection)}`}
     >
@@ -238,7 +351,6 @@ function SenseCard({
 
 function AllSensesButton({ lemmaId }: { lemmaId: string }) {
   const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
-  const { selectedWord } = useExegeticalState();
   const cardId = occurrencesCardId(lemmaId, undefined);
   const selection = useCardSelection('exegetical', cardId);
   return (
@@ -250,7 +362,7 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
       className={`tw:h-7 ${cardSelectionClassName(selection)}`}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, undefined, verses, selectedWord));
+        else showHighlight(occurrencesHighlight(lemmaId, undefined, verses));
       }}
     >
       <ListTree className="tw:size-4" />
@@ -344,8 +456,7 @@ export function ExegeticalDictionaryPanel() {
       const last = lastCardId ? parseOccurrencesCardId(lastCardId) : undefined;
       const at = last?.lemmaId === lemmaId && last.sense !== undefined ? last.sense - 1 : -1;
       const index = steppedIndex(at, by, LEXICON[lemmaId].senses.length);
-      if (index !== undefined)
-        showHighlight(occurrencesHighlight(lemmaId, index + 1, verses, selectedWord));
+      if (index !== undefined) showHighlight(occurrencesHighlight(lemmaId, index + 1, verses));
     },
   );
   // The occurrences the project text highlights, listed in a panel beside it.

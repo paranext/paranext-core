@@ -33,6 +33,7 @@ import {
   cardSelectionClassName,
   type HighlightMatch,
   useCombinedEditor,
+  useSelectionCleared,
 } from '../combined-editor.context';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { COMBINED_BOOK, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
@@ -430,6 +431,7 @@ function CombinedFindPanel() {
 
   // The result last selected keeps a muted background once the editor is back to project text.
   const [lastResultId, setLastResultId] = useState<string>();
+  useSelectionCleared('find', () => setLastResultId(undefined));
   useEffect(() => {
     if (currentMatch) setLastResultId(currentMatch.cardId);
   }, [currentMatch]);

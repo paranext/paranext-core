@@ -49,6 +49,7 @@ import {
   cardSelectionClassName,
   useCardSelection,
   useCombinedEditor,
+  useSelectionCleared,
 } from '../combined-editor.context';
 import { HighlightPanel } from '../combined-highlight-panel.component';
 import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-list-steps';
@@ -553,6 +554,7 @@ export function BiblicalTermsPanel() {
   const isWide = useIsWide(rootRef);
   // No term is selected until the user picks one.
   const [cursorId, setCursorId] = useState<string | undefined>(undefined);
+  useSelectionCleared(BIBLICAL_TERMS_OWNER, () => setCursorId(undefined));
   const [editTermId, setEditTermId] = useState<string | undefined>(undefined);
   // A rendering Add rendering took from the occurrences, added in Edit renderings but not saved.
   const [addedRendering, setAddedRendering] = useState<string | undefined>(undefined);

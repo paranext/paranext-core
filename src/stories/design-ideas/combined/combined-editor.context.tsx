@@ -25,6 +25,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -169,6 +170,11 @@ export type EditorHighlight = EditorBar & {
   /** The emphasised match, by its index in {@link EditorHighlight.matches}. */
   selectedMatch?: number;
   /**
+   * Whether the verses without a match stay undimmed until a match is selected, so the text reads
+   * normally while the bet's list is only open.
+   */
+  isUndimmedUntilSelected?: boolean;
+  /**
    * Whether the bar's Previous and Next step through the matches, wrapping around, with the
    * selected match's position ("3 of 30") before them. Takes the place of `previous` and `next`.
    */
@@ -278,6 +284,14 @@ type CombinedEditorState = {
    * scrolling, so the title bar follows the reader.
    */
   followVerse: (verse: number) => void;
+  /**
+   * Goes to another verse clicked in the project text, as a full navigation: what the editor shows
+   * over the text (a focus, a highlight with its list, a takeover) closes, and the bets that showed
+   * it clear their selection ({@link useSelectionCleared}). The verse already current does nothing.
+   */
+  navigateToVerse: (verse: number) => void;
+  /** Bumped by {@link CombinedEditorState.navigateToVerse}, with the bets whose selection it ends. */
+  selectionsCleared: { count: number; owners: readonly BetId[] };
   /** Bumps when the project text should scroll to {@link CombinedEditorState.location}. */
   scrollRequest: number;
   /**
@@ -424,6 +438,10 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     },
     [isRefused],
   );
+  const [selectionsCleared, setSelectionsCleared] = useState<{
+    count: number;
+    owners: readonly BetId[];
+  }>({ count: 0, owners: [] });
   const setLocationFromTitleBar = useCallback(
     (next: EditorLocation) => {
       const { current } = locationRef;
@@ -618,6 +636,27 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     setTakeover(undefined);
     setHighlight(undefined);
   }, [focus, takeover, highlight, remember, isRefused]);
+  const navigateToVerse = useCallback(
+    (verse: number) => {
+      if (locationRef.current.verse === verse) return;
+      if (isRefused()) return;
+      const owners = [focus?.owner, takeover?.owner, highlight?.owner].filter(
+        (owner): owner is BetId => !!owner,
+      );
+      setFocus(undefined);
+      setTakeover(undefined);
+      setHighlight(undefined);
+      setLastCardIds((ids) => {
+        if (!owners.some((owner) => owner in ids)) return ids;
+        const next = { ...ids };
+        owners.forEach((owner) => delete next[owner]);
+        return next;
+      });
+      setSelectionsCleared((current) => ({ count: current.count + 1, owners }));
+      followVerse(verse);
+    },
+    [focus, takeover, highlight, isRefused, followVerse],
+  );
   const endFocus = useCallback(() => {
     if (!focus) return;
     if (isRefused()) return;
@@ -672,6 +711,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       location,
       goTo,
       followVerse,
+      navigateToVerse,
+      selectionsCleared,
       scrollRequest,
       navigationLock,
       setNavigationLock,
@@ -710,6 +751,8 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       location,
       goTo,
       followVerse,
+      navigateToVerse,
+      selectionsCleared,
       scrollRequest,
       navigationLock,
       setNavigationLock,
@@ -757,6 +800,22 @@ export function useCombinedEditor(): CombinedEditorState {
   const state = useContext(CombinedEditorContext);
   if (!state) throw new Error('useCombinedEditor needs a CombinedEditorProvider above it');
   return state;
+}
+
+/**
+ * Calls `clear` when a click on another verse in the project text ends what `owner` showed there:
+ * the bet then drops the selection it keeps of its own, such as the term its list has selected.
+ */
+export function useSelectionCleared(owner: BetId, clear: () => void) {
+  const { selectionsCleared } = useCombinedEditor();
+  const latest = useRef(clear);
+  latest.current = clear;
+  const seen = useRef(selectionsCleared.count);
+  useEffect(() => {
+    if (seen.current === selectionsCleared.count) return;
+    seen.current = selectionsCleared.count;
+    if (selectionsCleared.owners.includes(owner)) latest.current();
+  }, [selectionsCleared, owner]);
 }
 
 /**

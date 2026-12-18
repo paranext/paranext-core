@@ -24,6 +24,7 @@ import {
   cardSelectionClassName,
   type EditorLocation,
   useCardSelection,
+  useSelectionCleared,
 } from '../combined-editor.context';
 import { Renderings } from './biblical-terms-panel';
 import type { OccurrenceStatus } from './biblical-terms-data';
@@ -360,6 +361,9 @@ export function VerseOverviewSections({ location }: { location: EditorLocation }
   // eslint-disable-next-line no-null/no-null
   const listRef = useRef<HTMLDivElement>(null);
   const lastEntryKey = useRef<string | undefined>(undefined);
+  useSelectionCleared('verseOverview', () => {
+    lastEntryKey.current = undefined;
+  });
   useListStepper(
     VERSE_OVERVIEW_TAB_ID,
     () => listRef.current,

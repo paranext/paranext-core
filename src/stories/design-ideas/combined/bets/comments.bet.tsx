@@ -61,6 +61,7 @@ import {
   type TextDecoration,
   useCardSelection,
   useCombinedEditor,
+  useSelectionCleared,
 } from '../combined-editor.context';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
 import { COMBINED_BOOK } from '../combined-text.data';
@@ -501,6 +502,7 @@ function CommentsController() {
   const [edit, setEdit] = useState<CommentEdit>();
   const [lastTagId, setLastTagId] = useState(PROJECT_TAGS[0].id);
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
+  useSelectionCleared(OWNER, () => setSelectedElsewhereId(undefined));
   /** Where a request from another bet came from, until the user moves on in the list. */
   const [returnTo, setReturnTo] = useState<CommentsReturnTo>();
   /**

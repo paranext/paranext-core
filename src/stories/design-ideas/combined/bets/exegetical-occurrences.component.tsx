@@ -328,14 +328,14 @@ export function entryWordsInVerse(verse: number): WordLocation[] {
  * senses, with the rendering of each marked in the draft (`verses`). The Dictionary tab lists them
  * in its panel while it shows.
  *
- * `word` is the word the Dictionary shows the entry for: its occurrence is the selected match. The
- * bar's Previous and Next step through the occurrences, after the Genesis 1 | All books toggle.
+ * No match starts selected, so the project text is not dimmed until the user picks an occurrence in
+ * the list or steps to one with the bar's Previous and Next (after the Genesis 1 | All books
+ * toggle).
  */
 export function occurrencesHighlight(
   lemmaId: string,
   sense: number | undefined,
   verses: readonly string[],
-  word: WordLocation | undefined,
 ): EditorHighlight {
   const listed = listedChapterOccurrences(lemmaId, sense);
   const matches = listed.map((occurrence) => {
@@ -345,11 +345,6 @@ export function occurrencesHighlight(
       ? { verse: occurrence.verse, text: text.slice(range.start, range.end), start: range.start }
       : { verse: occurrence.verse };
   });
-  const wordMatch = word
-    ? listed.findIndex(
-        (occurrence) => occurrence.verse === word.verse && occurrence.index === word.index,
-      )
-    : -1;
   return {
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
@@ -357,7 +352,7 @@ export function occurrencesHighlight(
     actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
-    selectedMatch: wordMatch >= 0 ? wordMatch : undefined,
+    isUndimmedUntilSelected: true,
     stepsThroughMatches: true,
   };
 }
