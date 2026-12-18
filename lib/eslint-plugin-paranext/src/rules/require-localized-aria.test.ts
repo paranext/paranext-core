@@ -26,6 +26,12 @@ ruleTester.run('require-localized-aria', rule, {
     { code: `<input aria-describedby="email-hint" />` },
     { code: `<input aria-describedby="email-hint email-error" />` },
     { code: `<input aria-describedby={"email-hint"} />` },
+    { code: '<input aria-describedby={`email-hint`} />' },
+    { code: `<input aria-describedby="emailHint form.error" />` },
+    { code: `<input aria-describedby="Hint" />` },
+    // Template literal with expressions: the code sample is meant to contain `${...}` in a string
+    // eslint-disable-next-line no-template-curly-in-string
+    { code: '<input aria-describedby={`${fieldId}-hint`} />' },
   ],
   invalid: [
     // Hardcoded string in aria-label
@@ -42,6 +48,28 @@ ruleTester.run('require-localized-aria', rule, {
     {
       code: '<button aria-label={`Close dialog`} />',
       errors: [{ messageId: 'hardcodedAria' }],
+    },
+    // Text in aria-describedby, which takes element IDs: a capitalized word followed by more words
+    {
+      code: `<div aria-describedby="This describes the element" />`,
+      errors: [{ messageId: 'textInIdReference' }],
+    },
+    {
+      code: `<input aria-describedby={"Enter your email address"} />`,
+      errors: [{ messageId: 'textInIdReference' }],
+    },
+    {
+      code: '<input aria-describedby={`Must be at least 8 characters`} />',
+      errors: [{ messageId: 'textInIdReference' }],
+    },
+    // Text in aria-describedby: sentence punctuation
+    {
+      code: `<input aria-describedby="required, at most 20 characters" />`,
+      errors: [{ messageId: 'textInIdReference' }],
+    },
+    {
+      code: `<input aria-describedby="Required." />`,
+      errors: [{ messageId: 'textInIdReference' }],
     },
   ],
 });
