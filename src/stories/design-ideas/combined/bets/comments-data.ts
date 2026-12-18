@@ -6,6 +6,7 @@
  *
  * The user is Saroj, a Translator on the project.
  */
+import type { DesignOption } from '../combined-design-options';
 import type { EditorLocation } from '../combined-editor.context';
 import { COMBINED_BOOK, DRAFT_GENESIS_1 } from '../combined-text.data';
 
@@ -83,6 +84,8 @@ export type ConflictDetails = {
   reason?: string;
   /** The choice in force; cleared when the choice is reopened. */
   decision?: { choice: ConflictChoice; who: string; date: string };
+  /** The choice saved without resolving: the note opens with it picked. */
+  savedChoice?: ConflictChoice;
   history: ConflictHistoryEntry[];
 };
 
@@ -106,6 +109,11 @@ export type Thread = {
 };
 
 export const ME = 'Saroj';
+/**
+ * The author a conflict note shows: it is a shared record Send/Receive made, not a comment by
+ * whoever merged the copies.
+ */
+export const SEND_RECEIVE = 'Send/Receive';
 export const TEAM = 'Team';
 export const PROJECT = 'HNF';
 const USERS = ['Anna', 'Daniel', 'Mei', ME];
@@ -621,7 +629,7 @@ export function sampleThreads(): Thread[] {
         history: [{ type: 'auto' }],
       },
       comments: [
-        { id: 'c10', user: 'Mei', date: '2026-12-03T17:10:00', contents: '' },
+        { id: 'c10', user: SEND_RECEIVE, date: '2026-12-03T17:10:00', contents: '' },
         {
           id: 'c11',
           user: 'Anna',
@@ -653,7 +661,7 @@ export function sampleThreads(): Thread[] {
         ],
       },
       comments: [
-        { id: 'c40', user: 'Mei', date: '2026-12-04T16:40:00', contents: '' },
+        { id: 'c40', user: SEND_RECEIVE, date: '2026-12-04T16:40:00', contents: '' },
         {
           id: 'c41',
           user: 'Anna',
@@ -680,7 +688,7 @@ export function sampleThreads(): Thread[] {
         b: 'Den God wen say, “Make get one roof in da middle of da watta.”',
         history: [{ type: 'auto' }],
       },
-      comments: [{ id: 'c60', user: 'Mei', date: '2026-12-03T17:10:00', contents: '' }],
+      comments: [{ id: 'c60', user: SEND_RECEIVE, date: '2026-12-03T17:10:00', contents: '' }],
     },
     {
       id: 't-gen2-1',
@@ -949,6 +957,155 @@ export function historyText(entry: ConflictHistoryEntry, isSuperseded: boolean, 
   return isSuperseded
     ? `${entry.who} decided to keep ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`
     : `${entry.who} resolved the comment, keeping ${CHOICE_NAME[entry.choice]} — ${shortDate(entry.date)}`;
+}
+
+/**
+ * What Send/Receive traced about the two changes of a conflict note, as the story's demo switches
+ * it: who made each change, on which computer, in which app. `unknown`: the tracing failed, or a
+ * side had more than one author.
+ */
+export type ConflictCase = 'twoPeople' | 'twoComputers' | 'twoApps' | 'twoCopies' | 'unknown';
+
+export const CONFLICT_CASE_OPTION: DesignOption = {
+  id: 'comments.conflictCase',
+  label: 'Conflict case',
+  question:
+    'Demo only: what Send/Receive traced about the two changes in the conflict note on GEN 1:3. The note’s wording follows it.',
+  choices: [
+    { value: 'twoPeople', label: 'Two people' },
+    { value: 'twoComputers', label: 'One person, 2 PCs' },
+    { value: 'twoApps', label: 'One person, PT9 + 10' },
+    { value: 'twoCopies', label: 'Same PC and app' },
+    { value: 'unknown', label: 'Can’t tell' },
+  ],
+  defaultValue: 'twoPeople',
+};
+
+export const CONFLICT_READER_OPTION: DesignOption = {
+  id: 'comments.conflictReader',
+  label: 'Reader',
+  question:
+    'Demo only: whether the person reading the conflict note made the change it names (the story has no real user to tell).',
+  choices: [
+    { value: 'changer', label: 'The person who changed it' },
+    { value: 'other', label: 'Anyone else' },
+  ],
+  defaultValue: 'other',
+};
+
+const CONFLICT_CASES: readonly ConflictCase[] = [
+  'twoPeople',
+  'twoComputers',
+  'twoApps',
+  'twoCopies',
+  'unknown',
+];
+
+export function toConflictCase(value: string): ConflictCase {
+  return CONFLICT_CASES.find((conflictCase) => conflictCase === value) ?? 'twoPeople';
+}
+
+type TracedChange = { who: string; date: string; computer: string; app: string };
+
+/** The traced facts of each demo case: change A is in the text now, change B was set aside. */
+const TRACED_CHANGES: Record<
+  Exclude<ConflictCase, 'unknown'>,
+  { a: TracedChange; b: TracedChange }
+> = {
+  twoPeople: {
+    a: { who: 'Mei', date: '2026-12-03T09:14:00', computer: 'MEI-PC', app: 'Paratext 10' },
+    b: { who: 'Joel', date: '2026-12-03T10:02:00', computer: 'JOEL-LAPTOP', app: 'Paratext 10' },
+  },
+  twoComputers: {
+    a: { who: ME, date: '2026-12-03T09:14:00', computer: 'SAROJ-LAPTOP', app: 'Paratext 10' },
+    b: { who: ME, date: '2026-12-03T10:02:00', computer: 'OFFICE-PC', app: 'Paratext 10' },
+  },
+  twoApps: {
+    a: { who: ME, date: '2026-12-03T09:14:00', computer: 'SAROJ-LAPTOP', app: 'Paratext 10' },
+    b: { who: ME, date: '2026-12-03T10:02:00', computer: 'SAROJ-LAPTOP', app: 'Paratext 9' },
+  },
+  twoCopies: {
+    a: { who: ME, date: '2026-12-03T09:14:00', computer: 'SAROJ-LAPTOP', app: 'Paratext 10' },
+    b: { who: ME, date: '2026-12-03T10:02:00', computer: 'SAROJ-LAPTOP', app: 'Paratext 10' },
+  },
+};
+
+/** How a conflict note names its two changes, for one reader. */
+export type ConflictWording = {
+  heading: string;
+  /** The tiles' labels. */
+  label: Record<'A' | 'B', string>;
+  /** The tiles' meta lines. */
+  meta: Record<'A' | 'B', string>;
+  /** The primary button, without " and resolve". */
+  keep: Record<'A' | 'B', string>;
+};
+
+/** "2026-12-03, 09:14". */
+const dateTime = (iso: string) => `${iso.slice(0, 10)}, ${iso.slice(11, 16)}`;
+
+/**
+ * The note's wording, from the traced facts of `conflictCase` and whether the reader made the
+ * changes (`isChanger`; for two people, the reader is the one who made change A). Who made each
+ * change decides between names, "you", computers, apps, or nothing when it can't be told.
+ */
+export function conflictWording(
+  conflictCase: ConflictCase,
+  isChanger: boolean,
+  reference: string,
+): ConflictWording {
+  if (conflictCase === 'unknown')
+    return {
+      heading: `${reference} was changed in two places.`,
+      label: { A: 'Change in the text', B: 'Change set aside' },
+      meta: { A: 'kept in the text when the copies were merged', B: 'not in the text' },
+      keep: { A: 'Keep the change in the text', B: 'Keep the change set aside' },
+    };
+  const { a, b } = TRACED_CHANGES[conflictCase];
+  const meta = {
+    A: `${dateTime(a.date)} · in the text now`,
+    B: `${dateTime(b.date)} · not in the text`,
+  };
+  if (a.who !== b.who) {
+    const aName = isChanger ? 'Your' : `${a.who}’s`;
+    return {
+      heading: `${isChanger ? 'You' : a.who} and ${b.who} both changed ${reference}.`,
+      label: { A: `${aName} change`, B: `${b.who}’s change` },
+      meta,
+      keep: { A: `Keep ${isChanger ? 'your' : `${a.who}’s`} change`, B: `Keep ${b.who}’s change` },
+    };
+  }
+  const aWhen = a.date < b.date ? 'earlier' : 'later';
+  const bWhen = aWhen === 'earlier' ? 'later' : 'earlier';
+  if (!isChanger)
+    return {
+      heading: `${a.who} changed ${reference} twice.`,
+      label: { A: `${a.who}’s ${aWhen} change`, B: `${a.who}’s ${bWhen} change` },
+      meta,
+      keep: { A: `Keep ${a.who}’s ${aWhen} change`, B: `Keep ${a.who}’s ${bWhen} change` },
+    };
+  if (a.computer !== b.computer)
+    return {
+      heading: `You changed ${reference} on two computers.`,
+      label: { A: `Your change on ${a.computer}`, B: `Your change on ${b.computer}` },
+      meta,
+      keep: { A: `Keep the ${a.computer} change`, B: `Keep the ${b.computer} change` },
+    };
+  if (a.app !== b.app) {
+    const apps = [a.app, b.app].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+    return {
+      heading: `You changed ${reference} in ${apps[0]} and in ${apps[1]}.`,
+      label: { A: `Your change in ${a.app}`, B: `Your change in ${b.app}` },
+      meta,
+      keep: { A: `Keep the ${a.app} change`, B: `Keep the ${b.app} change` },
+    };
+  }
+  return {
+    heading: `You changed ${reference} in two copies of the project.`,
+    label: { A: `Your ${aWhen} change`, B: `Your ${bWhen} change` },
+    meta,
+    keep: { A: `Keep your ${aWhen} change`, B: `Keep your ${bWhen} change` },
+  };
 }
 
 /** The first line of a conflict comment, also its summary's heading in the list. */

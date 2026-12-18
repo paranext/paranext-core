@@ -493,6 +493,15 @@ function tokens(text: string): Token[] {
   }));
 }
 
+/**
+ * Whether two tokens read the same: the same word with the same spacing before it. A change in
+ * spacing alone (such as "years," becoming "years ,") is still a change, so it is marked and the
+ * verse it is in shows as changed, as every count of the changes has it.
+ */
+function isSameToken(left: Token, right: Token): boolean {
+  return left.word === right.word && left.hasSpaceBefore === right.hasSpaceBefore;
+}
+
 /** Marks the words that differ between two texts (longest common subsequence of words). */
 function wordDiff(before: string, after: string) {
   const left = tokens(before);
@@ -502,14 +511,13 @@ function wordDiff(before: string, after: string) {
   );
   for (let i = left.length - 1; i >= 0; i -= 1)
     for (let j = right.length - 1; j >= 0; j -= 1)
-      lengths[i][j] =
-        left[i].word === right[j].word
-          ? lengths[i + 1][j + 1] + 1
-          : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+      lengths[i][j] = isSameToken(left[i], right[j])
+        ? lengths[i + 1][j + 1] + 1
+        : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
   let i = 0;
   let j = 0;
   while (i < left.length || j < right.length) {
-    if (i < left.length && j < right.length && left[i].word === right[j].word) {
+    if (i < left.length && j < right.length && isSameToken(left[i], right[j])) {
       i += 1;
       j += 1;
     } else if (j >= right.length || (i < left.length && lengths[i + 1][j] >= lengths[i][j + 1])) {

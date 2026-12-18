@@ -40,7 +40,7 @@ import {
   ThreadIcon,
   WARNING_BORDER,
 } from './comments-thread';
-import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
+import { BarLabelled, BarStepButton, BarTitleButton } from '../combined-project-text.component';
 
 /** The Comments tab, which the editor bar's title brings forward. */
 const COMMENTS_TAB = { tabId: 'combined-comments-tab', label: 'Comments' };
@@ -56,7 +56,7 @@ const STRINGS = {
   originalTooltip: 'The verse has changed since this comment was made',
   previous: 'Previous comment',
   next: 'Next comment',
-  commentOn: (chapter: number, verse: number) => `Comment on ${refLabel(chapter, verse)}`,
+  barLabel: 'Comment:',
   position: (at: number, count: number) => `${at} of ${count}`,
   newComment: (chapter: number, verse: number) =>
     `New comment — ${PROJECT} ${refLabel(chapter, verse)}`,
@@ -65,7 +65,7 @@ const STRINGS = {
 };
 
 /**
- * The editor bar while a thread shows: "Comment on GEN 1:2" (the thread's verse), then "n of m" and
+ * The editor bar while a thread shows: "Comment: GEN 1:2" (the thread's verse), then "n of m" and
  * Previous / Next comment.
  */
 export function ThreadStepper({ threadId }: { threadId: string }) {
@@ -89,7 +89,11 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
   return (
     <>
       <BarTitleButton tab={COMMENTS_TAB} className="tw:text-sm tw:font-medium">
-        {thread ? STRINGS.commentOn(thread.chapter, thread.verse) : undefined}
+        {thread && (
+          <BarLabelled label={STRINGS.barLabel}>
+            {refLabel(thread.chapter, thread.verse)}
+          </BarLabelled>
+        )}
       </BarTitleButton>
       {at >= 0 && (
         <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">
@@ -286,6 +290,8 @@ export function InTextThreadCard({ threadId }: { threadId: string }) {
               thread={thread}
               isSideBySide
               onSaveChoice={(choice) => actions.saveChoice(thread.id, choice)}
+              onKeepChoice={(choice) => actions.keepChoice(thread.id, choice)}
+              onCancel={hideFocusAnnotation}
               onReopen={() => actions.reopen(thread.id)}
             />
           ) : undefined

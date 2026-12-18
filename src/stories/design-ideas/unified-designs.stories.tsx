@@ -1002,6 +1002,12 @@ function PowerResourcePanel({ shortName, toolbar }: { shortName: string; toolbar
  * "Team resources".
  */
 /**
+ * Lets a design story draw the Text collection's View Options button as a ⋮, like its other view
+ * options menus.
+ */
+export const TextCollectionOptionsContext = createContext({ isViewOptionsEllipsis: false });
+
+/**
  * Lets a design story that shows {@link ModelTextPanel} inside its own panel offer the picker even
  * for a project with a team layout, and add controls at the end of the panel's top row.
  */
@@ -1342,6 +1348,7 @@ function TextCollectionPanel() {
     setRemovedTeamCommentaryIds,
     onMoreCollectionTexts,
   } = useSelection();
+  const textCollectionOptions = useContext(TextCollectionOptionsContext);
   const name = useModelTextName();
   const where = useSampleChapter();
   // The team's texts are always in the collection and cannot be taken out — except the model text,
@@ -1500,6 +1507,7 @@ function TextCollectionPanel() {
   return (
     <MockTextCollectionPanel
       resources={resources}
+      isViewOptionsEllipsis={textCollectionOptions.isViewOptionsEllipsis}
       isViewOnlyOptions
       isReorderable
       onOrderChange={setDragOrder}

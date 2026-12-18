@@ -39,7 +39,7 @@ import {
   withChange,
   withoutKey,
 } from './checking-assistant-store';
-import { BarStepButton, BarTitleButton } from '../combined-project-text.component';
+import { BarLabelled, BarStepButton, BarTitleButton } from '../combined-project-text.component';
 
 /** The Checking Assistant tab's id, which the Comments tab's Back button returns to. */
 export const CHECKING_ASSISTANT_TAB_ID = 'combined-checking-assistant-tab';
@@ -76,7 +76,7 @@ const STRINGS = {
   insertComment: 'Insert comment',
   showComments: (count: number) => `Show comments (${count})`,
   returnLabel: 'Checking Assistant',
-  title: (source: string) => `${source} Check`,
+  title: (source: string) => `${source} Check:`,
   toAnswer: (count: number) => `${count} to answer`,
 };
 
@@ -168,10 +168,11 @@ function CheckingResultToolbar({
   const source = result.kind === 'basic' ? basicCheckName(result.check) : result.lens;
   return (
     <>
-      <BarTitleButton tab={{ tabId: CHECKING_ASSISTANT_TAB_ID, label: 'Checking Assistant' }}>
-        <span className="tw:min-w-0 tw:truncate tw:text-sm tw:font-medium">
-          {STRINGS.title(source)}
-        </span>
+      <BarTitleButton
+        tab={{ tabId: CHECKING_ASSISTANT_TAB_ID, label: 'Checking Assistant' }}
+        className="tw:text-sm tw:font-medium"
+      >
+        <BarLabelled label={STRINGS.title(source)}>{resultRef(result)}</BarLabelled>
       </BarTitleButton>
       <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">
         {STRINGS.toAnswer(toAnswer)}

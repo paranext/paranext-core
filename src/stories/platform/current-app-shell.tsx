@@ -811,6 +811,9 @@ export function CurrentAppToolbar({
     <span
       className="tw:inline-flex tw:shrink-0"
       title={isScrRefDisabled ? scrRefDisabledReason : `Go to a reference (${shortcutLabels.open})`}
+      // In the split button, `ButtonGroup` rounds the end of its last `[data-slot]` child. Without a
+      // slot here, that is the history button, which then keeps its rounded end beside the control.
+      data-slot={historySplitButton ? 'book-chapter-control' : undefined}
     >
       <ReferenceControl
         scrRef={scrRef}

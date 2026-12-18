@@ -1,15 +1,17 @@
 /**
  * How every diff of the combined window shows, as one set of view options, so the same change reads
- * the same everywhere: the style of changed words ("Display changes as"), the layout, a monospace
- * font and invisible characters. Changing an option in any diff's menu changes it for all of them,
- * and the options are kept for the next visit.
+ * the same everywhere: the style of changed words ("Display changes as"), the layout and invisible
+ * characters. Changing an option in any diff's menu changes it for all of them, and the options are
+ * kept for the next visit. There is no font option of its own: the text is monospace exactly while
+ * invisible characters show ({@link isMonospaceOf}), so the `·` and `→` symbols line up, and the two
+ * can never disagree.
  *
  * The places that show a diff and read these options:
  *
  * - Comments: a conflict comment's changes (`DiffText` and the ⋮ `DiffOptions` menu in
- *   `bets/comments-thread.tsx`, used in the list and in `bets/comments-thread-dialog.tsx`). Style,
- *   monospace and invisible characters; its two-column view is fixed by where it shows (the comment
- *   window), so it ignores the layout.
+ *   `bets/comments-thread.tsx`, used in the list and in `bets/comments-thread-dialog.tsx`). Style
+ *   and invisible characters; its two-column view is fixed by where it shows (the comment window),
+ *   so it ignores the layout.
  * - Find's Replace preview: each result's change (`bets/find.bet.tsx`, menu in
  *   `bets/find-view-options.tsx`). All options; the layout is Arrow, Inline or Block.
  * - Version history: a version's change (`SegmentsText`, `VersionChangeText` and the ⋮
@@ -62,8 +64,6 @@ export const DIFF_STYLE_STRINGS = {
   displayChangesAs: 'Display changes as',
   old: 'old',
   new: 'new',
-  monospace: 'Monospace',
-  monospaceDescription: 'Use fixed-width font',
   showInvisible: 'Show invisible characters',
   showInvisibleDescription: 'Show symbols for whitespace',
 };
@@ -78,14 +78,13 @@ export type DiffLayout = 'arrow' | 'inline' | 'block';
 export type DiffViewOptions = {
   style: DiffStyle;
   layout: DiffLayout;
-  isMonospace: boolean;
+  /** Also sets the font: see {@link isMonospaceOf}. */
   isInvisibleShown: boolean;
 };
 
 const DIFF_VIEW_OPTION_KEYS: readonly (keyof DiffViewOptions)[] = [
   'style',
   'layout',
-  'isMonospace',
   'isInvisibleShown',
 ];
 
@@ -97,7 +96,6 @@ const EARLIER_HISTORY_LAYOUT_KEY = 'combined-designs.historyDiffLayout';
 const DEFAULT_OPTIONS: DiffViewOptions = {
   style: 'greenRed',
   layout: 'inline',
-  isMonospace: false,
   isInvisibleShown: false,
 };
 
@@ -113,11 +111,11 @@ function readStoredOptions(): DiffViewOptions {
   try {
     const stored: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
     if (stored && typeof stored === 'object') {
+      // An `isMonospace` kept by an earlier version is ignored, and dropped at the next change.
       const record: Partial<Record<keyof DiffViewOptions, unknown>> = stored;
       return {
         style: isDiffStyle(record.style) ? record.style : DEFAULT_OPTIONS.style,
         layout: isDiffLayout(record.layout) ? record.layout : DEFAULT_OPTIONS.layout,
-        isMonospace: record.isMonospace === true,
         isInvisibleShown: record.isInvisibleShown === true,
       };
     }
@@ -198,16 +196,22 @@ export function withInvisibleCharacters(text: string): string {
   return text.replace(INVISIBLE_CHARACTER_PATTERN, (char) => INVISIBLE_CHARACTER_SYMBOLS[char]);
 }
 
+/** Whether a diff's text is monospace: exactly while invisible characters show. */
+export function isMonospaceOf(current: DiffViewOptions): boolean {
+  return current.isInvisibleShown;
+}
+
 /**
- * What the font and the invisible-characters options do to a diff's text: `show` turns its text
+ * What the invisible-characters option does to a diff's text and its font: `show` turns its text
  * into what to render, `fontClass` replaces the text's own font class, and `breakClass` lets a line
  * without spaces (once they show as `·`) still wrap.
  */
 export function useDiffTextDisplay(defaultFontClass = 'tw:font-serif') {
-  const { isMonospace, isInvisibleShown } = useDiffViewOptions();
+  const current = useDiffViewOptions();
+  const { isInvisibleShown } = current;
   return {
     show: (text: string) => (isInvisibleShown ? withInvisibleCharacters(text) : text),
-    fontClass: isMonospace ? 'tw:font-mono' : defaultFontClass,
+    fontClass: isMonospaceOf(current) ? 'tw:font-mono' : defaultFontClass,
     breakClass: isInvisibleShown ? 'tw:break-all' : '',
   };
 }
@@ -241,25 +245,16 @@ export function DiffStyleRadioGroup() {
   );
 }
 
-/** Monospace and Show invisible characters as checkbox items for a dropdown menu. */
+/** Show invisible characters (which also turns on the monospace font) as a dropdown menu item. */
 export function DiffTextOptionItems() {
-  const { isMonospace, isInvisibleShown } = useDiffViewOptions();
+  const { isInvisibleShown } = useDiffViewOptions();
   return (
-    <>
-      <DropdownMenuCheckboxItem
-        checked={isMonospace}
-        title={DIFF_STYLE_STRINGS.monospaceDescription}
-        onCheckedChange={(checked) => setDiffViewOptions({ isMonospace: checked === true })}
-      >
-        {DIFF_STYLE_STRINGS.monospace}
-      </DropdownMenuCheckboxItem>
-      <DropdownMenuCheckboxItem
-        checked={isInvisibleShown}
-        title={DIFF_STYLE_STRINGS.showInvisibleDescription}
-        onCheckedChange={(checked) => setDiffViewOptions({ isInvisibleShown: checked === true })}
-      >
-        {DIFF_STYLE_STRINGS.showInvisible}
-      </DropdownMenuCheckboxItem>
-    </>
+    <DropdownMenuCheckboxItem
+      checked={isInvisibleShown}
+      title={DIFF_STYLE_STRINGS.showInvisibleDescription}
+      onCheckedChange={(checked) => setDiffViewOptions({ isInvisibleShown: checked === true })}
+    >
+      {DIFF_STYLE_STRINGS.showInvisible}
+    </DropdownMenuCheckboxItem>
   );
 }

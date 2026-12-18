@@ -50,6 +50,7 @@ import {
   Trash2,
   Triangle,
   TriangleAlert,
+  Info,
 } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -66,6 +67,8 @@ import {
   useDiffClasses,
   useDiffTextDisplay,
 } from '../combined-diff-style';
+import { canEditChapter } from '../combined-chapter-editing';
+import { useDesignOption, useRole } from '../combined-design-options';
 import { useCombinedEditor } from '../combined-editor.context';
 import { COMBINED_BOOK } from '../combined-text.data';
 import {
@@ -75,10 +78,16 @@ import {
   canResolve,
   CHOOSE_CHANGE,
   type CommentTag,
+  CONFLICT_CASE_OPTION,
+  CONFLICT_READER_OPTION,
   type ConflictChoice,
+  type ConflictDetails,
   conflictState,
   conflictVersion,
+  conflictWording,
+  type ConflictWording,
   creatorOf,
+  toConflictCase,
   historyText,
   ME,
   refLabel,
@@ -144,6 +153,12 @@ const STRINGS = {
   currentColon: 'Current:',
   kept: 'Kept: ',
   notAssigned: 'Assign this conflict to yourself to choose which change to keep.',
+  cannotEdit: 'Only someone who can edit Genesis 1 can choose which change to keep.',
+  chooseWhichToKeep: 'Choose which to keep.',
+  bothCombined: 'Both changes combined',
+  keepBoth: 'Keep both changes',
+  andResolve: (keep: string) => `${keep} and resolve`,
+  notKeptStays: 'A change you don’t keep stays in version history.',
   superseded:
     'The verse has changed since this conflict was recorded. To change, manually edit the text.',
   mergedItself: (reason: string) =>
@@ -941,6 +956,103 @@ export function ConflictSummary({ thread }: { thread: Thread }) {
 }
 
 /**
+ * An open conflict note's choice: which of the two changes (or both) to keep, named by what
+ * Send/Receive traced (`wording`). Each change is a tile showing its diff from the verse before
+ * either change; the third, both combined, spans the width. Two columns when there is room.
+ */
+function ConflictChoosing({
+  thread,
+  conflict,
+  wording,
+  picked,
+  onPick,
+  disabledReason,
+  onSaveChoice,
+  onKeepChoice,
+  onCancel,
+}: {
+  thread: Thread;
+  conflict: ConflictDetails;
+  wording: ConflictWording;
+  picked: ConflictChoice;
+  onPick: (choice: ConflictChoice) => void;
+  /** Why the user can't keep a change, if they can't. */
+  disabledReason: string | undefined;
+  onSaveChoice: (choice: ConflictChoice) => void;
+  onKeepChoice: (choice: ConflictChoice) => void;
+  onCancel: () => void;
+}) {
+  const base = conflict.base ?? conflict.a;
+  const tile = (choice: ConflictChoice, label: string, meta: string | undefined) => {
+    const id = `comments-choice-${thread.id}-${choice}`;
+    return (
+      <Label
+        key={choice}
+        htmlFor={id}
+        className={`tw:block tw:min-w-0 tw:cursor-pointer tw:space-y-1 tw:rounded-lg tw:border tw:p-2.5 tw:font-normal ${
+          picked === choice ? 'tw:border-primary tw:bg-primary/5' : 'tw:hover:bg-muted/40'
+        } ${choice === 'Combine' ? 'tw:@md:col-span-2' : ''}`}
+      >
+        <span className="tw:flex tw:items-center tw:gap-2">
+          <RadioGroupItem value={choice} id={id} />
+          <span className="tw:font-medium">{label}</span>
+        </span>
+        {meta && <span className="tw:block tw:text-xs tw:text-muted-foreground">{meta}</span>}
+        <DiffText before={base} after={conflictVersion(conflict, choice)} />
+      </Label>
+    );
+  };
+  const keep = picked === 'Combine' ? STRINGS.keepBoth : wording.keep[picked];
+  return (
+    <div className="tw:@container tw:space-y-3">
+      <p className="tw:flex tw:items-start tw:gap-2 tw:font-medium">
+        <TriangleAlert
+          className="tw:mt-0.5 tw:size-4 tw:shrink-0 tw:text-destructive"
+          aria-hidden
+        />
+        <span>
+          {wording.heading} {STRINGS.chooseWhichToKeep}
+        </span>
+      </p>
+      <RadioGroup
+        value={picked}
+        aria-label={STRINGS.whichChange}
+        onValueChange={(value) => onPick(value === 'B' || value === 'Combine' ? value : 'A')}
+        className="tw:grid tw:grid-cols-1 tw:gap-2 tw:@md:grid-cols-2"
+      >
+        {tile('A', wording.label.A, wording.meta.A)}
+        {tile('B', wording.label.B, wording.meta.B)}
+        {conflict.combine && tile('Combine', STRINGS.bothCombined, undefined)}
+      </RadioGroup>
+      <p className="tw:flex tw:items-center tw:gap-1.5 tw:text-xs tw:text-muted-foreground">
+        <Info className="tw:size-3.5 tw:shrink-0" aria-hidden />
+        {STRINGS.notKeptStays}
+      </p>
+      <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
+        <Button variant="outline" size="sm" onClick={onCancel}>
+          {STRINGS.cancel}
+        </Button>
+        <WithReason reason={disabledReason}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!disabledReason}
+            onClick={() => onKeepChoice(picked)}
+          >
+            {STRINGS.save}
+          </Button>
+        </WithReason>
+        <WithReason reason={disabledReason}>
+          <Button size="sm" disabled={!!disabledReason} onClick={() => onSaveChoice(picked)}>
+            {STRINGS.andResolve(keep)}
+          </Button>
+        </WithReason>
+      </div>
+    </div>
+  );
+}
+
+/**
  * A conflict comment's details. Open, and assigned to the user: A, B and (when the changes don't
  * overlap) Combine, with Save and resolve. Decided: the versions with the kept one marked, and
  * "Reopen to choose which change to keep." Superseded: the versions and the current verse. Merged
@@ -951,21 +1063,32 @@ export function ConflictBody({
   thread,
   isSideBySide = false,
   onSaveChoice,
+  onKeepChoice,
+  onCancel,
   onReopen,
 }: {
   thread: Thread;
   isSideBySide?: boolean;
+  /** "Keep … and resolve": puts the choice in the verse and resolves the note. */
   onSaveChoice: (choice: ConflictChoice) => void;
+  /** Save: keeps the choice picked, the note unresolved. */
+  onKeepChoice: (choice: ConflictChoice) => void;
+  /** Cancel: closes the note without changes. */
+  onCancel: () => void;
   onReopen: () => void;
 }) {
   const { verses } = useCombinedEditor();
-  const [picked, setPicked] = useState<ConflictChoice>('A');
+  const role = useRole();
+  const conflictCase = toConflictCase(useDesignOption(CONFLICT_CASE_OPTION));
+  const isChanger = useDesignOption(CONFLICT_READER_OPTION) === 'changer';
+  const [picked, setPicked] = useState<ConflictChoice>(thread.conflict?.savedChoice ?? 'A');
   const { conflict } = thread;
   if (!conflict) return undefined;
   const state = conflictState(thread, verses);
-  const canAct = canActOnConflict(thread);
+  const canEdit = canEditChapter(role, COMBINED_BOOK, thread.chapter);
+  const canAct = canActOnConflict(thread) && canEdit;
+  const actReason = canEdit ? STRINGS.notAssigned : STRINGS.cannotEdit;
   const isChoosing = state === 'open';
-  const options: ConflictChoice[] = ['A', 'B', ...(conflict.combine ? ['Combine' as const] : [])];
   const shownOptions: ConflictChoice[] =
     conflict.decision?.choice === 'Combine' ? ['A', 'B', 'Combine'] : ['A', 'B'];
   const isSuperseded = state === 'superseded';
@@ -1011,11 +1134,9 @@ export function ConflictBody({
     </div>
   );
   let reopenReason: string | undefined;
-  if (!canAct) reopenReason = STRINGS.notAssigned;
+  if (!canAct) reopenReason = actReason;
   else if (isSuperseded) reopenReason = STRINGS.reopenRefused;
-  let headingEnd = '';
-  if (state === 'other') headingEnd = STRINGS.resolvedAutomatically;
-  else if (isChoosing) headingEnd = ` · ${CHOOSE_CHANGE}`;
+  const headingEnd = state === 'other' ? STRINGS.resolvedAutomatically : '';
 
   return (
     // The clicks inside belong to the conflict, not to the list card around it.
@@ -1024,58 +1145,26 @@ export function ConflictBody({
       className="tw:@container tw:space-y-2 tw:rounded-md tw:border tw:p-2 tw:text-sm"
       onClick={(event) => event.stopPropagation()}
     >
-      <p className="tw:font-medium">
-        {STRINGS.conflictingChanges}
-        {headingEnd}
-      </p>
-      {isChoosing && (
-        <div title={canAct ? undefined : STRINGS.notAssigned}>
-          <RadioGroup
-            value={picked}
-            disabled={!canAct}
-            aria-label={STRINGS.whichChange}
-            onValueChange={(value) => setPicked(value === 'B' || value === 'Combine' ? value : 'A')}
-            className={hasColumns ? 'tw:flex tw:flex-wrap tw:gap-4' : 'tw:gap-1'}
-          >
-            {options.map((choice) =>
-              hasColumns ? (
-                <div key={choice} className="tw:flex tw:items-center tw:gap-1.5">
-                  <RadioGroupItem value={choice} id={`comments-choice-${thread.id}-${choice}`} />
-                  <Label
-                    htmlFor={`comments-choice-${thread.id}-${choice}`}
-                    className="tw:font-normal"
-                  >
-                    {choice}
-                  </Label>
-                </div>
-              ) : (
-                <div
-                  key={choice}
-                  className="tw:grid tw:grid-cols-[1rem_4.5rem_1fr] tw:items-baseline tw:gap-1"
-                >
-                  <RadioGroupItem
-                    value={choice}
-                    id={`comments-choice-${thread.id}-${choice}`}
-                    className="tw:translate-y-[2px]"
-                  />
-                  <Label
-                    htmlFor={`comments-choice-${thread.id}-${choice}`}
-                    className="tw:font-normal"
-                  >
-                    {choice}
-                  </Label>
-                  {version(choice)}
-                </div>
-              ),
-            )}
-          </RadioGroup>
-          {hasColumns && <div className="tw:mt-2">{beforeAfter}</div>}
-          <WithReason reason={canAct ? undefined : STRINGS.notAssigned} className="tw:mt-2 tw:flex">
-            <Button size="sm" disabled={!canAct} onClick={() => onSaveChoice(picked)}>
-              {STRINGS.saveAndResolve}
-            </Button>
-          </WithReason>
-        </div>
+      {isChoosing ? (
+        <ConflictChoosing
+          thread={thread}
+          conflict={conflict}
+          wording={conflictWording(conflictCase, isChanger, refLabel(thread.chapter, thread.verse))}
+          picked={picked}
+          onPick={setPicked}
+          disabledReason={canAct ? undefined : actReason}
+          onSaveChoice={onSaveChoice}
+          onKeepChoice={onKeepChoice}
+          onCancel={() => {
+            setPicked(conflict.savedChoice ?? 'A');
+            onCancel();
+          }}
+        />
+      ) : (
+        <p className="tw:font-medium">
+          {STRINGS.conflictingChanges}
+          {headingEnd}
+        </p>
       )}
       {!isChoosing && hasColumns && (
         <div className="tw:space-y-2">

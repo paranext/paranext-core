@@ -971,6 +971,20 @@ export function BarTitleButton({
 }
 
 /**
+ * A bar title of the form "Label: emphasized", styled as the Dictionary bar's: the label regular,
+ * what it names semibold. Where the bar is narrow, the emphasized part wraps to a second line, as
+ * the Dictionary title's parts do.
+ */
+export function BarLabelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-1.5">
+      <span className="tw:font-normal">{label}</span>
+      <span className="tw:font-semibold tw:whitespace-nowrap">{children}</span>
+    </span>
+  );
+}
+
+/**
  * Previous or Next in a bar at the top of the project editor (or a dialog's header): an outline
  * button with an up or down arrow, whose text hides unless the bar is wide; its tooltip keeps the
  * label. With `list`, it steps that tool tab's list, and Alt+↑ and Alt+↓ press it (see

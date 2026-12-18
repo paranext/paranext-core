@@ -81,6 +81,8 @@ import {
   contextAt,
   DEFAULT_LANGUAGE,
   FIRST_FILTER,
+  CONFLICT_CASE_OPTION,
+  CONFLICT_READER_OPTION,
   isInChapterOf,
   isWaitingForMe,
   type ListFilter,
@@ -947,7 +949,7 @@ function CommentsController() {
   };
 
   /**
-   * Save and resolve: puts the chosen version in the verse. The conflict's History records the
+   * Keep … and resolve: puts the chosen version in the verse. The conflict's History records the
    * decision only when it differs from the last one, and the thread gets no comment row for it.
    */
   const saveChoice = (threadId: string, choice: ConflictChoice) => {
@@ -967,6 +969,7 @@ function CommentsController() {
               isRead: true,
               conflict: {
                 ...candidate.conflict,
+                savedChoice: undefined,
                 decision,
                 history: isChange
                   ? [...candidate.conflict.history, { type: 'decided', ...decision }]
@@ -975,8 +978,20 @@ function CommentsController() {
             }
           : candidate,
       ),
-    );
+    ); // Resolving closes the note, in the text and in the dialog.
+    if (focus?.owner === OWNER && focus.cardId === threadId) showProjectText();
+    if (dialog?.threadId === threadId) setDialog(undefined);
   };
+
+  /** Save on an open conflict note: its choice stays picked, the note unresolved. */
+  const keepChoice = (threadId: string, choice: ConflictChoice) =>
+    setThreads((current) =>
+      current.map((candidate) =>
+        candidate.id === threadId && candidate.conflict
+          ? { ...candidate, conflict: { ...candidate.conflict, savedChoice: choice } }
+          : candidate,
+      ),
+    );
 
   /**
    * Reopen: brings the choice back, and the automatic result (A) back into the verse. Not recorded
@@ -1150,6 +1165,7 @@ function CommentsController() {
     setDraft,
     saveReply: saveListReply,
     saveChoice,
+    keepChoice,
     reopen,
     popOut: openThreadFromCard,
     select: (thread) => {
@@ -1187,6 +1203,7 @@ function CommentsController() {
       setDraft: (...args) => latest.current.inTextActions.setDraft(...args),
       saveReply: (...args) => latest.current.inTextActions.saveReply(...args),
       saveChoice: (...args) => latest.current.inTextActions.saveChoice(...args),
+      keepChoice: (...args) => latest.current.inTextActions.keepChoice(...args),
       reopen: (...args) => latest.current.inTextActions.reopen(...args),
       popOut: (...args) => latest.current.inTextActions.popOut(...args),
       select: (...args) => latest.current.inTextActions.select(...args),
@@ -1420,6 +1437,7 @@ function CommentsController() {
             isNewInDialog ? saveNewFromDialog(false) : saveListReply(dialogThread, outcome)
           }
           onSaveChoice={(choice) => saveChoice(dialogThread.id, choice)}
+          onKeepChoice={(choice) => keepChoice(dialogThread.id, choice)}
           onReopen={() => reopen(dialogThread.id)}
           onClose={() => {
             setDialog(undefined);
@@ -1709,6 +1727,9 @@ function CommentsListPanel() {
 export const commentsBet: CombinedBet = {
   id: 'comments',
   name: 'Comments',
+  // The conflict note's wording depends on what was traced and on who reads it; the story has no
+  // real user, so the strip switches both.
+  designOptions: [CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION],
   description:
     'The Comments tab as the Comments list: filters in its caption (after a change, “Back to previous filter” undoes it), ' +
     'search and ⋮. Click a comment, or its icon in the text: the whole thread shows under its ' +

@@ -52,7 +52,7 @@ import {
   occurrencesCardId,
   occurrencesHighlight,
   type OccurrencesListing,
-  occurrencesTitle,
+  OccurrencesHeader,
   parseOccurrencesCardId,
 } from './exegetical-occurrences.component';
 import {
@@ -610,10 +610,7 @@ export function ExegeticalDictionaryPanel() {
         <SelectedWord selected={selectedWord} />
       </div>
       {listed && (
-        <HighlightPanel
-          title={occurrencesTitle(listed.lemmaId, listed.sense)}
-          onClose={showProjectText}
-        >
+        <HighlightPanel title={<OccurrencesHeader />} onClose={showProjectText}>
           <OccurrenceList
             lemmaId={listed.lemmaId}
             sense={listed.sense}

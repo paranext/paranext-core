@@ -40,7 +40,7 @@ import {
   TooltipTrigger,
 } from 'platform-bible-react';
 import { formatProjectName, formatReplacementString } from 'platform-bible-utils';
-import { ChevronDown, Lock, Settings2 } from 'lucide-react';
+import { ChevronDown, EllipsisVertical, Lock, Settings2 } from 'lucide-react';
 import {
   type ComponentProps,
   Fragment,
@@ -650,6 +650,11 @@ export type MockTextCollectionPanelProps = {
    * running right to left.
    */
   isNameAlwaysLeft?: boolean;
+  /**
+   * Draws the View Options button as a ⋮ at the size of a design story's other ⋮ view options
+   * menus, instead of the real panel's settings icon.
+   */
+  isViewOptionsEllipsis?: boolean;
   /** Replaces the body when no text is shown (the real panel points to View Options). */
   emptyState?: ReactNode;
 };
@@ -730,6 +735,7 @@ export function MockTextCollectionPanel({
   isReorderable = false,
   onOrderChange,
   isNameAlwaysLeft = false,
+  isViewOptionsEllipsis = false,
   emptyState,
 }: MockTextCollectionPanelProps) {
   const [viewMode, setViewMode] = useState<ResourceCollectionViewMode>(defaultViewMode);
@@ -1016,9 +1022,17 @@ export function MockTextCollectionPanel({
                     variant="ghost"
                     size="icon"
                     aria-label={viewOptionsLabel}
-                    className="tw:text-muted-foreground tw:hover:text-foreground"
+                    className={
+                      isViewOptionsEllipsis
+                        ? 'tw:size-8 tw:shrink-0'
+                        : 'tw:text-muted-foreground tw:hover:text-foreground'
+                    }
                   >
-                    <Settings2 className="tw:h-4 tw:w-4" />
+                    {isViewOptionsEllipsis ? (
+                      <EllipsisVertical />
+                    ) : (
+                      <Settings2 className="tw:h-4 tw:w-4" />
+                    )}
                   </Button>
                 </PopoverTrigger>
               </TooltipTrigger>

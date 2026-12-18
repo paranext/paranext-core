@@ -1,7 +1,8 @@
 /**
  * The Find tab's view options (⋮): how the Replace preview shows each result's change, with the
  * real Find's preview options (`extensions/src/platform-scripture/src/find/
- * replace-preview-options.component.tsx`): Layout, Monospace and Show invisible characters. Its
+ * replace-preview-options.component.tsx`): Layout and Show invisible characters, the real one's
+ * Monospace folded into Show invisible characters (the text is monospace while they show). Its
  * colour schemes and highlight shapes are the window's "Display changes as". Every option is the
  * window's shared diff view options (`combined-diff-style.tsx`), so Comments and Version history
  * follow them too.

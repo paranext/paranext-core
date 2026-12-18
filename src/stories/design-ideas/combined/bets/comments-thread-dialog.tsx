@@ -152,6 +152,7 @@ export function CommentThreadDialog({
   onDraft,
   onSave,
   onSaveChoice,
+  onKeepChoice,
   onReopen,
   onClose,
   isNew = false,
@@ -165,6 +166,7 @@ export function CommentThreadDialog({
   /** Saves the reply (if any); `outcome` also resolves or reopens the thread. */
   onSave: (outcome?: ReplyOutcome) => void;
   onSaveChoice: (choice: ConflictChoice) => void;
+  onKeepChoice: (choice: ConflictChoice) => void;
   onReopen: () => void;
   onClose: () => void;
 }) {
@@ -388,6 +390,8 @@ export function CommentThreadDialog({
                     thread={thread}
                     isSideBySide
                     onSaveChoice={onSaveChoice}
+                    onKeepChoice={onKeepChoice}
+                    onCancel={onClose}
                     onReopen={onReopen}
                   />
                 ) : undefined

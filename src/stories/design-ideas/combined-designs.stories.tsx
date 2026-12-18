@@ -22,7 +22,11 @@ import type {
   CurrentAppShellPanel,
   CurrentAppShellTab,
 } from '../platform/current-app-shell';
-import { type ProjectEditorMenu, UnifiedDesignsApp } from './unified-designs.stories';
+import {
+  type ProjectEditorMenu,
+  TextCollectionOptionsContext,
+  UnifiedDesignsApp,
+} from './unified-designs.stories';
 import {
   FIRST_USE_DECORATORS,
   FirstUseExperience,
@@ -62,6 +66,9 @@ import { BookReadOnlyContext } from './book-chapter-control-fork/book-read-only.
 import { newProjectBet } from './combined/bets/new-project.bet';
 import { verseOverviewBet } from './combined/bets/verse-overview.bet';
 import { ProjectPlanBadge } from './combined/bets/verse-overview-plan-dialog';
+
+/** The Text collection's View Options button is a ⋮, as the story's other view options menus are. */
+const TEXT_COLLECTION_OPTIONS = { isViewOptionsEllipsis: true };
 
 const ALL_BETS: readonly CombinedBet[] = [
   findBet,
@@ -331,40 +338,42 @@ function ConnectedUnifiedDesignsApp({
   return (
     // Tells the forked reference control which books the role may edit no chapter of.
     <BookReadOnlyContext.Provider value={isBookReadOnly}>
-      {!isClosed && (
-        <UnifiedDesignsApp
-          {...unifiedProps}
-          projectEditorBody={<CombinedProjectText />}
-          extraMainMenuItems={mainMenuItems}
-          onMainMenuCommand={dispatchMainMenuCommand}
-          scrRefRequest={scrRefRequest}
-          onScrRefChange={handleScrRefChange}
-          onDockReady={setDock}
-          isScrRefDisabled={isNavigationLocked}
-          scrRefDisabledReason={navigationLockReason}
-          // The history is a dropdown joined to the reference control as one split button, with
-          // the favorites; the control is the fork with "read-only" badges and collapsible sections.
-          historySplitButton={historySplitButton}
-          bookChapterControlComponent={BookChapterControlFork}
-          // The strip's OS choice frames the title bar with that system's window buttons.
-          windowControlsOs={windowOs}
-          onWindowClose={handleWindowClose}
-          // The reference control lists the project's books: NNB has only Genesis, Exodus and John.
-          getItemBookIds={getItemBookIds}
-          // Only an administrator may edit the team layout.
-          isTeamLayoutEditable={role === 'administrator'}
-          scriptureBounds={SCRIPTURE_BOUNDS}
-          projectEditorMenu={projectEditorMenu}
-          hasProjectEditorParagraphStyle={false}
-          // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's
-          // place at the top of the editor.
-          isProjectEditorToolbarHidden={!!takeover || !!highlight || !!focus?.toolbar}
-          // The project plan belongs to the This verse bet: its stage filter follows the plan.
-          titleBarAfterMenusSlot={
-            bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined
-          }
-        />
-      )}
+      <TextCollectionOptionsContext.Provider value={TEXT_COLLECTION_OPTIONS}>
+        {!isClosed && (
+          <UnifiedDesignsApp
+            {...unifiedProps}
+            projectEditorBody={<CombinedProjectText />}
+            extraMainMenuItems={mainMenuItems}
+            onMainMenuCommand={dispatchMainMenuCommand}
+            scrRefRequest={scrRefRequest}
+            onScrRefChange={handleScrRefChange}
+            onDockReady={setDock}
+            isScrRefDisabled={isNavigationLocked}
+            scrRefDisabledReason={navigationLockReason}
+            // The history is a dropdown joined to the reference control as one split button, with
+            // the favorites; the control is the fork with "read-only" badges and collapsible sections.
+            historySplitButton={historySplitButton}
+            bookChapterControlComponent={BookChapterControlFork}
+            // The strip's OS choice frames the title bar with that system's window buttons.
+            windowControlsOs={windowOs}
+            onWindowClose={handleWindowClose}
+            // The reference control lists the project's books: NNB has only Genesis, Exodus and John.
+            getItemBookIds={getItemBookIds}
+            // Only an administrator may edit the team layout.
+            isTeamLayoutEditable={role === 'administrator'}
+            scriptureBounds={SCRIPTURE_BOUNDS}
+            projectEditorMenu={projectEditorMenu}
+            hasProjectEditorParagraphStyle={false}
+            // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's
+            // place at the top of the editor.
+            isProjectEditorToolbarHidden={!!takeover || !!highlight || !!focus?.toolbar}
+            // The project plan belongs to the This verse bet: its stage filter follows the plan.
+            titleBarAfterMenusSlot={
+              bets.some((bet) => bet.id === verseOverviewBet.id) ? <ProjectPlanBadge /> : undefined
+            }
+          />
+        )}
+      </TextCollectionOptionsContext.Provider>
       {isClosed && !hasAutoUpdate && <ClosedDesktop onStart={() => setIsClosedHere(false)} />}
       <TooltipProvider>
         {bets.map(

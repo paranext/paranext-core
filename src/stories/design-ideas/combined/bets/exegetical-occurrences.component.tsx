@@ -15,7 +15,6 @@ import { bookInfo, COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data
 import {
   canonicalOrder,
   type ChapterKey,
-  chapterName,
   type ChapterOccurrence,
   chapterOccurrences,
   chapterVerseRef,
@@ -36,14 +35,14 @@ import {
 } from './exegetical-store';
 
 const STRINGS = {
-  occurrencesForSense: (sense: number) => `Occurrences for sense ${sense}:`,
-  occurrencesForAllSenses: 'Occurrences for all senses',
+  occurrences: 'Occurrences',
   barTitle: 'Dictionary:',
   barSense: (sense: number, gloss: string) => `sense ${sense}: ${gloss}`,
   barAllSenses: 'all senses',
   scope: 'Occurrences to show',
 
   allScope: 'All books',
+  allScopeShort: 'All',
   senseHeading: (sense: number, gloss: string) => `${sense}. ${gloss}`,
   count: (count: number) => `${count} ${count === 1 ? 'occurrence' : 'occurrences'}`,
   notRendered: 'Not translated in the draft',
@@ -347,22 +346,27 @@ export function ScopeToggle() {
       size="sm"
       variant="outline"
       aria-label={STRINGS.scope}
+      className="tw:shrink-0"
       value={occurrenceScope}
       onValueChange={(value) => {
         if (value === 'chapter' || value === 'all') setOccurrenceScope(value);
       }}
     >
       <ToggleGroupItem
-        className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        className="tw:h-7 tw:px-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
         value="chapter"
       >
-        {chapterName(chapter)}
+        {/* The compact reference ("GEN 1"), so the panel's header keeps to one line. */}
+        {`${chapter.book} ${chapter.chapter}`}
       </ToggleGroupItem>
       <ToggleGroupItem
-        className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
+        className="tw:h-7 tw:px-2 tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
         value="all"
+        aria-label={STRINGS.allScope}
+        title={STRINGS.allScope}
       >
-        {STRINGS.allScope}
+        {/* Short, so the panel's header keeps "Occurrences" whole at its narrowest. */}
+        {STRINGS.allScopeShort}
       </ToggleGroupItem>
     </ToggleGroup>
   );
@@ -377,15 +381,16 @@ export function parseOccurrencesCardId(
   return { lemmaId: match[1], sense: match[2] === 'all' ? undefined : Number(match[2]) };
 }
 
-/** The heading of a sense's occurrences, or of all of an entry's senses, over their list. */
-export function occurrencesTitle(lemmaId: string, sense: number | undefined) {
-  if (sense === undefined) return STRINGS.occurrencesForAllSenses;
+/**
+ * The heading over the occurrences, with the editor's chapter | All books toggle at its end. The
+ * sense listed shows in the editor's bar title and as the selected sense in the Dictionary tab.
+ */
+export function OccurrencesHeader() {
   return (
-    <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-1.5">
-      <span>{STRINGS.occurrencesForSense(sense)}</span>
-      <span className="tw:font-serif tw:text-base tw:font-bold">
-        {LEXICON[lemmaId].senses[sense - 1]?.gloss}
-      </span>
+    // At the panel's narrowest the heading truncates before the toggle does.
+    <span className="tw:flex tw:items-center tw:justify-between tw:gap-2">
+      <span className="tw:min-w-0 tw:truncate">{STRINGS.occurrences}</span>
+      <ScopeToggle />
     </span>
   );
 }
@@ -402,12 +407,14 @@ function BarWord({ lemmaId }: { lemmaId: string }) {
   return (
     <>
       {script !== 'transliteration' && (
-        <span lang={lang} dir={dir} className="tw:font-semibold">
+        <span lang={lang} dir={dir} className="tw:font-semibold tw:whitespace-nowrap">
           {entry.lemma}
         </span>
       )}
       {script !== 'original' && (
-        <span className="tw:font-semibold tw:italic">{entry.transliteration}</span>
+        <span className="tw:font-semibold tw:whitespace-nowrap tw:italic">
+          {entry.transliteration}
+        </span>
       )}
     </>
   );
@@ -416,13 +423,13 @@ function BarWord({ lemmaId }: { lemmaId: string }) {
 function barTitle(lemmaId: string, sense: number | undefined) {
   const entry = LEXICON[lemmaId];
   const gloss = sense === undefined ? undefined : entry.senses[sense - 1]?.gloss;
+  // As `BarLabelled`'s: where the bar is narrow, the parts wrap to further lines rather than run
+  // under the bar's buttons.
   return (
-    <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2">
-      <span className="tw:flex tw:items-baseline tw:gap-1.5">
-        <span className="tw:font-normal">{STRINGS.barTitle}</span>
-        <BarWord lemmaId={lemmaId} />
-      </span>
-      <span className="tw:font-normal tw:text-muted-foreground">
+    <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-1.5">
+      <span className="tw:font-normal">{STRINGS.barTitle}</span>
+      <BarWord lemmaId={lemmaId} />
+      <span className="tw:min-w-0 tw:font-normal tw:text-muted-foreground">
         {sense === undefined || gloss === undefined
           ? STRINGS.barAllSenses
           : STRINGS.barSense(sense, gloss)}
@@ -459,8 +466,8 @@ export type OccurrencesListing = {
  * while it shows.
  *
  * No match starts selected, so the project text is not dimmed until the user picks an occurrence in
- * the list or steps to one with the bar's Previous and Next (after the chapter | All books
- * toggle).
+ * the list or steps to one with the bar's Previous and Next. The panel's header has the chapter |
+ * All books toggle.
  */
 export function occurrencesHighlight(
   lemmaId: string,
@@ -491,7 +498,6 @@ export function occurrencesHighlight(
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
     title: barTitle(lemmaId, sense),
-    actions: <ScopeToggle />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
     // Genesis 1 is the editor's default chapter for a highlight; All books names each match's.

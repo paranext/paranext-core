@@ -648,6 +648,9 @@ function CombinedFindPanel() {
       matches: next.matches,
       selectedMatch:
         selectedResult === undefined ? undefined : next.firstMatchOfResult[selectedResult],
+      // While searching the matches are only marked; the other verses dim once a result is
+      // selected (clicked, or reached with Previous, Next or Skip).
+      isUndimmedUntilSelected: true,
       keepsEditorPlace,
       title: <FindBarTitle query={query} />,
       openTab: { tabId: FIND_TAB_ID, label: STRINGS.tabTooltip },
@@ -978,7 +981,8 @@ export const findBet: CombinedBet = {
     'list follows. ' +
     'Switch to Replace for a replace field and Preserve case; each result shows its change as a ' +
     'diff. The ⋮ at the end of the search row holds the view options — Layout (Arrow, Inline, ' +
-    'Block), Monospace, Show invisible characters and Display changes as — shared with the diffs ' +
+    'Block), Show invisible characters (which also turns on a monospace font) and Display changes ' +
+    'as — shared with the diffs ' +
     'in Comments and Version history. Replace sits in the bar over the project text, next to Previous and Next result, ' +
     'and replaces the selected result, then moves on to the next. Replace all, in the tab, asks ' +
     'for confirmation first. The filters button holds ' +
