@@ -50,7 +50,7 @@ import {
   type TextRun,
   type WordLocation,
 } from './exegetical-hebrew.data';
-import { selectWord, useExegeticalState } from './exegetical-store';
+import { selectWord, useExegeticalState, useFollowEditorVerse } from './exegetical-store';
 import { useCombinedEditor } from '../combined-editor.context';
 
 const STRINGS = {
@@ -598,6 +598,7 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
   const [shown, setShown] = useState<Shown>('both');
   const [hot, setHot] = useState<string | undefined>(undefined);
   const { selectedWord } = useExegeticalState();
+  useFollowEditorVerse();
   const { isColouredByRole, isLegendShown, setIsLegendShown } = options;
   const isSideBySide = options.layout === 'sideBySide';
   return (

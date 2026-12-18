@@ -48,6 +48,7 @@ import {
   selectWord,
   setWordScript,
   useExegeticalState,
+  useFollowEditorVerse,
   useWordScript,
   WORD_SCRIPTS,
 } from './exegetical-store';
@@ -55,6 +56,8 @@ import {
 const STRINGS = {
   wordsInVerse: (verse: number) => `Words in ${verseRef(verse)}`,
   empty: 'Click a word in the Source Language Tools to see its entry.',
+  untagged: (reference: string) =>
+    `${reference} has no tagged words in this sample. Genesis 1:1–5, 21 and 26–27 are tagged.`,
   noEntry: (gloss: string) => `(“${gloss}”) is a small word with no dictionary entry.`,
   senses: 'Senses',
   allSenses: 'All senses',
@@ -423,7 +426,14 @@ function Message({ children }: { children: ReactNode }) {
 }
 
 function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
+  const { location } = useCombinedEditor();
   const word = wordAt(selected);
+  if (!selected && SOURCE_VERSES.every((verse) => verse.verse !== location.verse))
+    return (
+      <Message>
+        {STRINGS.untagged(`${location.book} ${location.chapter}:${location.verse}`)}
+      </Message>
+    );
   if (!selected || !word) return <Message>{STRINGS.empty}</Message>;
   if (word.lemmaId) return <Entry lemmaId={word.lemmaId} verse={selected.verse} />;
   return (
@@ -438,6 +448,7 @@ function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
 
 export function ExegeticalDictionaryPanel() {
   const { selectedWord } = useExegeticalState();
+  useFollowEditorVerse();
   const { highlight, showProjectText, showHighlight, verses, lastCardIds } = useCombinedEditor();
   // Alt+↓ and Alt+↑ highlight the next or previous sense of the entry, from the last one
   // highlighted; the bar's buttons step a sense's occurrences.
@@ -462,16 +473,14 @@ export function ExegeticalDictionaryPanel() {
   // The occurrences the project text highlights, listed in a panel beside it.
   const listed =
     highlight?.owner === 'exegetical' ? parseOccurrencesCardId(highlight.cardId) : undefined;
-  // Choosing another word closes the panel and the highlight: they list the previous word's
-  // occurrences.
-  const wordKey = selectedWord ? `${selectedWord.verse}:${selectedWord.index}` : undefined;
-  const shownWordKey = useRef(wordKey);
-  const isListing = !!listed;
+  // Showing another entry (a word clicked, or a verse without this one) closes the panel and the
+  // highlight: they list the other entry's occurrences. The same entry in another verse keeps them,
+  // as when the editor steps through them.
+  const lemmaId = wordAt(selectedWord)?.lemmaId;
+  const listedLemmaId = listed?.lemmaId;
   useEffect(() => {
-    if (shownWordKey.current === wordKey) return;
-    shownWordKey.current = wordKey;
-    if (isListing) showProjectText();
-  }, [wordKey, isListing, showProjectText]);
+    if (listedLemmaId && listedLemmaId !== lemmaId) showProjectText();
+  }, [lemmaId, listedLemmaId, showProjectText]);
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       {selectedWord && <VerseWords selected={selectedWord} />}
