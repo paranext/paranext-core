@@ -22,7 +22,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
-import { COMBINED_CHAPTER } from '../combined-text.data';
+import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import { useDraftVerses } from '../combined-draft-verses';
 import {
   BIBLICAL_TERMS_OWNER,
@@ -58,6 +58,7 @@ const STRINGS = {
   filterAll: 'All',
   filterMissing: 'Missing',
   noMissing: 'No missing renderings',
+  notInChapter: '{gloss} does not occur in {ref} in the sample data.',
   deny: 'Deny',
   undoDenial: 'Undo denial',
   approveGuessed: 'Approve guessed renderings',
@@ -303,9 +304,17 @@ export function BiblicalTermOccurrences({
 
   if (!term) return undefined;
   const renderings = snap.renderings[term.id] ?? [];
-  const occurrences = filteredOccurrences(snap, term, verses, filter);
   // In the tab, the selected occurrence is the one emphasised in the project text's highlight.
   const isHighlighted = highlight?.owner === BIBLICAL_TERMS_OWNER && highlight.cardId === term.id;
+  // In the tab, the occurrences are those in the chapter the highlight shows: none when the editor
+  // has moved to a chapter without the term.
+  const shownChapter =
+    canDrillIn && isHighlighted
+      ? { book: highlight.book ?? COMBINED_BOOK, chapter: highlight.chapter ?? COMBINED_CHAPTER }
+      : chapter;
+  const isInShownChapter =
+    shownChapter.book === chapter.book && shownChapter.chapter === chapter.chapter;
+  const occurrences = isInShownChapter ? filteredOccurrences(snap, term, verses, filter) : [];
   let currentIndex = localIndex;
   if (canDrillIn) currentIndex = isHighlighted ? (highlight.selectedMatch ?? -1) : -1;
 
@@ -358,7 +367,15 @@ export function BiblicalTermOccurrences({
         className="tw:group/occurrences tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
       >
         <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-1 tw:px-3 tw:py-3">
-          {occurrences.length === 0 && filter === 'missing' && (
+          {!isInShownChapter && (
+            <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-sm tw:text-muted-foreground">
+              {fill(STRINGS.notInChapter, {
+                gloss: `“${term.gloss}”`,
+                ref: `${shownChapter.book} ${shownChapter.chapter}`,
+              })}
+            </p>
+          )}
+          {isInShownChapter && occurrences.length === 0 && filter === 'missing' && (
             <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-sm tw:text-muted-foreground">
               {STRINGS.noMissing}
             </p>

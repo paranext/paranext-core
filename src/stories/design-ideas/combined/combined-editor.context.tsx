@@ -25,6 +25,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -410,6 +411,51 @@ export const NAVIGATION_LOCK_TOAST_ID = 'combined-navigation-lock';
 
 const START_LOCATION: EditorLocation = { book: 'GEN', chapter: 1, verse: 1 };
 
+/** The tool tabs of the window, by their dock id, and the bet whose bars and cards each shows. */
+const TOOL_TAB_OWNERS: Readonly<Record<string, BetId>> = {
+  'combined-biblical-terms-tab': 'biblicalTerms',
+  'combined-exegetical-dictionary-tab': 'exegetical',
+  'combined-find-tab': 'find',
+  'combined-comments-tab': 'comments',
+  'combined-checking-assistant-tab': 'checkingAssistant',
+  'combined-version-history-tab': 'versionHistory',
+  'combined-verse-overview-tab': 'verseOverview',
+};
+
+/** What the editor showed for a bet when the user switched to another tool tab, to show again. */
+type ParkedView = {
+  focus: EditorFocus | undefined;
+  takeover: EditorTakeover | undefined;
+  highlight: EditorHighlight | undefined;
+  isHighlightPanelClosed: boolean;
+  location: EditorLocation;
+};
+
+/**
+ * The tool tab a dock tab switch brings forward: among dock tab panes whose `aria-hidden` changed,
+ * a pane shown in the same panel as one hidden, where either is a tool tab. The tab brought forward
+ * need not be a tool tab itself.
+ */
+function switchedToolTab(records: readonly MutationRecord[]): { id: string } | undefined {
+  const panes = records
+    .map((record) => record.target)
+    .filter(
+      (target): target is HTMLElement =>
+        target instanceof HTMLElement && target.classList.contains('dock-tabpane'),
+    );
+  const hidden = panes.filter((pane) => pane.getAttribute('aria-hidden') === 'true');
+  const shown = panes.find(
+    (pane) =>
+      pane.getAttribute('aria-hidden') !== 'true' &&
+      hidden.some(
+        (other) =>
+          other.parentElement === pane.parentElement &&
+          (other.id in TOOL_TAB_OWNERS || pane.id in TOOL_TAB_OWNERS),
+      ),
+  );
+  return shown ? { id: shown.id } : undefined;
+}
+
 export function CombinedEditorProvider({ children }: { children: ReactNode }) {
   const [verses, setVerses] = useState<readonly string[]>(DRAFT_GENESIS_1);
   const [location, setLocation] = useState<EditorLocation>(START_LOCATION);
@@ -671,6 +717,72 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     },
     [focus, takeover, highlight, remember, isRefused, followVerse],
   );
+  // Switching tool tabs puts away what the editor shows for the tab left, and shows again what it
+  // showed for the tab brought forward. The dock's tab panes are watched from here, so this does not
+  // rely on a hidden tab's own effects.
+  const viewRef = useRef({ focus, takeover, highlight, isHighlightPanelClosed });
+  viewRef.current = { focus, takeover, highlight, isHighlightPanelClosed };
+  const parkedRef = useRef(new Map<BetId, ParkedView>());
+  const switchToolTab = useCallback(
+    (owner: BetId | undefined) => {
+      if (lockRef.current) return;
+      const view = viewRef.current;
+      const shown = view.focus ?? view.takeover ?? view.highlight;
+      if (shown?.owner === owner) {
+        if (owner) parkedRef.current.delete(owner);
+        return;
+      }
+      if (shown) {
+        parkedRef.current.set(shown.owner, { ...view, location: locationRef.current });
+        remember(shown);
+        setFocus(undefined);
+        setTakeover(undefined);
+        setHighlight(undefined);
+      }
+      const parked = owner ? parkedRef.current.get(owner) : undefined;
+      if (!owner || !parked) return;
+      parkedRef.current.delete(owner);
+      // A view put away on another verse comes back as a click on the current verse leaves it: its
+      // marks and bar stay, but the dimming, a selected occurrence and a card's annotation do not.
+      const here = locationRef.current;
+      const isMoved =
+        here.book !== parked.location.book ||
+        here.chapter !== parked.location.chapter ||
+        here.verse !== parked.location.verse;
+      const { highlight: parkedHighlight, focus: parkedFocus } = parked;
+      setHighlight(
+        parkedHighlight && isMoved
+          ? {
+              ...parkedHighlight,
+              isUndimmed: true,
+              selectedMatch: parkedHighlight.stepsThroughMatches
+                ? undefined
+                : parkedHighlight.selectedMatch,
+            }
+          : parkedHighlight,
+      );
+      setFocus(
+        parkedFocus && isMoved
+          ? { ...parkedFocus, isAnnotationHidden: true, isOutsideDimmed: false }
+          : parkedFocus,
+      );
+      setTakeover(parked.takeover);
+      setHighlightPanelClosed(parked.isHighlightPanelClosed);
+    },
+    [remember],
+  );
+  useEffect(() => {
+    const observer = new MutationObserver((records) => {
+      const tab = switchedToolTab(records);
+      if (tab) switchToolTab(tab.id in TOOL_TAB_OWNERS ? TOOL_TAB_OWNERS[tab.id] : undefined);
+    });
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['aria-hidden'],
+      subtree: true,
+    });
+    return () => observer.disconnect();
+  }, [switchToolTab]);
   const endFocus = useCallback(() => {
     if (!focus) return;
     if (isRefused()) return;

@@ -58,7 +58,8 @@ import {
   ToolFilterBar,
   useFilterHistory,
 } from '../combined-tool-filter-bar';
-import { COMBINED_CHAPTER } from '../combined-text.data';
+import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
+import { isSameChapter } from './exegetical-chapters';
 import { useDraftVerses } from '../combined-draft-verses';
 import {
   BIBLICAL_TERMS_OWNER,
@@ -72,6 +73,7 @@ import {
   termCounts,
   termOccurrences,
   termScript,
+  termsInBook,
   termsInChapter,
   termsStore,
   type TermsSnapshot,
@@ -117,7 +119,8 @@ const STRINGS = {
   glossLanguage: 'Gloss language column',
   notInSketch: 'Not part of this design sketch',
   commentsOnlyGenesis: 'Comments in this sketch are on Genesis 1 only',
-  sampleIsGenesis1: 'Not part of this design sketch: the sample data covers Genesis 1 only',
+  sampleIsChapterOne:
+    'Not part of this design sketch: the sample data covers chapter 1 of Genesis, Exodus and John only',
   find: 'Find: {what}',
   noteDraft: 'Rendering discussion: {gloss} ({lemma}): ',
   headFound: 'Found',
@@ -174,8 +177,8 @@ type RangeId = 'verse' | 'chapter' | 'book' | 'allBooks';
 const RANGES: readonly { id: RangeId; label: string; disabledReason?: string }[] = [
   { id: 'verse', label: 'Current verse' },
   { id: 'chapter', label: 'Current chapter' },
-  { id: 'book', label: 'Current book', disabledReason: STRINGS.sampleIsGenesis1 },
-  { id: 'allBooks', label: 'All books', disabledReason: STRINGS.sampleIsGenesis1 },
+  { id: 'book', label: 'Current book' },
+  { id: 'allBooks', label: 'All books', disabledReason: STRINGS.sampleIsChapterOne },
 ];
 
 const LISTS: readonly { id: string; label: string; disabledReason?: string }[] = [
@@ -562,9 +565,6 @@ function useIsWide(ref: RefObject<HTMLElement | null>) {
 export function BiblicalTermsPanel() {
   const { location, focus, takeover, highlight, showHighlight, showProjectText } =
     useCombinedEditor();
-  // The editor's chapter's terms and draft; a highlighted term may be in the chapter left.
-  const chapterTerms = termsInChapter(location.book, location.chapter);
-  const verses = useDraftVerses(location.book, location.chapter);
   const snap = useTermsStore();
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
@@ -595,6 +595,14 @@ export function BiblicalTermsPanel() {
     closeRow: closeFilterRow,
     canGoBack,
   } = useFilterHistory(FIRST_FILTERS, sameFilters);
+  // The listed terms and their draft: the editor's chapter's, or with Current book the book's.
+  const editorChapter = { book: location.book, chapter: location.chapter };
+  // Current book lists the book's terms: those of its chapter 1, the only one with sample data.
+  const isBookRange = filters.range === 'book';
+  const bookTerms = termsInBook(location.book);
+  const listChapter = isBookRange && bookTerms[0] ? termChapter(bookTerms[0]) : editorChapter;
+  const chapterTerms = isBookRange ? bookTerms : termsInChapter(location.book, location.chapter);
+  const verses = useDraftVerses(listChapter.book, listChapter.chapter);
   const [findBy, setFindBy] = useState<FindById>('gloss');
   const [comparativeNames, setComparativeNames] = useState<readonly string[]>([]);
   const [isComparativeOpen, setIsComparativeOpen] = useState(false);
@@ -648,9 +656,15 @@ export function BiblicalTermsPanel() {
   const highlightedTerm = highlightedTermId ? findTerm(highlightedTermId) : undefined;
   const highlightedChapter = highlightedTerm ? termChapter(highlightedTerm) : location;
   const highlightedVerses = useDraftVerses(highlightedChapter.book, highlightedChapter.chapter);
-  /** A term's chapter's draft: the editor's, or the highlighted term's. */
+  /** A term's chapter's draft: the listed terms', or the highlighted term's. */
   const versesOf = (term: BiblicalTerm) =>
     term.id === highlightedTermId ? highlightedVerses : verses;
+  /**
+   * The chapter a term's occurrences show in: the editor's, or with Current book the term's own
+   * chapter while it is in the editor's book. A term that is not in that chapter shows none.
+   */
+  const targetChapter = (term: BiblicalTerm) =>
+    isBookRange && termChapter(term).book === location.book ? termChapter(term) : editorChapter;
 
   /**
    * Highlights a term's occurrences (those All or Missing keeps) in the project text, under a bar
@@ -658,10 +672,12 @@ export function BiblicalTermsPanel() {
    * `selectedMatch` keeps an occurrence selected, as when the occurrences change while the term
    * shows.
    */
-  const openTerm = (termId: string, selectedMatch?: number): void => {
+  const openTerm = (termId: string, selectedMatch?: number, keepsEditorPlace = false): void => {
     const term = findTerm(termId);
     const termVerses = term ? versesOf(term) : verses;
-    const matches = term
+    const target = term ? targetChapter(term) : editorChapter;
+    const isInTarget = !!term && isSameChapter(termChapter(term), target);
+    const matches = isInTarget
       ? filteredOccurrences(snap, term, termVerses, occurrenceFilter).map((occurrence) => ({
           verse: occurrence.verse,
           ...(occurrence.start !== undefined &&
@@ -678,8 +694,9 @@ export function BiblicalTermsPanel() {
       owner: BIBLICAL_TERMS_OWNER,
       cardId: termId,
       matches,
-      // Genesis 1's terms highlight in the editor's default chapter.
-      ...(term && !isGenesisTerm(term) && termChapter(term)),
+      // Genesis 1 is the editor's default chapter for a highlight.
+      ...(isSameChapter(target, { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER }) ? {} : target),
+      keepsEditorPlace,
       selectedMatch:
         selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
       title: (
@@ -740,6 +757,30 @@ export function BiblicalTermsPanel() {
     // Only a change in the occurrences calls for it; `openTerm` is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [occurrenceKey]);
+  // Moving to another chapter or book, or changing the range, shows the open term's occurrences in
+  // the chapter they now belong to: the same lemma's term there if it has one, else the term with
+  // none, so the list shows an empty state rather than another chapter's rows.
+  const highlightTarget = highlightedTerm ? targetChapter(highlightedTerm) : undefined;
+  const highlightTargetKey = highlightTarget
+    ? `${highlightTarget.book} ${highlightTarget.chapter}`
+    : '';
+  useEffect(() => {
+    if (!highlightedTerm || !highlightTarget || !highlight) return;
+    const shownIn = {
+      book: highlight.book ?? COMBINED_BOOK,
+      chapter: highlight.chapter ?? COMBINED_CHAPTER,
+    };
+    if (isSameChapter(shownIn, highlightTarget)) return;
+    const counterpart = isSameChapter(termChapter(highlightedTerm), highlightTarget)
+      ? highlightedTerm
+      : chapterTerms.find((term) => term.lemma === highlightedTerm.lemma);
+    const next = counterpart ?? highlightedTerm;
+    setCursorId(next.id);
+    openTerm(next.id, undefined, true);
+    // Only a change of the chapter the term belongs in calls for it; `openTerm` is new on every
+    // render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlightTargetKey]);
   // All or Missing changes which occurrences are matches: the highlight follows, from none selected.
   const shownFilter = useRef(occurrenceFilter);
   useEffect(() => {
@@ -836,10 +877,10 @@ export function BiblicalTermsPanel() {
   const rangeLabel = RANGES.find((range) => range.id === filters.range)?.label ?? '';
   const termsLabel = TERMS_FILTERS.find((filter) => filter.id === filters.terms)?.label ?? '';
   const findByLabel = FIND_BY.find((option) => option.id === findBy)?.label ?? '';
-  const reference =
-    filters.range === 'verse'
-      ? `${location.book} ${location.chapter}:${location.verse}`
-      : `${location.book} ${location.chapter}`;
+  let reference = `${location.book} ${location.chapter}`;
+  if (filters.range === 'verse')
+    reference = `${location.book} ${location.chapter}:${location.verse}`;
+  if (isBookRange) reference = location.book;
 
   const notInSketchItem = (label: string) => (
     <WithReason reason={STRINGS.notInSketch}>

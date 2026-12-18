@@ -553,7 +553,10 @@ export function ExegeticalDictionaryPanel() {
   const isListedElsewhere = !!listed && !isSameChapter(listedChapter, chapter);
   useEffect(() => {
     if (isListedElsewhere && listed)
-      showHighlight(occurrencesHighlight(listed.lemmaId, listed.sense, verses, chapter));
+      showHighlight({
+        ...occurrencesHighlight(listed.lemmaId, listed.sense, verses, chapter),
+        keepsEditorPlace: true,
+      });
   }, [isListedElsewhere, listed, verses, chapter, showHighlight]);
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">

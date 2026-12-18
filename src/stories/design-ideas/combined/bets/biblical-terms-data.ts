@@ -272,6 +272,11 @@ export function termsInChapter(book: string, chapter: number): readonly Biblical
   });
 }
 
+/** The terms of a book, in its chapters' order; none for a book with no sample terms. */
+export function termsInBook(book: string): readonly BiblicalTerm[] {
+  return ALL_TERMS.filter((term) => termChapter(term).book === book);
+}
+
 /** The `lang` and `dir` to write a term's lemma with: Greek left to right, Hebrew right to left. */
 export const termScript = (term: BiblicalTerm | undefined): { lang: string; dir: 'ltr' | 'rtl' } =>
   term && termChapter(term).book === 'JHN'

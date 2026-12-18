@@ -10,6 +10,7 @@ import {
   SOURCE_VERSES as GENESIS_1_VERSES,
   type SourceVerse,
 } from './exegetical-hebrew.data';
+import { bookInfo } from '../combined-text.data';
 import { EXODUS_1_LEXICON, EXODUS_1_VERSES } from './exegetical-exodus-1.data';
 import { JOHN_1_LEXICON, JOHN_1_VERSES } from './exegetical-john-1.data';
 
@@ -88,8 +89,7 @@ export function chapterVerseRef({ book, chapter }: ChapterKey, verse: number) {
 
 /** "Genesis 1". */
 export function chapterName(key: ChapterKey) {
-  const found = sourceChapter(key);
-  return `${found?.bookName ?? key.book} ${key.chapter}`;
+  return `${bookInfo(key.book)?.name ?? key.book} ${key.chapter}`;
 }
 
 /** Whether an entry is Greek (written left to right) rather than Hebrew. */
