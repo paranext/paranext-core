@@ -2589,8 +2589,17 @@ export function ProjectSelector(props: ProjectSelectorProps) {
       case 'project': {
         const selected = lookUpProject(props.selection.projectId);
         // An empty title suppresses the tooltip wrapper below — see `renderTriggerLabel`'s TSDoc.
+        // The derived text still names the trigger for a screen reader, whatever the label shows.
         if (renderTriggerLabel)
-          return { node: renderTriggerLabel(selected), title: '', hasSelection: !!selected };
+          return {
+            node: renderTriggerLabel(selected),
+            title: '',
+            accessibleTitle:
+              selected && triggerLabelFormat === 'shortNameAndFullName'
+                ? formatProjectName(selected)
+                : undefined,
+            hasSelection: !!selected,
+          };
         let text = selected ? selected.shortName : strings.buttonPlaceholder;
         if (selected && triggerLabelFormat === 'shortNameAndFullName')
           text = formatProjectName(selected);
@@ -2741,9 +2750,12 @@ export function ProjectSelector(props: ProjectSelectorProps) {
   // Gated on `hasSelection` rather than on the title being non-empty: with nothing selected the
   // title is the PLACEHOLDER, and "Project: Select a project" announces a selection that does not
   // exist. `title` is separately empty when a consumer supplies `renderTriggerLabel` — the label
-  // node is arbitrary then, so the consumer owns naming it, as the Simple-mode toolbar does.
+  // node is arbitrary then — so the name comes from `accessibleTitle`, the derived text when
+  // `triggerLabelFormat` is `'shortNameAndFullName'`; otherwise the consumer owns naming it.
   const triggerAriaLabel =
-    strings.ariaLabel && triggerContent.hasSelection && triggerContent.title
+    strings.ariaLabel &&
+    triggerContent.hasSelection &&
+    (triggerContent.accessibleTitle ?? triggerContent.title)
       ? `${strings.ariaLabel}: ${triggerContent.accessibleTitle ?? triggerContent.title}`
       : strings.ariaLabel || undefined;
 

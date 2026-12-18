@@ -989,7 +989,7 @@ export const findBet: CombinedBet = {
     'the real Find’s options — match content in, match boundaries, match case, whitespace ' +
     'flexibility and regex — and “Showing” picks the scope: Current chapter and Current book ' +
     'follow the editor as it moves to another chapter or book, and Choose books searches the ' +
-    'chosen books’ drafted chapters (Genesis 1, Exodus 1 and John 1; All books when all are ' +
+    'chosen books’ drafted chapters (Genesis 1, Exodus 1, 1 Chronicles 29 and John 1; All books when all are ' +
     'chosen) in canonical order. Replace works in any chapter the role may edit; elsewhere it is ' +
     'disabled with the reason.',
   tabs: [

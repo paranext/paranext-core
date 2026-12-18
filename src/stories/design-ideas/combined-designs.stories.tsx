@@ -361,6 +361,7 @@ function ConnectedUnifiedDesignsApp({
           <UnifiedDesignsApp
             {...unifiedProps}
             renamedItems={COMBINED_PROJECT_NAMES}
+            isTitleBarProjectNameShrinking
             projectEditorBody={<CombinedProjectText />}
             extraMainMenuItems={mainMenuItems}
             onMainMenuCommand={dispatchMainMenuCommand}

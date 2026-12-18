@@ -1,8 +1,8 @@
 /**
  * The project text every combined-design bet works on: a Hawaiʻi Pidgin (Hawaiʻi Creole English)
- * draft of Genesis 1, the chapter the Simple window's project editor shows, and of Exodus 1 and
- * John 1, to move to. It is the sketch's own wording, written in everyday Pidgin spelling ("da",
- * "wen", "an", "fo", "kine").
+ * draft of Genesis 1, the chapter the Simple window's project editor shows, and of Exodus 1, 1
+ * Chronicles 29 and John 1, to move to. It is the sketch's own wording, written in everyday Pidgin
+ * spelling ("da", "wen", "an", "fo", "kine").
  *
  * The draft carries a few deliberate slips for the Checking Assistant and basic checks to find
  * (they are listed in {@link DRAFT_SLIPS}); keep them when editing the text, or update that list.
@@ -113,7 +113,56 @@ export const DRAFT_EXODUS_1_PARAGRAPHS: readonly DraftParagraph[] = [
   { marker: 'p', startVerse: 22, endVerse: 22 },
 ];
 
-/** John 1:1–51, verse 1 first: a third drafted chapter, read-only like Exodus 1. */
+/**
+ * 1 Chronicles 29:1–30, verse 1 first: a drafted chapter whose references ("1CH 29:30") are among
+ * the widest, read-only like Exodus 1.
+ */
+export const DRAFT_1_CHRONICLES_29: readonly string[] = [
+  'Den King David wen tell all da peopo dat wen come togedda, “My boy Solomon, da one God wen pick, he still young an neva have plenny experience. Dis work real big, cuz dis palace not fo one man. Dis fo da Lord God.',
+  'I wen use all my strength fo get ready everyting fo da house of my God: da gold fo da gold tings, da silva fo da silva tings, da bronze fo da bronze tings, da iron fo da iron tings, an da wood fo da wood tings. Get onyx stones too, stones fo set, shiny stones of all kine colors, all kine stones dat cost plenny, an plenny marble.',
+  'An cuz I get love fo da house of my God, I giving my own gold an silva fo da house of my God, mo den all da stuff I wen get ready fo da holy house,',
+  '3,000 talents gold, da gold from Ophir, an 7,000 talents clean silva, fo cover da walls of da buildings,',
+  'gold fo da gold tings, silva fo da silva tings, an fo all da work da skill guys going do wit dea hands. So now, who like give himself to da Lord dis day?”',
+  'Den da leadahs of da families, da leadahs of da tribes of Israel, da commandahs ova thousand guys an ova hundred guys, an da bosses ova da king’s work, dey wen give plenny cuz dey like give.',
+  'Fo da work on da house of God, dey wen give 5,000 talents gold an 10,000 gold coins, 10,000 talents silva, 18,000 talents bronze, an 100,000 talents iron.',
+  'Whoeva get expensive stones wen give dem fo da treasure of da Lord’s house, an Jehiel from da Gershon family wen take care um.',
+  'Da peopo wen stay real happy, cuz dey wen give wit dea whole heart to da Lord. An King David wen stay real, real happy too.',
+  'Den David wen bless da Lord in front all da peopo. David wen say, “Lord, you da God of our fadda Israel. We bless you foeva an eva!',
+  'Lord, you get da greatness, da power, da glory, da win, an da majesty. Everyting in da sky an on da earth, dass yours. Da kingdom yours, Lord, an you stay high up, da head ova everyting.',
+  'Da rich stuff an da respeck come from you. You da Boss ova everyting. Yo hand get power an strength, an yo hand can make anybody big an strong.',
+  'So now, our God, we tell you tanks, an we praise yo awesome name.',
+  'But who me, an who my peopo, dat we can give all dis cuz we like give? Everyting come from you. We only giving you back wat come from yo hand.',
+  'We jalike strangers in front you, jalike peopo from one odda place, same as all our ancestors. Our time on da earth jalike one shadow. No mo notting dat going stay.',
+  'Lord our God, all dis plenny stuff we wen get ready fo build you one house fo yo holy name, um come from yo hand. All um yours.',
+  'My God, I know you check out peopo’s heart, an you like wen peopo stay straight. I wen give all dis wit one straight heart, cuz I like give. An now I wen see yo peopo hea give to you cuz dey like, an dey stay happy.',
+  'Lord, you da God of Abraham, Isaac, an Israel, our ancestors. Keep dis kine thinking inside yo peopo’s heart foeva, an make dea heart stay tight wit you.',
+  'An give my boy Solomon one whole heart fo do everyting you tell, all yo rules an yo laws, an fo build da palace dat I wen get ready fo.”',
+  'Den David wen tell all da peopo, “Now, bless da Lord yo God!” So all da peopo wen bless da Lord, da God of dea ancestors. Dey wen bow down an go down on dea face in front da Lord an da king.',
+  'Da nex day, dey wen kill animals fo give da Lord, an dey wen burn um fo him: 1,000 bulls, 1,000 rams, an 1,000 lambs, wit da drink offerings, an plenny mo sacrifices fo all Israel.',
+  'Dat day dey wen eat an drink in front da Lord, real happy. Den dey wen make Solomon, David’s boy, king one mo time. Dey wen pour oil on top him fo be da leadah fo da Lord, an on top Zadok fo be da pries.',
+  'So Solomon wen sit on top da Lord’s throne fo be king instead his fadda David. Everyting wen go good fo him, an all Israel wen lissen to him.',
+  'All da leadahs an da strong fighta guys, an all King David’s boys too, dey wen promise fo stay undah King Solomon.',
+  'Da Lord wen make Solomon real big in front all Israel. He wen give him mo respeck den any king of Israel befo him.',
+  'Dis how David, Jesse’s boy, wen rule ova all Israel.',
+  'He wen rule Israel forty years: seven years in Hebron, an thirty-three years in Jerusalem.',
+  'He wen mahke wen he was real old, afta one long life, every day full wit good stuff, rich an get respeck. An his boy Solomon wen come king instead him.',
+  'Everyting King David wen do, from da start to da end, stay written in da book of Samuel da guy dat see tings from God, in da book of Nathan da prophet, an in da book of Gad da guy dat see tings from God.',
+  'Dey wen write how he wen rule an how strong he was, an all da stuff dat wen happen to him, to Israel, an to all da kingdoms in every odda land.',
+];
+
+/** 1 Chronicles 29's headings and paragraphs, as {@link DRAFT_GENESIS_1_PARAGRAPHS} has Genesis 1's. */
+export const DRAFT_1_CHRONICLES_29_PARAGRAPHS: readonly DraftParagraph[] = [
+  { marker: 's1', heading: 'Peopo give stuff fo build God’s house' },
+  { marker: 'p', startVerse: 1, endVerse: 5 },
+  { marker: 'p', startVerse: 6, endVerse: 9 },
+  { marker: 's1', heading: 'David pray' },
+  { marker: 'p', startVerse: 10, endVerse: 19 },
+  { marker: 's1', heading: 'Solomon come king' },
+  { marker: 'p', startVerse: 20, endVerse: 25 },
+  { marker: 'p', startVerse: 26, endVerse: 30 },
+];
+
+/** John 1:1–51, verse 1 first: another drafted chapter, read-only like Exodus 1. */
 export const DRAFT_JOHN_1: readonly string[] = [
   'Befo anyting wen start, da Word was dea awready. Da Word was wit God, an da Word was God.',
   'From da start, he was wit God.',
@@ -183,8 +232,8 @@ export const DRAFT_JOHN_1_PARAGRAPHS: readonly DraftParagraph[] = [
 ];
 
 /**
- * A drafted chapter other than the bets' Genesis 1 (Exodus 1 and John 1): its verses and
- * paragraphs, or undefined for a chapter with no draft.
+ * A drafted chapter other than the bets' Genesis 1 (Exodus 1, 1 Chronicles 29 and John 1): its
+ * verses and paragraphs, or undefined for a chapter with no draft.
  */
 export function otherDraftedChapter(
   book: string,
@@ -192,6 +241,8 @@ export function otherDraftedChapter(
 ): { verses: readonly string[]; paragraphs: readonly DraftParagraph[] } | undefined {
   if (book === 'EXO' && chapter === 1)
     return { verses: DRAFT_EXODUS_1, paragraphs: DRAFT_EXODUS_1_PARAGRAPHS };
+  if (book === '1CH' && chapter === 29)
+    return { verses: DRAFT_1_CHRONICLES_29, paragraphs: DRAFT_1_CHRONICLES_29_PARAGRAPHS };
   if (book === 'JHN' && chapter === 1)
     return { verses: DRAFT_JOHN_1, paragraphs: DRAFT_JOHN_1_PARAGRAPHS };
   return undefined;
@@ -227,14 +278,20 @@ export const EXODUS_VERSE_COUNTS: readonly number[] = [
   40, 37, 21, 43, 46, 38, 18, 35, 23, 35, 35, 38, 29, 31, 43, 38,
 ];
 
+/** Verses in each chapter of 1 Chronicles (English versification), chapter 1 first. */
+export const FIRST_CHRONICLES_VERSE_COUNTS: readonly number[] = [
+  54, 55, 24, 43, 26, 81, 40, 40, 44, 14, 47, 40, 14, 17, 29, 43, 27, 17, 19, 8, 30, 19, 32, 31, 31,
+  32, 34, 21, 30,
+];
+
 /** Verses in each chapter of John (English versification), chapter 1 first. */
 export const JOHN_VERSE_COUNTS: readonly number[] = [
   51, 25, 36, 54, 47, 71, 53, 59, 41, 42, 57, 50, 38, 31, 27, 33, 26, 40, 42, 31, 25,
 ];
 
 /**
- * The books the editor can show: Genesis, Exodus and John, each drafted in chapter 1 only.
- * Undefined for any other book.
+ * The books the editor can show: Genesis, Exodus and John, each drafted in chapter 1 only, and 1
+ * Chronicles, drafted in chapter 29 only. Undefined for any other book.
  */
 export function bookInfo(
   book: string,
@@ -242,6 +299,7 @@ export function bookInfo(
   if (book === COMBINED_BOOK)
     return { name: COMBINED_BOOK_NAME, verseCounts: GENESIS_VERSE_COUNTS };
   if (book === 'EXO') return { name: 'Exodus', verseCounts: EXODUS_VERSE_COUNTS };
+  if (book === '1CH') return { name: '1 Chronicles', verseCounts: FIRST_CHRONICLES_VERSE_COUNTS };
   if (book === 'JHN') return { name: 'John', verseCounts: JOHN_VERSE_COUNTS };
   return undefined;
 }

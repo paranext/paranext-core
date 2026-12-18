@@ -1,7 +1,7 @@
 /**
- * The chapters the Exegetical research bet has source text for — Genesis 1 and Exodus 1 in Hebrew,
- * John 1 in Greek — and the one dictionary their words share, so an entry's occurrences reach
- * across the chapters where its lemma recurs.
+ * The chapters the Exegetical research bet has source text for — Genesis 1, Exodus 1 and 1
+ * Chronicles 29 in Hebrew, John 1 in Greek — and the one dictionary their words share, so an
+ * entry's occurrences reach across the chapters where its lemma recurs.
  */
 import {
   LEXICON as GENESIS_1_LEXICON,
@@ -12,6 +12,10 @@ import {
 } from './exegetical-hebrew.data';
 import { bookInfo } from '../combined-text.data';
 import { EXODUS_1_LEXICON, EXODUS_1_VERSES } from './exegetical-exodus-1.data';
+import {
+  FIRST_CHRONICLES_29_LEXICON,
+  FIRST_CHRONICLES_29_VERSES,
+} from './exegetical-1-chronicles-29.data';
 import { JOHN_1_LEXICON, JOHN_1_VERSES } from './exegetical-john-1.data';
 
 /** The original language of a chapter: Biblical Hebrew or Koine Greek. */
@@ -52,6 +56,15 @@ export const SOURCE_CHAPTERS: readonly SourceChapter[] = [
     coverage: '1–22',
   },
   {
+    book: '1CH',
+    bookName: '1 Chronicles',
+    chapter: 29,
+    language: 'hbo',
+    english: KJV,
+    verses: FIRST_CHRONICLES_29_VERSES,
+    coverage: '10–13',
+  },
+  {
     book: 'JHN',
     bookName: 'John',
     chapter: 1,
@@ -66,6 +79,7 @@ export const SOURCE_CHAPTERS: readonly SourceChapter[] = [
 export const LEXICON: Readonly<Record<string, LexicalEntry>> = {
   ...GENESIS_1_LEXICON,
   ...EXODUS_1_LEXICON,
+  ...FIRST_CHRONICLES_29_LEXICON,
   ...JOHN_1_LEXICON,
 };
 

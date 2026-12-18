@@ -1,10 +1,10 @@
 /**
  * The books each project and resource in the combined window has, for the book/chapter/verse
- * control's list. The current project, HPB, is a young draft with only three books.
+ * control's list. The current project, HPB, is a young draft with only four books.
  */
 
 /** The books of the current project, HPB - Hawaiʻi Pidgin Bible — Working Draft (id `p-nnb`). */
-export const PROJECT_BOOK_IDS: readonly string[] = ['GEN', 'EXO', 'JHN'];
+export const PROJECT_BOOK_IDS: readonly string[] = ['GEN', 'EXO', '1CH', 'JHN'];
 
 const OLD_TESTAMENT_BOOK_IDS: readonly string[] = (
   'GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ' +

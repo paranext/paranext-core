@@ -1,8 +1,8 @@
 /**
- * Sample Major Biblical Terms of Exodus 1 and John 1 for the Biblical terms bet, as
- * {@link BIBLICAL_TERMS} has Genesis 1's: each term's verses are where the source text has it (the
- * Exegetical research bet's tagged Hebrew and Greek), and its renderings are words of the project's
- * draft of that chapter.
+ * Sample Major Biblical Terms of Exodus 1, 1 Chronicles 29 and John 1 for the Biblical terms bet,
+ * as {@link BIBLICAL_TERMS} has Genesis 1's: each term's verses are where the source text has it
+ * (the Exegetical research bet's tagged Hebrew and Greek), and its renderings are words of the
+ * project's draft of that chapter.
  *
  * SAMPLE DATA: the lemmas, glosses and definitions are simplified.
  */
@@ -131,6 +131,117 @@ export const EXODUS_1_TERMS: readonly BiblicalTerm[] = [
     renderings: ['respeck'],
     isGuessed: true,
     hasNote: true,
+  },
+];
+
+export const FIRST_CHRONICLES_29_TERMS: readonly BiblicalTerm[] = [
+  {
+    id: '1ch29-elohim',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'אֱלֹהִים',
+    transliteration: 'ʾĕlōhîm',
+    gloss: 'God',
+    definition: 'the God of Israel; also gods, divine beings.',
+    category: 'Deity',
+    verses: [1, 2, 3, 7, 10, 13, 16, 17, 18, 20],
+    renderings: ['God'],
+  },
+  {
+    id: '1ch29-yisrael',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'יִשְׂרָאֵל',
+    transliteration: 'yiśrāʾēl',
+    gloss: 'Israel',
+    definition: 'the name God gave Jacob; the people descended from him.',
+    category: 'People',
+    verses: [6, 10, 18, 21, 23, 25, 26, 27, 30],
+    renderings: ['Israel'],
+  },
+  {
+    id: '1ch29-dawid',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'דָּוִיד',
+    transliteration: 'dāwîd',
+    gloss: 'David',
+    definition: 'David, son of Jesse, king of Israel.',
+    category: 'People',
+    verses: [1, 9, 10, 20, 22, 23, 24, 26, 29],
+    renderings: ['David'],
+  },
+  {
+    id: '1ch29-shelomoh',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'שְׁלֹמֹה',
+    transliteration: 'šəlōmōh',
+    gloss: 'Solomon',
+    definition: 'Solomon, son of David, king of Israel after him.',
+    category: 'People',
+    verses: [1, 19, 22, 23, 24, 25, 28],
+    renderings: ['Solomon'],
+  },
+  {
+    id: '1ch29-melek',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'מֶלֶךְ',
+    transliteration: 'melek',
+    gloss: 'king',
+    definition: 'king, ruler of a people or a land.',
+    category: 'People',
+    verses: [1, 6, 9, 20, 23, 24, 25, 29],
+    renderings: ['king'],
+  },
+  {
+    id: '1ch29-shamayim',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'שָׁמַיִם',
+    transliteration: 'šāmayim',
+    gloss: 'heavens, sky',
+    definition: 'the sky above the earth, and the heavens where God is.',
+    category: 'Places',
+    verses: [11],
+    renderings: ['heavens', 'sky'],
+  },
+  {
+    id: '1ch29-erets',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'אֶרֶץ',
+    transliteration: 'ʾereṣ',
+    gloss: 'earth, land',
+    definition: 'the earth as a whole; a land or country; the ground.',
+    category: 'Places',
+    verses: [11, 15, 30],
+    renderings: ['earth', 'land'],
+  },
+  {
+    id: '1ch29-yom',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'יוֹם',
+    transliteration: 'yôm',
+    gloss: 'day',
+    definition: 'day: the daylight hours, or a whole day of evening and morning.',
+    category: 'Time',
+    verses: [5, 15, 21, 22, 28],
+    renderings: ['day'],
+  },
+  {
+    id: '1ch29-barak',
+    book: '1CH',
+    chapter: 29,
+    lemma: 'בָּרַךְ',
+    transliteration: 'bārak',
+    gloss: 'bless',
+    definition: 'to bless: to give good things, fruitfulness and life.',
+    category: 'Actions',
+    verses: [10, 20],
+    renderings: ['bless'],
   },
 ];
 

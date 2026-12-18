@@ -130,7 +130,7 @@ const STRINGS = {
   glossLanguage: 'Gloss language column',
   notInSketch: 'Not part of this design sketch',
   commentsOnlyGenesis: 'Comments in this sketch are on Genesis 1 only',
-  allBooksReference: 'GEN 1, EXO 1, JHN 1',
+  allBooksReference: 'GEN 1, EXO 1, 1CH 29, JHN 1',
   find: 'Find: {what}',
   noteDraft: 'Rendering discussion: {gloss} ({lemma}): ',
   headFound: 'Found',

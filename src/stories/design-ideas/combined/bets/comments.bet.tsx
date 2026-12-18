@@ -1595,6 +1595,8 @@ function CommentsListPanel() {
         searchLabel={STRINGS.search}
         onSearch={(search) => applyFilter({ search })}
         viewOptionsLabel={STRINGS.viewOptions}
+        // One row at any width: the up and down hide first, then the dropdowns truncate.
+        isOneRow
         viewOptions={
           <>
             <EditFlyout>

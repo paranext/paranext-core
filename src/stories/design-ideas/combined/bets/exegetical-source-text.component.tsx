@@ -91,9 +91,9 @@ const STRINGS = {
   hideLegendTitle: 'Hide legend (show it again from ⋮ View options)',
   sampleNote: (chapter: SourceChapter) =>
     `Sample data: ${chapter.bookName} ${chapter.chapter}:${chapter.coverage}`,
-  copyrightNote: 'Sample data: Genesis 1, Exodus 1 and John 1',
+  copyrightNote: 'Sample data: Genesis 1, Exodus 1, 1 Chronicles 29 and John 1',
   noSourceText: (reference: string) =>
-    `No source text for ${reference} in this sketch. Genesis 1, Exodus 1 and John 1 have sample data.`,
+    `No source text for ${reference} in this sketch. Genesis 1, Exodus 1, 1 Chronicles 29 and John 1 have sample data.`,
   versesSkipped: '…',
   noEntry: 'no dictionary entry',
   wordTitle: (word: HebrewWord) => {

@@ -14,11 +14,15 @@ import {
   threadsOnVerse,
 } from '../combined-comments.store';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
-import { EXODUS_1_TERMS, JOHN_1_TERMS } from './biblical-terms-other-chapters.data';
+import {
+  EXODUS_1_TERMS,
+  FIRST_CHRONICLES_29_TERMS,
+  JOHN_1_TERMS,
+} from './biblical-terms-other-chapters.data';
 
 export type BiblicalTerm = {
   id: string;
-  /** The chapter whose terms it is in, when not Genesis 1 (Exodus 1, John 1). */
+  /** The chapter whose terms it is in, when not Genesis 1 (Exodus 1, 1 Chronicles 29, John 1). */
   book?: string;
   chapter?: number;
   /** The Hebrew lemma, shown right to left, or the Greek lemma, left to right. */
@@ -246,7 +250,12 @@ export const COMPARATIVE_TEXTS: readonly ComparativeText[] = [
 export const BIBLICAL_TERMS_OWNER: BetId = 'biblicalTerms';
 
 /** Every chapter's terms. */
-const ALL_TERMS: readonly BiblicalTerm[] = [...BIBLICAL_TERMS, ...EXODUS_1_TERMS, ...JOHN_1_TERMS];
+const ALL_TERMS: readonly BiblicalTerm[] = [
+  ...BIBLICAL_TERMS,
+  ...EXODUS_1_TERMS,
+  ...FIRST_CHRONICLES_29_TERMS,
+  ...JOHN_1_TERMS,
+];
 
 export function findTerm(termId: string): BiblicalTerm | undefined {
   return ALL_TERMS.find((term) => term.id === termId);

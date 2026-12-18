@@ -189,11 +189,12 @@ export const BASIC_FINDINGS: readonly BasicFinding[] = [
 ];
 
 /**
- * What the Basic checks find in Exodus 1 and John 1, where only they have run (the AI checks have
- * not). Nothing was planted there: each finding is something the rules question in the text as it
- * is, which the team may well answer "Our text is correct".
+ * What the Basic checks find in Exodus 1, 1 Chronicles 29 and John 1, where only they have run (the
+ * AI checks have not). Nothing was planted there: each finding is something the rules question in
+ * the text as it is, which the team may well answer "Our text is correct".
  */
 const EXODUS_1 = { book: 'EXO', chapter: 1 };
+const FIRST_CHRONICLES_29 = { book: '1CH', chapter: 29 };
 const JOHN_1 = { book: 'JHN', chapter: 1 };
 export const OTHER_CHAPTER_FINDINGS: readonly BasicFinding[] = [
   {
@@ -226,6 +227,44 @@ export const OTHER_CHAPTER_FINDINGS: readonly BasicFinding[] = [
     question: '“-” is not one of your characters',
     why: 'The hyphen in “baby-helper” is not in your list of valid characters. It comes back in verses 18 to 21.',
     fix: { from: 'baby-helper', to: 'baby helper', label: 'Change to “baby helper”' },
+    allow: {
+      key: 'chars:hyphen',
+      ask: 'Is “-” a valid character everywhere in your text?',
+      label: 'Allow “-” everywhere',
+      change: 'Characters: allowed “-”',
+    },
+    topic: 'chars',
+  },
+  {
+    kind: 'basic',
+    id: 'basic-1ch-caps-12',
+    place: FIRST_CHRONICLES_29,
+    verse: 12,
+    check: 'Capitalization',
+    mark: 'da Boss',
+    isFoundIn: (text) => /\bda Boss\b/.test(text),
+    question: '“Boss” starts with a capital letter in the middle of a sentence',
+    why: 'Everywhere else in 1 Chronicles 29 your text writes “bosses” with a small letter.',
+    fix: { from: 'da Boss', to: 'da boss', label: 'Change to “da boss”' },
+    allow: {
+      key: 'caps:Boss',
+      ask: 'Can “Boss” start with a capital letter everywhere in your text?',
+      label: 'Allow “Boss” everywhere',
+      change: 'Capital letters: allowed “Boss” with a capital letter',
+    },
+    topic: 'caps',
+  },
+  {
+    kind: 'basic',
+    id: 'basic-1ch-hyphen-27',
+    place: FIRST_CHRONICLES_29,
+    verse: 27,
+    check: 'Character',
+    mark: 'thirty-three',
+    isFoundIn: (text) => /thirty-three/.test(text),
+    question: '“-” is not one of your characters',
+    why: 'The hyphen in “thirty-three” is not in your list of valid characters.',
+    fix: { from: 'thirty-three', to: 'thirty three', label: 'Change to “thirty three”' },
     allow: {
       key: 'chars:hyphen',
       ask: 'Is “-” a valid character everywhere in your text?',

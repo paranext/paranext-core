@@ -128,7 +128,7 @@ type ParagraphStyles = {
  * `.psc-gutter-markers`).
  */
 const GUTTER_MARKER_CLASS_NAME =
-  'tw:absolute tw:end-2 tw:top-0 tw:cursor-pointer tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:group-hover:text-foreground tw:focus-visible:outline-none';
+  'tw:absolute tw:end-2 tw:top-0 tw:cursor-pointer tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:group-hover:text-foreground tw:data-[state=open]:text-foreground tw:focus-visible:outline-none';
 
 /**
  * A marker's click area, which reads as the button: it takes the hover and open background, and the

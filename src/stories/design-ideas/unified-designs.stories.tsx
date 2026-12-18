@@ -159,6 +159,7 @@ import {
   InternetSettingsMockContext,
 } from '../../../.storybook/mocks/internet-settings-mock-channel';
 import { UnifiedProjectPicker } from './unified-project-picker.component';
+import { TitleBarProjectName } from './title-bar-project-name.component';
 import { PickerListHomeView } from './picker-list-home.component';
 import {
   PickerListContext,
@@ -2343,6 +2344,13 @@ const PARATEXT_9_IMPORTABLE = [
   },
 ] as const;
 
+/** The title bar picker's label when the project name shrinks with the title bar. */
+function renderTitleBarProjectName(selected: UnifiedItem | undefined) {
+  return (
+    selected && <TitleBarProjectName shortName={selected.shortName} fullName={selected.fullName} />
+  );
+}
+
 /** A catalog item's new names: see `UnifiedDesignsApp`'s `renamedItems`. */
 export type RenamedItems = Readonly<
   Record<string, Partial<Pick<UnifiedItem, 'shortName' | 'fullName' | 'language'>>>
@@ -2512,6 +2520,11 @@ type UnifiedDesignsAppProps = {
    * and the bookmark inside the book/chapter/verse control.
    */
   isHistoryInBookmarkMenu?: boolean;
+  /**
+   * Simple's title bar shortens the project name as it narrows: the full name is cut with an
+   * ellipsis, then dropped to leave the short name alone (see `TitleBarProjectName`).
+   */
+  isTitleBarProjectNameShrinking?: boolean;
   /**
    * See `CurrentAppToolbar`'s prop of the same name. Like `isHistoryInBookmarkMenu`, replaces the
    * bookmarked back/forward buttons and the bookmark inside the book/chapter/verse control.
@@ -2717,6 +2730,7 @@ export function UnifiedDesignsApp({
   isScrRefDisabled,
   scrRefDisabledReason,
   isHistoryInBookmarkMenu = false,
+  isTitleBarProjectNameShrinking = false,
   historySplitButton,
   bookChapterControlComponent,
   windowControlsOs,
@@ -3827,6 +3841,13 @@ export function UnifiedDesignsApp({
                                 })}
                                 inFlightIds={catalog.inFlightIds}
                                 buttonVariant="ghost"
+                                // With no project open the picker shows its own placeholder.
+                                renderTriggerLabel={
+                                  isTitleBarProjectNameShrinking &&
+                                  currentProjectId !== NO_PROJECT_ID
+                                    ? renderTitleBarProjectName
+                                    : undefined
+                                }
                                 open={isTitleBarPickerOpen}
                                 onOpenChange={setIsTitleBarPickerOpen}
                               />
