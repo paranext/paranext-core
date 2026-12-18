@@ -137,7 +137,7 @@ export function WordAnnotation({ verse, index }: { verse: number; index: number 
           size="sm"
           className="tw:h-7 tw:px-2 tw:text-xs"
           onClick={() => {
-            selectWord({ verse, index });
+            selectWord({ book: 'GEN', chapter: 1, verse, index });
             activateTab(DICTIONARY_TAB_ID);
           }}
         >

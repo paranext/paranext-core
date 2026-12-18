@@ -22,7 +22,7 @@ import { threadsOnVerse, useCommentSummaries } from '../combined-comments.store'
 import { COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import { useCommentsLive } from './comments-live.store';
 import { shortDate } from './comments-data';
-import { findTerm } from './biblical-terms-data';
+import { findTerm, isGenesisTerm } from './biblical-terms-data';
 import {
   FULL_APP_DIALOG_CLASS_NAME,
   FULL_APP_DIALOG_OVERLAY_CLASS_NAME,
@@ -67,7 +67,8 @@ function RenderingComments({
   const live = useCommentsLive();
   const summaries = useCommentSummaries();
   const term = termId ? findTerm(termId) : undefined;
-  const termVerses = term?.verses ?? [];
+  // Comments in this sketch are on Genesis 1 only.
+  const termVerses = term && isGenesisTerm(term) ? term.verses : [];
   // The Comments bet publishes its threads while it is mounted; until then only the summaries are
   // known, so each thread shows as its reference alone.
   const threads = live

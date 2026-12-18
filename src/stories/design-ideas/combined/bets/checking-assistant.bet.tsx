@@ -35,13 +35,15 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
-import { basicCheckName, type CheckingResult } from './checking-assistant-results.data';
+import { bookInfo, COMBINED_BOOK_NAME, COMBINED_CHAPTER } from '../combined-text.data';
+import { basicCheckName, type CheckingResult, resultRef } from './checking-assistant-results.data';
 import {
   type CheckingStore,
   createCheckingStore,
   isOpenResult,
   openSetupIssues,
+  useOtherCheckedChapter,
+  useResultVerse,
   publishMountedCheckingStore,
   useCheckingLists,
   useCheckingState,
@@ -97,6 +99,16 @@ const STRINGS = {
   hideAnswered: 'Hide answered results',
   showAnswered: 'Show answered results in the list',
   answered: (count: number) => `Answered (${count})`,
+  aiNotRunChapter: 'AI checks not run yet',
+  aiNotRunBook: (name: string, chapterCount: number) =>
+    `${name}: 0 of ${chapterCount} chapters AI checked`,
+  meaningNotRun: '–',
+  meaningNotRunTitle:
+    'The AI checks have not run on this chapter yet, so the Assistant has no questions about meaning here.',
+  aiNotRunMessage: (place: string) =>
+    `Only the Basic checks have run on ${place}. Run the AI checks for the Assistant’s questions about meaning.`,
+  bookSampleOther: (name: string, chapter: number) =>
+    `Sample: only ${name} ${chapter} has text, so the book shows the same results as the chapter.`,
   ellipsis: '…',
 };
 
@@ -128,7 +140,7 @@ function ResultSnippet({ text, mark }: { text: string; mark: string }) {
 }
 
 function ResultCard({ store, result }: { store: CheckingStore; result: CheckingResult }) {
-  const { verses } = useCombinedEditor();
+  const verse = useResultVerse(result);
   const state = useCheckingState(store);
   const { open, toggle } = useCheckingSelection(store);
   const selection = useCardSelection('checkingAssistant', result.id);
@@ -169,7 +181,7 @@ function ResultCard({ store, result }: { store: CheckingStore; result: CheckingR
     >
       <span className="tw:flex tw:items-center tw:gap-2">
         <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
-          {verseRef(result.verse)}
+          {resultRef(result)}
         </span>
         <ResultChip result={result} />
         {isCollapsed ? (
@@ -183,7 +195,7 @@ function ResultCard({ store, result }: { store: CheckingStore; result: CheckingR
         <>
           <span className="tw:block tw:text-sm tw:font-medium">{result.question}</span>
           <span className="tw:line-clamp-2 tw:block tw:text-xs tw:text-muted-foreground">
-            <ResultSnippet text={verses[result.verse - 1] ?? ''} mark={result.mark} />
+            <ResultSnippet text={verse.text} mark={result.mark} />
           </span>
         </>
       )}
@@ -301,6 +313,7 @@ function SetupStatusLine({
 
 function Tile({
   count,
+  countText,
   label,
   title,
   isPressed,
@@ -308,6 +321,8 @@ function Tile({
   isMeaning,
 }: {
   count: number;
+  /** Shown instead of the count, such as "–" for checks that have not run. */
+  countText?: string;
   label: string;
   title: string;
   isPressed: boolean;
@@ -322,7 +337,7 @@ function Tile({
       onClick={onClick}
       className={`tw:flex tw:flex-1 tw:items-baseline tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:px-2.5 tw:py-1.5 tw:text-start ${isMeaning ? 'tw:border-s-violet-500' : 'tw:border-s-sky-500'} ${isPressed ? 'tw:bg-primary/10' : 'tw:hover:bg-muted/50'}`}
     >
-      <span className="tw:text-lg tw:font-semibold tw:tabular-nums">{count}</span>
+      <span className="tw:text-lg tw:font-semibold tw:tabular-nums">{countText ?? count}</span>
       <span className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground">
         {isMeaning && <Sparkles className="tw:size-3 tw:text-violet-600" />}
         {label}
@@ -335,6 +350,13 @@ function CheckingAssistantPanel() {
   const [store] = useState(createCheckingStore);
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);
+  // Exodus 1 and John 1 are drafted too: in them the tab shows their Basic check results, and the
+  // AI checks as not run yet. Every other chapter shows Genesis 1's, as the sample always has.
+  const otherChapter = useOtherCheckedChapter();
+  const otherBook = otherChapter ? bookInfo(otherChapter.book) : undefined;
+  const otherPlace = otherChapter
+    ? `${otherBook?.name ?? otherChapter.book} ${otherChapter.chapter}`
+    : undefined;
 
   useEffect(() => {
     publishMountedCheckingStore(store);
@@ -411,8 +433,8 @@ function CheckingAssistantPanel() {
               </SelectTrigger>
               {/* Stays within the viewport, scrolling inside when there is not room. */}
               <SelectContent className="tw:max-h-(--radix-select-content-available-height) tw:overflow-y-auto">
-                <SelectItem value="chapter">{STRINGS.scopeChapter}</SelectItem>
-                <SelectItem value="book">{STRINGS.scopeBook}</SelectItem>
+                <SelectItem value="chapter">{otherPlace ?? STRINGS.scopeChapter}</SelectItem>
+                <SelectItem value="book">{otherBook?.name ?? STRINGS.scopeBook}</SelectItem>
               </SelectContent>
             </Select>
           </span>
@@ -450,7 +472,12 @@ function CheckingAssistantPanel() {
             <span className="tw:@sm:hidden tw:@md:inline">{STRINGS.runAiChecks}</span>
           </Button>
           <span className="tw:order-6 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xs tw:text-muted-foreground tw:@sm:order-3">
-            {state.scope === 'book' ? STRINGS.aiBookStatus : STRINGS.aiChapterStatus}
+            {otherChapter && state.scope === 'book' && otherBook
+              ? STRINGS.aiNotRunBook(otherBook.name, otherBook.verseCounts.length)
+              : undefined}
+            {otherChapter && state.scope !== 'book' ? STRINGS.aiNotRunChapter : undefined}
+            {!otherChapter &&
+              (state.scope === 'book' ? STRINGS.aiBookStatus : STRINGS.aiChapterStatus)}
           </span>
         </div>
         <div className="tw:flex tw:items-center tw:gap-2">
@@ -474,8 +501,9 @@ function CheckingAssistantPanel() {
           />
           <Tile
             count={lists.openMeaningCount}
+            countText={otherChapter ? STRINGS.meaningNotRun : undefined}
             label={STRINGS.meaningTile}
-            title={STRINGS.meaningTileTitle}
+            title={otherChapter ? STRINGS.meaningNotRunTitle : STRINGS.meaningTileTitle}
             isPressed={state.kindFilter === 'meaning'}
             onClick={() => toggleKind('meaning')}
             isMeaning
@@ -498,7 +526,23 @@ function CheckingAssistantPanel() {
           onClose={() => setIsSetupMessageClosed(true)}
         />
         {state.scope === 'book' && (
-          <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.bookSample}</p>
+          <p className="tw:text-xs tw:text-muted-foreground">
+            {otherChapter && otherBook
+              ? STRINGS.bookSampleOther(otherBook.name, otherChapter.chapter)
+              : STRINGS.bookSample}
+          </p>
+        )}
+        {otherPlace && state.kindFilter !== 'basic' && (
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:border-dashed tw:border-s-violet-500 tw:px-2.5 tw:py-2 tw:text-sm">
+            <Sparkles className="tw:size-4 tw:shrink-0 tw:text-violet-600" />
+            <span className="tw:min-w-0 tw:flex-1 tw:text-muted-foreground">
+              {STRINGS.aiNotRunMessage(otherPlace)}
+            </span>
+            <Button variant="outline" size="sm" aria-disabled title={STRINGS.runAiChecksTitle}>
+              <Play />
+              {STRINGS.runAiChecks}
+            </Button>
+          </div>
         )}
         {inList.map((result) => (
           <ResultCard key={result.id} store={store} result={result} />

@@ -31,6 +31,7 @@ import { useRef, useState } from 'react';
 import {
   type BiblicalTerm,
   findTerm,
+  termScript,
   type RenderingsHistoryRow,
   termsStore,
   useTermsStore,
@@ -161,9 +162,7 @@ function RenderingsHistoryDialog({
                 <tr className={rowClass(selected === -1)} onClick={() => setSelected(-1)}>
                   <TableCell>{STRINGS.now}</TableCell>
                   <TableCell>{STRINGS.you}</TableCell>
-                  <TableCell lang="hbo" dir="rtl">
-                    {term.lemma}
-                  </TableCell>
+                  <TableCell {...termScript(term)}>{term.lemma}</TableCell>
                   <TableCell>{pendingRenderings}</TableCell>
                   <TableCell className="tw:min-w-56">
                     <Input
@@ -186,9 +185,7 @@ function RenderingsHistoryDialog({
                 >
                   <TableCell className="tw:tabular-nums">{row.date}</TableCell>
                   <TableCell>{row.user}</TableCell>
-                  <TableCell lang="hbo" dir="rtl">
-                    {term.lemma}
-                  </TableCell>
+                  <TableCell {...termScript(term)}>{term.lemma}</TableCell>
                   <TableCell>{row.renderings}</TableCell>
                   <TableCell className="tw:whitespace-normal">{row.why}</TableCell>
                 </tr>
@@ -299,7 +296,7 @@ function EditRenderingsContent({
       <div className="tw:grid tw:gap-1.5">
         <Label>{STRINGS.termDefinition}</Label>
         <div className="tw:rounded tw:border tw:bg-muted/40 tw:p-2 tw:text-sm">
-          <b lang="hbo" dir="rtl">
+          <b lang={termScript(term).lang} dir={termScript(term).dir}>
             {term.lemma}
           </b>{' '}
           ({term.transliteration}) — {term.gloss}. {term.definition}

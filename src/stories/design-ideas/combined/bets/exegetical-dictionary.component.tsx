@@ -26,18 +26,25 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
-import { verseRef } from '../combined-text.data';
+import { useDraftVerses } from '../combined-draft-verses';
 import {
+  type ChapterKey,
+  chapterName,
   chapterOccurrences,
+  chapterVerseRef,
+  entryScript,
+  isSameChapter,
   LEXICON,
-  SOURCE_VERSES,
+  sourceChapter,
+  sourceVerse,
   wordAt,
   type WordLocation,
-} from './exegetical-hebrew.data';
+} from './exegetical-chapters';
 import { HighlightPanel } from '../combined-highlight-panel.component';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
 import {
   entryWordsInVerse,
+  highlightChapter,
   OccurrenceList,
   occurrencesCardId,
   occurrencesHighlight,
@@ -54,10 +61,10 @@ import {
 } from './exegetical-store';
 
 const STRINGS = {
-  wordsInVerse: (verse: number) => `Words in ${verseRef(verse)}`,
+  wordsInVerse: (reference: string) => `Words in ${reference}`,
   empty: 'Click a word in the Source Language Tools to see its entry.',
   untagged: (reference: string) =>
-    `${reference} has no tagged words in this sample. Genesis 1:1–5, 21 and 26–27 are tagged.`,
+    `${reference} has no tagged words in this sample. Genesis 1:1–5, 21 and 26–27, Exodus 1 and John 1 are tagged.`,
   noEntry: (gloss: string) => `(“${gloss}”) is a small word with no dictionary entry.`,
   senses: 'Senses',
   allSenses: 'All senses',
@@ -65,8 +72,8 @@ const STRINGS = {
   thisVerse: 'This verse',
   possibleHere: 'Possible here',
   senseTitle: 'Highlight this sense’s occurrences in the project text',
-  occurrenceCounts: (inChapter: number, elsewhere: number) =>
-    `${inChapter} in Genesis 1 · ${elsewhere} elsewhere`,
+  occurrenceCounts: (chapter: string, inChapter: number, elsewhere: number) =>
+    `${inChapter} in ${chapter} · ${elsewhere} elsewhere`,
   sampleNote: 'Sample entries, simplified for this design.',
   viewOptions: 'View options',
   showWordsAs: 'Show words as',
@@ -74,7 +81,24 @@ const STRINGS = {
   nextWord: 'Next word',
   atFirstWord: 'This is the verse’s first word',
   atLastWord: 'This is the verse’s last word',
+  noTaggedWords: 'No tagged words in this verse',
 };
+
+/** A verse of a chapter. */
+type VerseKey = ChapterKey & { verse: number };
+
+const isSameVerse = (a: VerseKey, b: VerseKey) => isSameChapter(a, b) && a.verse === b.verse;
+
+/**
+ * The editor's chapter, its current verse and its draft: a sense's occurrences are highlighted in
+ * the chapter the editor shows.
+ */
+function useEditorChapter() {
+  const { location } = useCombinedEditor();
+  const { book, chapter, verse } = location;
+  const verses = useDraftVerses(book, chapter);
+  return { chapter: { book, chapter }, here: { book, chapter, verse }, verses };
+}
 
 /** Keeps arrow keys in the toggle rather than letting the menu move its highlight. */
 function keepKeysInGroup(event: KeyboardEvent) {
@@ -185,15 +209,25 @@ function WordStepButton({
  * scrollbar hidden: the arrows beside it step through the words). The selected word is kept in view
  * however it changes.
  */
-function VerseWords({ selected }: { selected: WordLocation }) {
+function VerseWords({
+  shownVerse,
+  selected,
+}: {
+  /** The editor's current verse. */
+  shownVerse: VerseKey;
+  /** The word whose entry shows; none of the row's is selected when it is in another verse. */
+  selected: WordLocation | undefined;
+}) {
   const script = useWordScript();
-  const verse = SOURCE_VERSES.find((candidate) => candidate.verse === selected.verse);
-  const selectedLemmaId = verse?.words[selected.index]?.lemmaId;
-  const firsts = entryWordsInVerse(selected.verse);
-  const selectedPosition = firsts.findIndex(
-    ({ index }) => verse?.words[index]?.lemmaId === selectedLemmaId,
-  );
-  const isRtl = script !== 'transliteration';
+  const verse = sourceVerse(shownVerse);
+  const selectedLemmaId =
+    selected && isSameVerse(selected, shownVerse) ? wordAt(selected)?.lemmaId : undefined;
+  const firsts = entryWordsInVerse(shownVerse);
+  const selectedPosition = selectedLemmaId
+    ? firsts.findIndex(({ index }) => verse?.words[index]?.lemmaId === selectedLemmaId)
+    : -1;
+  const isGreek = sourceChapter(shownVerse)?.language === 'grc';
+  const isRtl = script !== 'transliteration' && !isGreek;
 
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
@@ -204,7 +238,7 @@ function VerseWords({ selected }: { selected: WordLocation }) {
     const row = rowRef.current;
     const button = selectedButton();
     if (row && button) scrollWordIntoView(row, button, 'smooth');
-  }, [selected.verse, selected.index, script]);
+  }, [selectedLemmaId, shownVerse.book, shownVerse.chapter, shownVerse.verse, script]);
   // Hidden case: while the tab is hidden the row has no width, so the scroll above does nothing.
   // The row's size changes when the tab shows again (and when the column is resized), and the
   // selected word is brought into view then.
@@ -219,7 +253,6 @@ function VerseWords({ selected }: { selected: WordLocation }) {
     return () => observer.disconnect();
   }, []);
 
-  if (!verse) return undefined;
   const step = (by: number) => {
     // From a small word without an entry (position -1), Next goes to the first word.
     const target = firsts[selectedPosition + by];
@@ -227,10 +260,16 @@ function VerseWords({ selected }: { selected: WordLocation }) {
   };
   const isFirst = selectedPosition <= 0;
   const isLast = selectedPosition === firsts.length - 1;
+  let previousDisabledReason = isFirst ? STRINGS.atFirstWord : undefined;
+  let nextDisabledReason = isLast ? STRINGS.atLastWord : undefined;
+  if (firsts.length === 0) {
+    previousDisabledReason = STRINGS.noTaggedWords;
+    nextDisabledReason = STRINGS.noTaggedWords;
+  }
   const previous = (
     <WordStepButton
       label={STRINGS.previousWord}
-      disabledReason={isFirst ? STRINGS.atFirstWord : undefined}
+      disabledReason={previousDisabledReason}
       onClick={() => step(-1)}
     >
       {isRtl ? <ChevronRight /> : <ChevronLeft />}
@@ -239,7 +278,7 @@ function VerseWords({ selected }: { selected: WordLocation }) {
   const next = (
     <WordStepButton
       label={STRINGS.nextWord}
-      disabledReason={isLast ? STRINGS.atLastWord : undefined}
+      disabledReason={nextDisabledReason}
       onClick={() => step(1)}
     >
       {isRtl ? <ChevronLeft /> : <ChevronRight />}
@@ -249,7 +288,7 @@ function VerseWords({ selected }: { selected: WordLocation }) {
     <div className="tw:shrink-0 tw:space-y-1.5 tw:border-b tw:px-3 tw:py-2">
       <div className="tw:flex tw:items-center tw:justify-between tw:gap-2">
         <div className="tw:text-xs tw:text-muted-foreground">
-          {STRINGS.wordsInVerse(verse.verse)}
+          {STRINGS.wordsInVerse(chapterVerseRef(shownVerse, shownVerse.verse))}
         </div>
         <DictionaryViewOptionsMenu />
       </div>
@@ -262,8 +301,13 @@ function VerseWords({ selected }: { selected: WordLocation }) {
           data-word-row
           className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-nowrap tw:gap-1 tw:overflow-x-auto tw:[scrollbar-width:none] tw:[&::-webkit-scrollbar]:hidden"
         >
+          {firsts.length === 0 && (
+            <span className="tw:py-1 tw:text-xs tw:text-muted-foreground">
+              {STRINGS.noTaggedWords}
+            </span>
+          )}
           {firsts.map(({ index }) => {
-            const lemmaId = verse.words[index]?.lemmaId;
+            const lemmaId = verse?.words[index]?.lemmaId;
             if (!lemmaId) return undefined;
             return (
               <Button
@@ -273,10 +317,10 @@ function VerseWords({ selected }: { selected: WordLocation }) {
                 title={`${script === 'transliteration' ? LEXICON[lemmaId].lemma : LEXICON[lemmaId].transliteration} — ${LEXICON[lemmaId].senses[0].gloss}`}
                 aria-pressed={lemmaId === selectedLemmaId}
                 className={`tw:h-auto tw:min-h-7 tw:shrink-0 tw:gap-1.5 tw:px-2 tw:py-0.5 ${lemmaId === selectedLemmaId ? 'tw:bg-primary/20 tw:hover:bg-primary/20' : ''}`}
-                onClick={() => selectWord({ verse: verse.verse, index })}
+                onClick={() => selectWord({ ...shownVerse, index })}
               >
                 {script !== 'transliteration' && (
-                  <span lang="he" className="tw:font-serif tw:text-base">
+                  <span lang={entryScript(lemmaId).lang} className="tw:font-serif tw:text-base">
                     {LEXICON[lemmaId].lemma}
                   </span>
                 )}
@@ -303,18 +347,26 @@ function SenseCard({
 }: {
   lemmaId: string;
   sense: number;
-  verse: number;
+  /** The editor's current verse. */
+  verse: VerseKey;
   isNumbered: boolean;
 }) {
-  const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
+  const { highlight, showHighlight, showProjectText } = useCombinedEditor();
+  const { chapter, verses } = useEditorChapter();
   const cardId = occurrencesCardId(lemmaId, sense);
   const selection = useCardSelection('exegetical', cardId);
   const data = LEXICON[lemmaId].senses[sense - 1];
-  const isInVerse = chapterOccurrences(lemmaId, sense).some(
-    (occurrence) => occurrence.verse === verse,
-  );
-  const possibleHere = data.alsoReadIn?.verse === verse ? data.alsoReadIn.note : undefined;
-  const inChapterCount = chapterOccurrences(lemmaId, sense).length;
+  const occurrences = chapterOccurrences(lemmaId, sense);
+  const inChapterCount = occurrences.filter((occurrence) =>
+    isSameChapter(occurrence, chapter),
+  ).length;
+  const isInVerse = occurrences.some((occurrence) => isSameVerse(occurrence, verse));
+  // The "possible here" notes are written for Genesis 1's verses.
+  const possibleHere =
+    isSameChapter(verse, { book: 'GEN', chapter: 1 }) && data.alsoReadIn?.verse === verse.verse
+      ? data.alsoReadIn.note
+      : undefined;
+  const elsewhereCount = occurrences.length - inChapterCount + (data.elsewhere?.length ?? 0);
   return (
     <button
       type="button"
@@ -322,7 +374,7 @@ function SenseCard({
       aria-pressed={selection === 'active'}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, sense, verses));
+        else showHighlight(occurrencesHighlight(lemmaId, sense, verses, chapter));
       }}
       className={`tw:block tw:w-full tw:rounded-xl tw:border tw:p-3 tw:text-start ${selection === 'active' ? '' : 'tw:hover:bg-muted/50'} ${cardSelectionClassName(selection)}`}
     >
@@ -344,7 +396,7 @@ function SenseCard({
             </Badge>
           ))}
           <span className="tw:ms-auto tw:text-xs tw:text-muted-foreground">
-            {STRINGS.occurrenceCounts(inChapterCount, data.elsewhere?.length ?? 0)}
+            {STRINGS.occurrenceCounts(chapterName(chapter), inChapterCount, elsewhereCount)}
           </span>
         </div>
       </div>
@@ -353,7 +405,8 @@ function SenseCard({
 }
 
 function AllSensesButton({ lemmaId }: { lemmaId: string }) {
-  const { verses, highlight, showHighlight, showProjectText } = useCombinedEditor();
+  const { highlight, showHighlight, showProjectText } = useCombinedEditor();
+  const { chapter, verses } = useEditorChapter();
   const cardId = occurrencesCardId(lemmaId, undefined);
   const selection = useCardSelection('exegetical', cardId);
   return (
@@ -365,7 +418,7 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
       className={`tw:h-7 ${cardSelectionClassName(selection)}`}
       onClick={() => {
         if (highlight?.owner === 'exegetical' && highlight.cardId === cardId) showProjectText();
-        else showHighlight(occurrencesHighlight(lemmaId, undefined, verses));
+        else showHighlight(occurrencesHighlight(lemmaId, undefined, verses, chapter));
       }}
     >
       <ListTree className="tw:size-4" />
@@ -374,15 +427,16 @@ function AllSensesButton({ lemmaId }: { lemmaId: string }) {
   );
 }
 
-function Entry({ lemmaId, verse }: { lemmaId: string; verse: number }) {
+function Entry({ lemmaId, verse }: { lemmaId: string; verse: VerseKey }) {
   const entry = LEXICON[lemmaId];
   const script = useWordScript();
+  const { lang, dir } = entryScript(lemmaId);
   return (
     <div className="tw:space-y-3">
       <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-2">
         <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-2">
           {script !== 'transliteration' && (
-            <span dir="rtl" lang="he" className="tw:font-serif tw:text-2xl">
+            <span dir={dir} lang={lang} className="tw:font-serif tw:text-2xl">
               {entry.lemma}
             </span>
           )}
@@ -426,19 +480,20 @@ function Message({ children }: { children: ReactNode }) {
 }
 
 function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
-  const { location } = useCombinedEditor();
+  const { here } = useEditorChapter();
   const word = wordAt(selected);
-  if (!selected && SOURCE_VERSES.every((verse) => verse.verse !== location.verse))
-    return (
-      <Message>
-        {STRINGS.untagged(`${location.book} ${location.chapter}:${location.verse}`)}
-      </Message>
-    );
+  if (!selected && !sourceVerse(here))
+    return <Message>{STRINGS.untagged(chapterVerseRef(here, here.verse))}</Message>;
   if (!selected || !word) return <Message>{STRINGS.empty}</Message>;
-  if (word.lemmaId) return <Entry lemmaId={word.lemmaId} verse={selected.verse} />;
+  if (word.lemmaId) return <Entry lemmaId={word.lemmaId} verse={here} />;
+  const script = sourceChapter(selected)?.language === 'grc' ? 'grc' : 'hbo';
   return (
     <Message>
-      <span dir="rtl" lang="he" className="tw:font-serif tw:text-base tw:text-foreground">
+      <span
+        dir={script === 'grc' ? 'ltr' : 'rtl'}
+        lang={script}
+        className="tw:font-serif tw:text-base tw:text-foreground"
+      >
         {word.text}
       </span>{' '}
       {STRINGS.noEntry(word.gloss)}
@@ -449,7 +504,8 @@ function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
 export function ExegeticalDictionaryPanel() {
   const { selectedWord } = useExegeticalState();
   useFollowEditorVerse();
-  const { highlight, showProjectText, showHighlight, verses, lastCardIds } = useCombinedEditor();
+  const { highlight, showProjectText, showHighlight, lastCardIds } = useCombinedEditor();
+  const { chapter, here, verses } = useEditorChapter();
   // Alt+↓ and Alt+↑ highlight the next or previous sense of the entry, from the last one
   // highlighted; the bar's buttons step a sense's occurrences.
   // React refs start as null until the element mounts.
@@ -467,7 +523,8 @@ export function ExegeticalDictionaryPanel() {
       const last = lastCardId ? parseOccurrencesCardId(lastCardId) : undefined;
       const at = last?.lemmaId === lemmaId && last.sense !== undefined ? last.sense - 1 : -1;
       const index = steppedIndex(at, by, LEXICON[lemmaId].senses.length);
-      if (index !== undefined) showHighlight(occurrencesHighlight(lemmaId, index + 1, verses));
+      if (index !== undefined)
+        showHighlight(occurrencesHighlight(lemmaId, index + 1, verses, chapter));
     },
   );
   // The occurrences the project text highlights, listed in a panel beside it.
@@ -481,9 +538,16 @@ export function ExegeticalDictionaryPanel() {
   useEffect(() => {
     if (listedLemmaId && listedLemmaId !== lemmaId) showProjectText();
   }, [lemmaId, listedLemmaId, showProjectText]);
+  // Moving to another chapter with the occurrences listed lists them in that chapter instead.
+  const listedChapter = listed && highlight ? highlightChapter(highlight) : undefined;
+  const isListedElsewhere = !!listed && !isSameChapter(listedChapter, chapter);
+  useEffect(() => {
+    if (isListedElsewhere && listed)
+      showHighlight(occurrencesHighlight(listed.lemmaId, listed.sense, verses, chapter));
+  }, [isListedElsewhere, listed, verses, chapter, showHighlight]);
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
-      {selectedWord && <VerseWords selected={selectedWord} />}
+      <VerseWords shownVerse={here} selected={selectedWord} />
       <div ref={entryRef} className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-3">
         <SelectedWord selected={selectedWord} />
       </div>
@@ -492,7 +556,11 @@ export function ExegeticalDictionaryPanel() {
           title={occurrencesTitle(listed.lemmaId, listed.sense)}
           onClose={showProjectText}
         >
-          <OccurrenceList lemmaId={listed.lemmaId} sense={listed.sense} />
+          <OccurrenceList
+            lemmaId={listed.lemmaId}
+            sense={listed.sense}
+            chapter={listedChapter ?? chapter}
+          />
         </HighlightPanel>
       )}
     </div>

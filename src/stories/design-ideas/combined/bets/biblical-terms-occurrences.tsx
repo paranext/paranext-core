@@ -22,14 +22,18 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
 import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
-import { COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import { COMBINED_CHAPTER } from '../combined-text.data';
+import { useDraftVerses } from '../combined-draft-verses';
 import {
   BIBLICAL_TERMS_OWNER,
   type BiblicalTerm,
   findRenderings,
   findTerm,
+  isGenesisTerm,
   openVerseComments,
+  termChapter,
   termOccurrences,
+  termScript,
   termsStore,
   type TermsSnapshot,
   useTermsStore,
@@ -92,7 +96,7 @@ export function TermTitle({ termId }: { termId: string }) {
   return (
     // Narrow, the gloss wraps below the term.
     <span className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-x-2">
-      <span lang="hbo" dir="rtl" className="tw:font-semibold">
+      <span lang={termScript(term).lang} dir={termScript(term).dir} className="tw:font-semibold">
         {term.lemma}
       </span>
       <span className="tw:font-normal tw:text-muted-foreground">{term.gloss}</span>
@@ -246,9 +250,15 @@ export function BiblicalTermOccurrences({
    */
   canDrillIn?: boolean;
 }) {
-  const { verses, highlight, showProjectText, selectHighlightMatch } = useCombinedEditor();
+  const { highlight, showProjectText, selectHighlightMatch } = useCombinedEditor();
   const snap = useTermsStore();
   const term = findTerm(termId);
+  // The term's chapter, and its draft.
+  const chapter = term ? termChapter(term) : { book: '', chapter: 0 };
+  const verses = useDraftVerses(chapter.book, chapter.chapter);
+  const verseRef = (verse: number) => `${chapter.book} ${chapter.chapter}:${verse}`;
+  // Comments in this sketch are on Genesis 1 only.
+  const hasComments = !!term && isGenesisTerm(term);
   const [localIndex, setLocalIndex] = useState(0);
   const commentSummaries = useCommentSummaries();
   // The words selected in the verse that was right-clicked, for its new note.
@@ -339,7 +349,9 @@ export function BiblicalTermOccurrences({
               statusIcon = <CircleX className="tw:size-4 tw:text-destructive" />;
             if (status === 'denied')
               statusIcon = <Ban className="tw:size-4 tw:text-muted-foreground" />;
-            const threadCount = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse).length;
+            const threadCount = hasComments
+              ? threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse).length
+              : 0;
             const renderingInVerse = findRenderings(text, renderings)[0];
             return (
               <ContextMenu key={`${verse}:${occurrence.start ?? 'verse'}`}>
@@ -432,6 +444,7 @@ export function BiblicalTermOccurrences({
                 </ContextMenuTrigger>
                 <ContextMenuContent>
                   <ContextMenuItem
+                    disabled={!hasComments}
                     onSelect={() =>
                       requestComments({
                         kind: 'new',

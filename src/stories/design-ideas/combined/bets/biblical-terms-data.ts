@@ -13,11 +13,15 @@ import {
   requestComments,
   threadsOnVerse,
 } from '../combined-comments.store';
-import { COMBINED_CHAPTER } from '../combined-text.data';
+import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
+import { EXODUS_1_TERMS, JOHN_1_TERMS } from './biblical-terms-other-chapters.data';
 
 export type BiblicalTerm = {
   id: string;
-  /** The Hebrew lemma, shown right to left. */
+  /** The chapter whose terms it is in, when not Genesis 1 (Exodus 1, John 1). */
+  book?: string;
+  chapter?: number;
+  /** The Hebrew lemma, shown right to left, or the Greek lemma, left to right. */
   lemma: string;
   /** The lemma in Latin letters. */
   transliteration: string;
@@ -25,7 +29,7 @@ export type BiblicalTerm = {
   /** What Edit renderings shows after the gloss. */
   definition: string;
   category: string;
-  /** Verses of Genesis 1 where the source text has the term. */
+  /** Verses of its chapter where the source text has the term. */
   verses: readonly number[];
   /** Renderings when the story starts. Each is matched as whole words, case ignored. */
   renderings: readonly string[];
@@ -241,9 +245,38 @@ export const COMPARATIVE_TEXTS: readonly ComparativeText[] = [
 
 export const BIBLICAL_TERMS_OWNER: BetId = 'biblicalTerms';
 
+/** Every chapter's terms. */
+const ALL_TERMS: readonly BiblicalTerm[] = [...BIBLICAL_TERMS, ...EXODUS_1_TERMS, ...JOHN_1_TERMS];
+
 export function findTerm(termId: string): BiblicalTerm | undefined {
-  return BIBLICAL_TERMS.find((term) => term.id === termId);
+  return ALL_TERMS.find((term) => term.id === termId);
 }
+
+/** The chapter a term is in. */
+export const termChapter = (term: BiblicalTerm) => ({
+  book: term.book ?? COMBINED_BOOK,
+  chapter: term.chapter ?? COMBINED_CHAPTER,
+});
+
+/** Whether a term is Genesis 1's, the only chapter with comments in this sketch. */
+export const isGenesisTerm = (term: BiblicalTerm) => {
+  const { book, chapter } = termChapter(term);
+  return book === COMBINED_BOOK && chapter === COMBINED_CHAPTER;
+};
+
+/** The terms of a chapter; none for a chapter with no sample terms. */
+export function termsInChapter(book: string, chapter: number): readonly BiblicalTerm[] {
+  return ALL_TERMS.filter((term) => {
+    const where = termChapter(term);
+    return where.book === book && where.chapter === chapter;
+  });
+}
+
+/** The `lang` and `dir` to write a term's lemma with: Greek left to right, Hebrew right to left. */
+export const termScript = (term: BiblicalTerm | undefined): { lang: string; dir: 'ltr' | 'rtl' } =>
+  term && termChapter(term).book === 'JHN'
+    ? { lang: 'grc', dir: 'ltr' }
+    : { lang: 'hbo', dir: 'rtl' };
 
 // #region matching
 
@@ -336,8 +369,8 @@ export type TermsSnapshot = TermsState & {
 
 function initialState(): TermsState {
   return {
-    renderings: Object.fromEntries(BIBLICAL_TERMS.map((term) => [term.id, term.renderings])),
-    guessedTermIds: BIBLICAL_TERMS.filter((term) => term.isGuessed).map((term) => term.id),
+    renderings: Object.fromEntries(ALL_TERMS.map((term) => [term.id, term.renderings])),
+    guessedTermIds: ALL_TERMS.filter((term) => term.isGuessed).map((term) => term.id),
     denied: [],
     descriptions: {},
     history: SAMPLE_HISTORY,

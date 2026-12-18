@@ -608,7 +608,8 @@ function useRestoreActions(
       : undefined;
   const [primary, other] =
     scope === 'chapter' ? [chapterAction, bookAction] : [bookAction, chapterAction];
-  const others = [other, undoAction, otherBooksAction].filter(
+  // A translator restores only what the tab shows: the chapter, or the book, not the other one.
+  const others = [role === 'translator' ? undefined : other, undoAction, otherBooksAction].filter(
     (action): action is RestoreAction => !!action,
   );
   return { primary, others };
@@ -1081,6 +1082,8 @@ function UndoChangePopover({
 }) {
   const undo = useUndoChange()(version, verseRef);
   const diff = sideBySideDiff(undo.before, undo.now);
+  // The popover is portalled out of the text, so it applies the break the text applies itself.
+  const { breakClass } = useDiffTextDisplay();
   const open = (event: KeyboardEvent<HTMLSpanElement>) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
@@ -1106,7 +1109,7 @@ function UndoChangePopover({
       >
         <p className="tw:font-semibold">{undo.reference}</p>
         {/* The earlier wording and the wording now side by side, each marking what only it has. */}
-        <div className="tw:grid tw:grid-cols-2 tw:gap-3">
+        <div className={`tw:grid tw:grid-cols-2 tw:gap-3 ${breakClass}`}>
           <div className="tw:min-w-0">
             <p className="tw:text-xs tw:font-medium tw:text-muted-foreground">
               {STRINGS.beforeThisVersion}
@@ -1165,7 +1168,7 @@ function ChapterText({
           <span
             data-ref={`${chapter}:${row.verse}`}
             className={`tw:scroll-mt-4 ${hasText ? '' : 'tw:me-3'} ${
-              isSelected ? 'tw:rounded-sm tw:bg-primary/10 tw:ring-2 tw:ring-primary' : ''
+              isSelected ? 'tw:rounded-sm tw:ring-2 tw:ring-primary' : ''
             }`}
           >
             {/* Every verse shows its number, so the text reads the same with unchanged verses hidden. */}
@@ -1372,7 +1375,7 @@ function SideBySideChapter({
             <div
               data-ref={`${chapter}:${row.verse}`}
               className={`${SIDE_BY_SIDE_ROW_CLASS_NAME} tw:scroll-mt-4 tw:rounded-sm ${
-                row.verse === selectedVerse ? 'tw:bg-primary/10 tw:ring-2 tw:ring-primary' : ''
+                row.verse === selectedVerse ? 'tw:ring-2 tw:ring-primary' : ''
               }`}
             >
               <sup className="tw:pt-3 tw:text-xs tw:text-muted-foreground">{row.verse}</sup>

@@ -23,6 +23,7 @@ import { History, Info, RotateCcw, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { COMBINED_BOOK_NAME } from '../combined-text.data';
 import { useRole } from '../combined-design-options';
+import { useDiffTextDisplay } from '../combined-diff-style';
 import { useCombinedEditor } from '../combined-editor.context';
 import {
   type BookChange,
@@ -300,6 +301,8 @@ function bookName(book: string) {
 
 /** Verses side by side: now on the left, after the action on the right. */
 function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel: string }) {
+  // With invisible characters shown, a verse has no spaces left to wrap at.
+  const { breakClass } = useDiffTextDisplay();
   const grid = 'tw:grid tw:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)] tw:gap-x-3';
   const cell = (segments: Segment[], emptyText = STRINGS.noVerse) =>
     segments.length ? (
@@ -308,7 +311,7 @@ function SideBySide({ rows, rightLabel }: { rows: readonly DiffRow[]; rightLabel
       <span className="tw:text-muted-foreground">{emptyText}</span>
     );
   return (
-    <div className="tw:text-sm" role="table" aria-label={STRINGS.versesSideBySide}>
+    <div className={`tw:text-sm ${breakClass}`} role="table" aria-label={STRINGS.versesSideBySide}>
       <div className={grid} role="row">
         <span aria-hidden />
         <span className="tw:font-medium" role="columnheader">

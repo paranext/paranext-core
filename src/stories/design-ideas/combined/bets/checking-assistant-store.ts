@@ -4,13 +4,17 @@
  * editor subscribes to the same store, so an answer given in either place shows in both.
  */
 import { useMemo, useSyncExternalStore } from 'react';
+import { setOtherDraftVerse, useOtherDraftVerses } from '../combined-chapter-editing';
 import { useCombinedEditor } from '../combined-editor.context';
+import { otherDraftedChapter } from '../combined-text.data';
 import {
   ALL_RESULTS,
   type BasicCheckId,
   type CheckingResult,
   type ConfigureSectionId,
   INITIAL_ENABLED_CHECKS,
+  OTHER_CHAPTER_FINDINGS,
+  resultPlace,
   SETUP_ISSUES,
 } from './checking-assistant-results.data';
 
@@ -192,6 +196,28 @@ export function currentResults(verses: readonly string[], state: CheckingState):
   });
 }
 
+/**
+ * What the Basic checks find in a drafted chapter other than Genesis 1 (`verses`, its text as
+ * edited), before the tiles' filter. The AI checks have not run there, so it has no questions.
+ */
+export function otherChapterResults(
+  book: string,
+  chapter: number,
+  verses: readonly string[],
+  state: CheckingState,
+): CheckingResult[] {
+  const waiting = waitingChecks(state);
+  return OTHER_CHAPTER_FINDINGS.filter(
+    (finding) =>
+      finding.place?.book === book &&
+      finding.place.chapter === chapter &&
+      state.enabledChecks.includes(finding.check) &&
+      !waiting.includes(finding.check) &&
+      !state.allowed.includes(finding.allow.key) &&
+      finding.isFoundIn(verses[finding.verse - 1] ?? ''),
+  );
+}
+
 export type CheckingLists = {
   /** Every result found, before the tiles' filter. */
   all: CheckingResult[];
@@ -201,12 +227,53 @@ export type CheckingLists = {
   openMeaningCount: number;
 };
 
-/** The tab's lists, in reading order. */
+/**
+ * The drafted chapter other than Genesis 1 the editor shows (Exodus 1, John 1), with its text as
+ * edited; undefined in Genesis 1 and in chapters with no draft.
+ */
+export function useOtherCheckedChapter() {
+  const { location } = useCombinedEditor();
+  const draft = otherDraftedChapter(location.book, location.chapter);
+  const verses = useOtherDraftVerses(location.book, location.chapter, draft?.verses);
+  return useMemo(
+    () => (verses ? { book: location.book, chapter: location.chapter, verses } : undefined),
+    [location.book, location.chapter, verses],
+  );
+}
+
+/** A result's verse text, and how to change it, in whichever chapter the result is in. */
+export function useResultVerse(result: CheckingResult | undefined) {
+  const { verses, setVerseText } = useCombinedEditor();
+  const place = result ? resultPlace(result) : undefined;
+  const otherDraft = place ? otherDraftedChapter(place.book, place.chapter) : undefined;
+  const otherVerses = useOtherDraftVerses(
+    place?.book ?? '',
+    place?.chapter ?? 0,
+    otherDraft?.verses,
+  );
+  const verse = result?.verse ?? 0;
+  return {
+    text: (place ? otherVerses : verses)?.[verse - 1] ?? '',
+    setText: (atVerse: number, text: string) => {
+      if (place) setOtherDraftVerse(place.book, place.chapter, atVerse, text);
+      else setVerseText(atVerse, text);
+    },
+  };
+}
+
+/**
+ * The tab's lists, in reading order, for the chapter the editor shows: Exodus 1 and John 1 have
+ * their own Basic results (the AI checks have not run there); every other chapter shows Genesis
+ * 1's.
+ */
 export function useCheckingLists(store: CheckingStore): CheckingLists {
   const { verses } = useCombinedEditor();
   const state = useCheckingState(store);
+  const other = useOtherCheckedChapter();
   return useMemo(() => {
-    const all = currentResults(verses, state);
+    const all = other
+      ? otherChapterResults(other.book, other.chapter, other.verses, state)
+      : currentResults(verses, state);
     const shown = all.filter(
       (result) => state.kindFilter === 'all' || result.kind === state.kindFilter,
     );
@@ -218,5 +285,5 @@ export function useCheckingLists(store: CheckingStore): CheckingLists {
       openBasicCount: countOpen('basic'),
       openMeaningCount: countOpen('meaning'),
     };
-  }, [verses, state]);
+  }, [verses, state, other]);
 }

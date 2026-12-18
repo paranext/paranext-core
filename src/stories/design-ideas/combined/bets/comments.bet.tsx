@@ -61,10 +61,9 @@ import {
   type TextDecoration,
   useCardSelection,
   useCombinedEditor,
-  useSelectionCleared,
 } from '../combined-editor.context';
 import { steppedIndex, useListStepper } from '../combined-list-steps';
-import { COMBINED_BOOK } from '../combined-text.data';
+import { bookInfo, COMBINED_BOOK } from '../combined-text.data';
 import {
   ConflictSummary,
   TagIcon,
@@ -82,6 +81,7 @@ import {
   contextAt,
   DEFAULT_LANGUAGE,
   FIRST_FILTER,
+  isInChapterOf,
   isWaitingForMe,
   type ListFilter,
   listedThreads,
@@ -149,6 +149,8 @@ const STRINGS = {
   sort: 'Sort',
   comments: 'Comments',
   noMatches: 'No comments match your filter settings (in the toolbar of this window).',
+  noCommentsIn: (place: string) => `There are no comments in ${place}.`,
+  showAllBooks: 'Show comments in all books',
   waiting: (count: number) =>
     `${count} ${count === 1 ? 'comment' : 'comments'} waiting for you in other chapters`,
   waitingTooltip:
@@ -409,6 +411,11 @@ type ListView = {
   leftNew: readonly (UnsavedWork & { id: string; reference: string; onResume: () => void })[];
   /** The tab has just been shown. */
   onShown: () => void;
+  /**
+   * The current chapter ("Exodus 1") while it has no comments at all and the verses filter keeps
+   * the list to it: the list says so instead of pointing at the filters.
+   */
+  emptyChapter: string | undefined;
 };
 
 type UnsavedWork = { label: string; text: string; onSave: () => void; onCancel: () => void };
@@ -502,7 +509,6 @@ function CommentsController() {
   const [edit, setEdit] = useState<CommentEdit>();
   const [lastTagId, setLastTagId] = useState(PROJECT_TAGS[0].id);
   const [selectedElsewhereId, setSelectedElsewhereId] = useState<string>();
-  useSelectionCleared(OWNER, () => setSelectedElsewhereId(undefined));
   /** Where a request from another bet came from, until the user moves on in the list. */
   const [returnTo, setReturnTo] = useState<CommentsReturnTo>();
   /**
@@ -531,7 +537,7 @@ function CommentsController() {
   );
   const waiting = threads.filter(
     (thread) =>
-      thread.chapter !== location.chapter && isWaitingForMe(thread) && !listed.includes(thread),
+      !isInChapterOf(thread, location) && isWaitingForMe(thread) && !listed.includes(thread),
   );
   const editorCardId =
     (focus?.owner === OWNER ? focus.cardId : undefined) ??
@@ -613,6 +619,14 @@ function CommentsController() {
       current.map((thread) => (thread.id === threadId ? { ...thread, isRead } : thread)),
     );
 
+  // A thread or new comment shows only over Genesis 1, where the comments are: moving the editor
+  // to another chapter ends it, so its bar and card don't stay over that chapter's text.
+  const isOwnFocusShown = focus?.owner === OWNER;
+  const isGenesis1Shown = location.book === COMBINED_BOOK && location.chapter === 1;
+  useEffect(() => {
+    if (isOwnFocusShown && !isGenesis1Shown) showProjectText();
+  }, [isOwnFocusShown, isGenesis1Shown, showProjectText]);
+
   // A move of the editor that is not the list's own drops the list's pin.
   useEffect(() => {
     setListPin((pin) => {
@@ -629,7 +643,7 @@ function CommentsController() {
   useEffect(() => {
     if (sort !== 'verse') return;
     const first = listed.find(
-      (thread) => thread.chapter === location.chapter && thread.verse >= location.verse,
+      (thread) => isInChapterOf(thread, location) && thread.verse >= location.verse,
     );
     if (!first) return;
     listElement.current
@@ -1115,7 +1129,9 @@ function CommentsController() {
       openNew(request.chapter, request.verse, request.anchorText, request.draft);
     else showVerse(request.chapter, request.verse, request.threadId, request.selectFirst);
   };
+  // The sample comments are all in Genesis; Insert comment… does nothing in another book.
   const insertAtSelection = () => {
+    if (location.book !== COMBINED_BOOK) return;
     const selection = location.chapter === 1 ? selectionInProjectText() : undefined;
     const { verse } = selection ?? location;
     const verseText = location.chapter === 1 ? (verses[verse - 1] ?? '') : '';
@@ -1150,8 +1166,10 @@ function CommentsController() {
     deleteComment,
     setRead,
   };
-  const insertAt = (target: EditorActionTarget) =>
+  const insertAt = (target: EditorActionTarget) => {
+    if (location.book !== COMBINED_BOOK) return;
     openNew(target.chapter, target.verse, target.selectedText?.trim() || undefined);
+  };
   const latest = useRef({
     handleRequest,
     insertAtSelection,
@@ -1323,6 +1341,15 @@ function CommentsController() {
       returnTo.onReturn?.();
     },
     unsavedCount,
+    emptyChapter:
+      filter.verses !== 'all' &&
+      !threads.some((thread) =>
+        filter.verses === 'book'
+          ? location.book === COMBINED_BOOK
+          : isInChapterOf(thread, location),
+      )
+        ? `${bookInfo(location.book)?.name ?? location.book}${filter.verses === 'book' ? '' : ` ${location.chapter}`}`
+        : undefined,
     unsavedOf: (thread) => {
       if (!unsavedSet.has(thread.id)) return undefined;
       if (edit?.threadId === thread.id)
@@ -1464,6 +1491,7 @@ function CommentsListPanel() {
     unsavedCount,
     unsavedOf,
     leftNew,
+    emptyChapter,
   } = view;
   const isUnsavedShown = sameFilter({ ...filter, notes: UNSAVED_NOTES }, filter);
   const isNotesFilter = (notes: NotesFilter) => sameFilter({ ...filter, notes }, filter);
@@ -1653,9 +1681,18 @@ function CommentsListPanel() {
             unsaved={unsavedOf(thread)}
           />
         ))}
-        {listed.length === 0 && !(isUnsavedShown && leftNew.length > 0) && (
-          <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noMatches}</p>
-        )}
+        {listed.length === 0 &&
+          !(isUnsavedShown && leftNew.length > 0) &&
+          (emptyChapter && !isUnsavedShown ? (
+            <div className="tw:space-y-2 tw:p-4 tw:text-sm tw:text-muted-foreground">
+              <p>{STRINGS.noCommentsIn(emptyChapter)}</p>
+              <Button variant="outline" size="sm" onClick={() => applyFilter({ verses: 'all' })}>
+                {STRINGS.showAllBooks}
+              </Button>
+            </div>
+          ) : (
+            <p className="tw:p-4 tw:text-sm tw:text-muted-foreground">{STRINGS.noMatches}</p>
+          ))}
       </div>
       {returnTo && (
         <div className="tw:shrink-0 tw:border-t tw:p-2">

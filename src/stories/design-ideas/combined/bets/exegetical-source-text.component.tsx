@@ -1,9 +1,10 @@
 /**
- * Column 1 of the Exegetical research bet: the Source Language Tools, above Model text. The Hebrew
- * of Genesis 1 beside the Berean Standard Bible clause by clause, each word coloured and lined by
- * its role in the clause (the side-by-side view), or word by word with a gloss under each word (the
- * inline view, chosen from View options). Clicking a word, in the Hebrew or in the English, opens
- * its entry in the Dictionary tab.
+ * Column 1 of the Exegetical research bet: the Source Language Tools, above Model text. The source
+ * text of the editor's chapter (the Hebrew of Genesis 1 or Exodus 1, the Greek of John 1) beside an
+ * English translation clause by clause, each word coloured and lined by its role in the clause
+ * where the sample has an analysis (the side-by-side view), or word by word with a gloss under each
+ * word (the inline view, chosen from View options). Clicking a word, in the source or in the
+ * English, opens its entry in the Dictionary tab.
  */
 import {
   Button,
@@ -27,12 +28,6 @@ import {
 import { ChevronDown, EllipsisVertical, X } from 'lucide-react';
 import { Fragment, type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import {
-  COMBINED_BOOK,
-  COMBINED_BOOK_NAME,
-  COMBINED_CHAPTER,
-  verseRef,
-} from '../combined-text.data';
-import {
   type Clause,
   clausesOf,
   ROLE_CSS,
@@ -42,13 +37,18 @@ import {
   rolesOf,
 } from './exegetical-clauses.data';
 import {
-  type HebrewWord,
+  chapterVerseRef,
+  isSameChapter,
   LEXICON,
-  SOURCE_VERSES,
+  scriptOf,
+  type SourceChapter,
+  sourceChapter,
+} from './exegetical-chapters';
+import {
+  type HebrewWord,
   type SourceVerse,
   splitByPhrases,
   type TextRun,
-  type WordLocation,
 } from './exegetical-hebrew.data';
 import { selectWord, useExegeticalState, useFollowEditorVerse } from './exegetical-store';
 import { useCombinedEditor } from '../combined-editor.context';
@@ -59,16 +59,16 @@ const STRINGS = {
   sourceLabel: 'Greek, Hebrew or Aramaic only',
   both: 'Both',
   bothLabel: 'Greek, Hebrew or Aramaic and the Enhanced Resource',
-  english: 'BSB+',
-  englishLabel: 'BSB+ only',
+  englishLabel: (label: string) => `${label} only`,
   chooseTexts: 'Choose texts',
   sourceTextHeading: 'Greek, Hebrew or Aramaic text',
-  maculaHebrew: 'MACULA Hebrew',
+  macula: (chapter: SourceChapter) =>
+    chapter.language === 'grc' ? 'MACULA Greek (SBLGNT)' : 'MACULA Hebrew',
   enhancedResourceHeading: 'Enhanced Resource',
-  bsb: 'BSB+ - Berean Standard Bible',
+  englishResource: ({ english }: SourceChapter) => `${english.label} - ${english.name}`,
   esv: 'ESV16UK+ - English Standard Version',
   moreResources: 'More resources…',
-  notInSketch: 'Not available in this sketch: only the BSB+ has sample data',
+  notInSketch: (label: string) => `Not available in this sketch: only the ${label} has sample data`,
   viewOptions: 'View options',
   colourByRole: 'Colour words by role',
   showLegend: 'Show legend',
@@ -81,12 +81,19 @@ const STRINGS = {
   copyrightLines: [
     'MACULA Hebrew: the Westminster Leningrad Codex with linguistic annotations, Clear Bible, CC BY 4.0.',
     'Berean Standard Bible: public domain.',
+    'MACULA Greek: the SBL Greek New Testament with linguistic annotations, Clear Bible, CC BY 4.0.',
+    'SBL Greek New Testament: © Society of Biblical Literature and Logos Bible Software.',
+    'King James Version: public domain.',
     'Semantic Dictionary of Biblical Hebrew, edited by Reinier de Blois, with the assistance of Enio R. Mueller, ©2000-2025 United Bible Societies.',
   ],
   roles: 'Roles',
   hideLegend: 'Hide legend',
   hideLegendTitle: 'Hide legend (show it again from ⋮ View options)',
-  sampleNote: 'Sample data: Genesis 1:1–5, 21 and 26–27',
+  sampleNote: (chapter: SourceChapter) =>
+    `Sample data: ${chapter.bookName} ${chapter.chapter}:${chapter.coverage}`,
+  copyrightNote: 'Sample data: Genesis 1, Exodus 1 and John 1',
+  noSourceText: (reference: string) =>
+    `No source text for ${reference} in this sketch. Genesis 1, Exodus 1 and John 1 have sample data.`,
   versesSkipped: '…',
   noEntry: 'no dictionary entry',
   wordTitle: (word: HebrewWord) => {
@@ -112,25 +119,35 @@ const SELECTED_WORD_CLASS = 'tw:bg-accent tw:text-accent-foreground tw:ring-1 tw
  * where it is).
  */
 function useOpenWord() {
-  const { goTo, activateTab } = useCombinedEditor();
-  return (location: WordLocation) => {
-    selectWord(location);
+  const { goTo, activateTab, location: editorLocation } = useCombinedEditor();
+  // The panel shows the editor's chapter, so its words are in that chapter.
+  const { book, chapter } = editorLocation;
+  return ({ verse, index }: { verse: number; index: number }) => {
+    selectWord({ book, chapter, verse, index });
     // The Dictionary tab's id, spelled out: importing it from the bet would be a circular import.
     activateTab('combined-exegetical-dictionary-tab');
-    goTo({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: location.verse });
+    goTo({ book, chapter, verse });
   };
+}
+
+/** The source text of the editor's chapter; undefined for a chapter with no sample data. */
+function useShownChapter(): SourceChapter | undefined {
+  const { location } = useCombinedEditor();
+  return sourceChapter(location);
 }
 
 function HebrewLine({
   verse,
   selectedIndex,
+  script,
 }: {
   verse: SourceVerse;
   selectedIndex: number | undefined;
+  script: { lang: string; dir: 'rtl' | 'ltr' };
 }) {
   const openWord = useOpenWord();
   return (
-    <div dir="rtl" lang="he" className="tw:flex tw:flex-wrap tw:gap-x-1 tw:gap-y-2">
+    <div dir={script.dir} lang={script.lang} className="tw:flex tw:flex-wrap tw:gap-x-1 tw:gap-y-2">
       {verse.words.map((word, index) => (
         <button
           // Words are fixed sample data; a verse can use the same word twice.
@@ -250,6 +267,7 @@ function Word({ verse, index, role, isHot, isPicked, onHover, children }: WordPr
 }
 
 type SideBySideVerseProps = {
+  chapter: SourceChapter;
   verse: SourceVerse;
   shown: Shown;
   hot: string | undefined;
@@ -258,7 +276,15 @@ type SideBySideVerseProps = {
 };
 
 /** One verse, one grid row per clause: the Hebrew, the reference, then the English. */
-function SideBySideVerse({ verse, shown, hot, pickedIndex, onHover }: SideBySideVerseProps) {
+function SideBySideVerse({
+  chapter,
+  verse,
+  shown,
+  hot,
+  pickedIndex,
+  onHover,
+}: SideBySideVerseProps) {
+  const script = scriptOf(chapter.language);
   const roles = rolesOf(verse);
   const englishRuns = splitByPhrases(
     verse.english,
@@ -294,7 +320,12 @@ function SideBySideVerse({ verse, shown, hot, pickedIndex, onHover }: SideBySide
         style={showEnglish ? undefined : { gridTemplateColumns: '1fr 2.6rem' }}
       >
         {showSource && (
-          <div dir="rtl" lang="he" className="tw:text-end tw:text-lg" style={indent}>
+          <div
+            dir={script.dir}
+            lang={script.lang}
+            className="tw:text-end tw:text-lg"
+            style={indent}
+          >
             {wordIndexes.map((index) => {
               const { text } = verse.words[index];
               return (
@@ -307,7 +338,7 @@ function SideBySideVerse({ verse, shown, hot, pickedIndex, onHover }: SideBySide
           </div>
         )}
         <div className="tw:text-center tw:font-sans tw:text-xs tw:text-muted-foreground">
-          {clauseIndex === 0 ? `${COMBINED_CHAPTER}:${verse.verse}` : ''}
+          {clauseIndex === 0 ? `${chapter.chapter}:${verse.verse}` : ''}
         </div>
         {showEnglish && (
           <div style={indent}>
@@ -334,12 +365,14 @@ function SideBySideVerse({ verse, shown, hot, pickedIndex, onHover }: SideBySide
 }
 
 function SideBySide({
+  chapter,
   shown,
   isColouredByRole,
   pickedWord,
   hot,
   onHover,
 }: {
+  chapter: SourceChapter;
   shown: Shown;
   isColouredByRole: boolean;
   pickedWord: { verse: number; index: number } | undefined;
@@ -350,18 +383,19 @@ function SideBySide({
     <div
       className={`tw:min-h-0 tw:flex-1 tw:overflow-auto tw:px-3 tw:py-2 ${isColouredByRole ? 'slt-roles' : ''}`}
     >
-      <p className="tw:mb-1 tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote}</p>
+      <p className="tw:mb-1 tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote(chapter)}</p>
       <h3 className="tw:mb-2 tw:text-center tw:font-serif tw:text-lg tw:font-semibold">
-        {COMBINED_BOOK_NAME} {COMBINED_CHAPTER}
+        {chapter.bookName} {chapter.chapter}
       </h3>
-      {SOURCE_VERSES.map((verse, position) => {
-        const isAfterGap = position > 0 && SOURCE_VERSES[position - 1].verse !== verse.verse - 1;
+      {chapter.verses.map((verse, position) => {
+        const isAfterGap = position > 0 && chapter.verses[position - 1].verse !== verse.verse - 1;
         return (
           <Fragment key={verse.verse}>
             {isAfterGap && (
               <p className="tw:text-center tw:text-muted-foreground">{STRINGS.versesSkipped}</p>
             )}
             <SideBySideVerse
+              chapter={chapter}
               verse={verse}
               shown={shown}
               hot={hot}
@@ -403,18 +437,20 @@ function Legend({ onHide }: { onHide: () => void }) {
 
 /** The inline view: each verse's Hebrew word by word with glosses, then its English. */
 function Inline({
+  chapter,
   shown,
   pickedWord,
 }: {
+  chapter: SourceChapter;
   shown: Shown;
   pickedWord: { verse: number; index: number } | undefined;
 }) {
   return (
     <div className="tw:min-h-0 tw:flex-1 tw:space-y-4 tw:overflow-y-auto tw:px-3 tw:py-3">
-      <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote}</p>
-      {SOURCE_VERSES.map((verse, position) => {
+      <p className="tw:text-xs tw:text-muted-foreground">{STRINGS.sampleNote(chapter)}</p>
+      {chapter.verses.map((verse, position) => {
         const selectedIndex = pickedWord?.verse === verse.verse ? pickedWord.index : undefined;
-        const isAfterGap = position > 0 && SOURCE_VERSES[position - 1].verse !== verse.verse - 1;
+        const isAfterGap = position > 0 && chapter.verses[position - 1].verse !== verse.verse - 1;
         return (
           <Fragment key={verse.verse}>
             {isAfterGap && (
@@ -422,9 +458,15 @@ function Inline({
             )}
             <section className="tw:space-y-1.5">
               <h4 className="tw:text-xs tw:font-medium tw:text-muted-foreground">
-                {verseRef(verse.verse)}
+                {chapterVerseRef(chapter, verse.verse)}
               </h4>
-              {shown !== 'english' && <HebrewLine verse={verse} selectedIndex={selectedIndex} />}
+              {shown !== 'english' && (
+                <HebrewLine
+                  verse={verse}
+                  selectedIndex={selectedIndex}
+                  script={scriptOf(chapter.language)}
+                />
+              )}
               {shown !== 'source' && <EnglishLine verse={verse} selectedIndex={selectedIndex} />}
             </section>
           </Fragment>
@@ -434,9 +476,9 @@ function Inline({
   );
 }
 
-function HoverStatus({ hot }: { hot: string | undefined }) {
+function HoverStatus({ chapter, hot }: { chapter: SourceChapter; hot: string | undefined }) {
   const [verseNumber, index] = hot?.split('-').map(Number) ?? [];
-  const verse = SOURCE_VERSES.find((candidate) => candidate.verse === verseNumber);
+  const verse = chapter.verses.find((candidate) => candidate.verse === verseNumber);
   const word = verse?.words[index];
   return (
     <div
@@ -460,7 +502,7 @@ export function CopyrightDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{STRINGS.copyright}</DialogTitle>
-          <DialogDescription>{STRINGS.sampleNote}</DialogDescription>
+          <DialogDescription>{STRINGS.copyrightNote}</DialogDescription>
         </DialogHeader>
         <ul className="tw:list-disc tw:space-y-2 tw:ps-5 tw:text-sm">
           {STRINGS.copyrightLines.map((line) => (
@@ -599,6 +641,12 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
   const [hot, setHot] = useState<string | undefined>(undefined);
   const { selectedWord } = useExegeticalState();
   useFollowEditorVerse();
+  const { location } = useCombinedEditor();
+  const chapter = useShownChapter();
+  // GEN 1 shows when the editor is in a chapter with no sample data, for the header's labels.
+  const labels = chapter ?? sourceChapter({ book: 'GEN', chapter: 1 });
+  const englishLabel = labels?.english.label ?? '';
+  const pickedWord = isSameChapter(selectedWord, chapter) ? selectedWord : undefined;
   const { isColouredByRole, isLegendShown, setIsLegendShown } = options;
   const isSideBySide = options.layout === 'sideBySide';
   return (
@@ -632,9 +680,9 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
           <ToggleGroupItem
             className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
             value="english"
-            aria-label={STRINGS.englishLabel}
+            aria-label={STRINGS.englishLabel(englishLabel)}
           >
-            {STRINGS.english}
+            {englishLabel}
           </ToggleGroupItem>
         </ToggleGroup>
         <DropdownMenu>
@@ -652,21 +700,25 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>{STRINGS.sourceTextHeading}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value="macula">
-              <DropdownMenuRadioItem value="macula">{STRINGS.maculaHebrew}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="macula">
+                {labels ? STRINGS.macula(labels) : ''}
+              </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             <DropdownMenuLabel>{STRINGS.enhancedResourceHeading}</DropdownMenuLabel>
-            {/* Only the BSB+ has sample data, so the other resource cannot be picked. */}
-            <DropdownMenuRadioGroup value="bsb">
-              <DropdownMenuRadioItem value="bsb">{STRINGS.bsb}</DropdownMenuRadioItem>
-              <span className="tw:block" title={STRINGS.notInSketch}>
+            {/* Only one English resource has sample data, so the other cannot be picked. */}
+            <DropdownMenuRadioGroup value="english">
+              <DropdownMenuRadioItem value="english">
+                {labels ? STRINGS.englishResource(labels) : ''}
+              </DropdownMenuRadioItem>
+              <span className="tw:block" title={STRINGS.notInSketch(englishLabel)}>
                 <DropdownMenuRadioItem value="esv" disabled>
                   {STRINGS.esv}
                 </DropdownMenuRadioItem>
               </span>
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
-            <span className="tw:block" title={STRINGS.notInSketch}>
+            <span className="tw:block" title={STRINGS.notInSketch(englishLabel)}>
               <DropdownMenuItem disabled>{STRINGS.moreResources}</DropdownMenuItem>
             </span>
           </DropdownMenuContent>
@@ -696,19 +748,26 @@ export function ExegeticalSourceTextPanel({ options, menu }: ExegeticalSourceTex
       {isSideBySide && isColouredByRole && isLegendShown && (
         <Legend onHide={() => setIsLegendShown(false)} />
       )}
-      {isSideBySide ? (
+      {!chapter && (
+        <p className="tw:px-3 tw:py-8 tw:text-center tw:text-sm tw:text-muted-foreground">
+          {STRINGS.noSourceText(`${location.book} ${location.chapter}`)}
+        </p>
+      )}
+      {chapter && isSideBySide && (
         <>
           <SideBySide
+            chapter={chapter}
             shown={shown}
             isColouredByRole={isColouredByRole}
-            pickedWord={selectedWord}
+            pickedWord={pickedWord}
             hot={hot}
             onHover={setHot}
           />
-          <HoverStatus hot={hot} />
+          <HoverStatus chapter={chapter} hot={hot} />
         </>
-      ) : (
-        <Inline shown={shown} pickedWord={selectedWord} />
+      )}
+      {chapter && !isSideBySide && (
+        <Inline chapter={chapter} shown={shown} pickedWord={pickedWord} />
       )}
     </div>
   );

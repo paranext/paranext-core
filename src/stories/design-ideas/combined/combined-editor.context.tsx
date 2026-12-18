@@ -25,7 +25,6 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -64,6 +63,8 @@ export type EditorFocus = {
   owner: BetId;
   /** The card that asked for it; it shows as selected while the focus lasts. */
   cardId: string;
+  /** The chapter the range is in, when it is not Genesis 1 (Exodus 1 and John 1 are drafted). */
+  place?: { book: string; chapter: number };
   range: VerseRange;
   marks?: readonly TextMark[];
   /** Shown as a block under the range's last verse (the Checking Assistant's question). */
@@ -167,6 +168,12 @@ export type EditorHighlight = EditorBar & {
   cardId: string;
   /** The matches, in the chapter shown in the editor (the draft of Genesis 1). */
   matches: readonly HighlightMatch[];
+  /**
+   * The drafted chapter the matches are in, when it is not Genesis 1 (Exodus 1, John 1). The
+   * project text shows the highlight only while it shows that chapter.
+   */
+  book?: string;
+  chapter?: number;
   /** The emphasised match, by its index in {@link EditorHighlight.matches}. */
   selectedMatch?: number;
   /**
@@ -285,13 +292,12 @@ type CombinedEditorState = {
    */
   followVerse: (verse: number) => void;
   /**
-   * Goes to another verse clicked in the project text, as a full navigation: what the editor shows
-   * over the text (a focus, a highlight with its list, a takeover) closes, and the bets that showed
-   * it clear their selection ({@link useSelectionCleared}). The verse already current does nothing.
+   * Goes to another verse clicked in the project text. A highlight that steps through its matches
+   * (a term's or a sense's occurrences) stays, with its list, and only its selected match is unset;
+   * anything else the editor shows over the text closes as its bar's Close does, so its tab keeps
+   * it as the last selected. The verse already current does nothing.
    */
   navigateToVerse: (verse: number) => void;
-  /** Bumped by {@link CombinedEditorState.navigateToVerse}, with the bets whose selection it ends. */
-  selectionsCleared: { count: number; owners: readonly BetId[] };
   /** Bumps when the project text should scroll to {@link CombinedEditorState.location}. */
   scrollRequest: number;
   /**
@@ -438,10 +444,6 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     },
     [isRefused],
   );
-  const [selectionsCleared, setSelectionsCleared] = useState<{
-    count: number;
-    owners: readonly BetId[];
-  }>({ count: 0, owners: [] });
   const setLocationFromTitleBar = useCallback(
     (next: EditorLocation) => {
       const { current } = locationRef;
@@ -561,12 +563,15 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** Moves the editor and the title bar to a verse of the draft, and scrolls the text there. */
-  const moveToDraftVerse = useCallback((verse: number) => {
-    const next = { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse };
-    setLocation(next);
-    setTitleBarRequest({ ...next });
-    setScrollRequest((count) => count + 1);
-  }, []);
+  const moveToDraftVerse = useCallback(
+    (verse: number, book: string = COMBINED_BOOK, chapter: number = COMBINED_CHAPTER) => {
+      const next = { book, chapter, verse };
+      setLocation(next);
+      setTitleBarRequest({ ...next });
+      setScrollRequest((count) => count + 1);
+    },
+    [],
+  );
   const showFocus = useCallback(
     (next: EditorFocus) => {
       if (isRefused(next.owner)) return;
@@ -577,12 +582,13 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       setTakeover(undefined);
       setHighlight(undefined);
       setFocus({ ...next, isAnnotationHidden: false });
-      setLocation({ book: COMBINED_BOOK, chapter: COMBINED_CHAPTER, verse: next.range.start });
-      setTitleBarRequest({
-        book: COMBINED_BOOK,
-        chapter: COMBINED_CHAPTER,
+      const at = {
+        book: next.place?.book ?? COMBINED_BOOK,
+        chapter: next.place?.chapter ?? COMBINED_CHAPTER,
         verse: next.range.start,
-      });
+      };
+      setLocation(at);
+      setTitleBarRequest(at);
     },
     [focus, takeover, highlight, remember, isRefused],
   );
@@ -614,7 +620,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       const isUpdate = highlight?.owner === next.owner && highlight.cardId === next.cardId;
       if (isUpdate && next.selectedMatch === highlight.selectedMatch) return;
       const target = next.matches[next.selectedMatch ?? 0];
-      if (target) moveToDraftVerse(target.verse);
+      if (target) moveToDraftVerse(target.verse, next.book, next.chapter);
     },
     [focus, takeover, highlight, remember, isRefused, moveToDraftVerse],
   );
@@ -623,7 +629,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       if (!highlight || isRefused(highlight.owner)) return;
       setHighlight({ ...highlight, selectedMatch: index });
       const target = index === undefined ? undefined : highlight.matches[index];
-      if (target) moveToDraftVerse(target.verse);
+      if (target) moveToDraftVerse(target.verse, highlight.book, highlight.chapter);
     },
     [highlight, isRefused, moveToDraftVerse],
   );
@@ -640,22 +646,18 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     (verse: number) => {
       if (locationRef.current.verse === verse) return;
       if (isRefused()) return;
-      const owners = [focus?.owner, takeover?.owner, highlight?.owner].filter(
-        (owner): owner is BetId => !!owner,
-      );
+      if (highlight?.stepsThroughMatches) setHighlight({ ...highlight, selectedMatch: undefined });
+      else {
+        remember(highlight);
+        setHighlight(undefined);
+      }
+      remember(focus);
+      remember(takeover);
       setFocus(undefined);
       setTakeover(undefined);
-      setHighlight(undefined);
-      setLastCardIds((ids) => {
-        if (!owners.some((owner) => owner in ids)) return ids;
-        const next = { ...ids };
-        owners.forEach((owner) => delete next[owner]);
-        return next;
-      });
-      setSelectionsCleared((current) => ({ count: current.count + 1, owners }));
       followVerse(verse);
     },
-    [focus, takeover, highlight, isRefused, followVerse],
+    [focus, takeover, highlight, remember, isRefused, followVerse],
   );
   const endFocus = useCallback(() => {
     if (!focus) return;
@@ -712,7 +714,6 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       goTo,
       followVerse,
       navigateToVerse,
-      selectionsCleared,
       scrollRequest,
       navigationLock,
       setNavigationLock,
@@ -752,7 +753,6 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       goTo,
       followVerse,
       navigateToVerse,
-      selectionsCleared,
       scrollRequest,
       navigationLock,
       setNavigationLock,
@@ -800,22 +800,6 @@ export function useCombinedEditor(): CombinedEditorState {
   const state = useContext(CombinedEditorContext);
   if (!state) throw new Error('useCombinedEditor needs a CombinedEditorProvider above it');
   return state;
-}
-
-/**
- * Calls `clear` when a click on another verse in the project text ends what `owner` showed there:
- * the bet then drops the selection it keeps of its own, such as the term its list has selected.
- */
-export function useSelectionCleared(owner: BetId, clear: () => void) {
-  const { selectionsCleared } = useCombinedEditor();
-  const latest = useRef(clear);
-  latest.current = clear;
-  const seen = useRef(selectionsCleared.count);
-  useEffect(() => {
-    if (seen.current === selectionsCleared.count) return;
-    seen.current = selectionsCleared.count;
-    if (selectionsCleared.owners.includes(owner)) latest.current();
-  }, [selectionsCleared, owner]);
 }
 
 /**

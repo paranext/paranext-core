@@ -8,6 +8,8 @@
  * "occurrences in Genesis 1" means occurrences in those verses.
  */
 
+import { nth, w, small, type WordOptions } from './exegetical-words';
+
 /** A phrase in a verse: its text, and which of its whole-word occurrences (0 = first). */
 export type VersePhrase = { text: string; nth: number };
 
@@ -47,30 +49,6 @@ export type LexicalEntry = {
   partOfSpeech: string;
   senses: readonly Sense[];
 };
-
-type WordOptions = { sense?: number; en?: string | VersePhrase; draft?: string | VersePhrase };
-
-const phrase = (value: string | VersePhrase | undefined): VersePhrase | undefined =>
-  typeof value === 'string' ? { text: value, nth: 0 } : value;
-
-/** A word with a dictionary entry. */
-function w(text: string, lemmaId: string, gloss: string, options: WordOptions = {}): HebrewWord {
-  return {
-    text,
-    lemmaId,
-    gloss,
-    sense: options.sense ?? 1,
-    english: phrase(options.en),
-    draft: phrase(options.draft),
-  };
-}
-
-/** A small word with no dictionary entry. */
-function small(text: string, gloss: string, en?: string | VersePhrase): HebrewWord {
-  return { text, gloss, sense: 1, english: phrase(en) };
-}
-
-const nth = (text: string, index: number): VersePhrase => ({ text, nth: index });
 
 const god = (options: WordOptions & { gloss?: string } = {}) =>
   w('אֱלֹהִים', 'elohim', options.gloss ?? 'God', { en: 'God', draft: 'God', ...options });
@@ -763,7 +741,13 @@ export const LEXICON: Readonly<Record<string, LexicalEntry>> = {
   boqer: simple('בֹּקֶר', 'bōqer', 'H1242', 'noun, masculine', 'morning'),
   gadol: simple('גָּדוֹל', 'gādôl', 'H1419', 'adjective', 'great, large'),
   kol: simple('כֹּל', 'kōl', 'H3605', 'noun, masculine', 'all, every'),
-  chay: simple('חַי', 'ḥay', 'H2416', 'adjective', 'living, alive'),
+  chay: {
+    lemma: 'חַי',
+    transliteration: 'ḥay',
+    strongs: 'H2416',
+    partOfSpeech: 'adjective',
+    senses: [{ gloss: 'living, alive' }, { gloss: 'life' }],
+  },
   ramas: simple('רָמַשׂ', 'rāmaś', 'H7430', 'verb', 'creep, move about'),
   sharats: simple('שָׁרַץ', 'šāraṣ', 'H8317', 'verb', 'swarm, teem'),
   min: simple('מִין', 'mîn', 'H4327', 'noun, masculine', 'kind, species'),
@@ -778,28 +762,6 @@ export const LEXICON: Readonly<Record<string, LexicalEntry>> = {
   zakar: simple('זָכָר', 'zākār', 'H2145', 'noun, masculine', 'male'),
   neqevah: simple('נְקֵבָה', 'nəqēbâ', 'H5347', 'noun, feminine', 'female'),
 };
-
-/** Where one Hebrew word of the sample verses is. */
-export type WordLocation = { verse: number; index: number };
-
-/** One place in the sample verses that uses an entry. */
-export type ChapterOccurrence = WordLocation & { word: HebrewWord };
-
-/** The sample verses' words that use an entry, in verse order. */
-export function chapterOccurrences(lemmaId: string, sense?: number): ChapterOccurrence[] {
-  return SOURCE_VERSES.flatMap(({ verse, words }) =>
-    words.flatMap((word, index) =>
-      word.lemmaId === lemmaId && (sense === undefined || word.sense === sense)
-        ? [{ verse, index, word }]
-        : [],
-    ),
-  );
-}
-
-export function wordAt(location: WordLocation | undefined): HebrewWord | undefined {
-  if (!location) return undefined;
-  return SOURCE_VERSES.find(({ verse }) => verse === location.verse)?.words[location.index];
-}
 
 /**
  * Where a phrase is in a text: its `nth` whole-word occurrence (a match inside a longer word, such

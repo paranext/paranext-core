@@ -148,9 +148,13 @@ const ANALYSIS: Readonly<Record<number, VerseAnalysis>> = {
 
 const isRoleKey = (value: string): value is RoleKey => value in ROLES;
 
+/** A verse's analysis: only the Genesis 1 sample verses have one. */
+const analysisOf = (verse: SourceVerse) =>
+  SOURCE_VERSES.includes(verse) ? ANALYSIS[verse.verse] : undefined;
+
 /** The role of each of a verse's Hebrew words, by index. */
 export function rolesOf(verse: SourceVerse): (RoleKey | undefined)[] {
-  const roles = ANALYSIS[verse.verse]?.roles.split(' ') ?? [];
+  const roles = analysisOf(verse)?.roles.split(' ') ?? [];
   return verse.words.map((_, index) => {
     const role = roles[index];
     return role && isRoleKey(role) ? role : undefined;
@@ -159,9 +163,7 @@ export function rolesOf(verse: SourceVerse): (RoleKey | undefined)[] {
 
 /** A verse's clauses; the whole verse as one clause if it has no analysis. */
 export function clausesOf(verse: SourceVerse): readonly Clause[] {
-  return (
-    ANALYSIS[verse.verse]?.clauses ?? [{ wordCount: verse.words.length, english: verse.english }]
-  );
+  return analysisOf(verse)?.clauses ?? [{ wordCount: verse.words.length, english: verse.english }];
 }
 
 /** The roles used in the sample verses, in the legend's order. */

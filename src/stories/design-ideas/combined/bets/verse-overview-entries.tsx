@@ -320,7 +320,7 @@ export function useOpenVerseEntry(checkingStore: CheckingStore) {
       const { verse } = location;
       const verseText = verses[verse - 1] ?? '';
       // The Dictionary follows the word, without coming forward.
-      if (entry.kind === 'word') selectWord({ verse, index: entry.index });
+      if (entry.kind === 'word') selectWord({ book: 'GEN', chapter: 1, verse, index: entry.index });
       const next: EditorFocus = {
         owner: entry.owner,
         cardId: entry.cardId,

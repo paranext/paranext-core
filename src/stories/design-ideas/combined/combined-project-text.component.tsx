@@ -430,7 +430,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const {
     verses,
     focus,
-    highlight,
+    highlight: editorHighlight,
     endFocus,
     location,
     textDecorations,
@@ -442,6 +442,13 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     setVerseText,
   } = useCombinedEditor();
   const role = useRole();
+  // A highlight shows only in the chapter its matches are in: Genesis 1 unless it names another.
+  const highlight =
+    editorHighlight &&
+    (editorHighlight.book ?? COMBINED_BOOK) === location.book &&
+    (editorHighlight.chapter ?? COMBINED_CHAPTER) === location.chapter
+      ? editorHighlight
+      : undefined;
   // A spotlight on the current verse dims the others, the way a focus does, while no focus or
   // highlight holds the editor; a dimmed verse shows undimmed under the pointer, and clicking it
   // moves there.
@@ -621,7 +628,12 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   const chapterVerses = otherDraftVerses ?? verses;
   /** A verse of the draft, a direct child of the chapter's element, with its focus annotation. */
   const renderVerseSpan = (text: string, verse: number, paragraphMarker: string) => {
-    if (otherDraft)
+    // Another drafted chapter shows plain, unless a highlight's matches or a focus are in it.
+    const isFocusHere =
+      !!focus &&
+      (focus.place?.book ?? COMBINED_BOOK) === location.book &&
+      (focus.place?.chapter ?? COMBINED_CHAPTER) === location.chapter;
+    if (otherDraft && !highlight && !isFocusHere)
       return (
         // A verse is plain text in the editor; clicking it is clicking into the text.
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
@@ -679,7 +691,10 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     ];
     // A selected match with no words to mark outlines its whole verse instead.
     const isVerseEmphasised = selectedMatch?.verse === verse && !selectedMatch.text;
-    const decorations = decorationsInChapter.filter((decoration) => decoration.verse === verse);
+    // Decorations belong to Genesis 1.
+    const decorations = otherDraft
+      ? []
+      : decorationsInChapter.filter((decoration) => decoration.verse === verse);
     return (
       <Fragment key={verse}>
         {/* A verse is plain text in the editor; clicking it is clicking into the text. */}
@@ -820,7 +835,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           <>
             {/* Only in the plain text of a chapter the user can edit: a highlight's bar means
                 another view holds the text, and a read-only chapter has no insertion point. */}
-            {!highlight && isEditable && (
+            {!editorHighlight && isEditable && (
               <div
                 aria-hidden
                 data-current-paragraph-ring

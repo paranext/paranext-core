@@ -20,11 +20,12 @@ import {
 import { type ReactNode, useCallback, useState } from 'react';
 import { requestComments, threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { useCombinedEditor } from '../combined-editor.context';
-import { verseRef } from '../combined-text.data';
 import {
   basicCheckName,
   type CheckingResult,
   resultById,
+  resultPlace,
+  resultRef,
   RULE_TOPICS,
 } from './checking-assistant-results.data';
 import {
@@ -34,6 +35,7 @@ import {
   type ResultAnswer,
   useCheckingLists,
   useCheckingState,
+  useResultVerse,
   withChange,
   withoutKey,
 } from './checking-assistant-store';
@@ -114,6 +116,7 @@ export function useCheckingSelection(store: CheckingStore) {
       showFocus({
         owner: 'checkingAssistant',
         cardId: result.id,
+        place: resultPlace(result),
         range: { start: result.verse, end: result.verse },
         marks: [{ verse: result.verse, text: result.mark }],
         annotation: <CheckingQuestionCard store={store} resultId={result.id} />,
@@ -225,22 +228,27 @@ export function CheckingQuestionCard({
   store: CheckingStore;
   resultId: string;
 }) {
-  const { verses, setVerseText, hideFocusAnnotation } = useCombinedEditor();
+  const { hideFocusAnnotation } = useCombinedEditor();
   const state = useCheckingState(store);
   const lists = useCheckingLists(store);
   const [isWhyOpen, setIsWhyOpen] = useState(false);
   const commentSummaries = useCommentSummaries();
   const { open } = useCheckingSelection(store);
   const result = resultById(resultId);
+  const resultVerse = useResultVerse(result);
   if (!result) return undefined;
 
   const answer = state.answers[result.id];
   const isListed = lists.all.some((listed) => listed.id === result.id);
   const appliedFix = state.appliedFixes[result.id];
-  const verseText = verses[result.verse - 1] ?? '';
+  const verseText = resultVerse.text;
+  const setVerseText = resultVerse.setText;
   const fix = result.kind === 'basic' ? result.fix : result.suggestion;
   const canApplyFix = !!fix && verseText.includes(fix.from);
-  const commentCount = threadsOnVerse(commentSummaries, 1, result.verse).length;
+  // The comments are all in Genesis 1.
+  const commentCount = resultPlace(result)
+    ? 0
+    : threadsOnVerse(commentSummaries, 1, result.verse).length;
   // The Comments tab's Back button brings this result back open in the editor.
   const returnTo = {
     tabId: CHECKING_ASSISTANT_TAB_ID,
@@ -397,7 +405,7 @@ export function CheckingQuestionCard({
               ) : (
                 <Button
                   size="sm"
-                  title={STRINGS.editTitle(verseRef(result.verse))}
+                  title={STRINGS.editTitle(resultRef(result))}
                   onClick={(event) => placeSelectionInVerse(event.currentTarget, result.verse)}
                 >
                   <PencilLine />
@@ -481,7 +489,7 @@ export function CheckingQuestionCard({
     <span className="tw:block tw:space-y-2 tw:rounded-xl tw:border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-sm">
       <Block className="tw:flex tw:items-center tw:gap-2">
         <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
-          {verseRef(result.verse)}
+          {resultRef(result)}
         </span>
         <ResultChip result={result} />
         <span className="tw:flex-1" />

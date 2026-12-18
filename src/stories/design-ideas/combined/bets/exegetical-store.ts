@@ -3,18 +3,23 @@
  * Dictionary (column 3) are separate dock tabs, so the word clicked in one reaches the other
  * through this small external store rather than through React context.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useCombinedEditor } from '../combined-editor.context';
-import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
-import { SOURCE_VERSES, type WordLocation } from './exegetical-hebrew.data';
+import {
+  type ChapterKey,
+  isSameChapter,
+  sourceVerse,
+  wordAt,
+  type WordLocation,
+} from './exegetical-chapters';
 
 /** Which occurrences of a sense the project window lists. */
 export type OccurrenceScope = 'chapter' | 'all';
 
 export type ExegeticalState = {
   /**
-   * The word whose entry the Dictionary shows. It is in the editor's current verse, and undefined
-   * when that verse has no tagged words.
+   * The word whose entry the Dictionary shows. It follows the editor's current verse (see
+   * {@link useFollowEditorVerse}); undefined when that verse has no tagged words.
    */
   selectedWord: WordLocation | undefined;
   occurrenceScope: OccurrenceScope;
@@ -22,7 +27,7 @@ export type ExegeticalState = {
 
 // Opens on בָּרָא "created" in GEN 1:1, so the Dictionary has an entry to show from the start.
 let state: ExegeticalState = {
-  selectedWord: { verse: 1, index: 1 },
+  selectedWord: { book: 'GEN', chapter: 1, verse: 1, index: 1 },
   occurrenceScope: 'chapter',
 };
 const listeners = new Set<() => void>();
@@ -51,22 +56,24 @@ export function selectWord(selectedWord: WordLocation | undefined) {
   update({ selectedWord });
 }
 
+/** A verse of a chapter, as the editor shows it. */
+type VerseKey = ChapterKey & { verse: number };
+
 /**
  * The word to show when the editor moves to `verse`: the same entry's first word there if the verse
- * has it (so a sense's occurrences stay listed while the editor steps through them), else the
- * verse's first word with an entry; undefined when the verse has no tagged words.
+ * has it, else the verse's first word with an entry; undefined when the verse has no tagged words.
  */
-function wordInVerse(verse: number | undefined, current: WordLocation | undefined) {
-  const words = SOURCE_VERSES.find((candidate) => candidate.verse === verse)?.words;
-  if (verse === undefined || !words) return undefined;
-  const lemmaId = current
-    ? SOURCE_VERSES.find((candidate) => candidate.verse === current.verse)?.words[current.index]
-        ?.lemmaId
-    : undefined;
+function wordInVerse(verse: VerseKey, current: WordLocation | undefined) {
+  const words = sourceVerse(verse)?.words;
+  if (!words) return undefined;
+  const lemmaId = wordAt(current)?.lemmaId;
   const sameEntry = lemmaId ? words.findIndex((word) => word.lemmaId === lemmaId) : -1;
   const index = sameEntry >= 0 ? sameEntry : words.findIndex((word) => !!word.lemmaId);
-  return index >= 0 ? { verse, index } : undefined;
+  return index >= 0 ? { ...verse, index } : undefined;
 }
+
+const isSameVerse = (a: VerseKey | undefined, b: VerseKey | undefined) =>
+  isSameChapter(a, b) && a?.verse === b?.verse;
 
 /**
  * Keeps the selected word in the editor's current verse, however the verse changes: a click in the
@@ -74,22 +81,27 @@ function wordInVerse(verse: number | undefined, current: WordLocation | undefine
  * shows the selected word calls this, so whichever is mounted keeps it current; a tab mounted later
  * catches up on mount.
  *
+ * While the Dictionary lists an entry's occurrences, the entry stays: its word in the new verse is
+ * selected if the verse has it, and otherwise the word stays where it was, so the list stays open.
+ *
  * It reacts to the verse only, not to the selected word: a word clicked in the Source Language
  * Tools is selected before the editor moves to its verse, and must not be undone in between.
  */
 export function useFollowEditorVerse() {
-  const { location } = useCombinedEditor();
-  const verse =
-    location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER
-      ? location.verse
-      : undefined;
+  const { location, highlight } = useCombinedEditor();
+  const isListing = highlight?.owner === 'exegetical';
+  const isListingRef = useRef(isListing);
+  isListingRef.current = isListing;
+  const { book, chapter, verse } = location;
   useEffect(() => {
     const current = state.selectedWord;
-    if (current && current.verse === verse) return;
-    const next = wordInVerse(verse, current);
-    if (next?.verse !== current?.verse || next?.index !== current?.index)
+    const here = { book, chapter, verse };
+    if (isSameVerse(current, here)) return;
+    const next = wordInVerse(here, current);
+    if (isListingRef.current && wordAt(next)?.lemmaId !== wordAt(current)?.lemmaId) return;
+    if (!isSameVerse(next, current) || next?.index !== current?.index)
       update({ selectedWord: next });
-  }, [verse]);
+  }, [book, chapter, verse]);
 }
 
 export function setOccurrenceScope(occurrenceScope: OccurrenceScope) {

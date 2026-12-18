@@ -814,8 +814,7 @@ function matchesNotes(
 ) {
   if (notes.kind === 'tag') return thread.tagId === notes.tagId;
   if (notes.kind === 'conflicts') return thread.type === 'Conflict' && thread.status !== 'Resolved';
-  if (notes.kind === 'waiting')
-    return thread.chapter !== location.chapter && isWaitingForMe(thread);
+  if (notes.kind === 'waiting') return !isInChapterOf(thread, location) && isWaitingForMe(thread);
   const isOpen = thread.status !== 'Resolved';
   switch (notes.id) {
     case 'unresolvedMine':
@@ -841,9 +840,15 @@ function matchesNotes(
   }
 }
 
+/** Every thread is in Genesis: whether it is in the chapter `location` is in. */
+export function isInChapterOf(thread: Thread, location: EditorLocation) {
+  return location.book === COMBINED_BOOK && thread.chapter === location.chapter;
+}
+
 function matchesVerses(thread: Thread, scope: VersesScope, location: EditorLocation) {
-  if (scope === 'all' || scope === 'book') return true;
-  if (thread.chapter !== location.chapter) return false;
+  if (scope === 'all') return true;
+  if (scope === 'book') return location.book === COMBINED_BOOK;
+  if (!isInChapterOf(thread, location)) return false;
   return scope === 'chapter' || thread.verse === location.verse;
 }
 

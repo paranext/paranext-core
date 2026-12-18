@@ -27,7 +27,9 @@ import {
   ModelTextPanelOptionsContext,
   useModelTextShortName,
 } from '../../unified-designs.stories';
+import { useCombinedEditor } from '../combined-editor.context';
 import { BaseTextPanel, TextLabel } from './exegetical-base-text-panel';
+import { sourceChapter } from './exegetical-chapters';
 import { BASE_TEXTS } from './exegetical-base-text.data';
 import {
   CopyrightDialog,
@@ -51,7 +53,7 @@ const STRINGS = {
   asTabs: 'As tabs',
   needsBothReferenceTexts: 'Show both Base text and Model text to arrange them',
   needsTwoTexts: 'Show at least two texts to show them as tabs',
-  sourceTab: 'Source (Hebrew)',
+  sourceTab: (language: string) => `Source (${language})`,
   modelTab: 'Model text',
   texts: 'Texts',
   labels: 'Label the texts Base and Model',
@@ -267,6 +269,7 @@ export function ExegeticalModelTextColumn() {
   const [areLabelsShown, setAreLabelsShown] = useState(true);
   const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
   const sourceOptions = useSourceViewOptions();
+  const { location } = useCombinedEditor();
   const openCopyright = () => setIsCopyrightOpen(true);
   const copyrightDialog = (
     <CopyrightDialog isOpen={isCopyrightOpen} onOpenChange={setIsCopyrightOpen} />
@@ -342,6 +345,8 @@ export function ExegeticalModelTextColumn() {
     </ModelTextPanelOptionsContext.Provider>
   );
 
+  // The editor's chapter's source language; Hebrew for a chapter with no sample data.
+  const sourceLanguageName = sourceChapter(location)?.language === 'grc' ? 'Greek' : 'Hebrew';
   // As tabs, the tab row's ⋮ carries every view option, so the source text has no menu of its own.
   const sourcePanel = (
     <ExegeticalSourceTextPanel
@@ -363,7 +368,7 @@ export function ExegeticalModelTextColumn() {
     const shownTab = shown[activeTab] ? activeTab : shownKeys[0];
     const baseName = BASE_TEXTS.find((text) => text.id === baseTextId)?.name ?? STRINGS.baseText;
     const tabLabels: Readonly<Record<TextKey, string>> = {
-      source: STRINGS.sourceTab,
+      source: STRINGS.sourceTab(sourceLanguageName),
       base: baseName,
       model: modelShortName ?? STRINGS.modelTab,
     };

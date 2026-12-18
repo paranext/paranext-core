@@ -56,7 +56,7 @@ const STRINGS = {
   originalTooltip: 'The verse has changed since this comment was made',
   previous: 'Previous comment',
   next: 'Next comment',
-  comments: 'Comments',
+  commentOn: (chapter: number, verse: number) => `Comment on ${refLabel(chapter, verse)}`,
   position: (at: number, count: number) => `${at} of ${count}`,
   newComment: (chapter: number, verse: number) =>
     `New comment — ${PROJECT} ${refLabel(chapter, verse)}`,
@@ -64,11 +64,15 @@ const STRINGS = {
   noOtherComments: 'No other comments in this list.',
 };
 
-/** The editor bar while a thread shows: "Comments", then "n of m" and Previous / Next comment. */
+/**
+ * The editor bar while a thread shows: "Comment on GEN 1:2" (the thread's verse), then "n of m" and
+ * Previous / Next comment.
+ */
 export function ThreadStepper({ threadId }: { threadId: string }) {
   const live = useCommentsLive();
   if (!live) return undefined;
   const { listedIds, actions } = live;
+  const thread = live.threads.find((candidate) => candidate.id === threadId);
   // Previous and Next follow the Comments list's order and filter, wrapping around; a thread the
   // filter no longer lists (just resolved, say) steps to the list's ends.
   const at = listedIds.indexOf(threadId);
@@ -85,7 +89,7 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
   return (
     <>
       <BarTitleButton tab={COMMENTS_TAB} className="tw:text-sm tw:font-medium">
-        {STRINGS.comments}
+        {thread ? STRINGS.commentOn(thread.chapter, thread.verse) : undefined}
       </BarTitleButton>
       {at >= 0 && (
         <span className="tw:shrink-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">

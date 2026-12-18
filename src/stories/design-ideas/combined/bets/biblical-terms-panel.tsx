@@ -49,7 +49,6 @@ import {
   cardSelectionClassName,
   useCardSelection,
   useCombinedEditor,
-  useSelectionCleared,
 } from '../combined-editor.context';
 import { HighlightPanel } from '../combined-highlight-panel.component';
 import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-list-steps';
@@ -59,17 +58,21 @@ import {
   ToolFilterBar,
   useFilterHistory,
 } from '../combined-tool-filter-bar';
-import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
+import { COMBINED_CHAPTER } from '../combined-text.data';
+import { useDraftVerses } from '../combined-draft-verses';
 import {
-  BIBLICAL_TERMS,
   BIBLICAL_TERMS_OWNER,
   type BiblicalTerm,
   COMPARATIVE_TEXTS,
   type ComparativeText,
   findRenderings,
   findTerm,
+  isGenesisTerm,
+  termChapter,
   termCounts,
   termOccurrences,
+  termScript,
+  termsInChapter,
   termsStore,
   type TermsSnapshot,
   useTermsStore,
@@ -112,6 +115,7 @@ const STRINGS = {
   alwaysAllOccurrences: 'Always show all occurrences',
   glossLanguage: 'Gloss language column',
   notInSketch: 'Not part of this design sketch',
+  commentsOnlyGenesis: 'Comments in this sketch are on Genesis 1 only',
   sampleIsGenesis1: 'Not part of this design sketch: the sample data covers Genesis 1 only',
   find: 'Find: {what}',
   noteDraft: 'Rendering discussion: {gloss} ({lemma}): ',
@@ -269,27 +273,34 @@ function TermActions({
   const commentSummaries = useCommentSummaries();
   const term = findTerm(termId);
   if (!term) return undefined;
-  const commentCount = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, term.verses[0]).length;
+  // Comments in this sketch are on Genesis 1 only.
+  const hasComments = isGenesisTerm(term);
+  const commentCount = hasComments
+    ? threadsOnVerse(commentSummaries, COMBINED_CHAPTER, term.verses[0]).length
+    : 0;
   const commentLabel = commentCount
     ? fill(STRINGS.comments, { count: commentCount })
     : STRINGS.addComment;
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        className="tw:h-7 tw:shrink-0"
-        aria-label={commentLabel}
-        title={commentLabel}
-        onClick={() => handlersRef.current?.onComments(term)}
-      >
-        {commentCount ? (
-          <MessageSquare className="tw:fill-primary tw:text-primary" />
-        ) : (
-          <MessageSquare />
-        )}
-        <span className={BAR_ACTION_LABEL_CLASS_NAME}>{commentLabel}</span>
-      </Button>
+      <span className="tw:shrink-0" title={hasComments ? undefined : STRINGS.commentsOnlyGenesis}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="tw:h-7 tw:shrink-0"
+          aria-label={commentLabel}
+          title={hasComments ? commentLabel : undefined}
+          disabled={!hasComments}
+          onClick={() => handlersRef.current?.onComments(term)}
+        >
+          {commentCount ? (
+            <MessageSquare className="tw:fill-primary tw:text-primary" />
+          ) : (
+            <MessageSquare />
+          )}
+          <span className={BAR_ACTION_LABEL_CLASS_NAME}>{commentLabel}</span>
+        </Button>
+      </span>
       <Button
         variant="outline"
         size="sm"
@@ -318,7 +329,7 @@ function TermName({
   if (isTransliterated)
     return <span className={`tw:italic ${className ?? ''}`}>{term.transliteration}</span>;
   return (
-    <span lang="hbo" dir="rtl" className={className}>
+    <span lang={termScript(term).lang} dir={termScript(term).dir} className={className}>
       {term.lemma}
     </span>
   );
@@ -539,8 +550,11 @@ function useIsWide(ref: RefObject<HTMLElement | null>) {
 }
 
 export function BiblicalTermsPanel() {
-  const { verses, location, focus, takeover, highlight, showHighlight, showProjectText } =
+  const { location, focus, takeover, highlight, showHighlight, showProjectText } =
     useCombinedEditor();
+  // The editor's chapter's terms and draft; a highlighted term may be in the chapter left.
+  const chapterTerms = termsInChapter(location.book, location.chapter);
+  const verses = useDraftVerses(location.book, location.chapter);
   const snap = useTermsStore();
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
@@ -554,7 +568,6 @@ export function BiblicalTermsPanel() {
   const isWide = useIsWide(rootRef);
   // No term is selected until the user picks one.
   const [cursorId, setCursorId] = useState<string | undefined>(undefined);
-  useSelectionCleared(BIBLICAL_TERMS_OWNER, () => setCursorId(undefined));
   const [editTermId, setEditTermId] = useState<string | undefined>(undefined);
   // A rendering Add rendering took from the occurrences, added in Edit renderings but not saved.
   const [addedRendering, setAddedRendering] = useState<string | undefined>(undefined);
@@ -609,11 +622,10 @@ export function BiblicalTermsPanel() {
     }
   };
   const passesRange = (term: BiblicalTerm) =>
-    filters.range !== 'verse' ||
-    (location.chapter === COMBINED_CHAPTER && term.verses.includes(location.verse));
+    filters.range !== 'verse' || term.verses.includes(location.verse);
   // The term whose occurrences show stays listed, so a deny or an added rendering that takes it out
   // of the filter doesn't lose the user's place.
-  const shown = BIBLICAL_TERMS.filter(
+  const shown = chapterTerms.filter(
     (term) =>
       term.id === activeTermId ||
       (passesTermsFilter(term) &&
@@ -621,7 +633,14 @@ export function BiblicalTermsPanel() {
         (!search || includes(findText(term, snap, findBy).toLowerCase(), search))),
   );
   const cursorTermId = shown.some((term) => term.id === cursorId) ? cursorId : undefined;
-  const cursorTerm = BIBLICAL_TERMS.find((term) => term.id === cursorTermId);
+  const cursorTerm = chapterTerms.find((term) => term.id === cursorTermId);
+  // The highlighted term's chapter and draft, for its occurrences.
+  const highlightedTerm = highlightedTermId ? findTerm(highlightedTermId) : undefined;
+  const highlightedChapter = highlightedTerm ? termChapter(highlightedTerm) : location;
+  const highlightedVerses = useDraftVerses(highlightedChapter.book, highlightedChapter.chapter);
+  /** A term's chapter's draft: the editor's, or the highlighted term's. */
+  const versesOf = (term: BiblicalTerm) =>
+    term.id === highlightedTermId ? highlightedVerses : verses;
 
   /**
    * Highlights a term's occurrences (those All or Missing keeps) in the project text, under a bar
@@ -631,12 +650,16 @@ export function BiblicalTermsPanel() {
    */
   const openTerm = (termId: string, selectedMatch?: number): void => {
     const term = findTerm(termId);
+    const termVerses = term ? versesOf(term) : verses;
     const matches = term
-      ? filteredOccurrences(snap, term, verses, occurrenceFilter).map((occurrence) => ({
+      ? filteredOccurrences(snap, term, termVerses, occurrenceFilter).map((occurrence) => ({
           verse: occurrence.verse,
           ...(occurrence.start !== undefined &&
             occurrence.end !== undefined && {
-              text: (verses[occurrence.verse - 1] ?? '').slice(occurrence.start, occurrence.end),
+              text: (termVerses[occurrence.verse - 1] ?? '').slice(
+                occurrence.start,
+                occurrence.end,
+              ),
               start: occurrence.start,
             }),
         }))
@@ -645,6 +668,8 @@ export function BiblicalTermsPanel() {
       owner: BIBLICAL_TERMS_OWNER,
       cardId: termId,
       matches,
+      // Genesis 1's terms highlight in the editor's default chapter.
+      ...(term && !isGenesisTerm(term) && termChapter(term)),
       selectedMatch:
         selectedMatch !== undefined && selectedMatch < matches.length ? selectedMatch : undefined,
       title: (
@@ -695,9 +720,8 @@ export function BiblicalTermsPanel() {
   ];
 
   // An added rendering, a deny or an edited verse changes the occurrences: the highlight follows.
-  const highlightedTerm = highlightedTermId ? findTerm(highlightedTermId) : undefined;
   const occurrenceKey = highlightedTerm
-    ? JSON.stringify(termOccurrences(snap, highlightedTerm, verses))
+    ? JSON.stringify(termOccurrences(snap, highlightedTerm, highlightedVerses))
     : '';
   useEffect(() => {
     if (highlightedTermId) openTerm(highlightedTermId, highlight?.selectedMatch);
@@ -754,6 +778,8 @@ export function BiblicalTermsPanel() {
    */
   const openTermComments = (term: BiblicalTerm, isNew = false) => {
     setCursorId(term.id);
+    // Comments in this sketch are on Genesis 1 only.
+    if (!isGenesisTerm(term)) return;
     const verse = term.verses[0];
     const threads = threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse);
     if (threads.length > 0 && !isNew) {
@@ -800,8 +826,8 @@ export function BiblicalTermsPanel() {
   const findByLabel = FIND_BY.find((option) => option.id === findBy)?.label ?? '';
   const reference =
     filters.range === 'verse'
-      ? `${COMBINED_BOOK} ${location.chapter}:${location.verse}`
-      : `${COMBINED_BOOK} ${COMBINED_CHAPTER}`;
+      ? `${location.book} ${location.chapter}:${location.verse}`
+      : `${location.book} ${location.chapter}`;
 
   const notInSketchItem = (label: string) => (
     <WithReason reason={STRINGS.notInSketch}>
@@ -812,7 +838,7 @@ export function BiblicalTermsPanel() {
   /** The caption, the terms and the status line: in the tab, or always as a table in full screen. */
   const renderTerms = (isInFullScreen: boolean) => {
     const asTable = isInFullScreen || isWide;
-    const { idPrefix } = rowProps(BIBLICAL_TERMS[0], isInFullScreen);
+    const idPrefix = isInFullScreen ? 'biblical-terms-full-screen-row-' : 'biblical-terms-row-';
     return (
       <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:bg-background tw:font-sans tw:text-sm tw:text-foreground">
         <ToolFilterBar
@@ -1029,9 +1055,9 @@ export function BiblicalTermsPanel() {
             {fill(STRINGS.status, { range: rangeLabel, ref: reference })}
           </span>
           <span>
-            {shown.length < BIBLICAL_TERMS.length
-              ? fill(STRINGS.filteredCount, { shown: shown.length, count: BIBLICAL_TERMS.length })
-              : fill(STRINGS.termCount, { count: BIBLICAL_TERMS.length })}
+            {shown.length < chapterTerms.length
+              ? fill(STRINGS.filteredCount, { shown: shown.length, count: chapterTerms.length })
+              : fill(STRINGS.termCount, { count: chapterTerms.length })}
           </span>
         </div>
       </div>

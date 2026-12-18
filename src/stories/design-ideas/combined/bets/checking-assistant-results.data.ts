@@ -7,6 +7,7 @@
  * checks run on their own as you edit: fixing the slip clears the finding. The meaning questions
  * come from an AI run, so they stay until answered.
  */
+import { verseRef } from '../combined-text.data';
 
 /** The checks Paratext runs, by their Paratext 9 ids, in the order "Checks to run" lists them. */
 export const BASIC_CHECKS = [
@@ -90,6 +91,8 @@ export type BasicFinding = {
   allow: { key: string; ask: string; label: string; change: string };
   /** The rules topic the finding's setting lives under. */
   topic: ConfigureSectionId;
+  /** The chapter the finding is in, when it is not Genesis 1. */
+  place?: { book: string; chapter: number };
 };
 
 /** A question from the Assistant's AI meaning check. */
@@ -185,6 +188,96 @@ export const BASIC_FINDINGS: readonly BasicFinding[] = [
   },
 ];
 
+/**
+ * What the Basic checks find in Exodus 1 and John 1, where only they have run (the AI checks have
+ * not). Nothing was planted there: each finding is something the rules question in the text as it
+ * is, which the team may well answer "Our text is correct".
+ */
+const EXODUS_1 = { book: 'EXO', chapter: 1 };
+const JOHN_1 = { book: 'JHN', chapter: 1 };
+export const OTHER_CHAPTER_FINDINGS: readonly BasicFinding[] = [
+  {
+    kind: 'basic',
+    id: 'basic-exo-colon-1',
+    place: EXODUS_1,
+    verse: 1,
+    check: 'Punctuation',
+    mark: 'whole family:',
+    isFoundIn: (text) => /:$/.test(text),
+    question: 'A verse ends with “:”',
+    why: 'Your punctuation rules don’t list “:” at the end of a verse. Here it leads into the names in verses 2 to 4.',
+    fix: { from: 'whole family:', to: 'whole family.', label: 'Change “:” to “.”' },
+    allow: {
+      key: 'punct:colon-at-verse-end',
+      ask: 'Can a verse end with “:” everywhere in your text?',
+      label: 'Allow “:” at the end of a verse everywhere',
+      change: 'Punctuation: allowed “:” at the end of a verse',
+    },
+    topic: 'punct',
+  },
+  {
+    kind: 'basic',
+    id: 'basic-exo-hyphen-17',
+    place: EXODUS_1,
+    verse: 17,
+    check: 'Character',
+    mark: 'baby-helper',
+    isFoundIn: (text) => /baby-helper/.test(text),
+    question: '“-” is not one of your characters',
+    why: 'The hyphen in “baby-helper” is not in your list of valid characters. It comes back in verses 18 to 21.',
+    fix: { from: 'baby-helper', to: 'baby helper', label: 'Change to “baby helper”' },
+    allow: {
+      key: 'chars:hyphen',
+      ask: 'Is “-” a valid character everywhere in your text?',
+      label: 'Allow “-” everywhere',
+      change: 'Characters: allowed “-”',
+    },
+    topic: 'chars',
+  },
+  {
+    kind: 'basic',
+    id: 'basic-jhn-quotes-21',
+    place: JOHN_1,
+    verse: 21,
+    check: 'Quotation',
+    mark: '“No.” “You da Prophet?”',
+    isFoundIn: (text) => /” “/.test(text),
+    question: 'One quote follows another with no words between them',
+    why: 'Your quotation rules expect words such as “dey wen aks” when the speaker changes.',
+    fix: {
+      from: '“No.” “You da Prophet?”',
+      to: '“No.” Dey wen aks, “You da Prophet?”',
+      label: 'Add “Dey wen aks,” between them',
+    },
+    allow: {
+      key: 'quotes:adjacent',
+      ask: 'Can one quote follow another with no words between them everywhere in your text?',
+      label: 'Allow it everywhere',
+      change: 'Quotations: one quote may follow another directly',
+    },
+    topic: 'quotes',
+  },
+  {
+    kind: 'basic',
+    id: 'basic-jhn-caps-51',
+    place: JOHN_1,
+    verse: 51,
+    check: 'Capitalization',
+    mark: 'Guy Dat Come Man',
+    isFoundIn: (text) => /\bDat Come\b/.test(text),
+    question: '“Dat” starts with a capital letter in the middle of a sentence',
+    why: 'Everywhere else in John 1 your text writes “dat” with a small letter.',
+    fix: { from: 'Dat Come', to: 'dat come', label: 'Change to “dat come”' },
+    allow: {
+      key: 'caps:Dat',
+      ask: 'Can “Dat” start with a capital letter everywhere in your text?',
+      label: 'Allow “Dat” everywhere',
+      change: 'Capital letters: allowed “Dat” with a capital letter',
+    },
+    topic: 'caps',
+  },
+];
+
 export const MEANING_QUESTIONS: readonly MeaningQuestion[] = [
   {
     kind: 'meaning',
@@ -246,7 +339,21 @@ export const ALL_RESULTS: readonly CheckingResult[] = [
 ].sort((a, b) => a.verse - b.verse || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
 
 export function resultById(id: string): CheckingResult | undefined {
-  return ALL_RESULTS.find((result) => result.id === id);
+  return (
+    ALL_RESULTS.find((result) => result.id === id) ??
+    OTHER_CHAPTER_FINDINGS.find((result) => result.id === id)
+  );
+}
+
+/** The chapter a result is in, when it is not Genesis 1. */
+export function resultPlace(result: CheckingResult) {
+  return result.kind === 'basic' ? result.place : undefined;
+}
+
+/** "GEN 1:3", or "EXO 1:17" for a result in another chapter. */
+export function resultRef(result: CheckingResult): string {
+  const place = resultPlace(result);
+  return place ? `${place.book} ${place.chapter}:${result.verse}` : verseRef(result.verse);
 }
 
 /** A gap in the Basic checks setup that the Assistant could not fill from the text. */

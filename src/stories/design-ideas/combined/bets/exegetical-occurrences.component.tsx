@@ -1,22 +1,29 @@
 /**
  * The occurrences of a sense, or of every sense of an entry, as the Exegetical research bet shows
  * them in a panel beside the project text while the project text highlights them: each occurrence
- * of the Hebrew word, with its verse of the project's draft and the rendering marked. Clicking a
- * Genesis 1 occurrence scrolls the project text to it and outlines it there.
+ * of the Hebrew or Greek word, with its verse of the project's draft and the rendering marked.
+ * Clicking an occurrence in the editor's chapter scrolls the project text to it and outlines it
+ * there; All books adds the other tagged chapters' occurrences and a few illustrative verses.
  */
 import { Badge, ToggleGroup, ToggleGroupItem } from 'platform-bible-react';
 import { useEffect, useRef } from 'react';
 import { type EditorHighlight, useCombinedEditor } from '../combined-editor.context';
 import { OccurrenceSnippet } from '../combined-occurrence-snippet.component';
-import { COMBINED_BOOK_NAME, COMBINED_CHAPTER, verseRef } from '../combined-text.data';
+import { useDraftVerses } from '../combined-draft-verses';
+import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import {
+  type ChapterKey,
+  chapterName,
   type ChapterOccurrence,
   chapterOccurrences,
-  findPhrase,
+  chapterVerseRef,
+  entryScript,
+  isSameChapter,
   LEXICON,
-  SOURCE_VERSES,
+  sourceVerse,
   type WordLocation,
-} from './exegetical-hebrew.data';
+} from './exegetical-chapters';
+import { findPhrase } from './exegetical-hebrew.data';
 import {
   type OccurrenceScope,
   setOccurrenceScope,
@@ -31,7 +38,7 @@ const STRINGS = {
   barSense: (sense: number, gloss: string) => `sense ${sense}: ${gloss}`,
   barAllSenses: 'all senses',
   scope: 'Occurrences to show',
-  chapterScope: `${COMBINED_BOOK_NAME} ${COMBINED_CHAPTER}`,
+
   allScope: 'All books',
   senseHeading: (sense: number, gloss: string) => `${sense}. ${gloss}`,
   count: (count: number) => `${count} ${count === 1 ? 'occurrence' : 'occurrences'}`,
@@ -40,7 +47,7 @@ const STRINGS = {
   bsb: 'BSB',
   noOccurrences: 'No occurrences in the tagged sample verses.',
   sampleNote:
-    'Sample data: only Genesis 1:1–5, 21 and 26–27 are tagged; other books show a few illustrative verses.',
+    'Sample data: only Genesis 1:1–5, 21 and 26–27, Exodus 1 and John 1 are tagged; other books show a few illustrative verses.',
   goToVerse: 'Show this verse in the project text',
 };
 
@@ -53,10 +60,17 @@ const ROW_BODY_CLASS_NAME =
 const ROW_REFERENCE_CLASS_NAME =
   'tw:shrink-0 tw:pt-0.5 tw:text-xs tw:font-medium tw:text-muted-foreground tw:@min-[28rem]:w-20';
 
+/** The chapter a highlight's matches are in: Genesis 1 unless it names another. */
+export const highlightChapter = (highlight: { book?: string; chapter?: number }): ChapterKey => ({
+  book: highlight.book ?? COMBINED_BOOK,
+  chapter: highlight.chapter ?? COMBINED_CHAPTER,
+});
+
 function HebrewForm({ occurrence }: { occurrence: ChapterOccurrence }) {
+  const script = occurrence.word.lemmaId ? entryScript(occurrence.word.lemmaId) : undefined;
   return (
     <span className="tw:flex tw:shrink-0 tw:flex-col tw:items-end">
-      <span dir="rtl" lang="he" className="tw:font-serif tw:text-lg tw:leading-6">
+      <span dir={script?.dir} lang={script?.lang} className="tw:font-serif tw:text-lg tw:leading-6">
         {occurrence.word.text}
       </span>
       <span className="tw:text-xs tw:text-muted-foreground">{occurrence.word.gloss}</span>
@@ -71,11 +85,12 @@ function ChapterOccurrenceRow({
 }: {
   /** The card of the list the row is in: a sense, or all of an entry's senses. */
   cardId: string;
-  /** The row's place among the list's Genesis 1 occurrences, as in the highlight's matches. */
+  /** The row's place among the list's occurrences in the highlight's chapter, as in its matches. */
   index: number;
   occurrence: ChapterOccurrence;
 }) {
-  const { verses, highlight, selectHighlightMatch } = useCombinedEditor();
+  const { highlight, selectHighlightMatch } = useCombinedEditor();
+  const verses = useDraftVerses(occurrence.book, occurrence.chapter);
   const text = verses[occurrence.verse - 1] ?? '';
   const range = occurrence.word.draft ? findPhrase(text, occurrence.word.draft) : undefined;
   const isSelected =
@@ -101,7 +116,9 @@ function ChapterOccurrenceRow({
         }`}
       >
         <span className={ROW_BODY_CLASS_NAME}>
-          <span className={ROW_REFERENCE_CLASS_NAME}>{verseRef(occurrence.verse)}</span>
+          <span className={ROW_REFERENCE_CLASS_NAME}>
+            {chapterVerseRef(occurrence, occurrence.verse)}
+          </span>
           <span className="tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6">
             <OccurrenceSnippet text={text} start={range?.start} end={range?.end} />
             {!occurrence.word.draft && (
@@ -117,11 +134,37 @@ function ChapterOccurrenceRow({
   );
 }
 
+/** An occurrence in another tagged chapter, with that chapter's draft: shown, not selectable. */
+function OtherChapterOccurrenceRow({ occurrence }: { occurrence: ChapterOccurrence }) {
+  const verses = useDraftVerses(occurrence.book, occurrence.chapter);
+  const text = verses[occurrence.verse - 1] ?? '';
+  const range = occurrence.word.draft ? findPhrase(text, occurrence.word.draft) : undefined;
+  return (
+    <li className="tw:flex tw:items-start tw:gap-3 tw:px-3 tw:py-2">
+      <span className={ROW_BODY_CLASS_NAME}>
+        <span className={ROW_REFERENCE_CLASS_NAME}>
+          {chapterVerseRef(occurrence, occurrence.verse)}
+        </span>
+        <span className="tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6">
+          <OccurrenceSnippet text={text} start={range?.start} end={range?.end} />
+          {!occurrence.word.draft && (
+            <Badge variant="muted" className="tw:ms-2 tw:align-middle tw:font-sans">
+              {STRINGS.notRendered}
+            </Badge>
+          )}
+        </span>
+      </span>
+      <HebrewForm occurrence={occurrence} />
+    </li>
+  );
+}
+
 function SenseOccurrences({
   lemmaId,
   sense,
   isOnlySense,
   scope,
+  chapter,
   firstIndex,
 }: {
   lemmaId: string;
@@ -129,13 +172,21 @@ function SenseOccurrences({
   /** Whether the list is for this one sense, so it needs no heading. */
   isOnlySense: boolean;
   scope: OccurrenceScope;
-  /** The index of the sense's first Genesis 1 occurrence among the whole list's. */
+  /** The chapter the highlight's matches are in. */
+  chapter: ChapterKey;
+  /** The index of the sense's first occurrence in `chapter` among the whole list's. */
   firstIndex: number;
 }) {
   const senseData = LEXICON[lemmaId].senses[sense - 1];
-  const inChapter = chapterOccurrences(lemmaId, sense);
+  const inChapter = chapterOccurrences(lemmaId, sense, chapter);
+  const otherChapters =
+    scope === 'all'
+      ? chapterOccurrences(lemmaId, sense).filter(
+          (occurrence) => !isSameChapter(occurrence, chapter),
+        )
+      : [];
   const elsewhere = scope === 'all' ? (senseData.elsewhere ?? []) : [];
-  const count = inChapter.length + elsewhere.length;
+  const count = inChapter.length + otherChapters.length + elsewhere.length;
   return (
     <section className="tw:space-y-1">
       {!isOnlySense && (
@@ -157,6 +208,12 @@ function SenseOccurrences({
             key={`${occurrence.verse}:${occurrence.index}`}
             cardId={cardIdFor(lemmaId, isOnlySense ? sense : undefined)}
             index={firstIndex + at}
+            occurrence={occurrence}
+          />
+        ))}
+        {otherChapters.map((occurrence) => (
+          <OtherChapterOccurrenceRow
+            key={`${occurrence.book}:${occurrence.chapter}:${occurrence.verse}:${occurrence.index}`}
             occurrence={occurrence}
           />
         ))}
@@ -186,19 +243,30 @@ function listedSenses(lemmaId: string, sense: number | undefined) {
   return sense === undefined ? LEXICON[lemmaId].senses.map((_, index) => index + 1) : [sense];
 }
 
-/** A list's Genesis 1 occurrences in its order, sense by sense: the highlight's matches. */
-function listedChapterOccurrences(lemmaId: string, sense: number | undefined) {
-  return listedSenses(lemmaId, sense).flatMap((number) => chapterOccurrences(lemmaId, number));
+/** A list's occurrences in a chapter in its order, sense by sense: the highlight's matches. */
+function listedChapterOccurrences(lemmaId: string, sense: number | undefined, chapter: ChapterKey) {
+  return listedSenses(lemmaId, sense).flatMap((number) =>
+    chapterOccurrences(lemmaId, number, chapter),
+  );
 }
 
 /** The occurrences of a sense, or of all of an entry's senses, grouped by sense. */
-export function OccurrenceList({ lemmaId, sense }: { lemmaId: string; sense: number | undefined }) {
+export function OccurrenceList({
+  lemmaId,
+  sense,
+  chapter,
+}: {
+  lemmaId: string;
+  sense: number | undefined;
+  /** The chapter the highlight's matches are in. */
+  chapter: ChapterKey;
+}) {
   const { occurrenceScope } = useExegeticalState();
   const senses = listedSenses(lemmaId, sense);
   const firstIndexes = senses.map((_, at) =>
     senses
       .slice(0, at)
-      .reduce((sum, number) => sum + chapterOccurrences(lemmaId, number).length, 0),
+      .reduce((sum, number) => sum + chapterOccurrences(lemmaId, number, chapter).length, 0),
   );
   return (
     <div className="tw:@container tw:mx-auto tw:max-w-[48rem] tw:space-y-2 tw:px-3 tw:py-3">
@@ -209,6 +277,7 @@ export function OccurrenceList({ lemmaId, sense }: { lemmaId: string; sense: num
           sense={number}
           isOnlySense={sense !== undefined}
           scope={occurrenceScope}
+          chapter={chapter}
           firstIndex={firstIndexes[at]}
         />
       ))}
@@ -217,8 +286,8 @@ export function OccurrenceList({ lemmaId, sense }: { lemmaId: string; sense: num
   );
 }
 
-/** Genesis 1 or All books: the occurrences the list shows. */
-export function ScopeToggle() {
+/** This chapter or All books: the occurrences the list shows. */
+export function ScopeToggle({ chapter }: { chapter: ChapterKey }) {
   const { occurrenceScope } = useExegeticalState();
   return (
     <ToggleGroup
@@ -235,7 +304,7 @@ export function ScopeToggle() {
         className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
         value="chapter"
       >
-        {STRINGS.chapterScope}
+        {chapterName(chapter)}
       </ToggleGroupItem>
       <ToggleGroupItem
         className="tw:data-[state=off]:bg-background tw:data-[state=off]:hover:bg-muted tw:data-[state=on]:bg-primary/20"
@@ -277,10 +346,11 @@ export function occurrencesTitle(lemmaId: string, sense: number | undefined) {
 function BarWord({ lemmaId }: { lemmaId: string }) {
   const entry = LEXICON[lemmaId];
   const script = useWordScript();
+  const { lang, dir } = entryScript(lemmaId);
   return (
     <>
       {script !== 'transliteration' && (
-        <span lang="hbo" dir="rtl" className="tw:font-semibold">
+        <span lang={lang} dir={dir} className="tw:font-semibold">
           {entry.lemma}
         </span>
       )}
@@ -313,31 +383,32 @@ function barTitle(lemmaId: string, sense: number | undefined) {
  * A verse's words that have an entry, one per entry (its first in the verse), as the Dictionary
  * tab's word buttons list them.
  */
-export function entryWordsInVerse(verse: number): WordLocation[] {
-  const words = SOURCE_VERSES.find((candidate) => candidate.verse === verse)?.words ?? [];
+export function entryWordsInVerse(verse: ChapterKey & { verse: number }): WordLocation[] {
+  const words = sourceVerse(verse)?.words ?? [];
   const seen = new Set<string>();
   return words.flatMap((word, index) => {
     if (!word.lemmaId || seen.has(word.lemmaId)) return [];
     seen.add(word.lemmaId);
-    return [{ verse, index }];
+    return [{ book: verse.book, chapter: verse.chapter, verse: verse.verse, index }];
   });
 }
 
 /**
- * The project text's highlight of one sense's Genesis 1 occurrences, or of all of an entry's
- * senses, with the rendering of each marked in the draft (`verses`). The Dictionary tab lists them
- * in its panel while it shows.
+ * The project text's highlight of one sense's occurrences in a chapter, or of all of an entry's
+ * senses, with the rendering of each marked in the chapter's draft (`verses`). The Dictionary tab
+ * lists them in its panel while it shows.
  *
  * No match starts selected, so the project text is not dimmed until the user picks an occurrence in
- * the list or steps to one with the bar's Previous and Next (after the Genesis 1 | All books
+ * the list or steps to one with the bar's Previous and Next (after the chapter | All books
  * toggle).
  */
 export function occurrencesHighlight(
   lemmaId: string,
   sense: number | undefined,
   verses: readonly string[],
+  chapter: ChapterKey,
 ): EditorHighlight {
-  const listed = listedChapterOccurrences(lemmaId, sense);
+  const listed = listedChapterOccurrences(lemmaId, sense, chapter);
   const matches = listed.map((occurrence) => {
     const text = verses[occurrence.verse - 1] ?? '';
     const range = occurrence.word.draft ? findPhrase(text, occurrence.word.draft) : undefined;
@@ -349,9 +420,13 @@ export function occurrencesHighlight(
     owner: 'exegetical',
     cardId: cardIdFor(lemmaId, sense),
     title: barTitle(lemmaId, sense),
-    actions: <ScopeToggle />,
+    actions: <ScopeToggle chapter={chapter} />,
     openTab: { tabId: 'combined-exegetical-dictionary-tab', label: 'Dictionary' },
     matches,
+    // Genesis 1 is the editor's default chapter for a highlight.
+    ...(isSameChapter(chapter, { book: COMBINED_BOOK, chapter: COMBINED_CHAPTER })
+      ? {}
+      : { book: chapter.book, chapter: chapter.chapter }),
     isUndimmedUntilSelected: true,
     stepsThroughMatches: true,
   };
