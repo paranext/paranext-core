@@ -414,10 +414,12 @@ function ScopeToggle() {
 /** "Occurrences", with a toggle at the header's end. */
 export function OccurrencesHeading({ toggle }: { toggle: ReactNode }) {
   return (
-    // At the panel's narrowest the heading truncates before the toggle does.
-    <span className="tw:flex tw:items-center tw:justify-between tw:gap-2">
-      <span className="tw:min-w-0 tw:truncate">{STRINGS.occurrences}</span>
-      {toggle}
+    // Narrow, the heading shrinks and ends in an ellipsis; the toggle stays whole beside it.
+    <span className="tw:flex tw:min-w-0 tw:items-center tw:gap-2">
+      <span className="tw:min-w-0 tw:flex-1 tw:truncate" title={STRINGS.occurrences}>
+        {STRINGS.occurrences}
+      </span>
+      <span className="tw:flex tw:shrink-0">{toggle}</span>
     </span>
   );
 }

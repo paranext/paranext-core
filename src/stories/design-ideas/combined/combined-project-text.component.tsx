@@ -1185,13 +1185,11 @@ function oneLineWidth(
   return width;
 }
 
-/** How a {@link WrappingMatchStepsBar} lays out: its rows, and which of its labels show. */
-type WrappingBarLayout = {
-  isWrapped: boolean;
-  isFirstActionLabelShown: boolean;
-  areActionLabelsShown: boolean;
-  areStepLabelsShown: boolean;
-};
+/**
+ * How a {@link WrappingMatchStepsBar} lays out: its rows, and how many of its label tiers show, in
+ * order: the first action's, the second action's, the other actions', then Previous and Next's.
+ */
+type WrappingBarLayout = { isWrapped: boolean; shownLabelTiers: 0 | 1 | 2 | 3 | 4 };
 
 /**
  * The label of a {@link WrappingMatchStepsBar}'s first action, such as Biblical terms' Edit: it
@@ -1199,21 +1197,23 @@ type WrappingBarLayout = {
  */
 export const WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME =
   'tw:hidden tw:group-data-[first-action-label=shown]/bar:inline';
-/** The labels of a {@link WrappingMatchStepsBar}'s other actions. */
+/** The label of a {@link WrappingMatchStepsBar}'s second action: next after the first's. */
+export const WRAPPING_BAR_SECOND_ACTION_LABEL_CLASS_NAME =
+  'tw:hidden tw:group-data-[second-action-label=shown]/bar:inline';
+/** The labels of a {@link WrappingMatchStepsBar}'s other actions, after the second's. */
 export const WRAPPING_BAR_ACTION_LABEL_CLASS_NAME =
   'tw:hidden tw:group-data-[action-labels=shown]/bar:inline';
 
 /**
- * A bar stepping through its matches that gives its title the room to show on one line, in this
- * order as it narrows: one row with every label; one row with the actions' labels and Previous and
- * Next icon-only; one row with only the first action's label; one row icon-only; the actions on a
- * second row (under Previous and Next, at the bar's end) with their labels, then with only the
- * first action's, then icon-only, and Previous and Next keeping theirs where the first row has room
- * and every action's label shows. The first that fits is used, so the labels give way in order:
- * Previous and Next's first, then the other actions', the first action's last. Each layout's widths
- * are measured from copies of the parts, never from the layout shown, so the bar does not flip
- * between layouts at a boundary. The first action's label carries
- * {@link WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME}, the others'
+ * A bar stepping through its matches that gives its title the room to show on one line. Its labels
+ * give way in tiers as it narrows: Previous and Next's first, then the other actions', then the
+ * second action's, the first action's last. It keeps one row while every tier that fits there can
+ * show, down to icon-only; then the actions move to a second row (under Previous and Next, at the
+ * bar's end), which shows as many action tiers as fit, with Previous and Next keeping their labels
+ * where the first row has room and every action's label shows. Each layout's widths are measured
+ * from copies of the parts, never from the layout shown, so the bar does not flip between layouts
+ * at a boundary. The actions' labels carry {@link WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME},
+ * {@link WRAPPING_BAR_SECOND_ACTION_LABEL_CLASS_NAME} and
  * {@link WRAPPING_BAR_ACTION_LABEL_CLASS_NAME}.
  */
 function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight' }) {
@@ -1223,18 +1223,16 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
   const actionsRef = useRef<HTMLDivElement>(null);
-  const [layout, setLayout] = useState<WrappingBarLayout>({
-    isWrapped: false,
-    isFirstActionLabelShown: true,
-    areActionLabelsShown: true,
-    areStepLabelsShown: true,
-  });
+  const [layout, setLayout] = useState<WrappingBarLayout>({ isWrapped: false, shownLabelTiers: 4 });
   useLayoutEffect(() => {
     const element = barRef.current;
     const actions = actionsRef.current;
     if (!element || !actions) return undefined;
-    const firstActionLabel = '[class*="first-action-label=shown"]';
-    const actionLabels = '[class*="action-labels=shown"]';
+    const actionTiers = [
+      '[class*="first-action-label=shown"]',
+      '[class*="second-action-label=shown"]',
+      '[class*="action-labels=shown"]',
+    ];
     const stepLabels = '[class*="step-labels=shown"]';
     const measure = () => {
       const style = getComputedStyle(element);
@@ -1257,49 +1255,34 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
           0,
         );
       const hasActions = actions.children.length > 0;
-      const actionsWidth = (isFirstShown: boolean, areOthersShown: boolean) =>
+      /** The actions' width with their first `tiers` label tiers shown. */
+      const actionsWidth = (tiers: number) =>
         hasActions
-          ? oneLineWidth(actions, [
-              { selector: firstActionLabel, isShown: isFirstShown },
-              { selector: actionLabels, isShown: areOthersShown },
-            ])
+          ? oneLineWidth(
+              actions,
+              actionTiers.map((selector, index) => ({ selector, isShown: index < tiers })),
+            )
           : 0;
       const firstRow = (stepLabelsShown: boolean) =>
         fixed + (title ? titleWidth : 0) + stepsWidth(stepLabelsShown) + (parts.length - 1) * gap;
-      const oneRow = (isFirstShown: boolean, areOthersShown: boolean, areStepsShown: boolean) =>
-        firstRow(areStepsShown) +
-        (hasActions ? actionsWidth(isFirstShown, areOthersShown) + gap : 0);
-      const layoutOf = (
-        isWrapped: boolean,
-        isFirstActionLabelShown: boolean,
-        areActionLabelsShown: boolean,
-        areStepLabelsShown: boolean,
-      ): WrappingBarLayout => ({
-        isWrapped,
-        isFirstActionLabelShown,
-        areActionLabelsShown,
-        areStepLabelsShown,
-      });
+      /** One row's width with the first `tiers` label tiers shown (the fourth is the steps'). */
+      const oneRow = (tiers: number) =>
+        firstRow(tiers > actionTiers.length) +
+        (hasActions ? actionsWidth(Math.min(tiers, actionTiers.length)) + gap : 0);
+      const tierCounts = [4, 3, 2, 1, 0] as const;
+      const oneRowTiers = tierCounts.find((tiers) => oneRow(tiers) <= room);
       let next: WrappingBarLayout;
-      if (oneRow(true, true, true) <= room) next = layoutOf(false, true, true, true);
-      else if (oneRow(true, true, false) <= room) next = layoutOf(false, true, true, false);
-      else if (oneRow(true, false, false) <= room) next = layoutOf(false, true, false, false);
-      else if (oneRow(false, false, false) <= room) next = layoutOf(false, false, false, false);
+      if (oneRowTiers !== undefined) next = { isWrapped: false, shownLabelTiers: oneRowTiers };
       else {
-        const isFirstShown = actionsWidth(true, false) <= room;
-        const areOthersShown = isFirstShown && actionsWidth(true, true) <= room;
-        next = layoutOf(
-          true,
-          isFirstShown,
-          areOthersShown,
-          areOthersShown && firstRow(true) <= room,
-        );
+        const actionRowTiers =
+          ([3, 2, 1, 0] as const).find((tiers) => actionsWidth(tiers) <= room) ?? 0;
+        next = {
+          isWrapped: true,
+          shownLabelTiers: actionRowTiers === 3 && firstRow(true) <= room ? 4 : actionRowTiers,
+        };
       }
       setLayout((current) =>
-        current.isWrapped === next.isWrapped &&
-        current.isFirstActionLabelShown === next.isFirstActionLabelShown &&
-        current.areActionLabelsShown === next.areActionLabelsShown &&
-        current.areStepLabelsShown === next.areStepLabelsShown
+        current.isWrapped === next.isWrapped && current.shownLabelTiers === next.shownLabelTiers
           ? current
           : next,
       );
@@ -1324,13 +1307,15 @@ function WrappingMatchStepsBar({ bar, ends }: { bar: EditorBar; ends: 'highlight
       mutationObserver.disconnect();
     };
   }, []);
-  const { isWrapped } = layout;
+  const { isWrapped, shownLabelTiers } = layout;
+  const tierState = (tier: number) => (shownLabelTiers >= tier ? 'shown' : 'hidden');
   return (
     <div
       ref={barRef}
-      data-first-action-label={layout.isFirstActionLabelShown ? 'shown' : 'hidden'}
-      data-action-labels={layout.areActionLabelsShown ? 'shown' : 'hidden'}
-      data-step-labels={layout.areStepLabelsShown ? 'shown' : 'hidden'}
+      data-first-action-label={tierState(1)}
+      data-second-action-label={tierState(2)}
+      data-action-labels={tierState(3)}
+      data-step-labels={tierState(4)}
       className={`tw:group/bar ${BAR_CLASS_NAME} ${isWrapped ? 'tw:flex-wrap' : ''}`}
     >
       <BarEndButton ends={ends} />

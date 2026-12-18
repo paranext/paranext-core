@@ -23,6 +23,17 @@ export const FULL_APP_DIALOG_CLASS_NAME = `${FULL_APP_DIALOG_HEIGHT_CLASS_NAME} 
 /** A pbr `DialogContent` `overlayClassName` that leaves the title bar uncovered. */
 export const FULL_APP_DIALOG_OVERLAY_CLASS_NAME = 'tw:top-[var(--combined-app-top,0px)]';
 
+/**
+ * A full view's dialog (Version history's full history, Biblical terms expanded): nearly the whole
+ * app area, 2rem in from each side under the title bar, so a little of the window stays in view
+ * behind it, blurred by {@link FULL_APP_INSET_BACKDROP_CLASS_NAME}; the title bar stays sharp.
+ */
+export const FULL_APP_INSET_DIALOG_CLASS_NAME =
+  'tw:top-[calc(var(--combined-app-top,0px)+2rem)] tw:bottom-8 tw:start-8 tw:end-8 tw:flex tw:h-auto tw:max-h-none tw:w-auto tw:max-w-none tw:translate-x-0 tw:translate-y-0 tw:flex-col tw:gap-0 tw:rounded-xl tw:p-0 tw:sm:max-w-none tw:rtl:translate-x-0';
+
+/** The blurred backdrop of a full view, from the title bar's bottom edge down. */
+export const FULL_APP_INSET_BACKDROP_CLASS_NAME = `${FULL_APP_DIALOG_OVERLAY_CLASS_NAME} tw:backdrop-blur-sm`;
+
 const TITLE_BAR_SELECTOR = '[data-testid="toolbar-reserved-space-wrapper"]';
 
 /**

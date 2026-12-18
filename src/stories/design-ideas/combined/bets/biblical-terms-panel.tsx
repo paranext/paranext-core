@@ -58,6 +58,7 @@ import type { OccurrenceScope } from './exegetical-store';
 import {
   WRAPPING_BAR_ACTION_LABEL_CLASS_NAME,
   WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME,
+  WRAPPING_BAR_SECOND_ACTION_LABEL_CLASS_NAME,
 } from '../combined-project-text.component';
 import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-list-steps';
 import {
@@ -90,6 +91,7 @@ import {
   useTermsStore,
 } from './biblical-terms-data';
 import {
+  AddRenderingButton,
   BiblicalTermOccurrences,
   OccurrencesActions,
   filteredOccurrences,
@@ -271,10 +273,12 @@ type TermActionHandlers = {
 };
 
 /**
- * Edit (a primary button) and Comments for the open term, in the editor's bar; the comments icon is
- * filled in the primary colour while the term has comments. The bar fits their labels, Edit's
- * first, then Comments' (its `WrappingMatchStepsBar`). The bar keeps the element it was given, so
- * the buttons read the term's comments and the tab's handlers when they render and are clicked.
+ * Add rendering, Edit (a primary button) and Comments for the open term, in the editor's bar: Add
+ * rendering takes the words selected in a verse of the occurrences or of the project text, and the
+ * comments icon is filled in the primary colour while the term has comments. The bar fits their
+ * labels Edit's first, then Add rendering's, then Comments' (its `WrappingMatchStepsBar`). The bar
+ * keeps the element it was given, so the buttons read the term's comments and the tab's handlers
+ * when they render and are clicked.
  */
 function TermActions({
   termId,
@@ -316,6 +320,11 @@ function TermActions({
   );
   return (
     <>
+      <AddRenderingButton
+        termId={term.id}
+        onAddRendering={(text) => handlersRef.current?.onEdit(term.id, text)}
+        labelClassName={WRAPPING_BAR_SECOND_ACTION_LABEL_CLASS_NAME}
+      />
       {/* Edit is the bar's primary action. */}
       <Button
         variant="default"
@@ -1225,6 +1234,7 @@ export function BiblicalTermsPanel() {
             filter={shownOccurrences}
             isAllBooks={isAcrossBooks}
             isWholeVerse={isOccurrencesExpanded}
+            isReferenceBeside={isOccurrencesExpanded}
           />
         </HighlightPanel>
       )}
@@ -1240,6 +1250,12 @@ export function BiblicalTermsPanel() {
         onEdit={() => cursorTermId && openEditRenderings(cursorTermId)}
         onAddRendering={(text) => cursorTermId && openEditRenderings(cursorTermId, text)}
         isAllBooks={isAcrossBooks}
+        // The full view lists the selected term's occurrences in its own chapter.
+        scope={{
+          chapter: cursorTerm ? termChapter(cursorTerm) : editorChapter,
+          value: occurrenceScope,
+          onChange: setOccurrenceScope,
+        }}
       />
       <EditRenderingsDialog
         termId={editTermId}

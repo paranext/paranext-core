@@ -14,9 +14,6 @@ import {
   Button,
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -33,7 +30,11 @@ import { SIMPLE_PANEL_ID_RESOURCES } from '@renderer/components/docking/simple-l
 import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-list-steps';
 import { type CurrentAppShellTab, toRcDockTab } from '../../../platform/current-app-shell';
 import type { CombinedBet } from '../combined-bet.model';
-import { FULL_APP_DIALOG_OVERLAY_CLASS_NAME } from '../combined-full-app-dialog';
+import {
+  FULL_APP_INSET_BACKDROP_CLASS_NAME,
+  FULL_APP_INSET_DIALOG_CLASS_NAME,
+} from '../combined-full-app-dialog';
+import { FullViewHeader } from '../combined-full-view-header';
 import { type InterfaceMode, useInterfaceMode } from '../combined-interface-mode';
 import {
   type CardSelection,
@@ -111,7 +112,6 @@ const STRINGS = {
   oldestVersion: 'This is the oldest version in the list',
   openFullHistory: 'Open full history',
   openFullHistoryTitle: 'Open the full history: every version beside the selected one’s changes',
-  closeHistoryView: 'Close history view',
   fullHistoryDescription: 'Every version of the project, beside the selected version’s changes.',
   backToList: 'Back to the list',
 };
@@ -641,13 +641,6 @@ function VersionHistoryWindow({ isTab = false }: { isTab?: boolean }) {
   );
 }
 
-/**
- * Simple's full history dialog: nearly the whole app area, 2rem in from each side under the title
- * bar, so a little of the window stays in view, blurred; the title bar itself stays sharp.
- */
-const FULL_HISTORY_DIALOG_CLASS_NAME =
-  'tw:top-[calc(var(--combined-app-top,0px)+2rem)] tw:bottom-8 tw:start-8 tw:end-8 tw:flex tw:h-auto tw:max-h-none tw:w-auto tw:max-w-none tw:translate-x-0 tw:translate-y-0 tw:flex-col tw:gap-0 tw:rounded-xl tw:p-0 tw:sm:max-w-none tw:rtl:translate-x-0';
-
 /** Simple's full history: the same as Power's floating tab, in a dialog over the window. */
 function FullHistoryDialog() {
   const close = () => setHistoryState(() => ({ isFullHistoryOpen: false }));
@@ -655,28 +648,22 @@ function FullHistoryDialog() {
     <Dialog open onOpenChange={(isOpen) => !isOpen && close()}>
       <DialogContent
         showCloseButton={false}
-        className={FULL_HISTORY_DIALOG_CLASS_NAME}
-        overlayClassName={`${FULL_APP_DIALOG_OVERLAY_CLASS_NAME} tw:backdrop-blur-sm`}
-        // Only Escape and Close history view close it: a click outside, such as on the title bar,
-        // leaves it open.
+        className={FULL_APP_INSET_DIALOG_CLASS_NAME}
+        overlayClassName={FULL_APP_INSET_BACKDROP_CLASS_NAME}
+        // Only Escape, Close and ✕ close it: a click outside, such as on the title bar, leaves it
+        // open.
         onInteractOutside={(event) => event.preventDefault()}
       >
-        <DialogHeader className="tw:relative tw:flex tw:min-h-12 tw:flex-row tw:items-center tw:border-b tw:px-4 tw:py-2">
-          <DialogTitle className="tw:flex tw:items-center tw:gap-2">
-            <History className="tw:size-4" />
-            {STRINGS.tabTitle}
-          </DialogTitle>
-          <DialogDescription className="tw:sr-only">
-            {STRINGS.fullHistoryDescription}
-          </DialogDescription>
-          <Button
-            size="sm"
-            className="tw:absolute tw:start-1/2 tw:h-7 tw:-translate-x-1/2 tw:px-3 tw:rtl:translate-x-1/2"
-            onClick={close}
-          >
-            {STRINGS.closeHistoryView}
-          </Button>
-        </DialogHeader>
+        <FullViewHeader
+          title={
+            <>
+              <History className="tw:size-4" />
+              {STRINGS.tabTitle}
+            </>
+          }
+          description={STRINGS.fullHistoryDescription}
+          onClose={close}
+        />
         <div className="tw:min-h-0 tw:flex-1">
           <VersionHistoryWindow />
         </div>

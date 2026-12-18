@@ -110,16 +110,18 @@ export function TermTitle({ termId }: { termId: string }) {
 /**
  * Add rendering: takes the words selected in a verse of the occurrences and hands them to
  * `onAddRendering`, which opens Edit renderings with them added. Disabled, with the reason, until
- * words are selected.
+ * words are selected. `labelClassName` lets the editor's bar hide the label while it is narrow.
  */
 export function AddRenderingButton({
   termId,
   onAddRendering,
   variant,
+  labelClassName,
 }: {
   termId: string;
   onAddRendering: (text: string) => void;
   variant?: 'default' | 'outline';
+  labelClassName?: string;
 }) {
   const snap = useTermsStore();
   const text = snap.pendingRendering;
@@ -144,7 +146,7 @@ export function AddRenderingButton({
         onClick={add}
       >
         <Plus />
-        {STRINGS.addRendering}
+        <span className={labelClassName}>{STRINGS.addRendering}</span>
       </Button>
     </span>
   );
@@ -273,11 +275,14 @@ export function BiblicalTermOccurrences({
   filter = 'all',
   isAllBooks = false,
   isWholeVerse = false,
+  isReferenceBeside = false,
 }: {
   termId: string;
+  /** Whether each occurrence's reference is in a column of its own, left of its verse. */
+  isReferenceBeside?: boolean;
   /**
    * Whether each occurrence shows its whole verse, as while the list is expanded over the project
-   * text; otherwise a word before and after it.
+   * text; otherwise a few words before and after it.
    */
   isWholeVerse?: boolean;
   /**
@@ -426,6 +431,54 @@ export function BiblicalTermOccurrences({
               ? threadsOnVerse(commentSummaries, COMBINED_CHAPTER, verse).length
               : 0;
             const renderingInVerse = findRenderings(text, renderings)[0];
+            const statusControls = (
+              <>
+                {status === 'denied' && (
+                  <Badge variant="muted" className="tw:font-sans">
+                    {STRINGS.deniedTag}
+                  </Badge>
+                )}
+                {status === 'found' ? (
+                  <span
+                    className="tw:ms-auto tw:flex tw:size-7 tw:shrink-0 tw:items-center tw:justify-center"
+                    role="img"
+                    aria-label={STRINGS.found}
+                    title={STRINGS.foundCantDeny}
+                  >
+                    {statusIcon}
+                  </span>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="tw:ms-auto tw:h-7 tw:shrink-0 tw:px-2"
+                    aria-label={STRINGS[status]}
+                    title={STRINGS[status]}
+                    onClick={(event) => {
+                      // The deny button is the verse's own control, not a way into the text.
+                      event.stopPropagation();
+                      toggleDenied(each, verse, ref);
+                    }}
+                  >
+                    {statusIcon}
+                    {/* Named, so denying and undoing it read as actions, not a status. */}
+                    {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
+                  </Button>
+                )}
+              </>
+            );
+            const verseText =
+              // A verse with no rendering shows whole, to find the words to add.
+              occurrence.start === undefined ? (
+                text
+              ) : (
+                <OccurrenceSnippet
+                  text={text}
+                  start={occurrence.start}
+                  end={occurrence.end}
+                  wordsAround={isWholeVerse ? Number.POSITIVE_INFINITY : undefined}
+                />
+              );
             return (
               <Fragment key={`${ref}:${occurrence.start ?? 'verse'}`}>
                 {isFirstInChapter && (
@@ -460,68 +513,47 @@ export function BiblicalTermOccurrences({
                         setNoteAnchor(isInThisVerse ? selectedVerseWords() : '');
                       }}
                       title={canDrillIn ? fill(STRINGS.goToVerse, { ref }) : undefined}
-                      className={`tw:flex tw:cursor-pointer tw:flex-col tw:gap-0.5 tw:rounded-lg tw:px-3 tw:py-2 ${
+                      className={`tw:flex tw:cursor-pointer tw:rounded-lg tw:px-3 tw:py-2 ${isReferenceBeside ? 'tw:items-start tw:gap-3' : 'tw:flex-col tw:gap-0.5'} ${
                         isCurrent
                           ? 'tw:bg-primary/10 tw:group-focus-within/occurrences:ring-2 tw:group-focus-within/occurrences:ring-ring tw:group-focus-within/occurrences:ring-inset'
                           : 'tw:hover:bg-muted/50'
                       }`}
                     >
-                      {/* The reference line holds the status, the Denied badge and Deny or Undo
+                      {isReferenceBeside ? (
+                        // The reference, the verse and the verse's status, side by side.
+                        <>
+                          <span className="tw:w-20 tw:shrink-0 tw:pt-1 tw:text-xs tw:font-medium tw:text-muted-foreground">
+                            {ref}
+                          </span>
+                          <p
+                            data-occurrence-text
+                            className="tw:m-0 tw:min-w-0 tw:flex-1 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
+                          >
+                            {verseText}
+                          </p>
+                          <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
+                            {statusControls}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {/* The reference line holds the status, the Denied badge and Deny or Undo
                         denial, so the verse text below keeps the row's full width and never
                         reflows when they change. */}
-                      <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
-                        <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
-                          {ref}
-                        </span>
-                        {status === 'denied' && (
-                          <Badge variant="muted" className="tw:font-sans">
-                            {STRINGS.deniedTag}
-                          </Badge>
-                        )}
-                        {status === 'found' ? (
-                          <span
-                            className="tw:ms-auto tw:flex tw:size-7 tw:shrink-0 tw:items-center tw:justify-center"
-                            role="img"
-                            aria-label={STRINGS.found}
-                            title={STRINGS.foundCantDeny}
+                          <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
+                            <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">
+                              {ref}
+                            </span>
+                            {statusControls}
+                          </div>
+                          <p
+                            data-occurrence-text
+                            className="tw:m-0 tw:min-w-0 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
                           >
-                            {statusIcon}
-                          </span>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="tw:ms-auto tw:h-7 tw:shrink-0 tw:px-2"
-                            aria-label={STRINGS[status]}
-                            title={STRINGS[status]}
-                            onClick={(event) => {
-                              // The deny button is the verse's own control, not a way into the text.
-                              event.stopPropagation();
-                              toggleDenied(each, verse, ref);
-                            }}
-                          >
-                            {statusIcon}
-                            {/* Named, so denying and undoing it read as actions, not a status. */}
-                            {status === 'missing' ? STRINGS.deny : STRINGS.undoDenial}
-                          </Button>
-                        )}
-                      </div>
-                      <p
-                        data-occurrence-text
-                        className="tw:m-0 tw:min-w-0 tw:font-serif tw:text-sm tw:leading-6 tw:select-text"
-                      >
-                        {/* A verse with no rendering shows whole, to find the words to add. */}
-                        {occurrence.start === undefined ? (
-                          text
-                        ) : (
-                          <OccurrenceSnippet
-                            text={text}
-                            start={occurrence.start}
-                            end={occurrence.end}
-                            wordsAround={isWholeVerse ? Number.POSITIVE_INFINITY : 1}
-                          />
-                        )}
-                      </p>
+                            {verseText}
+                          </p>
+                        </>
+                      )}
                     </div>
                   </ContextMenuTrigger>
                   <ContextMenuContent>

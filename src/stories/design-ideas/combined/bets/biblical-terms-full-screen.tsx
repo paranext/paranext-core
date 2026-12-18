@@ -1,32 +1,36 @@
 /**
- * Biblical terms in full screen: a dialog the size of the window with the terms table on top, the
- * selected term's occurrences below it, and the term's rendering comments to the side. The table is
- * the tab's own (the tab passes it in), so filters, renderings and denials are the same in both;
- * the occurrences show here instead of taking over the project editor's place.
+ * Biblical terms in full screen: a dialog over nearly the whole app area with the terms table on
+ * top, the selected term's occurrences below it (whole verses, each reference in a column to its
+ * left), and the term's rendering comments to the side. The table is the tab's own (the tab passes
+ * it in), so filters, renderings and denials are the same in both; the occurrences show here
+ * instead of taking over the project editor's place.
  */
 import {
+  Z_INDEX_MODAL_BACKDROP,
   Badge,
   Button,
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from 'platform-bible-react';
 import { MessageSquarePlus, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { threadsOnVerse, useCommentSummaries } from '../combined-comments.store';
 import { COMBINED_CHAPTER, verseRef } from '../combined-text.data';
 import { useCommentsLive } from './comments-live.store';
 import { shortDate } from './comments-data';
 import { findTerm, isGenesisTerm } from './biblical-terms-data';
 import {
-  FULL_APP_DIALOG_CLASS_NAME,
-  FULL_APP_DIALOG_OVERLAY_CLASS_NAME,
+  FULL_APP_INSET_BACKDROP_CLASS_NAME,
+  FULL_APP_INSET_DIALOG_CLASS_NAME,
 } from '../combined-full-app-dialog';
+import { FullViewHeader } from '../combined-full-view-header';
+import { type ChapterKey } from './exegetical-chapters';
+import { ChapterScopeToggle } from './exegetical-occurrences.component';
+import type { OccurrenceScope } from './exegetical-store';
 import {
   BiblicalTermOccurrences,
   OccurrencesActions,
@@ -145,6 +149,7 @@ export function BiblicalTermsFullScreen({
   onEdit,
   onAddRendering,
   isAllBooks = false,
+  scope,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -158,22 +163,36 @@ export function BiblicalTermsFullScreen({
   onEdit: () => void;
   /** Opens Edit renderings for the selected term with `text` added, unsaved. */
   onAddRendering: (text: string) => void;
-  /** Whether the occurrences are the term's in every book (the All books range). */
+  /** Whether the occurrences are the term's in every book. */
   isAllBooks?: boolean;
+  /** The occurrences' chapter or All books, as the tab's occurrences toggle it. */
+  scope: {
+    chapter: ChapterKey;
+    value: OccurrenceScope;
+    onChange: (value: OccurrenceScope) => void;
+  };
 }) {
   return (
-    // Not modal, so the title bar above it stays usable: the dialog covers the rest of the app.
+    // Not modal, so the title bar above it stays usable; a non-modal dialog has no backdrop of its
+    // own, so the blurred one covering the rest of the app is drawn here.
     <Dialog modal={false} open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      {isOpen &&
+        createPortal(
+          <div
+            aria-hidden
+            className={`tw:fixed tw:inset-0 tw:bg-black/10 ${FULL_APP_INSET_BACKDROP_CLASS_NAME}`}
+            style={{ zIndex: Z_INDEX_MODAL_BACKDROP }}
+          />,
+          document.body,
+        )}
       <DialogContent
-        className={`${FULL_APP_DIALOG_CLASS_NAME} tw:flex tw:flex-col tw:gap-0 tw:p-0`}
-        overlayClassName={FULL_APP_DIALOG_OVERLAY_CLASS_NAME}
-        // A click on the title bar leaves it open; its ✕ and Escape close it.
+        showCloseButton={false}
+        className={FULL_APP_INSET_DIALOG_CLASS_NAME}
+        // Only Escape, Close and ✕ close it: a click outside, such as on the title bar, leaves it
+        // open.
         onInteractOutside={(event) => event.preventDefault()}
       >
-        <DialogHeader className="tw:border-b tw:px-4 tw:py-3 tw:pe-12">
-          <DialogTitle>{STRINGS.title}</DialogTitle>
-          <DialogDescription className="tw:sr-only">{STRINGS.description}</DialogDescription>
-        </DialogHeader>
+        <FullViewHeader title={STRINGS.title} description={STRINGS.description} onClose={onClose} />
         <ResizablePanelGroup orientation="horizontal" className="tw:min-h-0 tw:flex-1">
           <ResizablePanel id="biblical-terms-full-screen-main" defaultSize={74} minSize={40}>
             <ResizablePanelGroup orientation="vertical">
@@ -188,21 +207,31 @@ export function BiblicalTermsFullScreen({
               >
                 {termId ? (
                   <div className="tw:flex tw:h-full tw:min-h-0 tw:flex-col">
-                    <div className="tw:flex tw:h-10 tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:px-3">
-                      <span className="tw:min-w-0 tw:flex-1 tw:truncate">
+                    {/* The term, its actions centred, and the chapter | All toggle at the end. */}
+                    <div className="tw:grid tw:min-h-10 tw:shrink-0 tw:grid-cols-[1fr_auto_1fr] tw:items-center tw:gap-2 tw:border-b tw:px-3 tw:py-1">
+                      <span className="tw:min-w-0 tw:truncate">
                         <TermTitle termId={termId} />
                       </span>
-                      <OccurrencesActions termId={termId} onAddRendering={onAddRendering} />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="tw:h-7"
-                        title={STRINGS.editTooltip}
-                        onClick={onEdit}
-                      >
-                        <Pencil />
-                        {STRINGS.edit}
-                      </Button>
+                      <span className="tw:flex tw:items-center tw:gap-2">
+                        <OccurrencesActions termId={termId} onAddRendering={onAddRendering} />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="tw:h-7"
+                          title={STRINGS.editTooltip}
+                          onClick={onEdit}
+                        >
+                          <Pencil />
+                          {STRINGS.edit}
+                        </Button>
+                      </span>
+                      <span className="tw:flex tw:justify-end">
+                        <ChapterScopeToggle
+                          chapter={scope.chapter}
+                          value={scope.value}
+                          onChange={scope.onChange}
+                        />
+                      </span>
                     </div>
                     <div className="tw:min-h-0 tw:flex-1">
                       <BiblicalTermOccurrences
@@ -210,6 +239,8 @@ export function BiblicalTermsFullScreen({
                         termId={termId}
                         canDrillIn={false}
                         isAllBooks={isAllBooks}
+                        isWholeVerse
+                        isReferenceBeside
                       />
                     </div>
                   </div>
