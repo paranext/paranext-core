@@ -22,16 +22,15 @@ ruleTester.run('require-localized-aria', rule, {
     { code: '<button aria-label={`${prefix} close`} />' },
     // Conditional expression with localized values
     { code: `<div aria-label={isOpen ? closeLabel : openLabel} />` },
+    // aria-describedby holds element IDs, not text
+    { code: `<input aria-describedby="email-hint" />` },
+    { code: `<input aria-describedby="email-hint email-error" />` },
+    { code: `<input aria-describedby={"email-hint"} />` },
   ],
   invalid: [
     // Hardcoded string in aria-label
     {
       code: `<button aria-label="Close dialog" />`,
-      errors: [{ messageId: 'hardcodedAria' }],
-    },
-    // Hardcoded string in aria-describedby
-    {
-      code: `<div aria-describedby="This describes the element" />`,
       errors: [{ messageId: 'hardcodedAria' }],
     },
     // Expression with hardcoded string

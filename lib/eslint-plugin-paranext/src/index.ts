@@ -20,7 +20,7 @@
  *
  * Localization:
  *
- * - Paranext/require-localized-aria: Require localized strings for aria-label/describedby
+ * - Paranext/require-localized-aria: Require localized strings for aria-label
  * - Paranext/no-hardcoded-jsx-strings: Detect hardcoded strings in JSX
  * - Paranext/no-hardcoded-string-comparison: Disallow comparisons against hardcoded strings
  * - Paranext/no-nullish-localized-fallback: Disallow dead nullish fallbacks on localized lookups

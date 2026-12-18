@@ -5,8 +5,8 @@ const createRule = ESLintUtils.RuleCreator(() => '');
 /**
  * ESLint rule: paranext/require-localized-aria
  *
- * Ensures aria-label and aria-describedby props use localized string references, not hardcoded
- * English strings.
+ * Ensures aria-label props use localized string references, not hardcoded English strings.
+ * aria-describedby and aria-labelledby are not checked: they hold element IDs, not text.
  *
  * Bad: aria-label="Close dialog" Good: aria-label={localizedStrings['%general_close%']}
  *
@@ -17,7 +17,7 @@ export default createRule({
   meta: {
     type: 'problem',
     docs: {
-      description: 'Require aria-label and aria-describedby to use localized strings',
+      description: 'Require aria-label to use localized strings',
       recommended: 'warn',
     },
     schema: [],
@@ -33,8 +33,7 @@ export default createRule({
       JSXAttribute(node: TSESTree.JSXAttribute) {
         const attrName = node.name.type === 'JSXIdentifier' ? node.name.name : null;
 
-        // Only check aria-label and aria-describedby
-        if (attrName !== 'aria-label' && attrName !== 'aria-describedby') {
+        if (attrName !== 'aria-label') {
           return;
         }
 
