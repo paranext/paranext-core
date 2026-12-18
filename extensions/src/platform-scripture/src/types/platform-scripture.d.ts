@@ -1042,12 +1042,14 @@ declare module 'platform-scripture' {
      * Read-only. Whether the current user may change the status of this project's inventory items
      * (mark an item valid or invalid): true for an Administrator or a Translator, false for a
      * Consultant or an Observer, a user with no role, or if permissions cannot be determined. It
-     * reports the role only, not whether the project is editable; combine it with the project's
-     * `platform.isEditable` setting, as Paratext 9's inventories do. `setInventoryItemStatus`
-     * checks no role, so a window that lets the user change a status should check this first.
-     * Subscribers are updated when the project data provider announces a full project update:
-     * core's book management announces one, and a Send/Receive that changes the user's roles must
-     * announce one too. This data type cannot be set.
+     * reports the role only. As in Paratext 9, a window that lets the user change a status also
+     * needs the project to be editable (`platform.isEditable`) or to be a transliteration made with
+     * an encoder (`platformScripture.paratextProjectType` is `TransliterationWithEncoder`), which
+     * counts even when it isn't editable. `setInventoryItemStatus` checks no role, so a window that
+     * lets the user change a status should check this first. Subscribers are updated when the
+     * project data provider announces a full project update: core's book management announces one,
+     * and a Send/Receive that changes the user's roles must announce one too. This data type cannot
+     * be set.
      *
      * @experimental
      */
@@ -1070,9 +1072,12 @@ declare module 'platform-scripture' {
       canUserEditScripture(): Promise<boolean>;
       /**
        * One-shot, non-reactive check for whether the current user may change the status of this
-       * project's inventory items (mark an item valid or invalid). It reports the role only, not
-       * whether the project is editable. `setInventoryItemStatus` checks no role, so a window that
-       * lets the user change a status should check this first. Prefer subscribing to the
+       * project's inventory items (mark an item valid or invalid). It reports the role only. As in
+       * Paratext 9, a window that lets the user change a status also needs the project to be
+       * editable (`platform.isEditable`) or to be a transliteration made with an encoder
+       * (`platformScripture.paratextProjectType` is `TransliterationWithEncoder`), which counts
+       * even when it isn't editable. `setInventoryItemStatus` checks no role, so a window that lets
+       * the user change a status should check this first. Prefer subscribing to the
        * `CanUserChangeInventoryStatus` data type
        * (`getCanUserChangeInventoryStatus`/`subscribeCanUserChangeInventoryStatus`) for anything
        * that should follow a role change, such as a window's buttons; this method is for one-off

@@ -15448,6 +15448,30 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   a true invariant.
 - **Source:** PT-4275 (multi-window epic); introduced in PR #2621.
 
+## adr-windows-enforce-inventory-status-roles: Core reports who may change an inventory item's status; the windows enforce it, and `setInventoryItemStatus` checks no role
+
+- **Date:** 2026-12-17
+- **Status:** Proposed
+- **Context:** In Paratext 9, administrators and translators change an inventory item's status, in
+  an editable project or a transliteration made with an encoder; consultants and observers see the
+  inventories read-only. Core had no read for that rule: `platform.isCurrentUserAdministrator`
+  covers administrators only, and `canUserEditScripture` is true for every role but Observer. The
+  Checking Assistant also approves some items automatically, and those approvals have to save from
+  a Consultant's computer too.
+- **Decision:** `platformScripture.scriptureEditPermissions` reports the role, as
+  `canUserChangeInventoryStatus` and the `CanUserChangeInventoryStatus` data type
+  (`PermissionManager.AmAdministratorOrTeamMember`). A window that lets the user change a status by
+  hand checks it, together with `platform.isEditable` and `platformScripture.paratextProjectType`.
+  `setInventoryItemStatus` checks no role.
+- **Alternatives:** **A role check in `setInventoryItemStatus`**: rejected, because it would refuse
+  the automatic approvals made from a Consultant's computer. **Editability in the read**: rejected,
+  because both are already project settings a window can read, and the read stays parallel to
+  `canUserEditScripture`, which reports the role only.
+- **Consequences:** Any caller can change a status through `setInventoryItemStatus` whatever the
+  user's role, so a window that offers hand changes must check the read first. Subscribers to the
+  data type refresh when the project data provider announces a full project update; a Send/Receive
+  that changes roles must announce one.
+
 ## adr-z-index-ordering-invariants: The z-index scale is defined by ordering invariants, pinned by tests — not by the individual numbers
 
 - **Date:** 2026-08-25

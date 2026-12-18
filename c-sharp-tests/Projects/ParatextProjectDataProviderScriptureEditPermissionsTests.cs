@@ -102,11 +102,7 @@ namespace TestParanextDataProvider.Projects
             bool canEdit = observerProvider.GetCanUserEditScripture();
 
             // Assert
-            Assert.That(
-                canEdit,
-                Is.False,
-                "An Observer-role user must not be able to edit Scripture"
-            );
+            Assert.That(canEdit, Is.False, "An Observer-role user must not be able to edit Scripture");
         }
 
         [Test]
@@ -135,11 +131,7 @@ namespace TestParanextDataProvider.Projects
             bool canEdit = nonObserverProvider.GetCanUserEditScripture();
 
             // Assert
-            Assert.That(
-                canEdit,
-                Is.True,
-                "A non-Observer-role user must be able to edit Scripture"
-            );
+            Assert.That(canEdit, Is.True, "A non-Observer-role user must be able to edit Scripture");
         }
 
         [Test]
