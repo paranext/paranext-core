@@ -184,6 +184,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         retVal.Add(("canUserEditScripture", CanUserEditScripture));
         retVal.Add(("getCanUserEditScripture", GetCanUserEditScripture));
         retVal.Add(("canUserChangeInventoryStatus", CanUserChangeInventoryStatus));
+        retVal.Add(("getCanUserChangeInventoryStatus", GetCanUserChangeInventoryStatus));
 
         retVal.Add(("getMarkerNames", GetMarkerNames));
         retVal.Add(("getStyleInfo", GetStyleInfo));
@@ -217,13 +218,15 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     /// (<c>x-experimental: true</c>). This PDP exposes many projectInterfaces (USFM, USJ, comments,
     /// settings, versification, PT9 interlinear, ...) on a single network object, so only the methods
     /// of the experimental interfaces (versification and PT9 interlinear) and the experimental
-    /// methods of stable interfaces (<c>canUserChangeInventoryStatus</c>) are listed in
+    /// methods of stable interfaces (<c>canUserChangeInventoryStatus</c> and
+    /// <c>getCanUserChangeInventoryStatus</c>) are listed in
     /// <c>Methods</c> and the object-level <c>Experimental</c> flag is left unset - the stable
     /// interfaces and the <c>object:{name}</c> existence method stay unmarked. Mirrors the
     /// <c>@experimental</c> tags on <c>platformScripture.Versification</c> /
     /// <c>IVersificationProjectDataProvider</c>, <c>platformScripture.Pt9Interlinear</c> /
     /// <c>IPt9InterlinearProjectDataProvider</c> and
-    /// <c>IScriptureEditPermissionsProjectDataProvider.canUserChangeInventoryStatus</c> in
+    /// <c>IScriptureEditPermissionsProjectDataProvider.canUserChangeInventoryStatus</c> and
+    /// <c>ScriptureEditPermissionsProjectInterfaceDataTypes.CanUserChangeInventoryStatus</c> in
     /// <c>platform-scripture.d.ts</c>.
     /// </summary>
     protected override NetworkObjectDocumentation GetNetworkObjectDocumentation() =>
@@ -398,6 +401,16 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     result: ExperimentalMethodDocumentation.ResultOf(
                         "boolean",
                         "False for a Consultant or an Observer, or if permissions cannot be read"
+                    )
+                ),
+                ["getCanUserChangeInventoryStatus"] = ExperimentalMethodDocumentation.Create(
+                    "Get the CanUserChangeInventoryStatus data type: whether the current user may "
+                        + "change the status of the project's inventory items.",
+                    [],
+                    ExperimentalMethodDocumentation.ResultOf(
+                        "boolean",
+                        "True for an Administrator or a Translator; false for a Consultant or an "
+                            + "Observer, or if permissions cannot be read"
                     )
                 ),
             },
@@ -2515,6 +2528,17 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Reactive getter for the CanUserChangeInventoryStatus project data type. Delegates to
+    /// CanUserChangeInventoryStatus() so the one-shot RPC method and the reactive data type share
+    /// identical logic. Not settable - subscribers refresh when SendFullProjectUpdateEvent() runs,
+    /// as they do for CanUserEditScripture.
+    /// </summary>
+    public bool GetCanUserChangeInventoryStatus(object? param = null)
+    {
+        return CanUserChangeInventoryStatus();
     }
 
     public ResourceReferenceList GetUserModelTexts(object? param = null)

@@ -1038,6 +1038,19 @@ declare module 'platform-scripture' {
      * Subscribe to react to changes; this data type cannot be set.
      */
     CanUserEditScripture: DataProviderDataType<undefined, boolean, never>;
+    /**
+     * Read-only. Whether the current user may change the status of this project's inventory items
+     * (mark an item valid or invalid): true for an Administrator or a Translator, false for a
+     * Consultant or an Observer, a user with no role, or if permissions cannot be determined. It
+     * reports the role only, not whether the project is editable; combine it with the project's
+     * `platform.isEditable` setting, as Paratext 9's inventories do. `setInventoryItemStatus`
+     * checks no role, so a window that lets the user change a status should check this first.
+     * Refreshes automatically after every Send/Receive sync. Subscribe to react to changes; this
+     * data type cannot be set.
+     *
+     * @experimental
+     */
+    CanUserChangeInventoryStatus: DataProviderDataType<undefined, boolean, never>;
   };
 
   /** Provides permission checks for editing Scripture content on this project */
@@ -1056,10 +1069,13 @@ declare module 'platform-scripture' {
       canUserEditScripture(): Promise<boolean>;
       /**
        * One-shot, non-reactive check for whether the current user may change the status of this
-       * project's inventory items (mark an item valid or invalid). It reports the user's role only:
-       * true for an Administrator or a Translator, as in Paratext 9's inventories. It does not
-       * consider whether the project is editable. `setInventoryItemStatus` checks no role, so a
-       * window that lets the user change a status should check this first.
+       * project's inventory items (mark an item valid or invalid). It reports the role only, not
+       * whether the project is editable. `setInventoryItemStatus` checks no role, so a window that
+       * lets the user change a status should check this first. Prefer subscribing to the
+       * `CanUserChangeInventoryStatus` data type
+       * (`getCanUserChangeInventoryStatus`/`subscribeCanUserChangeInventoryStatus`) for anything
+       * that should react to a role change landing via sync, such as a window's buttons; this
+       * method is for one-off checks.
        *
        * @returns `true` if the user is an Administrator or a Translator on this project, `false` if
        *   they are a Consultant or an Observer, have no role, or if permissions cannot be

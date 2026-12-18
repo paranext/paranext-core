@@ -20,7 +20,9 @@ internal class InventoryStatusPermissionWritesNothingTests
             LocalParatextProjects.GetProjectDetails(sample.ProjectId),
             sample.LocalProjects
         );
-        return provider.CanUserChangeInventoryStatus();
+        bool canChangeStatus = provider.CanUserChangeInventoryStatus();
+        Assert.That(provider.GetCanUserChangeInventoryStatus(), Is.EqualTo(canChangeStatus));
+        return canChangeStatus;
     }
 
     [Test]

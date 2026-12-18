@@ -183,6 +183,17 @@ namespace TestParanextDataProvider.Projects
             Assert.That(provider.CanUserChangeInventoryStatus(), Is.EqualTo(expected));
         }
 
+        [TestCase(UserRoles.Administrator, true)]
+        [TestCase(UserRoles.TeamMember, true)]
+        [TestCase(UserRoles.Consultant, false)]
+        [TestCase(UserRoles.Observer, false)]
+        public void GetCanUserChangeInventoryStatus_ByRole(UserRoles role, bool expected)
+        {
+            var provider = CreateProviderForRole(role);
+
+            Assert.That(provider.GetCanUserChangeInventoryStatus(), Is.EqualTo(expected));
+        }
+
         [Test]
         public void CanUserChangeInventoryStatus_ProjectRemovedFromCollection_ReturnsFalse()
         {
@@ -225,15 +236,28 @@ namespace TestParanextDataProvider.Projects
             Assert.That(canChangeStatus, Is.False);
         }
 
+        private static readonly string[] s_inventoryStatusPermissionMethods =
+        [
+            "canUserChangeInventoryStatus",
+            "getCanUserChangeInventoryStatus",
+        ];
+
         [Test]
-        public void CanUserChangeInventoryStatus_IsOnTheWireMarkedExperimental()
+        public void CanUserChangeInventoryStatusReads_AreOnTheWireMarkedExperimental()
         {
-            // The tests above call the method in-process; without its registration it does not
-            // exist over JSON-RPC, which is the only way an extension can reach it
-            string requestType = Client.RegisteredRequestTypes.Single(type =>
-                type.EndsWith(".canUserChangeInventoryStatus")
-            );
-            Assert.That(Client.GetDocumentationFor(requestType)?.Method.Experimental, Is.True);
+            // The tests above call the reads in-process; without their registration they do not
+            // exist over JSON-RPC, which is the only way an extension can reach them
+            foreach (string method in s_inventoryStatusPermissionMethods)
+            {
+                string requestType = Client.RegisteredRequestTypes.Single(type =>
+                    type.EndsWith($".{method}")
+                );
+                Assert.That(
+                    Client.GetDocumentationFor(requestType)?.Method.Experimental,
+                    Is.True,
+                    method
+                );
+            }
 
             string editRequestType = Client.RegisteredRequestTypes.Single(type =>
                 type.EndsWith(".canUserEditScripture")
