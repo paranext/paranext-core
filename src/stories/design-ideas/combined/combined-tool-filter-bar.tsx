@@ -28,7 +28,15 @@ import {
   TooltipTrigger,
 } from 'platform-bible-react';
 import { ArrowLeft, Check, ChevronDown, EllipsisVertical, Pencil, Search, X } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 const STRINGS = {
   filters: 'Filters',
@@ -169,7 +177,9 @@ function FilterDropdown({ filter }: { filter: ToolFilter }) {
           className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:gap-0.5 tw:px-1 tw:text-xs tw:font-medium"
           aria-label={`${name}: ${value}${detail ? ` · ${detail}` : ''}`}
         >
-          <span className="tw:truncate">{value}</span>
+          <span data-filter-value className="tw:truncate">
+            {value}
+          </span>
           <ChevronDown className="tw:size-3 tw:shrink-0" />
         </Button>
       </DropdownMenuTrigger>
@@ -185,10 +195,12 @@ function SearchField({
   search,
   label,
   onSearch,
+  ref,
 }: {
   search: string;
   label: string;
   onSearch: (search: string) => void;
+  ref?: Ref<HTMLDivElement>;
 }) {
   const [value, setValue] = useState(search);
   useEffect(() => setValue(search), [search]);
@@ -200,7 +212,7 @@ function SearchField({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
-    <div className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
+    <div ref={ref} className="tw:relative tw:min-w-24 tw:flex-1 tw:basis-24">
       <Search className="tw:pointer-events-none tw:absolute tw:start-2 tw:top-2 tw:size-4 tw:text-muted-foreground" />
       <Input
         className="tw:h-8 tw:w-full tw:ps-7 tw:pe-1.5"
@@ -212,6 +224,59 @@ function SearchField({
       />
     </div>
   );
+}
+
+/**
+ * For a bar kept to one row: whether its up and down show. They hide when the filter and scope
+ * dropdowns would otherwise truncate, and show again once the row has room for them as well, so the
+ * dropdowns only truncate (from their end, with …) once the arrows are gone. Measured, not by
+ * breakpoint; a row with no width (a hidden dock tab) keeps its last answer.
+ */
+function useStepsFit(isOn: boolean) {
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const rowRef = useRef<HTMLDivElement>(null);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const stepsRef = useRef<HTMLDivElement>(null);
+  // React refs start as null until the element mounts.
+  // eslint-disable-next-line no-null/no-null
+  const searchRef = useRef<HTMLDivElement>(null);
+  const [areStepsShown, setAreStepsShown] = useState(true);
+  // The arrows' width with the gap after them, as measured while they showed.
+  const stepsWidth = useRef(0);
+
+  const measure = useCallback(() => {
+    const row = rowRef.current;
+    const search = searchRef.current;
+    if (!isOn || !row || !search || row.clientWidth === 0) return;
+    if (stepsRef.current) {
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+      stepsWidth.current = stepsRef.current.offsetWidth + gap;
+    }
+    // How much the dropdowns' text is cut, and how much the search field has beyond its minimum.
+    const overflow = [...row.querySelectorAll<HTMLElement>('[data-filter-value]')].reduce(
+      (sum, value) => sum + Math.max(0, value.scrollWidth - value.clientWidth),
+      0,
+    );
+    const slack = search.offsetWidth - (parseFloat(getComputedStyle(search).minWidth) || 0);
+    setAreStepsShown((wereShown) => {
+      if (wereShown) return overflow === 0;
+      // A pixel to spare, so a fraction of rounding cannot flip it back and forth.
+      return overflow === 0 && slack >= stepsWidth.current + 1;
+    });
+  }, [isOn]);
+
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!isOn || !row) return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [isOn, measure]);
+
+  return { rowRef, stepsRef, searchRef, areStepsShown: !isOn || areStepsShown };
 }
 
 // #endregion
@@ -227,6 +292,7 @@ export function ToolFilterBar({
   viewOptionsLabel,
   viewOptions,
   keepsSelectionOnViewOptions = false,
+  isOneRow = false,
   history,
 }: {
   filter: ToolFilter;
@@ -241,12 +307,20 @@ export function ToolFilterBar({
   viewOptions: ReactNode;
   /** Keeps a selection (such as words in the text) when the ⋮ button is pressed. */
   keepsSelectionOnViewOptions?: boolean;
+  /**
+   * Keeps the bar to one row at any width: narrow, the up and down hide first, then the filter and
+   * scope truncate. Otherwise the filter and scope take a row of their own when narrow.
+   */
+  isOneRow?: boolean;
   history: { canGoBack: boolean; onBack: () => void; onCloseRow: () => void };
 }) {
+  const { rowRef, stepsRef, searchRef, areStepsShown } = useStepsFit(isOneRow);
   return (
     <>
-      <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-1 tw:border-b tw:p-1">
-        {/* Narrow, the filter and scope take a row of their own. */}
+      <div
+        ref={rowRef}
+        className={`tw:flex tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:p-1 ${isOneRow ? 'tw:flex-nowrap' : 'tw:flex-wrap'}`}
+      >
         <div
           role="group"
           aria-label={STRINGS.filters}
@@ -258,32 +332,36 @@ export function ToolFilterBar({
           </span>
           <FilterDropdown filter={scope} />
         </div>
-        <SearchField search={search} label={searchLabel} onSearch={onSearch} />
-        <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
-          {steps?.map((step) => (
-            // A disabled button gets no pointer events, so the span carries its tooltip.
-            <span
-              key={step.label}
-              className="tw:inline-flex"
-              title={
-                step.isDisabled
-                  ? step.disabledReason
-                  : `${step.label}${step.shortcut ? ` (${step.shortcut.label})` : ''}`
-              }
-            >
-              <Button
-                variant="ghost"
-                size="icon"
-                className="tw:size-7"
-                aria-label={step.label}
-                aria-keyshortcuts={step.shortcut?.keys}
-                disabled={step.isDisabled}
-                onClick={step.onClick}
-              >
-                {step.icon}
-              </Button>
-            </span>
-          ))}
+        <SearchField ref={searchRef} search={search} label={searchLabel} onSearch={onSearch} />
+        <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-1">
+          {areStepsShown && !!steps?.length && (
+            <div ref={stepsRef} className="tw:flex tw:items-center tw:gap-1">
+              {steps.map((step) => (
+                // A disabled button gets no pointer events, so the span carries its tooltip.
+                <span
+                  key={step.label}
+                  className="tw:inline-flex"
+                  title={
+                    step.isDisabled
+                      ? step.disabledReason
+                      : `${step.label}${step.shortcut ? ` (${step.shortcut.label})` : ''}`
+                  }
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="tw:size-7"
+                    aria-label={step.label}
+                    aria-keyshortcuts={step.shortcut?.keys}
+                    disabled={step.isDisabled}
+                    onClick={step.onClick}
+                  >
+                    {step.icon}
+                  </Button>
+                </span>
+              ))}
+            </div>
+          )}
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger asChild>

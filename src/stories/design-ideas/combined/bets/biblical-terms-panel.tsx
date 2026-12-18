@@ -984,6 +984,8 @@ export function BiblicalTermsPanel() {
           // Keep the words selected in the occurrences for Add rendering: a mouse-down on the
           // button would otherwise clear them first.
           keepsSelectionOnViewOptions
+          // One row at any width: the up and down hide first, then the dropdowns truncate.
+          isOneRow
           viewOptions={
             <>
               <DropdownMenuSub>
