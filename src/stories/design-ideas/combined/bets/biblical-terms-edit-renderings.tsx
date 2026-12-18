@@ -19,9 +19,6 @@ import {
   TableCell,
   TableHead,
   TableHeader,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   Textarea,
   Z_INDEX_NESTED_MODAL,
   Z_INDEX_NESTED_MODAL_BACKDROP,
@@ -43,7 +40,6 @@ const PROJECT_NAME = COMBINED_PROJECT_SHORT_NAME;
 const STRINGS = {
   title: 'Edit renderings: {project}',
   description: 'Enter or edit renderings for this term.',
-  termRenderingTab: 'Term rendering',
   termDefinition: 'Term/Definition',
   renderings: 'Renderings',
   warning: 'Warning',
@@ -289,11 +285,6 @@ function EditRenderingsContent({
         <DialogTitle>{fill(STRINGS.title, { project: PROJECT_NAME })}</DialogTitle>
         <DialogDescription>{STRINGS.description}</DialogDescription>
       </DialogHeader>
-      <Tabs value="term">
-        <TabsList>
-          <TabsTrigger value="term">{STRINGS.termRenderingTab}</TabsTrigger>
-        </TabsList>
-      </Tabs>
       <div className="tw:grid tw:gap-1.5">
         <Label>{STRINGS.termDefinition}</Label>
         <div className="tw:rounded tw:border tw:bg-muted/40 tw:p-2 tw:text-sm">
