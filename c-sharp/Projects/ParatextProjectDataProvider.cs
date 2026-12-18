@@ -2463,7 +2463,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         try
         {
             ScrText scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
-            return scrText.Permissions.HaveRoleNotObserver;
+            return scrText.Permissions.AmAdministratorOrTeamMember;
         }
         catch
         {
@@ -2481,6 +2481,28 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     public bool GetCanUserEditScripture(object? param = null)
     {
         return CanUserEditScripture();
+    }
+
+    /// <summary>
+    /// Determines if the current user can change the status of this project's inventory items
+    /// (i.e., is an Administrator or a Translator). This only reports the role; it does not gate
+    /// setInventoryItemStatus.
+    /// </summary>
+    /// <returns>
+    /// True if the user has an Administrator or Translator role, false otherwise or if permissions
+    /// cannot be determined.
+    /// </returns>
+    public bool CanUserChangeInventoryStatus()
+    {
+        try
+        {
+            ScrText scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
+            return scrText.Permissions.AmAdministratorOrTeamMember;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public ResourceReferenceList GetUserModelTexts(object? param = null)

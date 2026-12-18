@@ -163,6 +163,57 @@ namespace TestParanextDataProvider.Projects
             );
         }
 
+        // UserRoles.TeamMember is the role Paratext shows as Translator
+        [TestCase(UserRoles.Administrator, true)]
+        [TestCase(UserRoles.TeamMember, true)]
+        [TestCase(UserRoles.Consultant, false)]
+        [TestCase(UserRoles.Observer, false)]
+        public void CanUserChangeInventoryStatus_ByRole(UserRoles role, bool expected)
+        {
+            var provider = CreateProviderForRole(role);
+
+            Assert.That(provider.CanUserChangeInventoryStatus(), Is.EqualTo(expected));
+        }
+
+        private DummyParatextProjectDataProvider CreateProviderForRole(UserRoles role)
+        {
+            var scrText = new RoleScrText(role);
+            var details = CreateProjectDetails(scrText);
+            ParatextProjects.FakeAddProject(details, scrText);
+            return new DummyParatextProjectDataProvider(
+                $"inventoryStatusPermission{role}TestProject",
+                Client,
+                details,
+                ParatextProjects
+            );
+        }
+
+        /// <summary>
+        /// Test-local ScrText whose users list gives the current user <c>role</c>. Nothing about
+        /// the permission manager is overridden, so every role check reads that list.
+        /// </summary>
+        private sealed class RoleScrText(UserRoles role) : DummyScrText
+        {
+            private readonly RolePermissionManager _permissions = new(role);
+
+            public override PermissionManager Permissions => _permissions;
+
+            private sealed class RolePermissionManager(UserRoles role) : PermissionManager
+            {
+                protected override InternalProjectUserAccessData Data { get; set; } =
+                    BuildData(role);
+
+                private static InternalProjectUserAccessData BuildData(UserRoles role)
+                {
+                    var data = new InternalProjectUserAccessData();
+                    data.Users.Add(
+                        new InternalProjectUserAccess(RegistrationInfo.DefaultUser.Name, role)
+                    );
+                    return data;
+                }
+            }
+        }
+
         /// <summary>
         /// Test-local ScrText for the Observer role. HaveRoleNotObserver is computed by the base
         /// PermissionManager from Data.Users, so populating it with an Observer-role entry for the
