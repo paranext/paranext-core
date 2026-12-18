@@ -2462,7 +2462,7 @@ declare module 'platform-scripture' {
     /** The text of the inventory item itself (e.g., single character in character inventory) */
     key: string;
     /** True if the item is valid, false if it is invalid */
-    status: boolean;
+    isValid: boolean;
   };
 
   /** An inventory option with its value */
@@ -3632,10 +3632,6 @@ declare module 'papi-shared-types' {
     'platformScripture.validMarkers': string;
 
     'platformScripture.invalidMarkers': string;
-
-    'platformScripture.validPunctuation': string;
-
-    'platformScripture.invalidPunctuation': string;
 
     /**
      * Content of the `[]` character class for base (word-forming) characters, derived from Paratext
