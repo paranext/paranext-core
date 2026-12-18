@@ -34,8 +34,8 @@ export async function commitBeforeReplace(
   projectId: string | undefined,
   comment: string,
 ): Promise<CommitBeforeReplaceResult> {
+  if (!projectId) return 'failed';
   try {
-    if (!projectId) return 'failed';
     const isCommitSuccess = await papi.commands.sendCommand(
       'paratextBibleSendReceive.commitChanges',
       projectId,

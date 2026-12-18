@@ -2314,8 +2314,8 @@ global.webViewComponent = function FindWebView({
     // Set when a batch wrote and could not be rolled back, so the catch below knows the project is
     // still holding replacements the user never got told about.
     let didLeaveBooksModified = false;
-    // Set when a book was written before another was refused. The paused-editing notice says "your
-    // change was not saved", which is only true if no book was written.
+    // Set when any book was written while another was refused (the writes run at once). The
+    // paused-editing notice says "your change was not saved", which is only true if none was.
     let didWriteAnyBook = false;
     setIsReplacing(true);
     try {
@@ -2581,13 +2581,14 @@ global.webViewComponent = function FindWebView({
         // failure is a genuine error, and logging alone leaves the user watching a Replace All that
         // stopped with no explanation.
         logger.error(`Error replacing all results: ${message}`);
-        if (!didLeaveBooksModified && !didWriteAnyBook && isSyncEditBlockedError(error))
-          notifySyncEditBlocked();
-        else if (!didLeaveBooksModified)
-          papi.notifications.send({
-            message: localizedStrings['%webView_find_replace_failedMessage%'],
-            severity: 'error',
-          });
+        if (!didLeaveBooksModified) {
+          if (!didWriteAnyBook && isSyncEditBlockedError(error)) notifySyncEditBlocked();
+          else
+            papi.notifications.send({
+              message: localizedStrings['%webView_find_replace_failedMessage%'],
+              severity: 'error',
+            });
+        }
       }
       if (didLeaveBooksModified) {
         papi.notifications.send({
