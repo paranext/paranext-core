@@ -97,11 +97,6 @@ const repeatableWordsValidator: ProjectSettingValidator<
 > = async (newValue) => typeof newValue === 'string';
 
 // A marker can be any string value
-const markersValidator: ProjectSettingValidator<
-  'platformScripture.validMarkers' | 'platformScripture.invalidMarkers'
-> = async (newValue) => typeof newValue === 'string';
-
-// A marker can be any string value
 const punctuationValidator: ProjectSettingValidator<
   'platformScripture.validPunctuation' | 'platformScripture.invalidPunctuation'
 > = async (newValue) => typeof newValue === 'string';
@@ -757,14 +752,6 @@ export async function activate(context: ExecutionActivationContext) {
       repeatedWordsInventoryWebViewType,
       repeatedWordsInventoryWebViewProvider,
     );
-  const validMarkersPromise = papi.projectSettings.registerValidator(
-    'platformScripture.validMarkers',
-    markersValidator,
-  );
-  const invalidMarkersPromise = papi.projectSettings.registerValidator(
-    'platformScripture.invalidMarkers',
-    markersValidator,
-  );
   const openMarkersInventoryPromise = papi.commands.registerCommand(
     'platformScripture.openMarkersInventory',
     openPlatformMarkersInventory,
@@ -1122,8 +1109,6 @@ export async function activate(context: ExecutionActivationContext) {
     await nonRepeatableWordsPromise,
     await openRepeatedWordsInventoryPromise,
     await repeatableWordsInventoryWebViewProviderPromise,
-    await validMarkersPromise,
-    await invalidMarkersPromise,
     await openMarkersInventoryPromise,
     await markersInventoryWebViewProviderPromise,
     await validPunctuationPromise,

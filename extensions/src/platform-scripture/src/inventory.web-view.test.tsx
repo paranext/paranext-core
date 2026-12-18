@@ -4,20 +4,29 @@ import type { WebViewProps } from '@papi/core';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockReload, mockInventoryState, mockUseLocalizedProjectTitle, snapshotHandlers, NO_ITEMS } =
-  vi.hoisted(() => {
-    const inventoryState: { error: string | undefined } = { error: undefined };
-    // Stable, as the real hook's state is: the web view resets its occurrences on every new list
-    const noItems: unknown[] = [];
-    return {
-      mockReload: vi.fn(),
-      NO_ITEMS: noItems,
-      mockInventoryState: inventoryState,
-      mockUseLocalizedProjectTitle:
-        vi.fn<(options: { localizeKey: string; projectId?: string }) => string | undefined>(),
-      snapshotHandlers: new Set<(snapshot: unknown) => void>(),
-    };
-  });
+const {
+  mockReload,
+  mockInventoryState,
+  mockUseLocalizedProjectTitle,
+  mockUseProjectSetting,
+  snapshotHandlers,
+  NO_ITEMS,
+} = vi.hoisted(() => {
+  const inventoryState: { error: string | undefined } = { error: undefined };
+  // Stable, as the real hook's state is: the web view resets its occurrences on every new list
+  const noItems: unknown[] = [];
+  return {
+    mockReload: vi.fn(),
+    NO_ITEMS: noItems,
+    mockInventoryState: inventoryState,
+    mockUseLocalizedProjectTitle:
+      vi.fn<(options: { localizeKey: string; projectId?: string }) => string | undefined>(),
+    mockUseProjectSetting: vi.fn<
+      (projectId: string | undefined, key: string, defaultValue: unknown) => [string, () => void]
+    >(() => ['', vi.fn()]),
+    snapshotHandlers: new Set<(snapshot: unknown) => void>(),
+  };
+});
 
 vi.mock('@papi/frontend', () => ({
   default: {},
@@ -42,7 +51,7 @@ vi.mock('@papi/frontend/react', () => ({
     ),
   ],
   useProjectData: () => ({ MarkerNames: () => [[], vi.fn()] }),
-  useProjectSetting: () => ['', vi.fn()],
+  useProjectSetting: mockUseProjectSetting,
   useLocalizedProjectTitle: mockUseLocalizedProjectTitle,
   useData: () => ({ LocalizedStrings: () => [{}, vi.fn(), false] }),
 }));
@@ -65,10 +74,17 @@ vi.mock('./checks/inventories/character-inventory.component', () => ({
     <div data-testid="empty-text">{localizedStrings['%webView_inventory_no_results%']}</div>
   ),
 }));
+vi.mock('./checks/inventories/marker-inventory.component', () => ({
+  MARKER_INVENTORY_STRING_KEYS: [],
+  MarkerInventory: () => <div data-testid="markers" />,
+}));
 
 const SYNC_REFUSAL = 'Cannot build the inventory while the project syncs (SR_EDIT_BLOCKED)';
 
-function renderInventory(updateWebViewDefinition = vi.fn()) {
+function renderInventory(
+  updateWebViewDefinition = vi.fn(),
+  webViewType = 'platformScripture.characterInventory',
+) {
   // Import after the mocks: the web view assigns itself to global.webViewComponent
   const InventoryWebView = global.webViewComponent;
   return render(
@@ -79,7 +95,7 @@ function renderInventory(updateWebViewDefinition = vi.fn()) {
         ...({
           projectId: 'P1',
           useWebViewState: (key: string, defaultValue: unknown) => [
-            key === 'webViewType' ? 'platformScripture.characterInventory' : defaultValue,
+            key === 'webViewType' ? webViewType : defaultValue,
             vi.fn(),
           ],
           useWebViewScrollGroupScrRef: () => [{ book: 'GEN', chapterNum: 1, verseNum: 1 }, vi.fn()],
@@ -180,5 +196,37 @@ describe('inventory web view tab title', () => {
       projectId: 'P1',
       updateWebViewDefinition,
     });
+  });
+});
+
+describe('inventory statuses', () => {
+  beforeEach(async () => {
+    mockUseProjectSetting.mockClear();
+    await import('./inventory.web-view');
+  });
+
+  /** The project settings the web view read for project P1, by name */
+  function settingsReadForProject(): string[] {
+    return mockUseProjectSetting.mock.calls
+      .filter(([projectId]) => projectId === 'P1')
+      .map(([, key]) => key);
+  }
+
+  it("the characters inventory reads the project's statuses", () => {
+    renderInventory();
+
+    expect(settingsReadForProject()).toEqual(
+      expect.arrayContaining([
+        'platformScripture.validCharacters',
+        'platformScripture.invalidCharacters',
+      ]),
+    );
+  });
+
+  it('the markers inventory reads no statuses, since markers have none', () => {
+    renderInventory(vi.fn(), 'platformScripture.markersInventory');
+
+    expect(screen.getByTestId('markers')).toBeInTheDocument();
+    expect(settingsReadForProject()).toEqual([]);
   });
 });

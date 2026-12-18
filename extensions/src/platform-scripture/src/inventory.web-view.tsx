@@ -66,10 +66,11 @@ const INVENTORY_TYPE_CONFIG = {
     invalidItemsSetting: 'platformScripture.nonRepeatableWords',
     typeStringKeys: REPEATED_WORDS_INVENTORY_STRING_KEYS,
   },
+  // Markers have no statuses, as in Paratext 9: a marker is judged only against the stylesheet
   'platformScripture.markersInventory': {
     checkId: 'Marker' satisfies CheckType,
-    validItemsSetting: 'platformScripture.validMarkers',
-    invalidItemsSetting: 'platformScripture.invalidMarkers',
+    validItemsSetting: undefined,
+    invalidItemsSetting: undefined,
     typeStringKeys: MARKER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.punctuationInventory': {
@@ -289,10 +290,11 @@ global.webViewComponent = function InventoryWebView({
     setInventoryItemsWithOccurrences({});
   }, [inventoryItems]);
 
-  // Use project settings for approved/unapproved items
+  // Use project settings for approved/unapproved items. An inventory without statuses (Markers)
+  // still calls the hooks, so they run in the same order, but against no project: nothing is read.
   const [validItemsPossiblyError, setValidItems] = useProjectSetting(
-    projectId,
-    validItemsSetting,
+    validItemsSetting ? projectId : undefined,
+    validItemsSetting ?? 'platformScripture.validCharacters',
     VALID_ITEMS_DEFAULT,
   );
 
@@ -305,8 +307,8 @@ global.webViewComponent = function InventoryWebView({
   }, [validItemsPossiblyError]);
 
   const [invalidItemsPossiblyError, setInvalidItems] = useProjectSetting(
-    projectId,
-    invalidItemsSetting,
+    invalidItemsSetting ? projectId : undefined,
+    invalidItemsSetting ?? 'platformScripture.invalidCharacters',
     INVALID_ITEMS_DEFAULT,
   );
 
@@ -417,20 +419,28 @@ global.webViewComponent = function InventoryWebView({
     inventoryItems: enhancedInventoryItems,
     setVerseRef,
     localizedStrings: inventoryLocalizedStrings,
-    approvedItems,
-    onApprovedItemsChange: handleApprovedItemsChange,
-    unapprovedItems,
-    onUnapprovedItemsChange: handleUnapprovedItemsChange,
     scope,
     onScopeChange: setScope,
     areInventoryItemsLoading,
     onItemSelected: handleItemSelected,
   };
 
+  // Props for the inventories whose items have statuses: every type but the marker inventory
+  const statusProps = {
+    approvedItems,
+    onApprovedItemsChange: handleApprovedItemsChange,
+    unapprovedItems,
+    onUnapprovedItemsChange: handleUnapprovedItemsChange,
+  };
+
   switch (webViewType) {
     case 'platformScripture.repeatedWordsInventory':
       return (
-        <RepeatedWordsInventory {...sharedProps} repeatedWordsInventoryStrings={typeStrings} />
+        <RepeatedWordsInventory
+          {...sharedProps}
+          {...statusProps}
+          repeatedWordsInventoryStrings={typeStrings}
+        />
       );
     case 'platformScripture.markersInventory':
       return (
@@ -441,9 +451,21 @@ global.webViewComponent = function InventoryWebView({
         />
       );
     case 'platformScripture.punctuationInventory':
-      return <PunctuationInventory {...sharedProps} punctuationInventoryStrings={typeStrings} />;
+      return (
+        <PunctuationInventory
+          {...sharedProps}
+          {...statusProps}
+          punctuationInventoryStrings={typeStrings}
+        />
+      );
     case 'platformScripture.characterInventory':
     default:
-      return <CharacterInventory {...sharedProps} characterInventoryStrings={typeStrings} />;
+      return (
+        <CharacterInventory
+          {...sharedProps}
+          {...statusProps}
+          characterInventoryStrings={typeStrings}
+        />
+      );
   }
 };
