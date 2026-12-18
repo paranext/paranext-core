@@ -8,7 +8,6 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { BetId } from '../combined-editor.context';
-import type { DesignOption } from '../combined-design-options';
 import {
   type CommentThreadSummary,
   requestComments,
@@ -249,23 +248,6 @@ export const COMPARATIVE_TEXTS: readonly ComparativeText[] = [
 ];
 
 export const BIBLICAL_TERMS_OWNER: BetId = 'biblicalTerms';
-
-/**
- * Where a selected term's occurrences show: listed in a panel beside the project text, or only
- * highlighted in the text, where the bar's Previous and Next and a click on one select it, with the
- * list in the full view alone.
- */
-export const OCCURRENCES_PLACE_OPTION: DesignOption = {
-  id: 'biblicalTerms.occurrencesPlace',
-  label: 'Term occurrences',
-  question:
-    'Where a selected term’s occurrences show: listed in a panel beside the project text, or only highlighted in the text (step with the bar’s arrows or click one), with the list in the full view only.',
-  choices: [
-    { value: 'panel', label: 'Panel beside text' },
-    { value: 'textOnly', label: 'In the text only' },
-  ],
-  defaultValue: 'panel',
-};
 
 /** Every chapter's terms. */
 const ALL_TERMS: readonly BiblicalTerm[] = [

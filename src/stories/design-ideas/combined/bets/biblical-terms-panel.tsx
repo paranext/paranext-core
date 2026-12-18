@@ -59,7 +59,7 @@ import { HighlightPanel } from '../combined-highlight-panel.component';
 import { useInterfaceMode } from '../combined-interface-mode';
 import { ChapterScopeToggle, OccurrencesHeading } from './exegetical-occurrences.component';
 import type { OccurrenceScope } from './exegetical-store';
-import { useDesignOption } from '../combined-design-options';
+import { useIsOccurrencesInTextOnly } from '../combined-occurrences-place.option';
 import {
   WRAPPING_BAR_ACTION_LABEL_CLASS_NAME,
   WRAPPING_BAR_FIRST_ACTION_LABEL_CLASS_NAME,
@@ -78,7 +78,6 @@ import { isSameChapter } from './exegetical-chapters';
 import { useDraftedVersesOf, useDraftVerses } from '../combined-draft-verses';
 import {
   BIBLICAL_TERMS_OWNER,
-  OCCURRENCES_PLACE_OPTION,
   type BiblicalTerm,
   COMPARATIVE_TEXTS,
   type ComparativeText,
@@ -731,7 +730,7 @@ export function BiblicalTermsPanel() {
   const isAcrossBooks = occurrenceScope === 'all';
   // In the text only: the occurrences are only highlighted in the project text, never listed
   // beside it; the full view still lists them.
-  const isInTextOnly = useDesignOption(OCCURRENCES_PLACE_OPTION) === 'textOnly';
+  const isInTextOnly = useIsOccurrencesInTextOnly();
   // Whether the occurrences panel is expanded over the project text, with whole verses.
   const [isOccurrencesExpanded, setIsOccurrencesExpanded] = useState(false);
   // The filters, with every filter before them to step back through.

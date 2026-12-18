@@ -486,6 +486,8 @@ export type OccurrencesListing = {
   chapter: ChapterKey;
   scope: OccurrenceScope;
   versesOf: (book: string, chapter: number) => readonly string[];
+  /** Whether the occurrences show only in the project text, where a click on one selects it. */
+  isInTextOnly?: boolean;
 };
 
 /**
@@ -501,7 +503,7 @@ export type OccurrencesListing = {
 export function occurrencesHighlight(
   lemmaId: string,
   sense: number | undefined,
-  { chapter, scope, versesOf }: OccurrencesListing,
+  { chapter, scope, versesOf, isInTextOnly = false }: OccurrencesListing,
 ): EditorHighlight {
   const isAcrossBooks = scope === 'all';
   const matches = listedRows(lemmaId, sense, chapter, scope)
@@ -535,6 +537,7 @@ export function occurrencesHighlight(
       : { book: chapter.book, chapter: chapter.chapter }),
     isUndimmedUntilSelected: true,
     stepsThroughMatches: true,
+    areMatchesClickable: isInTextOnly,
   };
 }
 

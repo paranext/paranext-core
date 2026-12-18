@@ -28,6 +28,7 @@ import {
   useCardSelection,
   useCombinedEditor,
 } from '../combined-editor.context';
+import { useIsOccurrencesInTextOnly } from '../combined-occurrences-place.option';
 import { COMBINED_BOOK, COMBINED_CHAPTER } from '../combined-text.data';
 import { useDraftedVersesOf } from '../combined-draft-verses';
 import {
@@ -101,11 +102,13 @@ function useEditorChapter() {
   const { location } = useCombinedEditor();
   const { occurrenceScope } = useExegeticalState();
   const versesOf = useDraftedVersesOf();
+  const isInTextOnly = useIsOccurrencesInTextOnly();
   const { book, chapter, verse } = location;
   const listing: OccurrencesListing = {
     chapter: { book, chapter },
     scope: occurrenceScope,
     versesOf,
+    isInTextOnly,
   };
   return { chapter: { book, chapter }, here: { book, chapter, verse }, listing };
 }
@@ -603,13 +606,22 @@ export function ExegeticalDictionaryPanel() {
     // Only a change of scope calls for it; the rest is read as it is then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listing.scope]);
+  // Flipping the occurrences option while they show makes them clickable in the text, or not.
+  const isInTextOnly = !!listing.isInTextOnly;
+  useEffect(() => {
+    if (!listed || !highlight || !!highlight.areMatchesClickable === isInTextOnly) return;
+    showHighlight({ ...highlight, areMatchesClickable: isInTextOnly, keepsEditorPlace: true });
+    // Only the option calls for it; the highlight is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInTextOnly]);
   return (
     <div className="tw:flex tw:h-full tw:flex-col tw:overflow-hidden tw:bg-background tw:text-foreground">
       <VerseWords shownVerse={here} selected={selectedWord} />
       <div ref={entryRef} className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-3">
         <SelectedWord selected={selectedWord} />
       </div>
-      {listed && (
+      {/* In the text only, the occurrences show as the project text's highlights alone. */}
+      {listed && !isInTextOnly && (
         <HighlightPanel title={<OccurrencesHeader />} onClose={showProjectText}>
           <OccurrenceList
             lemmaId={listed.lemmaId}

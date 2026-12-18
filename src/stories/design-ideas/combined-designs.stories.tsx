@@ -55,7 +55,7 @@ import { findBet } from './combined/bets/find.bet';
 import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
 import { exegeticalBet } from './combined/bets/exegetical.bet';
 import { biblicalTermsBet } from './combined/bets/biblical-terms.bet';
-import { OCCURRENCES_PLACE_OPTION } from './combined/bets/biblical-terms-data';
+import { OCCURRENCES_PLACE_OPTION } from './combined/combined-occurrences-place.option';
 import { versionHistoryBet } from './combined/bets/version-history.bet';
 import { commentsBet } from './combined/bets/comments.bet';
 import { CONFLICT_CASE_OPTION, CONFLICT_READER_OPTION } from './combined/bets/comments-data';
