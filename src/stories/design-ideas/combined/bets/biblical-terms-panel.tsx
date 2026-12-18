@@ -1079,11 +1079,6 @@ export function BiblicalTermsPanel() {
             <span>{STRINGS.headFound}</span>
             <span>{STRINGS.headTermGloss}</span>
             <span className="tw:col-start-2">{STRINGS.headRenderings}</span>
-            {comparativeTexts.map((text) => (
-              <span key={text.shortName} className="tw:col-start-2">
-                {fill(STRINGS.headComparative, { name: text.shortName })}
-              </span>
-            ))}
           </div>
         )}
         {shown.length === 0 && (
