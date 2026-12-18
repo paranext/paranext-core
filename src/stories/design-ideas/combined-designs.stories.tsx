@@ -50,6 +50,7 @@ import { printExportBet } from './combined/bets/print-export.bet';
 import { autoUpdateBet } from './combined/bets/auto-update.bet';
 import { ClosedDesktop } from './combined/bets/auto-update-overlay';
 import { closeApp, useAutoUpdateState } from './combined/bets/auto-update-store';
+import { getItemBookIds } from './combined/combined-project-books';
 import { newProjectBet } from './combined/bets/new-project.bet';
 import { verseOverviewBet } from './combined/bets/verse-overview.bet';
 import { ProjectPlanBadge } from './combined/bets/verse-overview-plan-dialog';
@@ -321,6 +322,8 @@ function ConnectedUnifiedDesignsApp({
           // The strip's OS choice frames the title bar with that system's window buttons.
           windowControlsOs={windowOs}
           onWindowClose={handleWindowClose}
+          // The reference control lists the project's books: NNB has only Genesis, Exodus and John.
+          getItemBookIds={getItemBookIds}
           projectEditorMenu={projectEditorMenu}
           hasProjectEditorParagraphStyle={false}
           // A bar over the project text (a takeover's, a highlight's or a focus's) takes the toolbar's

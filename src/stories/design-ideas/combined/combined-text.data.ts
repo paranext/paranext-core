@@ -1,8 +1,8 @@
 /**
  * The project text every combined-design bet works on: a Hawaiʻi Pidgin (Hawaiʻi Creole English)
- * draft of Genesis 1, the chapter the Simple window's project editor shows, and of Exodus 1, to
- * move to. It is the sketch's own wording, written in everyday Pidgin spelling ("da", "wen", "an",
- * "fo", "kine").
+ * draft of Genesis 1, the chapter the Simple window's project editor shows, and of Exodus 1 and
+ * John 1, to move to. It is the sketch's own wording, written in everyday Pidgin spelling ("da",
+ * "wen", "an", "fo", "kine").
  *
  * The draft carries a few deliberate slips for the Checking Assistant and basic checks to find
  * (they are listed in {@link DRAFT_SLIPS}); keep them when editing the text, or update that list.
@@ -110,8 +110,77 @@ export const DRAFT_EXODUS_1_PARAGRAPHS: readonly DraftParagraph[] = [
   { marker: 'p', startVerse: 22, endVerse: 22 },
 ];
 
+/** John 1:1–51, verse 1 first: a third drafted chapter, read-only like Exodus 1. */
+export const DRAFT_JOHN_1: readonly string[] = [
+  'Befo anyting wen start, da Word was dea awready. Da Word was wit God, an da Word was God.',
+  'From da start, he was wit God.',
+  'God wen make everyting thru him. Notting dat wen get made, wen get made widout him.',
+  'Life was inside him, an dat life was da light fo all da peopo.',
+  'Da light stay shining inside da dark, an da dark no can put um out.',
+  'Had one guy God wen send. His name was John.',
+  'He wen come fo tell everybody bout da light, so dat thru him, everybody can trus.',
+  'John was not da light. He wen come fo tell bout da light.',
+  'Da real light, da one dat give light to everybody, was coming inside da world.',
+  'He was inside da world, an God wen make da world thru him, but da world neva know who he was.',
+  'He wen come to his own place, but his own peopo neva like take him.',
+  'But everybody dat wen take him, an trus in his name, he wen give dem da right fo come God’s kids.',
+  'Dey neva come God’s kids cuz of dea blood, o cuz one body like, o cuz one man like. Dey wen come from God.',
+  'Da Word wen come one real person an wen live wit us guys. We wen see how awesome he stay, jalike da only Son from da Fadda, full of love an full of da trut.',
+  'John wen tell bout him. He wen yell, “Dis da guy I was talking bout! I wen say, ‘Da guy coming afta me mo importan den me, cuz he was dea befo me.’”',
+  'From all dat he get, we all wen get plenny love, one time afta anodda.',
+  'God wen give da Rules thru Moses, but da love an da trut wen come thru Jesus Christ.',
+  'Nobody wen eva see God. But da only Son, da one dat stay right next to da Fadda, he da one dat wen show us wat God stay like.',
+  'Dis wat John wen tell, wen da Jewish leadahs from Jerusalem wen send pries guys an Levi guys fo aks him, “Eh, who you?”',
+  'He neva hide notting. He wen tell um straight, “I not da Christ.”',
+  'Dey wen aks him, “Den who? You Elijah?” He wen say, “No.” “You da Prophet?” He wen ansa, “No.”',
+  'So dey wen tell him, “Den who you? We gotta tell da guys dat wen send us. Wat you say bout you?”',
+  'John wen say, “I da voice yelling out in da boonies: ‘Make da road straight fo da Boss!’ jalike Isaiah da prophet wen say.”',
+  'Da guys dat wen come was from da Pharisee guys.',
+  'Dey wen aks him, “If you not da Christ, an not Elijah, an not da Prophet, how come you baptize peopo?”',
+  'John wen ansa, “I baptize wit watta. But one guy stay standing right hea wit you guys, an you guys no know him.',
+  'He da one coming afta me. I not even good nuff fo untie his slippahs.”',
+  'All dis wen happen in Bethany, da odda side da Jordan Riva, wea John was baptizing.',
+  'Da nex day, John wen see Jesus coming by him, an he wen say, “Look! Dis God’s Lamb, da one dat take away all da bad stuff peopo do in da world!',
+  'Dis da guy I was talking bout wen I wen say, ‘One guy coming afta me mo importan den me, cuz he was dea befo me.’',
+  'I neva know him befo. But I wen come baptize wit watta so dat Israel peopo can know who him.”',
+  'Den John wen tell, “I wen see God’s Spirit coming down from da sky jalike one dove, an he wen stay on top him.',
+  'I neva know him befo. But God, da one dat wen send me fo baptize wit watta, wen tell me, ‘Wen you see da Spirit come down an stay on top one guy, dass da guy dat going baptize wit da Good Spirit.’',
+  'I wen see um fo real, an I telling you guys: dis guy God’s Son.”',
+  'Da nex day, John was standing dea again wit two of his guys.',
+  'He wen see Jesus walking by, an he wen say, “Look! God’s Lamb!”',
+  'Da two guys wen hear wat John wen say, an dey wen go folla Jesus.',
+  'Jesus wen turn aroun an see dem folla him. He wen aks dem, “Wat you guys looking fo?” Dey wen say, “Rabbi” (dat mean “Teacha”), “wea you stay?”',
+  'He wen tell dem, “Come, you guys go see.” So dey wen go see wea he stay, an dey wen stay wit him da res of dat day. Was about four o’clock.',
+  'One of da two guys dat wen hear John an go folla Jesus was Andrew, Simon Peter bruddah.',
+  'Da firs ting Andrew wen do, he wen go find his bruddah Simon an tell him, “We wen find da Messiah!” (dat mean “Christ”).',
+  'He wen bring Simon by Jesus. Jesus wen look at him an say, “You Simon, John’s boy. You going get da name Cephas” (dat mean “Peter”, da Rock).',
+  'Da nex day, Jesus wen like go Galilee. He wen find Philip an tell him, “Come folla me.”',
+  'Philip was from Bethsaida, da same town wea Andrew an Peter come from.',
+  'Philip wen go find Nathanael an tell him, “We wen find da guy Moses wen write bout in da Rules, an da prophets wen write bout too: Jesus from Nazareth, Joseph’s boy!”',
+  'Nathanael wen tell him, “Nazareth? Can get someting good from Nazareth?” Philip wen tell him, “Come, go see.”',
+  'Jesus wen see Nathanael coming, an he wen say bout him, “Look! One real Israel guy. Notting fake bout him!”',
+  'Nathanael wen aks him, “How you know me?” Jesus wen ansa, “Befo Philip wen call you, wen you was undah da fig tree, I wen see you.”',
+  'Nathanael wen tell him, “Teacha, you God’s Son! You da King fo Israel!”',
+  'Jesus wen tell him, “You trus me cuz I wen tell you I wen see you undah da fig tree? You going see mo big tings den dat!”',
+  'Den he wen tell him, “Dis da trut: you guys going see da sky open up, an God’s angels going up an coming down on top da Guy Dat Come Man.”',
+];
+
+/** John 1's headings and paragraphs, as {@link DRAFT_GENESIS_1_PARAGRAPHS} has Genesis 1's. */
+export const DRAFT_JOHN_1_PARAGRAPHS: readonly DraftParagraph[] = [
+  { marker: 's1', heading: 'Da Word wen come one person' },
+  { marker: 'p', startVerse: 1, endVerse: 5 },
+  { marker: 'p', startVerse: 6, endVerse: 13 },
+  { marker: 'p', startVerse: 14, endVerse: 18 },
+  { marker: 's1', heading: 'Wat John da Baptize Guy wen tell' },
+  { marker: 'p', startVerse: 19, endVerse: 28 },
+  { marker: 'p', startVerse: 29, endVerse: 34 },
+  { marker: 's1', heading: 'Jesus wen pick his firs guys' },
+  { marker: 'p', startVerse: 35, endVerse: 42 },
+  { marker: 'p', startVerse: 43, endVerse: 51 },
+];
+
 /**
- * A drafted chapter other than the bets' Genesis 1 (only Exodus 1 so far): its verses and
+ * A drafted chapter other than the bets' Genesis 1 (Exodus 1 and John 1): its verses and
  * paragraphs, or undefined for a chapter with no draft.
  */
 export function otherDraftedChapter(
@@ -120,6 +189,8 @@ export function otherDraftedChapter(
 ): { verses: readonly string[]; paragraphs: readonly DraftParagraph[] } | undefined {
   if (book === 'EXO' && chapter === 1)
     return { verses: DRAFT_EXODUS_1, paragraphs: DRAFT_EXODUS_1_PARAGRAPHS };
+  if (book === 'JHN' && chapter === 1)
+    return { verses: DRAFT_JOHN_1, paragraphs: DRAFT_JOHN_1_PARAGRAPHS };
   return undefined;
 }
 
@@ -153,9 +224,14 @@ export const EXODUS_VERSE_COUNTS: readonly number[] = [
   40, 37, 21, 43, 46, 38, 18, 35, 23, 35, 35, 38, 29, 31, 43, 38,
 ];
 
+/** Verses in each chapter of John (English versification), chapter 1 first. */
+export const JOHN_VERSE_COUNTS: readonly number[] = [
+  51, 25, 36, 54, 47, 71, 53, 59, 41, 42, 57, 50, 38, 31, 27, 33, 26, 40, 42, 31, 25,
+];
+
 /**
- * The books the editor can show: Genesis and Exodus, each drafted in chapter 1 only. Undefined for
- * any other book.
+ * The books the editor can show: Genesis, Exodus and John, each drafted in chapter 1 only.
+ * Undefined for any other book.
  */
 export function bookInfo(
   book: string,
@@ -163,5 +239,6 @@ export function bookInfo(
   if (book === COMBINED_BOOK)
     return { name: COMBINED_BOOK_NAME, verseCounts: GENESIS_VERSE_COUNTS };
   if (book === 'EXO') return { name: 'Exodus', verseCounts: EXODUS_VERSE_COUNTS };
+  if (book === 'JHN') return { name: 'John', verseCounts: JOHN_VERSE_COUNTS };
   return undefined;
 }

@@ -519,6 +519,14 @@ function HistoryBookmarkMenu({
 /** What the back/forward buttons read as the interface mode when they take Power's look. */
 const POWER_MODE_FOR_HISTORY_BUTTONS = { mode: 'power' as const, setMode: () => {} };
 
+/** The books a book/chapter/verse control lists. */
+export type BookChapterControlBookIds = {
+  /** The project's own books, listed at first. */
+  projectBookIds: readonly string[];
+  /** Books listed only after "Show more books" is pressed. None: no such button. */
+  moreBookIds?: readonly string[];
+};
+
 /**
  * The title bar composed from the same components, props and classes `PlatformBibleToolbar` uses,
  * in the same order — so a story can put its own project picker in the Simple-mode slot, and so the
@@ -549,12 +557,20 @@ export function CurrentAppToolbar({
   scrRefDisabledReason,
   windowControlsOs,
   onWindowClose,
+  bookIds,
 }: {
   /**
    * Draws the operating system's window buttons over the title bar, as a design story shows the
    * window on Windows or macOS. None when unset.
    */
   windowControlsOs?: WindowControlsOs;
+  /**
+   * The books the book/chapter/verse control lists: a project's books, plus any it offers behind
+   * its "Show more books" button. Every book when unset.
+   *
+   * MUST BE STABLE: the control memoizes its book list on it.
+   */
+  bookIds?: BookChapterControlBookIds;
   /** Runs when the window's close button is clicked. Without it, the close button does nothing. */
   onWindowClose?: () => void;
   /**
@@ -643,6 +659,15 @@ export function CurrentAppToolbar({
     bookChapterControlLocalizedStringKeys,
   );
   const [localizedStrings] = useLocalizedStrings(['%mainMenu_openHome%']);
+  const getActiveBookIds = useMemo(
+    () => (bookIds ? () => [...bookIds.projectBookIds] : undefined),
+    [bookIds],
+  );
+  const getAdditionalBookIds = useMemo(() => {
+    const moreBookIds = bookIds?.moreBookIds;
+    // None rather than an empty list, so the control offers no "Show more books" button.
+    return moreBookIds && moreBookIds.length > 0 ? () => [...moreBookIds] : undefined;
+  }, [bookIds]);
 
   return (
     <div
@@ -749,6 +774,8 @@ export function CurrentAppToolbar({
             <BookChapterControl
               scrRef={scrRef}
               handleSubmit={setScrRef}
+              getActiveBookIds={getActiveBookIds}
+              getAdditionalBookIds={getAdditionalBookIds}
               disabled={isScrRefDisabled}
               className={cn(
                 isPowerMode ? 'tw:w-96' : 'tw:w-fit',
@@ -837,6 +864,8 @@ export type CurrentAppShellProps = {
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   onWindowClose?: () => void;
   /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
+  bookIds?: BookChapterControlBookIds;
+  /** Passed to {@link CurrentAppToolbar}. Only used with `toolbar: 'composed'`. */
   isUserMenuIconPerMode?: boolean;
   /**
    * Content for a column at the window's leading edge, between the title bar and the dock. The
@@ -911,6 +940,7 @@ function ShellBody({
   isHistoryInBookmarkMenu = false,
   windowControlsOs,
   onWindowClose,
+  bookIds,
   isUserMenuIconPerMode = false,
   sidebarExtra,
   toolbar = 'composed',
@@ -1022,6 +1052,7 @@ function ShellBody({
             isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
             windowControlsOs={windowControlsOs}
             onWindowClose={onWindowClose}
+            bookIds={bookIds}
             isUserMenuIconPerMode={isUserMenuIconPerMode}
             extraMainMenuItems={extraMainMenuItems}
             onSelectMainMenuItem={onSelectMainMenuItem}

@@ -43,6 +43,13 @@ import {
   otherDraftedChapter,
 } from './combined-text.data';
 import {
+  canEditChapter,
+  EditableVerseText,
+  setOtherDraftVerse,
+  useOtherDraftVerses,
+} from './combined-chapter-editing';
+import { useRole } from './combined-design-options';
+import {
   type BarTab,
   type EditorActionTarget,
   type EditorBar,
@@ -57,7 +64,7 @@ const STRINGS = {
   nextMatch: 'Next occurrence',
   matchPosition: '{index} of {count}',
   close: 'Close',
-  onlyGenesis: 'This sample project has text only in Genesis and Exodus.',
+  onlyGenesis: 'This sample project has text only in Genesis, Exodus and John.',
   paragraphStyle: (marker: string, styleName: string | undefined) =>
     `Paragraph style: ${marker}${styleName ? ` - ${styleName}` : ''}`,
 };
@@ -266,6 +273,8 @@ function renderVerse(
           <button
             key={`icon-${decoration.id}`}
             type="button"
+            // Not part of the verse's text when the verse is edited.
+            contentEditable={false}
             aria-label={decoration.label}
             title={decoration.label}
             onClick={(event) => {
@@ -359,7 +368,9 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     followVerse,
     editorActions,
     isVerseSpotlit,
+    setVerseText,
   } = useCombinedEditor();
+  const role = useRole();
   // A spotlight on the current verse dims the others, the way a focus does, while no focus or
   // highlight holds the editor; a dimmed verse shows undimmed under the pointer, and clicking it
   // moves there.
@@ -384,11 +395,18 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
   // Bumped when the column resizes, to measure the current paragraph's place again.
   const [layoutVersion, setLayoutVersion] = useState(0);
   const isGenesisShown = location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER;
-  // Another drafted chapter (Exodus 1) shows read-only: the bets' marks, decorations and paragraph
-  // styles belong to Genesis 1.
+  // Another drafted chapter (Exodus 1, John 1) shows without the bets' marks, decorations and
+  // paragraph styles: they belong to Genesis 1.
   const otherDraft = isGenesisShown
     ? undefined
     : otherDraftedChapter(location.book, location.chapter);
+  const otherDraftVerses = useOtherDraftVerses(location.book, location.chapter, otherDraft?.verses);
+  // The chapters assigned to the current user take an insertion point; the others are read-only.
+  const isEditable = canEditChapter(role, location.book, location.chapter);
+  const commitVerse = (verse: number, text: string) => {
+    if (otherDraft) setOtherDraftVerse(location.book, location.chapter, verse, text);
+    else if (text !== verses[verse - 1]) setVerseText(verse, text);
+  };
   const paragraphs = otherDraft?.paragraphs ?? DRAFT_GENESIS_1_PARAGRAPHS;
   const isDraftShown = isGenesisShown || !!otherDraft;
   // A focus dims the text around its own range, so the ring and the control give way to it.
@@ -495,7 +513,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
       </div>
     );
   const isDrafted = isDraftShown;
-  const chapterVerses = otherDraft?.verses ?? verses;
+  const chapterVerses = otherDraftVerses ?? verses;
   /** A verse of the draft, a direct child of the chapter's element, with its focus annotation. */
   const renderVerseSpan = (text: string, verse: number, paragraphMarker: string) => {
     if (otherDraft)
@@ -511,7 +529,12 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           {verse > 1 && (
             <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
           )}
-          {text}{' '}
+          <EditableVerseText
+            isEditable={isEditable}
+            onCommit={(typed) => commitVerse(verse, typed)}
+          >
+            {text}
+          </EditableVerseText>{' '}
         </span>
       );
     // A verse dimmed by a highlight or a spotlight shows undimmed under the pointer.
@@ -561,7 +584,12 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
           {verse > 1 && (
             <sup className="tw:me-0.5 tw:text-xs tw:text-muted-foreground">{verse}</sup>
           )}
-          {renderVerse(text, marks, decorations)}{' '}
+          <EditableVerseText
+            isEditable={isEditable}
+            onCommit={(typed) => commitVerse(verse, typed)}
+          >
+            {renderVerse(text, marks, decorations)}
+          </EditableVerseText>{' '}
         </span>
         {focus?.annotation && !focus.isAnnotationHidden && focus.range.end === verse && (
           <div className="tw:my-3 tw:font-sans tw:text-sm tw:leading-normal">

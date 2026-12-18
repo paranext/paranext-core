@@ -103,6 +103,7 @@ import type {
   ReferencedItem,
 } from 'platform-bible-utils';
 import {
+  type BookChapterControlBookIds,
   CurrentAppShell,
   CurrentAppShellBox,
   CurrentAppShellLayout,
@@ -2386,6 +2387,13 @@ type UnifiedDesignsAppProps = {
   windowControlsOs?: WindowControlsOs;
   /** See `CurrentAppToolbar`'s prop of the same name. */
   onWindowClose?: () => void;
+  /**
+   * The books of the project or resource with a catalog id, undefined when not known. With it, the
+   * title bar's book/chapter/verse control lists only a project's books: in Simple, the current
+   * project's, with the other texts' books behind "Show more books"; in Power, those of the project
+   * in the tab selected last. Every book without it.
+   */
+  getItemBookIds?: (itemId: string) => readonly string[] | undefined;
   /** Hands the caller the dock once it mounts, to activate tabs. */
   onDockReady?: (dock: DockLayout | undefined) => void;
 };
@@ -2567,6 +2575,7 @@ export function UnifiedDesignsApp({
   isHistoryInBookmarkMenu = false,
   windowControlsOs,
   onWindowClose,
+  getItemBookIds,
   projectEditorMenu,
   hasProjectEditorParagraphStyle = true,
   isProjectEditorToolbarHidden = false,
@@ -3137,6 +3146,49 @@ export function UnifiedDesignsApp({
     (layout: LayoutBase) => setOpenTabIds(tabIdsInLayout(layout)),
     [],
   );
+
+  // Power: the project of the editor or resource tab selected last. A tool tab (Find, Comments)
+  // keeps the project before it, as a tool works on the text the user was in.
+  const [powerProjectItemId, setPowerProjectItemId] = useState<string>(
+    POWER_EDITOR_TABS[0].projectId,
+  );
+  useEffect(() => {
+    if (interfaceMode !== 'power' || !getItemBookIds) return undefined;
+    let frame = 0;
+    const handleSelect = (event: Event) => {
+      const panel =
+        event.target instanceof Element
+          ? event.target.closest('.dock-panel[data-dockid]')
+          : undefined;
+      const panelId = panel?.getAttribute('data-dockid');
+      if (!panelId) return;
+      // After rc-dock has handled the click, so a clicked tab is already the panel's active one.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const found = dockRef.current?.find(panelId);
+        const activeId = found && 'activeId' in found ? found.activeId : undefined;
+        const tab = activeId ? trackedTabs.current.get(activeId) : undefined;
+        if (tab?.kind === 'editor') setPowerProjectItemId(tab.itemId);
+      });
+    };
+    document.addEventListener('pointerdown', handleSelect, true);
+    document.addEventListener('focusin', handleSelect, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', handleSelect, true);
+      document.removeEventListener('focusin', handleSelect, true);
+    };
+  }, [interfaceMode, getItemBookIds]);
+  const bookChapterControlBookIds = useMemo<BookChapterControlBookIds | undefined>(() => {
+    if (!getItemBookIds) return undefined;
+    const isPower = interfaceMode === 'power';
+    const projectBookIds = getItemBookIds(isPower ? powerProjectItemId : currentProjectId);
+    if (!projectBookIds) return undefined;
+    if (isPower) return { projectBookIds };
+    const moreBookIds = new Set(catalog.items.flatMap((item) => getItemBookIds(item.id) ?? []));
+    projectBookIds.forEach((bookId) => moreBookIds.delete(bookId));
+    return { projectBookIds, moreBookIds: [...moreBookIds] };
+  }, [getItemBookIds, interfaceMode, powerProjectItemId, currentProjectId, catalog.items]);
   const openTabsFor = (item: UnifiedItem): HomeOpenTab[] =>
     [...openTabIds]
       .flatMap((id) => {
@@ -3547,6 +3599,7 @@ export function UnifiedDesignsApp({
                           isHistoryInBookmarkMenu={isHistoryInBookmarkMenu}
                           windowControlsOs={windowControlsOs}
                           onWindowClose={onWindowClose}
+                          bookIds={bookChapterControlBookIds}
                           // PT-5001: Power's user menu icon is the open `user-round`.
                           isUserMenuIconPerMode
                           onOpenHome={() => openHome()}
