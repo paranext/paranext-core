@@ -2664,7 +2664,8 @@ declare module 'platform-scripture' {
      * These are Paratext's `ScriptureInventoryBase.AlwaysValidItems`:
      *
      * - Characters: space, carriage return, line feed, the letters of the project's language
-     *   (multigraphs included) and its word-medial punctuation, leaving out control characters.
+     *   (multigraphs included) and its word-medial punctuation. Any letter or punctuation that
+     *   contains a control character is left out.
      * - Punctuation: the word-medial punctuation.
      * - Every other inventory: none.
      *
