@@ -182,6 +182,16 @@ export type EditorHighlight = EditorBar & {
    */
   isUndimmedUntilSelected?: boolean;
   /**
+   * Set by a click on another verse ({@link CombinedEditorState.navigateToVerse}): no verse dims or
+   * greys while the matches stay marked, until a match is selected again.
+   */
+  isUndimmed?: boolean;
+  /**
+   * Whether showing it leaves the editor where it is, rather than moving it to the selected (or
+   * first) match: for a highlight that replaces another as the user moves through the text.
+   */
+  keepsEditorPlace?: boolean;
+  /**
    * Whether the bar's Previous and Next step through the matches, wrapping around, with the
    * selected match's position ("3 of 30") before them. Takes the place of `previous` and `next`.
    */
@@ -292,10 +302,11 @@ type CombinedEditorState = {
    */
   followVerse: (verse: number) => void;
   /**
-   * Goes to another verse clicked in the project text. A highlight that steps through its matches
-   * (a term's or a sense's occurrences) stays, with its list, and only its selected match is unset;
-   * anything else the editor shows over the text closes as its bar's Close does, so its tab keeps
-   * it as the last selected. The verse already current does nothing.
+   * Goes to another verse clicked in the project text. What the editor shows over the text stays,
+   * with its bar and its marks, but stops dimming the other verses: a highlight that steps through
+   * its matches (a term's or a sense's occurrences) also unsets its selected match, and a focus
+   * closes its card as the card's ✕ does. A takeover closes as its bar's Close does. The verse
+   * already current does nothing.
    */
   navigateToVerse: (verse: number) => void;
   /** Bumps when the project text should scroll to {@link CombinedEditorState.location}. */
@@ -619,6 +630,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
       // the selected match changes.
       const isUpdate = highlight?.owner === next.owner && highlight.cardId === next.cardId;
       if (isUpdate && next.selectedMatch === highlight.selectedMatch) return;
+      if (next.keepsEditorPlace) return;
       const target = next.matches[next.selectedMatch ?? 0];
       if (target) moveToDraftVerse(target.verse, next.book, next.chapter);
     },
@@ -627,7 +639,7 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
   const selectHighlightMatch = useCallback(
     (index: number | undefined) => {
       if (!highlight || isRefused(highlight.owner)) return;
-      setHighlight({ ...highlight, selectedMatch: index });
+      setHighlight({ ...highlight, selectedMatch: index, isUndimmed: false });
       const target = index === undefined ? undefined : highlight.matches[index];
       if (target) moveToDraftVerse(target.verse, highlight.book, highlight.chapter);
     },
@@ -646,14 +658,14 @@ export function CombinedEditorProvider({ children }: { children: ReactNode }) {
     (verse: number) => {
       if (locationRef.current.verse === verse) return;
       if (isRefused()) return;
-      if (highlight?.stepsThroughMatches) setHighlight({ ...highlight, selectedMatch: undefined });
-      else {
-        remember(highlight);
-        setHighlight(undefined);
-      }
-      remember(focus);
+      if (highlight)
+        setHighlight({
+          ...highlight,
+          isUndimmed: true,
+          selectedMatch: highlight.stepsThroughMatches ? undefined : highlight.selectedMatch,
+        });
+      if (focus) setFocus({ ...focus, isAnnotationHidden: true, isOutsideDimmed: false });
       remember(takeover);
-      setFocus(undefined);
       setTakeover(undefined);
       followVerse(verse);
     },

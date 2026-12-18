@@ -19,7 +19,7 @@ import {
   shouldSuppressFocusReturn,
   TooltipProvider,
 } from 'platform-bible-react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Lock } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -80,6 +80,11 @@ const STRINGS = {
   onlyGenesis: 'This sample project has text only in Genesis, Exodus and John.',
   paragraphStyle: (marker: string, styleName: string | undefined) =>
     `Paragraph style: ${marker}${styleName ? ` - ${styleName}` : ''}`,
+  readOnlyUndrafted: (chapter: string) =>
+    `Read-only: ${chapter} has no draft in this sample project.`,
+  readOnlyForRole: (role: 'consultants' | 'observers', chapter: string) =>
+    `Read-only: ${role} can’t edit ${chapter}.`,
+  readOnlyNotAssigned: (chapter: string) => `Read-only: ${chapter} isn’t assigned to you.`,
 };
 
 /** The paragraph-style menu's search placeholder, as the editor's paragraph-style trigger has it. */
@@ -121,7 +126,14 @@ type ParagraphStyles = {
  * `.psc-gutter-markers`).
  */
 const GUTTER_MARKER_CLASS_NAME =
-  'tw:absolute tw:end-2 tw:top-0 tw:cursor-pointer tw:rounded-sm tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:group-hover:bg-muted tw:group-hover:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring tw:data-[state=open]:bg-muted';
+  'tw:absolute tw:end-2 tw:top-0 tw:cursor-pointer tw:px-1 tw:font-mono tw:text-xs tw:leading-7 tw:whitespace-nowrap tw:select-none tw:group-hover:text-foreground tw:focus-visible:outline-none';
+
+/**
+ * A marker's click area, which reads as the button: it takes the hover and open background, and the
+ * label's keyboard focus outlines it, inside its edges since the editor clips its start side.
+ */
+const GUTTER_MARKER_AREA_CLASS_NAME =
+  'tw:group tw:absolute tw:end-full tw:top-0 tw:w-screen tw:cursor-pointer tw:rounded-sm tw:hover:bg-muted tw:has-[[data-state=open]]:bg-muted tw:has-focus-visible:outline-2 tw:has-focus-visible:-outline-offset-2 tw:has-focus-visible:outline-ring';
 
 /** A line of text, the height of a marker's click area before its paragraph is measured. */
 const LINE_HEIGHT_PX = 28;
@@ -133,7 +145,7 @@ const GUTTER_MARKER_CURRENT_CLASS_NAME = 'tw:font-bold tw:text-[#c4956a]';
  * text, as the Simple editor draws it; the current paragraph's marker is bold in the full accent.
  * Clicking it opens the paragraph-style menu for that paragraph. Its click area runs from the
  * editor's start edge to the text, down the paragraph's whole height (`height`, in pixels; the
- * height of its container when not given); only the label shows hover and focus.
+ * height of its container when not given), and shows the button's hover and focus.
  */
 function GutterMarker({
   marker,
@@ -175,7 +187,7 @@ function GutterMarker({
         ref={areaRef}
         data-gutter-marker-area
         title={label}
-        className="tw:group tw:absolute tw:end-full tw:top-0 tw:w-screen tw:cursor-pointer"
+        className={GUTTER_MARKER_AREA_CLASS_NAME}
         style={{ height: height ?? '100%' }}
         onClick={() => setIsOpen((wasOpen) => !wasOpen)}
       >
@@ -667,6 +679,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     const isUndimmedOnHover =
       isSpotlightDimmed(verse) ||
       (!!highlight &&
+        !highlight.isUndimmed &&
         (!highlight.isUndimmedUntilSelected || !!selectedMatch) &&
         !hasMatch &&
         !isCurrentVerse);
@@ -674,6 +687,7 @@ function ChapterWithFocus({ styles }: { styles: ParagraphStyles }) {
     // turn grey, keeping their matches' yellow, and show in full under the pointer.
     const isOtherMatchVerse =
       hasMatch &&
+      !highlight?.isUndimmed &&
       !!selectedMatch &&
       selectedMatch.verse !== verse &&
       !isCurrentVerse &&
@@ -1168,8 +1182,39 @@ function BarSteps({ bar }: { bar: EditorBar }) {
 }
 
 /**
- * The project text under a highlight's bar, then the focus's bar, or a takeover in its place under
- * the takeover's bar.
+ * A one-line notice above the text of a chapter the user cannot edit, saying why: their role, the
+ * chapter not being assigned to them, or no draft to edit. Nothing for a chapter they can edit, or
+ * for a book the sample has no text in.
+ */
+function ReadOnlyBanner() {
+  const { location } = useCombinedEditor();
+  const role = useRole();
+  const book = bookInfo(location.book);
+  if (!book || canEditChapter(role, location.book, location.chapter)) return undefined;
+  const chapter = `${book.name} ${location.chapter}`;
+  const isDrafted =
+    (location.book === COMBINED_BOOK && location.chapter === COMBINED_CHAPTER) ||
+    !!otherDraftedChapter(location.book, location.chapter);
+  let message: string;
+  if (role === 'observer' || role === 'consultant')
+    message = STRINGS.readOnlyForRole(role === 'observer' ? 'observers' : 'consultants', chapter);
+  else if (!isDrafted) message = STRINGS.readOnlyUndrafted(chapter);
+  else message = STRINGS.readOnlyNotAssigned(chapter);
+  return (
+    <div
+      role="status"
+      data-read-only-banner
+      className="tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b tw:bg-muted/40 tw:px-3 tw:py-1 tw:text-xs tw:text-muted-foreground"
+    >
+      <Lock aria-hidden className="tw:size-3.5 tw:shrink-0" />
+      <span className="tw:truncate">{message}</span>
+    </div>
+  );
+}
+
+/**
+ * The project text under a highlight's bar, then the focus's bar and the read-only notice, or a
+ * takeover in its place under the takeover's bar.
  */
 function ProjectTextOrTakeover() {
   const { takeover, highlight, focus, setHighlightPanelSlot } = useCombinedEditor();
@@ -1190,6 +1235,7 @@ function ProjectTextOrTakeover() {
               </div>
             </div>
           )}
+          <ReadOnlyBanner />
           {/* The text, and beside it whatever list the highlight's owner shows of its matches. */}
           <div className="tw:flex tw:min-h-0 tw:flex-1">
             <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col">

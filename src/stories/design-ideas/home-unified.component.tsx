@@ -505,6 +505,8 @@ export type HomeUnifiedProps = {
    * button for the row's other actions, instead of one split button with a chevron.
    */
   isRowMenuSeparate?: boolean;
+  /** `false` leaves Edit team layout out of the rows' menus, for a user who may not edit it. */
+  isTeamLayoutEditable?: boolean;
   /**
    * `false` leaves out the header's filters (the type filters and the project / resource scope),
    * keeping only the search box — for Home used to open something (Power's New Tab). Defaults to
@@ -1454,6 +1456,7 @@ export function HomeUnified({
   defaultRowUseAction,
   isOpenFocused = false,
   isRowMenuSeparate = false,
+  isTeamLayoutEditable = true,
   showFilters = true,
   onClose,
   interfaceMode = 'power',
@@ -2562,7 +2565,9 @@ export function HomeUnified({
     const extras = withHide([
       ...(stateKind ? [stateKind] : []),
       ...secondaryActionsFor(item).filter(
-        (kind) => !(homePrimaryKind(item) === 'open' && kind === 'open'),
+        (kind) =>
+          !(homePrimaryKind(item) === 'open' && kind === 'open') &&
+          (isTeamLayoutEditable || kind !== 'editTeamLayout'),
       ),
     ]);
     return (
@@ -2600,7 +2605,10 @@ export function HomeUnified({
         ...(isLocallyInstalled(item.status) ? ['remove' as const] : []),
       ];
     const secondary = secondaryActionsFor(item).filter(
-      (kind) => kind !== 'remove' && !(homePrimaryKind(item) === 'open' && kind === 'open'),
+      (kind) =>
+        kind !== 'remove' &&
+        !(homePrimaryKind(item) === 'open' && kind === 'open') &&
+        (isTeamLayoutEditable || kind !== 'editTeamLayout'),
     );
     const kinds: UnifiedItemAction['kind'][] = [...leading, ...secondary, 'hide'];
     if (isLocallyInstalled(item.status)) kinds.push('remove');

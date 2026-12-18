@@ -39,7 +39,7 @@ import {
 } from './combined/combined-editor.context';
 import { CombinedProjectText } from './combined/combined-project-text.component';
 import { WithCombinedDesignStrip } from './combined/combined-design-strip.component';
-import { useWindowOs } from './combined/combined-design-options';
+import { useRole, useWindowOs } from './combined/combined-design-options';
 import { findBet } from './combined/bets/find.bet';
 import { checkingAssistantBet } from './combined/bets/checking-assistant.bet';
 import { exegeticalBet } from './combined/bets/exegetical.bet';
@@ -243,6 +243,7 @@ function ConnectedUnifiedDesignsApp({
     navigationLockReason,
   } = useCombinedEditorConnections();
   const windowOs = useWindowOs();
+  const role = useRole();
   // The window's close button closes Paratext. With the Automatic updates bet in the story, its
   // store closes and starts Paratext, so an update waiting is offered at the next start; otherwise
   // the story closes it itself. Closed, the window is gone: starting again opens it afresh.
@@ -325,6 +326,8 @@ function ConnectedUnifiedDesignsApp({
           onWindowClose={handleWindowClose}
           // The reference control lists the project's books: NNB has only Genesis, Exodus and John.
           getItemBookIds={getItemBookIds}
+          // Only an administrator may edit the team layout.
+          isTeamLayoutEditable={role === 'administrator'}
           scriptureBounds={SCRIPTURE_BOUNDS}
           projectEditorMenu={projectEditorMenu}
           hasProjectEditorParagraphStyle={false}

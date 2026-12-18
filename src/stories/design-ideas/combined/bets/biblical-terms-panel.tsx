@@ -79,6 +79,7 @@ import {
 } from './biblical-terms-data';
 import {
   BiblicalTermOccurrences,
+  AddRenderingButton,
   OccurrencesActions,
   filteredOccurrences,
   type OccurrenceFilter,
@@ -252,13 +253,14 @@ const CURSOR_RING =
 /** What the editor bar's Comments and Edit do: the tab's own, kept current on every render. */
 type TermActionHandlers = {
   onComments: (term: BiblicalTerm) => void;
-  onEdit: (termId: string) => void;
+  onEdit: (termId: string, addedRendering?: string) => void;
 };
 
 /**
- * Comments and Edit for the open term, in the editor's bar: the comments button is filled in the
- * primary colour while the term has comments. The bar keeps the element it was given, so the
- * buttons read the term's comments and the tab's handlers when they render and are clicked.
+ * Add rendering, Edit and Comments for the open term, in the editor's bar: Add rendering takes the
+ * words selected in a verse of the occurrences, and the comments button is filled in the primary
+ * colour while the term has comments. The bar keeps the element it was given, so the buttons read
+ * the term's comments and the tab's handlers when they render and are clicked.
  */
 /** A bar button's label: hidden, leaving the icon, while the bar is narrow. */
 const BAR_ACTION_LABEL_CLASS_NAME = 'tw:hidden tw:@min-[38rem]:inline';
@@ -281,26 +283,33 @@ function TermActions({
   const commentLabel = commentCount
     ? fill(STRINGS.comments, { count: commentCount })
     : STRINGS.addComment;
+  const comments = (
+    <span className="tw:shrink-0" title={hasComments ? undefined : STRINGS.commentsOnlyGenesis}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="tw:h-7 tw:shrink-0"
+        aria-label={commentLabel}
+        title={hasComments ? commentLabel : undefined}
+        disabled={!hasComments}
+        onClick={() => handlersRef.current?.onComments(term)}
+      >
+        {commentCount ? (
+          <MessageSquare className="tw:fill-primary tw:text-primary" />
+        ) : (
+          <MessageSquare />
+        )}
+        <span className={BAR_ACTION_LABEL_CLASS_NAME}>{commentLabel}</span>
+      </Button>
+    </span>
+  );
   return (
     <>
-      <span className="tw:shrink-0" title={hasComments ? undefined : STRINGS.commentsOnlyGenesis}>
-        <Button
-          variant="outline"
-          size="sm"
-          className="tw:h-7 tw:shrink-0"
-          aria-label={commentLabel}
-          title={hasComments ? commentLabel : undefined}
-          disabled={!hasComments}
-          onClick={() => handlersRef.current?.onComments(term)}
-        >
-          {commentCount ? (
-            <MessageSquare className="tw:fill-primary tw:text-primary" />
-          ) : (
-            <MessageSquare />
-          )}
-          <span className={BAR_ACTION_LABEL_CLASS_NAME}>{commentLabel}</span>
-        </Button>
-      </span>
+      <AddRenderingButton
+        termId={term.id}
+        onAddRendering={(text) => handlersRef.current?.onEdit(term.id, text)}
+        labelClassName={BAR_ACTION_LABEL_CLASS_NAME}
+      />
       <Button
         variant="outline"
         size="sm"
@@ -312,6 +321,7 @@ function TermActions({
         <Pencil />
         <span className={BAR_ACTION_LABEL_CLASS_NAME}>{STRINGS.edit}</span>
       </Button>
+      {comments}
     </>
   );
 }
@@ -680,6 +690,8 @@ export function BiblicalTermsPanel() {
       ),
       actions: <TermActions termId={termId} handlersRef={termActionsRef} />,
       openTab: { tabId: 'combined-biblical-terms-tab', label: 'Biblical terms' },
+      // As the Dictionary's: the text reads normally until an occurrence is selected.
+      isUndimmedUntilSelected: true,
       stepsThroughMatches: true,
     });
   };
@@ -1075,12 +1087,7 @@ export function BiblicalTermsPanel() {
               <OccurrenceFilterToggle value={occurrenceFilter} onChange={setOccurrenceFilter} />
             </span>
           }
-          actions={
-            <OccurrencesActions
-              termId={highlightedTermId}
-              onAddRendering={(text) => openEditRenderings(highlightedTermId, text)}
-            />
-          }
+          actions={<OccurrencesActions termId={highlightedTermId} />}
           onClose={showProjectText}
         >
           <BiblicalTermOccurrences

@@ -364,6 +364,9 @@ function CheckingAssistantPanel() {
   }, [store]);
   const { lastCardIds, forgetLastCard } = useCombinedEditor();
   const [isSetupMessageClosed, setIsSetupMessageClosed] = useState(false);
+  // The chapters ("Exodus 1") whose "AI checks have not run" message was closed, as the setup
+  // message stays closed: for as long as the tab is open.
+  const [closedAiNotRunPlaces, setClosedAiNotRunPlaces] = useState<readonly string[]>([]);
   const setupIssueCount = openSetupIssues(state).length;
 
   // The last result stays marked only while the checks still find it.
@@ -505,7 +508,12 @@ function CheckingAssistantPanel() {
             label={STRINGS.meaningTile}
             title={otherChapter ? STRINGS.meaningNotRunTitle : STRINGS.meaningTileTitle}
             isPressed={state.kindFilter === 'meaning'}
-            onClick={() => toggleKind('meaning')}
+            onClick={() => {
+              toggleKind('meaning');
+              // Where the AI checks have not run, the tile brings back their closed message.
+              if (otherPlace)
+                setClosedAiNotRunPlaces((places) => places.filter((place) => place !== otherPlace));
+            }}
             isMeaning
           />
           <Button
@@ -532,18 +540,29 @@ function CheckingAssistantPanel() {
               : STRINGS.bookSample}
           </p>
         )}
-        {otherPlace && state.kindFilter !== 'basic' && (
-          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:border-dashed tw:border-s-violet-500 tw:px-2.5 tw:py-2 tw:text-sm">
-            <Sparkles className="tw:size-4 tw:shrink-0 tw:text-violet-600" />
-            <span className="tw:min-w-0 tw:flex-1 tw:text-muted-foreground">
-              {STRINGS.aiNotRunMessage(otherPlace)}
-            </span>
-            <Button variant="outline" size="sm" aria-disabled title={STRINGS.runAiChecksTitle}>
-              <Play />
-              {STRINGS.runAiChecks}
-            </Button>
-          </div>
-        )}
+        {otherPlace &&
+          state.kindFilter !== 'basic' &&
+          !closedAiNotRunPlaces.includes(otherPlace) && (
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-s-4 tw:border-dashed tw:border-s-violet-500 tw:px-2.5 tw:py-2 tw:text-sm">
+              <Sparkles className="tw:size-4 tw:shrink-0 tw:text-violet-600" />
+              <span className="tw:min-w-0 tw:flex-1 tw:text-muted-foreground">
+                {STRINGS.aiNotRunMessage(otherPlace)}
+              </span>
+              <Button variant="outline" size="sm" aria-disabled title={STRINGS.runAiChecksTitle}>
+                <Play />
+                {STRINGS.runAiChecks}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={STRINGS.hideMessage}
+                title={STRINGS.hideMessage}
+                onClick={() => setClosedAiNotRunPlaces((places) => [...places, otherPlace])}
+              >
+                <X />
+              </Button>
+            </div>
+          )}
         {inList.map((result) => (
           <ResultCard key={result.id} store={store} result={result} />
         ))}

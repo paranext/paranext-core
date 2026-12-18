@@ -49,6 +49,7 @@ const STRINGS = {
   sampleNote:
     'Sample data: only Genesis 1:1–5, 21 and 26–27, Exodus 1 and John 1 are tagged; other books show a few illustrative verses.',
   goToVerse: 'Show this verse in the project text',
+  clearSelection: 'Clear the selected occurrence',
 };
 
 const cardIdFor = (lemmaId: string, sense: number | undefined) =>
@@ -108,9 +109,10 @@ function ChapterOccurrenceRow({
       <button
         ref={ref}
         type="button"
-        title={STRINGS.goToVerse}
+        title={isSelected ? STRINGS.clearSelection : STRINGS.goToVerse}
         aria-current={isSelected || undefined}
-        onClick={() => selectHighlightMatch(index)}
+        // A click on the selected occurrence clears the selection; the list stays open.
+        onClick={() => selectHighlightMatch(isSelected ? undefined : index)}
         className={`tw:flex tw:w-full tw:items-start tw:gap-3 tw:rounded-lg tw:px-3 tw:py-2 tw:text-start ${
           isSelected ? 'tw:bg-primary/10' : 'tw:hover:bg-muted/50'
         }`}

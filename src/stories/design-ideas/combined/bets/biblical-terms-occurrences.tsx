@@ -105,17 +105,20 @@ export function TermTitle({ termId }: { termId: string }) {
 }
 
 /**
- * Approve guessed renderings (while the term has guesses) and Add rendering, over the occurrences
- * whose words Add rendering takes: in the occurrences panel, and in the full-screen dialog's
- * header. Add rendering hands the selected words to `onAddRendering`, which opens Edit renderings
- * with them added.
+ * Add rendering: takes the words selected in a verse of the occurrences and hands them to
+ * `onAddRendering`, which opens Edit renderings with them added. Disabled, with the reason, until
+ * words are selected. `labelClassName` lets the editor's bar hide the label while it is narrow.
  */
-export function OccurrencesActions({
+export function AddRenderingButton({
   termId,
   onAddRendering,
+  variant,
+  labelClassName,
 }: {
   termId: string;
   onAddRendering: (text: string) => void;
+  variant?: 'default' | 'outline';
+  labelClassName?: string;
 }) {
   const snap = useTermsStore();
   const text = snap.pendingRendering;
@@ -123,6 +126,43 @@ export function OccurrencesActions({
     const added = takePendingRendering(snap, termId);
     if (added) onAddRendering(added);
   };
+  return (
+    // The span carries the tooltip while the button is disabled.
+    <span
+      className="tw:inline-flex tw:shrink-0"
+      title={text ? fill(STRINGS.addRenderingTooltip, { text }) : STRINGS.selectWordsFirst}
+    >
+      <Button
+        variant={variant}
+        size="sm"
+        className="tw:h-7"
+        aria-label={STRINGS.addRendering}
+        disabled={!text}
+        // Keep the verse selection: a mouse-down on the button would otherwise clear it first.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={add}
+      >
+        <Plus />
+        <span className={labelClassName}>{STRINGS.addRendering}</span>
+      </Button>
+    </span>
+  );
+}
+
+/**
+ * Approve guessed renderings (while the term has guesses) over the occurrences, and in the
+ * full-screen dialog's header Add rendering too: the editor's bar, which has it otherwise, is
+ * behind the dialog there.
+ */
+export function OccurrencesActions({
+  termId,
+  onAddRendering,
+}: {
+  termId: string;
+  /** Shows Add rendering, which hands the words it takes to this. */
+  onAddRendering?: (text: string) => void;
+}) {
+  const snap = useTermsStore();
   const term = findTerm(termId);
   const isGuessed = snap.guessedTermIds.includes(termId);
   return (
@@ -142,23 +182,7 @@ export function OccurrencesActions({
           {STRINGS.approveGuessed}
         </Button>
       )}
-      {/* The span carries the tooltip while the button is disabled. */}
-      <span
-        className="tw:inline-flex"
-        title={text ? fill(STRINGS.addRenderingTooltip, { text }) : STRINGS.selectWordsFirst}
-      >
-        <Button
-          size="sm"
-          className="tw:h-7"
-          disabled={!text}
-          // Keep the verse selection: a mouse-down on the button would otherwise clear it first.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={add}
-        >
-          <Plus />
-          {STRINGS.addRendering}
-        </Button>
-      </span>
+      {onAddRendering && <AddRenderingButton termId={termId} onAddRendering={onAddRendering} />}
     </>
   );
 }
@@ -365,11 +389,13 @@ export function BiblicalTermOccurrences({
                     role="option"
                     tabIndex={-1}
                     aria-selected={isCurrent}
-                    // A click shows the occurrence in the project text; words selected by dragging
-                    // stay for Add rendering instead.
+                    // A click shows the occurrence in the project text, and a click on the one
+                    // shown clears the selection (the list stays open); words selected by
+                    // dragging stay for Add rendering instead.
                     onClick={() => {
                       if (!document.getSelection()?.isCollapsed) return;
-                      select(index, false);
+                      if (canDrillIn && isCurrent) selectHighlightMatch(undefined);
+                      else select(index, false);
                     }}
                     onContextMenu={(event) => {
                       const selection = document.getSelection();

@@ -531,13 +531,23 @@ export function ExegeticalDictionaryPanel() {
   const listed =
     highlight?.owner === 'exegetical' ? parseOccurrencesCardId(highlight.cardId) : undefined;
   // Showing another entry (a word clicked, or a verse without this one) closes the panel and the
-  // highlight: they list the other entry's occurrences. The same entry in another verse keeps them,
-  // as when the editor steps through them.
+  // highlight, which list the other entry's occurrences, unless All senses is listed. The same
+  // entry in another verse keeps them, as when the editor steps through them.
   const lemmaId = wordAt(selectedWord)?.lemmaId;
   const listedLemmaId = listed?.lemmaId;
+  // All senses stays chosen across a change of word: the new word's senses are listed at once.
+  const isAllSensesListed = !!listed && listed.sense === undefined;
   useEffect(() => {
-    if (listedLemmaId && listedLemmaId !== lemmaId) showProjectText();
-  }, [lemmaId, listedLemmaId, showProjectText]);
+    if (!listedLemmaId || listedLemmaId === lemmaId) return;
+    if (isAllSensesListed && lemmaId)
+      showHighlight({
+        ...occurrencesHighlight(lemmaId, undefined, verses, chapter),
+        keepsEditorPlace: true,
+      });
+    else showProjectText();
+    // Only a change of entry calls for it; the draft and the chapter are read as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lemmaId, listedLemmaId]);
   // Moving to another chapter with the occurrences listed lists them in that chapter instead.
   const listedChapter = listed && highlight ? highlightChapter(highlight) : undefined;
   const isListedElsewhere = !!listed && !isSameChapter(listedChapter, chapter);

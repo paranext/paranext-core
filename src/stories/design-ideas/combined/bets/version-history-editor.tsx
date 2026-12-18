@@ -31,6 +31,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { canEditChapter } from '../combined-chapter-editing';
 import { useRole } from '../combined-design-options';
 import { useInterfaceMode } from '../combined-interface-mode';
 import {
@@ -124,6 +125,8 @@ export const VERSION_HISTORY_STRINGS = {
   isFirst: 'This is the first version: there is nothing before it.',
   sameNow: (reference: string) => `${reference} is the same now as in this version.`,
   undoThisWording: 'Undo this wording',
+  chapterNotYours: (place: string) =>
+    `${place} isn’t assigned to you: only an administrator can undo its wording.`,
   undoThisWordingTitle: 'See this verse before and now, and undo its wording',
   undoChangeHelp:
     'Brings back the verse’s text from before this version, and saves that as a new version. Later edits to other verses stay.',
@@ -1031,11 +1034,13 @@ type ChangeUndo = {
 
 /**
  * Undoes one change of a version, in one verse: the verse gets back its text from before that
- * version, saved as a new version. Only an administrator may.
+ * version, saved as a new version. An administrator may anywhere, a translator in the chapters
+ * assigned to them.
  */
 function useUndoChange() {
   const history = useHistoryState();
-  const permissions = permissionsOf(useRole());
+  const role = useRole();
+  const permissions = permissionsOf(role);
   const current = useCurrentBook();
   const save = useSaveProjectText();
   return (version: Version, verseRef: VerseRef): ChangeUndo => {
@@ -1044,6 +1049,11 @@ function useUndoChange() {
     const now = current[verseRef.chapter - 1]?.[verseRef.verse - 1] ?? '';
     const reference = `${COMBINED_BOOK} ${verseRef.chapter}:${verseRef.verse}`;
     let whyNot = permissions.undoReason ?? '';
+    // A translator may undo a verse's wording where they may edit: their assigned chapters.
+    if (role === 'translator')
+      whyNot = canEditChapter(role, COMBINED_BOOK, verseRef.chapter)
+        ? ''
+        : STRINGS.chapterNotYours(`${COMBINED_BOOK_NAME} ${verseRef.chapter}`);
     if (!whyNot && before === now) whyNot = STRINGS.alreadyUndone;
     return {
       reference,

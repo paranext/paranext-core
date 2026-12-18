@@ -102,7 +102,7 @@ function initialState(): HistoryState {
     query: '',
     me: SIGNED_IN_USER,
     isShowingDifference: true,
-    isHidingUnchanged: true,
+    isHidingUnchanged: false,
     selectedChange: undefined,
     windowSelected: undefined,
     isDrilledDown: false,

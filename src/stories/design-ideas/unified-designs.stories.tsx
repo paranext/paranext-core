@@ -535,6 +535,8 @@ type SelectionState = {
   setHoveredOpenRow: (row: HoveredOpenRow | undefined) => void;
   /** Home's and Get resources' rows put their other actions behind a separate "…" button. */
   isRowMenuSeparate: boolean;
+  /** Whether the user may edit a project's team layout; see `UnifiedDesignsApp`'s prop. */
+  isTeamLayoutEditable: boolean;
   /** Power mode's Home, rendered inside the floating dock tab that `PowerHomePanel` fills. */
   powerHome: ReactNode;
 };
@@ -1060,7 +1062,8 @@ const ProjectEditorToolbarOptionsContext = createContext({
 
 /** Column 2: the editor follows the title bar's project picker, under the editor's own toolbar. */
 function CurrentProjectEditorPanel() {
-  const { currentProject, openTeamLayout, openProjectPickerThenHome } = useSelection();
+  const { currentProject, openTeamLayout, openProjectPickerThenHome, isTeamLayoutEditable } =
+    useSelection();
   const projectEditorBody = useContext(ProjectEditorBodyContext);
   const projectEditorMenu = useContext(ProjectEditorMenuContext);
   const { hasParagraphStyle, isToolbarHidden } = useContext(ProjectEditorToolbarOptionsContext);
@@ -1090,7 +1093,9 @@ function CurrentProjectEditorPanel() {
           <SimpleEditorToolbar
             // Only an administrator of a project on the Send/Receive server can give it a team layout.
             onEditTeamLayout={
-              currentProject?.isAdmin && !currentProject.isLocalOnly ? openTeamLayout : undefined
+              isTeamLayoutEditable && currentProject?.isAdmin && !currentProject.isLocalOnly
+                ? openTeamLayout
+                : undefined
             }
             hasTeamLayout={currentProject?.hasTeamLayout ?? false}
             isTeamLayoutPostponed={currentProject?.isTeamLayoutPostponed}
@@ -1855,12 +1860,13 @@ function itemTab(item: UnifiedItem, id: string): CurrentAppShellTab {
  * its Get resources button. Opening a project or resource from it turns this tab into that item's.
  */
 function NewTabPanel({ tabId }: { tabId: string }) {
-  const { catalog, isRowMenuSeparate } = useSelection();
+  const { catalog, isRowMenuSeparate, isTeamLayoutEditable } = useSelection();
   const dock = useContext(DockContextType);
   return (
     <HomeUnified
       interfaceMode="power"
       isRowMenuSeparate={isRowMenuSeparate}
+      isTeamLayoutEditable={isTeamLayoutEditable}
       className="tw:h-full"
       items={catalog.items}
       inFlightIds={catalog.inFlightIds}
@@ -2395,6 +2401,11 @@ type UnifiedDesignsAppProps = {
    * in the tab selected last. Every book without it.
    */
   getItemBookIds?: (itemId: string) => readonly string[] | undefined;
+  /**
+   * `false` hides Edit team layout everywhere it is offered (the editor toolbar, its View menu and
+   * Home's row menus), as for a user whose role may not edit it. Offered by default.
+   */
+  isTeamLayoutEditable?: boolean;
   /** The project's last chapters and verses, where the reference control's steps stop. */
   scriptureBounds?: ScriptureBounds;
   /** Hands the caller the dock once it mounts, to activate tabs. */
@@ -2579,6 +2590,7 @@ export function UnifiedDesignsApp({
   windowControlsOs,
   onWindowClose,
   getItemBookIds,
+  isTeamLayoutEditable = true,
   scriptureBounds,
   projectEditorMenu,
   hasProjectEditorParagraphStyle = true,
@@ -3390,6 +3402,7 @@ export function UnifiedDesignsApp({
       key={mode}
       interfaceMode={mode}
       isRowMenuSeparate={isRowMenuSeparate}
+      isTeamLayoutEditable={isTeamLayoutEditable}
       className="tw:h-full"
       items={catalog.items}
       inFlightIds={catalog.inFlightIds}
@@ -3478,6 +3491,7 @@ export function UnifiedDesignsApp({
       applyLayoutArrival,
       postponeLayoutArrival,
       isRowMenuSeparate,
+      isTeamLayoutEditable,
       powerHome,
     }),
     [
@@ -3501,6 +3515,7 @@ export function UnifiedDesignsApp({
       applyLayoutArrival,
       postponeLayoutArrival,
       isRowMenuSeparate,
+      isTeamLayoutEditable,
       powerHome,
       openHome,
       openProjectPickerThenHome,
@@ -3750,6 +3765,7 @@ export function UnifiedDesignsApp({
                         }
                         interfaceMode={interfaceMode}
                         isRowMenuSeparate={isRowMenuSeparate}
+                        isTeamLayoutEditable={isTeamLayoutEditable}
                         items={catalog.items}
                         inFlightIds={catalog.inFlightIds}
                         onItemAction={handleHomeAction}
