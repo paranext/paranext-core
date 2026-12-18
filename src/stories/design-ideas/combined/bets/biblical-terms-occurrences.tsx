@@ -33,6 +33,7 @@ import {
   openVerseComments,
   termChapter,
   termCounterparts,
+  termCounts,
   termOccurrences,
   termScript,
   termsStore,
@@ -60,6 +61,8 @@ const STRINGS = {
   filterAll: 'All',
   filterMissing: 'Missing',
   noMissing: 'No missing renderings',
+  summary: '{category} · {ok}/{all} found',
+  summaryTooltip: '{ok} of {all} verses have a rendering or were denied',
   notInChapter: '{gloss} does not occur in {ref} in the sample data.',
   deny: 'Deny',
   undoDenial: 'Undo denial',
@@ -348,6 +351,12 @@ export function BiblicalTermOccurrences({
         }));
       })
     : [];
+  // The term's category and found count, over every verse listed with All (the table's count).
+  const counts = listedTerms
+    .map((each) =>
+      termCounts(snap, each, draftOf(termChapter(each).book, termChapter(each).chapter)),
+    )
+    .reduce((sum, each) => ({ ok: sum.ok + each.ok, all: sum.all + each.all }), { ok: 0, all: 0 });
   let currentIndex = localIndex;
   if (canDrillIn) currentIndex = isHighlighted ? (highlight.selectedMatch ?? -1) : -1;
 
@@ -399,6 +408,12 @@ export function BiblicalTermOccurrences({
         className="tw:group/occurrences tw:min-h-0 tw:flex-1 tw:overflow-auto tw:outline-none"
       >
         <div className="tw:mx-auto tw:max-w-[48rem] tw:space-y-1 tw:px-3 tw:py-3">
+          <p
+            title={fill(STRINGS.summaryTooltip, counts)}
+            className="tw:m-0 tw:px-3 tw:text-xs tw:text-muted-foreground tw:tabular-nums"
+          >
+            {fill(STRINGS.summary, { category: term.category, ...counts })}
+          </p>
           {!isInShownChapter && (
             <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-sm tw:text-muted-foreground">
               {fill(STRINGS.notInChapter, {

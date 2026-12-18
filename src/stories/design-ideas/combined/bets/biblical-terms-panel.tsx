@@ -150,9 +150,7 @@ const STRINGS = {
   lastTerm: 'This is the last term in the list',
   openList: 'Open Biblical terms list…',
   headTerm: 'Term',
-  headCategory: 'Category',
   headGloss: 'Gloss',
-  headCounts: 'Counts',
   terms: 'Biblical terms',
   noRenderingsYet: 'No renderings yet',
   none: '—',
@@ -524,31 +522,31 @@ function WideTermRow({
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
       } ${isCursor ? CURSOR_RING : ''}`}
     >
-      <TableCell className="tw:w-[1%] tw:px-2 tw:py-1 tw:text-center">{found}</TableCell>
-      <TableCell className="tw:px-2 tw:py-1 tw:font-medium">
-        <TermName term={term} isTransliterated={isTransliterated} />
+      <TableCell className="tw:w-[1%] tw:px-2 tw:py-1.5 tw:text-center tw:align-top">
+        {found}
       </TableCell>
-      <TableCell className="tw:px-2 tw:py-1">{term.category}</TableCell>
-      <TableCell className="tw:px-2 tw:py-1">
+      {/* The term leads, with the project's renderings below it as in the narrow list. */}
+      <TableCell className="tw:px-2 tw:py-1.5 tw:align-top">
+        <TermName
+          term={term}
+          isTransliterated={isTransliterated}
+          className="tw:text-[14.5px] tw:font-semibold tw:whitespace-nowrap"
+        />
+        <div className="tw:mt-0.5 tw:text-[13.5px] tw:leading-snug tw:break-words">
+          <Renderings renderings={renderings} isGuessed={isGuessed} />
+        </div>
+      </TableCell>
+      <TableCell className="tw:px-2 tw:py-1.5 tw:align-top">
         {term.gloss}
         {isDefinitionShown && (
           <div className="tw:text-xs tw:text-muted-foreground">{term.definition}</div>
         )}
       </TableCell>
-      <TableCell className="tw:px-2 tw:py-1 tw:tabular-nums">
-        {counts.ok}/{counts.all}
-      </TableCell>
-      <TableCell className="tw:px-2 tw:py-1 tw:whitespace-pre">
-        {renderings.length ? (
-          <span className={isGuessed ? 'tw:text-muted-foreground tw:italic' : ''}>
-            {renderings.join('    ')}
-          </span>
-        ) : (
-          <span className="tw:text-xs tw:text-muted-foreground">{STRINGS.noRenderingsYet}</span>
-        )}
-      </TableCell>
       {comparativeTexts.map((text) => (
-        <TableCell key={text.shortName} className="tw:px-2 tw:py-1 tw:text-muted-foreground">
+        <TableCell
+          key={text.shortName}
+          className="tw:px-2 tw:py-1.5 tw:align-top tw:text-muted-foreground"
+        >
           {comparativeRenderings(text, term.id)}
         </TableCell>
       ))}
@@ -1138,13 +1136,13 @@ export function BiblicalTermsPanel() {
             >
               <TableHeader className="tw:sticky tw:top-0 tw:z-10 tw:bg-background">
                 <tr className="tw:border-b">
+                  {/* The found marker's column is narrow and named for screen readers only. */}
+                  <TableHead className="tw:h-8 tw:w-[1%] tw:px-2">
+                    <span className="tw:sr-only">{STRINGS.headFound}</span>
+                  </TableHead>
                   {[
-                    STRINGS.headFound,
                     STRINGS.headTerm,
-                    STRINGS.headCategory,
                     STRINGS.headGloss,
-                    STRINGS.headCounts,
-                    STRINGS.headRenderings,
                     ...comparativeTexts.map((text) =>
                       fill(STRINGS.headComparative, { name: text.shortName }),
                     ),
