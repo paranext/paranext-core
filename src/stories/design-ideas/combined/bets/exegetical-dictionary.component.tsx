@@ -327,8 +327,8 @@ function SelectedWord({ selected }: { selected: WordLocation | undefined }) {
 export function ExegeticalDictionaryPanel() {
   const { selectedWord } = useExegeticalState();
   const { highlight, showProjectText, showHighlight, verses, lastCardIds } = useCombinedEditor();
-  // Alt+↓ and Alt+↑ highlight the next or previous sense of the entry while no sense's occurrences
-  // show (their bar steps those), from the last one highlighted.
+  // Alt+↓ and Alt+↑ highlight the next or previous sense of the entry, from the last one
+  // highlighted; the bar's buttons step a sense's occurrences.
   // React refs start as null until the element mounts.
   // eslint-disable-next-line no-null/no-null
   const entryRef = useRef<HTMLDivElement>(null);
@@ -338,9 +338,10 @@ export function ExegeticalDictionaryPanel() {
     (by) => {
       const lemmaId = wordAt(selectedWord)?.lemmaId;
       if (!lemmaId) return;
-      const last = lastCardIds.exegetical
-        ? parseOccurrencesCardId(lastCardIds.exegetical)
-        : undefined;
+      // The sense whose occurrences show, else the one shown last.
+      const lastCardId =
+        highlight?.owner === 'exegetical' ? highlight.cardId : lastCardIds.exegetical;
+      const last = lastCardId ? parseOccurrencesCardId(lastCardId) : undefined;
       const at = last?.lemmaId === lemmaId && last.sense !== undefined ? last.sense - 1 : -1;
       const index = steppedIndex(at, by, LEXICON[lemmaId].senses.length);
       if (index !== undefined)

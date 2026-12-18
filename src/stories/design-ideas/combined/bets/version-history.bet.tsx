@@ -30,7 +30,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, History, Info, Maximize2, X } f
 import { type KeyboardEvent, useEffect, useId, useRef } from 'react';
 import { TAB_GROUP_RESOURCES } from '@renderer/components/docking/dock-tab-group.util';
 import { SIMPLE_PANEL_ID_RESOURCES } from '@renderer/components/docking/simple-layout.data';
-import { steppedIndex, useListStepper } from '../combined-list-steps';
+import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-list-steps';
 import { type CurrentAppShellTab, toRcDockTab } from '../../../platform/current-app-shell';
 import type { CombinedBet } from '../combined-bet.model';
 import { FULL_APP_DIALOG_OVERLAY_CLASS_NAME } from '../combined-full-app-dialog';
@@ -322,13 +322,15 @@ function StepButton({
   const isNewer = direction === 'newer';
   const label = isNewer ? STRINGS.newerVersion : STRINGS.olderVersion;
   const Icon = isNewer ? ArrowUp : ArrowDown;
+  const shortcut = LIST_STEP_SHORTCUTS[isNewer ? 'previous' : 'next'];
   const button = (
     <Button
       variant="outline"
       size="icon"
       className="tw:size-7 tw:shrink-0"
       aria-label={label}
-      title={target ? label : undefined}
+      aria-keyshortcuts={shortcut.keys}
+      title={target ? `${label} (${shortcut.label})` : undefined}
       disabled={!target}
       onClick={() => target && onStep(target)}
     >
@@ -384,8 +386,7 @@ function useVersionList({
       block: 'nearest',
     });
   };
-  // Alt+↓ and Alt+↑ select the older or newer version while the list shows and no change has its
-  // own bar over the text (which steps the changes then).
+  // Alt+↓ and Alt+↑ select the older or newer version while the list shows, as Older and Newer do.
   const stepperId = useId();
   useListStepper(
     `combined-version-history-${stepperId}`,

@@ -60,6 +60,7 @@ import {
   useSelectedTextPlace,
 } from './combined-chapter-editing';
 import { useRole } from './combined-design-options';
+import { LIST_STEP_SHORTCUTS, useListStepKeys } from './combined-list-steps';
 import {
   type BarTab,
   type EditorActionTarget,
@@ -854,12 +855,6 @@ export function CombinedProjectText() {
   );
 }
 
-/** The shortcut of each step direction, as its tooltip names it. */
-const STEP_SHORTCUT = {
-  previous: { key: 'ArrowUp', label: 'Alt+↑' },
-  next: { key: 'ArrowDown', label: 'Alt+↓' },
-} as const;
-
 /**
  * The text between a bar's buttons as a ghost button that brings the tab it came from forward, e.g.
  * the Find tab from "Results for", and opens a highlight's list of matches again if it was closed.
@@ -894,7 +889,8 @@ export function BarTitleButton({
 /**
  * Previous or Next in a bar at the top of the project editor (or a dialog's header): an outline
  * button with an up or down arrow, whose text hides unless the bar is wide; its tooltip keeps the
- * label. Alt+Up and Alt+Down press it, except while a dialog it is not in is open.
+ * label. With `list`, it steps that tool tab's list, and Alt+↑ and Alt+↓ press it (see
+ * `combined-list-steps.ts`); without, it steps something else and has no shortcut.
  */
 export function BarStepButton({
   direction,
@@ -903,6 +899,7 @@ export function BarStepButton({
   disabledReason,
   onClick,
   look = 'arrow',
+  list,
 }: {
   direction: 'previous' | 'next';
   label: string;
@@ -912,29 +909,12 @@ export function BarStepButton({
   onClick: () => void;
   /** `'chevron'`: a ghost icon-only button with a chevron, as the version history's header has. */
   look?: 'arrow' | 'chevron';
+  /** The id of the tool tab whose list the button steps, if it steps one. */
+  list?: string;
 }) {
-  // React refs start as null until the element mounts.
-  // eslint-disable-next-line no-null/no-null
-  const ref = useRef<HTMLSpanElement>(null);
-  const shortcut = STEP_SHORTCUT[direction];
-  const onClickRef = useRef(onClick);
-  onClickRef.current = onClick;
-
-  useEffect(() => {
-    if (isDisabled) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!event.altKey || event.ctrlKey || event.metaKey || event.key !== shortcut.key) return;
-      const openDialog = document.querySelector('[role="dialog"][data-state="open"]');
-      if (openDialog && !openDialog.contains(ref.current)) return;
-      event.preventDefault();
-      onClickRef.current();
-    };
-    // Capture: a focused dock tab header stops arrow keys from bubbling to the window.
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isDisabled, shortcut.key]);
-
-  const tooltip = `${label} (${shortcut.label})`;
+  useListStepKeys();
+  const shortcut = list ? LIST_STEP_SHORTCUTS[direction] : undefined;
+  const tooltip = shortcut ? `${label} (${shortcut.label})` : label;
   // The bar holds a title and actions too: the label shows only where the bar is wide (56rem).
   const text = <span className="tw:hidden tw:@min-[56rem]:inline">{label}</span>;
   let Icon = direction === 'previous' ? ArrowUp : ArrowDown;
@@ -942,7 +922,6 @@ export function BarStepButton({
   return (
     // A disabled button gets no pointer events, so the span carries the tooltip then.
     <span
-      ref={ref}
       className="tw:inline-flex tw:shrink-0"
       title={isDisabled ? (disabledReason ?? label) : undefined}
     >
@@ -951,7 +930,8 @@ export function BarStepButton({
         size={look === 'chevron' ? 'icon' : 'sm'}
         className={look === 'chevron' ? 'tw:h-8 tw:w-7 tw:shrink-0' : 'tw:h-7 tw:shrink-0'}
         aria-label={label}
-        aria-keyshortcuts={`Alt+${shortcut.key}`}
+        aria-keyshortcuts={shortcut?.keys}
+        data-steps-list={list}
         title={tooltip}
         disabled={isDisabled}
         onClick={onClick}
@@ -1129,6 +1109,7 @@ function BarSteps({ bar }: { bar: EditorBar }) {
           isDisabled={!bar.previous.onSelect}
           disabledReason={bar.previous.disabledReason}
           onClick={() => bar.previous?.onSelect?.()}
+          list={bar.openTab?.tabId}
         />
       )}
       {bar.next && (
@@ -1138,6 +1119,7 @@ function BarSteps({ bar }: { bar: EditorBar }) {
           isDisabled={!bar.next.onSelect}
           disabledReason={bar.next.disabledReason}
           onClick={() => bar.next?.onSelect?.()}
+          list={bar.openTab?.tabId}
         />
       )}
     </>

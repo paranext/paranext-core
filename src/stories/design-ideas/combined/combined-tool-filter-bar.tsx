@@ -114,6 +114,8 @@ export type ToolStep = {
   /** Why it can't step, in its tooltip while disabled. */
   disabledReason: string;
   onClick: () => void;
+  /** Its keyboard shortcut, e.g. Alt+↓ for the list's own steps. */
+  shortcut?: { keys: string; label: string };
 };
 
 /** A choice in a filter or scope dropdown: a check on the one in use, a reason on one it can't be. */
@@ -263,13 +265,18 @@ export function ToolFilterBar({
             <span
               key={step.label}
               className="tw:inline-flex"
-              title={step.isDisabled ? step.disabledReason : step.label}
+              title={
+                step.isDisabled
+                  ? step.disabledReason
+                  : `${step.label}${step.shortcut ? ` (${step.shortcut.label})` : ''}`
+              }
             >
               <Button
                 variant="ghost"
                 size="icon"
                 className="tw:size-7"
                 aria-label={step.label}
+                aria-keyshortcuts={step.shortcut?.keys}
                 disabled={step.isDisabled}
                 onClick={step.onClick}
               >

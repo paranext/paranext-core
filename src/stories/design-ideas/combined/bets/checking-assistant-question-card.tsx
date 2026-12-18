@@ -179,6 +179,7 @@ function CheckingResultToolbar({
         isDisabled={!previous}
         disabledReason={STRINGS.noOtherResults}
         onClick={() => previous && open(previous)}
+        list={CHECKING_ASSISTANT_TAB_ID}
       />
       <BarStepButton
         direction="next"
@@ -186,6 +187,7 @@ function CheckingResultToolbar({
         isDisabled={!next}
         disabledReason={STRINGS.noOtherResults}
         onClick={() => next && open(next)}
+        list={CHECKING_ASSISTANT_TAB_ID}
       />
     </>
   );

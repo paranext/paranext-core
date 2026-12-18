@@ -51,7 +51,7 @@ import {
   useCombinedEditor,
 } from '../combined-editor.context';
 import { HighlightPanel } from '../combined-highlight-panel.component';
-import { steppedIndex, useListStepper } from '../combined-list-steps';
+import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-list-steps';
 import {
   EditFlyout,
   FilterChoice,
@@ -675,7 +675,7 @@ export function BiblicalTermsPanel() {
       ?.querySelector(`[data-term-id="${term.id}"]`)
       ?.scrollIntoView({ block: 'nearest' });
   };
-  // Alt+↓ and Alt+↑ step the terms while no term's occurrences show (their bar steps those).
+  // Alt+↓ and Alt+↑ step the terms, as the term steps do; the bar's buttons step the occurrences.
   useListStepper('combined-biblical-terms-tab', () => listRef.current, stepTerm);
   const termSteps = [
     {
@@ -854,6 +854,7 @@ export function BiblicalTermsPanel() {
                   isDisabled: !termAfter(step.by),
                   disabledReason: step.disabledReason,
                   onClick: () => stepTerm(step.by),
+                  shortcut: LIST_STEP_SHORTCUTS[step.by === 1 ? 'next' : 'previous'],
                 }))
           }
           viewOptionsLabel={STRINGS.viewOptions}

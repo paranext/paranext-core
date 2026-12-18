@@ -372,6 +372,7 @@ function VerseEntryStepper({ entryKey }: { entryKey: string }) {
         isDisabled={!previous}
         disabledReason={STRINGS.first}
         onClick={() => previous && open(previous)}
+        list={VERSE_OVERVIEW_TAB_ID}
       />
       <BarStepButton
         direction="next"
@@ -379,6 +380,7 @@ function VerseEntryStepper({ entryKey }: { entryKey: string }) {
         isDisabled={!next}
         disabledReason={STRINGS.last}
         onClick={() => next && open(next)}
+        list={VERSE_OVERVIEW_TAB_ID}
       />
     </>
   );

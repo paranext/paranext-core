@@ -98,6 +98,7 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         isDisabled={isDisabled}
         disabledReason={disabledReason}
         onClick={() => step(-1)}
+        list={COMMENTS_TAB.tabId}
       />
       <BarStepButton
         direction="next"
@@ -105,6 +106,7 @@ export function ThreadStepper({ threadId }: { threadId: string }) {
         isDisabled={isDisabled}
         disabledReason={disabledReason}
         onClick={() => step(1)}
+        list={COMMENTS_TAB.tabId}
       />
     </>
   );

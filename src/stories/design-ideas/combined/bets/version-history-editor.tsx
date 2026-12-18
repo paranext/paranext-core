@@ -70,6 +70,7 @@ import {
   setHistoryState,
   useDiffLayout,
   useHistoryState,
+  VERSION_HISTORY_TAB_ID,
   type ViewMode,
   viewModeOf,
 } from './version-history-store';
@@ -361,6 +362,7 @@ export function StepVersionButton({
       isDisabled={!neighbor}
       disabledReason={direction > 0 ? STRINGS.newestVersion : STRINGS.oldestVersion}
       onClick={() => neighbor && onStep(neighbor)}
+      list={VERSION_HISTORY_TAB_ID}
     />
   );
 }
