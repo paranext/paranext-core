@@ -52,31 +52,39 @@ type InventoryItemOccurrence = {
   text: string;
 };
 
-/** Configuration mapping web view types to their corresponding components and check IDs */
+/**
+ * Configuration mapping web view types to their corresponding components and check IDs. An
+ * inventory whose items have statuses names the project settings that hold them in
+ * `statusSettings`: `valid` for the approved items, `invalid` for the unapproved ones.
+ */
 const INVENTORY_TYPE_CONFIG = {
   'platformScripture.characterInventory': {
     checkId: 'Character' satisfies CheckType,
-    validItemsSetting: 'platformScripture.validCharacters',
-    invalidItemsSetting: 'platformScripture.invalidCharacters',
+    statusSettings: {
+      valid: 'platformScripture.validCharacters',
+      invalid: 'platformScripture.invalidCharacters',
+    },
     typeStringKeys: CHARACTER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.repeatedWordsInventory': {
     checkId: 'RepeatedWord' satisfies CheckType,
-    validItemsSetting: 'platformScripture.repeatableWords',
-    invalidItemsSetting: 'platformScripture.nonRepeatableWords',
+    statusSettings: {
+      valid: 'platformScripture.repeatableWords',
+      invalid: 'platformScripture.nonRepeatableWords',
+    },
     typeStringKeys: REPEATED_WORDS_INVENTORY_STRING_KEYS,
   },
   // Markers have no statuses, as in Paratext 9: a marker is judged only against the stylesheet
   'platformScripture.markersInventory': {
     checkId: 'Marker' satisfies CheckType,
-    validItemsSetting: undefined,
-    invalidItemsSetting: undefined,
     typeStringKeys: MARKER_INVENTORY_STRING_KEYS,
   },
   'platformScripture.punctuationInventory': {
     checkId: 'Punctuation' satisfies CheckType,
-    validItemsSetting: 'platformScripture.validPunctuation',
-    invalidItemsSetting: 'platformScripture.invalidPunctuation',
+    statusSettings: {
+      valid: 'platformScripture.validPunctuation',
+      invalid: 'platformScripture.invalidPunctuation',
+    },
     typeStringKeys: PUNCTUATION_INVENTORY_STRING_KEYS,
   },
 } as const;
@@ -204,14 +212,18 @@ global.webViewComponent = function InventoryWebView({
   const [verseRef, setVerseRef] = useWebViewScrollGroupScrRef();
   const [scope, setScope] = useState<Scope>('chapter');
 
-  const { checkId, validItemsSetting, invalidItemsSetting, typeStringKeys, titleKey } =
-    useMemo(() => {
-      // Validate and get inventory configuration
-      if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
-        throw new Error(`"${webViewType}" is not a valid inventory type`);
-      }
-      return { ...INVENTORY_TYPE_CONFIG[webViewType], titleKey: INVENTORY_TITLE_KEYS[webViewType] };
-    }, [webViewType]);
+  const { checkId, statusSettings, typeStringKeys, titleKey } = useMemo(() => {
+    // Validate and get inventory configuration
+    if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
+      throw new Error(`"${webViewType}" is not a valid inventory type`);
+    }
+    const config = INVENTORY_TYPE_CONFIG[webViewType];
+    return {
+      ...config,
+      statusSettings: 'statusSettings' in config ? config.statusSettings : undefined,
+      titleKey: INVENTORY_TITLE_KEYS[webViewType],
+    };
+  }, [webViewType]);
 
   useLocalizedProjectTitle({ localizeKey: titleKey, projectId, updateWebViewDefinition });
 
@@ -293,8 +305,8 @@ global.webViewComponent = function InventoryWebView({
   // Use project settings for approved/unapproved items. An inventory without statuses (Markers)
   // still calls the hooks, so they run in the same order, but against no project: nothing is read.
   const [validItemsPossiblyError, setValidItems] = useProjectSetting(
-    validItemsSetting ? projectId : undefined,
-    validItemsSetting ?? 'platformScripture.validCharacters',
+    statusSettings ? projectId : undefined,
+    statusSettings?.valid ?? 'platformScripture.validCharacters',
     VALID_ITEMS_DEFAULT,
   );
 
@@ -307,8 +319,8 @@ global.webViewComponent = function InventoryWebView({
   }, [validItemsPossiblyError]);
 
   const [invalidItemsPossiblyError, setInvalidItems] = useProjectSetting(
-    invalidItemsSetting ? projectId : undefined,
-    invalidItemsSetting ?? 'platformScripture.invalidCharacters',
+    statusSettings ? projectId : undefined,
+    statusSettings?.invalid ?? 'platformScripture.invalidCharacters',
     INVALID_ITEMS_DEFAULT,
   );
 

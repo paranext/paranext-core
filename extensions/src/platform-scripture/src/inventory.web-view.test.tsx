@@ -78,6 +78,14 @@ vi.mock('./checks/inventories/marker-inventory.component', () => ({
   MARKER_INVENTORY_STRING_KEYS: [],
   MarkerInventory: () => <div data-testid="markers" />,
 }));
+vi.mock('./checks/inventories/repeated-words-inventory.component', () => ({
+  REPEATED_WORDS_INVENTORY_STRING_KEYS: [],
+  RepeatedWordsInventory: () => <div />,
+}));
+vi.mock('./checks/inventories/punctuation-inventory.component', () => ({
+  PUNCTUATION_INVENTORY_STRING_KEYS: [],
+  PunctuationInventory: () => <div />,
+}));
 
 const SYNC_REFUSAL = 'Cannot build the inventory while the project syncs (SR_EDIT_BLOCKED)';
 
@@ -212,15 +220,26 @@ describe('inventory statuses', () => {
       .map(([, key]) => key);
   }
 
-  it("the characters inventory reads the project's statuses", () => {
-    renderInventory();
+  it.each([
+    [
+      'platformScripture.characterInventory',
+      'platformScripture.validCharacters',
+      'platformScripture.invalidCharacters',
+    ],
+    [
+      'platformScripture.repeatedWordsInventory',
+      'platformScripture.repeatableWords',
+      'platformScripture.nonRepeatableWords',
+    ],
+    [
+      'platformScripture.punctuationInventory',
+      'platformScripture.validPunctuation',
+      'platformScripture.invalidPunctuation',
+    ],
+  ])("%s reads the project's statuses from %s and %s", (webViewType, valid, invalid) => {
+    renderInventory(vi.fn(), webViewType);
 
-    expect(settingsReadForProject()).toEqual(
-      expect.arrayContaining([
-        'platformScripture.validCharacters',
-        'platformScripture.invalidCharacters',
-      ]),
-    );
+    expect(new Set(settingsReadForProject())).toEqual(new Set([valid, invalid]));
   });
 
   it('the markers inventory reads no statuses, since markers have none', () => {

@@ -26,9 +26,6 @@ export const MARKER_INVENTORY_STRING_KEYS: LocalizeKey[] = [
   '%webView_inventory_unknown_marker%',
 ];
 
-/** Markers have no statuses, so no marker is ever approved or unapproved */
-const NO_STATUSES: string[] = [];
-
 function getDescription(markerDescriptions: string[], marker: string): string | undefined {
   // Search for whole marker surrounded by whitespace or periods or at string boundaries (^ and $)
   const findMarker = new RegExp(`(^|[\\s.])${marker}([\\s.]|$)`);
@@ -143,8 +140,7 @@ export function MarkerInventory({
         inventoryItems={newInventoryItems}
         setVerseRef={setVerseRef}
         localizedStrings={localizedStrings}
-        approvedItems={NO_STATUSES}
-        unapprovedItems={NO_STATUSES}
+        hasStatus={false}
         scope={scope}
         onScopeChange={onScopeChange}
         columns={columns}

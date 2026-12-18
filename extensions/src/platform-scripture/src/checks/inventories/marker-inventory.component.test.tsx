@@ -46,7 +46,7 @@ function renderMarkerInventory() {
     <MarkerInventory
       inventoryItems={ITEMS}
       setVerseRef={vi.fn()}
-      localizedStrings={{}}
+      localizedStrings={{ '%webView_inventory_scope_chapter%': 'Current chapter' }}
       markerInventoryStrings={MARKER_STRINGS}
       markerNames={['p - Paragraph - Normal']}
       scope="chapter"
@@ -86,6 +86,14 @@ describe('markers inventory', () => {
     renderMarkerInventory();
 
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  });
+
+  it('has no status filter, only the scope', () => {
+    renderMarkerInventory();
+
+    expect(screen.getAllByRole('combobox').map((dropdown) => dropdown.textContent)).toEqual([
+      'Current chapter',
+    ]);
   });
 
   it('shows the preceding marker when asked', () => {
