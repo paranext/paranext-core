@@ -2463,7 +2463,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         try
         {
             ScrText scrText = LocalParatextProjects.GetParatextProject(ProjectDetails.Metadata.Id);
-            return scrText.Permissions.AmAdministratorOrTeamMember;
+            return scrText.Permissions.HaveRoleNotObserver;
         }
         catch
         {
