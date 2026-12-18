@@ -10,10 +10,13 @@ const STRINGS = { close: 'Close' };
 
 export function FullViewHeader({
   title,
+  titleAside,
   description,
   onClose,
 }: {
   title: ReactNode;
+  /** A compact control beside the title, such as which list the view shows. */
+  titleAside?: ReactNode;
   /** For screen readers: what the view shows. */
   description: string;
   onClose: () => void;
@@ -21,6 +24,11 @@ export function FullViewHeader({
   return (
     <DialogHeader className="tw:relative tw:flex tw:min-h-12 tw:flex-row tw:items-center tw:border-b tw:px-4 tw:py-2">
       <DialogTitle className="tw:flex tw:items-center tw:gap-2">{title}</DialogTitle>
+      {titleAside && (
+        <div className="tw:ms-2 tw:flex tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
+          {titleAside}
+        </div>
+      )}
       <DialogDescription className="tw:sr-only">{description}</DialogDescription>
       <Button
         size="sm"

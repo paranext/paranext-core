@@ -175,7 +175,8 @@ export function EditFlyout({ children }: { children: ReactNode }) {
   );
 }
 
-function FilterDropdown({ filter }: { filter: ToolFilter }) {
+/** A filter's dropdown: its value, compact, with a chevron. */
+export function FilterDropdown({ filter }: { filter: ToolFilter }) {
   const { name, value, detail, choices } = filter;
   return (
     <DropdownMenu>
@@ -304,6 +305,7 @@ export function ToolFilterBar({
   isOneRow = false,
   expand,
   history,
+  afterSearch,
 }: {
   filter: ToolFilter;
   scope: ToolFilter;
@@ -325,6 +327,8 @@ export function ToolFilterBar({
   /** An expand button before the ⋮ menu, which opens the tool in a larger view. */
   expand?: { label: string; onClick: () => void };
   history: { canGoBack: boolean; onBack: () => void; onCloseRow: () => void };
+  /** More compact controls after the search, styled as the filter and scope. */
+  afterSearch?: ReactNode;
 }) {
   const { rowRef, stepsRef, searchRef, areStepsShown } = useStepsFit(isOneRow);
   return (
@@ -345,6 +349,11 @@ export function ToolFilterBar({
           <FilterDropdown filter={scope} />
         </div>
         <SearchField ref={searchRef} search={search} label={searchLabel} onSearch={onSearch} />
+        {afterSearch && (
+          <div className="tw:flex tw:min-w-0 tw:items-center tw:text-xs tw:font-medium tw:text-muted-foreground">
+            {afterSearch}
+          </div>
+        )}
         <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-1">
           {areStepsShown && !!steps?.length && (
             <div ref={stepsRef} className="tw:flex tw:items-center tw:gap-1">

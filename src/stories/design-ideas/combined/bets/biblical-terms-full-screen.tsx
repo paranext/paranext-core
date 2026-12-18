@@ -144,6 +144,7 @@ export function BiblicalTermsFullScreen({
   onClose,
   termId,
   termsTable,
+  listSelector,
   onOpenThread,
   onAddComment,
   onEdit,
@@ -157,6 +158,8 @@ export function BiblicalTermsFullScreen({
   termId: string | undefined;
   /** The tab's caption and terms table. */
   termsTable: ReactNode;
+  /** Which Biblical terms list is shown, beside the title. */
+  listSelector: ReactNode;
   onOpenThread: (verse: number, threadId: string) => void;
   onAddComment: () => void;
   /** Opens Edit renderings for the selected term. */
@@ -192,7 +195,12 @@ export function BiblicalTermsFullScreen({
         // open.
         onInteractOutside={(event) => event.preventDefault()}
       >
-        <FullViewHeader title={STRINGS.title} description={STRINGS.description} onClose={onClose} />
+        <FullViewHeader
+          title={STRINGS.title}
+          titleAside={listSelector}
+          description={STRINGS.description}
+          onClose={onClose}
+        />
         <ResizablePanelGroup orientation="horizontal" className="tw:min-h-0 tw:flex-1">
           <ResizablePanel id="biblical-terms-full-screen-main" defaultSize={74} minSize={40}>
             <ResizablePanelGroup orientation="vertical">

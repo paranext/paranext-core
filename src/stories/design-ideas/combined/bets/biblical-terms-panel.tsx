@@ -64,6 +64,7 @@ import { LIST_STEP_SHORTCUTS, steppedIndex, useListStepper } from '../combined-l
 import {
   EditFlyout,
   FilterChoice,
+  FilterDropdown,
   ToolFilterBar,
   useFilterHistory,
 } from '../combined-tool-filter-bar';
@@ -120,6 +121,8 @@ const STRINGS = {
   nothingToUndo: 'Nothing to undo yet',
   nothingToRedo: 'Nothing to redo',
   comparativeTexts: 'Comparative texts…',
+  comparativeValue: 'Comparative: {names}',
+  noComparative: 'No comparative texts',
   fullScreen: 'Full screen',
   findBy: 'Find by',
   transliterate: 'Transliterate terms',
@@ -263,6 +266,13 @@ function rowSelection(editorSelection: CardSelection, isSelected: boolean | unde
 
 const CURSOR_RING =
   'tw:group-focus-within/terms:outline-2 tw:group-focus-within/terms:-outline-offset-2 tw:group-focus-within/terms:outline-ring';
+
+/**
+ * The selected table row: the row's tint, and a primary bar on each side drawn as an inset shadow
+ * of its first and last cells. A table row takes no pseudo-element bar without its cells moving.
+ */
+const SELECTED_TABLE_ROW_CLASS_NAME =
+  'tw:bg-primary/10 tw:hover:bg-primary/10! tw:[&>td:first-child]:shadow-[inset_3px_0_0_var(--primary)] tw:[&>td:last-child]:shadow-[inset_-3px_0_0_var(--primary)] tw:rtl:[&>td:first-child]:shadow-[inset_-3px_0_0_var(--primary)] tw:rtl:[&>td:last-child]:shadow-[inset_3px_0_0_var(--primary)]';
 
 /** What the editor bar's Comments and Edit do: the tab's own, kept current on every render. */
 type TermActionHandlers = {
@@ -518,6 +528,7 @@ function WideTermRow({
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       className={`tw:cursor-default tw:border-b ${
+        (selection === 'active' ? SELECTED_TABLE_ROW_CLASS_NAME : '') ||
         cardSelectionClassName(selection, 'row') ||
         (isMissing ? 'tw:bg-destructive/5 tw:hover:bg-muted/50' : 'tw:hover:bg-muted/50')
       } ${isCursor ? CURSOR_RING : ''}`}
@@ -959,6 +970,26 @@ export function BiblicalTermsPanel() {
   );
 
   /** The caption, the terms and the status line: in the tab, or always as a table in full screen. */
+  /** Which Biblical terms list is used: the ⋮ menu's choice, and the full view's dropdown. */
+  const listChoices = (
+    <>
+      {LISTS.map((list) => (
+        <FilterChoice
+          key={list.id}
+          isChecked={list.id === LISTS[0].id}
+          disabledReason={list.disabledReason}
+          onSelect={() => {}}
+        >
+          {list.label}
+        </FilterChoice>
+      ))}
+      <DropdownMenuSeparator />
+      <WithReason reason={STRINGS.notInSketch}>
+        <DropdownMenuItem disabled>{STRINGS.openList}</DropdownMenuItem>
+      </WithReason>
+    </>
+  );
+
   const renderTerms = (isInFullScreen: boolean) => {
     const asTable = isInFullScreen || isWide;
     const idPrefix = isInFullScreen ? 'biblical-terms-full-screen-row-' : 'biblical-terms-row-';
@@ -1027,22 +1058,7 @@ export function BiblicalTermsPanel() {
                   <ListTree className="tw:size-4" />
                   {STRINGS.listFilter}
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent collisionPadding={8}>
-                  {LISTS.map((list) => (
-                    <FilterChoice
-                      key={list.id}
-                      isChecked={list.id === LISTS[0].id}
-                      disabledReason={list.disabledReason}
-                      onSelect={() => {}}
-                    >
-                      {list.label}
-                    </FilterChoice>
-                  ))}
-                  <DropdownMenuSeparator />
-                  <WithReason reason={STRINGS.notInSketch}>
-                    <DropdownMenuItem disabled>{STRINGS.openList}</DropdownMenuItem>
-                  </WithReason>
-                </DropdownMenuSubContent>
+                <DropdownMenuSubContent collisionPadding={8}>{listChoices}</DropdownMenuSubContent>
               </DropdownMenuSub>
               <EditFlyout>
                 <WithReason reason={snap.canUndo ? undefined : STRINGS.nothingToUndo}>
@@ -1106,6 +1122,24 @@ export function BiblicalTermsPanel() {
             </>
           }
           history={{ canGoBack, onBack: stepBackFilters, onCloseRow: closeFilterRow }}
+          // The full view shows the comparative texts in use in its filter row.
+          afterSearch={
+            isInFullScreen && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="tw:h-6 tw:max-w-56 tw:min-w-0 tw:shrink tw:px-1 tw:text-xs tw:font-medium"
+                title={STRINGS.comparativeTexts}
+                onClick={() => setIsComparativeOpen(true)}
+              >
+                <span data-filter-value className="tw:truncate">
+                  {comparativeNames.length
+                    ? fill(STRINGS.comparativeValue, { names: comparativeNames.join(', ') })
+                    : STRINGS.noComparative}
+                </span>
+              </Button>
+            )
+          }
         />
         {!asTable && shown.length > 0 && (
           <div
@@ -1241,6 +1275,11 @@ export function BiblicalTermsPanel() {
         onClose={() => setIsFullScreen(false)}
         termId={cursorTermId}
         termsTable={renderTerms(true)}
+        listSelector={
+          <FilterDropdown
+            filter={{ name: STRINGS.listFilter, value: LISTS[0].label, choices: listChoices }}
+          />
+        }
         onOpenThread={(verse, threadId) =>
           requestComments({ kind: 'dialog', chapter: COMBINED_CHAPTER, verse, threadId })
         }
