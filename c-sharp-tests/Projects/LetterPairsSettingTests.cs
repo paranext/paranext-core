@@ -2,7 +2,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Paranext.DataProvider.JsonUtils;
 using Paranext.DataProvider.Projects;
+using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
+using Paratext.Data.Users;
 
 namespace TestParanextDataProvider.Projects;
 
@@ -16,6 +18,7 @@ internal class LetterPairsSettingTests : PapiTestBase
 {
     private DummyScrText _scrText = null!;
     private DummyParatextProjectDataProvider _provider = null!;
+    private string _projectId = null!;
 
     [SetUp]
     public override async Task TestSetupAsync()
@@ -33,6 +36,7 @@ internal class LetterPairsSettingTests : PapiTestBase
 
         _scrText = CreateDummyProject();
         ProjectDetails projectDetails = CreateProjectDetails(_scrText);
+        _projectId = projectDetails.Metadata.Id;
         ParatextProjects.FakeAddProject(projectDetails, _scrText);
         _provider = new DummyParatextProjectDataProvider(
             "letterPairsTestProject",
@@ -45,6 +49,7 @@ internal class LetterPairsSettingTests : PapiTestBase
     [TearDown]
     public void TearDown()
     {
+        SendReceiveWriteLock.ResetForTests();
         _scrText?.Dispose();
     }
 
@@ -185,5 +190,62 @@ internal class LetterPairsSettingTests : PapiTestBase
             _scrText.Settings.ParametersDictionary.ContainsKey("ValidCharacters_NonText"),
             Is.False
         );
+    }
+
+    // A shared project where the current user is not an administrator
+    private sealed class NonAdministratorScrText : DummyScrText
+    {
+        private readonly NonAdministratorPermissionManager _permissions = new();
+        public override PermissionManager Permissions => _permissions;
+
+        private sealed class NonAdministratorPermissionManager : PermissionManager
+        {
+            protected override InternalProjectUserAccessData Data { get; set; } = new();
+            public override bool AmAdministrator => false;
+        }
+    }
+
+    /// <summary>Only administrators change the alphabet, as in Paratext 9</summary>
+    [Test]
+    public void SetProjectSetting_NotAnAdministrator_IsRefusedAndChangesNothing()
+    {
+        using var scrText = new NonAdministratorScrText();
+        scrText.Language.CharacterStr = "a/A\nb/B";
+        scrText.Settings.SetSetting("ValidCharacters", "a A b B");
+        ProjectDetails details = CreateProjectDetails(scrText);
+        ParatextProjects.FakeAddProject(details, scrText);
+        var provider = new DummyParatextProjectDataProvider(
+            "letterPairsNonAdministrator",
+            Client,
+            details,
+            ParatextProjects
+        );
+
+        Assert.Throws<UnauthorizedAccessException>(
+            () =>
+                provider.SetProjectSetting(
+                    ProjectSettingsNames.PB_LETTER_PAIRS,
+                    JsonDocument.Parse("""[["a","A"]]""").RootElement
+                )
+        );
+
+        Assert.That(scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
+        Assert.That(scrText.Settings.GetSetting("ValidCharacters"), Is.EqualTo("a A b B"));
+    }
+
+    [Test]
+    public void SetProjectSetting_ProjectSyncing_IsRefusedAndChangesNothing()
+    {
+        _scrText.Language.CharacterStr = "a/A\nb/B";
+        _scrText.Settings.SetSetting("ValidCharacters", "a A b B");
+        SendReceiveWriteLock.SetSyncing([_projectId]);
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => SaveLetterPairs("""[["a","A"]]""")
+        );
+
+        Assert.That(ex!.Message, Does.EndWith(SendReceiveWriteLock.EditBlockedSentinel));
+        Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
+        Assert.That(Stored("ValidCharacters"), Is.EqualTo("a A b B"));
     }
 }

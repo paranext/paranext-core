@@ -2192,7 +2192,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             ProjectSettingsNames.GetParatextSettingNameFromPlatformBibleSettingName(settingName)
             ?? settingName;
 
-        // Only project administrators may change the project's language, or the
+        // Only project administrators may change the project's language, its alphabet (as in
+        // Paratext 9's Language settings), or the
         // referenced-projects-and-resources list: it carries the admin-only isInTextCollection
         // flag (the shared text-collection default for the Scripture Text Grid; the UI-facing query
         // is canUserWriteProjectTextConnectionSettings()). Model texts do NOT participate in
@@ -2202,6 +2203,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             (
                 paratextSettingName == ProjectSettingsNames.PT_REFERENCED_PROJECTS_AND_RESOURCES
                 || paratextSettingName == ProjectSettingsNames.PT_LANGUAGE
+                || settingName == ProjectSettingsNames.PB_LETTER_PAIRS
             ) && !IsUserProjectAdministrator()
         )
             throw new UnauthorizedAccessException(
