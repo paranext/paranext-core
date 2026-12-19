@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { inventoryCountColumn, inventoryItemColumn } from './inventory-columns';
 import { Inventory, InventorySummaryItem } from './inventory.component';
 
@@ -72,10 +72,10 @@ describe('Inventory', () => {
   });
 
   it('must be told which items are approved when its items have statuses', () => {
+    // Only the typecheck tests this: it fails if the line below stops being a type error. At run
+    // time the element is never rendered, so nothing here can fail.
     // @ts-expect-error ts(2322) - the typecheck refuses an inventory with statuses but no lists
-    const withoutLists = <Inventory {...sharedProps} />;
-
-    expect(withoutLists.props).not.toHaveProperty('approvedItems');
+    expectTypeOf(<Inventory {...sharedProps} />).not.toBeAny();
   });
 
   it('has no status filter when its items have no statuses', () => {
