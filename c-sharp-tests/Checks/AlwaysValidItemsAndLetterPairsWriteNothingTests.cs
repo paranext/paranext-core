@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
 using Paranext.DataProvider.Checks;
 using Paranext.DataProvider.Services;
 using Paratext.Data.Checking;
@@ -125,36 +124,65 @@ internal class AlwaysValidItemsAndLetterPairsWriteNothingTests
     }
 
     /// <summary>
-    /// As getting its item status does, initializing the punctuation followed by lowercase inventory
-    /// puts the default <c>._ !_ ?_</c> into an empty valid punctuation list in memory, and the
-    /// project's next save writes it. That list is the punctuation inventory's own valid list.
+    /// Initializing the punctuation followed by lowercase inventory puts the default
+    /// <c>._ !_ ?_</c> into an empty valid punctuation list in memory, and the project's next save
+    /// writes it. That list is the punctuation inventory's own valid list. Reading the always-valid
+    /// items leaves the same default as getting the inventory's item status does.
     /// </summary>
     [Test]
-    public async Task GetInventoryAlwaysValidItems_ValidPunctuationEmpty_LeavesTheDefaultForTheNextSave()
+    public async Task GetInventoryAlwaysValidItems_ValidPunctuationEmpty_LeavesWhatGettingItemStatusLeaves()
     {
-        var sample = await InstallSampleAsync();
-        await UseTheCharactersInventoryAsync(sample);
-        SampleProjectInTempDir.Project.Settings.SetSetting(ValidPunctuationSetting, "");
+        string inventoryId = CheckType.SentenceFinalCapitalization.InternalValue;
+
+        var sample = await InstallWithValidPunctuationEmptyAsync();
+        await sample.Client.SendRequestAsync<List<InventoryItemStatus>>(
+            $"{InventoryPrefix}.getInventoryItemStatus",
+            [
+                new InventoryItemStatusSelector
+                {
+                    ProjectId = sample.ProjectId,
+                    InventoryId = inventoryId,
+                },
+            ]
+        );
+        // Stands in for whatever the user saves next, such as a project setting they change
         SampleProjectInTempDir.Project.Save();
+        var savedAfterItemStatus = sample.SnapshotProjectFolder();
+        sample.Dispose();
+
+        sample = await InstallWithValidPunctuationEmptyAsync();
         var emptied = sample.SnapshotProjectFolder();
-
-        await GetAlwaysValidItemsAsync(sample, CheckType.SentenceFinalCapitalization.InternalValue);
-
+        await GetAlwaysValidItemsAsync(sample, inventoryId);
         SampleProjectInTempDir.AssertSameFiles(
             emptied,
             sample.SnapshotProjectFolder(),
             "after reading the always-valid items"
         );
-        // Stands in for whatever the user saves next, such as a project setting they change
         SampleProjectInTempDir.Project.Save();
+
+        // The positive control: the next save writes the default
         Assert.That(
             SampleProjectInTempDir.Project.Settings.GetSetting(ValidPunctuationSetting),
             Is.EqualTo("._ !_ ?_")
         );
-        Assert.That(
-            Encoding.UTF8.GetString(sample.SnapshotProjectFolder()["Settings.xml"]),
-            Does.Contain("<ValidPunctuation>._ !_ ?_</ValidPunctuation>")
+        SampleProjectInTempDir.AssertSameFiles(
+            savedAfterItemStatus,
+            sample.SnapshotProjectFolder(),
+            "the next save after reading always-valid items, against the same after getting item status"
         );
+    }
+
+    /// <summary>
+    /// Installs the sample with its characters inventory used and its valid punctuation list
+    /// emptied, both saved
+    /// </summary>
+    private async Task<SampleProjectInTempDir> InstallWithValidPunctuationEmptyAsync()
+    {
+        var sample = await InstallSampleAsync();
+        await UseTheCharactersInventoryAsync(sample);
+        SampleProjectInTempDir.Project.Settings.SetSetting(ValidPunctuationSetting, "");
+        SampleProjectInTempDir.Project.Save();
+        return sample;
     }
 
     [Test]
