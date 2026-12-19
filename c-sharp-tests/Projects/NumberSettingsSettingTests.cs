@@ -5,6 +5,8 @@ using Paranext.DataProvider.JsonUtils;
 using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
+using Paratext.Data;
+using Paratext.Data.ProjectSettingsAccess;
 
 namespace TestParanextDataProvider.Projects;
 
@@ -357,6 +359,78 @@ internal class NumberSettingsSettingTests : PapiTestBase
         Assert.That(
             StoredNumberSettings(),
             Is.EquivalentTo(new Dictionary<string, string> { ["NumberMedialPunctuation"] = "- /" })
+        );
+    }
+
+    /// <summary>
+    /// Makes the test project a Study Bible Additions project of a new base project that stores
+    /// <paramref name="baseNumberSettings"/>
+    /// </summary>
+    private DummyScrText MakeStudyBibleAdditionsOfABaseWith(
+        Dictionary<string, string> baseNumberSettings
+    )
+    {
+        DummyScrText baseScrText = CreateDummyProject();
+        foreach (var (key, value) in baseNumberSettings)
+            baseScrText.Settings.ParametersDictionary[key] = value;
+        ParatextProjects.FakeAddProject(CreateProjectDetails(baseScrText), baseScrText);
+        _scrText.Settings.TranslationInfo = new TranslationInformation(
+            ProjectType.StudyBibleAdditions,
+            baseScrText
+        );
+        return baseScrText;
+    }
+
+    [Test]
+    public void SetProjectSetting_StudyBibleAdditions_StoresEveryFieldSoNoneReadsFromTheBase()
+    {
+        var baseNumberSettings = new Dictionary<string, string>
+        {
+            ["NumberMedialPunctuation"] = ":",
+            ["NumberSpacing"] = "bothRequired",
+            ["NumberSpaceBeforeChar"] = " ",
+            ["NumberSettingsHaveBeenReviewed"] = "T",
+        };
+        using DummyScrText baseScrText = MakeStudyBibleAdditionsOfABaseWith(baseNumberSettings);
+        // The positive control: before the save, the project reads its base's Number settings
+        var before = ReadNumberSettings()!;
+        Assert.That(before["medialPunctuation"]!.GetValue<string>(), Is.EqualTo(":"));
+        Assert.That(before["spaceBefore"]!.GetValue<string>(), Is.EqualTo(" "));
+
+        string saved = With(
+            With(With(DefaultsNotReviewed, "medialPunctuation", ""), "spaceBefore", "any"),
+            "haveBeenReviewed",
+            true
+        );
+        SaveNumberSettings(saved);
+
+        AssertSameJson(ReadNumberSettings(), saved);
+        Assert.That(
+            StoredNumberSettings().Keys,
+            Is.EquivalentTo(
+                new[]
+                {
+                    "NumberDecimalPoint",
+                    "NumberThousandsSeparator",
+                    "HindiUrduNumberGrouping",
+                    "NumberInitialPunctuation",
+                    "NumberMedialPunctuation",
+                    "NumberFinalPunctuation",
+                    "NumberSpacing",
+                    "NumberSpaceBeforeChar",
+                    "NumberSpaceAfterChar",
+                    "NumberOrdinalType",
+                    "NumberOrdinals",
+                    "NumberSettingsHaveBeenReviewed",
+                }
+            )
+        );
+        Assert.That(
+            baseScrText.Settings.ParametersDictionary.Where(setting =>
+                baseNumberSettings.ContainsKey(setting.Key)
+            ),
+            Is.EquivalentTo(baseNumberSettings),
+            "the base project's own Number settings are left as they were"
         );
     }
 

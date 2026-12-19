@@ -148,17 +148,28 @@ public sealed record NumberSettings
     /// <summary>
     /// Writes every field through Paratext's typed project settings, in memory: the caller saves.
     /// </summary>
+    /// <remarks>
+    /// A field Paratext defaults only until the settings are reviewed (initial, medial and final
+    /// punctuation, and ordinals) is left unstored when empty, and so is a space character none was
+    /// chosen for. Paratext reads such a field as empty once the settings are reviewed and as its
+    /// default before; a stored empty value would read as empty either way.
+    ///
+    /// A Study Bible Additions project reads any Number setting it doesn't store from its base
+    /// project. A save makes the settings its own, so there every field is stored, an empty one as
+    /// empty. Such a project's emptied field therefore reads as empty even before review.
+    /// </remarks>
     public void WriteTo(ProjectSettings settings)
     {
+        string? noValue = settings.IsStudyBibleAdditions ? "" : null;
         bool isSpaceRequiredBefore = SpaceBefore != SpaceNotAllowed;
         bool isSpaceRequiredAfter = SpaceAfter != SpaceNotAllowed;
 
         settings.NumberDecimalPoint = DecimalPoint[0];
         settings.NumberThousandsSeparator = ThousandsSeparator;
         settings.HindiUrduNumberGrouping = Grouping == Indian;
-        settings.NumberInitialPunctuation = StoredOrDefaulted(InitialPunctuation);
-        settings.NumberMedialPunctuation = StoredOrDefaulted(MedialPunctuation);
-        settings.NumberFinalPunctuation = StoredOrDefaulted(FinalPunctuation);
+        settings.NumberInitialPunctuation = EmptyAs(InitialPunctuation, noValue);
+        settings.NumberMedialPunctuation = EmptyAs(MedialPunctuation, noValue);
+        settings.NumberFinalPunctuation = EmptyAs(FinalPunctuation, noValue);
         settings.NumberSpacing = (isSpaceRequiredBefore, isSpaceRequiredAfter) switch
         {
             (true, true) => NumberSpacingType.bothRequired,
@@ -166,20 +177,15 @@ public sealed record NumberSettings
             (true, false) => NumberSpacingType.notAfter,
             (false, false) => NumberSpacingType.notRequired,
         };
-        settings.NumberSpaceBeforeChar = SpaceCharacter(SpaceBefore);
-        settings.NumberSpaceAfterChar = SpaceCharacter(SpaceAfter);
+        settings.NumberSpaceBeforeChar = SpaceCharacter(SpaceBefore) ?? noValue;
+        settings.NumberSpaceAfterChar = SpaceCharacter(SpaceAfter) ?? noValue;
         settings.NumberOrdinalType =
             OrdinalType == Prefix ? NumberOrdinalType.prefix : NumberOrdinalType.suffix;
-        settings.NumberOrdinals = StoredOrDefaulted(Ordinals);
+        settings.NumberOrdinals = EmptyAs(Ordinals, noValue);
         settings.NumberSettingsHaveBeenReviewed = HaveBeenReviewed;
     }
 
-    /// <summary>
-    /// A field Paratext defaults only until the settings are reviewed is left unstored when empty.
-    /// Paratext then reads it as empty once the settings are reviewed and as its default before. A
-    /// stored empty value would read as empty either way.
-    /// </summary>
-    private static string? StoredOrDefaulted(string value) => value == "" ? null : value;
+    private static string? EmptyAs(string value, string? noValue) => value == "" ? noValue : value;
 
     /// <summary>The space character required on a side, or null where none is chosen</summary>
     private static string? SpaceCharacter(string space) =>
