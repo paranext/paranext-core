@@ -24,7 +24,9 @@ internal class ProjectLanguageChangesTests
                 Is.EqualTo("platformScripture.onDidChangeProjectLanguage")
             );
             Assert.That(
-                ((OpenRpcSingleNotificationDocumentation)requestContents[1]!).Notification.Experimental,
+                ((OpenRpcSingleNotificationDocumentation)requestContents[1]!)
+                    .Notification
+                    .Experimental,
                 Is.True
             );
         });

@@ -24,27 +24,28 @@ internal static class ProjectLanguageChanges
 
     private const string RegisterEventMethod = "network:registerEvent";
 
-    private static readonly OpenRpcSingleNotificationDocumentation s_eventDocumentation = new()
-    {
-        Notification = new()
+    private static readonly OpenRpcSingleNotificationDocumentation s_eventDocumentation =
+        new()
         {
-            Experimental = true,
-            Summary =
-                "Announces that a project's language settings were saved through this backend, "
-                + "such as its alphabet (platformScripture.letterPairs), once per save. Not raised "
-                + "for a language file changed by a Send/Receive or another program.",
-            Params =
-            [
-                new()
-                {
-                    Name = "change",
-                    Summary = "{ projectId }: the project whose language changed",
-                    Required = true,
-                    Schema = new() { Type = "object" },
-                },
-            ],
-        },
-    };
+            Notification = new()
+            {
+                Experimental = true,
+                Summary =
+                    "Announces that a project's language settings were saved through this backend, "
+                    + "such as its alphabet (platformScripture.letterPairs), once per save. Not raised "
+                    + "for a language file changed by a Send/Receive or another program.",
+                Params =
+                [
+                    new()
+                    {
+                        Name = "change",
+                        Summary = "{ projectId }: the project whose language changed",
+                        Required = true,
+                        Schema = new() { Type = "object" },
+                    },
+                ],
+            },
+        };
 
     /// <summary>
     /// Raised, in this process, once for each save of a project's language settings, with the
