@@ -10600,9 +10600,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     part through `ProjectSettings`' typed quotation properties, so `none`, the alternates and the
     Recommended types come from ParatextData and are not copied.
   - Set reads the whole object first and refuses a malformed one before anything is written: a part
-    left out or null, other than three levels, a null level, or a null quotation type (which would
-    be stored as an empty name). Then it writes every part through the typed setters inside the
-    existing Send/Receive write scope, with one `Settings.xml` save and one setting update event.
+    left out or null, other than three levels, a null level, an unknown Quotation types option, a
+    quotation type that is null, empty or holds a comma (the lists are stored comma-separated), or a
+    control character or a character Settings.xml can't hold in any part. Then it writes every part
+    through the typed setters inside the existing Send/Receive write scope, with one `Settings.xml`
+    save and one setting update event. If the write or the save fails,
+    `SettingsSave.WriteAllOrNothing` puts the settings in memory back as they were, so no later read
+    or save carries what wasn't saved.
+  - The marks themselves are stored as given: the window applies Paratext 9's rules for them.
   - Under Recommended a save stores no expected or unexpected types, whatever the object holds, and
     removes any stored before, as Paratext 9's Quotation rules window does. Under Custom it stores
     the lists given.
@@ -10636,10 +10641,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
 - **Consequences:**
   - A raw `getSetting` or `setSetting` of one of the keys behaves as before.
   - After a save that changes only the spaces, the Quotations check keeps the old spaces until
-    something else resets ParatextData's cached quotation information;
-    paranext/paratext-assistant-server#649 deals with that.
-  - The Number settings follow the same pattern (`adr-number-settings-save-through-typed-settings`,
-    proposed in #3141).
+    something else resets ParatextData's cached quotation information.
+  - A project with nothing stored reads an empty first level, as one that uses no quotation marks
+    does, so saving that read, or resetting the setting, stores `none`: the Quotations check's setup
+    status then says quotation marks are not used, where it said setup is required.
+  - A Study Bible Additions project's subscribers get no setting update when its base project's
+    rules are saved.
 
 ## adr-range-scroll-owned-by-editor: The editor, not the requesting panel, owns bringing a Find/Checks/Comments jump target into view
 

@@ -295,8 +295,8 @@ internal class QuotationRulesSettingTests : PapiTestBase
     }
 
     /// <summary>
-    /// The default projectSettings.json registers is used only where no Paratext project answers,
-    /// so it must be what a Paratext project with nothing stored reads
+    /// The default projectSettings.json registers is what a Paratext project with nothing stored
+    /// reads. Resetting the setting saves it, which stores an empty first level as <c>none</c>.
     /// </summary>
     [Test]
     public void PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads()
@@ -435,6 +435,30 @@ internal class QuotationRulesSettingTests : PapiTestBase
 
         Assert.That(Stored("Quotes"), Is.EqualTo("none"));
         Assert.That(GetRules().Levels[0], Is.EqualTo(Level("", "", "")));
+        Assert.That(
+            QuotationsSetupStatus(),
+            Is.EqualTo(
+                new CheckSetupState(
+                    CheckSetupStatus.NotApplicable,
+                    CheckSetupStatus.QuotationMarksNotUsedReason
+                )
+            )
+        );
+    }
+
+    /// <summary>
+    /// A project with nothing stored reads as one that uses no quotation marks, and saving that read
+    /// stores <c>none</c>, so the Quotations check stops asking for setup
+    /// </summary>
+    [Test]
+    public void Set_ReadOfAProjectNeverSetUp_StoresNoneAndTheQuotationsCheckSaysNotUsed()
+    {
+        // The positive control: with nothing stored, the Quotations check needs setting up
+        Assert.That(QuotationsSetupStatus().Status, Is.EqualTo(CheckSetupStatus.SetupRequired));
+
+        SaveRules(GetRules() with { ContinueAt = "p" });
+
+        Assert.That(Stored("Quotes"), Is.EqualTo("none"));
         Assert.That(
             QuotationsSetupStatus(),
             Is.EqualTo(

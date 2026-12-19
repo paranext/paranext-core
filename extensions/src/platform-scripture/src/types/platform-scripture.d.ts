@@ -3205,18 +3205,32 @@ declare module 'platform-scripture' {
    * @experimental
    */
   export type QuotationLevel = {
-    /** The opening mark */
+    /**
+     * The opening mark
+     *
+     * @experimental
+     */
     open: string;
-    /** The continuing mark, required where a paragraph listed in `continueAt` continues a quote */
+    /**
+     * The continuing mark, required where a paragraph listed in `continueAt` continues a quote
+     *
+     * @experimental
+     */
     continuer: string;
-    /** The closing mark */
+    /**
+     * The closing mark
+     *
+     * @experimental
+     */
     close: string;
   };
 
   /**
    * The spaces used with a project's quotation marks, as Paratext stores them: the code of the one
    * space required, such as `U+00A0`; `ANY` where spaces are optional; or `''` where no space is
-   * allowed. A level is left out when the project stores nothing for it.
+   * allowed. A level is left out when the project stores nothing for it, except in an auxiliary
+   * resource, which reads such a level's space from its base project. Saving back what was read
+   * there stores that space in the resource.
    *
    * The space between consecutive quote marks isn't here: the version of ParatextData that
    * Platform.Bible uses has no setting for it, and its Quotations check doesn't read one.
@@ -3224,17 +3238,48 @@ declare module 'platform-scripture' {
    * @experimental
    */
   export type QuotationSpaces = {
-    /** The space used with the first level's marks */
+    /**
+     * The space used with the first level's marks
+     *
+     * @experimental
+     */
     firstLevel?: string;
-    /** The space used with the second level's marks */
+    /**
+     * The space used with the second level's marks
+     *
+     * @experimental
+     */
     secondLevel?: string;
-    /** The space used with the third level's marks */
+    /**
+     * The space used with the third level's marks
+     *
+     * @experimental
+     */
     thirdLevel?: string;
   };
 
   /**
-   * The settings of a project's Quotation types check. Each type is the name of a quotation type
-   * Paratext knows, such as `Normal` or `Hypothetical`.
+   * The name of a quotation type Paratext knows, as the Quotation types check stores it
+   *
+   * @experimental
+   */
+  export type QuotationTypeName =
+    | 'Normal'
+    | 'Implicit'
+    | 'ImplicitWithPotentialSelfQuote'
+    | 'Dialogue'
+    | 'Indirect'
+    | 'Potential'
+    | 'Hypothetical'
+    | 'Quotation'
+    | 'Interruption'
+    | 'Alternate'
+    | 'Rare'
+    // Keeps autocomplete for the known values while allowing any other string
+    | (string & {});
+
+  /**
+   * The settings of a project's Quotation types check
    *
    * @experimental
    */
@@ -3242,14 +3287,28 @@ declare module 'platform-scripture' {
     /**
      * `recommended`: Paratext works out the expected and unexpected types itself. `custom`: the
      * project lists them.
+     *
+     * @experimental
      */
     option: 'recommended' | 'custom';
-    /** Whether the Quotation types check is turned on for the project */
+    /**
+     * Whether the Quotation types check is turned on for the project
+     *
+     * @experimental
+     */
     checkEnabled: boolean;
-    /** The types in effect that are expected to be marked as quotations */
-    expected: string[];
-    /** The types in effect that are expected not to be marked as quotations */
-    unexpected: string[];
+    /**
+     * The types in effect that are expected to be marked as quotations
+     *
+     * @experimental
+     */
+    expected: QuotationTypeName[];
+    /**
+     * The types in effect that are expected not to be marked as quotations
+     *
+     * @experimental
+     */
+    unexpected: QuotationTypeName[];
   };
 
   /**
@@ -3261,20 +3320,49 @@ declare module 'platform-scripture' {
   export type QuotationRules = {
     /**
      * Quotes, quotes within quotes, and quotes within those, in that order. An empty first level
-     * means quotation marks are not used in the project.
+     * means quotation marks are not used in the project, or that nothing is stored for them (see
+     * `platformScripture.quotationRules`).
+     *
+     * @experimental
      */
     levels: [QuotationLevel, QuotationLevel, QuotationLevel];
-    /** The paragraph markers where a continuing mark is required, separated by spaces */
+    /**
+     * The paragraph markers where a continuing mark is required, separated by spaces
+     *
+     * @experimental
+     */
     continueAt: string;
-    /** "Closing quotes close all inner-level quotes" */
+    /**
+     * Whether a closing quote closes all inner-level quotes: "Closing quotes close all inner-level
+     * quotes"
+     *
+     * @experimental
+     */
     closesAllLevels: boolean;
-    /** "List all quote marks near any Quotation checking errors" */
+    /**
+     * Whether to list all quote marks near any Quotations check error: "List all quote marks near
+     * any Quotation checking errors"
+     *
+     * @experimental
+     */
     listAllMarksNearErrors: boolean;
-    /** The spaces used with the marks */
+    /**
+     * The spaces used with the marks
+     *
+     * @experimental
+     */
     spaces: QuotationSpaces;
-    /** The settings of the Quotation types check */
+    /**
+     * The settings of the Quotation types check
+     *
+     * @experimental
+     */
     quotationTypes: QuotationTypeSettings;
-    /** "Apply quotation rules in footnote citations" */
+    /**
+     * Whether the rules apply in footnote citations: "Apply quotation rules in footnote citations"
+     *
+     * @experimental
+     */
     applyInFootnoteCitations: boolean;
   };
 
@@ -3874,15 +3962,38 @@ declare module 'papi-shared-types' {
      *
      * Reading gives the rules in effect: for a Study Bible Additions project, its base project's.
      * Under `recommended`, `quotationTypes.expected` and `quotationTypes.unexpected` are the types
-     * Paratext works out, not lists the project stores.
+     * Paratext works out, not lists the project stores. A project that stores no Quotation rules
+     * reads an empty first level, as one that uses no quotation marks does. The Quotations check's
+     * setup status tells them apart: setup required for the first, not applicable for the second.
      *
      * Setting takes the whole object and writes every part in one save of Settings.xml, with one
-     * setting update. The project stores an empty first level as `none`, meaning quotation marks
-     * are not used. Under `recommended`, no expected or unexpected types are saved, whatever the
-     * object holds, and any saved earlier are removed. Setting is refused while an automatic
-     * Send/Receive of the project is running; callers must handle that sync-blocked error. It is
-     * also refused for a Study Bible Additions project, whose Quotations check uses its base
-     * project's rules.
+     * setting update:
+     *
+     * - The marks, continuing marks, `continueAt` and spaces are stored as given: core doesn't apply
+     *   the rules Paratext 9's window checks them against, so the caller must.
+     * - The project stores an empty first level as `none`, meaning quotation marks are not used. So
+     *   saving what a project with nothing stored reads, or resetting the setting (which saves the
+     *   registered default, an empty first level), makes the Quotations check's setup status say
+     *   quotation marks are not used, where it said setup is required.
+     * - Under `recommended`, no expected or unexpected types are saved, whatever the object holds,
+     *   and any saved earlier are removed.
+     * - The whole object is refused, and nothing written, if it is malformed: a part missing or null,
+     *   other than three levels, an unknown `option`, a type name that is empty or holds a comma,
+     *   or a control character in any part. A save that fails part way, for example because
+     *   `Settings.xml` can't be written, leaves the rules as they were.
+     * - It is refused while an automatic Send/Receive of the project is running; callers must handle
+     *   that sync-blocked error. It is always refused on a published resource.
+     * - It is refused on a Study Bible Additions project, whose Quotations check uses its base
+     *   project's rules. That error's message is in English only, so a window should check
+     *   `platformScripture.paratextProjectType` first and explain it in its own words.
+     * - The setting update comes only from the project saved. A Study Bible Additions project that
+     *   reads its base project's rules sends none when the base project's are saved, so read them
+     *   again after such a save.
+     * - After a save that changes only `spaces`, the Quotations check can keep using the old spaces
+     *   until another part of the rules changes, because ParatextData rebuilds the quotation
+     *   information it caches only when the marks or options change.
+     * - There is no role check: only administrators should change the Quotation rules, and the caller
+     *   must allow only them to.
      *
      * @experimental
      */
