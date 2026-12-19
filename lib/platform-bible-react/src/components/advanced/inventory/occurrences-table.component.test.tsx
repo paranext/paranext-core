@@ -70,6 +70,21 @@ const UNREADABLE_VERSE_OCCURRENCES = [
   },
 ];
 
+describe('OccurrencesTable at an ordinary verse number', () => {
+  it('shows the verse and goes to it when clicked', () => {
+    const setScriptureReference = vi.fn();
+    render(
+      <OccurrencesTable
+        occurrenceData={OCCURRENCES}
+        setScriptureReference={setScriptureReference}
+        localizedStrings={STRINGS}
+      />,
+    );
+    fireEvent.click(screen.getByRole('cell', { name: 'Genesis 1:1' }));
+    expect(setScriptureReference).toHaveBeenCalledWith({ book: 'GEN', chapterNum: 1, verseNum: 1 });
+  });
+});
+
 describe('OccurrencesTable at an unreadable verse number', () => {
   it('shows the book and chapter only', () => {
     render(
@@ -80,5 +95,19 @@ describe('OccurrencesTable at an unreadable verse number', () => {
       />,
     );
     expect(screen.getByRole('cell', { name: 'Genesis 1' })).toBeInTheDocument();
+  });
+
+  it('goes to verse 0 of the chapter when clicked', () => {
+    const setScriptureReference = vi.fn();
+    render(
+      <OccurrencesTable
+        occurrenceData={UNREADABLE_VERSE_OCCURRENCES}
+        setScriptureReference={setScriptureReference}
+        localizedStrings={STRINGS}
+      />,
+    );
+    fireEvent.click(screen.getByRole('cell', { name: 'Genesis 1' }));
+    // No `verse`: a receiver that reads it would get verse -1 back.
+    expect(setScriptureReference).toHaveBeenCalledWith({ book: 'GEN', chapterNum: 1, verseNum: 0 });
   });
 });
