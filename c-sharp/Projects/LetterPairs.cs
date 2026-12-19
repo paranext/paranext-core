@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Paranext.DataProvider.JsonUtils;
+using Paranext.DataProvider.Services;
 using Paratext.Data;
 using Paratext.Data.Languages;
 
@@ -37,8 +38,20 @@ internal static class LetterPairs
     }
 
     /// <summary>
-    /// Saves <paramref name="entries"/> as the project's alphabet, in the language file. The caller
-    /// holds the project's write scope and lock.
+    /// The Characters inventory's approved lists. Paratext writes every letter of the alphabet
+    /// into them the first time the inventory is used, so a letter taken out of the alphabet would
+    /// stay approved through them.
+    /// </summary>
+    private static readonly string[] s_approvedCharacterLists =
+    [
+        ProjectSettingsNames.PT_VALID_CHARACTERS,
+        ProjectSettingsNames.PT_VALID_CHARACTERS + "_NonText",
+    ];
+
+    /// <summary>
+    /// Saves <paramref name="entries"/> as the project's alphabet, in the language file, and takes
+    /// every letter the alphabet no longer has out of the Characters inventory's approved lists,
+    /// so it is undecided again. The caller holds the project's write scope and lock.
     /// </summary>
     public static void Save(ScrText scrText, IReadOnlyList<string[]> entries)
     {
@@ -54,8 +67,30 @@ internal static class LetterPairs
                 "These letters can't be saved: Paratext would read them as ICU sort rules, "
                     + "and the language would have no alphabet to change."
             );
+
+        var lettersTakenOut = Read(language)
+            .SelectMany(entry => entry)
+            .Except(entries.SelectMany(entry => entry))
+            .ToHashSet();
+
         language.CharacterStr = characterStr;
         language.Save(scrText);
+
+        if (lettersTakenOut.Count == 0)
+            return;
+        foreach (string listName in s_approvedCharacterLists)
+        {
+            if (!scrText.Settings.ParametersDictionary.TryGetValue(listName, out string? list))
+                continue;
+            // Items are separated by single spaces; a leading space is the space character itself
+            scrText.Settings.SetSetting(
+                listName,
+                string.Join(' ', list.Split(' ').Where(item => !lettersTakenOut.Contains(item)))
+            );
+        }
+        // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate.
+        // The caller notifies when it releases its lock.
+        scrText.Settings.Save(false);
     }
 
     public const string IcuRulesRefusal =

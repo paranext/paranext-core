@@ -152,4 +152,38 @@ internal class LetterPairsSettingTests : PapiTestBase
         Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
         Assert.That(_scrText.Language.CharactersDefinedByIcuRules, Is.False);
     }
+
+    private string Stored(string settingName) => _scrText.Settings.GetSetting(settingName);
+
+    [Test]
+    public void SetProjectSetting_LetterTakenOut_IsUnapprovedAndNothingElseChanges()
+    {
+        _scrText.Language.CharacterStr = "a/A b/B\nch/Ch";
+        _scrText.Settings.SetSetting("ValidCharacters", "a A b B ch Ch x");
+        _scrText.Settings.SetSetting("ValidCharacters_NonText", "b B y");
+        _scrText.Settings.SetSetting("InvalidCharacters", "q B");
+
+        SaveLetterPairs("""[["a","A"],["ch"]]""");
+
+        Assert.That(Stored("ValidCharacters"), Is.EqualTo("a A ch x"));
+        Assert.That(Stored("ValidCharacters_NonText"), Is.EqualTo("y"));
+        Assert.That(Stored("InvalidCharacters"), Is.EqualTo("q B"));
+    }
+
+    [Test]
+    public void SetProjectSetting_LetterAdded_ChangesNoList()
+    {
+        _scrText.Language.CharacterStr = "a/A";
+        _scrText.Settings.SetSetting("ValidCharacters", "a A x");
+        _scrText.Settings.SetSetting("InvalidCharacters", "q B");
+
+        SaveLetterPairs("""[["a","A"],["b","B"]]""");
+
+        Assert.That(Stored("ValidCharacters"), Is.EqualTo("a A x"));
+        Assert.That(Stored("InvalidCharacters"), Is.EqualTo("q B"));
+        Assert.That(
+            _scrText.Settings.ParametersDictionary.ContainsKey("ValidCharacters_NonText"),
+            Is.False
+        );
+    }
 }
