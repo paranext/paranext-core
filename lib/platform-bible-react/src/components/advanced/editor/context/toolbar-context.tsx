@@ -18,7 +18,13 @@ const Context = createContext<
       $updateToolbar: () => void;
       blockType: string;
       setBlockType: (blockType: string) => void;
-      showModal: (title: string, showModal: (onClose: () => void) => ReactNode) => void;
+      // CUSTOM: Added the optional closeButtonLabel argument, which useEditorModal's showModal
+      // takes to localize the modal's close button
+      showModal: (
+        title: string,
+        showModal: (onClose: () => void) => ReactNode,
+        closeButtonLabel?: string,
+      ) => void;
     }
   | undefined
 >(undefined);
@@ -35,7 +41,12 @@ export function ToolbarContext({
   $updateToolbar: () => void;
   blockType: string;
   setBlockType: (blockType: string) => void;
-  showModal: (title: string, showModal: (onClose: () => void) => ReactNode) => void;
+  // CUSTOM: Added the optional closeButtonLabel argument (see the context type above)
+  showModal: (
+    title: string,
+    showModal: (onClose: () => void) => ReactNode,
+    closeButtonLabel?: string,
+  ) => void;
   children: ReactNode;
 }) {
   const contextValue = useMemo(

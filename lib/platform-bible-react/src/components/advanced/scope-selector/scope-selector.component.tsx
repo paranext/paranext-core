@@ -58,6 +58,9 @@ export const SCOPE_SELECTOR_STRING_KEYS = Object.freeze([
   '%webView_scope_selector_ok%',
   '%webView_scope_selector_cancel%',
   '%webView_scope_selector_navigate%',
+  // Experimental: this key is unstable and may change or disappear without notice. Screen-reader
+  // name and tooltip of the X button that closes the choose-books and range dialogs.
+  '%webView_scope_selector_close%',
   // The ScopeSelector renders a SelectBooks component, so it also needs its
   // localized strings (these cover the former inline book_selector and
   // scripture_section keys).
@@ -274,6 +277,7 @@ export function ScopeSelector({
   const okText = localizeString(localizedStrings, '%webView_scope_selector_ok%');
   const cancelText = localizeString(localizedStrings, '%webView_scope_selector_cancel%');
   const navigateText = localizeString(localizedStrings, '%webView_scope_selector_navigate%');
+  const closeText = localizeString(localizedStrings, '%webView_scope_selector_close%');
 
   // For the verse / chapter / book scopes we surface the current scripture reference alongside the
   // base label (e.g. "Verse: GEN 1:1"). The suffix is kept separate from the base label so the
@@ -1078,6 +1082,7 @@ export function ScopeSelector({
         <Dialog open={dialogSub === 'selectedBooks'} onOpenChange={handleDialogOpenChange}>
           <DialogContent
             ref={setBooksDialogEl}
+            closeButtonLabel={closeText}
             onCloseAutoFocus={handleDialogCloseAutoFocus}
             // Defense-in-depth for Escape: Radix's DismissableLayer stack already
             // routes ESC to the topmost open layer (the inner BookSelector popover
@@ -1112,6 +1117,7 @@ export function ScopeSelector({
         <Dialog open={dialogSub === 'range'} onOpenChange={handleDialogOpenChange}>
           <DialogContent
             ref={setRangeDialogEl}
+            closeButtonLabel={closeText}
             onCloseAutoFocus={handleDialogCloseAutoFocus}
             // See the books dialog — same rationale. When a range BCV picker is open,
             // Escape must dismiss only the picker, not the whole dialog.

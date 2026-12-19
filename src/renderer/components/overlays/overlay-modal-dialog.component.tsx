@@ -9,7 +9,12 @@ import { resolveAndRemoveOverlay } from '@renderer/services/overlays/overlay-sto
 import { OverlayEntry } from '@renderer/services/overlays/overlay.service-model';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from 'platform-bible-react';
 import { createElement, useCallback, useRef } from 'react';
+import { LocalizeKey } from 'platform-bible-utils';
+import { useLocalizedStrings } from '@renderer/hooks/papi-hooks';
 import './overlay-modal-dialog.component.scss';
+
+const CLOSE_BUTTON_LABEL_KEY: LocalizeKey = '%overlay_dialog_close%';
+const LOCALIZED_STRING_KEYS: LocalizeKey[] = [CLOSE_BUTTON_LABEL_KEY];
 
 type OverlayModalShellProps = {
   overlay: Extract<OverlayEntry, { type: 'modalDialog' }>;
@@ -24,6 +29,7 @@ type OverlayModalShellProps = {
  */
 export function OverlayModalDialog({ overlay }: OverlayModalShellProps) {
   const hasResolved = useRef(false);
+  const [localizedStrings] = useLocalizedStrings(LOCALIZED_STRING_KEYS);
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -62,6 +68,7 @@ export function OverlayModalDialog({ overlay }: OverlayModalShellProps) {
         data-overlay-modal-dialog
         role={typeof overlay.props.role === 'string' ? overlay.props.role : 'dialog'}
         aria-modal="true"
+        closeButtonLabel={localizedStrings[CLOSE_BUTTON_LABEL_KEY]}
         className="tw:flex tw:max-h-[85vh] tw:min-h-0 tw:flex-col tw:overflow-hidden"
         style={
           initialSize

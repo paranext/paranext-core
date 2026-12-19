@@ -48,6 +48,7 @@ const sampleLocalizedStrings: Required<ScopeSelectorLocalizedStrings> = {
   '%webView_scope_selector_ok%': 'OK',
   '%webView_scope_selector_cancel%': 'Cancel',
   '%webView_scope_selector_navigate%': 'Change current reference',
+  '%webView_scope_selector_close%': 'Close',
   '%webView_book_selector_books_selected%': 'books selected',
   '%webView_book_selector_select_books%': 'Select books',
   '%webView_book_selector_search_books%': 'Search books',

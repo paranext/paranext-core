@@ -5,6 +5,13 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Z_INDEX_MODAL, Z_INDEX_MODAL_BACKDROP } from '@/components/z-index';
 import { cn } from '@/utils/shadcn-ui/utils';
 import { Button } from '@/components/shadcn-ui/button';
+// CUSTOM: Import tooltip parts so the icon-only close button shows its label on hover
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/shadcn-ui/tooltip';
 // CUSTOM: Import readDirection for RTL support
 import { readDirection } from '@/utils/dir-helper.util';
 import { IconX } from '@tabler/icons-react';
@@ -101,7 +108,66 @@ export type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Con
    */
   overlayStyle?: React.CSSProperties;
   showCloseButton?: boolean;
+  // CUSTOM: Added closeButtonLabel so the close button's screen-reader name and tooltip can be
+  // localized; the original hardcodes an English "Close", which every consumer ships untranslated
+  /**
+   * The close button's screen-reader name and tooltip text. Pass a localized string; the default is
+   * English, so a dialog that leaves it unset ships an untranslated label.
+   *
+   * @default 'Close'
+   * @experimental This prop is unstable and may change or disappear without notice
+   */
+  closeButtonLabel?: string;
 };
+
+// CUSTOM: Added DialogContentCloseButton so the icon-only close button carries a tooltip showing
+// its label. The design guidelines require a tooltip on every icon-only button, since for a sighted
+// pointer user the tooltip is its only label. It is a component of its own so it mounts each time
+// the dialog opens, which is what lets it tell the dialog's opening auto-focus from later focus.
+/**
+ * The X button in the corner of `DialogContent`, with `label` as its screen-reader name and its
+ * tooltip.
+ *
+ * The dialog moves focus to its first focusable element as it opens, and in a dialog with nothing
+ * else to focus that is this button. A tooltip that opened on that focus would greet every such
+ * dialog already showing "Close", so the focus that arrives while the button mounts is ignored;
+ * hover and any later focus open the tooltip as usual.
+ */
+function DialogContentCloseButton({ label }: { label: string }) {
+  const isMountingRef = React.useRef(true);
+  React.useEffect(() => {
+    // Child effects run before the dialog's own focus-scope effect, so this timeout fires after the
+    // opening auto-focus has already happened.
+    const timeout = setTimeout(() => {
+      isMountingRef.current = false;
+    });
+    return () => clearTimeout(timeout);
+  }, []);
+
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger
+          asChild
+          onFocus={(event) => {
+            // Radix skips its own focus handler when the event is default-prevented.
+            if (isMountingRef.current) event.preventDefault();
+          }}
+        >
+          <DialogPrimitive.Close data-slot="dialog-close" asChild>
+            <Button variant="ghost" className="tw:absolute tw:top-2 tw:end-2" size="icon-sm">
+              <IconX />
+              {/* CUSTOM: Replaced the hardcoded English "Close" with the label prop so consumers
+                  can supply a localized screen-reader name */}
+              <span className="tw:sr-only">{label}</span>
+            </Button>
+          </DialogPrimitive.Close>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
 
 /**
  * Main container for dialog content. Renders inside a portal with an overlay backdrop, centered on
@@ -114,6 +180,8 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  // CUSTOM: Destructure closeButtonLabel so a caller can localize the close button's accessible name
+  closeButtonLabel = 'Close',
   // CUSTOM: Destructure overlayClassName to forward to DialogOverlay for per-call backdrop styling
   overlayClassName,
   // CUSTOM: Destructure overlayStyle to forward to DialogOverlay for per-call backdrop z-index
@@ -142,14 +210,9 @@ function DialogContent({
         {...props}
       >
         {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button variant="ghost" className="tw:absolute tw:top-2 tw:end-2" size="icon-sm">
-              <IconX />
-              <span className="tw:sr-only">Close</span>
-            </Button>
-          </DialogPrimitive.Close>
-        )}
+        {/* CUSTOM: Render the close button through DialogContentCloseButton, which adds a tooltip
+            showing closeButtonLabel (see that component) */}
+        {showCloseButton && <DialogContentCloseButton label={closeButtonLabel} />}
       </DialogPrimitive.Content>
     </DialogPortal>
   );
@@ -184,10 +247,22 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
 function DialogFooter({
   className,
   showCloseButton = false,
+  // CUSTOM: Destructure closeButtonLabel so a caller can localize the close button's visible text
+  closeButtonLabel = 'Close',
   children,
   ...props
 }: React.ComponentProps<'div'> & {
   showCloseButton?: boolean;
+  // CUSTOM: Added closeButtonLabel so the footer close button's text can be localized; the original
+  // hardcodes an English "Close"
+  /**
+   * Visible text for the footer's close button. Pass a localized string; the default is English, so
+   * a dialog that leaves it unset ships an untranslated label.
+   *
+   * @default 'Close'
+   * @experimental This prop is unstable and may change or disappear without notice
+   */
+  closeButtonLabel?: string;
 }) {
   return (
     <div
@@ -202,7 +277,9 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          {/* CUSTOM: Replaced the hardcoded English "Close" with the closeButtonLabel prop so
+              consumers can supply a localized label */}
+          <Button variant="outline">{closeButtonLabel}</Button>
         </DialogPrimitive.Close>
       )}
     </div>

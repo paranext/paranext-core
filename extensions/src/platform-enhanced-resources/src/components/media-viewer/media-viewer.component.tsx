@@ -38,6 +38,7 @@ export const MEDIA_VIEWER_STRING_KEYS = Object.freeze([
   '%enhancedResources_mediaViewer_zoomOut%',
   '%enhancedResources_mediaViewer_imageAlt%',
   '%enhancedResources_mediaViewer_zoomLevelAnnouncement%',
+  '%enhancedResources_mediaViewer_close%',
 ] as const);
 
 type MediaViewerLocalizedStringKey = (typeof MEDIA_VIEWER_STRING_KEYS)[number];
@@ -100,6 +101,7 @@ export function MediaViewer({
   const zoomAnnouncementTemplate = String(
     getLocalizedString('%enhancedResources_mediaViewer_zoomLevelAnnouncement%'),
   );
+  const closeLabel = String(getLocalizedString('%enhancedResources_mediaViewer_close%'));
 
   const [zoom, setZoom] = useState(1);
 
@@ -127,6 +129,7 @@ export function MediaViewer({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="media-viewer"
+        closeButtonLabel={closeLabel}
         className="tw:flex tw:max-h-[95vh] tw:w-[95vw] tw:max-w-[95vw] tw:flex-col tw:overflow-hidden tw:p-4"
       >
         <div className="tw:flex tw:items-center tw:gap-2">

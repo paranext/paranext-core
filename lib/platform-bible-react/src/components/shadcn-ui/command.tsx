@@ -48,6 +48,16 @@ interface CommandDialogProps extends React.ComponentProps<typeof Dialog> {
   description?: string;
   className?: string;
   showCloseButton?: boolean;
+  // CUSTOM: Added closeButtonLabel, passed through to DialogContent, so a command dialog that shows
+  // its close button can give that button a localized screen-reader name and tooltip
+  /**
+   * The close button's screen-reader name and tooltip text, used when `showCloseButton` is true.
+   * Pass a localized string; the default is English.
+   *
+   * @default 'Close'
+   * @experimental This prop is unstable and may change or disappear without notice
+   */
+  closeButtonLabel?: string;
 }
 
 /**
@@ -62,6 +72,9 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  // CUSTOM: Destructure closeButtonLabel so it reaches DialogContent instead of the Dialog root,
+  // which keeps the close button's label localizable
+  closeButtonLabel,
   ...props
 }: CommandDialogProps) {
   return (
@@ -76,6 +89,8 @@ function CommandDialog({
           className,
         )}
         showCloseButton={showCloseButton}
+        // CUSTOM: Pass closeButtonLabel to DialogContent so callers can localize the close button
+        closeButtonLabel={closeButtonLabel}
       >
         {children}
       </DialogContent>

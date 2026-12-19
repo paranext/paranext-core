@@ -72,7 +72,7 @@ export function CopyrightOverlay({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal={false}>
-      <DialogContent className="tw:max-w-2xl">
+      <DialogContent className="tw:max-w-2xl" closeButtonLabel={dismissText}>
         <DialogHeader>
           <DialogTitle>{titleText}</DialogTitle>
         </DialogHeader>

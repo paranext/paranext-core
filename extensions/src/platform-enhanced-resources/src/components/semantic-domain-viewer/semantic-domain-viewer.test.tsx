@@ -182,6 +182,17 @@ describe('SemanticDomainViewer', () => {
     expect(screen.getByRole('option', { name: /logos/i })).toBeInTheDocument();
   });
 
+  it('names its close button with the localized close string', () => {
+    renderSdv({
+      localizedStringsWithLoadingState: [
+        { '%enhancedResources_semanticDomain_close%': 'Cerrar' },
+        false,
+      ],
+    });
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+  });
+
   it('does not render the dialog content when closed', () => {
     renderSdv({ open: false });
     expect(screen.queryByTestId('semantic-domain-viewer')).not.toBeInTheDocument();

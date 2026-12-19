@@ -1,6 +1,6 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { afterAll, beforeAll, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { Dialog } from 'platform-bible-react';
 import ProjectPicker, {
   type ProjectItem,
@@ -262,11 +262,115 @@ describe('row width', () => {
     const fullNameCell = screen.getByText(LONG_NAME);
     expect(fullNameCell.className).toContain('tw:truncate');
     expect(fullNameCell.className).toContain('tw:min-w-0');
-    // The clipped text stays reachable on hover.
-    expect(fullNameCell).toHaveAttribute('title', LONG_NAME);
 
     const shortNameText = screen.getByText('LONG');
     expect(shortNameText.className).toContain('tw:truncate');
+  });
+
+  // The hover label is gated on the text actually being clipped, so a name that fits does not get a
+  // tooltip repeating what the user can already read. jsdom has no layout and reports `scrollWidth`
+  // and `clientWidth` as 0, so every cell here measures as unclipped — the "not clipped" half of
+  // the gate. The clipped half is pinned below with stubbed widths, and against real layout by
+  // `RowHoverLabelsAppearOnlyWhenClipped` in `project-picker.stories.tsx`.
+  it('leaves a hover label off a name that is not clipped', () => {
+    renderDialog({
+      currentProject: undefined,
+      recentProjects: [],
+      allProjects: [{ id: 'short', fullName: 'Short', shortName: 'SHORT', language: 'en' }],
+    });
+
+    expect(screen.getByText('Short')).not.toHaveAttribute('title');
+    expect(screen.getByText('SHORT')).not.toHaveAttribute('title');
+    expect(screen.getByText('en')).not.toHaveAttribute('title');
+  });
+
+  describe('while a column is clipped', () => {
+    // jsdom does no layout, so the widths the gate reads are stubbed: an element whose text is in
+    // `clipped` reports content wider than its box, and any other element reports a fit.
+    let clipped = new Set<string>();
+    let restoreWidths: () => void = () => {};
+    beforeEach(() => {
+      clipped = new Set();
+      const clientWidth = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(100);
+      const scrollWidth = vi
+        .spyOn(Element.prototype, 'scrollWidth', 'get')
+        .mockImplementation(function stubbedScrollWidth(this: Element) {
+          return clipped.has(this.textContent ?? '') ? 200 : 100;
+        });
+      restoreWidths = () => {
+        clientWidth.mockRestore();
+        scrollWidth.mockRestore();
+      };
+    });
+    afterEach(() => restoreWidths());
+
+    // The unclipped row is the control: a gate that labels every cell would pass the clipped
+    // assertions alone.
+    it('puts the full text on each clipped column, and on no column that fits', () => {
+      clipped = new Set(['LONG', LONG_NAME, LONG_LANGUAGE]);
+      renderDialog({
+        currentProject: undefined,
+        recentProjects: [],
+        allProjects: [
+          { id: 'long', fullName: LONG_NAME, shortName: 'LONG', language: LONG_LANGUAGE },
+          { id: 'short', fullName: 'Short', shortName: 'SHORT', language: 'en' },
+        ],
+      });
+
+      expect(screen.getByText('LONG')).toHaveAttribute('title', 'LONG');
+      expect(screen.getByText(LONG_NAME)).toHaveAttribute('title', LONG_NAME);
+      expect(screen.getByText(LONG_LANGUAGE)).toHaveAttribute('title', LONG_LANGUAGE);
+
+      expect(screen.getByText('SHORT')).not.toHaveAttribute('title');
+      expect(screen.getByText('Short')).not.toHaveAttribute('title');
+      expect(screen.getByText('en')).not.toHaveAttribute('title');
+    });
+
+    // Whether a name fits is not settled at first render: the columns are grid tracks that reflow
+    // as the dialog resizes, so the gate re-measures on every resize the observer reports.
+    it('follows a resize that clips a column and then lets it fit again', () => {
+      const resizeCallbacks: (() => void)[] = [];
+      const previousResizeObserver = globalThis.ResizeObserver;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: ResizeObserverCallback) {
+            resizeCallbacks.push(() => callback([], this));
+          }
+
+          // jsdom stub: intentionally no `this` usage
+          // eslint-disable-next-line @typescript-eslint/class-methods-use-this
+          observe() {}
+
+          // jsdom stub: intentionally no `this` usage
+          // eslint-disable-next-line @typescript-eslint/class-methods-use-this
+          unobserve() {}
+
+          // jsdom stub: intentionally no `this` usage
+          // eslint-disable-next-line @typescript-eslint/class-methods-use-this
+          disconnect() {}
+        },
+      );
+      try {
+        renderDialog({
+          currentProject: undefined,
+          recentProjects: [],
+          allProjects: [{ id: 'long', fullName: LONG_NAME, shortName: 'LONG' }],
+        });
+        const fullNameCell = screen.getByText(LONG_NAME);
+        expect(fullNameCell).not.toHaveAttribute('title');
+
+        clipped = new Set([LONG_NAME]);
+        act(() => resizeCallbacks.forEach((notify) => notify()));
+        expect(fullNameCell).toHaveAttribute('title', LONG_NAME);
+
+        clipped = new Set();
+        act(() => resizeCallbacks.forEach((notify) => notify()));
+        expect(fullNameCell).not.toHaveAttribute('title');
+      } finally {
+        vi.stubGlobal('ResizeObserver', previousResizeObserver);
+      }
+    });
   });
 
   it('floors every text track at zero width and hides the horizontal axis', () => {
@@ -301,7 +405,11 @@ describe('row width', () => {
   // reach. `overflow-x-hidden` above removed the scrollbar that used to recover a clipped language
   // tag, so the tag needs a hover label of its own — and the tag is what gets clipped, so a tooltip
   // naming only the display name does not recover it.
-  it('keeps a clipped language tag reachable on hover, with and without a display name', () => {
+  //
+  // What this pins is the MECHANISM that carries that label — the plain branch reaches the user
+  // through a native `title` on the truncating cell rather than a tooltip. Whether the label
+  // actually appears is the gate's business, pinned in `while a column is clipped` below.
+  it('carries a clipped language tag on the cell itself rather than in a tooltip', () => {
     renderDialog({
       currentProject: undefined,
       recentProjects: [],
@@ -310,9 +418,11 @@ describe('row width', () => {
       ],
     });
 
-    // No display name: a native title, safe because these rows are listbox options rather than
-    // tooltip triggers.
-    expect(screen.getByText(LONG_LANGUAGE)).toHaveAttribute('title', LONG_LANGUAGE);
+    // The truncating cell, not an inner wrapper: the `title` has to sit on the element that clips,
+    // because that is the element whose overflow is measured to decide whether to show it at all.
+    const languageCell = screen.getByText(LONG_LANGUAGE);
+    expect(languageCell.className).toContain('tw:truncate');
+    expect(languageCell.closest('[data-slot="tooltip-trigger"]')).toBeNull();
   });
 
   it('names the language tag alongside its display name in the row tooltip', () => {

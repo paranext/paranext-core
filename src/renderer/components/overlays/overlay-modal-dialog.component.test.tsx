@@ -11,6 +11,10 @@ vi.mock('@renderer/services/overlays/overlay-store', () => ({
   resolveAndRemoveOverlay: vi.fn(),
 }));
 
+vi.mock('@renderer/hooks/papi-hooks', () => ({
+  useLocalizedStrings: () => [{ '%overlay_dialog_close%': 'Cerrar' }, false],
+}));
+
 function createMockOverlay(
   componentContent: string,
   overrides?: Partial<Extract<OverlayEntry, { type: 'modalDialog' }>>,
@@ -38,6 +42,13 @@ describe('OverlayModalDialog', () => {
     const overlay = createMockOverlay('Content');
     render(<OverlayModalDialog overlay={overlay} />);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('names its close button with the localized label', () => {
+    const overlay = createMockOverlay('Content');
+    render(<OverlayModalDialog overlay={overlay} />);
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
   });
 
   // Radix derives both ids from the one `Dialog.Root` context, so a hosted component that renders
