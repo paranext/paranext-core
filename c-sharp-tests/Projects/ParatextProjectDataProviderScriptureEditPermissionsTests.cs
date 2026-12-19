@@ -88,7 +88,7 @@ namespace TestParanextDataProvider.Projects
         public void GetCanUserEditScripture_ObserverRole_ReturnsFalse()
         {
             // Arrange
-            var observer = new ObserverScrText();
+            var observer = new RoleScrText(UserRoles.Observer);
             var details = CreateProjectDetails(observer);
             ParatextProjects.FakeAddProject(details, observer);
             var observerProvider = new DummyParatextProjectDataProvider(
@@ -114,8 +114,8 @@ namespace TestParanextDataProvider.Projects
             // "false" that looks identical to a correct Observer-role result. This test goes through
             // the exact same construction path — a fresh DummyParatextProjectDataProvider over a
             // second FakeAddProject'd project — but with a plain (non-Observer) DummyScrText instead
-            // of ObserverScrText, proving the Observer test's false really is driven by the role
-            // check and not by an unrelated setup failure.
+            // of an Observer RoleScrText, proving the Observer test's false really is driven by the
+            // role check and not by an unrelated setup failure.
             // Arrange
             var nonObserver = new DummyScrText();
             var details = CreateProjectDetails(nonObserver);
@@ -168,6 +168,7 @@ namespace TestParanextDataProvider.Projects
         [TestCase(UserRoles.TeamMember, true)]
         [TestCase(UserRoles.Consultant, false)]
         [TestCase(UserRoles.Observer, false)]
+        [TestCase(UserRoles.None, false)]
         public void CanUserChangeInventoryStatus_ByRole(UserRoles role, bool expected)
         {
             var provider = CreateProviderForRole(role);
@@ -179,11 +180,32 @@ namespace TestParanextDataProvider.Projects
         [TestCase(UserRoles.TeamMember, true)]
         [TestCase(UserRoles.Consultant, false)]
         [TestCase(UserRoles.Observer, false)]
+        [TestCase(UserRoles.None, false)]
         public void GetCanUserChangeInventoryStatus_ByRole(UserRoles role, bool expected)
         {
             var provider = CreateProviderForRole(role);
 
             Assert.That(provider.GetCanUserChangeInventoryStatus(), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void CanUserChangeInventoryStatus_NoUsersList_ReturnsTrue()
+        {
+            // With no users list, Paratext treats the user as the project's administrator
+            Assert.That(_provider.CanUserChangeInventoryStatus(), Is.True);
+            Assert.That(_provider.GetCanUserChangeInventoryStatus(), Is.True);
+        }
+
+        [Test]
+        public void CanUserChangeInventoryStatus_UsersListWithoutCurrentUser_ReturnsFalse()
+        {
+            var provider = CreateProvider(
+                new RoleScrText(UserRoles.Administrator, "Someone Else"),
+                "inventoryStatusPermissionOtherUserTestProject"
+            );
+
+            Assert.That(provider.CanUserChangeInventoryStatus(), Is.False);
+            Assert.That(provider.GetCanUserChangeInventoryStatus(), Is.False);
         }
 
         [Test]
@@ -260,40 +282,43 @@ namespace TestParanextDataProvider.Projects
             );
         }
 
-        private DummyParatextProjectDataProvider CreateProviderForRole(UserRoles role)
+        private DummyParatextProjectDataProvider CreateProviderForRole(UserRoles role) =>
+            CreateProvider(new RoleScrText(role), $"inventoryStatusPermission{role}TestProject");
+
+        private DummyParatextProjectDataProvider CreateProvider(ScrText scrText, string pdpName)
         {
-            var scrText = new RoleScrText(role);
             var details = CreateProjectDetails(scrText);
             ParatextProjects.FakeAddProject(details, scrText);
-            return new DummyParatextProjectDataProvider(
-                $"inventoryStatusPermission{role}TestProject",
-                Client,
-                details,
-                ParatextProjects
-            );
+            return new DummyParatextProjectDataProvider(pdpName, Client, details, ParatextProjects);
         }
 
         /// <summary>
-        /// Test-local ScrText whose users list gives the current user <c>role</c>. Nothing about
-        /// the permission manager is overridden, so every role check reads that list.
+        /// Test-local ScrText whose users list holds one user, <c>userName</c> (by default the
+        /// current user), with <c>role</c>. Nothing about the permission manager is overridden, so
+        /// every role check reads that list.
         /// </summary>
-        private sealed class RoleScrText(UserRoles role) : DummyScrText
+        private sealed class RoleScrText(UserRoles role, string? userName = null) : DummyScrText
         {
-            private readonly RolePermissionManager _permissions = new(role);
+            private readonly RolePermissionManager _permissions = new(
+                role,
+                userName ?? RegistrationInfo.DefaultUser.Name
+            );
 
             public override PermissionManager Permissions => _permissions;
 
-            private sealed class RolePermissionManager(UserRoles role) : PermissionManager
+            private sealed class RolePermissionManager(UserRoles role, string userName)
+                : PermissionManager
             {
                 protected override InternalProjectUserAccessData Data { get; set; } =
-                    BuildData(role);
+                    BuildData(role, userName);
 
-                private static InternalProjectUserAccessData BuildData(UserRoles role)
+                private static InternalProjectUserAccessData BuildData(
+                    UserRoles role,
+                    string userName
+                )
                 {
                     var data = new InternalProjectUserAccessData();
-                    data.Users.Add(
-                        new InternalProjectUserAccess(RegistrationInfo.DefaultUser.Name, role)
-                    );
+                    data.Users.Add(new InternalProjectUserAccess(userName, role));
                     return data;
                 }
             }
@@ -313,38 +338,6 @@ namespace TestParanextDataProvider.Projects
                     : throw new InvalidOperationException(
                         "The project's permissions can't be read"
                     );
-        }
-
-        /// <summary>
-        /// Test-local ScrText for the Observer role. HaveRoleNotObserver is computed by the base
-        /// PermissionManager from Data.Users, so populating it with an Observer-role entry for the
-        /// current user is enough - no override of HaveRoleNotObserver itself is needed. Mirrors the
-        /// seam in CreateBooksServiceTests.ObserverScrText.
-        /// </summary>
-        private sealed class ObserverScrText : DummyScrText
-        {
-            private readonly ObserverPermissionManager _permissions = new();
-
-            public override PermissionManager Permissions => _permissions;
-
-            private sealed class ObserverPermissionManager : PermissionManager
-            {
-                protected override InternalProjectUserAccessData Data { get; set; } = BuildData();
-
-                public override bool AmAdministrator => false;
-
-                private static InternalProjectUserAccessData BuildData()
-                {
-                    var data = new InternalProjectUserAccessData();
-                    data.Users.Add(
-                        new InternalProjectUserAccess(
-                            RegistrationInfo.DefaultUser.Name,
-                            UserRoles.Observer
-                        )
-                    );
-                    return data;
-                }
-            }
         }
     }
 }
