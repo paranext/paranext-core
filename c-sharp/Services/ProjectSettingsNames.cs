@@ -60,6 +60,8 @@ public sealed class ProjectSettingsNames
     /// </summary>
     public const string PB_COPYRIGHT_NOTICE = "platformScripture.copyrightNotice";
 
+    public const string PB_NUMBER_SETTINGS = "platformScripture.numberSettings";
+
     /// <summary>
     /// The project's Paratext project type: the internal value of <c>TranslationInfo.Type</c>
     /// (e.g. "Standard", "BackTranslation", "Daughter"), except that "Resource", which

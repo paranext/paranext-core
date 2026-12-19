@@ -2034,6 +2034,10 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         if (settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE)
             return CopyrightNotice.FromScrText(scrText);
 
+        // The Number settings are read as one object from several Settings.xml keys
+        if (settingName == ProjectSettingsNames.PB_NUMBER_SETTINGS)
+            return NumberSettings.FromScrText(scrText);
+
         // The project type and base project are parts of the one TranslationInfo setting
         if (settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE)
         {
