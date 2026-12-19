@@ -7,8 +7,8 @@ using PtxUtils;
 namespace Paranext.DataProvider.Checks;
 
 /// <summary>
-/// Inventory of every word in the text, as written. Words are split the way Paratext's
-/// <see cref="Paratext.Checks.Checks.RepeatedWordsCheck"/> splits them.
+/// Inventory of every word in the text, as written. Words are split the way Paratext's Repeated
+/// words check splits them.
 /// <br/>
 /// This is an inventory only, not a check that can be run. Its words are neither valid nor invalid,
 /// so it has no lists to save: setting the status of a word changes nothing.

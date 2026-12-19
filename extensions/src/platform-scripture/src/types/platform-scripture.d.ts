@@ -2632,7 +2632,7 @@ declare module 'platform-scripture' {
     summarizedInventoryId: string;
     /**
      * Key of the inventory item to build the itemized inventory for. Needed unless `allItems` is
-     * true. An empty key does not mean all items.
+     * true, and refused if it is. An empty key does not mean all items.
      */
     key?: string;
     /**

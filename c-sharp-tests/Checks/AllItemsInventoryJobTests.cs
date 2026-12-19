@@ -16,6 +16,7 @@ internal class AllItemsInventoryJobTests : PapiTestBase
     private const string Words = "Word";
     private static readonly string s_characters = CheckType.Character.InternalValue;
     private static readonly string s_punctuation = CheckType.Punctuation.InternalValue;
+    private static readonly string s_markers = CheckType.Marker.InternalValue;
 
     private DummyScrText _scrText = null!;
     private string _projectId = null!;
@@ -130,6 +131,70 @@ internal class AllItemsInventoryJobTests : PapiTestBase
         );
     }
 
+    // Only markers are Study Bible content: the words in a sidebar or an extended note aren't
+    private const string UsfmWithStudyBibleContent =
+        "\\c 1\r\n\\esb\r\n\\p Sidebar \\v 3 text.\r\n\\esbe\r\n\\p\r\n"
+        + "\\v 1 Verse\\ef - \\fr 1:1 \\ft extended note\\ef* text\\ex - \\xo 1:1 \\xt Exo 1:1\\ex*.\r\n";
+
+    [TestCase(InventoryTextType.AllText)]
+    [TestCase(InventoryTextType.VerseText)]
+    [TestCase(InventoryTextType.NonVerseText)]
+    [TestCase(InventoryTextType.RegularContent)]
+    [TestCase(InventoryTextType.StudyBibleContent)]
+    public void AllItemsJob_StudyBibleContent_FindsWhatOneJobPerItemFindsInEachTextType(
+        InventoryTextType textType
+    )
+    {
+        PutGenesis(UsfmWithStudyBibleContent);
+        var summary = _provider.BuildInventorySummary(s_markers, [WholeBook(1)]);
+        string summaryId = summary.SummarizedInventoryId;
+
+        var oneByOne =
+            from key in summary
+                .InventoryCountLists.SelectMany(list => list.Items)
+                .Select(item => item.Key)
+                .Distinct()
+            from item in _provider.RunJob(
+                new()
+                {
+                    SummarizedInventoryId = summaryId,
+                    Key = key,
+                    TextType = textType,
+                }
+            )
+            select $"{key} | {item.Location.VerseRef} | {item.Location.Offset}";
+        var allAtOnce = _provider.RunJob(
+            new()
+            {
+                SummarizedInventoryId = summaryId,
+                AllItems = true,
+                TextType = textType,
+            }
+        );
+
+        Assert.That(
+            allAtOnce.Select(item =>
+                $"{item.Key} | {item.Location.VerseRef} | {item.Location.Offset}"
+            ),
+            Is.EquivalentTo(oneByOne)
+        );
+        if (textType is not (InventoryTextType.AllText or InventoryTextType.RegularContent))
+            Assert.That(allAtOnce.Select(item => item.TextType), Has.All.EqualTo(textType));
+    }
+
+    [Test]
+    public void AllItemsJob_StudyBibleContent_IsTheMarkersOfSidebarsAndExtendedNotes()
+    {
+        PutGenesis(UsfmWithStudyBibleContent);
+
+        Assert.That(
+            FindAllItems(s_markers)
+                .Where(item => item.TextType == InventoryTextType.StudyBibleContent)
+                .Select(item => item.Key),
+            Is.EquivalentTo(new[] { "esb", "p", "v", "esbe", "ef", "ef*", "ex", "ex*" })
+        );
+    }
+
     // Both have verse number -1 in their VerseRef, which the range filter compares as verse 0
     [TestCase("“28")]
     [TestCase("1000")]
@@ -155,6 +220,26 @@ internal class AllItemsInventoryJobTests : PapiTestBase
 
         Assert.That(report.Status, Is.EqualTo(ItemizedInventoryJobStatus.Errored));
         Assert.That(results, Is.Empty);
+    }
+
+    [Test]
+    public void AllItemsJob_GivenAKey_IsRefused()
+    {
+        PutGenesis(UsfmWithANoteInsideAVerse);
+        var summary = _provider.BuildInventorySummary(Words, [WholeBook(1)]);
+
+        Assert.That(
+            () =>
+                _provider.BeginItemizedInventoryJob(
+                    new()
+                    {
+                        SummarizedInventoryId = summary.SummarizedInventoryId,
+                        Key = "On",
+                        AllItems = true,
+                    }
+                ),
+            Throws.ArgumentException.With.Message.Contains("takes no key")
+        );
     }
 
     #region The same occurrences as one job per item

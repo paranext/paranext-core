@@ -444,6 +444,10 @@ internal sealed class InventoryDataProvider(
         var summaryId = jobScope.SummarizedInventoryId;
         if (!_inventoryWorkersBySummaryId.TryGetValue(summaryId, out var worker))
             throw new ArgumentException($"No inventory summary found for ID {summaryId}");
+        if (jobScope.AllItems && !string.IsNullOrEmpty(jobScope.Key))
+            throw new ArgumentException(
+                $"A job for all items takes no key, but was given \"{jobScope.Key}\""
+            );
 
         var job = new ItemizedInventoryJobStatus(jobScope)
         {

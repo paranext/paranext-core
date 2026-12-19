@@ -23,7 +23,8 @@ internal sealed class ItemizedInventoryJobScope
 
     /// <summary>
     /// Whether to return the occurrences of every item in the inventory, in place of those of
-    /// <see cref="Key"/>. An empty <see cref="Key"/> doesn't mean every item.
+    /// <see cref="Key"/>. A job for all items is refused if it is given a key. An empty
+    /// <see cref="Key"/> doesn't mean every item.
     /// </summary>
     public bool AllItems { get; set; }
 }

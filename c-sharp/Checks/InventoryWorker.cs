@@ -227,14 +227,16 @@ internal sealed class InventoryWorker
     }
 
     /// <summary>
-    /// Finds every occurrence of every item in one pass over the text: those that the summary
-    /// counts. There can be millions, so it waits for the caller to retrieve them as it goes. Call it
-    /// holding <see cref="_lock"/>.
+    /// Finds every occurrence of every item in one pass over the text. There can be millions, so it
+    /// waits for the caller to retrieve them as it goes. Call it holding <see cref="_lock"/>.
     /// <br/>
-    /// <see cref="TextInventoryItemInstanceFinder"/> finds the same for each item in turn, except in
-    /// the Quotation inventory when the project's VerboseQuotes setting is on. The marks around each
-    /// problem are then items too, and asked for one mark, Paratext lists only those around a problem
-    /// with that same mark.
+    /// It finds what a one-item job finds for each item in turn, with one exception. When a project
+    /// lists the quotation marks around each quotation problem, those marks are items too, and a
+    /// one-item job finds only those around a problem with its own mark. This job finds them all.
+    /// <br/>
+    /// For whole books, that is what the summary counts. When a range starts after a book's start,
+    /// the summary can count occurrences that no job returns, a one-item job included: a marker at
+    /// the start of the range shown with the marker before it, for example, or a quotation mark.
     /// </summary>
     private void FindAllItems(ItemizedInventoryJobStatus job)
     {
@@ -247,7 +249,7 @@ internal sealed class InventoryWorker
             if (job.StopRequested)
                 return;
 
-            // Whole books whatever the ranges, as the finder does: what comes before and after a
+            // Whole books whatever the ranges, as a one-item job does: what comes before and after a
             // chapter can decide whether some inventories find an item in it
             // open-block: exempt — _dataSource is built in the constructor, which refuses the project
             _dataSource.GetText(bookNum, 0, _inventory.NeededFormat | CheckDataFormat.TextTokens);
@@ -327,8 +329,8 @@ internal sealed class InventoryWorker
     /// with. The words of a note and of a figure's caption aren't part of the paragraph around them,
     /// so a paragraph that opens with a note or a figure has its own start after it.
     /// <br/>
-    /// <see cref="ITextToken.IsParagraphStart"/> alone can't tell. It is on the paragraph's very
-    /// first token, which is empty when a verse number, a note or a character style comes first.
+    /// The tokens' own paragraph start flag alone can't tell. It is on the paragraph's very first
+    /// token, which is empty when a verse number, a note or a character style comes first.
     /// </summary>
     private static HashSet<ITextToken> GetParagraphStarts(List<ITextToken> tokens)
     {
@@ -382,22 +384,26 @@ internal sealed class InventoryWorker
                         or UnicodeCategory.EnclosingMark
             );
 
-    private static InventoryTextType GetTextType(ParatextTextToken token)
+    private static InventoryTextType GetTextType(ITextToken token)
     {
         if (token.IsStudyBibleContent)
             return StudyBibleContent;
         return token.TextType == TextType.Verse ? VerseText : NonVerseText;
     }
 
-    // Selects as the private method of the same name in TextInventoryItemInstanceFinder does
+    /// <summary>
+    /// Whether an occurrence in this token is of the selected text type: the type each result is
+    /// given, or for regular content any but Study Bible content. It must select what a one-item
+    /// job with the same text type returns. That job counts Study Bible content as verse text too
+    /// when it is in a verse, but in the projects this provider opens, only markers are Study Bible
+    /// content, and no marker is verse text.
+    /// </summary>
     private static bool IsSelectedTextType(ITextToken token, InventoryTextType selected) =>
         selected switch
         {
-            VerseText => token.TextType == TextType.Verse,
-            NonVerseText => token.TextType != TextType.Verse && !token.IsStudyBibleContent,
-            RegularContent => !token.IsStudyBibleContent,
-            StudyBibleContent => token.IsStudyBibleContent,
-            _ => true,
+            AllText => true,
+            RegularContent => GetTextType(token) != StudyBibleContent,
+            _ => GetTextType(token) == selected,
         };
 
     private static List<ItemizedInventoryItem> ConvertToItemizedInventoryItems(
