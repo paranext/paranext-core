@@ -63,10 +63,14 @@ describe('quotationRulesValidator', () => {
 
   it.each([
     ['nothing', undefined],
+    // A sent value can be JSON null
+    // eslint-disable-next-line no-null/no-null
     ['null', null],
     ['a string', 'rules'],
     ['two levels', withPart('levels', usualEnglishRules.levels.slice(0, 2))],
     ['levels that are not an array', withPart('levels', {})],
+    // A sent value can be JSON null
+    // eslint-disable-next-line no-null/no-null
     ['a null level', withPart('levels', [null, ...usualEnglishRules.levels.slice(1)])],
     [
       'a level without a closing mark',
@@ -80,6 +84,8 @@ describe('quotationRulesValidator', () => {
       ]),
     ],
     ['firstLevelStored left out', withPart('firstLevelStored', undefined)],
+    // A sent value can be JSON null
+    // eslint-disable-next-line no-null/no-null
     ['continueAt that is not a string', withPart('continueAt', null)],
     ['closesAllLevels that is not a boolean', withPart('closesAllLevels', 'false')],
     ['listAllMarksNearErrors left out', withPart('listAllMarksNearErrors', undefined)],
@@ -101,6 +107,8 @@ describe('quotationRulesValidator', () => {
     ],
     [
       'an unexpected type that is not a string',
+      // A sent value can be JSON null
+      // eslint-disable-next-line no-null/no-null
       withPart('quotationTypes', { ...usualEnglishRules.quotationTypes, unexpected: [null] }),
     ],
   ])('refuses %s', async (_description, value) => {

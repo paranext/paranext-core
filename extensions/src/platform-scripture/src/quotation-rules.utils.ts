@@ -1,6 +1,8 @@
 import { ProjectSettingValidator } from '@papi/core';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
+  // A sent value can be JSON null, which typeof calls an object
+  // eslint-disable-next-line no-null/no-null
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
