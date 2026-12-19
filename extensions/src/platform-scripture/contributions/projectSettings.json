@@ -44,20 +44,6 @@
         "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
-      "platformScripture.validMarkers": {
-        "label": "%project_settings_platformScripture_validMarkers_label%",
-        "description": "%project_settings_platformScripture_validMarkers_description%",
-        "default": "",
-        "isReadOnly": true,
-        "includeProjectInterfaces": ["Paratext", "Scripture"]
-      },
-      "platformScripture.invalidMarkers": {
-        "label": "%project_settings_platformScripture_invalidMarkers_label%",
-        "description": "%project_settings_platformScripture_invalidMarkers_description%",
-        "default": "",
-        "isReadOnly": true,
-        "includeProjectInterfaces": ["Paratext", "Scripture"]
-      },
       "platformScripture.baseCharacterClassRegex": {
         "label": "%project_settings_platformScripture_baseCharacterClassRegex_label%",
         "isHidden": true,
@@ -86,6 +72,14 @@
         "label": "%project_settings_platformScripture_wordBreakRegex_label%",
         "isHidden": true,
         "default": "\\s+",
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
+      "platformScripture.letterPairs": {
+        "label": "%project_settings_platformScripture_letterPairs_label%",
+        "description": "%project_settings_platformScripture_letterPairs_description%",
+        "default": [],
+        "isHidden": true,
+        "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
       "platformScripture.modelTexts": {

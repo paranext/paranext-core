@@ -138,6 +138,15 @@ public sealed class ProjectSettingsNames
     public const string PT_WORD_BREAK_REGEX = "WordBreakRegex";
 
     /// <summary>
+    /// The letters of the project's language as Paratext pairs them: each entry of the character
+    /// lines in its language settings (<c>ScrLanguage.CharacterLines</c>), split on
+    /// <c>ScrLanguage.defaultSeparator</c>. This is a computed, read-only setting — the character
+    /// lines are in the project's LDML file, not Settings.xml. Empty when the language defines its
+    /// sort order with ICU rules, which have no character lines.
+    /// </summary>
+    public const string PB_LETTER_PAIRS = "platformScripture.letterPairs";
+
+    /// <summary>
     /// Whether the project allows invisible characters (e.g. NBSP) to appear literally in USFM.
     /// When false (the default), Paratext replaces NBSP (U+00A0) with tilde (~) when writing USFM,
     /// so ~ in USFM represents a non-breaking space. When true, the actual invisible character is

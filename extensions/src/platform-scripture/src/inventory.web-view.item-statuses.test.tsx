@@ -128,10 +128,6 @@ vi.mock('./checks/inventories/repeated-words-inventory.component', () => ({
   REPEATED_WORDS_INVENTORY_STRING_KEYS: [],
   RepeatedWordsInventory: FakeInventory,
 }));
-vi.mock('./checks/inventories/marker-inventory.component', () => ({
-  MARKER_INVENTORY_STRING_KEYS: [],
-  MarkerInventory: FakeInventory,
-}));
 
 function renderInventory(webViewType: string) {
   // Import after the mocks: the web view assigns itself to global.webViewComponent
@@ -277,11 +273,6 @@ describe('the inventory web views that keep their statuses in project settings',
       'platformScripture.repeatedWordsInventory',
       'platformScripture.repeatableWords',
       'platformScripture.nonRepeatableWords',
-    ],
-    [
-      'platformScripture.markersInventory',
-      'platformScripture.validMarkers',
-      'platformScripture.invalidMarkers',
     ],
   ])(
     '%s reads %s and %s, and saves an approval to the first',

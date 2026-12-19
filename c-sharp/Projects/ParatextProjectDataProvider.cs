@@ -11,6 +11,7 @@ using Paranext.DataProvider.Projects.DigitalBibleLibrary;
 using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
 using Paratext.Data;
+using Paratext.Data.Languages;
 using Paratext.Data.ProjectComments;
 using Paratext.Data.ProjectSettingsAccess;
 using Paratext.Data.Users;
@@ -2100,6 +2101,17 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             };
         }
 
+        // The letters are read from the language's character lines, split as Paratext's
+        // LanguageCharacters splits them, not from the CharacterCategorizer, which keeps no pairs
+        // of multigraphs
+        if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
+            return scrText
+                .Language.CharacterLines.SelectMany(line =>
+                    line.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                )
+                .Select(entry => entry.Split(ScrLanguage.defaultSeparator))
+                .ToList();
+
         if (
             paratextSettingName == ProjectSettingsNames.PT_MODEL_TEXTS
             || paratextSettingName == ProjectSettingsNames.PT_REFERENCED_PROJECTS_AND_RESOURCES
@@ -2178,6 +2190,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR
             || settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE
             || settingName == ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID
+            || settingName == ProjectSettingsNames.PB_LETTER_PAIRS
         )
             throw new InvalidOperationException($"{settingName} is a read-only computed setting.");
 
