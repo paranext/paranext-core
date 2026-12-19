@@ -22,6 +22,15 @@ internal class LetterPairsSettingTests : PapiTestBase
     {
         await base.TestSetupAsync();
 
+        // SetProjectSetting asks ProjectSettingsService.isValid before writing; this one approves
+        await Client.RegisterRequestHandlerAsync(
+            "object:ProjectSettingsService.isValid",
+            new Func<string, object?, object?, object?, bool>(
+                (key, newValue, currentValue, allChanges) => true
+            ),
+            null
+        );
+
         _scrText = CreateDummyProject();
         ProjectDetails projectDetails = CreateProjectDetails(_scrText);
         ParatextProjects.FakeAddProject(projectDetails, _scrText);
@@ -79,17 +88,22 @@ internal class LetterPairsSettingTests : PapiTestBase
         Assert.That(GetLetterPairs(), Is.Empty);
     }
 
-    [Test]
-    public void SetProjectSetting_LetterPairs_IsRefused()
-    {
-        var ex = Assert.Throws<InvalidOperationException>(
-            () =>
-                _provider.SetProjectSetting(
-                    ProjectSettingsNames.PB_LETTER_PAIRS,
-                    new List<string[]>()
-                )
+    /// <summary>Saves the setting as the TypeScript side sends it</summary>
+    private bool SaveLetterPairs(string json) =>
+        _provider.SetProjectSetting(
+            ProjectSettingsNames.PB_LETTER_PAIRS,
+            JsonDocument.Parse(json).RootElement
         );
 
-        Assert.That(ex!.Message, Does.Contain(ProjectSettingsNames.PB_LETTER_PAIRS));
+    [Test]
+    public void SetProjectSetting_LetterPairs_ReadsBackTheSameEntriesInOrder()
+    {
+        _scrText.Language.CharacterStr = "a/A";
+        const string alphabet = """[["ch","Ch"],["b","B"],["ŋ"],["a","A"],["ʔ","Ɂ"]]""";
+
+        Assert.That(SaveLetterPairs(alphabet), Is.True);
+
+        Assert.That(GetLetterPairsJson(), Is.EqualTo(alphabet));
+        Assert.That(_scrText.Language.CharactersDefinedByIcuRules, Is.False);
     }
 }

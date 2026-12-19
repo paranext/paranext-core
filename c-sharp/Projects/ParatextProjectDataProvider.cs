@@ -2101,16 +2101,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             };
         }
 
-        // The letters are read from the language's character lines, split as Paratext's
-        // LanguageCharacters splits them, not from the CharacterCategorizer, which keeps no pairs
-        // of multigraphs
+        // The letters are read from the language's character lines
         if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
-            return scrText
-                .Language.CharacterLines.SelectMany(line =>
-                    line.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                )
-                .Select(entry => entry.Split(ScrLanguage.defaultSeparator))
-                .ToList();
+            return LetterPairs.Read(scrText.Language);
 
         if (
             paratextSettingName == ProjectSettingsNames.PT_MODEL_TEXTS
@@ -2190,7 +2183,6 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             || settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR
             || settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE
             || settingName == ProjectSettingsNames.PB_PARATEXT_BASE_PROJECT_ID
-            || settingName == ProjectSettingsNames.PB_LETTER_PAIRS
         )
             throw new InvalidOperationException($"{settingName} is a read-only computed setting.");
 
@@ -2298,6 +2290,24 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     try
                     {
                         scrText.Name = value!.ToString();
+                    }
+                    catch (Exception ex)
+                    {
+                        errorMessage = ex.Message;
+                    }
+                }
+            );
+        }
+        else if (settingName == ProjectSettingsNames.PB_LETTER_PAIRS)
+        {
+            List<string[]> entries = LetterPairs.Parse(value);
+            RunWithinLock(
+                WriteScope.EntireProject(scrText),
+                _ =>
+                {
+                    try
+                    {
+                        LetterPairs.Save(scrText, entries);
                     }
                     catch (Exception ex)
                     {
