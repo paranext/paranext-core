@@ -48,6 +48,14 @@ vi.mock('@papi/frontend/react', () => ({
     dataProviderState.isAvailable
       ? { setInventoryItemStatus: mockSetInventoryItemStatus }
       : undefined,
+  useLocalizedStrings: (keys: string[]) => [
+    Object.fromEntries(
+      keys.map((key) => [
+        key,
+        key === '%webView_inventory_statusNotSaved%' ? 'Not saved: "{item}". {reason}' : key,
+      ]),
+    ),
+  ],
 }));
 
 const SYNC_REFUSAL = 'Cannot change the project while it syncs (SR_EDIT_BLOCKED)';
@@ -177,14 +185,32 @@ describe('useInventoryItemStatuses', () => {
     expect(mockLogError).not.toHaveBeenCalled();
   });
 
-  it('logs a change that fails for another reason', async () => {
-    mockSetInventoryItemStatus.mockRejectedValue(new Error('The provider fell over'));
+  it('tells the user why a change was refused for another reason', async () => {
+    const refusal =
+      "Observers and users with no role on this project can't change an inventory item's status";
+    mockSetInventoryItemStatus.mockRejectedValue(new Error(refusal));
     const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
 
     await giveStatus(result.current, result.current, '#', 'approved');
 
-    expect(mockLogError).toHaveBeenCalledWith(expect.stringContaining('The provider fell over'));
-    expect(mockSendNotification).not.toHaveBeenCalled();
+    expect(mockSendNotification).toHaveBeenCalledTimes(1);
+    expect(mockSendNotification).toHaveBeenCalledWith({
+      message: `Not saved: "#". ${refusal}`,
+      severity: 'error',
+    });
+    expect(mockLogError).toHaveBeenCalledWith(expect.stringContaining(refusal));
+  });
+
+  it('tells the user a change failed when the refusal is a platform error', async () => {
+    mockSetInventoryItemStatus.mockRejectedValue(newPlatformError('The provider fell over'));
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    await giveStatus(result.current, result.current, '#', 'approved');
+
+    expect(mockSendNotification).toHaveBeenCalledWith({
+      message: 'Not saved: "#". The provider fell over',
+      severity: 'error',
+    });
   });
 
   it('reads nothing when it has no project', () => {

@@ -1,10 +1,19 @@
-import { logger } from '@papi/frontend';
-import { useData, useDataProvider } from '@papi/frontend/react';
-import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
+import papi, { logger } from '@papi/frontend';
+import { useData, useDataProvider, useLocalizedStrings } from '@papi/frontend/react';
+import {
+  formatReplacementString,
+  getErrorMessage,
+  isPlatformError,
+  resolveLocalizedString,
+} from 'platform-bible-utils';
 import type { InventoryItemStatus, InventoryItemStatusSelector } from 'platform-scripture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from '../sync-edit-blocked.util';
 import { useOnSyncWriteLockReleased } from './use-sync-write-lock-release';
+
+/** Tells the user that an item's status couldn't be saved, and why */
+const STATUS_NOT_SAVED_KEY = '%webView_inventory_statusNotSaved%';
+const STATUS_NOT_SAVED_KEYS = [STATUS_NOT_SAVED_KEY];
 
 const NO_STATUSES: InventoryItemStatus[] = [];
 
@@ -99,6 +108,12 @@ export function useInventoryItemStatuses(
     return { approvedItems: [...approved], unapprovedItems: [...unapproved] };
   }, [statuses, sentStatuses]);
 
+  const [localizedStrings] = useLocalizedStrings(STATUS_NOT_SAVED_KEYS);
+  const statusNotSavedTemplate = resolveLocalizedString(
+    localizedStrings[STATUS_NOT_SAVED_KEY],
+    'The status of "{item}" couldn\'t be saved. {reason}',
+  );
+
   /** Saves the status, and says whether it was saved */
   const saveStatus = useCallback(
     async (key: string, status: boolean | undefined) => {
@@ -111,12 +126,25 @@ export function useInventoryItemStatuses(
         return true;
       } catch (error) {
         // The write-gate refuses the change while an automatic Send/Receive syncs the project
-        if (isSyncEditBlockedError(error)) notifySyncEditBlocked();
-        else logger.error(`Error saving the status of "${key}": ${getErrorMessage(error)}`);
+        if (isSyncEditBlockedError(error)) {
+          notifySyncEditBlocked();
+          return false;
+        }
+        // Say why, so a user the project refuses (an Observer, say) knows the click can't take
+        const reason = getErrorMessage(error);
+        logger.error(`Error saving the status of "${key}": ${reason}`);
+        papi.notifications
+          .send({
+            message: formatReplacementString(statusNotSavedTemplate, { item: key, reason }),
+            severity: 'error',
+          })
+          .catch((e) =>
+            logger.warn(`Failed to send the status-not-saved notification: ${getErrorMessage(e)}`),
+          );
         return false;
       }
     },
-    [inventoryDataProvider, selector],
+    [inventoryDataProvider, selector, statusNotSavedTemplate],
   );
 
   // The last save queued for each item. One that has finished stays, already settled.

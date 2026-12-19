@@ -7,24 +7,32 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // The real Punctuation inventory reports both lists of one status change, which the web view must
 // save as one change. The other web view tests stand in a hand-written table for it.
 
-const { ITEMS, mockSetInventoryItemStatus, statusRead } = vi.hoisted(() => ({
+const { ITEMS, mockSetInventoryItemStatus, mockSendNotification, statusRead } = vi.hoisted(() => ({
+  mockSendNotification: vi.fn(async () => {}),
   statusRead: { isLoading: false },
   // Stable, as the real hook's state is: the web view resets its occurrences on every new list
   ITEMS: [
     { key: '.', count: 3 },
     { key: '#', count: 2 },
   ],
-  mockSetInventoryItemStatus: vi.fn(async () => true),
+  mockSetInventoryItemStatus: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true),
 }));
 
 vi.mock('@papi/frontend', () => ({
-  default: {},
+  default: { notifications: { send: mockSendNotification } },
   logger: { warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   network: { getNetworkEvent: vi.fn(() => () => () => true) },
 }));
 
 vi.mock('@papi/frontend/react', () => ({
-  useLocalizedStrings: (keys: string[]) => [Object.fromEntries(keys.map((key) => [key, key]))],
+  useLocalizedStrings: (keys: string[]) => [
+    Object.fromEntries(
+      keys.map((key) => [
+        key,
+        key === '%webView_inventory_statusNotSaved%' ? '"{item}" not saved. {reason}' : key,
+      ]),
+    ),
+  ],
   useProjectData: () => ({ MarkerNames: () => [[], vi.fn()] }),
   useProjectSetting: (_projectId: string | undefined, _key: string, defaultValue: string) => [
     defaultValue,
@@ -71,7 +79,9 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
-  mockSetInventoryItemStatus.mockClear();
+  mockSetInventoryItemStatus.mockReset();
+  mockSetInventoryItemStatus.mockResolvedValue(true);
+  mockSendNotification.mockClear();
   statusRead.isLoading = false;
   await import('./inventory.web-view');
 });
@@ -120,6 +130,21 @@ describe('the Punctuation inventory web view, with the real table', () => {
       { projectId: 'P1', inventoryId: 'Punctuation', key: '.' },
       false,
     );
+  });
+
+  it('tells an Observer why their change was refused', async () => {
+    const refusal =
+      "Observers and users with no role on this project can't change an inventory item's status";
+    mockSetInventoryItemStatus.mockRejectedValue(new Error(refusal));
+    renderPunctuationInventory();
+    const [, deny] = statusButtonsOf('.');
+
+    await act(async () => deny.click());
+
+    expect(mockSendNotification).toHaveBeenCalledWith({
+      message: `"." not saved. ${refusal}`,
+      severity: 'error',
+    });
   });
 
   it('has no status buttons to press while the statuses load', () => {
