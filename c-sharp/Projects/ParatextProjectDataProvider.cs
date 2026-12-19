@@ -2297,6 +2297,27 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                 }
             );
         }
+        else if (settingName == ProjectSettingsNames.PB_NUMBER_SETTINGS)
+        {
+            NumberSettings numberSettings = NumberSettings.Parse(value);
+            RunWithinLock(
+                WriteScope.EntireProject(scrText),
+                _ =>
+                {
+                    try
+                    {
+                        numberSettings.WriteTo(scrText.Settings);
+                        // We are notifying when we release our lock, so don't automatically
+                        // notify in `Save`
+                        scrText.Settings.Save(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        errorMessage = ex.Message;
+                    }
+                }
+            );
+        }
         else
         {
             RunWithinLock(

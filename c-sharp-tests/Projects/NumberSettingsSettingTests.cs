@@ -23,6 +23,14 @@ internal class NumberSettingsSettingTests : PapiTestBase
     {
         await base.TestSetupAsync();
 
+        await Client.RegisterRequestHandlerAsync(
+            "object:ProjectSettingsService.isValid",
+            new Func<string, object?, object?, object?, bool>(
+                (key, newValue, currentValue, allChanges) => true
+            ),
+            null
+        );
+
         _scrText = CreateDummyProject();
         ProjectDetails projectDetails = CreateProjectDetails(_scrText);
         ParatextProjects.FakeAddProject(projectDetails, _scrText);
@@ -46,6 +54,21 @@ internal class NumberSettingsSettingTests : PapiTestBase
             _provider.GetProjectSetting(ProjectSettingsNames.PB_NUMBER_SETTINGS),
             SerializationOptions.CreateSerializationOptions()
         );
+
+    /// <summary>Saves the setting as the TypeScript side sends it</summary>
+    private bool SaveNumberSettings(string json) =>
+        _provider.SetProjectSetting(
+            ProjectSettingsNames.PB_NUMBER_SETTINGS,
+            JsonDocument.Parse(json).RootElement
+        );
+
+    private Dictionary<string, string> StoredNumberSettings() =>
+        _scrText
+            .Settings.ParametersDictionary.Where(setting =>
+                setting.Key.StartsWith("Number", StringComparison.Ordinal)
+                || setting.Key == "HindiUrduNumberGrouping"
+            )
+            .ToDictionary();
 
     private static void AssertSameJson(JsonNode? actual, string expectedJson) =>
         Assert.That(
@@ -75,5 +98,155 @@ internal class NumberSettingsSettingTests : PapiTestBase
     public void GetProjectSetting_NothingStored_ReturnsParatextDefaultsNotReviewed()
     {
         AssertSameJson(ReadNumberSettings(), DefaultsNotReviewed);
+    }
+
+    // No field holds its default, so each one shows it was written
+    private const string EveryFieldChanged = """
+        {
+          "decimalPoint": ",",
+          "thousandsSeparator": ".",
+          "grouping": "indian",
+          "initialPunctuation": "(",
+          "medialPunctuation": ":",
+          "finalPunctuation": ")!",
+          "spaceBefore": " ",
+          "spaceAfter": " ",
+          "ordinalType": "prefix",
+          "ordinals": "no n",
+          "haveBeenReviewed": true
+        }
+        """;
+
+    [Test]
+    public void SetProjectSetting_EveryFieldChanged_ReadsBackAsSaved()
+    {
+        Assert.That(SaveNumberSettings(EveryFieldChanged), Is.True);
+
+        AssertSameJson(ReadNumberSettings(), EveryFieldChanged);
+    }
+
+    [Test]
+    public void SetProjectSetting_EveryFieldChanged_StoresEachUnderItsParatextName()
+    {
+        SaveNumberSettings(EveryFieldChanged);
+
+        Assert.That(
+            StoredNumberSettings(),
+            Is.EquivalentTo(
+                new Dictionary<string, string>
+                {
+                    ["NumberDecimalPoint"] = ",",
+                    ["NumberThousandsSeparator"] = ".",
+                    ["HindiUrduNumberGrouping"] = "T",
+                    ["NumberInitialPunctuation"] = "(",
+                    ["NumberMedialPunctuation"] = ":",
+                    ["NumberFinalPunctuation"] = ")!",
+                    ["NumberSpacing"] = "bothRequired",
+                    ["NumberSpaceBeforeChar"] = " ",
+                    ["NumberSpaceAfterChar"] = " ",
+                    ["NumberOrdinalType"] = "prefix",
+                    ["NumberOrdinals"] = "no n",
+                    ["NumberSettingsHaveBeenReviewed"] = "T",
+                }
+            )
+        );
+    }
+
+    private static string With(string json, string field, JsonNode value)
+    {
+        JsonNode settings = JsonNode.Parse(json)!;
+        settings[field] = value;
+        return settings.ToJsonString();
+    }
+
+    // The four fields whose default Paratext applies only until the settings are reviewed, each
+    // with that default
+    private static readonly object[] FieldsDefaultedUntilReviewed =
+    [
+        new object[] { "initialPunctuation", "-+\"({<[$" },
+        new object[] { "medialPunctuation", "-/" },
+        new object[] { "finalPunctuation", ")}\">.!?:],;" },
+        new object[] { "ordinals", "st nd rd th" },
+    ];
+
+    [TestCaseSource(nameof(FieldsDefaultedUntilReviewed))]
+    public void SetProjectSetting_FieldClearedAndReviewed_ReadsEmpty(string field, string _)
+    {
+        SaveNumberSettings(
+            With(With(DefaultsNotReviewed, field, ""), "haveBeenReviewed", true)
+        );
+
+        var read = ReadNumberSettings()!;
+        Assert.That(read[field]!.GetValue<string>(), Is.Empty);
+        Assert.That(read["haveBeenReviewed"]!.GetValue<bool>(), Is.True);
+    }
+
+    [TestCaseSource(nameof(FieldsDefaultedUntilReviewed))]
+    public void SetProjectSetting_ReadSavedAsNotReviewed_ReadsTheClearedFieldAsParatextDefault(
+        string field,
+        string paratextDefault
+    )
+    {
+        SaveNumberSettings(
+            With(With(DefaultsNotReviewed, field, ""), "haveBeenReviewed", true)
+        );
+
+        SaveNumberSettings(With(ReadNumberSettings()!.ToJsonString(), "haveBeenReviewed", false));
+
+        var read = ReadNumberSettings()!;
+        Assert.That(read[field]!.GetValue<string>(), Is.EqualTo(paratextDefault));
+        Assert.That(read["haveBeenReviewed"]!.GetValue<bool>(), Is.False);
+    }
+
+    [Test]
+    public void SetProjectSetting_NoThousandsSeparatorNotReviewed_ReadsEmpty()
+    {
+        SaveNumberSettings(With(DefaultsNotReviewed, "thousandsSeparator", ""));
+
+        Assert.That(ReadNumberSettings()!["thousandsSeparator"]!.GetValue<string>(), Is.Empty);
+    }
+
+    /// <summary><see cref="EveryFieldChanged"/> with other spaces</summary>
+    private static string WithSpaces(string spaceBefore, string spaceAfter)
+    {
+        JsonNode settings = JsonNode.Parse(EveryFieldChanged)!;
+        settings["spaceBefore"] = spaceBefore;
+        settings["spaceAfter"] = spaceAfter;
+        return settings.ToJsonString();
+    }
+
+    // Each case starts from a save that stored both space characters, so a key that should go is
+    // seen to go
+    [TestCase("any", "any", "bothRequired", null, null)]
+    [TestCase("notAllowed", "any", "notBefore", null, null)]
+    [TestCase("　", "notAllowed", "notAfter", "　", null)]
+    [TestCase("notAllowed", " ", "notBefore", null, " ")]
+    [TestCase("notAllowed", "notAllowed", "notRequired", null, null)]
+    public void SetProjectSetting_Spaces_StoreWhichSidesNeedOneAndOnlyTheCharactersChosen(
+        string spaceBefore,
+        string spaceAfter,
+        string storedSpacing,
+        string? storedSpaceBeforeCharacter,
+        string? storedSpaceAfterCharacter
+    )
+    {
+        SaveNumberSettings(EveryFieldChanged);
+
+        SaveNumberSettings(WithSpaces(spaceBefore, spaceAfter));
+
+        var stored = StoredNumberSettings();
+        Assert.Multiple(() =>
+        {
+            Assert.That(stored["NumberSpacing"], Is.EqualTo(storedSpacing));
+            Assert.That(
+                stored.GetValueOrDefault("NumberSpaceBeforeChar"),
+                Is.EqualTo(storedSpaceBeforeCharacter)
+            );
+            Assert.That(
+                stored.GetValueOrDefault("NumberSpaceAfterChar"),
+                Is.EqualTo(storedSpaceAfterCharacter)
+            );
+            AssertSameJson(ReadNumberSettings(), WithSpaces(spaceBefore, spaceAfter));
+        });
     }
 }

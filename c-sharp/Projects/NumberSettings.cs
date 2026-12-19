@@ -1,3 +1,4 @@
+using Paranext.DataProvider.JsonUtils;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
 
@@ -79,6 +80,50 @@ public sealed record NumberSettings
             HaveBeenReviewed = settings.NumberSettingsHaveBeenReviewed,
         };
     }
+
+    /// <summary>The Number settings a caller sent, as the JSON of the setting's value</summary>
+    public static NumberSettings Parse(object? value) =>
+        value?.ToString()?.DeserializeFromJson<NumberSettings>()
+        ?? throw new InvalidDataException("Number settings must not be null");
+
+    /// <summary>
+    /// Writes every field through Paratext's typed project settings, in memory: the caller saves.
+    /// </summary>
+    public void WriteTo(ProjectSettings settings)
+    {
+        bool isSpaceRequiredBefore = SpaceBefore != SpaceNotAllowed;
+        bool isSpaceRequiredAfter = SpaceAfter != SpaceNotAllowed;
+
+        settings.NumberDecimalPoint = DecimalPoint[0];
+        settings.NumberThousandsSeparator = ThousandsSeparator;
+        settings.HindiUrduNumberGrouping = Grouping == "indian";
+        settings.NumberInitialPunctuation = StoredOrDefaulted(InitialPunctuation);
+        settings.NumberMedialPunctuation = StoredOrDefaulted(MedialPunctuation);
+        settings.NumberFinalPunctuation = StoredOrDefaulted(FinalPunctuation);
+        settings.NumberSpacing = (isSpaceRequiredBefore, isSpaceRequiredAfter) switch
+        {
+            (true, true) => NumberSpacingType.bothRequired,
+            (false, true) => NumberSpacingType.notBefore,
+            (true, false) => NumberSpacingType.notAfter,
+            (false, false) => NumberSpacingType.notRequired,
+        };
+        settings.NumberSpaceBeforeChar = SpaceCharacter(SpaceBefore);
+        settings.NumberSpaceAfterChar = SpaceCharacter(SpaceAfter);
+        settings.NumberOrdinalType = Enum.Parse<NumberOrdinalType>(OrdinalType);
+        settings.NumberOrdinals = StoredOrDefaulted(Ordinals);
+        settings.NumberSettingsHaveBeenReviewed = HaveBeenReviewed;
+    }
+
+    /// <summary>
+    /// A field Paratext defaults only until the settings are reviewed is left unstored when empty.
+    /// Paratext then reads it as empty once the settings are reviewed and as its default before. A
+    /// stored empty value would read as empty either way.
+    /// </summary>
+    private static string? StoredOrDefaulted(string value) => value == "" ? null : value;
+
+    /// <summary>The space character required on a side, or null where none is chosen</summary>
+    private static string? SpaceCharacter(string space) =>
+        space is SpaceNotAllowed or AnySpace ? null : space;
 
     private static string WithoutSpaces(string marks) => marks.Replace(" ", "");
 
