@@ -17,9 +17,9 @@ function getStatus(lists: StatusLists, key: string): boolean | undefined {
 }
 
 /**
- * The statuses of an inventory's items, read and saved through the inventory data provider, which
- * keeps them in the project's checking settings under Paratext 9's names. Those are the lists the
- * inventory's check reads.
+ * === NEW IN PT10 === The statuses of an inventory's items, read and saved through the inventory
+ * data provider, which keeps them in the project's checking settings under Paratext 9's names.
+ * Those are the lists the inventory's check reads.
  *
  * The change callbacks take the whole new list, as the Inventory component reports them. One status
  * change reports both lists in turn, so the changes are gathered and each item whose status changed
