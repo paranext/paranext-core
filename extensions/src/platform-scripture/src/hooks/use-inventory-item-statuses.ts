@@ -113,7 +113,7 @@ export function useInventoryItemStatuses(
     [inventoryDataProvider, selector],
   );
 
-  // The last save queued for each item
+  // The last save queued for each item. One that has finished stays, already settled.
   const lastSaves = useRef(new Map<string, Promise<void>>());
 
   const sendStatus = useCallback(
@@ -123,7 +123,6 @@ export function useInventoryItemStatuses(
       const save = (async () => {
         await lastSaves.current.get(key);
         const isSaved = await saveStatus(key, status);
-        if (lastSaves.current.get(key) === save) lastSaves.current.delete(key);
         setSentStatuses((sentNow) => {
           // A later change of the item replaced this one
           if (sentNow.get(key) !== sent) return sentNow;
