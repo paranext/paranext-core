@@ -10609,8 +10609,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - A Study Bible Additions project's save is refused. ParatextData builds its quotation
     information from the base project's settings, so rules saved there would change neither the
     Quotations run nor the setup status, and later reads would show rules that aren't in effect.
-    Core already treats Study Bible Additions specially for Quotation types
-    (`CheckSetupStatusLookup`).
+    Get reads such a project's rules from its base project too (`ScrText.SettingsScrText`), so a
+    key the project stores itself doesn't show rules its check doesn't use. Core already treats
+    Study Bible Additions specially for Quotation types (`CheckSetupStatusLookup`).
   - An auxiliary resource reads any quotation setting it doesn't store from its base project
     (`ProjectSettings.DelegatedText`), but its Quotations check uses its own settings, so its save
     is allowed. A save stores every mark, continuing mark and option, `ContinueAt` and the

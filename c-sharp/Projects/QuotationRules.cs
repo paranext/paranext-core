@@ -35,10 +35,13 @@ public sealed record QuotationRules
     /// <summary>Whether the rules apply in footnote citations</summary>
     public required bool ApplyInFootnoteCitations { get; init; }
 
-    /// <summary>Reads the project's Quotation rules</summary>
+    /// <summary>
+    /// Reads the project's Quotation rules: for a Study Bible Additions project, its base
+    /// project's, which are the ones its Quotations check uses
+    /// </summary>
     public static QuotationRules FromScrText(ScrText scrText)
     {
-        ProjectSettings settings = scrText.Settings;
+        ProjectSettings settings = scrText.SettingsScrText.Settings;
         QuoteMarks quotes = settings.Quotes;
         return new QuotationRules
         {

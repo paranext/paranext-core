@@ -5,6 +5,7 @@ using Paranext.DataProvider.Checks;
 using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
+using Paratext.Data;
 using Paratext.Data.Checking;
 using Paratext.Data.ProjectSettingsAccess;
 
@@ -67,26 +68,30 @@ internal class QuotationRulesSettingTests : PapiTestBase
         };
 
     /// <summary>Stores a value under a Settings.xml key as Paratext 9 left it</summary>
-    private void Store(string key, string value) =>
-        _scrText.Settings.ParametersDictionary[key] = value;
+    private void Store(string key, string value) => Store(_scrText, key, value);
+
+    private static void Store(ScrText project, string key, string value) =>
+        project.Settings.ParametersDictionary[key] = value;
 
     private string? Stored(string key) =>
         _scrText.Settings.ParametersDictionary.TryGetValue(key, out string? value) ? value : null;
 
     /// <summary>The usual English rules, as Paratext 9 stores them</summary>
-    private void StoreUsualEnglishRules()
+    private void StoreUsualEnglishRules() => StoreUsualEnglishRules(_scrText);
+
+    private static void StoreUsualEnglishRules(ScrText project)
     {
-        Store("Quotes", "“ ”");
-        Store("InnerQuotes", "‘ ’");
-        Store("InnerInnerQuotes", "“ ”");
-        Store("Continuer", "“");
-        Store("ContinueQuotes", "Yes");
-        Store("InnerContinuer", "‘");
-        Store("ContinueInnerQuotes", "Yes");
-        Store("InnerInnerContinuer", "“");
-        Store("VerboseQuotes", "No");
-        Store("QuoteClosesAllQuoteLevels", "No");
-        Store("ContinueAt", "p p/q1 b/q1");
+        Store(project, "Quotes", "“ ”");
+        Store(project, "InnerQuotes", "‘ ’");
+        Store(project, "InnerInnerQuotes", "“ ”");
+        Store(project, "Continuer", "“");
+        Store(project, "ContinueQuotes", "Yes");
+        Store(project, "InnerContinuer", "‘");
+        Store(project, "ContinueInnerQuotes", "Yes");
+        Store(project, "InnerInnerContinuer", "“");
+        Store(project, "VerboseQuotes", "No");
+        Store(project, "QuoteClosesAllQuoteLevels", "No");
+        Store(project, "ContinueAt", "p p/q1 b/q1");
     }
 
     private QuotationRules GetRules() =>
@@ -250,6 +255,26 @@ internal class QuotationRulesSettingTests : PapiTestBase
                 }
             )
         );
+    }
+
+    /// <summary>
+    /// A Study Bible Additions project's Quotations check uses its base project's rules, so those are
+    /// what it reads, even where it stores a key of its own
+    /// </summary>
+    [Test]
+    public void Get_StudyBibleAdditionsProject_ReadsItsBaseProjectsRules()
+    {
+        using DummyScrText baseScrText = CreateDummyProject();
+        StoreUsualEnglishRules(baseScrText);
+        ParatextProjects.FakeAddProject(CreateProjectDetails(baseScrText), baseScrText);
+        _scrText.Settings.TranslationInfo = new TranslationInformation(
+            ProjectType.StudyBibleAdditions,
+            baseScrText
+        );
+        Store("Quotes", "« »");
+        Store("ContinueAt", "p");
+
+        AssertSameRules(GetRules(), UsualEnglishRules);
     }
 
     [Test]

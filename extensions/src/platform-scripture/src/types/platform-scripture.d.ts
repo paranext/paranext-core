@@ -3872,8 +3872,9 @@ declare module 'papi-shared-types' {
      * Paratext's typed project settings, under Paratext 9's keys such as `Quotes`, `Continuer` and
      * `ContinueAt`.
      *
-     * Reading gives the rules in effect. Under `recommended`, `quotationTypes.expected` and
-     * `quotationTypes.unexpected` are the types Paratext works out, not lists the project stores.
+     * Reading gives the rules in effect: for a Study Bible Additions project, its base project's.
+     * Under `recommended`, `quotationTypes.expected` and `quotationTypes.unexpected` are the types
+     * Paratext works out, not lists the project stores.
      *
      * Setting takes the whole object and writes every part in one save of Settings.xml, with one
      * setting update. The project stores an empty first level as `none`, meaning quotation marks
