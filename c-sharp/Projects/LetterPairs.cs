@@ -96,6 +96,7 @@ internal static class LetterPairs
             .ToHashSet();
 
         language.CharacterStr = characterStr;
+        // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
         language.Save(scrText);
 
         if (lettersTakenOut.Count == 0)
@@ -105,13 +106,14 @@ internal static class LetterPairs
             if (!scrText.Settings.ParametersDictionary.TryGetValue(listName, out string? list))
                 continue;
             // Items are separated by single spaces; a leading space is the space character itself
+            // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
             scrText.Settings.SetSetting(
                 listName,
                 string.Join(' ', list.Split(' ').Where(item => !lettersTakenOut.Contains(item)))
             );
         }
-        // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate.
-        // The caller notifies when it releases its lock.
+        // The caller notifies when it releases its lock
+        // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
         scrText.Settings.Save(false);
     }
 
