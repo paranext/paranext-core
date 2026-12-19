@@ -1,8 +1,8 @@
 # ParatextData reads this file from AutoReplace/ in the application's folder. The Quotations
 # check looks up each whitespace character it reports here to name it, and fails the whole run
-# if the file is missing (paranext/paratext-assistant-server#699).
+# if the file is missing.
 #
-# No entries yet: a character not listed here is named by its code point, such as
+# No entries: a character not listed here is named by its code point, such as
 # "U+00A0 (Other whitespace or invisible character)".
 #
 # Format: one "pattern --> replacement" entry per line; "#" starts a comment; \uXXXX gives a
