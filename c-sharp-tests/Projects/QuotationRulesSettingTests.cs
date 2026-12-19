@@ -1,0 +1,595 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Paranext.DataProvider.Checks;
+using Paranext.DataProvider.Projects;
+using Paranext.DataProvider.Projects.SendReceive;
+using Paranext.DataProvider.Services;
+using Paratext.Data.Checking;
+using Paratext.Data.ProjectSettingsAccess;
+
+namespace TestParanextDataProvider.Projects;
+
+/// <summary>
+/// The <c>platformScripture.quotationRules</c> project setting: one object read from and written
+/// to the project's Quotation rules through Paratext's typed project settings.
+/// </summary>
+[ExcludeFromCodeCoverage]
+[TestFixture]
+internal class QuotationRulesSettingTests : PapiTestBase
+{
+    private DummyScrText _scrText = null!;
+    private string _projectId = null!;
+    private DummyParatextProjectDataProvider _provider = null!;
+
+    [SetUp]
+    public override async Task TestSetupAsync()
+    {
+        await base.TestSetupAsync();
+        SendReceiveWriteLock.ResetForTests();
+
+        // SetProjectSetting asks the settings service whether a value is valid before writing it
+        await Client.RegisterRequestHandlerAsync(
+            "object:ProjectSettingsService.isValid",
+            new Func<string, object?, object?, object?, bool>(
+                (key, newValue, currentValue, allChanges) => true
+            ),
+            null
+        );
+
+        _scrText = CreateDummyProject();
+        ProjectDetails projectDetails = CreateProjectDetails(_scrText);
+        _projectId = projectDetails.Metadata.Id;
+        ParatextProjects.FakeAddProject(projectDetails, _scrText);
+        _provider = new DummyParatextProjectDataProvider(
+            "quotationRulesProject",
+            Client,
+            projectDetails,
+            ParatextProjects
+        );
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        SendReceiveWriteLock.ResetForTests();
+        _scrText?.Dispose();
+    }
+
+    #region Helpers
+
+    private static QuotationLevel Level(string open, string continuer, string close) =>
+        new()
+        {
+            Open = open,
+            Continuer = continuer,
+            Close = close,
+        };
+
+    /// <summary>Stores a value under a Settings.xml key as Paratext 9 left it</summary>
+    private void Store(string key, string value) =>
+        _scrText.Settings.ParametersDictionary[key] = value;
+
+    private string? Stored(string key) =>
+        _scrText.Settings.ParametersDictionary.TryGetValue(key, out string? value) ? value : null;
+
+    /// <summary>The usual English rules, as Paratext 9 stores them</summary>
+    private void StoreUsualEnglishRules()
+    {
+        Store("Quotes", "“ ”");
+        Store("InnerQuotes", "‘ ’");
+        Store("InnerInnerQuotes", "“ ”");
+        Store("Continuer", "“");
+        Store("ContinueQuotes", "Yes");
+        Store("InnerContinuer", "‘");
+        Store("ContinueInnerQuotes", "Yes");
+        Store("InnerInnerContinuer", "“");
+        Store("VerboseQuotes", "No");
+        Store("QuoteClosesAllQuoteLevels", "No");
+        Store("ContinueAt", "p p/q1 b/q1");
+    }
+
+    private QuotationRules GetRules() =>
+        (QuotationRules)_provider.GetProjectSetting(ProjectSettingsNames.PB_QUOTATION_RULES)!;
+
+    /// <summary>Saves the rules as the extensions send them, as JSON</summary>
+    private void SaveRules(QuotationRules rules) =>
+        _provider.SetProjectSetting(
+            ProjectSettingsNames.PB_QUOTATION_RULES,
+            JsonSerializer.SerializeToElement(rules, WireSerializerOptions())
+        );
+
+    private void SaveRules(string json) =>
+        _provider.SetProjectSetting(ProjectSettingsNames.PB_QUOTATION_RULES, json);
+
+    /// <summary>Everything the project stores, by Settings.xml key</summary>
+    private Dictionary<string, string> StoredSettings() =>
+        new(_scrText.Settings.ParametersDictionary);
+
+    // The types Paratext works out under Recommended
+    private static readonly string[] RecommendedExpectedTypes =
+    [
+        "Normal",
+        "ImplicitWithPotentialSelfQuote",
+        "Quotation",
+    ];
+    private static readonly string[] RecommendedUnexpectedTypes = ["Hypothetical", "Implicit"];
+
+    private static readonly QuotationRules UsualEnglishRules =
+        new()
+        {
+            Levels = [Level("“", "“", "”"), Level("‘", "‘", "’"), Level("“", "“", "”")],
+            ContinueAt = "p p/q1 b/q1",
+            ClosesAllLevels = false,
+            ListAllMarksNearErrors = false,
+            Spaces = new QuotationSpaces(),
+            QuotationTypes = new QuotationTypeSettings
+            {
+                Option = QuotationTypesSettingsOption.Recommended,
+                CheckEnabled = false,
+                Expected = RecommendedExpectedTypes,
+                Unexpected = RecommendedUnexpectedTypes,
+            },
+            ApplyInFootnoteCitations = true,
+        };
+
+    /// <summary>Asserts that two rules hold the same values, lists compared item by item</summary>
+    private static void AssertSameRules(QuotationRules actual, QuotationRules expected) =>
+        Assert.That(
+            JsonSerializer.Serialize(actual, WireSerializerOptions()),
+            Is.EqualTo(JsonSerializer.Serialize(expected, WireSerializerOptions()))
+        );
+
+    private CheckSetupState QuotationsSetupStatus() =>
+        new CheckRunner(
+            Client,
+            new InventoryDataProvider(Client, ParatextProjects)
+        ).LookUpCheckSetupStatus(CheckType.Quotation.InternalValue, _projectId);
+
+    #endregion
+
+    #region Get
+
+    [Test]
+    public void Get_UsualEnglishRules_ReturnsTheLevelsContinueAtAndOptionsAsStored()
+    {
+        StoreUsualEnglishRules();
+
+        QuotationRules rules = GetRules();
+
+        Assert.That(
+            rules.Levels,
+            Is.EqualTo(new[] { Level("“", "“", "”"), Level("‘", "‘", "’"), Level("“", "“", "”") })
+        );
+        Assert.That(rules.ContinueAt, Is.EqualTo("p p/q1 b/q1"));
+        Assert.That(rules.ClosesAllLevels, Is.False);
+        Assert.That(rules.ListAllMarksNearErrors, Is.False);
+        // Paratext applies the rules in footnote citations unless the project says otherwise
+        Assert.That(rules.ApplyInFootnoteCitations, Is.True);
+    }
+
+    [Test]
+    public void Get_OptionsTurnedTheOtherWay_ReturnsThemAsStored()
+    {
+        StoreUsualEnglishRules();
+        Store("VerboseQuotes", "Yes");
+        Store("ApplyQuoteRulesInFootnoteCitations", "F");
+
+        QuotationRules rules = GetRules();
+
+        Assert.That(rules.ClosesAllLevels, Is.False);
+        Assert.That(rules.ListAllMarksNearErrors, Is.True);
+        Assert.That(rules.ApplyInFootnoteCitations, Is.False);
+
+        Store("QuoteClosesAllQuoteLevels", "Yes");
+        Assert.That(GetRules().ClosesAllLevels, Is.True);
+    }
+
+    [Test]
+    public void Get_QuotationMarksNotUsed_ReadsAnEmptyFirstLevel()
+    {
+        StoreUsualEnglishRules();
+        Store("Quotes", "none");
+
+        QuotationRules rules = GetRules();
+
+        Assert.That(rules.Levels[0].Open, Is.Empty);
+        Assert.That(rules.Levels[0].Close, Is.Empty);
+        // The other levels read as stored
+        Assert.That(rules.Levels[1], Is.EqualTo(Level("‘", "‘", "’")));
+    }
+
+    [Test]
+    public void Get_MarksWithAlternates_ReadsEachAlternateAfterABar()
+    {
+        StoreUsualEnglishRules();
+        Store("Quotes", "“|« ”|»");
+        Store("Continuer", "“|«");
+
+        QuotationRules rules = GetRules();
+
+        Assert.That(rules.Levels[0], Is.EqualTo(Level("“|«", "“|«", "”|»")));
+    }
+
+    [Test]
+    public void Get_NoRulesStored_ReadsEmptyLevelsAndRecommendedTypes()
+    {
+        QuotationRules rules = GetRules();
+
+        Assert.That(
+            rules.Levels,
+            Is.EqualTo(new[] { Level("", "", ""), Level("", "", ""), Level("", "", "") })
+        );
+        Assert.That(rules.ContinueAt, Is.Empty);
+        Assert.That(rules.Spaces, Is.EqualTo(new QuotationSpaces()));
+        Assert.That(
+            rules.QuotationTypes.Option,
+            Is.EqualTo(QuotationTypesSettingsOption.Recommended)
+        );
+        Assert.That(rules.QuotationTypes.CheckEnabled, Is.False);
+    }
+
+    [Test]
+    public void Get_SpacesStored_ReadsThemAsStored()
+    {
+        StoreUsualEnglishRules();
+        Store("QuoteFirstLevelSpace", "U+00A0");
+        Store("QuoteSecondLevelSpace", "ANY");
+        Store("QuoteThirdLevelSpace", "");
+
+        QuotationRules rules = GetRules();
+
+        Assert.That(
+            rules.Spaces,
+            Is.EqualTo(
+                new QuotationSpaces
+                {
+                    FirstLevel = "U+00A0",
+                    SecondLevel = "ANY",
+                    ThirdLevel = "",
+                }
+            )
+        );
+    }
+
+    [Test]
+    public void Get_OnTheWire_UsesTheNamesTheExtensionsRead()
+    {
+        StoreUsualEnglishRules();
+        Store("QuoteFirstLevelSpace", "U+00A0");
+
+        JsonNode wire = JsonNode.Parse(
+            JsonSerializer.Serialize(GetRules(), WireSerializerOptions())
+        )!;
+
+        JsonNode expected = JsonNode.Parse(
+            """{"levels":[{"open":"“","continuer":"“","close":"”"},{"open":"‘","continuer":"‘","close":"’"},{"open":"“","continuer":"“","close":"”"}],"continueAt":"p p/q1 b/q1","closesAllLevels":false,"listAllMarksNearErrors":false,"spaces":{"firstLevel":"U+00A0"},"quotationTypes":{"option":"recommended","checkEnabled":false,"expected":["Normal","ImplicitWithPotentialSelfQuote","Quotation"],"unexpected":["Hypothetical","Implicit"]},"applyInFootnoteCitations":true}"""
+        )!;
+        Assert.That(JsonNode.DeepEquals(wire, expected), Is.True, wire.ToJsonString());
+    }
+
+    /// <summary>
+    /// The default projectSettings.json registers is used only where no Paratext project answers,
+    /// so it must be what a Paratext project with nothing stored reads
+    /// </summary>
+    [Test]
+    public void PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads()
+    {
+        string relativePath = Path.Combine(
+            "extensions",
+            "src",
+            "platform-scripture",
+            "contributions",
+            "projectSettings.json"
+        );
+        DirectoryInfo? repoRoot = new(AppContext.BaseDirectory);
+        while (repoRoot != null && !File.Exists(Path.Combine(repoRoot.FullName, relativePath)))
+            repoRoot = repoRoot.Parent;
+        Assert.That(repoRoot, Is.Not.Null, $"{relativePath} not found above the test assembly");
+        JsonNode contribution = JsonNode.Parse(
+            File.ReadAllText(Path.Combine(repoRoot!.FullName, relativePath))
+        )!;
+
+        JsonNode registeredDefault = contribution
+            .AsArray()
+            .Select(group => group?["properties"]?[ProjectSettingsNames.PB_QUOTATION_RULES])
+            .Single(setting => setting != null)!["default"]!;
+
+        Assert.That(
+            JsonNode.DeepEquals(
+                registeredDefault,
+                JsonSerializer.SerializeToNode(GetRules(), WireSerializerOptions())
+            ),
+            Is.True,
+            registeredDefault.ToJsonString()
+        );
+    }
+
+    #endregion
+
+    #region Set
+
+    [Test]
+    public void Set_EveryPartChanged_ReadsBackAsSaved()
+    {
+        StoreUsualEnglishRules();
+        var saved = new QuotationRules
+        {
+            Levels = [Level("«", "»", "»"), Level("‹", "", "›"), Level("“", "", "”")],
+            ContinueAt = "p q1",
+            ClosesAllLevels = true,
+            ListAllMarksNearErrors = true,
+            Spaces = new QuotationSpaces
+            {
+                FirstLevel = "U+202F",
+                SecondLevel = "ANY",
+                ThirdLevel = "",
+            },
+            QuotationTypes = new QuotationTypeSettings
+            {
+                Option = QuotationTypesSettingsOption.Custom,
+                CheckEnabled = true,
+                Expected = ["Normal", "Quotation"],
+                Unexpected = ["Hypothetical"],
+            },
+            ApplyInFootnoteCitations = false,
+        };
+
+        SaveRules(saved);
+
+        AssertSameRules(GetRules(), saved);
+    }
+
+    [Test]
+    public void Set_EveryPartChanged_StoresEachUnderParatextsKey()
+    {
+        StoreUsualEnglishRules();
+
+        SaveRules(
+            UsualEnglishRules with
+            {
+                Levels = [Level("«", "»", "»"), Level("‹", "", "›"), Level("", "", "")],
+                ContinueAt = "p q1",
+                ClosesAllLevels = true,
+                Spaces = new QuotationSpaces { FirstLevel = "U+202F" },
+                ApplyInFootnoteCitations = false,
+            }
+        );
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Stored("Quotes"), Is.EqualTo("« »"));
+            Assert.That(Stored("InnerQuotes"), Is.EqualTo("‹ ›"));
+            Assert.That(Stored("InnerInnerQuotes"), Is.Empty);
+            Assert.That(Stored("Continuer"), Is.EqualTo("»"));
+            Assert.That(Stored("ContinueQuotes"), Is.EqualTo("Yes"));
+            Assert.That(Stored("InnerContinuer"), Is.Empty);
+            // Paratext keeps whether quotes continue in step with the continuing marks
+            Assert.That(Stored("ContinueInnerQuotes"), Is.EqualTo("No"));
+            Assert.That(Stored("InnerInnerContinuer"), Is.Empty);
+            Assert.That(Stored("ContinueAt"), Is.EqualTo("p q1"));
+            Assert.That(Stored("QuoteClosesAllQuoteLevels"), Is.EqualTo("Yes"));
+            Assert.That(Stored("VerboseQuotes"), Is.EqualTo("No"));
+            Assert.That(Stored("QuoteFirstLevelSpace"), Is.EqualTo("U+202F"));
+            Assert.That(Stored("ApplyQuoteRulesInFootnoteCitations"), Is.EqualTo("F"));
+        });
+    }
+
+    [Test]
+    public void Set_NoSpaceGivenForALevel_StoresNoneForIt()
+    {
+        StoreUsualEnglishRules();
+        Store("QuoteSecondLevelSpace", "U+00A0");
+
+        SaveRules(UsualEnglishRules);
+
+        Assert.That(Stored("QuoteSecondLevelSpace"), Is.Null);
+        Assert.That(GetRules().Spaces, Is.EqualTo(new QuotationSpaces()));
+    }
+
+    [Test]
+    public void Set_FirstLevelEmpty_StoresNoneAndTheQuotationsCheckSaysQuotationMarksAreNotUsed()
+    {
+        StoreUsualEnglishRules();
+        // The positive control: the stored rules are ready to check with
+        Assert.That(QuotationsSetupStatus().Status, Is.EqualTo(CheckSetupStatus.Ready));
+
+        SaveRules(
+            UsualEnglishRules with
+            {
+                Levels =
+                [
+                    Level("", "", ""),
+                    UsualEnglishRules.Levels[1],
+                    UsualEnglishRules.Levels[2],
+                ],
+            }
+        );
+
+        Assert.That(Stored("Quotes"), Is.EqualTo("none"));
+        Assert.That(GetRules().Levels[0], Is.EqualTo(Level("", "", "")));
+        Assert.That(
+            QuotationsSetupStatus(),
+            Is.EqualTo(
+                new CheckSetupState(
+                    CheckSetupStatus.NotApplicable,
+                    CheckSetupStatus.QuotationMarksNotUsedReason
+                )
+            )
+        );
+    }
+
+    [Test]
+    public void Set_MarksWithAlternates_StoresThemAsParatextDoesAndReadsThemBack()
+    {
+        StoreUsualEnglishRules();
+        QuotationLevel withAlternates = Level("“|«", "“|«", "”|»");
+
+        SaveRules(
+            UsualEnglishRules with
+            {
+                Levels = [withAlternates, UsualEnglishRules.Levels[1], UsualEnglishRules.Levels[2]],
+            }
+        );
+
+        Assert.That(Stored("Quotes"), Is.EqualTo("“|« ”|»"));
+        Assert.That(Stored("Continuer"), Is.EqualTo("“|«"));
+        Assert.That(GetRules().Levels[0], Is.EqualTo(withAlternates));
+    }
+
+    [Test]
+    public void Set_Recommended_StoresNoTypesAndStillReadsTheRecommendedTypes()
+    {
+        StoreUsualEnglishRules();
+        Store("QuotationTypesOption", "Custom");
+        Store("ExpectedQuoteTypes", "Normal");
+        Store("UnexpectedQuoteTypes", "Quotation");
+
+        SaveRules(
+            UsualEnglishRules with
+            {
+                QuotationTypes = new QuotationTypeSettings
+                {
+                    Option = QuotationTypesSettingsOption.Recommended,
+                    CheckEnabled = true,
+                    Expected = ["Hypothetical"],
+                    Unexpected = ["Normal"],
+                },
+            }
+        );
+
+        Assert.That(Stored("QuotationTypesOption"), Is.EqualTo("Recommended"));
+        Assert.That(Stored("ExpectedQuoteTypes"), Is.Null);
+        Assert.That(Stored("UnexpectedQuoteTypes"), Is.Null);
+        QuotationTypeSettings read = GetRules().QuotationTypes;
+        Assert.That(read.Option, Is.EqualTo(QuotationTypesSettingsOption.Recommended));
+        Assert.That(read.CheckEnabled, Is.True);
+        Assert.That(read.Expected, Is.EqualTo(RecommendedExpectedTypes));
+        Assert.That(read.Unexpected, Is.EqualTo(RecommendedUnexpectedTypes));
+    }
+
+    [Test]
+    public void Set_Custom_StoresTheTypesGivenAndReadsThemBack()
+    {
+        StoreUsualEnglishRules();
+
+        SaveRules(
+            UsualEnglishRules with
+            {
+                QuotationTypes = new QuotationTypeSettings
+                {
+                    Option = QuotationTypesSettingsOption.Custom,
+                    CheckEnabled = true,
+                    Expected = ["Normal", "Quotation"],
+                    Unexpected = [],
+                },
+            }
+        );
+
+        Assert.That(Stored("QuotationTypesOption"), Is.EqualTo("Custom"));
+        Assert.That(Stored("ExpectedQuoteTypes"), Is.EqualTo("Normal,Quotation"));
+        Assert.That(Stored("UnexpectedQuoteTypes"), Is.Empty);
+        Assert.That(Stored("QuoteTypesCheckEnabled"), Is.EqualTo("T"));
+        QuotationTypeSettings read = GetRules().QuotationTypes;
+        Assert.That(read.Option, Is.EqualTo(QuotationTypesSettingsOption.Custom));
+        Assert.That(read.Expected, Is.EqualTo(new[] { "Normal", "Quotation" }));
+        Assert.That(read.Unexpected, Is.Empty);
+    }
+
+    private static string WithoutPart(string part)
+    {
+        JsonObject rules = JsonSerializer
+            .SerializeToNode(UsualEnglishRules, WireSerializerOptions())!
+            .AsObject();
+        rules.Remove(part);
+        return rules.ToJsonString();
+    }
+
+    private static string WithPart(string part, JsonNode? value)
+    {
+        JsonObject rules = JsonSerializer
+            .SerializeToNode(UsualEnglishRules, WireSerializerOptions())!
+            .AsObject();
+        rules[part] = value;
+        return rules.ToJsonString();
+    }
+
+    private static IEnumerable<TestCaseData> MalformedRules()
+    {
+        yield return new TestCaseData(WithoutPart("applyInFootnoteCitations")).SetName(
+            "Set_MalformedRules_WritesNothing(a part left out)"
+        );
+        yield return new TestCaseData(WithPart("continueAt", null)).SetName(
+            "Set_MalformedRules_WritesNothing(a null part)"
+        );
+        yield return new TestCaseData(
+            WithPart(
+                "levels",
+                JsonNode.Parse(
+                    """[{"open":"«","continuer":"","close":"»"},{"open":"","continuer":"","close":""}]"""
+                )
+            )
+        ).SetName("Set_MalformedRules_WritesNothing(two levels)");
+        yield return new TestCaseData(
+            WithPart(
+                "levels",
+                JsonNode.Parse(
+                    """[{"open":"«","continuer":"","close":"»"},null,{"open":"","continuer":"","close":""}]"""
+                )
+            )
+        ).SetName("Set_MalformedRules_WritesNothing(a null level)");
+        yield return new TestCaseData("null").SetName("Set_MalformedRules_WritesNothing(null)");
+    }
+
+    [TestCaseSource(nameof(MalformedRules))]
+    public void Set_MalformedRules_WritesNothing(string json)
+    {
+        StoreUsualEnglishRules();
+        Dictionary<string, string> before = StoredSettings();
+
+        Assert.That(() => SaveRules(json), Throws.Exception);
+
+        Assert.That(StoredSettings(), Is.EquivalentTo(before));
+    }
+
+    private List<(string eventType, object? eventParameters)> TakeSentEvents()
+    {
+        var events = new List<(string eventType, object? eventParameters)>();
+        while (Client.SentEventCount > 0)
+            events.Add(Client.NextSentEvent);
+        return events;
+    }
+
+    [Test]
+    public void Set_SendsOneSettingUpdate()
+    {
+        StoreUsualEnglishRules();
+        TakeSentEvents();
+
+        SaveRules(UsualEnglishRules with { ContinueAt = "p" });
+
+        // DummyPapiClient queues an event as it is sent, so the save's events are all here
+        var events = TakeSentEvents();
+        Assert.That(events, Has.Count.EqualTo(1));
+        Assert.That(events[0].eventParameters, Does.Contain(ProjectDataType.SETTING));
+    }
+
+    [Test]
+    public void Set_WhileAnAutomaticSendReceiveRuns_IsRefusedAndWritesNothing()
+    {
+        StoreUsualEnglishRules();
+        Dictionary<string, string> before = StoredSettings();
+        SendReceiveWriteLock.SetSyncing([_projectId]);
+
+        Assert.That(
+            () => SaveRules(UsualEnglishRules with { ContinueAt = "p" }),
+            Throws
+                .InstanceOf<InvalidOperationException>()
+                .With.Message.EndsWith(SendReceiveWriteLock.EditBlockedSentinel)
+        );
+
+        Assert.That(StoredSettings(), Is.EquivalentTo(before));
+    }
+
+    #endregion
+}

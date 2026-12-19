@@ -177,6 +177,30 @@
         "isHidden": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
       },
+      "platformScripture.quotationRules": {
+        "label": "%project_settings_platformScripture_quotationRules_label%",
+        "description": "%project_settings_platformScripture_quotationRules_description%",
+        "default": {
+          "levels": [
+            { "open": "", "continuer": "", "close": "" },
+            { "open": "", "continuer": "", "close": "" },
+            { "open": "", "continuer": "", "close": "" }
+          ],
+          "continueAt": "",
+          "closesAllLevels": false,
+          "listAllMarksNearErrors": false,
+          "spaces": {},
+          "quotationTypes": {
+            "option": "recommended",
+            "checkEnabled": false,
+            "expected": ["Normal", "ImplicitWithPotentialSelfQuote", "Quotation"],
+            "unexpected": ["Hypothetical", "Implicit"]
+          },
+          "applyInFootnoteCitations": true
+        },
+        "isHidden": true,
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
       "platformScripture.paratextProjectType": {
         "label": "%project_settings_platformScripture_paratextProjectType_label%",
         "description": "%project_settings_platformScripture_paratextProjectType_description%",

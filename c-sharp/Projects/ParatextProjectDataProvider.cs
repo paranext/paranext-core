@@ -2030,6 +2030,10 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         if (settingName == ProjectSettingsNames.PB_IS_CURRENT_USER_ADMINISTRATOR)
             return IsUserProjectAdministrator();
 
+        // The Quotation rules are read as one object from several Settings.xml keys
+        if (settingName == ProjectSettingsNames.PB_QUOTATION_RULES)
+            return QuotationRules.FromScrText(scrText);
+
         // The copyright notice is computed from several settings; no Settings.xml key holds it
         if (settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE)
             return CopyrightNotice.FromScrText(scrText);
@@ -2268,11 +2272,34 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         // Now actually write the setting
         string? errorMessage = null;
 
+        // The Quotation rules are written as one object to several Settings.xml keys, all in one
+        // save, so a save can't stop half way
+        if (settingName == ProjectSettingsNames.PB_QUOTATION_RULES)
+        {
+            QuotationRules quotationRules = QuotationRules.Parse(value);
+            RunWithinLock(
+                WriteScope.EntireProject(scrText),
+                _ =>
+                {
+                    try
+                    {
+                        quotationRules.WriteTo(scrText.Settings);
+                        // We are notifying when we release our lock, so don't automatically
+                        // notify in `Save`
+                        scrText.Settings.Save(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        errorMessage = ex.Message;
+                    }
+                }
+            );
+        }
         // ScrText always prioritizes the folder name over the Name setting as the "name" even when
         // accessing scrText.Settings.Name. So we're copying Paratext's functionality here and using
         // the folder name instead of Settings.Name.
         // https://github.com/ubsicap/Paratext/blob/aaadecd828a9b02e6f55d18e4c5dda8703ce2429/ParatextData/ScrText.cs#L259
-        if (paratextSettingName == ProjectSettingsNames.PT_NAME)
+        else if (paratextSettingName == ProjectSettingsNames.PT_NAME)
         {
             // Lock the whole project because this is literally moving the whole folder (chances
             // this will actually succeed are very slim as the project must only have Settings.xml
