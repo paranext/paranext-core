@@ -430,6 +430,13 @@ internal sealed class InventoryDataProvider(
 
         if (!_inventoryWorkersBySummaryId.TryRemove(inventorySummaryId, out _))
             throw new ArgumentException($"Inventory summary {inventorySummaryId} not found");
+
+        // A job for all items waits for its results to be retrieved, which may never happen now
+        foreach (var job in _activeItemizedInventoryJobsByJobId.Values)
+        {
+            if (job.JobScope.AllItems && job.JobScope.SummarizedInventoryId == inventorySummaryId)
+                job.StopRequested = true;
+        }
     }
 
     public string BeginItemizedInventoryJob(ItemizedInventoryJobScope jobScope)
@@ -437,6 +444,10 @@ internal sealed class InventoryDataProvider(
         var summaryId = jobScope.SummarizedInventoryId;
         if (!_inventoryWorkersBySummaryId.TryGetValue(summaryId, out var worker))
             throw new ArgumentException($"No inventory summary found for ID {summaryId}");
+        if (jobScope.AllItems && !string.IsNullOrEmpty(jobScope.Key))
+            throw new ArgumentException(
+                $"A job for all items takes no key, but was given \"{jobScope.Key}\""
+            );
 
         var job = new ItemizedInventoryJobStatus(jobScope)
         {
