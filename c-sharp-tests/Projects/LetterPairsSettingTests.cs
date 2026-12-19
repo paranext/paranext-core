@@ -374,4 +374,20 @@ internal class LetterPairsSettingTests : PapiTestBase
 
         AssertNothingChanged(languageFileBefore, settingsFileBefore);
     }
+
+    /// <summary>
+    /// An empty alphabet can't be set back in memory, since the library would read it as ICU
+    /// rules, so a failed save from a language with no letters reads the language file again
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_NoLettersAndLanguageFileCannotBeWritten_LeavesNoLettersAndNoIcuRules()
+    {
+        Assert.That(_scrText.Language.CharacterStr, Is.Empty);
+        _scrText.MakeFileUnwritable(_scrText.Settings.LdmlFileName);
+
+        Assert.Throws<InvalidOperationException>(() => SaveLetterPairs("""[["a","A"]]"""));
+
+        Assert.That(_scrText.Language.CharactersDefinedByIcuRules, Is.False);
+        Assert.That(GetLetterPairs(), Is.Empty);
+    }
 }
