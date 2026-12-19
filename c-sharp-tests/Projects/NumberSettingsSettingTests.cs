@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Paranext.DataProvider.JsonUtils;
 using Paranext.DataProvider.Projects;
+using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
 
 namespace TestParanextDataProvider.Projects;
@@ -16,12 +17,14 @@ namespace TestParanextDataProvider.Projects;
 internal class NumberSettingsSettingTests : PapiTestBase
 {
     private DummyScrText _scrText = null!;
+    private string _projectId = null!;
     private DummyParatextProjectDataProvider _provider = null!;
 
     [SetUp]
     public override async Task TestSetupAsync()
     {
         await base.TestSetupAsync();
+        SendReceiveWriteLock.ResetForTests();
 
         await Client.RegisterRequestHandlerAsync(
             "object:ProjectSettingsService.isValid",
@@ -33,6 +36,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
 
         _scrText = CreateDummyProject();
         ProjectDetails projectDetails = CreateProjectDetails(_scrText);
+        _projectId = projectDetails.Metadata.Id;
         ParatextProjects.FakeAddProject(projectDetails, _scrText);
         _provider = new DummyParatextProjectDataProvider(
             "numberSettingsTestProject",
@@ -45,6 +49,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
     [TearDown]
     public void TearDown()
     {
+        SendReceiveWriteLock.ResetForTests();
         _scrText?.Dispose();
     }
 
@@ -98,6 +103,22 @@ internal class NumberSettingsSettingTests : PapiTestBase
     public void GetProjectSetting_NothingStored_ReturnsParatextDefaultsNotReviewed()
     {
         AssertSameJson(ReadNumberSettings(), DefaultsNotReviewed);
+    }
+
+    [Test]
+    public void GetProjectSetting_MarksStoredWithSpaces_ReturnsTheMarksWithoutSpaces()
+    {
+        _scrText.Settings.ParametersDictionary["NumberInitialPunctuation"] = "( [";
+        _scrText.Settings.ParametersDictionary["NumberMedialPunctuation"] = " - / ";
+        _scrText.Settings.ParametersDictionary["NumberFinalPunctuation"] = ") ]";
+
+        var read = ReadNumberSettings()!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(read["initialPunctuation"]!.GetValue<string>(), Is.EqualTo("(["));
+            Assert.That(read["medialPunctuation"]!.GetValue<string>(), Is.EqualTo("-/"));
+            Assert.That(read["finalPunctuation"]!.GetValue<string>(), Is.EqualTo(")]"));
+        });
     }
 
     // No field holds its default, so each one shows it was written
@@ -270,6 +291,73 @@ internal class NumberSettingsSettingTests : PapiTestBase
         SaveNumberSettings(WithSpaces(space, space));
 
         AssertSameJson(ReadNumberSettings(), WithSpaces(space, space));
+    }
+
+    private List<(string eventType, object? eventParameters)> TakeSentEvents()
+    {
+        var events = new List<(string eventType, object? eventParameters)>();
+        while (Client.SentEventCount > 0)
+            events.Add(Client.NextSentEvent);
+        return events;
+    }
+
+    [Test]
+    public void SetProjectSetting_EveryFieldChanged_WritesSettingsXmlOnceAndSendsOneSettingUpdate()
+    {
+        int timesWrittenBefore = _scrText.TimesWrittenWithBackup("Settings.xml");
+        TakeSentEvents();
+
+        SaveNumberSettings(EveryFieldChanged);
+
+        Assert.That(
+            _scrText.TimesWrittenWithBackup("Settings.xml") - timesWrittenBefore,
+            Is.EqualTo(1)
+        );
+        // DummyPapiClient queues an event as it is sent, so the save's events are all here
+        var events = TakeSentEvents();
+        Assert.That(events, Has.Count.EqualTo(1));
+        Assert.That(events[0].eventParameters, Does.Contain(ProjectDataType.SETTING));
+    }
+
+    [Test]
+    public void SetProjectSetting_WhileAnAutomaticSendReceiveRuns_IsRefusedAndWritesNothing()
+    {
+        SaveNumberSettings(EveryFieldChanged);
+        var stored = StoredNumberSettings();
+        int timesWrittenBefore = _scrText.TimesWrittenWithBackup("Settings.xml");
+        SendReceiveWriteLock.SetSyncing([_projectId]);
+
+        Assert.That(
+            () => SaveNumberSettings(DefaultsNotReviewed),
+            Throws
+                .InstanceOf<InvalidOperationException>()
+                .With.Message.EndsWith(SendReceiveWriteLock.EditBlockedSentinel)
+        );
+
+        Assert.That(StoredNumberSettings(), Is.EquivalentTo(stored));
+        Assert.That(
+            _scrText.TimesWrittenWithBackup("Settings.xml"),
+            Is.EqualTo(timesWrittenBefore)
+        );
+    }
+
+    [Test]
+    public void GetProjectSetting_OneNumberSettingByItsParatextName_ReadsTheStoredValue()
+    {
+        _scrText.Settings.ParametersDictionary["NumberMedialPunctuation"] = "- /";
+
+        Assert.That(_provider.GetProjectSetting("NumberMedialPunctuation"), Is.EqualTo("- /"));
+    }
+
+    [Test]
+    public void SetProjectSetting_OneNumberSettingByItsParatextName_StoresTheValueAsGiven()
+    {
+        _provider.SetProjectSetting("NumberMedialPunctuation", "- /");
+
+        Assert.That(
+            StoredNumberSettings(),
+            Is.EquivalentTo(new Dictionary<string, string> { ["NumberMedialPunctuation"] = "- /" })
+        );
     }
 
     /// <summary><see cref="EveryFieldChanged"/> with other spaces</summary>
