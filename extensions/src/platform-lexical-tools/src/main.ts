@@ -10,15 +10,33 @@ import {
 import { getErrorMessage } from 'platform-bible-utils';
 import dictionaryWebViewReact from './web-views/dictionary.web-view?inline';
 import dictionaryWebViewStyles from './web-views/dictionary.web-view.scss?inline';
+import encyclopediaArticleWebViewReact from './web-views/encyclopedia-article.web-view?inline';
+import encyclopediaArticleWebViewStyles from './web-views/encyclopedia-article.web-view.scss?inline';
 import { LexicalReferenceService } from './lexical-reference.service';
 import { LexicalReferenceTextManager } from './lexical-reference-text-manager.model';
 import { LexicalReferenceProjectDataProviderEngineFactory } from './lexical-reference-project-data-provider-engine-factory.model';
 import { LEXICAL_REFERENCE_PROJECT_INTERFACES } from './lexical-reference-project-data-provider-engine.model';
 import { DICTIONARY_TITLE_KEY } from './utils/dictionary.utils';
+import { ENCYCLOPEDIA_ARTICLE_TITLE_KEY } from './utils/library-ui.utils';
 import { LibraryDictionary } from './library/library-dictionary.model';
+import { LibraryEncyclopedia } from './library/library-encyclopedia.model';
 import { LibraryService } from './library/library.service';
 
 const DICTIONARY_WEB_VIEW_TYPE = 'platformLexicalTools.dictionary';
+
+/** The floating window that shows one Handbook article at a time */
+const ENCYCLOPEDIA_ARTICLE_WEB_VIEW_TYPE = 'platformLexicalTools.encyclopediaArticle';
+const ENCYCLOPEDIA_ARTICLE_FLOAT_SIZE = { width: 560, height: 680 };
+
+/**
+ * The Library's Encyclopedia package (the UBS Handbooks), with its `images/` folder beside it. It
+ * is copied into `assets/encyclopedia-package/`, which git ignores: it is published to
+ * paranext/dependencies with its licence files, and its images are too large for this repository.
+ *
+ * TODO: choose the package by the interface language, as for the Dictionary package.
+ */
+const ENCYCLOPEDIA_PACKAGE_URI =
+  'papi-extension://platformLexicalTools/assets/encyclopedia-package/MARBLE-en.encyclopedia.sqlite';
 
 /**
  * The Library's Dictionary package (SDBH and SDBG). It is copied into `assets/dictionary-package/`,
@@ -155,6 +173,62 @@ async function showLibraryForWord(): Promise<string | undefined> {
   );
 }
 
+export interface EncyclopediaArticleWebViewOptions extends OpenWebViewOptions {
+  /** The scroll group of the web view the article was picked in, which a new window follows */
+  scrollGroupScrRef: ScrollGroupScrRef | undefined;
+}
+
+const encyclopediaArticleWebViewProvider: IWebViewProvider = {
+  async getWebView(
+    savedWebView: SavedWebViewDefinition,
+    getWebViewOptions: EncyclopediaArticleWebViewOptions,
+  ): Promise<WebViewDefinition | undefined> {
+    if (savedWebView.webViewType !== ENCYCLOPEDIA_ARTICLE_WEB_VIEW_TYPE)
+      throw new Error(
+        `${ENCYCLOPEDIA_ARTICLE_WEB_VIEW_TYPE} provider received request to provide a ${savedWebView.webViewType} web view`,
+      );
+    return {
+      ...savedWebView,
+      title: ENCYCLOPEDIA_ARTICLE_TITLE_KEY,
+      content: encyclopediaArticleWebViewReact,
+      styles: encyclopediaArticleWebViewStyles,
+      shouldShowToolbar: false,
+      scrollGroupScrRef: getWebViewOptions.scrollGroupScrRef ?? savedWebView.scrollGroupScrRef,
+    };
+  },
+};
+
+/**
+ * Shows an article in the floating article window. An open window is brought to the front and gets
+ * the article through `ArticleRequest`, so it keeps its place and its Back history; a new one
+ * follows the scroll group of the web view the article was picked in.
+ */
+async function showEncyclopediaArticleWindow(
+  webViewId: string | undefined,
+): Promise<string | undefined> {
+  let scrollGroupScrRef: ScrollGroupScrRef | undefined;
+  if (webViewId) {
+    try {
+      scrollGroupScrRef = (await papi.webViews.getOpenWebViewDefinition(webViewId))
+        ?.scrollGroupScrRef;
+    } catch (e) {
+      logger.warn(
+        `Could not read the scroll group of web view ${webViewId}: ${getErrorMessage(e)}`,
+      );
+    }
+  }
+  const options: EncyclopediaArticleWebViewOptions = {
+    existingId: '?',
+    bringToFront: true,
+    scrollGroupScrRef,
+  };
+  return papi.webViews.openWebView(
+    ENCYCLOPEDIA_ARTICLE_WEB_VIEW_TYPE,
+    { type: 'float', position: 'center', floatSize: ENCYCLOPEDIA_ARTICLE_FLOAT_SIZE },
+    options,
+  );
+}
+
 const dictionaryWebViewProvider: IWebViewProvider = {
   async getWebView(
     savedWebView: SavedWebViewDefinition,
@@ -269,9 +343,18 @@ export async function activate(context: ExecutionActivationContext) {
     },
   );
 
+  const encyclopediaArticleWebViewProviderPromise = papi.webViewProviders.registerWebViewProvider(
+    ENCYCLOPEDIA_ARTICLE_WEB_VIEW_TYPE,
+    encyclopediaArticleWebViewProvider,
+  );
+
   const libraryDictionary = new LibraryDictionary();
-  await libraryDictionary.open(DICTIONARY_PACKAGE_URI);
-  const libraryService = new LibraryService(libraryDictionary);
+  const libraryEncyclopedia = new LibraryEncyclopedia();
+  await Promise.all([
+    libraryDictionary.open(DICTIONARY_PACKAGE_URI),
+    libraryEncyclopedia.open(ENCYCLOPEDIA_PACKAGE_URI),
+  ]);
+  const libraryService = new LibraryService(libraryDictionary, libraryEncyclopedia);
   const libraryServicePromise = papi.dataProviders.registerEngine(
     'platformLexicalTools.library',
     libraryService,
@@ -317,6 +400,43 @@ export async function activate(context: ExecutionActivationContext) {
     },
   );
 
+  const showEncyclopediaArticleCommandPromise = papi.commands.registerCommand(
+    'platformLexicalTools.showEncyclopediaArticle',
+    async (webViewId, article) => {
+      libraryService.requestArticle(article);
+      return showEncyclopediaArticleWindow(webViewId);
+    },
+    {
+      method: {
+        summary: "Show a Handbook article in the Encyclopedia's floating article window.",
+        params: [
+          {
+            name: 'webViewId',
+            required: false,
+            summary:
+              'The web view the article was picked in; a new window follows its scroll group',
+            schema: { type: 'string' },
+          },
+          {
+            name: 'article',
+            required: true,
+            summary: 'The Handbook (FAUNA, FLORA or REALIA) and the article number (2.3.1)',
+            schema: {
+              type: 'object',
+              properties: { handbook: { type: 'string' }, articleKey: { type: 'string' } },
+              required: ['handbook', 'articleKey'],
+            },
+          },
+        ],
+        result: {
+          name: 'return value',
+          summary: 'The ID of the article window, or undefined if it could not be shown',
+          schema: { type: 'string' },
+        },
+      },
+    },
+  );
+
   const lexicalReferenceTextManager = new LexicalReferenceTextManager();
 
   const lexicalReferenceServicePromise = papi.dataProviders.registerEngine(
@@ -355,8 +475,11 @@ export async function activate(context: ExecutionActivationContext) {
     await dictionaryWebViewProviderPromise,
     await openDictionaryCommandPromise,
     libraryDictionary,
+    libraryEncyclopedia,
     await libraryServicePromise,
     await showWordCommandPromise,
+    await encyclopediaArticleWebViewProviderPromise,
+    await showEncyclopediaArticleCommandPromise,
     lexicalReferenceTextManager,
     await lexicalReferenceServicePromise,
     await lexicalReferencePdpefPromise,

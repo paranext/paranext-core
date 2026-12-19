@@ -916,8 +916,145 @@ declare module 'platform-lexical-tools' {
     lexicons: LibraryLexicon[];
   };
 
+  /** A Handbook article: the Handbook (`FAUNA`, `FLORA`, `REALIA`) and its own number (`2.3.1`) */
+  export type EncyclopediaArticleKey = { handbook: string; articleKey: string };
+
+  /** One of the Handbooks the Encyclopedia shows */
+  export type EncyclopediaHandbook = {
+    handbook: string;
+    /** In the package's language: "Animals in the Bible" */
+    title: string;
+    /** The name a summary shows: "Fauna" */
+    shortTitle: string;
+    /** The copyright and adaptation line shown at the foot of an article */
+    attribution: string;
+  };
+
+  /** What the Encyclopedia package offers */
+  export type EncyclopediaInfo = {
+    /** False when no Encyclopedia package is installed */
+    isAvailable: boolean;
+    /** BCP 47 code of the package's language */
+    language?: string;
+    handbooks: EncyclopediaHandbook[];
+  };
+
+  /** A Handbook article as a summary in the Encyclopedia tab lists it */
+  export type EncyclopediaArticleSummary = EncyclopediaArticleKey & {
+    title: string;
+    /** The titles of the articles above it, from the top down: ["Mammals", "Apes"] */
+    path: string[];
+    /** The Hebrew, Aramaic or Greek words the article is about, as its first section lists them */
+    lemmas: string[];
+    /** `papi-extension:` URL of a small copy of the article's first image */
+    thumbnailUrl?: string;
+    /** How many of the group's words are linked to the article */
+    linkCount: number;
+  };
+
+  /** The verse whose articles are wanted (Source text versification), and the word's entry */
+  export type EncyclopediaGroupsSelector = LibraryVerseSelector & {
+    /** The dictionary entry shown in the Dictionary tab, for the "This word" group */
+    entry?: LibraryEntryKey;
+  };
+
+  /**
+   * The articles linked to the word's entry and to the verse, chapter and book. An article appears
+   * once, in the narrowest group it belongs to; each group lists the most linked articles first.
+   */
+  export type EncyclopediaGroups = {
+    word: EncyclopediaArticleSummary[];
+    verse: EncyclopediaArticleSummary[];
+    chapter: EncyclopediaArticleSummary[];
+    book: EncyclopediaArticleSummary[];
+  };
+
+  /** An image an article shows */
+  export type EncyclopediaImage = {
+    imageId: string;
+    /** `papi-extension:` URL of the image, at most 1,200 pixels on its longer side */
+    url: string;
+    width: number;
+    height: number;
+    /** The image's own copyright line; empty for UBS's own images */
+    copyright: string;
+    caption: string;
+    description: string;
+  };
+
+  /** A Hebrew, Aramaic or Greek word an article is about */
+  export type EncyclopediaLemma = {
+    language: string;
+    lemma: string;
+    transliteration: string;
+    /** The occurrences the Handbook lists, as MARBLE word ids (14 digits) */
+    references: string[];
+  };
+
+  /** A section of an article */
+  export type EncyclopediaSection = {
+    /** `references`, `discussion`, `description`, `translation` …; empty for opening text */
+    kind: string;
+    heading: string;
+    subheading: string;
+    /**
+     * One string per paragraph, in the package's markup: `<i>`, `<b>`, `<u>`, `<sup>`, `<a>`
+     * (abbreviation), `<s>` (Scripture reference as MARBLE word ids), `<l target="FAUNA:2.3.1">`
+     * (link to another article) and `<img id="…"/>`
+     */
+    paragraphs: string[];
+    lemmas: EncyclopediaLemma[];
+  };
+
+  /** A Handbook article in full */
+  export type EncyclopediaArticle = EncyclopediaArticleKey & {
+    title: string;
+    handbookTitle: string;
+    attribution: string;
+    /** The articles above it, from the top down */
+    path: { articleKey: string; title: string }[];
+    /** The articles one level below it, in contents order */
+    children: { articleKey: string; title: string }[];
+    sections: EncyclopediaSection[];
+    /** The images its paragraphs show, by image id; images that could not be found are absent */
+    images: { [imageId: string]: EncyclopediaImage };
+  };
+
+  /** An article in a Handbook's contents */
+  export type EncyclopediaContentsItem = {
+    articleKey: string;
+    /** Empty for a top-level article */
+    parentKey: string;
+    depth: number;
+    title: string;
+  };
+
+  /** The article most recently asked for with `platformLexicalTools.showEncyclopediaArticle` */
+  export type EncyclopediaArticleRequest = {
+    /** Counts up with each request, so asking for the same article again shows it again */
+    requestNumber: number;
+    article: EncyclopediaArticleKey;
+  };
+
   /** Data types of the `platformLexicalTools.library` data provider. Everything is read-only. */
   export type LibraryDataTypes = {
+    /** What the Encyclopedia package offers */
+    EncyclopediaInfo: DataProviderDataType<undefined, EncyclopediaInfo, never>;
+    /** The articles linked to the word's entry and to the verse, chapter and book */
+    EncyclopediaGroups: DataProviderDataType<EncyclopediaGroupsSelector, EncyclopediaGroups, never>;
+    EncyclopediaArticle: DataProviderDataType<
+      EncyclopediaArticleKey,
+      EncyclopediaArticle | undefined,
+      never
+    >;
+    /** A Handbook's articles in contents order */
+    EncyclopediaContents: DataProviderDataType<
+      { handbook: string },
+      EncyclopediaContentsItem[],
+      never
+    >;
+    /** The article most recently asked for, which the article window shows */
+    ArticleRequest: DataProviderDataType<undefined, EncyclopediaArticleRequest | undefined, never>;
     PackageInfo: DataProviderDataType<undefined, LibraryPackageInfo, never>;
     Entry: DataProviderDataType<LibraryEntryKey, LibraryEntry | undefined, never>;
     /** The entry with this lemma, matched exactly or else without accents or vowel points */
@@ -989,9 +1126,21 @@ declare module 'papi-shared-types' {
 }
 
 declare module 'papi-shared-types' {
-  import type { LibraryWordOccurrence } from 'platform-lexical-tools';
+  import type { EncyclopediaArticleKey, LibraryWordOccurrence } from 'platform-lexical-tools';
 
   export interface CommandHandlers {
+    /**
+     * Shows a Handbook article in the Encyclopedia's floating article window, opening the window if
+     * it is not open. A new window follows the scroll group of the web view it was opened from.
+     *
+     * @param webViewId - The id of the web view the article was picked in
+     * @param article - The article to show
+     * @returns WebView id of the article window, or `undefined` if it couldn't be shown
+     */
+    'platformLexicalTools.showEncyclopediaArticle': (
+      webViewId: string | undefined,
+      article: EncyclopediaArticleKey,
+    ) => Promise<string | undefined>;
     /**
      * Shows a Source text word in the Library: its entry, with the meaning used in this occurrence
      * outlined. In Simple mode, brings the pinned Library tab to the front; in Power mode, reuses

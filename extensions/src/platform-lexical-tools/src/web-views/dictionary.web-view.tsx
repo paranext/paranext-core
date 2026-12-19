@@ -3,7 +3,9 @@ import { useData, useLocalizedStrings } from '@papi/frontend/react';
 import papi, { logger } from '@papi/frontend';
 import { WebViewProps } from '@papi/core';
 import type {
-  ILibraryDataProvider,
+  EncyclopediaArticleKey,
+  EncyclopediaGroupsSelector,
+  EncyclopediaInfo,
   LibraryDomainMeaningsSelector,
   LibraryEntryKey,
   LibraryEntryListSelector,
@@ -20,88 +22,26 @@ import { Library } from '../components/library/library.component';
 import { DictionaryFallback } from './dictionary-fallback.component';
 import { LIBRARY_LOCALIZED_STRING_KEYS } from '../utils/library-ui.utils';
 import { DICTIONARY_TITLE_KEY } from '../utils/dictionary.utils';
+import { toProjectScrRef, useSourceTextScrRef } from '../utils/use-source-text-scr-ref.hook';
 import {
-  SOURCE_TEXT_VERSIFICATION,
-  toProjectScrRef,
-  UNSTAMPED_VERSIFICATION,
-  useSourceTextScrRef,
-} from '../utils/use-source-text-scr-ref.hook';
-
-const LIBRARY_DATA_PROVIDER = 'platformLexicalTools.library';
+  LIBRARY_DATA_PROVIDER,
+  readLibrary,
+  toProject,
+  toSourceText,
+  warnConversionFailed,
+} from '../utils/library-papi.utils';
 
 /** Until the package info is read, assume the package is there, so no "not installed" flashes up */
 const PACKAGE_INFO_WHILE_LOADING: LibraryPackageInfo = { isAvailable: true, lexicons: [] };
 
-/**
- * Converts a reference from a project's versification into the Source text's, or from the one a
- * reference no project set is read in
- */
-function toSourceText(scrRef: SerializedVerseRef, projectId: string | undefined) {
-  if (!projectId)
-    return papi.commands.sendCommand(
-      'platformScripture.mapVerseRefBetweenVersifications',
-      scrRef,
-      UNSTAMPED_VERSIFICATION,
-      SOURCE_TEXT_VERSIFICATION,
-    );
-  return papi.commands.sendCommand(
-    'platformScripture.mapVerseRefFromProjectToVersification',
-    scrRef,
-    projectId,
-    SOURCE_TEXT_VERSIFICATION,
-  );
-}
-
-/**
- * Converts a reference from the Source text's versification into a project's, or into the one a
- * reference no project set is read in
- */
-function toProject(scrRef: SerializedVerseRef, projectId: string | undefined) {
-  if (!projectId)
-    return papi.commands.sendCommand(
-      'platformScripture.mapVerseRefBetweenVersifications',
-      scrRef,
-      SOURCE_TEXT_VERSIFICATION,
-      UNSTAMPED_VERSIFICATION,
-    );
-  return papi.commands.sendCommand(
-    'platformScripture.mapVerseRefFromVersificationToProject',
-    scrRef,
-    SOURCE_TEXT_VERSIFICATION,
-    projectId,
-  );
-}
-
-/** Logs a failed conversion; the Library then uses the verse numbers as they are */
-function warnConversionFailed(message: string) {
-  logger.warn(`Library: ${message}`);
-}
-
-/**
- * Runs one read on the Library's data provider.
- *
- * @param read - The read to run
- * @param description - What is being read, for the log if it fails
- */
-async function readLibrary<T>(
-  read: (dataProvider: ILibraryDataProvider) => Promise<T>,
-  description: string,
-): Promise<T> {
-  try {
-    const dataProvider = await papi.dataProviders.get(LIBRARY_DATA_PROVIDER);
-    if (!dataProvider) throw new Error(`Could not get the ${LIBRARY_DATA_PROVIDER} data provider`);
-    return await read(dataProvider);
-  } catch (e) {
-    logger.error(`Library: could not read ${description}: ${getErrorMessage(e)}`);
-    throw e;
-  }
-}
+const NO_ENCYCLOPEDIA: EncyclopediaInfo = { isAvailable: false, handbooks: [] };
 
 /**
  * The Library tab (web view type `platformLexicalTools.dictionary`, kept from the Dictionary it
  * replaces). It wires the `platformLexicalTools.library` data provider to the `Library` component.
  */
 globalThis.webViewComponent = function LibraryWebView({
+  id: webViewId,
   updateWebViewDefinition,
   useWebViewScrollGroupScrRef,
 }: WebViewProps) {
@@ -133,6 +73,18 @@ globalThis.webViewComponent = function LibraryWebView({
     }
     return packageInfoPossiblyError;
   }, [packageInfoPossiblyError]);
+
+  const [encyclopediaInfoPossiblyError, , isLoadingEncyclopediaInfo] = useData(
+    LIBRARY_DATA_PROVIDER,
+  ).EncyclopediaInfo(undefined, NO_ENCYCLOPEDIA);
+  const encyclopediaInfo: EncyclopediaInfo | undefined = useMemo(() => {
+    if (isLoadingEncyclopediaInfo) return undefined;
+    if (isPlatformError(encyclopediaInfoPossiblyError)) {
+      logger.warn('Library: could not read the Encyclopedia info', encyclopediaInfoPossiblyError);
+      return NO_ENCYCLOPEDIA;
+    }
+    return encyclopediaInfoPossiblyError;
+  }, [encyclopediaInfoPossiblyError, isLoadingEncyclopediaInfo]);
 
   // Words handed over with `platformLexicalTools.showWord` arrive through this subscription, which
   // keeps running while the tab is hidden; the Library opens the word's entry when it arrives.
@@ -179,6 +131,24 @@ globalThis.webViewComponent = function LibraryWebView({
     (selector: LibraryDomainMeaningsSelector) =>
       readLibrary((dp) => dp.getDomainMeanings(selector), "a domain's meanings"),
     [],
+  );
+  const getEncyclopediaGroups = useCallback(
+    (selector: EncyclopediaGroupsSelector) =>
+      readLibrary((dp) => dp.getEncyclopediaGroups(selector), "the passage's articles"),
+    [],
+  );
+  const getEncyclopediaContents = useCallback(
+    (handbook: string) =>
+      readLibrary((dp) => dp.getEncyclopediaContents({ handbook }), "a Handbook's contents"),
+    [],
+  );
+  const onSelectArticle = useCallback(
+    (key: EncyclopediaArticleKey) => {
+      papi.commands
+        .sendCommand('platformLexicalTools.showEncyclopediaArticle', webViewId, key)
+        .catch((e) => logger.warn(`Library: could not show the article: ${getErrorMessage(e)}`));
+    },
+    [webViewId],
   );
   const onSelectOccurrence = useCallback(
     (sourceTextVerseRef: SerializedVerseRef, occurrence?: LibraryOccurrenceSelector) => {
@@ -236,6 +206,10 @@ globalThis.webViewComponent = function LibraryWebView({
         getWordTarget={getWordTarget}
         getDomains={getDomains}
         getDomainMeanings={getDomainMeanings}
+        encyclopediaInfo={encyclopediaInfo}
+        getEncyclopediaGroups={getEncyclopediaGroups}
+        getEncyclopediaContents={getEncyclopediaContents}
+        onSelectArticle={onSelectArticle}
         onSelectOccurrence={onSelectOccurrence}
       />
     </div>

@@ -1,6 +1,7 @@
 import type { LibraryOccurrenceSelector } from 'platform-lexical-tools';
 import { describe, expect, it, vi } from 'vitest';
 import { LibraryDictionary } from './library-dictionary.model';
+import { LibraryEncyclopedia } from './library-encyclopedia.model';
 import { LibraryService } from './library.service';
 
 const THIGH_IN_PSALM_45_4: LibraryOccurrenceSelector = {
@@ -14,7 +15,10 @@ const THIGH_IN_PSALM_45_4: LibraryOccurrenceSelector = {
 function createService(words: string[]) {
   const dictionary = new LibraryDictionary();
   const getOccurrenceWords = vi.spyOn(dictionary, 'getOccurrenceWords').mockResolvedValue(words);
-  return { service: new LibraryService(dictionary), getOccurrenceWords };
+  return {
+    service: new LibraryService(dictionary, new LibraryEncyclopedia()),
+    getOccurrenceWords,
+  };
 }
 
 describe('LibraryService', () => {
@@ -45,5 +49,25 @@ describe('LibraryService', () => {
     await service.setFocusedWords(undefined, THIGH_IN_PSALM_45_4);
 
     expect((await service.getFocusedWords())?.requestNumber).toBe(2);
+  });
+
+  it('has no article request until an article is asked for', async () => {
+    const { service } = createService([]);
+
+    expect(await service.getArticleRequest()).toBeUndefined();
+  });
+
+  it('numbers each article request, so asking for the same article again counts', async () => {
+    const { service } = createService([]);
+    const notifyUpdate = vi.spyOn(service, 'notifyUpdate').mockImplementation(() => {});
+
+    service.requestArticle({ handbook: 'FAUNA', articleKey: '2.2' });
+    service.requestArticle({ handbook: 'FAUNA', articleKey: '2.2' });
+
+    expect(await service.getArticleRequest()).toEqual({
+      requestNumber: 2,
+      article: { handbook: 'FAUNA', articleKey: '2.2' },
+    });
+    expect(notifyUpdate).toHaveBeenCalledWith('ArticleRequest');
   });
 });

@@ -2,6 +2,9 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type {
+  EncyclopediaArticleSummary,
+  EncyclopediaGroups,
+  EncyclopediaHandbook,
   LibraryDomainKey,
   LibraryDomainMeaningsSelector,
   LibraryEntry,
@@ -26,6 +29,19 @@ beforeAll(() => {
 });
 
 const STRINGS = {
+  '%platformLexicalTools_library_tab_encyclopedia%': 'Encyclopedia',
+  '%platformLexicalTools_library_tab_notYetAvailable%': 'Not available yet',
+  '%platformLexicalTools_library_encyclopedia_passage%': 'This passage',
+  '%platformLexicalTools_library_encyclopedia_contents%': 'Contents',
+  '%platformLexicalTools_library_encyclopedia_thisWord%': 'This word',
+  '%platformLexicalTools_library_encyclopedia_thisVerse%': 'This verse',
+  '%platformLexicalTools_library_encyclopedia_thisChapter%': 'This chapter',
+  '%platformLexicalTools_library_encyclopedia_thisBook%': 'This book',
+  '%platformLexicalTools_library_encyclopedia_showAll%': 'Show all {count}',
+  '%platformLexicalTools_library_encyclopedia_nothingLinked%':
+    'No articles are linked to {reference}, its chapter or its book.',
+  '%platformLexicalTools_library_encyclopedia_showTopics%': 'Show the topics under {title}',
+  '%platformLexicalTools_library_encyclopedia_hideTopics%': 'Hide the topics under {title}',
   '%platformLexicalTools_library_back%': 'Back',
   '%platformLexicalTools_library_forward%': 'Forward',
   '%platformLexicalTools_library_thisVerse%': 'This verse',
@@ -184,6 +200,22 @@ function request(requestNumber: number, lemma: string, marbleWordId?: string): L
   };
 }
 
+const NO_ARTICLES: EncyclopediaGroups = { word: [], verse: [], chapter: [], book: [] };
+
+const HANDBOOKS: EncyclopediaHandbook[] = [
+  { handbook: 'FAUNA', title: 'Animals in the Bible', shortTitle: 'Fauna', attribution: '© UBS' },
+  { handbook: 'REALIA', title: 'Human-made Things', shortTitle: 'Realia', attribution: '© UBS' },
+];
+
+function articleSummary(
+  handbook: string,
+  articleKey: string,
+  title: string,
+  extra: Partial<EncyclopediaArticleSummary> = {},
+): EncyclopediaArticleSummary {
+  return { handbook, articleKey, title, path: [], lemmas: [], linkCount: 1, ...extra };
+}
+
 function renderLibrary(props: Partial<LibraryProps> = {}) {
   const scrRef = props.scrRef ?? { book: 'GEN', chapterNum: 2, verseNum: 24 };
   const allProps: LibraryProps = {
@@ -244,6 +276,10 @@ function renderLibrary(props: Partial<LibraryProps> = {}) {
       ],
       path: selector.code === LEXICAL_FAMILY.code ? [LEXICAL_EVENTS, LEXICAL_FAMILY] : [selector],
     })),
+    encyclopediaInfo: { isAvailable: false, handbooks: [] },
+    getEncyclopediaGroups: vi.fn(async () => NO_ARTICLES),
+    getEncyclopediaContents: vi.fn(async () => []),
+    onSelectArticle: vi.fn(),
     onSelectOccurrence: vi.fn(),
     ...props,
   };
@@ -876,5 +912,112 @@ describe('Library', () => {
   it('says when the dictionary is not installed', async () => {
     renderLibrary({ packageInfo: { isAvailable: false, lexicons: [] } });
     expect(await screen.findByText('The dictionary is not installed.')).toBeInTheDocument();
+  });
+
+  describe('encyclopedia', () => {
+    function openEncyclopediaTab() {
+      fireEvent.mouseDown(screen.getByRole('tab', { name: /Encyclopedia/ }), { button: 0 });
+    }
+
+    it('is greyed out without an Encyclopedia package', () => {
+      renderLibrary();
+      expect(screen.getByRole('tab', { name: /Encyclopedia/ })).toBeDisabled();
+    });
+
+    it("lists the word's and the passage's articles in groups, and opens one", async () => {
+      const groups: EncyclopediaGroups = {
+        word: [
+          articleSummary('FAUNA', '2.3.1', 'Baboon', {
+            path: ['Mammals', 'Apes'],
+            lemmas: ['קוֹף'],
+            thumbnailUrl: 'papi-extension://x/thumbnails/baboon.webp',
+          }),
+        ],
+        verse: [articleSummary('REALIA', '4', 'Altar')],
+        chapter: [],
+        book: Array.from({ length: 7 }, (_, index) =>
+          articleSummary('REALIA', `5.${index}`, `Tool ${index}`),
+        ),
+      };
+      const { props } = renderLibrary({
+        encyclopediaInfo: { isAvailable: true, language: 'en', handbooks: HANDBOOKS },
+        getEncyclopediaGroups: vi.fn(async () => groups),
+      });
+      // The word and verse groups are counted on the tab
+      await waitFor(() =>
+        expect(screen.getByRole('tab', { name: /Encyclopedia/ })).toHaveTextContent('2'),
+      );
+      // The entry the Dictionary tab shows names the word
+      await waitFor(() =>
+        expect(props.getEncyclopediaGroups).toHaveBeenLastCalledWith({
+          book: 'GEN',
+          chapter: 2,
+          verse: 24,
+          entry: { lexicon: 'SDBH', entryId: HOUSE.entryId },
+        }),
+      );
+      openEncyclopediaTab();
+
+      const word = await screen.findByRole('region', { name: 'This word' });
+      expect(within(word).getByText('Fauna › Mammals › Apes')).toBeInTheDocument();
+      expect(within(word).getByText('קוֹף')).toHaveAttribute('lang', 'hbo');
+      expect(screen.queryByRole('region', { name: 'This chapter' })).not.toBeInTheDocument();
+      // A long group shows its first five, then the rest on request
+      const book = screen.getByRole('region', { name: 'This book' });
+      expect(within(book).getAllByRole('listitem')).toHaveLength(5);
+      fireEvent.click(within(book).getByRole('button', { name: 'Show all 7' }));
+      expect(within(book).getAllByRole('listitem')).toHaveLength(7);
+
+      fireEvent.click(within(word).getByRole('button', { name: /Baboon/ }));
+      expect(props.onSelectArticle).toHaveBeenCalledWith({
+        handbook: 'FAUNA',
+        articleKey: '2.3.1',
+      });
+    });
+
+    it('says when nothing is linked to the passage', async () => {
+      renderLibrary({
+        encyclopediaInfo: { isAvailable: true, language: 'en', handbooks: HANDBOOKS },
+      });
+      openEncyclopediaTab();
+      expect(
+        await screen.findByText('No articles are linked to Genesis 2:24, its chapter or its book.'),
+      ).toBeInTheDocument();
+    });
+
+    it("shows a Handbook's contents as a tree whose levels open one at a time", async () => {
+      const { props } = renderLibrary({
+        encyclopediaInfo: { isAvailable: true, language: 'en', handbooks: HANDBOOKS },
+        getEncyclopediaContents: vi.fn(async (handbook: string) =>
+          handbook === 'FAUNA'
+            ? [
+                { articleKey: '2', parentKey: '', depth: 0, title: 'Mammals' },
+                { articleKey: '2.3', parentKey: '2', depth: 1, title: 'Apes' },
+                { articleKey: '2.3.1', parentKey: '2.3', depth: 2, title: 'Baboon' },
+              ]
+            : [{ articleKey: '4', parentKey: '', depth: 0, title: 'Altar' }],
+        ),
+      });
+      openEncyclopediaTab();
+      fireEvent.click(await screen.findByRole('button', { name: 'Contents' }));
+
+      expect(await screen.findByText('Mammals')).toBeInTheDocument();
+      expect(screen.queryByText('Apes')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Show the topics under Mammals' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show the topics under Apes' }));
+      fireEvent.click(screen.getByText('Baboon'));
+      expect(props.onSelectArticle).toHaveBeenCalledWith({
+        handbook: 'FAUNA',
+        articleKey: '2.3.1',
+      });
+
+      // Closing a level hides everything under it
+      fireEvent.click(screen.getByRole('button', { name: 'Hide the topics under Mammals' }));
+      expect(screen.queryByText('Baboon')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Realia' }));
+      expect(await screen.findByText('Altar')).toBeInTheDocument();
+      expect(props.getEncyclopediaContents).toHaveBeenCalledWith('REALIA');
+    });
   });
 });

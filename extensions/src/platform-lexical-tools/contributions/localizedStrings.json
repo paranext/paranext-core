@@ -113,7 +113,22 @@
       "%platformLexicalTools_library_clearDomainFilter%": "Show all entries, not only those in {domain}",
       "%platformLexicalTools_library_showAllContextualMeanings%": "Show all {count} meanings in context",
       "%platformLexicalTools_library_showAllContextualMeanings_one%": "Show {count} meaning in context",
-      "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Show only those in {reference}"
+      "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Show only those in {reference}",
+      "%platformLexicalTools_encyclopediaArticle_title%": "Encyclopedia",
+      "%platformLexicalTools_library_encyclopedia_passage%": "This passage",
+      "%platformLexicalTools_library_encyclopedia_contents%": "Contents",
+      "%platformLexicalTools_library_encyclopedia_thisWord%": "This word",
+      "%platformLexicalTools_library_encyclopedia_thisVerse%": "This verse",
+      "%platformLexicalTools_library_encyclopedia_thisChapter%": "This chapter",
+      "%platformLexicalTools_library_encyclopedia_thisBook%": "This book",
+      "%platformLexicalTools_library_encyclopedia_showAll%": "Show all {count}",
+      "%platformLexicalTools_library_encyclopedia_nothingLinked%": "No articles are linked to {reference}, its chapter or its book.",
+      "%platformLexicalTools_library_encyclopedia_noPackage%": "The Encyclopedia is not installed.",
+      "%platformLexicalTools_library_encyclopedia_showTopics%": "Show the topics under {title}",
+      "%platformLexicalTools_library_encyclopedia_hideTopics%": "Hide the topics under {title}",
+      "%platformLexicalTools_library_encyclopedia_topics%": "Topics",
+      "%platformLexicalTools_library_encyclopedia_pickArticle%": "Pick an article in the Library's Encyclopedia tab.",
+      "%platformLexicalTools_library_encyclopedia_articleNotFound%": "This article could not be found."
     },
     "es": {
       "%platformLexicalTools_dictionary_allOccurrencesLabel%": "Ocurrencias",
@@ -208,7 +223,22 @@
       "%platformLexicalTools_library_clearDomainFilter%": "Mostrar todas las entradas, no solo las de {domain}",
       "%platformLexicalTools_library_showAllContextualMeanings%": "Mostrar los {count} significados en contexto",
       "%platformLexicalTools_library_showAllContextualMeanings_one%": "Mostrar {count} significado en contexto",
-      "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Mostrar solo los de {reference}"
+      "%platformLexicalTools_library_showContextualMeaningsInVerse%": "Mostrar solo los de {reference}",
+      "%platformLexicalTools_encyclopediaArticle_title%": "Enciclopedia",
+      "%platformLexicalTools_library_encyclopedia_passage%": "Este pasaje",
+      "%platformLexicalTools_library_encyclopedia_contents%": "Contenido",
+      "%platformLexicalTools_library_encyclopedia_thisWord%": "Esta palabra",
+      "%platformLexicalTools_library_encyclopedia_thisVerse%": "Este versículo",
+      "%platformLexicalTools_library_encyclopedia_thisChapter%": "Este capítulo",
+      "%platformLexicalTools_library_encyclopedia_thisBook%": "Este libro",
+      "%platformLexicalTools_library_encyclopedia_showAll%": "Mostrar los {count}",
+      "%platformLexicalTools_library_encyclopedia_nothingLinked%": "Ningún artículo está vinculado con {reference}, su capítulo ni su libro.",
+      "%platformLexicalTools_library_encyclopedia_noPackage%": "La Enciclopedia no está instalada.",
+      "%platformLexicalTools_library_encyclopedia_showTopics%": "Mostrar los temas de {title}",
+      "%platformLexicalTools_library_encyclopedia_hideTopics%": "Ocultar los temas de {title}",
+      "%platformLexicalTools_library_encyclopedia_topics%": "Temas",
+      "%platformLexicalTools_library_encyclopedia_pickArticle%": "Elija un artículo en la pestaña Enciclopedia de la Biblioteca.",
+      "%platformLexicalTools_library_encyclopedia_articleNotFound%": "No se encontró este artículo."
     }
   }
 }

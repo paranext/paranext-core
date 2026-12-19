@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  EncyclopediaArticleKey,
+  EncyclopediaContentsItem,
+  EncyclopediaGroups,
+  EncyclopediaGroupsSelector,
+  EncyclopediaInfo,
   LibraryDomainKey,
   LibraryDomainMeanings,
   LibraryDomainMeaningsSelector,
@@ -41,6 +46,7 @@ import {
   LibraryDomainMeaningList,
 } from './library-domains.component';
 import type { LibraryHighlight } from './library-meaning.component';
+import { EncyclopediaContents, EncyclopediaPassage } from './encyclopedia-tab.component';
 import {
   canGoBack,
   canGoForward,
@@ -80,7 +86,6 @@ export type LibraryView =
 
 /** Tabs that are planned but not available yet, shown greyed out */
 const LATER_TABS: LibraryStringName[] = [
-  'tab_encyclopedia',
   'tab_images',
   'tab_maps',
   'tab_textualNotes',
@@ -110,6 +115,12 @@ export type LibraryProps = {
   getWordTarget: (occurrence: LibraryWordOccurrence) => Promise<LibraryWordTarget | undefined>;
   getDomains: (lexicon: LibraryLexicon) => Promise<LibraryDomainSummary[]>;
   getDomainMeanings: (selector: LibraryDomainMeaningsSelector) => Promise<LibraryDomainMeanings>;
+  /** What the Encyclopedia package offers; `undefined` while it is being read */
+  encyclopediaInfo: EncyclopediaInfo | undefined;
+  getEncyclopediaGroups: (selector: EncyclopediaGroupsSelector) => Promise<EncyclopediaGroups>;
+  getEncyclopediaContents: (handbook: string) => Promise<EncyclopediaContentsItem[]>;
+  /** Opens a Handbook article in the Encyclopedia's floating window */
+  onSelectArticle: (key: EncyclopediaArticleKey) => void;
   /**
    * Goes to a verse. For a verse in an entry's occurrence list, also names the occurrence, so its
    * words can be pointed out
@@ -139,10 +150,12 @@ function toTargetView(target: LibraryWordTarget): LibraryView {
 }
 
 /**
- * The Library: a tab per kind of resource, of which the Dictionary works so far. The Dictionary
- * shows one entry at a time, the entries of the current verse, or all entries alphabetically, and
- * Back and Forward move between what it has shown. The dictionary is read in the Source text's
- * versification (`sourceTextScrRef`); the reference is shown as the user numbers it (`scrRef`).
+ * The Library: a tab per kind of resource, of which the Dictionary and the Encyclopedia work so
+ * far. The Encyclopedia lists the Handbook articles linked to the word and the passage, or a
+ * Handbook's contents, and opens an article in its floating window. The Dictionary shows one entry
+ * at a time, the entries of the current verse, or all entries alphabetically, and Back and Forward
+ * move between what it has shown. The dictionary is read in the Source text's versification
+ * (`sourceTextScrRef`); the reference is shown as the user numbers it (`scrRef`).
  */
 export function Library({
   localizedStrings,
@@ -158,8 +171,13 @@ export function Library({
   getWordTarget,
   getDomains,
   getDomainMeanings,
+  encyclopediaInfo,
+  getEncyclopediaGroups,
+  getEncyclopediaContents,
+  onSelectArticle,
   onSelectOccurrence,
 }: LibraryProps) {
+  const [activeTab, setActiveTab] = useState<'dictionary' | 'encyclopedia'>('dictionary');
   const [history, setHistory] = useState<LibraryHistory<LibraryView>>(() =>
     createHistory<LibraryView>({ kind: 'start' }),
   );
@@ -398,6 +416,70 @@ export function Library({
   );
   const openEntry = useCallback((key: LibraryEntryKey) => show({ kind: 'entry', key }), [show]);
 
+  // --- The Encyclopedia's articles for the entry in the Dictionary tab and the current verse,
+  // counted on the tab. Like the verse's entries, they are read whether or not the tab is visible.
+  const isEncyclopediaAvailable = encyclopediaInfo?.isAvailable ?? false;
+  const [encyclopediaGroups, setEncyclopediaGroups] = useState<EncyclopediaGroups | undefined>(
+    undefined,
+  );
+  useEffect(() => {
+    setEncyclopediaGroups(undefined);
+    if (!isEncyclopediaAvailable || chapter === undefined || verse === undefined) return undefined;
+    let isCurrent = true;
+    const entryKey = entryLexicon && entryId ? { lexicon: entryLexicon, entryId } : undefined;
+    const load = async () => {
+      try {
+        const groups = await getEncyclopediaGroups({
+          book,
+          chapter,
+          verse,
+          ...(entryKey && { entry: entryKey }),
+        });
+        if (isCurrent) setEncyclopediaGroups(groups);
+      } catch {
+        // Logged by the reader; the tab shows no articles
+        if (isCurrent) setEncyclopediaGroups({ word: [], verse: [], chapter: [], book: [] });
+      }
+    };
+    load();
+    return () => {
+      isCurrent = false;
+    };
+  }, [isEncyclopediaAvailable, book, chapter, verse, entryLexicon, entryId, getEncyclopediaGroups]);
+  const encyclopediaCount = encyclopediaGroups
+    ? encyclopediaGroups.word.length + encyclopediaGroups.verse.length
+    : 0;
+
+  // --- The Encyclopedia's contents: one Handbook at a time, each read once
+  const [encyclopediaView, setEncyclopediaView] = useState<'passage' | 'contents'>('passage');
+  const [contentsHandbook, setContentsHandbook] = useState<string | undefined>(undefined);
+  const shownHandbook = contentsHandbook ?? encyclopediaInfo?.handbooks[0]?.handbook;
+  const [contentsByHandbook, setContentsByHandbook] = useState<{
+    [handbook: string]: EncyclopediaContentsItem[];
+  }>({});
+  const [openKeysByHandbook, setOpenKeysByHandbook] = useState<{ [handbook: string]: string[] }>(
+    {},
+  );
+  const needsContents =
+    encyclopediaView === 'contents' && !!shownHandbook && !(shownHandbook in contentsByHandbook);
+  useEffect(() => {
+    if (!needsContents || !shownHandbook) return undefined;
+    let isCurrent = true;
+    const load = async () => {
+      let contents: EncyclopediaContentsItem[] = [];
+      try {
+        contents = await getEncyclopediaContents(shownHandbook);
+      } catch {
+        // Logged by the reader; the Handbook shows no contents
+      }
+      if (isCurrent) setContentsByHandbook((loaded) => ({ ...loaded, [shownHandbook]: contents }));
+    };
+    load();
+    return () => {
+      isCurrent = false;
+    };
+  }, [needsContents, shownHandbook, getEncyclopediaContents]);
+
   const reference = formatScrRef(scrRef, 'English');
   const text = (
     name: LibraryStringName,
@@ -538,8 +620,43 @@ export function Library({
     return <Skeleton className="tw:m-3 tw:h-48" />;
   };
 
+  const renderEncyclopedia = () => {
+    if (!isEncyclopediaAvailable)
+      return <p className="tw:p-3 tw:text-muted-foreground">{text('encyclopedia_noPackage')}</p>;
+    if (encyclopediaView === 'contents' && shownHandbook)
+      return (
+        <EncyclopediaContents
+          localizedStrings={localizedStrings}
+          handbooks={encyclopediaInfo?.handbooks ?? []}
+          handbook={shownHandbook}
+          contents={contentsByHandbook[shownHandbook]}
+          openKeys={openKeysByHandbook[shownHandbook] ?? []}
+          onChangeHandbook={setContentsHandbook}
+          onChangeOpenKeys={(openKeys) =>
+            setOpenKeysByHandbook((current) => ({ ...current, [shownHandbook]: openKeys }))
+          }
+          onSelectArticle={onSelectArticle}
+        />
+      );
+    return (
+      <EncyclopediaPassage
+        localizedStrings={localizedStrings}
+        handbooks={encyclopediaInfo?.handbooks ?? []}
+        groups={encyclopediaGroups}
+        reference={reference}
+        onSelectArticle={onSelectArticle}
+      />
+    );
+  };
+
   return (
-    <Tabs value="dictionary" className="tw:flex tw:h-full tw:flex-col">
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) => {
+        if (value === 'dictionary' || value === 'encyclopedia') setActiveTab(value);
+      }}
+      className="tw:flex tw:h-full tw:flex-col"
+    >
       <TabsList className="tw:h-auto tw:shrink-0 tw:flex-wrap tw:justify-start">
         <TabsTrigger value="dictionary">
           {text('tab_dictionary')}
@@ -549,6 +666,22 @@ export function Library({
             </span>
           )}
         </TabsTrigger>
+        {isEncyclopediaAvailable ? (
+          <TabsTrigger value="encyclopedia">
+            {text('tab_encyclopedia')}
+            {encyclopediaCount > 0 && (
+              <span className="tw:ms-1 tw:text-xs tw:text-muted-foreground">
+                {encyclopediaCount}
+              </span>
+            )}
+          </TabsTrigger>
+        ) : (
+          <DisabledActionTooltip disabled tooltipText={text('tab_notYetAvailable')}>
+            <TabsTrigger value="encyclopedia" disabled>
+              {text('tab_encyclopedia')}
+            </TabsTrigger>
+          </DisabledActionTooltip>
+        )}
         {LATER_TABS.map((name) => (
           <DisabledActionTooltip key={name} disabled tooltipText={text('tab_notYetAvailable')}>
             <TabsTrigger value={name} disabled>
@@ -611,6 +744,27 @@ export function Library({
           </Button>
         </div>
         <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">{renderDictionary()}</div>
+      </TabsContent>
+      <TabsContent value="encyclopedia" className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:px-2 tw:py-1">
+          <Button
+            variant={encyclopediaView === 'passage' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={encyclopediaView === 'passage'}
+            onClick={() => setEncyclopediaView('passage')}
+          >
+            {text('encyclopedia_passage')}
+          </Button>
+          <Button
+            variant={encyclopediaView === 'contents' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={encyclopediaView === 'contents'}
+            onClick={() => setEncyclopediaView('contents')}
+          >
+            {text('encyclopedia_contents')}
+          </Button>
+        </div>
+        <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto">{renderEncyclopedia()}</div>
       </TabsContent>
     </Tabs>
   );
