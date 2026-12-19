@@ -2411,6 +2411,16 @@ declare module 'platform-scripture' {
   };
 
   /**
+   * Payload for the `platformScripture.onDidChangeProjectLanguage` network event.
+   *
+   * @experimental
+   */
+  export type ProjectLanguageChanged = {
+    /** ID of the project whose language settings were saved */
+    projectId: string;
+  };
+
+  /**
    * Payload for the `platformScripture.focusFindSearch` network event, which asks one already-open
    * Find web view to put the caret in its search box.
    *
@@ -3757,6 +3767,8 @@ declare module 'papi-shared-types' {
      *   letters into those lists the first time the inventory is used, so otherwise it would stay
      *   approved. The denied list is never changed, and adding a letter changes no list.
      * - Only a project administrator may save it, as in Paratext 9's Language settings.
+     * - A save sends the setting update and one `platformScripture.onDidChangeProjectLanguage`
+     *   event, and the project's check results are invalidated.
      * - It is refused, and nothing is written, while a Send/Receive of the project runs, for a
      *   resource, for a language whose sort order is ICU rules, for letters ParatextData would read
      *   as ICU rules (such as an empty alphabet), and for a letter that is empty or holds a space, a
@@ -3939,5 +3951,15 @@ declare module 'papi-shared-types' {
      * @experimental
      */
     'platformScripture.focusFindSearch': FindFocusSearchEvent;
+    /**
+     * Emitted once each time this backend saves a project's language settings, such as its
+     * alphabet through `platformScripture.letterPairs`. The language settings change the
+     * project's letters and so what the checks do; the project's checks reload their settings
+     * before their next run, and `checkResultsInvalidated` follows. Not emitted for a language
+     * file changed by a Send/Receive or another program.
+     *
+     * @experimental
+     */
+    'platformScripture.onDidChangeProjectLanguage': ProjectLanguageChanged;
   }
 }
