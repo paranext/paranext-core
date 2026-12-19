@@ -84,7 +84,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
             $"Expected {expectedJson}\nbut was {actual?.ToJsonString()}"
         );
 
-    // Paratext's defaults, as its Number settings window shows them on a project nobody has set up
+    // Paratext's defaults for a project that stores no Number settings
     private const string DefaultsNotReviewed = """
         {
           "decimalPoint": ".",
@@ -123,6 +123,36 @@ internal class NumberSettingsSettingTests : PapiTestBase
         });
     }
 
+    /// <summary>
+    /// The default projectSettings.json registers is used only where no Paratext project answers,
+    /// so it must be what a Paratext project with nothing stored reads
+    /// </summary>
+    [Test]
+    public void PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads()
+    {
+        string relativePath = Path.Combine(
+            "extensions",
+            "src",
+            "platform-scripture",
+            "contributions",
+            "projectSettings.json"
+        );
+        DirectoryInfo? repoRoot = new(AppContext.BaseDirectory);
+        while (repoRoot != null && !File.Exists(Path.Combine(repoRoot.FullName, relativePath)))
+            repoRoot = repoRoot.Parent;
+        Assert.That(repoRoot, Is.Not.Null, $"{relativePath} not found above the test assembly");
+        JsonNode contribution = JsonNode.Parse(
+            File.ReadAllText(Path.Combine(repoRoot!.FullName, relativePath))
+        )!;
+
+        JsonNode? registeredDefault = contribution
+            .AsArray()
+            .Select(group => group?["properties"]?[ProjectSettingsNames.PB_NUMBER_SETTINGS])
+            .Single(setting => setting != null)!["default"];
+
+        AssertSameJson(ReadNumberSettings(), registeredDefault!.ToJsonString());
+    }
+
     // No field holds its default, so each one shows it was written
     private const string EveryFieldChanged = """
         {
@@ -132,8 +162,8 @@ internal class NumberSettingsSettingTests : PapiTestBase
           "initialPunctuation": "(",
           "medialPunctuation": ":",
           "finalPunctuation": ")!",
-          "spaceBefore": " ",
-          "spaceAfter": " ",
+          "spaceBefore": "\u00A0",
+          "spaceAfter": "\u2009",
           "ordinalType": "prefix",
           "ordinals": "no n",
           "haveBeenReviewed": true
@@ -165,8 +195,8 @@ internal class NumberSettingsSettingTests : PapiTestBase
                     ["NumberMedialPunctuation"] = ":",
                     ["NumberFinalPunctuation"] = ")!",
                     ["NumberSpacing"] = "bothRequired",
-                    ["NumberSpaceBeforeChar"] = " ",
-                    ["NumberSpaceAfterChar"] = " ",
+                    ["NumberSpaceBeforeChar"] = "\u00A0",
+                    ["NumberSpaceAfterChar"] = "\u2009",
                     ["NumberOrdinalType"] = "prefix",
                     ["NumberOrdinals"] = "no n",
                     ["NumberSettingsHaveBeenReviewed"] = "T",
@@ -195,9 +225,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
     [TestCaseSource(nameof(FieldsDefaultedUntilReviewed))]
     public void SetProjectSetting_FieldClearedAndReviewed_ReadsEmpty(string field, string _)
     {
-        SaveNumberSettings(
-            With(With(DefaultsNotReviewed, field, ""), "haveBeenReviewed", true)
-        );
+        SaveNumberSettings(With(With(DefaultsNotReviewed, field, ""), "haveBeenReviewed", true));
 
         var read = ReadNumberSettings()!;
         Assert.That(read[field]!.GetValue<string>(), Is.Empty);
@@ -210,9 +238,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
         string paratextDefault
     )
     {
-        SaveNumberSettings(
-            With(With(DefaultsNotReviewed, field, ""), "haveBeenReviewed", true)
-        );
+        SaveNumberSettings(With(With(DefaultsNotReviewed, field, ""), "haveBeenReviewed", true));
 
         SaveNumberSettings(With(ReadNumberSettings()!.ToJsonString(), "haveBeenReviewed", false));
 
@@ -238,7 +264,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
         new object?[] { "thousandsSeparator", ", " },
         new object?[] { "grouping", "chinese" },
         new object?[] { "spaceBefore", "x" },
-        new object?[] { "spaceBefore", " " },
+        new object?[] { "spaceBefore", "\u2005" },
         new object?[] { "spaceAfter", "  " },
         new object?[] { "ordinalType", "infix" },
         new object?[] { "medialPunctuation", null },
@@ -280,14 +306,14 @@ internal class NumberSettingsSettingTests : PapiTestBase
 
     // The spaces Paratext's Number settings window offers: em, en, simple, no-break, narrow
     // no-break, thin, hair and ideographic
-    [TestCase(" ")]
-    [TestCase(" ")]
+    [TestCase("\u2003")]
+    [TestCase("\u2002")]
     [TestCase(" ")]
-    [TestCase(" ")]
-    [TestCase(" ")]
-    [TestCase(" ")]
-    [TestCase(" ")]
-    [TestCase("　")]
+    [TestCase("\u00A0")]
+    [TestCase("\u202F")]
+    [TestCase("\u2009")]
+    [TestCase("\u200A")]
+    [TestCase("\u3000")]
     public void SetProjectSetting_NamedSpace_ReadsBackOnEachSide(string space)
     {
         SaveNumberSettings(WithSpaces(space, space));
@@ -388,14 +414,14 @@ internal class NumberSettingsSettingTests : PapiTestBase
         {
             ["NumberMedialPunctuation"] = ":",
             ["NumberSpacing"] = "bothRequired",
-            ["NumberSpaceBeforeChar"] = " ",
+            ["NumberSpaceBeforeChar"] = "\u2009",
             ["NumberSettingsHaveBeenReviewed"] = "T",
         };
         using DummyScrText baseScrText = MakeStudyBibleAdditionsOfABaseWith(baseNumberSettings);
         // The positive control: before the save, the project reads its base's Number settings
         var before = ReadNumberSettings()!;
         Assert.That(before["medialPunctuation"]!.GetValue<string>(), Is.EqualTo(":"));
-        Assert.That(before["spaceBefore"]!.GetValue<string>(), Is.EqualTo(" "));
+        Assert.That(before["spaceBefore"]!.GetValue<string>(), Is.EqualTo("\u2009"));
 
         string saved = With(
             With(With(DefaultsNotReviewed, "medialPunctuation", ""), "spaceBefore", "any"),
@@ -447,8 +473,8 @@ internal class NumberSettingsSettingTests : PapiTestBase
     // seen to go
     [TestCase("any", "any", "bothRequired", null, null)]
     [TestCase("notAllowed", "any", "notBefore", null, null)]
-    [TestCase("　", "notAllowed", "notAfter", "　", null)]
-    [TestCase("notAllowed", " ", "notBefore", null, " ")]
+    [TestCase("\u3000", "notAllowed", "notAfter", "\u3000", null)]
+    [TestCase("notAllowed", "\u2003", "notBefore", null, "\u2003")]
     [TestCase("notAllowed", "notAllowed", "notRequired", null, null)]
     public void SetProjectSetting_Spaces_StoreWhichSidesNeedOneAndOnlyTheCharactersChosen(
         string spaceBefore,

@@ -13,10 +13,10 @@ namespace Paranext.DataProvider.Projects;
 /// </summary>
 public sealed record NumberSettings
 {
-    /// <summary>A side of the number where no space is required</summary>
+    /// <summary>A side of the number where a space is not allowed</summary>
     public const string SpaceNotAllowed = "notAllowed";
 
-    /// <summary>A side of the number where any space is required</summary>
+    /// <summary>A side of the number where a space is required, of any kind</summary>
     public const string AnySpace = "any";
 
     private const string Western = "western";
@@ -30,14 +30,14 @@ public sealed record NumberSettings
     /// </summary>
     private static readonly HashSet<string> s_namedSpaces =
     [
-        " ",
-        " ",
+        "\u2003",
+        "\u2002",
         " ",
-        " ",
-        " ",
-        " ",
-        " ",
-        "　",
+        "\u00A0",
+        "\u202F",
+        "\u2009",
+        "\u200A",
+        "\u3000",
     ];
 
     /// <summary>The decimal point: one character</summary>
@@ -150,9 +150,9 @@ public sealed record NumberSettings
     /// </summary>
     /// <remarks>
     /// A field Paratext defaults only until the settings are reviewed (initial, medial and final
-    /// punctuation, and ordinals) is left unstored when empty, and so is a space character none was
-    /// chosen for. Paratext reads such a field as empty once the settings are reviewed and as its
-    /// default before; a stored empty value would read as empty either way.
+    /// punctuation, and ordinals) is left unstored when empty: Paratext reads it as empty once the
+    /// settings are reviewed and as its default before, where a stored empty value would read as
+    /// empty either way. A space character's key is stored only when a character is chosen.
     ///
     /// A Study Bible Additions project reads any Number setting it doesn't store from its base
     /// project. A save makes the settings its own, so there every field is stored, an empty one as

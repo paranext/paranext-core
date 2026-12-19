@@ -8118,6 +8118,52 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   cross-check that confirm the list is complete cannot run. How the extension templates come to
   write those manifests is `adr-notices-manifest-plugin-copied-into-templates`.
 
+## adr-number-settings-save-through-typed-settings: The Number settings are one computed project setting that saves every field through ParatextData's typed settings
+
+- **Date:** 2026-12-18
+- **Status:** Proposed — `platformScripture.numberSettings` is `@experimental`. The first consumer
+  is the Checking Assistant's Number settings window.
+- **Context:** The Numbers check reads the project's Number settings: twelve Settings.xml keys,
+  two of them for a required space character. A raw `getSetting` of one of those keys returns only
+  what is stored, and throws when nothing is, since no default is registered for it. Four of them
+  (initial, medial and final punctuation, and ordinals) read as Paratext's default only until
+  `NumberSettingsHaveBeenReviewed` is set, and as empty after: ParatextData's typed project
+  settings apply that rule, a raw read does not. A raw `setSetting` writes one key and saves
+  Settings.xml once per key, so a window saving the whole set could stop half way.
+- **Decision:**
+  - The Paratext project data provider computes a hidden project setting,
+    `platformScripture.numberSettings`, beside `platformScripture.copyrightNotice`. Get reads every
+    field through `ProjectSettings`' typed Number properties, so Paratext's defaults and the
+    reviewed rule come from ParatextData and are not copied.
+  - Unlike the other computed settings it can be saved. `SetProjectSetting` checks the whole
+    object first, then writes every field through the typed setters inside its existing
+    Send/Receive write scope, with one `Settings.xml` save and one setting update event.
+  - An emptied field of the four is left unstored, so the reviewed rule decides how it reads:
+    saving a read with `haveBeenReviewed: false` brings Paratext's defaults back. A space
+    character's key is stored only when a character is chosen.
+  - A Study Bible Additions project reads any Number setting it doesn't store from its base
+    project, and ParatextData keeps no flag for Number settings (only one for Scripture
+    reference settings). There a save stores every field, empty ones as empty, so the settings
+    become the project's own.
+  - There is no role check in core: the window that changes Number settings enforces that only
+    administrators do.
+  - `projectSettings.json` must register a default; it registers what a project with nothing
+    stored reads, and `NumberSettingsSettingTests`
+    `PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads` pins the
+    two together so the registered copy can't drift.
+- **Alternatives:**
+  - One project setting per key, each mapped to its Settings.xml name: no defaults, no reviewed
+    rule, and one save per key.
+  - A data type on a new data provider: the settings are project settings, which the project data
+    provider already serves with its write gate and update events.
+  - Leaving an emptied field stored as empty: it would read as empty before review too, so a save
+    with `haveBeenReviewed: false` could not bring the defaults back.
+- **Consequences:**
+  - A raw `getSetting` or `setSetting` of one of the keys behaves as before.
+  - In a Study Bible Additions project, an emptied field reads as empty even before review, because
+    leaving it unstored would read the base project's value.
+  - The Quotation rules can follow the same pattern when they get a window.
+
 ## adr-offered-interface-languages-allowlist: The interface languages offered to users are an explicit allowlist, not a coverage rule
 
 - **Date:** 2026-09-25
