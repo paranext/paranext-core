@@ -3300,8 +3300,8 @@ declare module 'platform-scripture' {
    * - The setting update comes only from the project saved. A Study Bible Additions project or an
    *   auxiliary resource that reads its base project's Number settings sends none when the base
    *   project's are saved, so read them again after such a save.
-   * - There is no role check: only administrators should change Number settings, and the caller
-   *   enforces that.
+   * - Only a project administrator may save it; anyone else's save is refused. A window should still
+   *   check `platform.isCurrentUserAdministrator` and be read-only for others.
    *
    * @experimental
    */

@@ -8159,8 +8159,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     keeps no flag for Number settings (only one for Scripture reference settings), so there a save
     stores every field, empty ones as empty, and the settings become its own. A daughter project or
     a back translation keeps its own settings, so the rule above applies to it.
-  - There is no role check in core: the window that changes Number settings enforces that only
-    administrators do.
+  - Only project administrators may save it: `SetProjectSetting` refuses anyone else, through the
+    same gate as the project's language and referenced projects, so no caller can bypass the
+    window. The window still checks too, and is read-only for others. A raw `setSetting` of one of
+    the keys stays ungated, as every other key's is.
   - `projectSettings.json` must register a default; it registers what a project with nothing
     stored reads, and `NumberSettingsSettingTests`
     `PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads` pins the

@@ -7,6 +7,7 @@ using Paranext.DataProvider.Projects.SendReceive;
 using Paranext.DataProvider.Services;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
+using Paratext.Data.Users;
 using PtxUtils;
 
 namespace TestParanextDataProvider.Projects;
@@ -445,6 +446,52 @@ internal class NumberSettingsSettingTests : PapiTestBase
         var events = TakeSentEvents();
         Assert.That(events, Has.Count.EqualTo(1));
         Assert.That(events[0].eventParameters, Does.Contain(ProjectDataType.SETTING));
+    }
+
+    // A shared project where the current user is not an administrator
+    private sealed class NonAdministratorScrText : DummyScrText
+    {
+        private readonly NonAdministratorPermissionManager _permissions = new();
+        public override PermissionManager Permissions => _permissions;
+
+        private sealed class NonAdministratorPermissionManager : PermissionManager
+        {
+            protected override InternalProjectUserAccessData Data { get; set; } = new();
+            public override bool AmAdministrator => false;
+        }
+    }
+
+    /// <summary>Only administrators change Number settings</summary>
+    [Test]
+    public void SetProjectSetting_NotAnAdministrator_IsRefusedAndWritesNothing()
+    {
+        using var scrText = new NonAdministratorScrText();
+        ProjectDetails projectDetails = CreateProjectDetails(scrText);
+        ParatextProjects.FakeAddProject(projectDetails, scrText);
+        var provider = new DummyParatextProjectDataProvider(
+            "numberSettingsNonAdministrator",
+            Client,
+            projectDetails,
+            ParatextProjects
+        );
+        // The positive control: an administrator's save of the same value succeeds
+        Assert.That(SaveNumberSettings(EveryFieldChanged), Is.True);
+
+        Assert.That(
+            () =>
+                provider.SetProjectSetting(
+                    ProjectSettingsNames.PB_NUMBER_SETTINGS,
+                    JsonDocument.Parse(EveryFieldChanged).RootElement
+                ),
+            Throws.InstanceOf<UnauthorizedAccessException>()
+        );
+
+        Assert.That(
+            scrText.Settings.ParametersDictionary.Keys.Where(key =>
+                key.StartsWith("Number", StringComparison.Ordinal)
+            ),
+            Is.Empty
+        );
     }
 
     [Test]
