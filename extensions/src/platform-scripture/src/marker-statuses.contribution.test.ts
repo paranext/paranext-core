@@ -10,7 +10,10 @@ const MARKER_STATUS_SETTINGS = [
 ];
 
 type ProjectSettingsGroup = { properties: Record<string, unknown> };
-type LocalizedStringsFile = { localizedStrings: Record<string, Record<string, string>> };
+type LocalizedStringsFile = {
+  metadata: Record<string, { deprecationInfo?: { message: string } }>;
+  localizedStrings: Record<string, Record<string, string>>;
+};
 
 function readContribution(fileName: string): string {
   return readFileSync(path.resolve(__dirname, '../contributions', fileName), 'utf-8');
@@ -26,12 +29,20 @@ describe('marker statuses', () => {
     MARKER_STATUS_SETTINGS.forEach((name) => expect(settingNames).not.toContain(name));
   });
 
-  it('have no strings in any language', () => {
-    const { localizedStrings }: LocalizedStringsFile = JSON.parse(
+  // Other repositories may use a localized string key, so the settings' strings stay, deprecated
+  it.each(
+    MARKER_STATUS_SETTINGS.flatMap((name) =>
+      ['label', 'description'].map(
+        (part) => `%project_settings_${name.replace('.', '_')}_${part}%`,
+      ),
+    ),
+  )('keep the string %s in English and Spanish, deprecated with no replacement', (key) => {
+    const { metadata, localizedStrings }: LocalizedStringsFile = JSON.parse(
       readContribution('localizedStrings.json'),
     );
-    const keys = Object.values(localizedStrings).flatMap((strings) => Object.keys(strings));
 
-    expect(keys.filter((key) => /_(in)?validMarkers_/.test(key))).toEqual([]);
+    expect(localizedStrings.en[key]).toBeTruthy();
+    expect(localizedStrings.es[key]).toBeTruthy();
+    expect(metadata[key]?.deprecationInfo?.message).toContain('no replacement');
   });
 });
