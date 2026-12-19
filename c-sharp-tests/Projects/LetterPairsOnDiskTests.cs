@@ -104,7 +104,10 @@ internal class LetterPairsOnDiskTests
     private static ScrText Project => SampleProjectInTempDir.Project;
 
     private string SampleAlphabet() =>
-        JsonSerializer.Serialize(ReadLetterPairs(), SerializationOptions.CreateSerializationOptions());
+        JsonSerializer.Serialize(
+            ReadLetterPairs(),
+            SerializationOptions.CreateSerializationOptions()
+        );
 
     /// <summary>
     /// The item's status in the Characters inventory: true approved, false denied, null unknown.

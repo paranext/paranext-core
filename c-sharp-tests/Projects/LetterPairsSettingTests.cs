@@ -134,9 +134,7 @@ internal class LetterPairsSettingTests : PapiTestBase
     {
         _scrText.Language.CharacterStr = "&a < b < ch";
 
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => SaveLetterPairs("""[["a","A"]]""")
-        );
+        var ex = Assert.Throws<InvalidOperationException>(() => SaveLetterPairs("""[["a","A"]]"""));
 
         Assert.That(ex!.Message, Does.Contain("ICU"));
         Assert.That(_scrText.Language.CharacterStr, Is.EqualTo("&a < b < ch"));
@@ -240,9 +238,7 @@ internal class LetterPairsSettingTests : PapiTestBase
         _scrText.Settings.SetSetting("ValidCharacters", "a A b B");
         SendReceiveWriteLock.SetSyncing([_projectId]);
 
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => SaveLetterPairs("""[["a","A"]]""")
-        );
+        var ex = Assert.Throws<InvalidOperationException>(() => SaveLetterPairs("""[["a","A"]]"""));
 
         Assert.That(ex!.Message, Does.EndWith(SendReceiveWriteLock.EditBlockedSentinel));
         Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));

@@ -18,7 +18,9 @@ internal static class LetterPairs
     /// </summary>
     public static List<string[]> Read(ScrLanguage language) =>
         language
-            .CharacterLines.SelectMany(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .CharacterLines.SelectMany(line =>
+                line.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            )
             .Select(entry => entry.Split(ScrLanguage.defaultSeparator))
             .ToList();
 
@@ -131,13 +133,20 @@ internal static class LetterPairs
         var oldLineOfEntry = new Dictionary<string, int>();
         for (int lineIndex = 0; lineIndex < oldLines.Count; lineIndex++)
         {
-            foreach (string entry in oldLines[lineIndex].Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (
+                string entry in oldLines[lineIndex]
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            )
                 oldLineOfEntry.TryAdd(entry, lineIndex);
         }
 
         var lines = new List<List<string>>();
         int? previousOldLine = null;
-        foreach (string entry in entries.Select(parts => string.Join(ScrLanguage.defaultSeparator, parts)))
+        foreach (
+            string entry in entries.Select(parts =>
+                string.Join(ScrLanguage.defaultSeparator, parts)
+            )
+        )
         {
             int? oldLine = oldLineOfEntry.TryGetValue(entry, out int index) ? index : null;
             if (oldLine != null && oldLine == previousOldLine)
