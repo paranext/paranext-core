@@ -129,6 +129,13 @@ namespace TestParanextDataProvider
         public void MakeFileUnreadable(string relFilePath) =>
             ((InMemoryFileManager)FileManager).MakeUnreadable(relFilePath);
 
+        /// <summary>
+        /// How many times the file at <paramref name="relFilePath"/> has been written with a backup,
+        /// the way <c>ProjectSettings.Save</c> writes Settings.xml
+        /// </summary>
+        public int TimesWrittenWithBackup(string relFilePath) =>
+            ((InMemoryFileManager)FileManager).TimesWrittenWithBackup(relFilePath);
+
         protected override void Load(bool ignoreLoadErrors = false)
         {
             // Nothing to do
@@ -158,6 +165,7 @@ namespace TestParanextDataProvider
             private static readonly Encoding s_utf8NoBOM = new UTF8Encoding(false);
             private readonly Dictionary<string, InMemoryFile> _fileSystem = new();
             private readonly HashSet<string> _unreadablePaths = [];
+            private readonly Dictionary<string, int> _timesWrittenWithBackup = new();
 
             public InMemoryFileManager(ScrText scrText)
                 : base(scrText) { }
@@ -266,8 +274,12 @@ namespace TestParanextDataProvider
                 Action<string>? validateFile = null
             )
             {
+                _timesWrittenWithBackup[relFilePath] = TimesWrittenWithBackup(relFilePath) + 1;
                 writeFile(relFilePath);
             }
+
+            public int TimesWrittenWithBackup(string relFilePath) =>
+                _timesWrittenWithBackup.GetValueOrDefault(relFilePath);
 
             public override TextReader OpenFileForRead(
                 string relFilePath,

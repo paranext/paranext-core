@@ -192,6 +192,25 @@
         "isHidden": true,
         "isReadOnly": true,
         "includeProjectInterfaces": ["Paratext", "Scripture"]
+      },
+      "platformScripture.numberSettings": {
+        "label": "%project_settings_platformScripture_numberSettings_label%",
+        "description": "%project_settings_platformScripture_numberSettings_description%",
+        "default": {
+          "decimalPoint": ".",
+          "thousandsSeparator": ",",
+          "grouping": "western",
+          "initialPunctuation": "-+\"({<[$",
+          "medialPunctuation": "-/",
+          "finalPunctuation": ")}\">.!?:],;",
+          "spaceBefore": "any",
+          "spaceAfter": "any",
+          "ordinalType": "suffix",
+          "ordinals": "st nd rd th",
+          "haveBeenReviewed": false
+        },
+        "isHidden": true,
+        "includeProjectInterfaces": ["Paratext", "Scripture"]
       }
     }
   }

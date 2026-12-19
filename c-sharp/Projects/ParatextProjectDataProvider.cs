@@ -2034,6 +2034,10 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         if (settingName == ProjectSettingsNames.PB_COPYRIGHT_NOTICE)
             return CopyrightNotice.FromScrText(scrText);
 
+        // The Number settings are read as one object from several Settings.xml keys
+        if (settingName == ProjectSettingsNames.PB_NUMBER_SETTINGS)
+            return NumberSettings.FromScrText(scrText);
+
         // The project type and base project are parts of the one TranslationInfo setting
         if (settingName == ProjectSettingsNames.PB_PARATEXT_PROJECT_TYPE)
         {
@@ -2187,8 +2191,8 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             ProjectSettingsNames.GetParatextSettingNameFromPlatformBibleSettingName(settingName)
             ?? settingName;
 
-        // Only project administrators may change the project's language, or the
-        // referenced-projects-and-resources list: it carries the admin-only isInTextCollection
+        // Only project administrators may change the project's language, its Number settings, or
+        // the referenced-projects-and-resources list: it carries the admin-only isInTextCollection
         // flag (the shared text-collection default for the Scripture Text Grid; the UI-facing query
         // is canUserWriteProjectTextConnectionSettings()). Model texts do NOT participate in
         // text-collection and keep their pre-existing ungated behavior. USER-scope writes (user
@@ -2197,6 +2201,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
             (
                 paratextSettingName == ProjectSettingsNames.PT_REFERENCED_PROJECTS_AND_RESOURCES
                 || paratextSettingName == ProjectSettingsNames.PT_LANGUAGE
+                || settingName == ProjectSettingsNames.PB_NUMBER_SETTINGS
             ) && !IsUserProjectAdministrator()
         )
             throw new UnauthorizedAccessException(
@@ -2285,6 +2290,28 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     try
                     {
                         scrText.Name = value!.ToString();
+                    }
+                    catch (Exception ex)
+                    {
+                        errorMessage = ex.Message;
+                    }
+                }
+            );
+        }
+        else if (settingName == ProjectSettingsNames.PB_NUMBER_SETTINGS)
+        {
+            // The Numbers check of a Study Bible Additions project reads its base project's
+            // settings, so Number settings saved here would apply nowhere
+            if (scrText.Settings.IsStudyBibleAdditions)
+                throw new InvalidOperationException(NumberSettings.StudyBibleAdditionsRefusal);
+            NumberSettings numberSettings = NumberSettings.Parse(value);
+            RunWithinLock(
+                WriteScope.EntireProject(scrText),
+                _ =>
+                {
+                    try
+                    {
+                        SettingsSave.WriteAllOrNothing(scrText.Settings, numberSettings.WriteTo);
                     }
                     catch (Exception ex)
                     {
