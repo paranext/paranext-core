@@ -29,6 +29,10 @@ internal class QuotationRulesSettingOnDiskTests
     public async Task SetUpAsync()
     {
         _sample = SampleProjectInTempDir.Install();
+        // ParatextData caches a text parser per project id, and every copy of the sample has the
+        // same id, so a copy an earlier test read can leave its parser behind, reading that copy's
+        // deleted folder. Reloading makes this copy read its own files.
+        Project.Reload();
         // SetProjectSetting asks the settings service whether a value is valid before writing it
         await _sample.Client.RegisterRequestHandlerAsync(
             "object:ProjectSettingsService.isValid",
@@ -187,6 +191,7 @@ internal class QuotationRulesSettingOnDiskTests
         // Once ” no longer closes a quote, every quote Jonah opens with “ is left open
         QuotationRules rules = GetRules();
         SaveRules(WithFirstLevel(rules, rules.Levels[0] with { Close = "»" }));
+        Assert.That(Project.Settings.Quotes.EndWithAlt, Is.EqualTo("»"), "the loaded project");
         // A Settings.xml change reaches the checks in the background; the next run comes after it
         Assert.That(
             SpinWait.SpinUntil(
