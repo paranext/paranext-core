@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "DevPackagesConfig",
-  "description": "Configuration for development repositories staged into `dev-packages/staging/` for `file:` consumption by this repo. The DevRepo and DevPackage types in stage-dev-packages.ts mirror this schema — if you change one, update the other.",
+  "description": "Configuration for development repositories staged into `dev-packages/staging/` for `file:` consumption by this repo, and for repositories that individual files are downloaded from at install time. The DevRepo and DevPackage types in stage-dev-packages.ts, and the FileRepo checks in getFileRepoRevision in stage-dev-packages.util.ts, mirror this schema — if you change one, update the other.",
   "type": "object",
   "required": ["repos"],
   "additionalProperties": false,
@@ -15,9 +15,27 @@
       "items": {
         "$ref": "#/definitions/DevRepo"
       }
+    },
+    "fileRepos": {
+      "type": "object",
+      "description": "Repositories that individual files are downloaded from at install time and that are never cloned or staged, keyed by repository name. The GitHub organization comes from this checkout's `origin` remote, so a fork downloads from its own repository of that name. One revision governs every file read from a repository.",
+      "additionalProperties": { "$ref": "#/definitions/FileRepo" }
     }
   },
   "definitions": {
+    "FileRepo": {
+      "type": "object",
+      "description": "A repository files are downloaded from.",
+      "required": ["revision"],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The full commit hash (40 lowercase hexadecimal characters) to download from. A branch or tag is not accepted: a commit cannot move, so every branch and release keeps the files it was tested with, and changing them is a reviewed change to this value."
+        }
+      }
+    },
     "DevRepo": {
       "type": "object",
       "description": "A development repository containing one or more packages consumed by this repo.",

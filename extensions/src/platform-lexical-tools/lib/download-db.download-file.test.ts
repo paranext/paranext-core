@@ -5,7 +5,7 @@ import https from 'https';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { downloadFile, fetchRemoteChecksum } from './download-db';
+import { downloadFile, extractXzFile, fetchRemoteChecksum } from './download-db';
 
 /**
  * A destination that already holds a good file is the normal state these downloads run against:
@@ -396,5 +396,81 @@ describe('fetchRemoteChecksum', () => {
     await expect(fetchRemoteChecksum('https://example.invalid/lexical.db.xz.sha256')).resolves.toBe(
       'b'.repeat(64),
     );
+  });
+});
+
+/** `new database\n`, compressed with `xz -C crc32`. */
+const VALID_XZ_BASE64 =
+  '/Td6WFoAAAFpIt42AgAhARYAAAB0L+WjAQAMbmV3IGRhdGFiYXNlCgAAAAAggxXbAAEhDXXcqNKQQpkNAQAAAAABWVo=';
+
+describe('extractXzFile', () => {
+  it('decompresses over an existing lexical.db and leaves no .part', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    const dbPath = path.join(dir, 'lexical.db');
+    fs.writeFileSync(xzPath, Buffer.from(VALID_XZ_BASE64, 'base64'));
+    fs.writeFileSync(dbPath, 'previous good database');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await expect(extractXzFile(xzPath)).resolves.toBe(dbPath);
+
+    expect(fs.readFileSync(dbPath, 'utf8')).toBe('new database\n');
+    expect(fs.existsSync(`${dbPath}.part`)).toBe(false);
+  });
+
+  it('a rename that fails reports how to recover and leaves an existing lexical.db untouched', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    const dbPath = path.join(dir, 'lexical.db');
+    fs.writeFileSync(xzPath, Buffer.from(VALID_XZ_BASE64, 'base64'));
+    fs.writeFileSync(dbPath, 'previous good database');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('EPERM: operation not permitted');
+    });
+
+    await expect(extractXzFile(xzPath)).rejects.toThrow(
+      `Could not replace ${dbPath}: EPERM: operation not permitted. Close anything`,
+    );
+
+    expect(fs.readFileSync(dbPath, 'utf8')).toBe('previous good database');
+    expect(fs.existsSync(`${dbPath}.part`)).toBe(false);
+  });
+
+  it('a decompression that fails partway leaves an existing lexical.db untouched and no .part', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    const dbPath = path.join(dir, 'lexical.db');
+    // Not a valid XZ stream, so decompression fails.
+    fs.writeFileSync(xzPath, 'this is not xz data');
+    fs.writeFileSync(dbPath, 'previous good database');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(extractXzFile(xzPath)).rejects.toThrow();
+
+    expect(fs.readFileSync(dbPath, 'utf8')).toBe('previous good database');
+    expect(fs.existsSync(`${dbPath}.part`)).toBe(false);
+  });
+
+  it('reports the decompression error even when removing the .part fails', async () => {
+    const dir = makeTempDir();
+    const xzPath = path.join(dir, 'lexical.db.xz');
+    fs.writeFileSync(xzPath, 'this is not xz data');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(fs, 'rmSync').mockImplementation(() => {
+      throw new Error('EPERM: file is open');
+    });
+
+    const outcome = await extractXzFile(xzPath).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(outcome).toBeInstanceOf(Error);
+    expect(outcome instanceof Error ? outcome.message : '').not.toContain('EPERM');
   });
 });

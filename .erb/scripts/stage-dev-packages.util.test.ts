@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   diffStagedAgainstLock,
   formatRescuedCommitsBanner,
   getExpectedMarker,
+  getFileRepoRevision,
   isEnvFlagEnabled,
   normalizeRepoUrl,
   shapeStagedManifest,
@@ -297,5 +300,61 @@ describe('formatRescuedCommitsBanner', () => {
     expect(banner).toContain('scripture-editors: 2 commit(s)');
     expect(banner).toContain('another-dev-repo: 2 commit(s)');
     expect(banner).toContain(other.rescueRef);
+  });
+});
+
+describe('getFileRepoRevision', () => {
+  const hash = 'bf358021c8dc2a60ecebc846dbeaccf9f89e831e';
+  const configWith = (revision: unknown) => ({ fileRepos: { dependencies: { revision } } });
+
+  it('returns the hash for a valid entry', () => {
+    expect(getFileRepoRevision(configWith(hash), 'dependencies')).toBe(hash);
+  });
+
+  it('throws naming the repo when fileRepos or the entry is missing', () => {
+    expect(() => getFileRepoRevision({ repos: [] }, 'dependencies')).toThrow(
+      'fileRepos.dependencies',
+    );
+    expect(() => getFileRepoRevision({ fileRepos: {} }, 'dependencies')).toThrow(
+      'fileRepos.dependencies',
+    );
+    expect(() => getFileRepoRevision(configWith(hash), 'other-repo')).toThrow(
+      'fileRepos.other-repo',
+    );
+    expect(() => getFileRepoRevision(undefined, 'dependencies')).toThrow('fileRepos.dependencies');
+  });
+
+  it('does not find an inherited property as an entry', () => {
+    expect(() => getFileRepoRevision({ fileRepos: {} }, 'toString')).toThrow('fileRepos.toString');
+  });
+
+  it('throws "full commit hash" for anything but a 40-character lowercase hash', () => {
+    [
+      'main',
+      'pt-5085-rebuild-lexical-db',
+      hash.slice(0, 7),
+      hash.toUpperCase(),
+      `${hash}0`,
+      42,
+      undefined,
+      JSON.parse('null'),
+    ].forEach((revision) =>
+      expect(() => getFileRepoRevision(configWith(revision), 'dependencies')).toThrow(
+        'full commit hash',
+      ),
+    );
+  });
+
+  it('throws "full commit hash" when the entry has no revision', () => {
+    expect(() => getFileRepoRevision({ fileRepos: { dependencies: {} } }, 'dependencies')).toThrow(
+      'full commit hash',
+    );
+  });
+
+  it('accepts the shipped dev-packages.json', () => {
+    const shipped: unknown = JSON.parse(
+      readFileSync(path.resolve(__dirname, '..', '..', 'dev-packages.json'), 'utf8'),
+    );
+    expect(getFileRepoRevision(shipped, 'dependencies')).toMatch(/^[0-9a-f]{40}$/);
   });
 });

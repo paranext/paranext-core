@@ -648,7 +648,9 @@ jobs:
           spec_lists="e2e-tests/core-specs.txt"
           # The paths whose change runs the editor list too, one ERE per line, each naming one
           # thing (e2e-tests/core-specs.test.ts checks that every line matches a tracked file):
-          # - the Scripture editor extension, and the editor package pin (dev-packages.json);
+          # - the Scripture editor extension, and the editor package pin (dev-packages.json; the
+          #   file also holds the `fileRepos` pins, such as the lexical DB revision, so a change to
+          #   one of those runs the editor list too);
           # - the editor list, the two specs it names, their shared body, and the two modules that
           #   judge what counts as an unasked edit;
           # - the USFM<->USX<->USJ conversion path: the TypeScript USX<->USJ conversion in the
