@@ -3283,9 +3283,11 @@ declare module 'platform-scripture' {
    * - An emptied initial, medial or final punctuation field, or an emptied ordinals field, is left
    *   unstored, so it reads as described above. Saving a read with `haveBeenReviewed: false` brings
    *   Paratext's defaults back for those fields.
-   * - In a project that reads any Number setting it doesn't store from its base project (a Study
-   *   Bible Additions project or an auxiliary resource), a save stores every field, so the settings
-   *   become the project's own. There an emptied field reads as empty even before review.
+   * - A save is refused on a Study Bible Additions project, whose Numbers check uses its base
+   *   project's Number settings. A read there gives the base project's settings.
+   * - An auxiliary resource reads any Number setting it doesn't store from its base project, so a
+   *   save there stores every field and the settings become its own. There an emptied field reads
+   *   as empty even before review.
    * - There is no role check: only administrators should change Number settings, and the caller
    *   enforces that.
    *

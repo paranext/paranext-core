@@ -415,20 +415,50 @@ internal class NumberSettingsSettingTests : PapiTestBase
             ["NumberSettingsHaveBeenReviewed"] = "T",
         };
 
-    // The project types whose unstored settings Paratext reads from their base project
-    private static readonly object[] ProjectTypesReadingTheirBase =
-    [
-        ProjectType.StudyBibleAdditions,
-        ProjectType.AuxiliaryResource,
-    ];
+    /// <summary>
+    /// The Numbers check of a Study Bible Additions project uses its base project's settings, so a
+    /// save there would store settings nothing uses
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_StudyBibleAdditions_IsRefusedAndWritesNothing()
+    {
+        using DummyScrText baseScrText = MakeProjectOfABaseWith(
+            ProjectType.StudyBibleAdditions,
+            s_baseNumberSettings
+        );
+        int timesWrittenBefore = _scrText.TimesWrittenWithBackup("Settings.xml");
 
-    [TestCaseSource(nameof(ProjectTypesReadingTheirBase))]
-    public void SetProjectSetting_ProjectReadingItsBase_StoresEveryFieldSoNoneReadsFromTheBase(
-        Enum<ProjectType> projectType
-    )
+        Assert.That(
+            () => SaveNumberSettings(EveryFieldChanged),
+            Throws
+                .InstanceOf<InvalidOperationException>()
+                .With.Message.EqualTo(NumberSettings.StudyBibleAdditionsRefusal)
+        );
+
+        Assert.That(StoredNumberSettings(), Is.Empty);
+        Assert.That(
+            _scrText.TimesWrittenWithBackup("Settings.xml"),
+            Is.EqualTo(timesWrittenBefore)
+        );
+        Assert.That(
+            ReadNumberSettings()!["medialPunctuation"]!.GetValue<string>(),
+            Is.EqualTo(":"),
+            "the project still reads its base project's Number settings"
+        );
+    }
+
+    /// <summary>
+    /// An auxiliary resource reads any setting it doesn't store from its base project, but its
+    /// Numbers check uses its own settings
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_AuxiliaryResource_StoresEveryFieldSoNoneReadsFromTheBase()
     {
         var baseNumberSettings = s_baseNumberSettings;
-        using DummyScrText baseScrText = MakeProjectOfABaseWith(projectType, baseNumberSettings);
+        using DummyScrText baseScrText = MakeProjectOfABaseWith(
+            ProjectType.AuxiliaryResource,
+            baseNumberSettings
+        );
         // The positive control: before the save, the project reads its base's Number settings
         var before = ReadNumberSettings()!;
         Assert.That(before["medialPunctuation"]!.GetValue<string>(), Is.EqualTo(":"));

@@ -19,6 +19,13 @@ public sealed record NumberSettings
     /// <summary>A side of the number where a space is required, of any kind</summary>
     public const string AnySpace = "any";
 
+    /// <summary>
+    /// Why a save is refused on a Study Bible Additions project: its Numbers check uses its base
+    /// project's settings
+    /// </summary>
+    public const string StudyBibleAdditionsRefusal =
+        "A Study Bible Additions project uses its base project's Number settings, so they can't be saved in it.";
+
     private const string Western = "western";
     private const string Indian = "indian";
     private const string Suffix = "suffix";
@@ -154,10 +161,11 @@ public sealed record NumberSettings
     /// settings are reviewed and as its default before, where a stored empty value would read as
     /// empty either way. A space character's key is stored only when a character is chosen.
     ///
-    /// A project whose settings ParatextData delegates to its base project (a Study Bible Additions
-    /// project or an auxiliary resource) reads any Number setting it doesn't store from that base. A
-    /// save makes the settings its own, so there every field is stored, an empty one as empty. Such
-    /// a project's emptied field therefore reads as empty even before review.
+    /// A project whose settings ParatextData delegates to its base project reads any Number setting
+    /// it doesn't store from that base. A save makes the settings its own, so there every field is
+    /// stored, an empty one as empty, and an emptied field reads as empty even before review. Of
+    /// those projects only an auxiliary resource gets here: a save is refused on a Study Bible
+    /// Additions project, whose Numbers check uses its base project's settings.
     /// </remarks>
     public void WriteTo(ProjectSettings settings)
     {

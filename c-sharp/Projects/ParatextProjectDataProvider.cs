@@ -2299,6 +2299,10 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         }
         else if (settingName == ProjectSettingsNames.PB_NUMBER_SETTINGS)
         {
+            // The Numbers check of a Study Bible Additions project reads its base project's
+            // settings, so Number settings saved here would apply nowhere
+            if (scrText.Settings.IsStudyBibleAdditions)
+                throw new InvalidOperationException(NumberSettings.StudyBibleAdditionsRefusal);
             NumberSettings numberSettings = NumberSettings.Parse(value);
             RunWithinLock(
                 WriteScope.EntireProject(scrText),
