@@ -161,6 +161,14 @@ internal sealed class InventoryDataProvider(
         ScrText scrText = GetOpenableProject(selector.ProjectId);
         ArgumentException.ThrowIfNullOrEmpty(selector.InventoryId);
 
+        // Every role but Observer may change a status here, Consultant included, so automatic
+        // approvals made from a Consultant's computer save. Which roles may change a status by hand
+        // is for the windows to decide, from canUserChangeInventoryStatus.
+        if (!scrText.Permissions.HaveRoleNotObserver)
+            throw new InvalidOperationException(
+                $"Observers and users with no role on this project can't change an inventory item's status (projectId: {selector.ProjectId}, inventoryId: {selector.InventoryId})"
+            );
+
         var inventory = InventoryFactory.CreateInventory(
             selector.InventoryId,
             new ChecksDataSource(scrText)
