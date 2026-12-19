@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -58,5 +58,27 @@ describe('OccurrencesTable content zoom', () => {
   it('marks nothing outside a provider', () => {
     const { container } = renderTable(false);
     expect(container.querySelectorAll(`[${CONTENT_ZOOM_ROOT_ATTRIBUTE}]`)).toHaveLength(0);
+  });
+});
+
+// A verse marker whose number can't be read (or is over 999) is stored with verse number -1, and
+// the reference from C# also carries the marker's text in `verse`.
+const UNREADABLE_VERSE_OCCURRENCES = [
+  {
+    reference: { book: 'GEN', chapterNum: 1, verseNum: -1, verse: '\u201c28' },
+    text: 'In the \\\\beginning\\\\ God',
+  },
+];
+
+describe('OccurrencesTable at an unreadable verse number', () => {
+  it('shows the book and chapter only', () => {
+    render(
+      <OccurrencesTable
+        occurrenceData={UNREADABLE_VERSE_OCCURRENCES}
+        setScriptureReference={vi.fn()}
+        localizedStrings={STRINGS}
+      />,
+    );
+    expect(screen.getByRole('cell', { name: 'Genesis 1' })).toBeInTheDocument();
   });
 });

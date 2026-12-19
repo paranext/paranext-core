@@ -105,6 +105,7 @@ export {
   compareScrRefs,
   formatScrRef,
   formatScrRefRange,
+  formatScrRefWithOptionalParts,
   getLocalizedIdFromBookNumber,
   getSectionForBook,
   isSelectableInvisibleCharOrWhiteSpace,

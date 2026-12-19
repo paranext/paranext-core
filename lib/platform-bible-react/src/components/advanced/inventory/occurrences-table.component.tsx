@@ -7,7 +7,7 @@ import {
   TableRow,
 } from '@/components/shadcn-ui/table';
 import { SerializedVerseRef } from '@sillsdev/scripture';
-import { formatScrRef, LanguageStrings } from 'platform-bible-utils';
+import { formatScrRefWithOptionalParts, LanguageStrings } from 'platform-bible-utils';
 import { ReactNode, useMemo } from 'react';
 import { useContentZoomTextProps } from '@/context/content-zoom-text.context';
 import { InventoryItemOccurrence } from './inventory-utils';
@@ -115,7 +115,11 @@ export function OccurrencesTable({
                 setScriptureReference(occurrence.reference);
               }}
             >
-              <TableCell>{formatScrRef(occurrence.reference, 'English')}</TableCell>
+              <TableCell>
+                {formatScrRefWithOptionalParts(occurrence.reference, {
+                  optionOrLocalizedBookName: 'English',
+                })}
+              </TableCell>
               <TableCell
                 className={classNameForText}
                 data-platform-content-zoom-root={zoomTextProps['data-platform-content-zoom-root']}

@@ -2400,6 +2400,20 @@ export type FormatScrRefOptions = {
  */
 export declare function formatScrRef(scrRef: SerializedVerseRef, optionOrLocalizedBookName?: "id" | "English" | string, chapterVerseSeparator?: string, bookChapterSeparator?: string): string;
 /**
+ * Formats a Scripture reference. Empty book, negative chapter or verse results in omitting that
+ * part.
+ *
+ * TODO: handle positive verse number, when chapter is negative, like `Romans -1:5`
+ *
+ * TODO: handle books without chapters, like `Jude 5`
+ *
+ * @param scrRef The Scripture reference to format.
+ * @param FormatScrRefOptions Optional FormatScrRefOptions to format the scripture reference
+ * @returns The formatted reference. This may be only parts like only book or only chapter or only
+ *   verse or a combination.
+ */
+export declare function formatScrRefWithOptionalParts(scrRef: SerializedVerseRef, options?: FormatScrRefOptions): string;
+/**
  * Options to format a scripture reference or range
  *
  * Extends FormatScrRefOptions
