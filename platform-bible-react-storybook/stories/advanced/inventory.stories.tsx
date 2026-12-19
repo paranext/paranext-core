@@ -237,12 +237,8 @@ const markerNames: string[] = [
   'fq - Footnote - Footnote Translation Quotation',
 ];
 
-const createMarkerColumns = (
-  approvedItems: string[],
-  onApprovedItemsChange: (items: string[]) => void,
-  unapprovedItems: string[],
-  onUnapprovedItemsChange: (items: string[]) => void,
-): ColumnDef<InventoryTableData>[] => [
+// Markers have no statuses, so there is no status column
+const markerColumns: ColumnDef<InventoryTableData>[] = [
   inventoryItemColumn('Marker'),
   inventoryCountColumn('Count'),
   {
@@ -254,13 +250,6 @@ const createMarkerColumns = (
       return getDescription(markerNames, marker) || 'unknownMarkerLabel';
     },
   },
-  inventoryStatusColumn(
-    'Status',
-    approvedItems,
-    onApprovedItemsChange,
-    unapprovedItems,
-    onUnapprovedItemsChange,
-  ),
 ];
 
 export const MarkersInventory: Story = {
@@ -308,35 +297,27 @@ export const MarkersInventory: Story = {
       },
     ];
 
-    const [approvedItems, setApprovedItems] = useState<string[]>(['xt']);
-    const [unapprovedItems, setUnapprovedItems] = useState<string[]>(['f']);
-
     return (
       <Inventory
         inventoryItems={markersItems}
         setVerseRef={(ref: SerializedVerseRef) => console.log('Set verse ref:', ref)}
         localizedStrings={localizedStrings}
-        approvedItems={approvedItems}
-        unapprovedItems={unapprovedItems}
+        hasStatus={false}
         additionalItemsLabels={{
           checkboxText: 'Show Preceding Markers',
           tableHeaders: ['Preceding Markers'],
         }}
         scope="chapter"
         onScopeChange={(scope: Scope) => console.log('Scope changed:', scope)}
-        columns={createMarkerColumns(
-          approvedItems,
-          setApprovedItems,
-          unapprovedItems,
-          setUnapprovedItems,
-        )}
+        columns={markerColumns}
       />
     );
   },
   parameters: {
     docs: {
       description: {
-        story: 'Inventory component for checking markers.',
+        story:
+          'Inventory component for checking markers. Markers have no statuses, so there is no status filter or column.',
       },
     },
   },
