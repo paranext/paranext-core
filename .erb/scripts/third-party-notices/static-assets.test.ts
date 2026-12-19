@@ -74,7 +74,7 @@ describe('findStaticAssetNotices', () => {
   });
 
   it('reads the .NET assets the csproj copies into the publish output', () => {
-    // `ParanextDataProvider.csproj` copies `assets/**` and `base-directory-assets/*` beside the
+    // `ParanextDataProvider.csproj` copies `assets/**` and `base-directory-assets/**` beside the
     // executable, and electron-builder packs the whole publish directory as `./dotnet/` - the same
     // redistribution as an extension's `assets/`, reached by a route neither the npm module graph
     // nor the NuGet closure describes.

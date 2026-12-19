@@ -729,8 +729,9 @@ export function readDirectPackageReferences(
  * An ABSOLUTE include path is what identifies one: a rule naming
  * `/usr/lib/x86_64-linux-gnu/libicu*.so.??` or `/opt/local/lib/libicu*.??.dylib` reaches outside
  * the repository entirely, which is exactly what `copiedPlatformLibraries` describes and what
- * neither package graph can see. The repo-relative rules (`assets\**`, `base-directory-assets\*.*`,
- * `icon.ico`) are the static trees, and `static-assets.ts` is the gate for those.
+ * neither package graph can see. The repo-relative rules (`assets\**`,
+ * `base-directory-assets\**\*.*`, `icon.ico`) are the static trees, and `static-assets.ts` is the
+ * gate for those.
  *
  * A STEM rather than a filename, because the rules are globs over whatever the machine happens to
  * have installed - the version is precisely the thing the document cannot state. `libicu*.so.??`
