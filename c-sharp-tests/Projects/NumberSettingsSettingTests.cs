@@ -448,6 +448,26 @@ internal class NumberSettingsSettingTests : PapiTestBase
     }
 
     /// <summary>
+    /// A Number setting a Study Bible Additions project stores itself, as Paratext 9 or a raw write
+    /// can leave one, is not what its Numbers check uses, so a read gives the base project's
+    /// </summary>
+    [Test]
+    public void GetProjectSetting_StudyBibleAdditionsStoringItsOwnKey_ReadsTheBaseProjectsSettings()
+    {
+        using DummyScrText baseScrText = MakeProjectOfABaseWith(
+            ProjectType.StudyBibleAdditions,
+            s_baseNumberSettings
+        );
+        _scrText.Settings.ParametersDictionary["NumberMedialPunctuation"] = "~";
+        _scrText.Settings.ParametersDictionary["NumberDecimalPoint"] = ",";
+
+        var read = ReadNumberSettings()!;
+
+        Assert.That(read["medialPunctuation"]!.GetValue<string>(), Is.EqualTo(":"));
+        Assert.That(read["decimalPoint"]!.GetValue<string>(), Is.EqualTo("."));
+    }
+
+    /// <summary>
     /// An auxiliary resource reads any setting it doesn't store from its base project, but its
     /// Numbers check uses its own settings
     /// </summary>

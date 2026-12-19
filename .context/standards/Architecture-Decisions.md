@@ -8144,7 +8144,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - A save is refused on a Study Bible Additions project. Its Numbers check reads the settings of
     the project the merged Study Bible takes its settings from, which is the base project, so
     Number settings saved there would apply nowhere, and a later read would show rules not in
-    effect. A read there gives the base project's settings.
+    effect. A read there gives the base project's settings (`ScrText.SettingsScrText`),
+    whatever the project stores itself.
   - An auxiliary resource reads any Number setting it doesn't store from its base
     (`ProjectSettings.DelegatedText`), while its Numbers check uses its own settings. ParatextData
     keeps no flag for Number settings (only one for Scripture reference settings), so there a save

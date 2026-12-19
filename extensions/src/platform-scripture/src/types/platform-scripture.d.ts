@@ -3284,7 +3284,8 @@ declare module 'platform-scripture' {
    *   unstored, so it reads as described above. Saving a read with `haveBeenReviewed: false` brings
    *   Paratext's defaults back for those fields.
    * - A save is refused on a Study Bible Additions project, whose Numbers check uses its base
-   *   project's Number settings. A read there gives the base project's settings.
+   *   project's Number settings. A read there gives the base project's settings, whatever the
+   *   project stores itself.
    * - An auxiliary resource reads any Number setting it doesn't store from its base project, so a
    *   save there stores every field and the settings become its own. There an emptied field reads
    *   as empty even before review.

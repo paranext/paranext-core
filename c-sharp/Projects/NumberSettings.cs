@@ -83,10 +83,13 @@ public sealed record NumberSettings
     /// <summary>Whether the settings have been reviewed</summary>
     public required bool HaveBeenReviewed { get; init; }
 
-    /// <summary>Reads the project's Number settings</summary>
+    /// <summary>
+    /// Reads the Number settings the project's Numbers check uses: for a Study Bible Additions
+    /// project, its base project's, whatever the project stores itself
+    /// </summary>
     public static NumberSettings FromScrText(ScrText scrText)
     {
-        ProjectSettings settings = scrText.Settings;
+        ProjectSettings settings = scrText.SettingsScrText.Settings;
         NumberSpacingType spacing = settings.NumberSpacing;
         return new NumberSettings
         {
