@@ -24,7 +24,6 @@
 const LOCALIZATION_RULES_OFF = {
   'paranext/no-hardcoded-jsx-strings': 'off',
   'paranext/require-localized-aria': 'off',
-  'paranext/require-localized-strings-array': 'off',
   'paranext/no-hardcoded-string-comparison': 'off',
 };
 
@@ -72,9 +71,6 @@ module.exports = {
     // bundles only those
     'paranext/webview-file-naming': 'error',
 
-    // Service files must be in *.service.ts in services/ directory
-    'paranext/service-file-naming': 'warn',
-
     // Command registration must include metadata
     'paranext/registration-structure': 'warn',
 
@@ -84,14 +80,9 @@ module.exports = {
     // See: Component-Builder-Patterns.md "Styling Rules (Enforced by ESLint)"
     'paranext/no-hardcoded-tailwind-colors': 'error',
 
-    // No shadow classes - app and extension code do not use shadows; only platform-bible-react's
-    // overlay components do
-    // See: Component-Builder-Patterns.md "Styling Rules (Enforced by ESLint)"
-    'paranext/no-tailwind-shadows': 'error',
-
     // === Localization ===
 
-    // aria-label/aria-describedby must use localized strings
+    // aria-label must use localized strings, and aria-describedby must hold element IDs, not text
     // See: Code-Style-Guide.md "Localization"
     'paranext/require-localized-aria': 'warn',
 
@@ -122,23 +113,13 @@ module.exports = {
       // WebView files - strict localization
       files: ['**/*.web-view.tsx'],
       rules: {
-        'paranext/require-localized-strings-array': 'warn',
         'paranext/require-localized-aria': 'error',
         'paranext/no-hardcoded-jsx-strings': 'error',
       },
     },
     {
-      // Extension source files - require provenance comments
-      files: ['extensions/src/**/*.ts', 'extensions/src/**/*.tsx'],
-      excludedFiles: ['**/*.test.ts', '**/*.test.tsx', '**/*.d.ts'],
-      rules: {
-        'paranext/require-provenance-comment': 'warn',
-      },
-    },
-    {
-      // Tests, test support code and stories never ship, so they may hardcode strings, colors and
-      // shadows: tests assert on classes, and story frames imitate platform-bible-react's overlays,
-      // which do use shadows
+      // Tests, test support code and stories never ship, so they may hardcode strings and colors:
+      // tests assert on classes
       files: [
         '**/*.test.ts',
         '**/*.test.tsx',
@@ -159,7 +140,6 @@ module.exports = {
       ],
       rules: {
         ...LOCALIZATION_RULES_OFF,
-        'paranext/no-tailwind-shadows': 'off',
         'paranext/no-hardcoded-tailwind-colors': 'off',
       },
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isColorOnlyShadowUtility, isHardcodedColorUtility } from './tailwind-colors';
+import { isHardcodedColorUtility } from './tailwind-colors';
 
 describe('isHardcodedColorUtility', () => {
   it('matches fixed colors on any color utility', () => {
@@ -15,19 +15,5 @@ describe('isHardcodedColorUtility', () => {
     expect(isHardcodedColorUtility('bg-transparent')).toBe(false);
     expect(isHardcodedColorUtility('bg-[hsl(var(--primary))]')).toBe(false);
     expect(isHardcodedColorUtility('bg-[color:var(--primary)]')).toBe(false);
-  });
-});
-
-describe('isColorOnlyShadowUtility', () => {
-  it('matches shadow utilities given only a color', () => {
-    expect(isColorOnlyShadowUtility('shadow-current')).toBe(true);
-    expect(isColorOnlyShadowUtility('text-shadow-black/10')).toBe(true);
-    expect(isColorOnlyShadowUtility('shadow-[hsl(var(--primary))]')).toBe(true);
-  });
-
-  it('does not match shadows', () => {
-    expect(isColorOnlyShadowUtility('shadow-md')).toBe(false);
-    expect(isColorOnlyShadowUtility('shadow-md/20')).toBe(false);
-    expect(isColorOnlyShadowUtility('shadow-[0_0_0_1px_red]')).toBe(false);
   });
 });

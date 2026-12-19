@@ -63,11 +63,12 @@ A list for picking or opening a project must leave out, or show disabled with th
 
 - Registration cleanup → ESLint: registration-cleanup
 - Method metadata → ESLint: registration-structure
-- File naming → ESLint: webview-file-naming, service-file-naming
+- Web view file naming → ESLint: webview-file-naming
 
 These `paranext/*` rules are in the strict config (`.eslintrc.strict.js`), which CI runs on
-extension code. CI fails only on errors: `registration-cleanup` and `registration-structure` are
-errors in an extension's `main.ts` and warnings elsewhere, and `service-file-naming` is always a
-warning, so check the warnings in review.
+extension code. CI fails only on errors. `registration-cleanup` checks only an extension's
+`main.ts`, where it is an error, so check cleanup by hand for registrations made in other files.
+`registration-structure` is an error in `main.ts` and a warning elsewhere, so check its warnings in
+review.
 
 See [Extension-Development-Guide.md](../../../.context/standards/Extension-Development-Guide.md) for details.

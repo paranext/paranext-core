@@ -81,7 +81,8 @@ export default createRule({
   defaultOptions: [],
 
   create(context) {
-    const filename = context.getFilename();
+    // ESLint passes the native path, so a Windows path separates its folders with backslashes
+    const filename = context.getFilename().replace(/\\/g, '/');
 
     // Only check extension main.ts files
     if (!filename.includes('/extensions/') || !filename.endsWith('/main.ts')) {

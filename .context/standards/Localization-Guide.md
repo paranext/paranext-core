@@ -88,22 +88,25 @@ Exactly **one** `fallbackKey` hop is followed: the target is looked up in the la
 
 ## Localization Pattern
 
-### 1. Create a LOCALIZED_STRINGS Array
+### 1. Export a `{FEATURE}_STRING_KEYS` Array
 
-In a utils file or at the top of the web view file:
+Next to the component that uses the strings, export every key it reads:
 
 ```typescript
-// {feature}.utils.ts or at top of web view file
-import { LocalizeKey } from 'platform-bible-utils';
+// {feature}.component.tsx
 
-export const LOCALIZED_STRINGS: LocalizeKey[] = [
+/** Localization keys used by {@link Feature}. Pass to `useLocalizedStrings`. */
+export const {FEATURE}_STRING_KEYS = Object.freeze([
   '%webView_{feature}_title%',
   '%webView_{feature}_submitButton%',
   '%webView_{feature}_cancelButton%',
   '%webView_{feature}_errorMessage%',
   // Add all user-facing strings
-];
+] as const);
 ```
+
+A component that renders another component with keys of its own (a `platform-bible-react`
+component, for example) spreads that component's `*_STRING_KEYS` into its own array.
 
 ### 2. Use the useLocalizedStrings Hook
 
@@ -112,10 +115,10 @@ In the web view component:
 ```typescript
 import { useLocalizedStrings } from '@papi/frontend/react';
 import { useMemo } from 'react';
-import { LOCALIZED_STRINGS } from './{feature}.utils';
+import { {FEATURE}_STRING_KEYS } from './{feature}.component';
 
 globalThis.webViewComponent = function FeatureWebView({ ... }: WebViewProps) {
-  const [localizedStrings] = useLocalizedStrings(useMemo(() => LOCALIZED_STRINGS, []));
+  const [localizedStrings] = useLocalizedStrings(useMemo(() => [...{FEATURE}_STRING_KEYS], []));
 
   return (
     <div>
@@ -587,7 +590,7 @@ Before completing any UI work:
 - [ ] Scanned existing `localizedStrings.json` for reusable keys (Cancel, OK, Save, etc.)
 - [ ] Reused existing keys where applicable (no duplicates created)
 - [ ] All visible text uses `localizedStrings[key]`
-- [ ] `LOCALIZED_STRINGS` array includes all keys
+- [ ] The component's `*_STRING_KEYS` array includes all keys
 - [ ] English translations added to `localizedStrings.json`
 - [ ] Spanish translations added to `localizedStrings.json`
 - [ ] No hardcoded English strings in JSX
