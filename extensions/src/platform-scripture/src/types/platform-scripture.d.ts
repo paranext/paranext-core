@@ -1051,11 +1051,11 @@ declare module 'platform-scripture' {
      * window that lets the user change a status also needs the project to be editable
      * (`platform.isEditable`) or to be a transliteration made with an encoder
      * (`platformScripture.paratextProjectType` is `TransliterationWithEncoder`), which counts even
-     * when it isn't editable. `setInventoryItemStatus` checks no role, so a window that lets the
-     * user change a status should check this first. Subscribers are updated when the project data
-     * provider announces a full project update: core's book management announces one, and a
-     * Send/Receive that changes the user's roles must announce one too. This data type cannot be
-     * set.
+     * when it isn't editable. `setInventoryItemStatus` refuses only an Observer or a user with no
+     * role, and lets a Consultant change a status, so a window that lets the user change a status
+     * should check this first. Subscribers are updated when the project data provider announces a
+     * full project update: core's book management announces one, and a Send/Receive that changes
+     * the user's roles must announce one too. This data type cannot be set.
      *
      * @experimental
      */
@@ -1085,12 +1085,12 @@ declare module 'platform-scripture' {
        * Paratext 9, a window that lets the user change a status also needs the project to be
        * editable (`platform.isEditable`) or to be a transliteration made with an encoder
        * (`platformScripture.paratextProjectType` is `TransliterationWithEncoder`), which counts
-       * even when it isn't editable. `setInventoryItemStatus` checks no role, so a window that lets
-       * the user change a status should check this first. Prefer subscribing to the
-       * `CanUserChangeInventoryStatus` data type
-       * (`getCanUserChangeInventoryStatus`/`subscribeCanUserChangeInventoryStatus`) for anything
-       * that should follow a role change, such as a window's buttons; this method is for one-off
-       * checks.
+       * even when it isn't editable. `setInventoryItemStatus` refuses only an Observer or a user
+       * with no role, and lets a Consultant change a status, so a window that lets the user change
+       * a status should check this first. Prefer subscribing to the `CanUserChangeInventoryStatus`
+       * data type (`getCanUserChangeInventoryStatus`/`subscribeCanUserChangeInventoryStatus`) for
+       * anything that should follow a role change, such as a window's buttons; this method is for
+       * one-off checks.
        *
        * @returns `true` if the user is an Administrator or a Translator on this project, or if the
        *   project has no users list (Paratext then treats the user as its administrator); `false`
@@ -2686,6 +2686,11 @@ declare module 'platform-scripture' {
      * only that item's status is set to true (valid), false (invalid), or undefined (unknown). If
      * `key` is not provided, then all item statuses for the inventory are set based on the array of
      * `InventoryItemStatus` objects passed.
+     *
+     * Setting throws for an Observer or a user with no role on the project. Every other role may
+     * set a status, a Consultant included, so automatic approvals made from a Consultant's computer
+     * save. Who may change a status by hand is for the window to decide, from
+     * `canUserChangeInventoryStatus`.
      *
      * When both getting and setting, the `textType` property can be used to filter which text types
      * to consider when retrieving or updating item statuses. If not provided, all text types are

@@ -2513,8 +2513,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
 
     /// <summary>
     /// Determines if the current user can change the status of this project's inventory items
-    /// (i.e., is an Administrator or a Translator). This only reports the role; it does not gate
-    /// setInventoryItemStatus.
+    /// (i.e., is an Administrator or a Translator). This only reports the role:
+    /// setInventoryItemStatus refuses only an Observer or a user with no role, so a Consultant's
+    /// change still saves.
     /// </summary>
     /// <returns>
     /// True if the user has an Administrator or Translator role, or if the project has no users
