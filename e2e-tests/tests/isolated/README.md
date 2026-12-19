@@ -110,6 +110,17 @@ the milliseconds elapsed in that phase), with no `still in use` or `EBUSY` lines
 
 ### If it goes wrong
 
+- **Every test's app window crashes right after `[setup ...] First window available`**, with the
+  renderer logging `Invalid hook call` and then
+  `TypeError: Cannot read properties of null (reading 'useRef')`. This has been seen when the run
+  starts from a working directory with a lowercase drive letter (`c:\...`), which is what VS Code
+  passes to its integrated terminals and extensions. The cause isn't pinned down; webpack may be
+  treating `c:\` and `C:\` paths as different modules. Start the run from the same folder spelled
+  with an uppercase drive letter:
+  ```
+  Set-Location 'C:\path\to\paranext-core'
+  npm run test:e2e:isolated <subset>
+  ```
 - **Tests fail at their full timeout one after another, some passing only on the automatic
   retry** — usually alongside `PAPI websocket server failed to bind: listen EADDRINUSE: address
 already in use ::1:8876` in the new app's log and `Settings service undefined` in the test
