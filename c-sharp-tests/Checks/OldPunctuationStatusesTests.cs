@@ -6,6 +6,7 @@ using Paranext.DataProvider.Projects;
 using Paranext.DataProvider.Projects.SendReceive;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
+using Paratext.Data.Users;
 using TestParanextDataProvider.Projects;
 
 namespace TestParanextDataProvider.Checks;
@@ -24,6 +25,15 @@ internal class OldPunctuationStatusesTests
     private const string OldInvalidSetting = "platformScripture.invalidPunctuation";
     private const string ValidSetting = "ValidPunctuation";
     private const string InvalidSetting = "InvalidPunctuation";
+    private const string ValidNonTextSetting = "ValidPunctuation_NonText";
+    private const string InvalidNonTextSetting = "InvalidPunctuation_NonText";
+    private static readonly string[] AllParatext9Lists =
+    [
+        ValidSetting,
+        InvalidSetting,
+        ValidNonTextSetting,
+        InvalidNonTextSetting,
+    ];
 
     private SampleProjectInTempDir? _sample;
 
@@ -31,12 +41,14 @@ internal class OldPunctuationStatusesTests
     public void SetUp()
     {
         SendReceiveWriteLock.ResetForTests();
+        OldPunctuationStatuses.ResetForTests();
     }
 
     [TearDown]
     public void TearDown()
     {
         SendReceiveWriteLock.ResetForTests();
+        OldPunctuationStatuses.ResetForTests();
         _sample?.Dispose();
         _sample = null;
     }
@@ -120,6 +132,29 @@ internal class OldPunctuationStatusesTests
     }
 
     [Test]
+    public void MoveToParatext9Lists_EmptyParatext9Lists_HoldOnlyTheMovedItems()
+    {
+        // A list that starts with a space holds the space as an item
+        var sample = InstallSample();
+        var project = SampleProjectInTempDir.Project;
+        foreach (var list in AllParatext9Lists)
+            project.Settings.SetSetting(list, "");
+        SaveOldStatuses(valid: "#", invalid: "@");
+
+        OldPunctuationStatuses.MoveToParatext9Lists(sample.ProjectId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ReadSavedSetting(InvalidSetting), Is.EqualTo("@"));
+            Assert.That(ReadSavedItems(ValidSetting), Does.Contain("#"));
+            foreach (var list in AllParatext9Lists)
+                Assert.That(ReadSavedSetting(list) ?? "", Does.Not.StartWith(" "), list);
+            foreach (var list in new[] { ValidNonTextSetting, InvalidNonTextSetting })
+                Assert.That(ReadSavedItems(list), Has.None.EqualTo("#").Or.EqualTo("@"), list);
+        });
+    }
+
+    [Test]
     public void MoveToParatext9Lists_LeavesNoOldSetting()
     {
         var sample = InstallSample();
@@ -136,6 +171,55 @@ internal class OldPunctuationStatusesTests
                 Has.None.StartsWith("platformScripture.").And.EndsWith("Punctuation")
             );
         });
+    }
+
+    /// <summary>Gives the current user a role on the project</summary>
+    private static void GiveUserRole(UserRoles role)
+    {
+        var permissions = SampleProjectInTempDir.Project.Permissions;
+        permissions.CreateFirstAdminUser();
+        permissions.ChangeUserRole(RegistrationInfo.DefaultUser.Name, role);
+    }
+
+    // UserRoles.TeamMember is the role Paratext shows as Translator
+    [TestCase(UserRoles.Administrator)]
+    [TestCase(UserRoles.TeamMember)]
+    public void MoveToParatext9Lists_UserWhoMayChangeStatuses_Moves(UserRoles role)
+    {
+        var sample = InstallSample();
+        SaveOldStatuses(valid: "#", invalid: "@");
+        GiveUserRole(role);
+
+        OldPunctuationStatuses.MoveToParatext9Lists(sample.ProjectId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ReadSavedItems(ValidSetting), Does.Contain("#"));
+            Assert.That(ReadSavedSetting(OldValidSetting), Is.Null);
+        });
+    }
+
+    [TestCase(UserRoles.Consultant)]
+    [TestCase(UserRoles.Observer)]
+    public void MoveToParatext9Lists_UserWhoMayNotChangeStatuses_WritesNothing(UserRoles role)
+    {
+        // The old statuses wait for a teammate who may change statuses to open the project
+        var sample = InstallSample();
+        SaveOldStatuses(valid: "#", invalid: "@");
+        GiveUserRole(role);
+        var beforeTheMove = sample.SnapshotProjectFolder();
+
+        OldPunctuationStatuses.MoveToParatext9Lists(sample.ProjectId);
+
+        SampleProjectInTempDir.AssertSameFiles(
+            beforeTheMove,
+            sample.SnapshotProjectFolder(),
+            $"after a move by a user with the {role} role"
+        );
+        Assert.That(
+            SampleProjectInTempDir.Project.Settings.ParametersDictionary.Keys,
+            Does.Contain(OldValidSetting)
+        );
     }
 
     [Test]
@@ -241,7 +325,38 @@ internal class OldPunctuationStatusesTests
     }
 
     [Test]
-    public async Task OpeningTheProject_WhileItSyncs_OpensItAndKeepsItsOldStatusesForNextTime()
+    public async Task OpeningTheProject_WhileItSyncs_MovesItsOldStatusesWhenTheSyncEnds()
+    {
+        var sample = InstallSample();
+        SaveOldStatuses(valid: "#", invalid: "@");
+        var factory = await StartFactoryAsync(sample);
+        SendReceiveWriteLock.SetSyncing([sample.ProjectId]);
+        factory.GetProjectDataProviderID(sample.ProjectId);
+
+        SendReceiveWriteLock.Clear();
+
+        Assert.That(SavedFileShowsTheMove, Is.True.After(5000, 50));
+    }
+
+    /// <summary>
+    /// Whether the project's Settings.xml holds "#" as approved and no old setting. False while
+    /// the file can't be read, such as while it is being saved.
+    /// </summary>
+    private bool SavedFileShowsTheMove()
+    {
+        try
+        {
+            return ReadSavedSetting(OldValidSetting) == null
+                && ReadSavedItems(ValidSetting).Contains("#");
+        }
+        catch (Exception e) when (e is IOException or System.Xml.XmlException)
+        {
+            return false;
+        }
+    }
+
+    [Test]
+    public async Task OpeningTheProject_WhileItSyncs_OpensItAndKeepsItsOldStatusesWhileItSyncs()
     {
         var sample = InstallSample();
         SaveOldStatuses(valid: "#", invalid: "@");

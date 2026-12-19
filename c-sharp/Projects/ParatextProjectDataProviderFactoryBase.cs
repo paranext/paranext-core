@@ -187,18 +187,19 @@ internal abstract class ParatextProjectDataProviderFactoryBase : ProjectDataProv
     /// <summary>
     /// Moves the punctuation statuses the project holds under Platform.Bible's old setting names
     /// into Paratext 9's lists, the first time the project opens (see
-    /// <see cref="OldPunctuationStatuses"/>). A failure, such as a refusal while the project syncs,
-    /// is only logged: the project still opens, and the move runs the next time it does.
+    /// <see cref="OldPunctuationStatuses"/>). A failure is only logged, and the project still opens.
+    /// A move the project's sync refused runs when the sync ends; any other failure, the next time
+    /// the project opens.
     /// </summary>
     private static void MoveOldPunctuationStatuses(string projectId)
     {
         try
         {
-            OldPunctuationStatuses.MoveToParatext9Lists(projectId);
+            OldPunctuationStatuses.MoveNowOrWhenSyncEnds(projectId);
         }
         catch (Exception ex)
         {
-            Console.WriteLine(
+            Console.Error.WriteLine(
                 $"Could not move the old punctuation statuses of project {projectId}: {ex.Message}"
             );
         }
