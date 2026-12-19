@@ -2671,10 +2671,13 @@ declare module 'platform-scripture' {
      *   (multigraphs included) and its word-medial punctuation. Any letter or punctuation that
      *   contains a control character is left out.
      * - Punctuation: the word-medial punctuation.
-     * - Every other inventory: none.
+     * - Every other inventory: none (an empty list).
      *
      * Getting inventory item status reports these items as valid, the same as items the team
      * approved, so this is how to tell the two apart.
+     *
+     * No update is sent when the language settings change, so a subscriber isn't told; get the list
+     * again whenever a current one is needed.
      *
      * Like getting inventory item status, this initializes the inventory, which applies Paratext's
      * first-use defaults:
@@ -2687,10 +2690,22 @@ declare module 'platform-scripture' {
      * - The matched pairs inventory sets its `Pairs`, `ClosedByParagraph`, `PoeticStyles` and
      *   `IntroductionOutlineStyles` defaults in memory, and the project's next settings save writes
      *   them.
+     * - The punctuation followed by lowercase inventory puts `._ !_ ?_` into `ValidPunctuation` in
+     *   memory when that list is empty, and the project's next settings save writes it.
+     *   `ValidPunctuation` is the punctuation inventory's own valid list, so a caller that reads
+     *   every inventory can add three items to it that the team never approved.
+     * - The paragraph-final punctuation inventory sets its default valid list in memory when the
+     *   project uses the advanced sentence-final view and has no valid items there; the next
+     *   settings save writes it.
      *
      * Because it can write, this takes the project's Send/Receive write gate, as getting inventory
-     * item status does: it is refused while an automatic Send/Receive of the project is running.
-     * Callers must handle that sync-blocked error.
+     * item status does. It throws:
+     *
+     * - While an automatic Send/Receive of the project is running. Callers must handle this
+     *   sync-blocked error.
+     * - When the project can't be opened (see `ProjectMetadata.unsupportedReason`).
+     * - When `projectId` or `inventoryId` is empty.
+     * - When `inventoryId` names no inventory. It does not return an empty list.
      *
      * @experimental
      */
@@ -3730,10 +3745,10 @@ declare module 'papi-shared-types' {
      *   only when both are single letters or both are multigraphs: `['ch', 'C']` pairs nothing.
      * - `[letter]`, such as `['ŋ']`: a letter with no case partner.
      *
-     * An entry with more than two parts is kept as written; Paratext pairs no case in it. Empty
-     * when the language has no character lines, or defines its sort order with ICU rules, since
-     * Paratext finds no letters there. This is a computed, read-only setting — it is not stored in
-     * Settings.xml.
+     * An entry with more than two parts is kept as written; Paratext pairs no case in it. So check
+     * an entry's length and parts before reading it as `[lower, upper]`. Empty when the language
+     * has no character lines, or defines its sort order with ICU rules, since Paratext finds no
+     * letters there. This is a computed, read-only setting — it is not stored in Settings.xml.
      *
      * @experimental
      */

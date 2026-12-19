@@ -6303,14 +6303,14 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `ScrLanguage.defaultSeparator`, as `LanguageCharacters` splits it, in the order written. It is
     language data, so it sits with the computed character-class settings, and a reader finds what
     the language settings say in one place.
+  - `getInventoryAlwaysValidItems` is marked `x-experimental` on the wire; the rest of the
+    inventory data provider stays stable.
 - **Alternatives:**
   - The letters on the inventory data provider: they are language data, not inventory data.
   - The letters from `CharacterCategorizer` (`Letters`, `IsUpper`, `IsLower`): it keeps case pairs
     only for single characters, so multigraph pairs would be lost.
   - The always-valid items built from the categorizer without initializing the inventory: nothing
     would be saved on first use, but Paratext's rule would be copied and could drift from it.
-  - `getInventoryAlwaysValidItems` is marked `x-experimental` on the wire; the rest of the
-    inventory data provider stays stable.
 - **Consequences:**
   - Reading always-valid items applies Paratext's first-use defaults, as getting item status does.
     The first use of a project's characters inventory saves `ValidCharacters`, with every
@@ -6319,7 +6319,13 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     the first read on, the stored list mixes the letters with the team's approvals; only this read
     tells them apart. The matched pairs inventory sets its `Pairs`, `ClosedByParagraph`,
     `PoeticStyles` and `IntroductionOutlineStyles` defaults in memory, and the project's next
-    settings save writes them.
+    settings save writes them. The punctuation followed by lowercase inventory puts `._ !_ ?_` into
+    an empty `ValidPunctuation`, the punctuation inventory's own valid list, in memory for the next
+    save, so a caller that reads every inventory can add three items the team never approved.
+    Paratext 9 writes the same default when that inventory or the capitalization check starts, so
+    not writing it would be a change from Paratext 9, left to the team. The paragraph-final
+    punctuation inventory sets its default valid list in memory when the project uses the advanced
+    sentence-final view with no valid items.
   - Because it can write, the read takes the Send/Receive write gate, so it is refused while an
     automatic Send/Receive of the project runs; callers handle the sync-blocked error.
   - Paratext pairs an entry's two parts only when both are single letters or both are multigraphs,
