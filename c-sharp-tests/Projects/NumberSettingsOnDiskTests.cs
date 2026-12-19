@@ -72,8 +72,12 @@ internal class NumberSettingsOnDiskTests
     [Test]
     public async Task SetProjectSetting_SettingsXmlCannotBeWritten_IsRefusedAndKeepsTheSettingsAsBefore()
     {
+        // Returning here also tells the platform analyzer the Unix file-mode calls below are guarded
         if (OperatingSystem.IsWindows())
+        {
             Assert.Ignore("Read-only Unix file modes make Settings.xml unwritable here");
+            return;
+        }
         var provider = await InstallSampleAsync();
         var before = (NumberSettings)
             provider.GetProjectSetting(ProjectSettingsNames.PB_NUMBER_SETTINGS)!;
