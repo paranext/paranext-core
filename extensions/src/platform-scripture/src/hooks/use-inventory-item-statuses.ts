@@ -2,8 +2,9 @@ import { logger } from '@papi/frontend';
 import { useData, useDataProvider } from '@papi/frontend/react';
 import { getErrorMessage, isPlatformError } from 'platform-bible-utils';
 import type { InventoryItemStatus, InventoryItemStatusSelector } from 'platform-scripture';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isSyncEditBlockedError, notifySyncEditBlocked } from '../sync-edit-blocked.util';
+import { useOnSyncWriteLockReleased } from './use-sync-write-lock-release';
 
 const NO_STATUSES: InventoryItemStatus[] = [];
 
@@ -16,6 +17,9 @@ function getStatus(lists: StatusLists, key: string): boolean | undefined {
   return undefined;
 }
 
+/** A status sent for an item, and whether the provider has saved it */
+type SentStatus = { status: boolean | undefined; isSaved: boolean };
+
 /**
  * === NEW IN PT10 === The statuses of an inventory's items, read and saved through the inventory
  * data provider, which keeps them in the project's checking settings under Paratext 9's names.
@@ -25,6 +29,11 @@ function getStatus(lists: StatusLists, key: string): boolean | undefined {
  * change reports both lists in turn, so the changes are gathered and each item whose status changed
  * is saved once, on its own, with the status the two lists give it together.
  *
+ * A changed status shows at once, until the provider's statuses report it. Saves for one item go
+ * one after another, so a quick correction reaches the project last.
+ *
+ * If a sync refuses the read, the statuses are read again once the sync stops blocking the project.
+ *
  * @param projectId Project whose statuses to read, or `undefined` to read none
  * @param inventoryId Inventory whose statuses to read, or `undefined` to read none
  */
@@ -33,9 +42,12 @@ export function useInventoryItemStatuses(
   inventoryId: string | undefined,
 ) {
   const isEnabled = !!projectId && !!inventoryId;
+  const [readCount, setReadCount] = useState(0);
   const selector = useMemo<InventoryItemStatusSelector>(
     () => ({ projectId: projectId ?? '', inventoryId: inventoryId ?? '' }),
-    [projectId, inventoryId],
+    // `readCount` isn't read: each new count makes a new selector, which the data hook reads again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projectId, inventoryId, readCount],
   );
   const dataProviderName = isEnabled ? 'platformScripture.inventoryDataProvider' : undefined;
   const [statusesPossiblyError] = useData(dataProviderName).InventoryItemStatus(
@@ -43,6 +55,11 @@ export function useInventoryItemStatuses(
     NO_STATUSES,
   );
   const inventoryDataProvider = useDataProvider(dataProviderName);
+
+  const isReadRefusedBySync = isSyncEditBlockedError(statusesPossiblyError);
+  useOnSyncWriteLockReleased(isEnabled ? projectId : undefined, () => {
+    if (isReadRefusedBySync) setReadCount((count) => count + 1);
+  });
 
   const statuses = useMemo(() => {
     if (isPlatformError(statusesPossiblyError)) {
@@ -54,33 +71,77 @@ export function useInventoryItemStatuses(
     return statusesPossiblyError;
   }, [statusesPossiblyError]);
 
-  const approvedItems = useMemo(
-    () => statuses.filter((status) => status.isValid).map((status) => status.key),
-    [statuses],
-  );
-  const unapprovedItems = useMemo(
-    () => statuses.filter((status) => !status.isValid).map((status) => status.key),
-    [statuses],
-  );
+  const [sentStatuses, setSentStatuses] = useState<ReadonlyMap<string, SentStatus>>(new Map());
 
+  // The provider's statuses now report every saved status
+  useEffect(() => {
+    setSentStatuses((sent) => {
+      if (![...sent.values()].some((entry) => entry.isSaved)) return sent;
+      return new Map([...sent].filter(([, entry]) => !entry.isSaved));
+    });
+  }, [statuses]);
+
+  const { approvedItems, unapprovedItems } = useMemo(() => {
+    const approved = new Set(statuses.filter((item) => item.isValid).map((item) => item.key));
+    const unapproved = new Set(statuses.filter((item) => !item.isValid).map((item) => item.key));
+    sentStatuses.forEach(({ status }, key) => {
+      approved.delete(key);
+      unapproved.delete(key);
+      if (status === true) approved.add(key);
+      if (status === false) unapproved.add(key);
+    });
+    return { approvedItems: [...approved], unapprovedItems: [...unapproved] };
+  }, [statuses, sentStatuses]);
+
+  /** Saves the status, and says whether it was saved */
   const saveStatus = useCallback(
     async (key: string, status: boolean | undefined) => {
-      if (!inventoryDataProvider) return;
+      if (!inventoryDataProvider) {
+        logger.error(`Could not save the status of "${key}": the inventory is not available`);
+        return false;
+      }
       try {
         await inventoryDataProvider.setInventoryItemStatus({ ...selector, key }, status);
+        return true;
       } catch (error) {
         // The write-gate refuses the change while an automatic Send/Receive syncs the project
-        if (isSyncEditBlockedError(error)) {
-          notifySyncEditBlocked();
-          return;
-        }
-        logger.error(`Error saving the status of "${key}": ${getErrorMessage(error)}`);
+        if (isSyncEditBlockedError(error)) notifySyncEditBlocked();
+        else logger.error(`Error saving the status of "${key}": ${getErrorMessage(error)}`);
+        return false;
       }
     },
     [inventoryDataProvider, selector],
   );
 
-  // The lists one status change reports, until both have been reported
+  // The last save queued for each item
+  const lastSaves = useRef(new Map<string, Promise<void>>());
+
+  const sendStatus = useCallback(
+    (key: string, status: boolean | undefined) => {
+      const sent: SentStatus = { status, isSaved: false };
+      setSentStatuses((sentNow) => new Map(sentNow).set(key, sent));
+      const save = (async () => {
+        await lastSaves.current.get(key);
+        const isSaved = await saveStatus(key, status);
+        if (lastSaves.current.get(key) === save) lastSaves.current.delete(key);
+        setSentStatuses((sentNow) => {
+          // A later change of the item replaced this one
+          if (sentNow.get(key) !== sent) return sentNow;
+          const next = new Map(sentNow);
+          // A status that wasn't saved shows the provider's status again
+          if (isSaved) next.set(key, { status, isSaved: true });
+          else next.delete(key);
+          return next;
+        });
+      })();
+      lastSaves.current.set(key, save);
+    },
+    [saveStatus],
+  );
+
+  // The lists reported so far in the current tick. The Inventory component calls both change
+  // callbacks synchronously, so a microtask queued by the first runs after both and sees the final
+  // lists.
   const pendingLists = useRef<StatusLists | undefined>(undefined);
 
   const gatherChange = useCallback(
@@ -100,13 +161,13 @@ export function useInventoryItemStatuses(
           ]);
           keys.forEach((key) => {
             const status = getStatus(after, key);
-            if (status !== getStatus(before, key)) saveStatus(key, status);
+            if (status !== getStatus(before, key)) sendStatus(key, status);
           });
         });
       }
       Object.assign(pendingLists.current, change);
     },
-    [approvedItems, unapprovedItems, saveStatus],
+    [approvedItems, unapprovedItems, sendStatus],
   );
 
   const onApprovedItemsChange = useCallback(

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, renderHook } from '@testing-library/react';
+import { newPlatformError } from 'platform-bible-utils';
 import type { InventoryItemStatus, InventoryItemStatusSelector } from 'platform-scripture';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useInventoryItemStatuses } from './use-inventory-item-statuses';
@@ -13,17 +14,29 @@ const {
   mockSetInventoryItemStatus,
   mockSendNotification,
   mockLogError,
+  mockLogWarn,
+  dataProviderState,
+  snapshotHandlers,
 } = vi.hoisted(() => ({
   mockUseData: vi.fn(),
   mockInventoryItemStatus: vi.fn(),
   mockSetInventoryItemStatus: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true),
   mockSendNotification: vi.fn(async () => {}),
   mockLogError: vi.fn(),
+  mockLogWarn: vi.fn(),
+  dataProviderState: { isAvailable: true },
+  snapshotHandlers: new Set<(snapshot: unknown) => void>(),
 }));
 
 vi.mock('@papi/frontend', () => ({
   default: { notifications: { send: mockSendNotification } },
-  logger: { warn: vi.fn(), error: mockLogError },
+  logger: { warn: mockLogWarn, error: mockLogError },
+  network: {
+    getNetworkEvent: () => (handler: (snapshot: unknown) => void) => {
+      snapshotHandlers.add(handler);
+      return () => snapshotHandlers.delete(handler);
+    },
+  },
 }));
 
 vi.mock('@papi/frontend/react', () => ({
@@ -31,8 +44,34 @@ vi.mock('@papi/frontend/react', () => ({
     mockUseData(dataProviderName);
     return { InventoryItemStatus: mockInventoryItemStatus };
   },
-  useDataProvider: () => ({ setInventoryItemStatus: mockSetInventoryItemStatus }),
+  useDataProvider: () =>
+    dataProviderState.isAvailable
+      ? { setInventoryItemStatus: mockSetInventoryItemStatus }
+      : undefined,
 }));
+
+const SYNC_REFUSAL = 'Cannot change the project while it syncs (SR_EDIT_BLOCKED)';
+
+/** A save the test settles itself */
+function deferSave() {
+  let settle: (isSaved: boolean) => void = () => {};
+  mockSetInventoryItemStatus.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        settle = resolve;
+      }),
+  );
+  return { settle: (isSaved = true) => settle(isSaved) };
+}
+
+/** The selector of each read so far */
+function selectorsRead(): InventoryItemStatusSelector[] {
+  return mockInventoryItemStatus.mock.calls.map(([selector]) => selector);
+}
+
+function emitSnapshot(snapshot: unknown) {
+  act(() => snapshotHandlers.forEach((handler) => handler(snapshot)));
+}
 
 /** Has the inventory data provider hold these statuses */
 function holdStatuses(statuses: InventoryItemStatus[]) {
@@ -79,7 +118,10 @@ beforeEach(() => {
   mockSetInventoryItemStatus.mockImplementation(async () => true);
   mockSendNotification.mockClear();
   mockLogError.mockClear();
+  mockLogWarn.mockClear();
   mockInventoryItemStatus.mockReset();
+  dataProviderState.isAvailable = true;
+  snapshotHandlers.clear();
   holdStatuses([]);
 });
 
@@ -151,5 +193,102 @@ describe('useInventoryItemStatuses', () => {
     mockUseData.mock.calls.forEach(([dataProviderName]) =>
       expect(dataProviderName).toBeUndefined(),
     );
+  });
+
+  it('shows no statuses when the read fails', () => {
+    mockInventoryItemStatus.mockImplementation(() => [
+      newPlatformError('The provider fell over'),
+      vi.fn(),
+      false,
+    ]);
+
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    expect(result.current.approvedItems).toEqual([]);
+    expect(result.current.unapprovedItems).toEqual([]);
+  });
+
+  it('reads again when the sync that refused its read stops blocking the project', () => {
+    mockInventoryItemStatus.mockImplementation(() => [
+      newPlatformError(SYNC_REFUSAL),
+      vi.fn(),
+      false,
+    ]);
+    renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+    const firstSelector = selectorsRead()[0];
+
+    emitSnapshot({ isBlocking: false, projectIds: [] });
+
+    const lastSelector = selectorsRead().at(-1);
+    expect(lastSelector).toEqual(firstSelector);
+    // A new selector makes the data hook subscribe, and so read, again
+    expect(lastSelector).not.toBe(firstSelector);
+  });
+
+  it('does not read again when its read was not refused by a sync', () => {
+    renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+    const firstSelector = selectorsRead()[0];
+
+    emitSnapshot({ isBlocking: false, projectIds: [] });
+
+    expect(selectorsRead().at(-1)).toBe(firstSelector);
+  });
+
+  it('shows a change at once, before the provider reports it', async () => {
+    const save = deferSave();
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    await giveStatus(result.current, result.current, '#', 'approved');
+
+    expect(result.current.approvedItems).toContain('#');
+    await act(async () => save.settle());
+  });
+
+  it('saves a quick correction that undoes the first change', async () => {
+    const firstSave = deferSave();
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    await giveStatus(result.current, result.current, '#', 'approved');
+    await giveStatus(result.current, result.current, '#', 'unknown');
+    // The second save waits for the first, so they reach the project in order
+    expect(mockSetInventoryItemStatus).toHaveBeenCalledTimes(1);
+    await act(async () => firstSave.settle());
+
+    expect(mockSetInventoryItemStatus.mock.calls.map(([, status]) => status)).toEqual([
+      true,
+      undefined,
+    ]);
+    expect(result.current.approvedItems).not.toContain('#');
+  });
+
+  it("shows the provider's statuses once they change after a save", async () => {
+    const { result, rerender } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+    await giveStatus(result.current, result.current, '#', 'approved');
+
+    // Such as a teammate's change arriving after the save
+    holdStatuses([{ key: '#', isValid: false }]);
+    rerender();
+
+    expect(result.current.approvedItems).toEqual([]);
+    expect(result.current.unapprovedItems).toEqual(['#']);
+  });
+
+  it('shows the provider status again when a save fails', async () => {
+    mockSetInventoryItemStatus.mockRejectedValue(new Error('The provider fell over'));
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    await giveStatus(result.current, result.current, '#', 'approved');
+
+    expect(result.current.approvedItems).not.toContain('#');
+  });
+
+  it('logs a change it cannot save because the inventory data provider is not available', async () => {
+    dataProviderState.isAvailable = false;
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    await giveStatus(result.current, result.current, '#', 'approved');
+
+    expect(mockLogError).toHaveBeenCalledWith(expect.stringContaining('"#"'));
+    expect(result.current.approvedItems).not.toContain('#');
   });
 });
