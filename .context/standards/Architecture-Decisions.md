@@ -6277,6 +6277,55 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   (`adr-sample-project-dev-runs-only`), so "Disable access…" during onboarding would now leave a
   new user with no project at all. That strengthens the reason not to offer the list in the wizard.
 
+## adr-language-alphabet-saved-through-letter-pairs: The alphabet is saved by setting `platformScripture.letterPairs`, which unapproves the letters taken out and announces the language change
+
+- **Date:** 2026-12-19
+- **Status:** Proposed — the setting and `platformScripture.onDidChangeProjectLanguage` are
+  `@experimental`. The first consumer is the Checking Assistant's alphabet step, for
+  administrators.
+- **Context:** Paratext 10 had no way to save the alphabet, the letter lines of the project's
+  language settings (its LDML file). `platformScripture.letterPairs`
+  (`adr-language-letters-and-always-valid-items`) read them, and was refused as a computed
+  setting. The first use of a project's Characters inventory writes every letter of the alphabet
+  into `ValidCharacters` and `ValidCharacters_NonText`, so a letter taken out of the alphabet
+  would stay approved through those lists and the Characters check would never report it. The
+  checks reload their settings when Settings.xml changes, but nothing noticed a change to the
+  language file.
+- **Decision:**
+  - `SetProjectSetting` saves `platformScripture.letterPairs`, in the shape the read returns. The
+    entries are joined back into character lines, set on the project's `ScrLanguage` and saved
+    through it, so ParatextData writes the language file and keeps the rest of it. Entries that
+    shared a line before still share it (letters on one line sort as one); any other entry gets a
+    line of its own.
+  - Every letter in the alphabet before the save and not after it, capitals included, is taken out
+    of `ValidCharacters`, and of `ValidCharacters_NonText` where the project keeps it. Nothing else
+    in those lists changes, `InvalidCharacters` is never touched, and an added letter changes no
+    list: a letter taken out is undecided, not denied.
+  - The language file and Settings.xml are written in `SetProjectSetting`'s existing Send/Receive
+    write scope and one project write lock.
+  - Only project administrators may save it: it joins the language and referenced-projects gate,
+    since Paratext 9 lets only administrators change Language settings.
+  - Refused, writing nothing: a language whose sort order is ICU rules (it has no letter lines),
+    letters that ParatextData would read as ICU rules (an empty alphabet is one), and a letter that
+    is empty or holds a space, a line break or `/`, which would save as other entries.
+  - Each save raises `ProjectLanguageChanges.LanguageChanged` in process and sends the network
+    event `platformScripture.onDidChangeProjectLanguage` (`{ projectId }`), once. `CheckCache`
+    marks the project's checks to reload their settings before their next run and invalidates
+    their results, as a Settings.xml change does.
+- **Alternatives:**
+  - A separate save method for the alphabet, leaving the setting read-only: two ways to reach the
+    same data, and the setting update event already serves the setting's subscribers.
+  - One entry per line: simpler, but it would change the sort order of letters that shared a line.
+  - Raising the notice from the file watcher when the project's language file changes: it would
+    also cover Send/Receive and other writers, but core's settings-change event for those is still
+    to come and should cover both files; raising it from the save gives exactly one notice per save.
+  - Leaving the lists alone, or denying the letters taken out: the first leaves them approved for
+    ever, the second decides for the team.
+- **Consequences:**
+  - A language file changed by a Send/Receive or another program sends no notice and doesn't
+    reload the checks; that waits for core's settings-change event.
+  - An alphabet can't be emptied through the setting.
+
 ## adr-language-letters-and-always-valid-items: The language's letters are a computed project setting; an inventory's always-valid items are read from the inventory data provider
 
 - **Date:** 2026-12-17
@@ -6334,6 +6383,9 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - Saving letters to the alphabet (the LDML file, with its own change notice) is left for later.
     Since the stored valid list keeps every letter, a letter taken out of the alphabet later stays
     approved there.
+- **Amended 2026-12-19:** `platformScripture.letterPairs` can now be saved, with its own change
+  notice, and a save takes the letters it removes out of the stored valid lists; see
+  `adr-language-alphabet-saved-through-letter-pairs`.
 
 ## adr-launch-token-withdrawn: A launch token is required to deliver launch parameters to an already-open web view — WITHDRAWN
 
