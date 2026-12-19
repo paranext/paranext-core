@@ -40,9 +40,10 @@ vi.mock('@papi/frontend', () => ({
 vi.mock('@papi/frontend/react', () => ({
   useLocalizedStrings: (keys: string[]) => [Object.fromEntries(keys.map((key) => [key, key]))],
   useProjectData: () => ({ MarkerNames: () => [[], vi.fn()] }),
+  // The setter records which setting it writes
   useProjectSetting: (projectId: string | undefined, key: string, defaultValue: string) => {
     mockUseProjectSetting(projectId, key);
-    return [defaultValue, mockSetProjectSetting];
+    return [defaultValue, (value: string) => mockSetProjectSetting(key, value)];
   },
   useLocalizedProjectTitle: vi.fn(),
   useData: (dataProviderName: string | undefined) => {
@@ -115,6 +116,14 @@ vi.mock('./checks/inventories/punctuation-inventory.component', () => ({
 vi.mock('./checks/inventories/character-inventory.component', () => ({
   CHARACTER_INVENTORY_STRING_KEYS: [],
   CharacterInventory: FakeInventory,
+}));
+vi.mock('./checks/inventories/repeated-words-inventory.component', () => ({
+  REPEATED_WORDS_INVENTORY_STRING_KEYS: [],
+  RepeatedWordsInventory: FakeInventory,
+}));
+vi.mock('./checks/inventories/marker-inventory.component', () => ({
+  MARKER_INVENTORY_STRING_KEYS: [],
+  MarkerInventory: FakeInventory,
 }));
 
 function renderInventory(webViewType: string) {
@@ -189,17 +198,42 @@ describe('the Punctuation inventory web view', () => {
   });
 });
 
-describe('the Characters inventory web view', () => {
-  it('keeps its statuses in project settings', async () => {
-    renderInventory('platformScripture.characterInventory');
+describe('the inventory web views that keep their statuses in project settings', () => {
+  it.each([
+    [
+      'platformScripture.characterInventory',
+      'platformScripture.validCharacters',
+      'platformScripture.invalidCharacters',
+    ],
+    [
+      'platformScripture.repeatedWordsInventory',
+      'platformScripture.repeatableWords',
+      'platformScripture.nonRepeatableWords',
+    ],
+    [
+      'platformScripture.markersInventory',
+      'platformScripture.validMarkers',
+      'platformScripture.invalidMarkers',
+    ],
+  ])(
+    '%s reads %s and %s, and saves an approval to the first',
+    async (webViewType, valid, invalid) => {
+      renderInventory(webViewType);
 
-    expect(mockUseProjectSetting).toHaveBeenCalledWith('P1', 'platformScripture.validCharacters');
-    expect(mockUseProjectSetting).toHaveBeenCalledWith('P1', 'platformScripture.invalidCharacters');
-    expect(inventoryDataProviderSources).not.toContain(INVENTORY_DATA_PROVIDER_NAME);
+      expect(mockUseProjectSetting).toHaveBeenCalledWith('P1', valid);
+      expect(mockUseProjectSetting).toHaveBeenCalledWith('P1', invalid);
+      expect(inventoryDataProviderSources).not.toContain(INVENTORY_DATA_PROVIDER_NAME);
 
-    await act(async () => screen.getByRole('button', { name: 'Approve !' }).click());
+      await act(async () => screen.getByRole('button', { name: 'Approve !' }).click());
 
-    expect(mockSetProjectSetting).toHaveBeenCalled();
-    expect(mockSetInventoryItemStatus).not.toHaveBeenCalled();
-  });
+      const itemsWritten = mockSetProjectSetting.mock.calls.map(
+        ([key, value]: [string, string]) => [key, value.split(' ').filter((item) => item)],
+      );
+      expect(itemsWritten).toEqual([
+        [valid, ['!']],
+        [invalid, []],
+      ]);
+      expect(mockSetInventoryItemStatus).not.toHaveBeenCalled();
+    },
+  );
 });

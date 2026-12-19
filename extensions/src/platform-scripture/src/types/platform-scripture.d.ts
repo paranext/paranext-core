@@ -2643,8 +2643,8 @@ declare module 'platform-scripture' {
      * `InventoryItemStatus` objects passed.
      *
      * When both getting and setting, the `textType` property can be used to filter which text types
-     * to consider when retrieving or updating item statuses. If not provided, all text types are
-     * considered.
+     * to consider when retrieving or updating item statuses. If not provided, the verse text lists
+     * are used.
      */
     InventoryItemStatus: DataProviderDataType<
       InventoryItemStatusSelector,
