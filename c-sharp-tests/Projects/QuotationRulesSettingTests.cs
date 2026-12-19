@@ -8,6 +8,7 @@ using Paranext.DataProvider.Services;
 using Paratext.Data;
 using Paratext.Data.Checking;
 using Paratext.Data.ProjectSettingsAccess;
+using Paratext.Data.Users;
 
 namespace TestParanextDataProvider.Projects;
 
@@ -706,6 +707,51 @@ internal class QuotationRulesSettingTests : PapiTestBase
         var events = TakeSentEvents();
         Assert.That(events, Has.Count.EqualTo(1));
         Assert.That(events[0].eventParameters, Does.Contain(ProjectDataType.SETTING));
+    }
+
+    // A shared project where the current user is not an administrator
+    private sealed class NonAdministratorScrText : DummyScrText
+    {
+        private readonly NonAdministratorPermissionManager _permissions = new();
+        public override PermissionManager Permissions => _permissions;
+
+        private sealed class NonAdministratorPermissionManager : PermissionManager
+        {
+            protected override InternalProjectUserAccessData Data { get; set; } = new();
+            public override bool AmAdministrator => false;
+        }
+    }
+
+    /// <summary>Only administrators change the Quotation rules</summary>
+    [Test]
+    public void Set_NotAnAdministrator_IsRefusedAndWritesNothing()
+    {
+        using var scrText = new NonAdministratorScrText();
+        ProjectDetails projectDetails = CreateProjectDetails(scrText);
+        ParatextProjects.FakeAddProject(projectDetails, scrText);
+        var provider = new DummyParatextProjectDataProvider(
+            "quotationRulesNonAdministrator",
+            Client,
+            projectDetails,
+            ParatextProjects
+        );
+        StoreUsualEnglishRules(scrText);
+        var before = new Dictionary<string, string>(scrText.Settings.ParametersDictionary);
+        QuotationRules changed = UsualEnglishRules with { ContinueAt = "q1" };
+        // The positive control: an administrator's save of the same value succeeds
+        SaveRules(changed);
+        Assert.That(Stored("ContinueAt"), Is.EqualTo("q1"));
+
+        Assert.That(
+            () =>
+                provider.SetProjectSetting(
+                    ProjectSettingsNames.PB_QUOTATION_RULES,
+                    JsonSerializer.SerializeToElement(changed, WireSerializerOptions())
+                ),
+            Throws.InstanceOf<UnauthorizedAccessException>()
+        );
+
+        Assert.That(scrText.Settings.ParametersDictionary, Is.EquivalentTo(before));
     }
 
     [Test]

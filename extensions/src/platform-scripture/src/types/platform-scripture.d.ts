@@ -3320,12 +3320,25 @@ declare module 'platform-scripture' {
   export type QuotationRules = {
     /**
      * Quotes, quotes within quotes, and quotes within those, in that order. An empty first level
-     * means quotation marks are not used in the project, or that nothing is stored for them (see
-     * `platformScripture.quotationRules`).
+     * means quotation marks are not used in the project where `firstLevelStored` is true, and that
+     * the Quotation rules were never set up where it is false.
      *
      * @experimental
      */
     levels: [QuotationLevel, QuotationLevel, QuotationLevel];
+    /**
+     * Whether the project stores its first level: its marks, or `none` where quotation marks are
+     * not used. False where it stores neither, as where the Quotation rules were never set up;
+     * Paratext 9's window then offers the usual English marks and `p p/q1 b/q1` rather than showing
+     * quotation marks as not used.
+     *
+     * Saving an empty first level stores `none` only where this is true. Where it is false, the
+     * first level is left unstored, and any stored before is removed, so the project reads as never
+     * set up. A first level with marks is stored either way.
+     *
+     * @experimental
+     */
+    firstLevelStored: boolean;
     /**
      * The paragraph markers where a continuing mark is required, separated by spaces
      *
@@ -3963,18 +3976,19 @@ declare module 'papi-shared-types' {
      * Reading gives the rules in effect: for a Study Bible Additions project, its base project's.
      * Under `recommended`, `quotationTypes.expected` and `quotationTypes.unexpected` are the types
      * Paratext works out, not lists the project stores. A project that stores no Quotation rules
-     * reads an empty first level, as one that uses no quotation marks does. The Quotations check's
-     * setup status tells them apart: setup required for the first, not applicable for the second.
+     * reads an empty first level, as one that uses no quotation marks does, and `firstLevelStored`
+     * tells them apart: false for the first, true for the second.
      *
      * Setting takes the whole object and writes every part in one save of Settings.xml, with one
      * setting update:
      *
      * - The marks, continuing marks, `continueAt` and spaces are stored as given: core doesn't apply
      *   the rules Paratext 9's window checks them against, so the caller must.
-     * - The project stores an empty first level as `none`, meaning quotation marks are not used. So
-     *   saving what a project with nothing stored reads, or resetting the setting (which saves the
-     *   registered default, an empty first level), makes the Quotations check's setup status say
-     *   quotation marks are not used, where it said setup is required.
+     * - The project stores an empty first level as `none`, meaning quotation marks are not used,
+     *   where `firstLevelStored` is true. Where it is false, the first level is left unstored. So
+     *   saving what a project never set up reads leaves it needing setup, and resetting the setting
+     *   (which saves the registered default, what a project with nothing stored reads) takes the
+     *   project back to never set up.
      * - Under `recommended`, no expected or unexpected types are saved, whatever the object holds,
      *   and any saved earlier are removed.
      * - The whole object is refused, and nothing written, if it is malformed: a part missing or null,
@@ -3992,8 +4006,8 @@ declare module 'papi-shared-types' {
      * - After a save that changes only `spaces`, the Quotations check can keep using the old spaces
      *   until another part of the rules changes, because ParatextData rebuilds the quotation
      *   information it caches only when the marks or options change.
-     * - There is no role check: only administrators should change the Quotation rules, and the caller
-     *   must allow only them to.
+     * - Only a project administrator may save it; anyone else's save is refused. A window should
+     *   still check `platform.isCurrentUserAdministrator` and be read-only for others.
      *
      * @experimental
      */

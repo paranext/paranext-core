@@ -10608,6 +10608,12 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     `SettingsSave.WriteAllOrNothing` puts the settings in memory back as they were, so no later read
     or save carries what wasn't saved.
   - The marks themselves are stored as given: the window applies Paratext 9's rules for them.
+  - A project that never set up its rules and one that uses no quotation marks both read an empty
+    first level, but Paratext 9's window treats them differently: it offers the usual English rules
+    for the first and shows the marks as not used for the second. So the value says which it is,
+    `firstLevelStored`, and a save stores an empty first level as `none` only where that is true.
+    Where it is false the first level is left unstored, so saving a never-set-up project's rules
+    doesn't make it one that uses no quotation marks.
   - Under Recommended a save stores no expected or unexpected types, whatever the object holds, and
     removes any stored before, as Paratext 9's Quotation rules window does. Under Custom it stores
     the lists given.
@@ -10623,8 +10629,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
     Quotation types option, so those become the project's own and stop following the base project.
     A space left out and the type lists under Recommended are not stored, so a space left out still
     reads the base project's.
-  - There is no role check in core: the window that changes the rules enforces that only
-    administrators do.
+  - Only project administrators may save it: `SetProjectSetting` refuses anyone else, through the
+    same gate as the project's language and referenced projects, so no caller can bypass the
+    window. The window still checks too, and is read-only for others. A raw `setSetting` of one of
+    the keys stays ungated, as every other key's is.
   - `projectSettings.json` must register a default; it registers what a project with nothing stored
     reads, and `QuotationRulesSettingTests`
     `PlatformScriptureContribution_RegisteredDefault_IsWhatAProjectWithNoneStoredReads` pins the
@@ -10642,9 +10650,8 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - A raw `getSetting` or `setSetting` of one of the keys behaves as before.
   - After a save that changes only the spaces, the Quotations check keeps the old spaces until
     something else resets ParatextData's cached quotation information.
-  - A project with nothing stored reads an empty first level, as one that uses no quotation marks
-    does, so saving that read, or resetting the setting, stores `none`: the Quotations check's setup
-    status then says quotation marks are not used, where it said setup is required.
+  - Resetting the setting saves the registered default, what a project with nothing stored reads,
+    so it takes the project back to never set up.
   - A Study Bible Additions project's subscribers get no setting update when its base project's
     rules are saved.
 
