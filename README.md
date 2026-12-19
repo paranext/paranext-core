@@ -109,14 +109,10 @@ Set up pre-requisites, build, and run:
 
 2. If you want to build the app package locally (i.e. by running `npm run package`) also run the commands in the `Install snap tools on Linux` step of [`package-main.yml`](https://github.com/paranext/paranext-core/blob/main/.github/workflows/package-main.yml).
 
-If you are developing on Ubuntu 24.04 with AppArmor, you will need to modify `package.json` locally to add the `--no-sandbox` flag to `electronmon`. For example:
+If you are developing on Ubuntu 24.04 with AppArmor, you will need to pass the `--no-sandbox` flag to Electron. `npm start` passes the contents of `MAIN_ARGS` on to Electron:
 
-```json
-{
-  "scripts": {
-    "start:main": "concurrently -k -P \"cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true webpack --watch --config ./.erb/configs/webpack.config.main.dev.ts\" \"electronmon --no-sandbox . {@}\" --"
-  }
-}
+```sh
+MAIN_ARGS="--no-sandbox" npm start
 ```
 
 This should be a temporary workaround until we update to newer versions of `electron` and `electron-builder`.
