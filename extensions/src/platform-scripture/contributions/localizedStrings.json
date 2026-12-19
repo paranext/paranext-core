@@ -358,6 +358,30 @@
     },
     "%webView_platformScripture_error_syncEditBlocked_2%": {
       "fallbackKey": "%webView_platformScripture_error_syncEditBlocked%"
+    },
+    "%project_settings_platformScripture_invalidMarkers_description%": {
+      "deprecationInfo": {
+        "date": "2026-12-19",
+        "message": "The project setting this describes was removed. There is no replacement."
+      }
+    },
+    "%project_settings_platformScripture_invalidMarkers_label%": {
+      "deprecationInfo": {
+        "date": "2026-12-19",
+        "message": "The project setting this describes was removed. There is no replacement."
+      }
+    },
+    "%project_settings_platformScripture_validMarkers_description%": {
+      "deprecationInfo": {
+        "date": "2026-12-19",
+        "message": "The project setting this describes was removed. There is no replacement."
+      }
+    },
+    "%project_settings_platformScripture_validMarkers_label%": {
+      "deprecationInfo": {
+        "date": "2026-12-19",
+        "message": "The project setting this describes was removed. There is no replacement."
+      }
     }
   },
   "localizedStrings": {

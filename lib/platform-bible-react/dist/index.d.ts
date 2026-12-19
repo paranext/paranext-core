@@ -1789,7 +1789,33 @@ type AdditionalItemsLabels = {
 	checkboxText?: string;
 	tableHeaders?: string[];
 };
-type InventoryProps = {
+type InventoryWithStatusProps = {
+	/**
+	 * Whether the inventory's items have statuses. Defaults to `true`. When `false` (e.g. the Markers
+	 * Inventory, whose items can't be approved), there is no status filter and no `approvedItems` or
+	 * `unapprovedItems`. Leave the status column out of `columns` too.
+	 *
+	 * @experimental
+	 */
+	hasStatus?: true;
+	/** Array of approved items, typically as defined in `Settings.xml` */
+	approvedItems: string[];
+	/** Array of unapproved items, typically as defined in `Settings.xml` */
+	unapprovedItems: string[];
+};
+type InventoryWithoutStatusProps = {
+	/**
+	 * Whether the inventory's items have statuses. Defaults to `true`. When `false` (e.g. the Markers
+	 * Inventory, whose items can't be approved), there is no status filter and no `approvedItems` or
+	 * `unapprovedItems`. Leave the status column out of `columns` too.
+	 *
+	 * @experimental
+	 */
+	hasStatus: false;
+	approvedItems?: never;
+	unapprovedItems?: never;
+};
+type InventoryProps = (InventoryWithStatusProps | InventoryWithoutStatusProps) & {
 	/** The inventory items that the inventory should be populated with */
 	inventoryItems: InventorySummaryItem[] | undefined;
 	/** Callback function that is executed when the scripture reference is changed */
@@ -1806,10 +1832,6 @@ type InventoryProps = {
 	 * than one item to show (e.g. The 'Preceding Marker' in the Markers Inventory)
 	 */
 	additionalItemsLabels?: AdditionalItemsLabels;
-	/** Array of approved items, typically as defined in `Settings.xml` */
-	approvedItems: string[];
-	/** Array of unapproved items, typically as defined in `Settings.xml` */
-	unapprovedItems: string[];
 	/** Scope of scripture that the inventory will operate on */
 	scope: Scope;
 	/** Callback function that is executed when the scope is changed from the Inventory */
@@ -1831,7 +1853,7 @@ type InventoryProps = {
 	onItemSelected?: (itemKey: string) => void;
 };
 /** Inventory component that is used to view and control the status of provided project settings */
-export declare function Inventory({ inventoryItems, setVerseRef, localizedStrings, additionalItemsLabels, approvedItems, unapprovedItems, scope, onScopeChange, columns, id, areInventoryItemsLoading, classNameForVerseText, onItemSelected, }: InventoryProps): import("react/jsx-runtime").JSX.Element;
+export declare function Inventory({ inventoryItems, setVerseRef, localizedStrings, additionalItemsLabels, hasStatus, approvedItems, unapprovedItems, scope, onScopeChange, columns, id, areInventoryItemsLoading, classNameForVerseText, onItemSelected, }: InventoryProps): import("react/jsx-runtime").JSX.Element;
 /**
  * Generates a responsive column header for inventory columns with tooltip and sorting functionality
  *
