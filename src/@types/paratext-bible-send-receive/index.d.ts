@@ -23,8 +23,9 @@
 //     (`getAutoSyncBlocking` / `onSyncWriteLockChanged`).
 // Also declared here with no upstream counterpart yet, though not a divergence in optionality:
 //   * `isAvailable` — ahead of the Paratext 10 patch that overrides core's answer to it.
-//   * `getBookUsfmAtRevision`, `getBooksChangedSince`, `getBookChapterChanges`, `restoreBooks`,
-//     `replaceBookText` and the types only they use — ahead of an application that implements them.
+//   * `getBookUsfmAtRevision`, `getBooksChangedSince`, `getBookChapterChanges`, `restoreBooks` and
+//     `replaceBookText`, the types only they use, and `RevisionInfo.parentRevisionIds` — ahead of an
+//     application that implements them.
 //
 // Why this lives in `src/@types` and not under an extension's `src/types`:
 //
@@ -104,6 +105,14 @@ declare module 'paratext-bible-send-receive' {
      * merge revision
      */
     parentRevisionUserNames: string[];
+    /**
+     * Ids of the direct parent revisions, first parent first; empty for a revision with no parent.
+     * Absent when a parent is not known, and from an application that does not report it. Appears
+     * in the revisions of sync results.
+     *
+     * @experimental This field is unstable and may change or disappear without notice
+     */
+    parentRevisionIds?: string[];
     fileChangesInfo: FileChangesInfo;
   };
 
