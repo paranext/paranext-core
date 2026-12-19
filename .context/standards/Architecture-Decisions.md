@@ -8191,6 +8191,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   - A move a sync refuses runs again once the sync stops blocking the project (on
     `SendReceiveWriteLock.BlockStateChanged`, handed to the thread pool). Any other failure, such as
     a project Platform.Bible can't open, is logged; the project opens and the old settings stay.
+  - Once a move is saved, the inventory data provider sends an `InventoryItemStatus` update (through
+    `OldPunctuationStatuses.Moved`), as a status change does, so an open Punctuation window reads
+    the moved statuses. A window whose own read a sync refused reads again when the sync stops
+    blocking the project.
 - **Alternatives:**
   - Mapping the old names to Paratext 9's in `ProjectSettingsNames`, as the Characters inventory's
     settings are: each save would write the whole list read earlier, overwriting a change made

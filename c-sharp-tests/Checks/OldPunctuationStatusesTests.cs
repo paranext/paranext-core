@@ -297,6 +297,57 @@ internal class OldPunctuationStatusesTests
         );
     }
 
+    private const string InventoryUpdateEvent =
+        "platformScripture.inventoryDataProvider-data:onDidUpdate";
+
+    /// <summary>Starts the inventory data provider and forgets the events sent so far</summary>
+    private static async Task StartInventoryDataProviderAsync(SampleProjectInTempDir sample)
+    {
+        var inventoryDataProvider = new InventoryDataProvider(sample.Client, sample.LocalProjects);
+        await inventoryDataProvider.RegisterDataProviderAsync();
+        while (sample.Client.SentEventCount > 0)
+            _ = sample.Client.NextSentEvent;
+    }
+
+    /// <summary>The data types each inventory data provider update sent so far names</summary>
+    private static List<object?> InventoryUpdatesSent(SampleProjectInTempDir sample)
+    {
+        List<object?> updates = [];
+        while (sample.Client.SentEventCount > 0)
+        {
+            var (eventType, eventParameters) = sample.Client.NextSentEvent;
+            if (eventType == InventoryUpdateEvent)
+                updates.Add(eventParameters);
+        }
+        return updates;
+    }
+
+    [Test]
+    public async Task MoveToParatext9Lists_TellsOpenInventoriesTheStatusesChanged()
+    {
+        var sample = InstallSample();
+        SaveOldStatuses(valid: "#", invalid: "@");
+        await StartInventoryDataProviderAsync(sample);
+
+        OldPunctuationStatuses.MoveToParatext9Lists(sample.ProjectId);
+
+        Assert.That(
+            InventoryUpdatesSent(sample),
+            Is.EqualTo(new object[] { new List<string> { "InventoryItemStatus" } })
+        );
+    }
+
+    [Test]
+    public async Task MoveToParatext9Lists_ProjectWithoutOldStatuses_TellsNobody()
+    {
+        var sample = InstallSample();
+        await StartInventoryDataProviderAsync(sample);
+
+        OldPunctuationStatuses.MoveToParatext9Lists(sample.ProjectId);
+
+        Assert.That(InventoryUpdatesSent(sample), Is.Empty);
+    }
+
     private static async Task<ParatextProjectDataProviderFactory> StartFactoryAsync(
         SampleProjectInTempDir sample
     )
@@ -332,41 +383,44 @@ internal class OldPunctuationStatusesTests
         var factory = await StartFactoryAsync(sample);
         SendReceiveWriteLock.SetSyncing([sample.ProjectId]);
         factory.GetProjectDataProviderID(sample.ProjectId);
+        var moved = WhenMoved(sample.ProjectId);
 
         SendReceiveWriteLock.Clear();
 
-        Assert.That(SavedFileShowsTheMove, Is.True.After(5000, 50));
+        await moved.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(SavedFileShowsTheMove(), Is.True);
     }
 
     [Test]
-    public void WaitForSync_SyncEndedBeforeTheWaitBegan_MovesAtOnce()
+    public async Task WaitForSync_SyncEndedBeforeTheWaitBegan_MovesAtOnce()
     {
         // A sync refused the move and stopped blocking the project before the wait began, so no
         // change of the block state is left to start the move
         var sample = InstallSample();
         SaveOldStatuses(valid: "#", invalid: "@");
+        var moved = WhenMoved(sample.ProjectId);
 
         OldPunctuationStatuses.WaitForSync(sample.ProjectId);
 
-        Assert.That(SavedFileShowsTheMove, Is.True.After(5000, 50));
+        await moved.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(SavedFileShowsTheMove(), Is.True);
     }
 
-    /// <summary>
-    /// Whether the project's Settings.xml holds "#" as approved and no old setting. False while
-    /// the file can't be read, such as while it is being saved.
-    /// </summary>
-    private bool SavedFileShowsTheMove()
+    /// <summary>Completes once the project's statuses have moved and been saved</summary>
+    private static Task WhenMoved(string projectId)
     {
-        try
+        var moved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        OldPunctuationStatuses.Moved += movedProjectId =>
         {
-            return ReadSavedSetting(OldValidSetting) == null
-                && ReadSavedItems(ValidSetting).Contains("#");
-        }
-        catch (Exception e) when (e is IOException or System.Xml.XmlException)
-        {
-            return false;
-        }
+            if (movedProjectId == projectId)
+                moved.TrySetResult();
+        };
+        return moved.Task;
     }
+
+    /// <summary>Whether the project's Settings.xml holds "#" as approved and no old setting</summary>
+    private bool SavedFileShowsTheMove() =>
+        ReadSavedSetting(OldValidSetting) == null && ReadSavedItems(ValidSetting).Contains("#");
 
     [Test]
     public async Task OpeningTheProject_WhileItSyncs_OpensItAndKeepsItsOldStatusesWhileItSyncs()

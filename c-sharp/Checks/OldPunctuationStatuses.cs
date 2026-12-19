@@ -8,7 +8,9 @@ namespace Paranext.DataProvider.Checks;
 
 /// <summary>
 /// Statuses that Platform.Bible's Punctuation inventory saved under its own setting names, which
-/// neither the Punctuation check nor Paratext 9 reads.
+/// neither the Punctuation check nor Paratext 9 reads. Migration code: remove this class, and its
+/// call when a project opens, once no project is expected to hold the old names (see
+/// adr-old-punctuation-statuses-move-on-open).
 /// </summary>
 internal static class OldPunctuationStatuses
 {
@@ -20,6 +22,12 @@ internal static class OldPunctuationStatuses
     /// <summary>Projects whose move a sync refused, to move when it stops blocking them</summary>
     private static readonly HashSet<string> s_waitingForSync =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Raised with the project's ID once its statuses have moved and been saved, so that what shows
+    /// them can read them again
+    /// </summary>
+    internal static event Action<string>? Moved;
 
     /// <summary>
     /// Moves the project's old statuses (see <see cref="MoveToParatext9Lists"/>). If a sync refuses
@@ -112,7 +120,7 @@ internal static class OldPunctuationStatuses
         }
     }
 
-    /// <summary>Forgets every project waiting for a sync to end</summary>
+    /// <summary>Forgets every project waiting for a sync to end, and every handler of <see cref="Moved"/></summary>
     internal static void ResetForTests()
     {
         lock (s_waitingLock)
@@ -120,6 +128,7 @@ internal static class OldPunctuationStatuses
             s_waitingForSync.Clear();
             SendReceiveWriteLock.BlockStateChanged -= OnBlockStateChanged;
         }
+        Moved = null;
     }
 
     /// <summary>
@@ -178,6 +187,7 @@ internal static class OldPunctuationStatuses
         scrText.Settings.RemoveSetting(OLD_VALID_SETTING);
         scrText.Settings.RemoveSetting(OLD_INVALID_SETTING);
         inventory.Save();
+        Moved?.Invoke(projectId);
     }
 
     /// <summary>

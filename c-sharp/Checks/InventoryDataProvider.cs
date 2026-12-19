@@ -67,6 +67,11 @@ internal sealed class InventoryDataProvider(
 
     protected override Task StartDataProviderAsync()
     {
+        // Moving a project's old punctuation statuses changes the lists this provider reads them
+        // from, so tell open inventories to read them again, as a status change does
+        OldPunctuationStatuses.Moved += _ =>
+            SendDataUpdateEvent(DATA_TYPE_INVENTORY_STATUS, "moved old punctuation statuses");
+
         // Inventory options require a real Settings.xml file to be enumerated
         // We aren't looking for any settings values here, so we don't care about the project data.
         // Skip projects Platform.Bible can't open: their inventories are refused anyway, and for a
