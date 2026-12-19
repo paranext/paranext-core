@@ -100,9 +100,10 @@ internal sealed class SaveVersionBeforeBookChanges(PapiClient papiClient)
                 {
                     // Refuses if a sync has started since, and makes one that starts now wait
                     using var _ = SendReceiveWriteLock.EnterWrite(projectId);
-                    (ScrText scrText, IEnumerable<int> bookNums) = check();
-                    if (!needsVersion || !HasBookTextInNoVersion(scrText, bookNums))
-                        return changeBooks(scrText, writeLock);
+                    // A sync can reload the project, so the role check below uses this one
+                    (checkedScrText, IEnumerable<int> bookNums) = check();
+                    if (!needsVersion || !HasBookTextInNoVersion(checkedScrText, bookNums))
+                        return changeBooks(checkedScrText, writeLock);
                 }
                 finally
                 {

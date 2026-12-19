@@ -140,14 +140,21 @@ namespace TestParanextDataProvider.ManageBooks
             [Values("delete", "copy", "import")] string operation
         )
         {
+            using var saveStarted = new ManualResetEventSlim();
             using var saveMayEnd = new ManualResetEventSlim();
-            await RegisterCommitChangesAsync(() => saveMayEnd.Wait(10000));
+            await RegisterCommitChangesAsync(() =>
+            {
+                saveStarted.Set();
+                return saveMayEnd.Wait(10000);
+            });
 
             var elapsed = Stopwatch.StartNew();
             Task change = ChangeGenesisAsync(operation);
 
             Assert.That(elapsed.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
             Assert.That(change.IsCompleted, Is.False);
+            // The first look holds the Send/Receive scope; the save must not
+            Assert.That(saveStarted.Wait(10000), Is.True, "the save started");
             Assert.That(
                 SendReceiveWriteLock.InFlightWriteCount,
                 Is.Zero,
@@ -674,11 +681,19 @@ namespace TestParanextDataProvider.ManageBooks
                 isGenesisSaved: true
             );
 
-            await ChangeGenesisAsync(operation);
+            string textBefore = observerScrText.GetText(1);
+
+            object result = await ChangeGenesisAsync(operation);
 
             Assert.That(_savedVersions, Is.Empty);
             if (operation == "delete")
+            {
                 AssertGenesisChanged(operation, observerScrText);
+                return;
+            }
+            Assert.That(result, Has.Property("Success").False, "ParatextData refused the edit");
+            Assert.That(observerScrText.BooksPresentSet.IsSelected(1), Is.True);
+            Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
         }
 
         /// <summary>
@@ -708,6 +723,47 @@ namespace TestParanextDataProvider.ManageBooks
             Assert.That(_savedVersions, Is.Empty, "commitChanges was never called");
             Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
             Assert.That(observerScrText.GetText(1), Is.EqualTo(textBefore));
+        }
+
+        /// <summary>
+        /// A sync can reload the project as a new object in which the user is an Observer. The role is
+        /// read from the project as it is when the books are looked at, not as it was when the request
+        /// came in.
+        /// </summary>
+        [Test]
+        public async Task ChangingBooks_ProjectReloadsWithTheUserAsObserver_SavesNoVersionAndChangesNothing(
+            [Values("delete", "copy", "import")] string operation
+        )
+        {
+            await RegisterCommitChangesAsync(() => true);
+            ProjectDetails details = CreateProjectDetails(_scrText);
+            using var reloaded = new ObserverScrText(details, isAdministrator: true);
+            Assert.That(reloaded.Settings.BookFileName(1, true), Is.EqualTo(_hg.GenesisFile));
+            bool isReloaded = false;
+            string? textBefore = null;
+            _hg.LocksHeld = () =>
+            {
+                if (!isReloaded)
+                {
+                    isReloaded = true;
+                    ScrTextCollection.Remove(_scrText, false);
+                    ParatextProjects.FakeAddProject(details, reloaded);
+                    reloaded.PutText(1, 0, false, OldText, null);
+                    textBefore = reloaded.GetText(1);
+                }
+                return 0;
+            };
+
+            Exception? thrown = null;
+            await CaptureErrorsAsync(
+                async () => thrown = await CatchAsync(() => ChangeGenesisAsync(operation))
+            );
+
+            Assert.That(isReloaded, Is.True);
+            Assert.That(_savedVersions, Is.Empty, "commitChanges was never called");
+            Assert.That(thrown?.Message, Is.EqualTo(NotSavedMessage));
+            Assert.That(reloaded.BooksPresentSet.IsSelected(1), Is.True);
+            Assert.That(reloaded.GetText(1), Is.EqualTo(textBefore));
         }
 
         [Test]
@@ -765,18 +821,19 @@ namespace TestParanextDataProvider.ManageBooks
                 }
             );
 
-        private Task ChangeGenesisAsync(string operation) =>
+        /// <summary>Changes Genesis by the given operation and returns the service's result.</summary>
+        private async Task<object> ChangeGenesisAsync(string operation) =>
             operation switch
             {
-                "delete" => _service.DeleteBooksAsync(new(_projectId, [1])),
-                "copy" => _service.CopyBooksAsync(new(_sourceProjectId, _projectId, [1])),
-                "import" => _service.ImportBooksAsync(
+                "delete" => await _service.DeleteBooksAsync(new(_projectId, [1])),
+                "copy" => await _service.CopyBooksAsync(new(_sourceProjectId, _projectId, [1])),
+                "import" => await _service.ImportBooksAsync(
                     new(_projectId, [new("gen.sfm", NewText, Included: true)], true)
                 ),
-                "copy only new chapters" => _service.CopyBooksAsync(
+                "copy only new chapters" => await _service.CopyBooksAsync(
                     new(_sourceProjectId, _projectId, [1], ReplaceEntireBook: false)
                 ),
-                "import only new chapters" => _service.ImportBooksAsync(
+                "import only new chapters" => await _service.ImportBooksAsync(
                     new(
                         _projectId,
                         [new("gen.sfm", NewText + NewChapterTwo, Included: true)],
@@ -898,6 +955,9 @@ namespace TestParanextDataProvider.ManageBooks
 
             public ObserverScrText(bool isAdministrator) =>
                 _permissions = new() { IsAdministrator = isAdministrator };
+
+            public ObserverScrText(ProjectDetails details, bool isAdministrator)
+                : base(details) => _permissions = new() { IsAdministrator = isAdministrator };
 
             public bool IsAdministrator
             {
