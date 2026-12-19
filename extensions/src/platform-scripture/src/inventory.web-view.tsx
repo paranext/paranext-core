@@ -56,9 +56,9 @@ type InventoryItemOccurrence = {
 /**
  * Configuration mapping web view types to their corresponding components and check IDs. An
  * inventory whose statuses are kept in project settings names them in `statusSettings`: `valid` for
- * the approved items, `invalid` for the unapproved ones. An inventory without `statusSettings`
- * reads and saves its statuses through the inventory data provider, under the Paratext 9 names its
- * check reads.
+ * the approved items, `invalid` for the unapproved ones. An inventory with
+ * `statusesInInventoryDataProvider` reads and saves its statuses through the inventory data
+ * provider instead, under the Paratext 9 names its check reads.
  */
 const INVENTORY_TYPE_CONFIG = {
   'platformScripture.characterInventory': {
@@ -87,6 +87,7 @@ const INVENTORY_TYPE_CONFIG = {
   },
   'platformScripture.punctuationInventory': {
     checkId: 'Punctuation' satisfies CheckType,
+    statusesInInventoryDataProvider: true,
     typeStringKeys: PUNCTUATION_INVENTORY_STRING_KEYS,
   },
 } as const;
@@ -214,18 +215,20 @@ global.webViewComponent = function InventoryWebView({
   const [verseRef, setVerseRef] = useWebViewScrollGroupScrRef();
   const [scope, setScope] = useState<Scope>('chapter');
 
-  const { checkId, statusSettings, typeStringKeys, titleKey } = useMemo(() => {
-    // Validate and get inventory configuration
-    if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
-      throw new Error(`"${webViewType}" is not a valid inventory type`);
-    }
-    const config = INVENTORY_TYPE_CONFIG[webViewType];
-    return {
-      ...config,
-      statusSettings: 'statusSettings' in config ? config.statusSettings : undefined,
-      titleKey: INVENTORY_TITLE_KEYS[webViewType],
-    };
-  }, [webViewType]);
+  const { checkId, statusSettings, statusesInInventoryDataProvider, typeStringKeys, titleKey } =
+    useMemo(() => {
+      // Validate and get inventory configuration
+      if (!webViewType || !isValidInventoryWebViewType(webViewType)) {
+        throw new Error(`"${webViewType}" is not a valid inventory type`);
+      }
+      const config = INVENTORY_TYPE_CONFIG[webViewType];
+      return {
+        ...config,
+        statusSettings: 'statusSettings' in config ? config.statusSettings : undefined,
+        statusesInInventoryDataProvider: 'statusesInInventoryDataProvider' in config,
+        titleKey: INVENTORY_TITLE_KEYS[webViewType],
+      };
+    }, [webViewType]);
 
   useLocalizedProjectTitle({ localizeKey: titleKey, projectId, updateWebViewDefinition });
 
@@ -304,8 +307,9 @@ global.webViewComponent = function InventoryWebView({
     setInventoryItemsWithOccurrences({});
   }, [inventoryItems]);
 
-  // Use project settings for approved/unapproved items. An inventory without status settings still
-  // calls the hooks, so they run in the same order, but against no project: nothing is read.
+  // Use project settings for approved/unapproved items. An inventory whose statuses aren't kept
+  // there still calls the hooks, so they run in the same order, but against no project: nothing is
+  // read.
   const [validItemsPossiblyError, setValidItems] = useProjectSetting(
     statusSettings ? projectId : undefined,
     statusSettings?.valid ?? 'platformScripture.validCharacters',
@@ -337,9 +341,8 @@ global.webViewComponent = function InventoryWebView({
   const approvedItemsInSettings = useMemo(() => validItems.split(' '), [validItems]);
   const unapprovedItemsInSettings = useMemo(() => invalidItems.split(' '), [invalidItems]);
 
-  // Statuses kept by the inventory data provider, read only for an inventory without status settings
   const statusesInDataProvider = useInventoryItemStatuses(
-    statusSettings ? undefined : (projectId ?? undefined),
+    statusesInInventoryDataProvider ? (projectId ?? undefined) : undefined,
     checkId,
   );
 
@@ -408,14 +411,14 @@ global.webViewComponent = function InventoryWebView({
   );
 
   const { approvedItems, unapprovedItems, onApprovedItemsChange, onUnapprovedItemsChange } =
-    statusSettings
-      ? {
+    statusesInInventoryDataProvider
+      ? statusesInDataProvider
+      : {
           approvedItems: approvedItemsInSettings,
           unapprovedItems: unapprovedItemsInSettings,
           onApprovedItemsChange: handleApprovedItemsChangeInSettings,
           onUnapprovedItemsChange: handleUnapprovedItemsChangeInSettings,
-        }
-      : statusesInDataProvider;
+        };
 
   /** Transform inventory items to include loaded occurrence data for the UI components. */
   const enhancedInventoryItems = useMemo(

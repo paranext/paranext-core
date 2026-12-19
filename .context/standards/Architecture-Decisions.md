@@ -8176,9 +8176,10 @@ and the rename lands with the `ProjectSelector` migration (PT-4549). Both names 
   the inventory hold answers under the old names.
 - **Decision:**
   - The Punctuation inventory reads its statuses through the inventory data provider and saves each
-    changed item with one keyed `setInventoryItemStatus` (`useInventoryItemStatuses`). An
-    `INVENTORY_TYPE_CONFIG` entry names `statusSettings` only for an inventory that still keeps its
-    statuses in project settings. The old settings, their validator and their strings are gone.
+    changed item with one keyed `setInventoryItemStatus` (`useInventoryItemStatuses`). In
+    `INVENTORY_TYPE_CONFIG`, an inventory that still keeps its statuses in project settings names
+    them in `statusSettings`, and Punctuation's entry says `statusesInInventoryDataProvider`
+    instead. The old settings, their validator and their strings are gone.
   - `OldPunctuationStatuses.MoveToParatext9Lists` runs when `ParatextProjectDataProviderFactoryBase`
     first creates a project's data provider. If the project holds either old setting, then inside
     `SendReceiveWriteLock.EnterWrite` and in one save, it adds each old item that Paratext 9's
