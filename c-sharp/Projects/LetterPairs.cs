@@ -72,11 +72,20 @@ internal static class LetterPairs
         ProjectSettingsNames.PT_VALID_CHARACTERS + "_NonText",
     ];
 
+    private const string IcuRulesRefusal =
+        "This project's language sets its sort order with ICU rules, so it has no alphabet "
+        + "to change.";
+
     /// <summary>
     /// Saves <paramref name="entries"/> as the project's alphabet, in the language file, and takes
     /// every letter the alphabet no longer has out of the Characters inventory's approved lists,
     /// so it is undecided again. The caller holds the project's write scope and lock.
     /// </summary>
+    /// <remarks>
+    /// Settings.xml is written first, then the language file. If either write fails, the alphabet
+    /// and the lists in memory are put back, and Settings.xml is written back if it was saved, so
+    /// the two files don't disagree and no later save carries what wasn't saved.
+    /// </remarks>
     public static void Save(ScrText scrText, IReadOnlyList<string[]> entries)
     {
         ScrLanguage language = scrText.Language;
@@ -96,32 +105,69 @@ internal static class LetterPairs
             .SelectMany(entry => entry)
             .Except(entries.SelectMany(entry => entry))
             .ToHashSet();
-
-        language.CharacterStr = characterStr;
-        // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
-        language.Save(scrText);
-
-        if (lettersTakenOut.Count == 0)
-            return;
+        string characterStrBefore = language.CharacterStr;
+        var listsBefore = new Dictionary<string, string>();
         foreach (string listName in s_approvedCharacterLists)
         {
-            if (!scrText.Settings.ParametersDictionary.TryGetValue(listName, out string? list))
-                continue;
-            // Items are separated by single spaces; a leading space is the space character itself
-            // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
-            scrText.Settings.SetSetting(
-                listName,
-                string.Join(' ', list.Split(' ').Where(item => !lettersTakenOut.Contains(item)))
-            );
+            if (scrText.Settings.ParametersDictionary.TryGetValue(listName, out string? list))
+                listsBefore[listName] = list;
         }
-        // The caller notifies when it releases its lock
-        // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
-        scrText.Settings.Save(false);
-    }
 
-    public const string IcuRulesRefusal =
-        "This project's language sets its sort order with ICU rules, so it has no alphabet "
-        + "to change.";
+        bool settingsSaved = false;
+        try
+        {
+            if (lettersTakenOut.Count > 0)
+            {
+                foreach (var (listName, list) in listsBefore)
+                {
+                    // Items are separated by single spaces; a leading space is the space itself
+                    // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
+                    scrText.Settings.SetSetting(
+                        listName,
+                        string.Join(
+                            ' ',
+                            list.Split(' ').Where(item => !lettersTakenOut.Contains(item))
+                        )
+                    );
+                }
+                // The caller notifies when it releases its lock
+                // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
+                scrText.Settings.Save(false);
+                settingsSaved = true;
+            }
+
+            language.CharacterStr = characterStr;
+            // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
+            language.Save(scrText);
+        }
+        catch
+        {
+            // An empty alphabet can't be set back: the library would read it as ICU rules. The
+            // language file still holds it, since that write is the last one.
+            if (characterStrBefore.Length == 0)
+                language.Reload(scrText);
+            else
+                language.CharacterStr = characterStrBefore;
+            foreach (var (listName, list) in listsBefore)
+                // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
+                scrText.Settings.SetSetting(listName, list);
+            if (settingsSaved)
+            {
+                try
+                {
+                    // SR-write-gate: exempt — reached only through SetProjectSetting, which enters the gate
+                    scrText.Settings.Save(false);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(
+                        $"Could not put back the approved characters after a failed alphabet save: {ex}"
+                    );
+                }
+            }
+            throw;
+        }
+    }
 
     /// <summary>
     /// The character lines for <paramref name="entries"/>. Entries on one line sort as one letter

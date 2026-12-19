@@ -129,6 +129,13 @@ namespace TestParanextDataProvider
         public void MakeFileUnreadable(string relFilePath) =>
             ((InMemoryFileManager)FileManager).MakeUnreadable(relFilePath);
 
+        /// <summary>
+        /// Makes every later write of the file at <paramref name="relFilePath"/> throw an
+        /// <see cref="IOException"/>, as a read-only file does on disk, and leaves the file as it is
+        /// </summary>
+        public void MakeFileUnwritable(string relFilePath) =>
+            ((InMemoryFileManager)FileManager).MakeUnwritable(relFilePath);
+
         protected override void Load(bool ignoreLoadErrors = false)
         {
             // Nothing to do
@@ -158,6 +165,7 @@ namespace TestParanextDataProvider
             private static readonly Encoding s_utf8NoBOM = new UTF8Encoding(false);
             private readonly Dictionary<string, InMemoryFile> _fileSystem = new();
             private readonly HashSet<string> _unreadablePaths = [];
+            private readonly HashSet<string> _unwritablePaths = [];
 
             public InMemoryFileManager(ScrText scrText)
                 : base(scrText) { }
@@ -266,6 +274,7 @@ namespace TestParanextDataProvider
                 Action<string>? validateFile = null
             )
             {
+                ThrowIfUnwritable(relFilePath);
                 writeFile(relFilePath);
             }
 
@@ -296,6 +305,7 @@ namespace TestParanextDataProvider
                 Encoding? encoding = null
             )
             {
+                ThrowIfUnwritable(relFilePath);
                 if (encoding == null)
                     encoding = s_utf8NoBOM;
                 return new DummyStreamWriter(this, relFilePath, encoding);
@@ -303,11 +313,13 @@ namespace TestParanextDataProvider
 
             public override BinaryWriter OpenFileForByteWrite(string relFilePath)
             {
+                ThrowIfUnwritable(relFilePath);
                 return new DummyBinaryWriter(this, relFilePath);
             }
 
             public override void SetXml<T>(T obj, string relFilePath)
             {
+                ThrowIfUnwritable(relFilePath);
                 _fileSystem[relFilePath] = new InMemoryFile(
                     s_utf8NoBOM.GetBytes(Memento.ToXmlString(obj))
                 );
@@ -356,6 +368,14 @@ namespace TestParanextDataProvider
             }
 
             public void MakeUnreadable(string relFilePath) => _unreadablePaths.Add(relFilePath);
+
+            public void MakeUnwritable(string relFilePath) => _unwritablePaths.Add(relFilePath);
+
+            private void ThrowIfUnwritable(string relFilePath)
+            {
+                if (_unwritablePaths.Contains(relFilePath))
+                    throw new IOException("File could not be written: " + relFilePath);
+            }
             #endregion
 
             #region DummyStreamWriter class

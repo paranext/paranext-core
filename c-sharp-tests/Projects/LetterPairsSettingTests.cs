@@ -311,4 +311,67 @@ internal class LetterPairsSettingTests : PapiTestBase
 
         Assert.That(SentLanguageChangedNotices(), Is.Empty);
     }
+
+    private string StoredFile(string relFilePath)
+    {
+        using TextReader reader = _scrText.FileManager.OpenFileForRead(relFilePath);
+        return reader.ReadToEnd();
+    }
+
+    private void SetUpALetterToTakeOut()
+    {
+        _scrText.Language.CharacterStr = "a/A\nb/B";
+        _scrText.Settings.SetSetting("ValidCharacters", "a A b B x");
+        _scrText.Settings.SetSetting("ValidCharacters_NonText", "b B y");
+        _scrText.Save();
+        SentLanguageChangedNotices();
+    }
+
+    private void AssertNothingChanged(string languageFileBefore, string settingsFileBefore)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
+            Assert.That(GetLetterPairsJson(), Is.EqualTo("""[["a","A"],["b","B"]]"""));
+            Assert.That(Stored("ValidCharacters"), Is.EqualTo("a A b B x"));
+            Assert.That(Stored("ValidCharacters_NonText"), Is.EqualTo("b B y"));
+            Assert.That(StoredFile(_scrText.Settings.LdmlFileName), Is.EqualTo(languageFileBefore));
+            Assert.That(StoredFile("Settings.xml"), Is.EqualTo(settingsFileBefore));
+            Assert.That(SentLanguageChangedNotices(), Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// A save whose Settings.xml write fails leaves the alphabet and the approved lists as they
+    /// were, in memory and in both files
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_SettingsFileCannotBeWritten_IsRefusedAndChangesNothing()
+    {
+        SetUpALetterToTakeOut();
+        string languageFileBefore = StoredFile(_scrText.Settings.LdmlFileName);
+        string settingsFileBefore = StoredFile("Settings.xml");
+        _scrText.MakeFileUnwritable("Settings.xml");
+
+        Assert.Throws<InvalidOperationException>(() => SaveLetterPairs("""[["a","A"]]"""));
+
+        AssertNothingChanged(languageFileBefore, settingsFileBefore);
+    }
+
+    /// <summary>
+    /// A save whose language file write fails leaves the alphabet and the approved lists as they
+    /// were, in memory and in both files
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_LanguageFileCannotBeWritten_IsRefusedAndChangesNothing()
+    {
+        SetUpALetterToTakeOut();
+        string languageFileBefore = StoredFile(_scrText.Settings.LdmlFileName);
+        string settingsFileBefore = StoredFile("Settings.xml");
+        _scrText.MakeFileUnwritable(_scrText.Settings.LdmlFileName);
+
+        Assert.Throws<InvalidOperationException>(() => SaveLetterPairs("""[["a","A"]]"""));
+
+        AssertNothingChanged(languageFileBefore, settingsFileBefore);
+    }
 }
