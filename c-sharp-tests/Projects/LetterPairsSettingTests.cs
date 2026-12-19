@@ -106,4 +106,21 @@ internal class LetterPairsSettingTests : PapiTestBase
         Assert.That(GetLetterPairsJson(), Is.EqualTo(alphabet));
         Assert.That(_scrText.Language.CharactersDefinedByIcuRules, Is.False);
     }
+
+    /// <summary>
+    /// Entries on one line sort as one letter in the language's simple sort rules, so letters
+    /// that shared a line still share it, and a new letter gets a line of its own
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_LetterPairs_KeepsEntriesThatSharedALineOnIt()
+    {
+        _scrText.Language.CharacterStr = "a/A á/Á à/À\nb/B";
+
+        SaveLetterPairs("""[["a","A"],["à","À"],["b","B"],["c","C"]]""");
+
+        Assert.That(
+            _scrText.Language.CharacterLines,
+            Is.EqualTo(new[] { "a/A à/À", "b/B", "c/C" })
+        );
+    }
 }

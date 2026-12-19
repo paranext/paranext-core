@@ -43,10 +43,35 @@ internal static class LetterPairs
     public static void Save(ScrText scrText, IReadOnlyList<string[]> entries)
     {
         ScrLanguage language = scrText.Language;
-        language.CharacterStr = string.Join(
-            "\n",
-            entries.Select(entry => string.Join(ScrLanguage.defaultSeparator, entry))
-        );
+        language.CharacterStr = ToCharacterStr(entries, language.CharacterLines.ToList());
         language.Save(scrText);
+    }
+
+    /// <summary>
+    /// The character lines for <paramref name="entries"/>. Entries on one line sort as one letter
+    /// in the language's simple sort rules, so an entry stays on the line of the entry before it
+    /// when the two shared a line before; any other entry, a new one included, starts a line.
+    /// </summary>
+    private static string ToCharacterStr(IReadOnlyList<string[]> entries, List<string> oldLines)
+    {
+        var oldLineOfEntry = new Dictionary<string, int>();
+        for (int lineIndex = 0; lineIndex < oldLines.Count; lineIndex++)
+        {
+            foreach (string entry in oldLines[lineIndex].Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                oldLineOfEntry.TryAdd(entry, lineIndex);
+        }
+
+        var lines = new List<List<string>>();
+        int? previousOldLine = null;
+        foreach (string entry in entries.Select(parts => string.Join(ScrLanguage.defaultSeparator, parts)))
+        {
+            int? oldLine = oldLineOfEntry.TryGetValue(entry, out int index) ? index : null;
+            if (oldLine != null && oldLine == previousOldLine)
+                lines[^1].Add(entry);
+            else
+                lines.Add([entry]);
+            previousOldLine = oldLine;
+        }
+        return string.Join("\n", lines.Select(line => string.Join(' ', line)));
     }
 }
