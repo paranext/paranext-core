@@ -4,8 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * The Punctuation inventory saves its statuses through the inventory data provider, under Paratext
- * 9's names. Platform.Bible's own names for them were read by nothing, so they are not
- * contributed.
+ * 9's names. Nothing reads Platform.Bible's own names for them, so neither setting should exist.
  */
 const OLD_SETTING_NAMES = [
   'platformScripture.validPunctuation',
@@ -21,8 +20,22 @@ describe.each(OLD_SETTING_NAMES)('the old punctuation status setting %s', (setti
     expect(readContribution('projectSettings.json')).not.toContain(`"${settingName}"`);
   });
 
-  it('has no localized strings', () => {
-    const stringKeyPart = settingName.replace('.', '_');
-    expect(readContribution('localizedStrings.json')).not.toContain(stringKeyPart);
-  });
+  // Other repositories may use a localized string key, so the setting's strings stay, deprecated
+  it.each(['label', 'description'])(
+    'keeps its %s string in English and Spanish, deprecated with no replacement',
+    (part) => {
+      const key = `%project_settings_${settingName.replace('.', '_')}_${part}%`;
+      const {
+        metadata,
+        localizedStrings,
+      }: {
+        metadata: Record<string, { deprecationInfo?: { message: string } }>;
+        localizedStrings: Record<string, Record<string, string>>;
+      } = JSON.parse(readContribution('localizedStrings.json'));
+
+      expect(localizedStrings.en[key]).toBeTruthy();
+      expect(localizedStrings.es[key]).toBeTruthy();
+      expect(metadata[key]?.deprecationInfo?.message).toContain('no replacement');
+    },
+  );
 });
