@@ -3353,6 +3353,7 @@ declare module 'papi-shared-types' {
     CheckCreatorFunction,
     CheckResultsInvalidated,
     FindFocusSearchEvent,
+    ProjectLanguageChanged,
     ResourceReferenceList,
     IRecentlyOpenedProjectsService,
     IFindHistoryDataProvider,
