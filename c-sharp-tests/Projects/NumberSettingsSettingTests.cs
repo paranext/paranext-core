@@ -206,6 +206,72 @@ internal class NumberSettingsSettingTests : PapiTestBase
         Assert.That(ReadNumberSettings()!["thousandsSeparator"]!.GetValue<string>(), Is.Empty);
     }
 
+    // Each bad value is sent in DefaultsNotReviewed, which differs from EveryFieldChanged in every
+    // field, so a save that wrote any field before refusing the bad one would show
+    private static readonly object?[] ValuesParatextCannotStore =
+    [
+        new object?[] { "decimalPoint", "" },
+        new object?[] { "decimalPoint", ".." },
+        new object?[] { "thousandsSeparator", ", " },
+        new object?[] { "grouping", "chinese" },
+        new object?[] { "spaceBefore", "x" },
+        new object?[] { "spaceBefore", " " },
+        new object?[] { "spaceAfter", "  " },
+        new object?[] { "ordinalType", "infix" },
+        new object?[] { "medialPunctuation", null },
+        new object?[] { "haveBeenReviewed", "T" },
+    ];
+
+    [TestCaseSource(nameof(ValuesParatextCannotStore))]
+    public void SetProjectSetting_ValueParatextCannotStore_IsRefusedAndWritesNothing(
+        string field,
+        string? badValue
+    )
+    {
+        SaveNumberSettings(EveryFieldChanged);
+        var stored = StoredNumberSettings();
+
+        Assert.That(
+            () => SaveNumberSettings(With(DefaultsNotReviewed, field, badValue)),
+            Throws.InstanceOf<InvalidDataException>()
+        );
+
+        Assert.That(StoredNumberSettings(), Is.EquivalentTo(stored));
+    }
+
+    [Test]
+    public void SetProjectSetting_FieldMissing_IsRefusedAndWritesNothing()
+    {
+        SaveNumberSettings(EveryFieldChanged);
+        var stored = StoredNumberSettings();
+        JsonObject settings = JsonNode.Parse(DefaultsNotReviewed)!.AsObject();
+        settings.Remove("ordinals");
+
+        Assert.That(
+            () => SaveNumberSettings(settings.ToJsonString()),
+            Throws.InstanceOf<InvalidDataException>()
+        );
+
+        Assert.That(StoredNumberSettings(), Is.EquivalentTo(stored));
+    }
+
+    // The spaces Paratext's Number settings window offers: em, en, simple, no-break, narrow
+    // no-break, thin, hair and ideographic
+    [TestCase(" ")]
+    [TestCase(" ")]
+    [TestCase(" ")]
+    [TestCase(" ")]
+    [TestCase(" ")]
+    [TestCase(" ")]
+    [TestCase(" ")]
+    [TestCase("　")]
+    public void SetProjectSetting_NamedSpace_ReadsBackOnEachSide(string space)
+    {
+        SaveNumberSettings(WithSpaces(space, space));
+
+        AssertSameJson(ReadNumberSettings(), WithSpaces(space, space));
+    }
+
     /// <summary><see cref="EveryFieldChanged"/> with other spaces</summary>
     private static string WithSpaces(string spaceBefore, string spaceAfter)
     {

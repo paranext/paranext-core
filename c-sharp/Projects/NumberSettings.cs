@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Paranext.DataProvider.JsonUtils;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
@@ -17,6 +18,27 @@ public sealed record NumberSettings
 
     /// <summary>A side of the number where any space is required</summary>
     public const string AnySpace = "any";
+
+    private const string Western = "western";
+    private const string Indian = "indian";
+    private const string Suffix = "suffix";
+    private const string Prefix = "prefix";
+
+    /// <summary>
+    /// The spaces Paratext's Number settings window offers to require: em, en, simple, no-break,
+    /// narrow no-break, thin, hair and ideographic
+    /// </summary>
+    private static readonly HashSet<string> s_namedSpaces =
+    [
+        " ",
+        " ",
+        " ",
+        " ",
+        " ",
+        " ",
+        " ",
+        "　",
+    ];
 
     /// <summary>The decimal point: one character</summary>
     public required string DecimalPoint { get; init; }
@@ -63,7 +85,7 @@ public sealed record NumberSettings
         {
             DecimalPoint = settings.NumberDecimalPoint.ToString(),
             ThousandsSeparator = settings.NumberThousandsSeparator,
-            Grouping = settings.HindiUrduNumberGrouping ? "indian" : "western",
+            Grouping = settings.HindiUrduNumberGrouping ? Indian : Western,
             InitialPunctuation = WithoutSpaces(settings.NumberInitialPunctuation),
             MedialPunctuation = WithoutSpaces(settings.NumberMedialPunctuation),
             FinalPunctuation = WithoutSpaces(settings.NumberFinalPunctuation),
@@ -75,16 +97,53 @@ public sealed record NumberSettings
                 ProjectSettings.IsSpaceRequiredAfterNumber(spacing),
                 settings.NumberSpaceAfterChar
             ),
-            OrdinalType = settings.NumberOrdinalType.ToString(),
+            OrdinalType = settings.NumberOrdinalType == NumberOrdinalType.prefix ? Prefix : Suffix,
             Ordinals = settings.NumberOrdinals,
             HaveBeenReviewed = settings.NumberSettingsHaveBeenReviewed,
         };
     }
 
-    /// <summary>The Number settings a caller sent, as the JSON of the setting's value</summary>
-    public static NumberSettings Parse(object? value) =>
-        value?.ToString()?.DeserializeFromJson<NumberSettings>()
-        ?? throw new InvalidDataException("Number settings must not be null");
+    /// <summary>
+    /// The Number settings a caller sent, as the JSON of the setting's value. Refuses the whole
+    /// object if any field holds a value Paratext can't store, so a save never stops part way.
+    /// </summary>
+    public static NumberSettings Parse(object? value)
+    {
+        NumberSettings? numberSettings;
+        try
+        {
+            numberSettings = value?.ToString()?.DeserializeFromJson<NumberSettings>();
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Number settings could not be read: {ex.Message}", ex);
+        }
+        if (numberSettings == null)
+            throw new InvalidDataException("Number settings must not be null");
+
+        if (numberSettings.DecimalPoint?.Length != 1)
+            throw new InvalidDataException("The decimal point must be one character");
+        if (numberSettings.ThousandsSeparator is not { Length: <= 1 })
+            throw new InvalidDataException(
+                "The thousands separator must be empty or one character"
+            );
+        if (numberSettings.Grouping is not (Western or Indian))
+            throw new InvalidDataException($"Number grouping must be {Western} or {Indian}");
+        if (
+            numberSettings.InitialPunctuation == null
+            || numberSettings.MedialPunctuation == null
+            || numberSettings.FinalPunctuation == null
+            || numberSettings.Ordinals == null
+        )
+            throw new InvalidDataException("Punctuation and ordinals must not be null");
+        if (!IsSpace(numberSettings.SpaceBefore) || !IsSpace(numberSettings.SpaceAfter))
+            throw new InvalidDataException(
+                $"A space must be {SpaceNotAllowed}, {AnySpace} or one of the spaces Paratext offers"
+            );
+        if (numberSettings.OrdinalType is not (Suffix or Prefix))
+            throw new InvalidDataException($"The ordinal type must be {Suffix} or {Prefix}");
+        return numberSettings;
+    }
 
     /// <summary>
     /// Writes every field through Paratext's typed project settings, in memory: the caller saves.
@@ -96,7 +155,7 @@ public sealed record NumberSettings
 
         settings.NumberDecimalPoint = DecimalPoint[0];
         settings.NumberThousandsSeparator = ThousandsSeparator;
-        settings.HindiUrduNumberGrouping = Grouping == "indian";
+        settings.HindiUrduNumberGrouping = Grouping == Indian;
         settings.NumberInitialPunctuation = StoredOrDefaulted(InitialPunctuation);
         settings.NumberMedialPunctuation = StoredOrDefaulted(MedialPunctuation);
         settings.NumberFinalPunctuation = StoredOrDefaulted(FinalPunctuation);
@@ -109,7 +168,8 @@ public sealed record NumberSettings
         };
         settings.NumberSpaceBeforeChar = SpaceCharacter(SpaceBefore);
         settings.NumberSpaceAfterChar = SpaceCharacter(SpaceAfter);
-        settings.NumberOrdinalType = Enum.Parse<NumberOrdinalType>(OrdinalType);
+        settings.NumberOrdinalType =
+            OrdinalType == Prefix ? NumberOrdinalType.prefix : NumberOrdinalType.suffix;
         settings.NumberOrdinals = StoredOrDefaulted(Ordinals);
         settings.NumberSettingsHaveBeenReviewed = HaveBeenReviewed;
     }
@@ -124,6 +184,9 @@ public sealed record NumberSettings
     /// <summary>The space character required on a side, or null where none is chosen</summary>
     private static string? SpaceCharacter(string space) =>
         space is SpaceNotAllowed or AnySpace ? null : space;
+
+    private static bool IsSpace(string? space) =>
+        space is SpaceNotAllowed or AnySpace || (space != null && s_namedSpaces.Contains(space));
 
     private static string WithoutSpaces(string marks) => marks.Replace(" ", "");
 
