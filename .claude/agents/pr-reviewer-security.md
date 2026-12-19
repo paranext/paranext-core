@@ -1,6 +1,6 @@
 ---
 name: pr-reviewer-security
-description: "Review PR for security concerns — verify no blocked imports, proper PAPI usage, input validation, and no secrets.\n\n<example>\nContext: PR review for a new feature.\nuser: \"Review security for the creating-projects PR.\"\nassistant: \"I'll use the pr-reviewer-security agent to check for blocked imports, missing input validation, secrets, and CSP compliance.\"\n<commentary>\nThe agent reads changed source files and checks for module restrictions, PAPI usage, and extension sandboxing.\n</commentary>\n</example>"
+description: "Review PR for security concerns — verify no blocked imports, proper PAPI usage, input validation, no secrets, CSP compliance, and extension sandboxing."
 model: opus
 ---
 

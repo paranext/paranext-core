@@ -1,3 +1,8 @@
+---
+description: "Turn a PR's unresolved review comments into a triage brief: fetches inline and conversation comments, skips resolved threads, reads the code each comment cites, groups the comments into themes and walks through them with you, then replies to and resolves the threads you agreed need no action."
+argument-hint: "[PR-number] [--repo <owner/name>]"
+---
+
 # Triage PR Feedback
 
 Triage PR feedback: **$ARGUMENTS**
@@ -73,7 +78,7 @@ For each thread, capture: `id` (GraphQL node ID, used by `resolveReviewThread`),
 
 **Filter resolved threads out of the working set.** Comments in threads where `isResolved: true` are already handled — skip them in all subsequent steps. Only unresolved threads carry open feedback.
 
-### Anti-Truncation Rules (CRITICAL)
+### Anti-Truncation Rules
 
 | Anti-Pattern | Why It Fails | Do Instead |
 |--------------|-------------|------------|
@@ -82,7 +87,7 @@ For each thread, capture: `id` (GraphQL node ID, used by `resolveReviewThread`),
 | Using `--jq` to extract only selected fields during fetch | May silently drop fields needed later | Save full API response first, then filter in subsequent steps |
 | Processing from memory after reading a large batch | Context pressure causes silent dropping of long comments | Re-read from the JSON file when processing each comment |
 
-## Step 3: Inspect Referenced Code and Artifacts (CRITICAL)
+## Step 3: Inspect Referenced Code and Artifacts
 
 Action items grounded only in comment text are speculation, not triage. Before grouping comments into themes, inspect the actual code or files each remaining comment refers to. The walkthrough (Step 5) is the user's review checkpoint — proposing meaningless or fabricated action items wastes it.
 
@@ -136,9 +141,9 @@ Do NOT silently fabricate a fix that aligns with the comment text when the code 
 
 Using the comment bodies AND the Step 3 findings, group the comments into **themes** and identify which comments need **no action**.
 
-### Long Comment Analysis (CRITICAL)
+### Long Comment Analysis
 
-Reviewer comments often start with a confirmation ("This is correct", "I agree", "Yes") but then provide corrections, additions, or important technical detail in subsequent paragraphs. **You MUST analyze the entire comment body, not just the opening sentence.**
+Reviewer comments often start with a confirmation ("This is correct", "I agree", "Yes") but then provide corrections, additions, or important technical detail in subsequent paragraphs. Analyze the entire comment body, not just the opening sentence.
 
 For every comment, follow this procedure:
 
@@ -182,7 +187,7 @@ Each theme gets a proposed:
   - A **target** (which file, and where in it)
   - A **detailed description** that preserves the reviewer's specific technical details (method names, parameter lists, exact values, tiered suggestions, code snippets). Must include enough context for a follow-up revision pass to execute without re-reading the original comment.
 
-## Step 5: Collaborative Walkthrough (CRITICAL)
+## Step 5: Collaborative Walkthrough
 
 **This is a human-in-the-loop step.** Walk through each proposed theme with the user, one at a time, because autonomous grouping can misinterpret reviewer intent.
 

@@ -113,7 +113,8 @@ The application runs as four kinds of process that communicate via JSON-RPC: the
 # Start development (visible window - for manual development)
 npm start
 
-# Build the entire project (TypeScript, extensions, .NET, types)
+# Build the app (TypeScript, extensions, .NET, types). It does not build lib/platform-bible-react
+# or lib/platform-bible-utils (consumed from their committed dist/): `npm run build:pbr` / `npm run build:pbu`
 npm run build
 ```
 
@@ -123,8 +124,9 @@ npm run build
 # Run all TypeScript tests
 npm test
 
-# Run single TypeScript test with watch mode
-npm test -- path/to/test-file.test.ts --watch
+# Run one core TypeScript test file in watch mode (`npm test` is compound: extra args reach only
+# its workspaces half, never the core suite)
+npm run test:core -- path/to/test-file.test.ts
 
 # Run C# unit tests
 cd c-sharp-tests
@@ -161,7 +163,7 @@ npm run typecheck
 
 1. Changes to renderer or main TypeScript code hot-reload automatically
 2. Extension changes are watched and rebuilt automatically
-3. .NET changes require manual rebuild or running `npm run start:data` in a separate terminal
+3. `npm start` runs the .NET data provider under `dotnet watch`, so C# changes rebuild automatically (`npm run start:no-dotnet-watch` skips the watcher when you are not editing C#)
 4. Use VS Code "Debug Platform" compound configuration to debug both frontend and backend
 
 ## Coding Discipline

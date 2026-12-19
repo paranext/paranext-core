@@ -80,12 +80,11 @@ and a rejecting unsubscriber is logged rather than thrown.
 ## Why this needs a rule
 
 The call looks like a cheap getter, so the cost is invisible at the call site and only shows up as
-a whole-app hang. PT-4597: a panel republishing its navigable project ids ~15 times a second made
-the toolbar's book-list hook rebuild every subscription each time, producing ~20,000 lookups and
-~52,000 extension-host-to-C# requests in three minutes; .NET stopped answering, the extension
-host's socket to main died, and the app had to be force-killed. Fixing the flapping input alone does
-not close the class; the previous flapping input to the same hook had already been fixed once
-(PT-4501, #2772).
+a whole-app hang. A panel republishing its navigable project ids ~15 times a second, feeding a hook
+that rebuilt every subscription each time, produced ~20,000 lookups and ~52,000
+extension-host-to-C# requests in three minutes; .NET stopped answering and the app had to be
+force-killed. Fixing the flapping input alone does not close the class: the next flapping input
+reopens it.
 
 Rationale and rejected alternatives: `adr-provider-lookup-is-a-fan-out` in
 [`Architecture-Decisions.md`](../../../.context/standards/Architecture-Decisions.md).

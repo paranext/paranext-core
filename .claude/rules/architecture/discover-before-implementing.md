@@ -11,7 +11,7 @@ Before writing new code, find where the behavior already lives. The codebase agg
 
 ## Search Recipe
 
-Run all four; a name-based grep alone misses code that does the same thing under a different name.
+Search until you know where the behavior lives. A name-based grep alone misses code that does the same thing under a different name; these are the searches that find it:
 
 1. **`ls` the feature folders** to learn the existing taxonomy — `c-sharp/` (e.g. `Projects/`, `Services/`, `Checks/`, `Scripture/`, `Users/`) and `extensions/src/` (one folder per extension). Name your work against this taxonomy, not against a folder you invent.
 2. **Concept grep** on what the feature *does* — the verbs and data nouns (`grep -ri "inventory\|checklist\|versification"`), not just a guessed class name. A subscriber may call it something you wouldn't.
