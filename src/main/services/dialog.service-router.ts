@@ -14,6 +14,10 @@
  */
 
 import { assertCommandRoutingMatchesDocs } from '@main/services/owner-routed-command.util';
+import {
+  getLiftedTimeoutKeys,
+  liftRequestTimeouts,
+} from '@main/services/request-timeout-lift.util';
 import { createServiceShardIndex, ServiceShardDeparture } from '@main/services/service-shard-index';
 import { createTargetShardResolver } from '@main/services/target-shard-resolver.util';
 import {
@@ -27,10 +31,7 @@ import { CATEGORY_COMMAND } from '@shared/data/rpc.model';
 import { CATEGORY_DIALOG } from '@shared/services/dialog.service-model';
 import { logger } from '@shared/services/logger.service';
 import * as networkService from '@shared/services/network.service';
-import {
-  getNetworkObjectMethodRequestType,
-  networkObjectService,
-} from '@shared/services/network-object.service';
+import { networkObjectService } from '@shared/services/network-object.service';
 import { sharedStoreService } from '@shared/services/shared-store.service';
 import { serializeRequestType } from '@shared/utils/util';
 import { getErrorMessage } from 'platform-bible-utils';
@@ -75,26 +76,6 @@ const IS_SHARD_METHOD_TIMEOUT_LIFTED = {
   showAboutDialog: true,
 } as const satisfies Record<keyof IDialogServiceShard, boolean>;
 
-/** The shard methods whose calls must not time out. See {@link IS_SHARD_METHOD_TIMEOUT_LIFTED} */
-const TIMEOUT_LIFTED_SHARD_METHODS = Object.entries(IS_SHARD_METHOD_TIMEOUT_LIFTED)
-  .filter(([, isLifted]) => isLifted)
-  .map(([methodName]) => methodName);
-
-/**
- * The shared store keys holding the lifted timeouts for one window's dialog shard.
- *
- * Built from the id the shard ANNOUNCED rather than from a second spelling of its window-scoped
- * name: the id is an internal detail of the registration, and a lift aimed at a name the window
- * does not answer to writes a key nobody reads, leaving dialogs on the default timeout with nothing
- * reporting it.
- */
-function getLiftedTimeoutKeys(shardNetworkObjectId: string) {
-  return TIMEOUT_LIFTED_SHARD_METHODS.map(
-    (methodName) =>
-      `platform.customNetworkTimeoutMs.${getNetworkObjectMethodRequestType(shardNetworkObjectId, methodName)}` as const,
-  );
-}
-
 /**
  * Lift the request timeout on a window's dialog shard methods.
  *
@@ -107,6 +88,11 @@ function getLiftedTimeoutKeys(shardNetworkObjectId: string) {
  * belong to the process that created them: a renderer that reloads comes back as a different
  * process and cannot rewrite its own keys, where main's process outlives every window. Re-setting
  * the same value is a no-op, so a window registering again costs nothing.
+ *
+ * The keys are built from the id the shard ANNOUNCED rather than from a second spelling of its
+ * window-scoped name: the id is an internal detail of the registration, and a lift aimed at a name
+ * the window does not answer to writes a key nobody reads, leaving dialogs on the default timeout
+ * with nothing reporting it.
  */
 function liftRequestTimeoutForWindowDialogs(windowId: string): void {
   const shardNetworkObjectId = dialogShards.getShardNetworkObjectId(windowId);
@@ -116,17 +102,13 @@ function liftRequestTimeoutForWindowDialogs(windowId: string): void {
     );
     return;
   }
-  getLiftedTimeoutKeys(shardNetworkObjectId).forEach((timeoutKey) => {
-    try {
-      sharedStoreService.set(timeoutKey, 0);
-    } catch (e) {
-      // A dialog in this window would fail ~30s in rather than waiting for the user, which is worth
-      // saying out loud — but it is not a reason to refuse to route to the window at all
-      logger.warn(
-        `Could not disable the request timeout for ${timeoutKey}; dialogs in window ${windowId} may time out before the user answers them: ${getErrorMessage(e)}`,
-      );
-    }
-  });
+  // A dialog in this window would fail ~30s in rather than waiting for the user, which is worth
+  // saying out loud — but it is not a reason to refuse to route to the window at all
+  liftRequestTimeouts(
+    shardNetworkObjectId,
+    IS_SHARD_METHOD_TIMEOUT_LIFTED,
+    `dialogs in window ${windowId} may time out before the user answers them`,
+  );
 }
 
 /**
@@ -141,7 +123,7 @@ function dropRequestTimeoutForWindowDialogs({
   windowId,
   networkObjectId,
 }: ServiceShardDeparture): void {
-  getLiftedTimeoutKeys(networkObjectId).forEach((timeoutKey) => {
+  getLiftedTimeoutKeys(networkObjectId, IS_SHARD_METHOD_TIMEOUT_LIFTED).forEach((timeoutKey) => {
     try {
       sharedStoreService.remove(timeoutKey);
     } catch (e) {

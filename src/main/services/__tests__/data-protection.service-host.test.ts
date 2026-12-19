@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => {
       decryptString: syncCallNotAllowed('decryptString'),
     },
     setNetworkObject: vi.fn(),
+    sharedStoreSet: vi.fn(),
     warn: vi.fn(),
   };
 });
@@ -25,6 +26,12 @@ const mocks = vi.hoisted(() => {
 vi.mock('electron', () => ({ safeStorage: mocks.safeStorage }));
 vi.mock('@shared/services/network-object.service', () => ({
   networkObjectService: { set: mocks.setNetworkObject },
+  // The real builder's format, not a stub: the timeout tests check which request type is lifted
+  getNetworkObjectMethodRequestType: (networkObjectId: string, methodName: string) =>
+    `object:${networkObjectId}.${methodName}`,
+}));
+vi.mock('@shared/services/shared-store.service', () => ({
+  sharedStoreService: { set: mocks.sharedStoreSet },
 }));
 vi.mock('@shared/services/logger.service', () => ({
   logger: { info: vi.fn(), warn: mocks.warn, error: vi.fn(), debug: vi.fn() },
@@ -59,6 +66,7 @@ describe('data protection service host', () => {
     mocks.safeStorage.isEncryptionAvailable.mockClear();
     mocks.safeStorage.encryptString.mockClear();
     mocks.safeStorage.decryptString.mockClear();
+    mocks.sharedStoreSet.mockReset();
     mocks.warn.mockReset();
   });
 
@@ -207,5 +215,44 @@ describe('data protection service host', () => {
     expect(mocks.safeStorage.isEncryptionAvailable).not.toHaveBeenCalled();
     expect(mocks.safeStorage.encryptString).not.toHaveBeenCalled();
     expect(mocks.safeStorage.decryptString).not.toHaveBeenCalled();
+  });
+
+  describe('request timeout', () => {
+    it('disables the request timeout on every data protection method', async () => {
+      await getService();
+
+      const disabledKeys = mocks.sharedStoreSet.mock.calls
+        .filter(([, value]) => value === 0)
+        .map(([key]) => key);
+      expect(disabledKeys).toEqual(
+        expect.arrayContaining([
+          'platform.customNetworkTimeoutMs.object:DataProtectionService.encryptString',
+          'platform.customNetworkTimeoutMs.object:DataProtectionService.decryptString',
+          'platform.customNetworkTimeoutMs.object:DataProtectionService.isEncryptionAvailable',
+        ]),
+      );
+    });
+
+    it('lifts the timeouts before the service is registered', async () => {
+      await getService();
+
+      const lastLift = Math.max(...mocks.sharedStoreSet.mock.invocationCallOrder);
+      const [register] = mocks.setNetworkObject.mock.invocationCallOrder;
+      expect(mocks.sharedStoreSet).toHaveBeenCalled();
+      expect(register).toBeGreaterThan(lastLift);
+    });
+
+    it('still registers the service and warns when the shared store refuses the timeout', async () => {
+      mocks.sharedStoreSet.mockImplementation(() => {
+        throw new Error('refused');
+      });
+
+      await getService();
+
+      expect(mocks.setNetworkObject).toHaveBeenCalledTimes(1);
+      expect(mocks.warn).toHaveBeenCalledWith(
+        expect.stringContaining('DataProtectionService.encryptString'),
+      );
+    });
   });
 });

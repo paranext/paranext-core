@@ -119,6 +119,16 @@ The rules:
   activation smoke test** (fully restart the app and confirm the extension activates) before
   calling the change verified.
 
+### Don't wait on the user inside activate()
+
+Each extension's `activate()` must finish within 5 seconds by default, and extensions activate one
+at a time, so an extension that runs over is marked as failed to start. A call that can wait for the
+user does not belong in the awaited body of `activate()`. Examples are the `papi.dataProtection`
+methods (on macOS they can wait on a keychain password prompt) and dialogs. Start that work as a
+floating promise that continues after activation, like `startBackgroundFetchResources()` in
+`extensions/src/platform-get-resources/src/main.ts`; `testDataProtection()` in
+`extensions/src/hello-rock3/src/main.ts` is a minimal example.
+
 ### Register each command once, globally
 
 Register a command **once, for the whole app** — in `activate`, not per web view instance. A command
