@@ -186,6 +186,7 @@
             { "open": "", "continuer": "", "close": "" },
             { "open": "", "continuer": "", "close": "" }
           ],
+          "firstLevelStored": false,
           "continueAt": "",
           "closesAllLevels": false,
           "listAllMarksNearErrors": false,

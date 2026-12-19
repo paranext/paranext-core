@@ -22,6 +22,9 @@ public sealed record QuotationRules
 
     private const char TypeSeparator = ',';
 
+    /// <summary>The Settings.xml key of the first level's marks</summary>
+    private const string FirstLevelKey = "Quotes";
+
     private const int LevelCount = 3;
 
     // A null where the type allows none is refused, as a missing part is
@@ -35,6 +38,13 @@ public sealed record QuotationRules
     /// The marks of quotes, quotes within quotes, and quotes within those, in that order
     /// </summary>
     public required IReadOnlyList<QuotationLevel> Levels { get; init; }
+
+    /// <summary>
+    /// Whether the project stores its first level: its marks, or <c>none</c> where quotation marks
+    /// are not used. False where it stores neither, as where the Quotation rules were never set up:
+    /// the first level then reads empty, as it does where quotation marks are not used.
+    /// </summary>
+    public required bool FirstLevelStored { get; init; }
 
     /// <summary>The paragraph markers where a continuing mark is required, separated by spaces</summary>
     public required string ContinueAt { get; init; }
@@ -76,6 +86,7 @@ public sealed record QuotationRules
                 ReadLevel(settings.InnerQuotes, settings.InnerContinuer),
                 ReadLevel(settings.InnerInnerQuotes, settings.InnerInnerContinuer),
             ],
+            FirstLevelStored = quotes.Begin != "" || quotes.End != "",
             ContinueAt = settings.ContinueAt,
             ClosesAllLevels = settings.QuoteClosesAllQuoteLevels,
             ListAllMarksNearErrors = settings.VerboseQuotes,
@@ -159,7 +170,7 @@ public sealed record QuotationRules
 
     /// <summary>
     /// Writes the rules through Paratext's typed project settings, which store an empty first
-    /// level as "none" and keep the settings that say whether quotes continue in step with the
+    /// level as "none" (unless <see cref="FirstLevelStored"/> is false) and keep the settings that say whether quotes continue in step with the
     /// continuing marks. Under <see cref="QuotationTypesSettingsOption.Recommended"/>, no lists of
     /// quotation types are stored, and any stored earlier are removed, as Paratext 9 does.
     /// </summary>
@@ -167,7 +178,12 @@ public sealed record QuotationRules
     {
         bool isCustom = QuotationTypes.Option == QuotationTypesSettingsOption.Custom;
 
-        settings.Quotes = new QuoteMarks(Levels[0].Open, Levels[0].Close);
+        // An empty first level is stored as "none" only where the rules say it is stored, so that
+        // saving the rules of a project never set up doesn't make it one that uses no quotation marks
+        if (!FirstLevelStored && Levels[0].Open == "" && Levels[0].Close == "")
+            settings.RemoveSetting(FirstLevelKey);
+        else
+            settings.Quotes = new QuoteMarks(Levels[0].Open, Levels[0].Close);
         settings.InnerQuotes = new QuoteMarks(Levels[1].Open, Levels[1].Close);
         settings.InnerInnerQuotes = new QuoteMarks(Levels[2].Open, Levels[2].Close);
         settings.Continuer = new ContinuerMarks(Levels[0].Continuer);

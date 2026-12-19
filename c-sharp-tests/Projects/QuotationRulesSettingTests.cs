@@ -125,6 +125,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
         new()
         {
             Levels = [Level("“", "“", "”"), Level("‘", "‘", "’"), Level("“", "“", "”")],
+            FirstLevelStored = true,
             ContinueAt = "p p/q1 b/q1",
             ClosesAllLevels = false,
             ListAllMarksNearErrors = false,
@@ -201,6 +202,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
 
         Assert.That(rules.Levels[0].Open, Is.Empty);
         Assert.That(rules.Levels[0].Close, Is.Empty);
+        Assert.That(rules.FirstLevelStored, Is.True, "not used, unlike never set up");
         // The other levels read as stored
         Assert.That(rules.Levels[1], Is.EqualTo(Level("‘", "‘", "’")));
     }
@@ -226,6 +228,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
             rules.Levels,
             Is.EqualTo(new[] { Level("", "", ""), Level("", "", ""), Level("", "", "") })
         );
+        Assert.That(rules.FirstLevelStored, Is.False, "never set up, unlike not used");
         Assert.That(rules.ContinueAt, Is.Empty);
         Assert.That(rules.Spaces, Is.EqualTo(new QuotationSpaces()));
         Assert.That(
@@ -289,7 +292,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
         )!;
 
         JsonNode expected = JsonNode.Parse(
-            """{"levels":[{"open":"“","continuer":"“","close":"”"},{"open":"‘","continuer":"‘","close":"’"},{"open":"“","continuer":"“","close":"”"}],"continueAt":"p p/q1 b/q1","closesAllLevels":false,"listAllMarksNearErrors":false,"spaces":{"firstLevel":"U+00A0"},"quotationTypes":{"option":"recommended","checkEnabled":false,"expected":["Normal","ImplicitWithPotentialSelfQuote","Quotation"],"unexpected":["Hypothetical","Implicit"]},"applyInFootnoteCitations":true}"""
+            """{"levels":[{"open":"“","continuer":"“","close":"”"},{"open":"‘","continuer":"‘","close":"’"},{"open":"“","continuer":"“","close":"”"}],"firstLevelStored":true,"continueAt":"p p/q1 b/q1","closesAllLevels":false,"listAllMarksNearErrors":false,"spaces":{"firstLevel":"U+00A0"},"quotationTypes":{"option":"recommended","checkEnabled":false,"expected":["Normal","ImplicitWithPotentialSelfQuote","Quotation"],"unexpected":["Hypothetical","Implicit"]},"applyInFootnoteCitations":true}"""
         )!;
         Assert.That(JsonNode.DeepEquals(wire, expected), Is.True, wire.ToJsonString());
     }
@@ -342,6 +345,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
         var saved = new QuotationRules
         {
             Levels = [Level("«", "»", "»"), Level("‹", "", "›"), Level("“", "", "”")],
+            FirstLevelStored = true,
             ContinueAt = "p q1",
             ClosesAllLevels = true,
             ListAllMarksNearErrors = true,
@@ -447,27 +451,53 @@ internal class QuotationRulesSettingTests : PapiTestBase
     }
 
     /// <summary>
-    /// A project with nothing stored reads as one that uses no quotation marks, and saving that read
-    /// stores <c>none</c>, so the Quotations check stops asking for setup
+    /// Saving what a project that was never set up reads, with another part changed, leaves its
+    /// first level unstored, so the Quotations check still asks for setup rather than taking it as
+    /// a project that uses no quotation marks
     /// </summary>
     [Test]
-    public void Set_ReadOfAProjectNeverSetUp_StoresNoneAndTheQuotationsCheckSaysNotUsed()
+    public void Set_ReadOfAProjectNeverSetUp_LeavesTheFirstLevelUnstored()
     {
         // The positive control: with nothing stored, the Quotations check needs setting up
         Assert.That(QuotationsSetupStatus().Status, Is.EqualTo(CheckSetupStatus.SetupRequired));
 
         SaveRules(GetRules() with { ContinueAt = "p" });
 
-        Assert.That(Stored("Quotes"), Is.EqualTo("none"));
-        Assert.That(
-            QuotationsSetupStatus(),
-            Is.EqualTo(
-                new CheckSetupState(
-                    CheckSetupStatus.NotApplicable,
-                    CheckSetupStatus.QuotationMarksNotUsedReason
-                )
-            )
+        Assert.That(Stored("Quotes"), Is.Null);
+        Assert.That(GetRules().FirstLevelStored, Is.False);
+        Assert.That(Stored("ContinueAt"), Is.EqualTo("p"));
+        Assert.That(QuotationsSetupStatus().Status, Is.EqualTo(CheckSetupStatus.SetupRequired));
+    }
+
+    /// <summary>
+    /// Saving an empty first level that isn't stored, as resetting the setting to the registered
+    /// default does, takes stored rules back to never set up
+    /// </summary>
+    [Test]
+    public void Set_EmptyFirstLevelNotStored_RemovesTheStoredFirstLevel()
+    {
+        StoreUsualEnglishRules();
+
+        SaveRules(
+            UsualEnglishRules with
+            {
+                Levels = [Level("", "", ""), Level("", "", ""), Level("", "", "")],
+                FirstLevelStored = false,
+            }
         );
+
+        Assert.That(Stored("Quotes"), Is.Null);
+        Assert.That(QuotationsSetupStatus().Status, Is.EqualTo(CheckSetupStatus.SetupRequired));
+    }
+
+    /// <summary>A first level with marks is stored whatever <c>firstLevelStored</c> says</summary>
+    [Test]
+    public void Set_MarksWithFirstLevelNotStored_StoresTheMarks()
+    {
+        SaveRules(UsualEnglishRules with { FirstLevelStored = false });
+
+        Assert.That(Stored("Quotes"), Is.EqualTo("“ ”"));
+        Assert.That(GetRules().FirstLevelStored, Is.True);
     }
 
     [Test]
