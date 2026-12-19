@@ -3198,6 +3198,87 @@ declare module 'platform-scripture' {
   // #endregion Markers Checklist Types
 
   /**
+   * The quotation marks of one level of a project's Quotation rules. Each is the mark as Paratext
+   * stores it, with one alternate after `|` where the project has one, such as `“|«`. An empty
+   * string means the level has no such mark.
+   *
+   * @experimental
+   */
+  export type QuotationLevel = {
+    /** The opening mark */
+    open: string;
+    /** The continuing mark, required where a paragraph listed in `continueAt` continues a quote */
+    continuer: string;
+    /** The closing mark */
+    close: string;
+  };
+
+  /**
+   * The spaces used with a project's quotation marks, as Paratext stores them: the code of the one
+   * space required, such as `U+00A0`; `ANY` where spaces are optional; or `''` where no space is
+   * allowed. A level is left out when the project stores nothing for it.
+   *
+   * The space between consecutive quote marks isn't here: the version of ParatextData that
+   * Platform.Bible uses has no setting for it, and its Quotations check doesn't read one.
+   *
+   * @experimental
+   */
+  export type QuotationSpaces = {
+    /** The space used with the first level's marks */
+    firstLevel?: string;
+    /** The space used with the second level's marks */
+    secondLevel?: string;
+    /** The space used with the third level's marks */
+    thirdLevel?: string;
+  };
+
+  /**
+   * The settings of a project's Quotation types check. Each type is the name of a quotation type
+   * Paratext knows, such as `Normal` or `Hypothetical`.
+   *
+   * @experimental
+   */
+  export type QuotationTypeSettings = {
+    /**
+     * `recommended`: Paratext works out the expected and unexpected types itself. `custom`: the
+     * project lists them.
+     */
+    option: 'recommended' | 'custom';
+    /** Whether the Quotation types check is turned on for the project */
+    checkEnabled: boolean;
+    /** The types in effect that are expected to be marked as quotations */
+    expected: string[];
+    /** The types in effect that are expected not to be marked as quotations */
+    unexpected: string[];
+  };
+
+  /**
+   * A project's Quotation rules, which tell the Quotations check how the project marks quotations:
+   * the value of the `platformScripture.quotationRules` project setting.
+   *
+   * @experimental
+   */
+  export type QuotationRules = {
+    /**
+     * Quotes, quotes within quotes, and quotes within those, in that order. An empty first level
+     * means quotation marks are not used in the project.
+     */
+    levels: [QuotationLevel, QuotationLevel, QuotationLevel];
+    /** The paragraph markers where a continuing mark is required, separated by spaces */
+    continueAt: string;
+    /** "Closing quotes close all inner-level quotes" */
+    closesAllLevels: boolean;
+    /** "List all quote marks near any Quotation checking errors" */
+    listAllMarksNearErrors: boolean;
+    /** The spaces used with the marks */
+    spaces: QuotationSpaces;
+    /** The settings of the Quotation types check */
+    quotationTypes: QuotationTypeSettings;
+    /** "Apply quotation rules in footnote citations" */
+    applyInFootnoteCitations: boolean;
+  };
+
+  /**
    * The copyright notice to show when a project is opened: the value of the
    * `platformScripture.copyrightNotice` project setting. Treat a `kind` not listed here as `none`,
    * since a newer backend may add kinds.
@@ -3283,6 +3364,7 @@ declare module 'papi-shared-types' {
     ResourceReferenceList,
     IRecentlyOpenedProjectsService,
     IFindHistoryDataProvider,
+    QuotationRules,
     CopyrightNotice,
     ParatextProjectType,
   } from 'platform-scripture';
@@ -3783,6 +3865,25 @@ declare module 'papi-shared-types' {
      * settings surface.
      */
     'platformScripture.copyrightNotice': CopyrightNotice;
+
+    /**
+     * The project's Quotation rules (see {@link QuotationRules}), the settings of Paratext 9's
+     * Quotation rules window. Not one Settings.xml key: each part is read and written through
+     * Paratext's typed project settings, under Paratext 9's keys such as `Quotes`, `Continuer` and
+     * `ContinueAt`.
+     *
+     * Reading gives the rules in effect. Under `recommended`, `quotationTypes.expected` and
+     * `quotationTypes.unexpected` are the types Paratext works out, not lists the project stores.
+     *
+     * Setting takes the whole object and writes every part in one save of Settings.xml, with one
+     * setting update. The project stores an empty first level as `none`, meaning quotation marks
+     * are not used. Under `recommended`, no expected or unexpected types are saved, whatever the
+     * object holds, and any saved earlier are removed. Setting is refused while an automatic
+     * Send/Receive of the project is running; callers must handle that sync-blocked error.
+     *
+     * @experimental
+     */
+    'platformScripture.quotationRules': QuotationRules;
 
     /**
      * The project's Paratext project type, from the `TranslationInfo` field of `Settings.xml`: e.g.
