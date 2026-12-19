@@ -335,13 +335,16 @@ internal class NumberSettingsSettingTests : PapiTestBase
         new object?[] { "haveBeenReviewed", "T" },
         // A character Settings.xml can't hold, and control characters, a line break among them,
         // which Paratext reads back as nothing
-        new object?[] { "medialPunctuation", "-\u0001" },
+        // Named, since the test runner drops a case whose name holds this character
+        new TestCaseData("medialPunctuation", "-\u0001").SetArgDisplayNames("medialPunctuation", "-U+0001"),
         new object?[] { "decimalPoint", "\n" },
-        new object?[] { "decimalPoint", "\uFFFE" },
+        // Named, since the test runner drops a case whose name holds this character
+        new TestCaseData("decimalPoint", "\uFFFE").SetArgDisplayNames("decimalPoint", "U+FFFE"),
         new object?[] { "thousandsSeparator", "\r" },
         new object?[] { "initialPunctuation", "(\t" },
         new object?[] { "finalPunctuation", ")\u0085" },
-        new object?[] { "ordinals", "st\u001Fnd" },
+        // Named, since the test runner drops a case whose name holds this character
+        new TestCaseData("ordinals", "st\u001Fnd").SetArgDisplayNames("ordinals", "stU+001Fnd"),
     ];
 
     [TestCaseSource(nameof(ValuesParatextCannotStore))]
