@@ -195,6 +195,38 @@ describe('useInventoryItemStatuses', () => {
     );
   });
 
+  it('says the statuses are loading while the read is under way', () => {
+    mockInventoryItemStatus.mockImplementation(() => [[], vi.fn(), true]);
+
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    expect(result.current.areStatusesLoading).toBe(true);
+  });
+
+  it('says nothing is loading once the statuses are read', () => {
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    expect(result.current.areStatusesLoading).toBe(false);
+    expect(result.current.statusesReadError).toBeUndefined();
+  });
+
+  it('says nothing is loading when it reads nothing, whatever the data hook says', () => {
+    mockInventoryItemStatus.mockImplementation(() => [[], vi.fn(), true]);
+
+    const { result } = renderHook(() => useInventoryItemStatuses(undefined, 'Punctuation'));
+
+    expect(result.current.areStatusesLoading).toBe(false);
+  });
+
+  it('gives the error of a read that failed', () => {
+    const error = newPlatformError('The provider fell over');
+    mockInventoryItemStatus.mockImplementation(() => [error, vi.fn(), false]);
+
+    const { result } = renderHook(() => useInventoryItemStatuses('P1', 'Punctuation'));
+
+    expect(result.current.statusesReadError).toBe(error);
+  });
+
   it('shows no statuses when the read fails', () => {
     mockInventoryItemStatus.mockImplementation(() => [
       newPlatformError('The provider fell over'),

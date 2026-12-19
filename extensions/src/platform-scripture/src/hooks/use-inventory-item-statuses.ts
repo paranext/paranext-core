@@ -33,6 +33,8 @@ type SentStatus = { status: boolean | undefined; isSaved: boolean };
  * one after another, so a quick correction reaches the project last.
  *
  * If a sync refuses the read, the statuses are read again once the sync stops blocking the project.
+ * The hook also says whether the statuses are being read, and why a read failed, so the window can
+ * show both instead of showing every item as undecided.
  *
  * @param projectId Project whose statuses to read, or `undefined` to read none
  * @param inventoryId Inventory whose statuses to read, or `undefined` to read none
@@ -50,7 +52,7 @@ export function useInventoryItemStatuses(
     [projectId, inventoryId, readCount],
   );
   const dataProviderName = isEnabled ? 'platformScripture.inventoryDataProvider' : undefined;
-  const [statusesPossiblyError] = useData(dataProviderName).InventoryItemStatus(
+  const [statusesPossiblyError, , isReading] = useData(dataProviderName).InventoryItemStatus(
     selector,
     NO_STATUSES,
   );
@@ -182,5 +184,14 @@ export function useInventoryItemStatuses(
     [gatherChange],
   );
 
-  return { approvedItems, unapprovedItems, onApprovedItemsChange, onUnapprovedItemsChange };
+  return {
+    approvedItems,
+    unapprovedItems,
+    onApprovedItemsChange,
+    onUnapprovedItemsChange,
+    /** Whether the statuses are being read. Never while the hook reads nothing. */
+    areStatusesLoading: isEnabled && isReading,
+    /** Why the last read failed, or `undefined` if it didn't */
+    statusesReadError: isPlatformError(statusesPossiblyError) ? statusesPossiblyError : undefined,
+  };
 }
