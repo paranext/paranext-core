@@ -25,22 +25,9 @@ internal class NumberSettingsOnDiskTests
     }
 
     [Test]
-    public async Task SetProjectSetting_MedialClearedAndReviewed_SettingsXmlHoldsReviewedAndNoMedial()
+    public async Task SetProjectSetting_MedialClearedAndReviewed_SettingsXmlHoldsReviewedAndEmptyMedial()
     {
-        _sample = SampleProjectInTempDir.Install();
-        await _sample.Client.RegisterRequestHandlerAsync(
-            "object:ProjectSettingsService.isValid",
-            new Func<string, object?, object?, object?, bool>(
-                (key, newValue, currentValue, allChanges) => true
-            ),
-            null
-        );
-        var provider = new DummyParatextProjectDataProvider(
-            "numberSettingsSampleProject",
-            _sample.Client,
-            _sample.LocalProjects.GetAllProjectDetails().Single(),
-            _sample.LocalProjects
-        );
+        var provider = await InstallSampleAsync();
         var read = (NumberSettings)
             provider.GetProjectSetting(ProjectSettingsNames.PB_NUMBER_SETTINGS)!;
 
@@ -66,7 +53,7 @@ internal class NumberSettingsOnDiskTests
                 settingsXml.Element("NumberSettingsHaveBeenReviewed")?.Value,
                 Is.EqualTo("T")
             );
-            Assert.That(settingsXml.Element("NumberMedialPunctuation"), Is.Null);
+            Assert.That(settingsXml.Element("NumberMedialPunctuation")?.Value, Is.Empty);
             Assert.That(settingsXml.Element("NumberDecimalPoint")?.Value, Is.EqualTo("."));
             Assert.That(
                 (
@@ -76,5 +63,85 @@ internal class NumberSettingsOnDiskTests
                 Is.Empty
             );
         });
+    }
+
+    /// <summary>
+    /// A save that can't write Settings.xml leaves the settings in memory as they were, so later
+    /// reads, and the next save of any setting, don't carry what wasn't saved
+    /// </summary>
+    [Test]
+    public async Task SetProjectSetting_SettingsXmlCannotBeWritten_IsRefusedAndKeepsTheSettingsAsBefore()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.Ignore("Read-only Unix file modes make Settings.xml unwritable here");
+        var provider = await InstallSampleAsync();
+        var before = (NumberSettings)
+            provider.GetProjectSetting(ProjectSettingsNames.PB_NUMBER_SETTINGS)!;
+        string settingsXmlPath = Path.Join(_sample!.ProjectFolder, "Settings.xml");
+        string settingsXmlBefore = File.ReadAllText(settingsXmlPath);
+        while (_sample.Client.SentEventCount > 0)
+            _ = _sample.Client.NextSentEvent;
+        var folderMode = File.GetUnixFileMode(_sample.ProjectFolder);
+        var fileMode = File.GetUnixFileMode(settingsXmlPath);
+        File.SetUnixFileMode(settingsXmlPath, UnixFileMode.UserRead);
+        File.SetUnixFileMode(_sample.ProjectFolder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Assert.That(
+                () =>
+                    provider.SetProjectSetting(
+                        ProjectSettingsNames.PB_NUMBER_SETTINGS,
+                        JsonDocument
+                            .Parse(
+                                (
+                                    before with
+                                    {
+                                        DecimalPoint = ",",
+                                        MedialPunctuation = "",
+                                        HaveBeenReviewed = true,
+                                    }
+                                ).SerializeToJson()
+                            )
+                            .RootElement
+                    ),
+                Throws.InstanceOf<InvalidOperationException>()
+            );
+        }
+        finally
+        {
+            File.SetUnixFileMode(_sample.ProjectFolder, folderMode);
+            File.SetUnixFileMode(settingsXmlPath, fileMode);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                provider.GetProjectSetting(ProjectSettingsNames.PB_NUMBER_SETTINGS),
+                Is.EqualTo(before)
+            );
+            Assert.That(
+                File.ReadAllText(settingsXmlPath),
+                Is.EqualTo(settingsXmlBefore)
+            );
+            Assert.That(_sample.Client.SentEventCount, Is.Zero, "no setting update is sent");
+        });
+    }
+
+    private async Task<DummyParatextProjectDataProvider> InstallSampleAsync()
+    {
+        _sample = SampleProjectInTempDir.Install();
+        await _sample.Client.RegisterRequestHandlerAsync(
+            "object:ProjectSettingsService.isValid",
+            new Func<string, object?, object?, object?, bool>(
+                (key, newValue, currentValue, allChanges) => true
+            ),
+            null
+        );
+        return new DummyParatextProjectDataProvider(
+            "numberSettingsSampleProject",
+            _sample.Client,
+            _sample.LocalProjects.GetAllProjectDetails().Single(),
+            _sample.LocalProjects
+        );
     }
 }

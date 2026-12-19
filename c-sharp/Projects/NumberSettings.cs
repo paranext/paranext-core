@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Xml;
 using Paranext.DataProvider.JsonUtils;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
@@ -13,12 +14,6 @@ namespace Paranext.DataProvider.Projects;
 /// </summary>
 public sealed record NumberSettings
 {
-    /// <summary>A side of the number where a space is not allowed</summary>
-    public const string SpaceNotAllowed = "notAllowed";
-
-    /// <summary>A side of the number where a space is required, of any kind</summary>
-    public const string AnySpace = "any";
-
     /// <summary>
     /// Why a save is refused on a Study Bible Additions project: its Numbers check uses its base
     /// project's settings
@@ -26,26 +21,12 @@ public sealed record NumberSettings
     public const string StudyBibleAdditionsRefusal =
         "A Study Bible Additions project uses its base project's Number settings, so they can't be saved in it.";
 
+    private const string SpaceNotAllowed = "notAllowed";
+    private const string AnySpace = "any";
     private const string Western = "western";
     private const string Indian = "indian";
     private const string Suffix = "suffix";
     private const string Prefix = "prefix";
-
-    /// <summary>
-    /// The spaces Paratext's Number settings window offers to require: em, en, simple, no-break,
-    /// narrow no-break, thin, hair and ideographic
-    /// </summary>
-    private static readonly HashSet<string> s_namedSpaces =
-    [
-        "\u2003",
-        "\u2002",
-        " ",
-        "\u00A0",
-        "\u202F",
-        "\u2009",
-        "\u200A",
-        "\u3000",
-    ];
 
     /// <summary>The decimal point: one character</summary>
     public required string DecimalPoint { get; init; }
@@ -66,8 +47,7 @@ public sealed record NumberSettings
     public required string FinalPunctuation { get; init; }
 
     /// <summary>
-    /// The space before a number: <see cref="SpaceNotAllowed"/>, <see cref="AnySpace"/>, or the one
-    /// space character required
+    /// The space before a number: "notAllowed", "any", or the one space character required
     /// </summary>
     public required string SpaceBefore { get; init; }
 
@@ -132,26 +112,31 @@ public sealed record NumberSettings
             throw new InvalidDataException("Number settings must not be null");
 
         if (numberSettings.DecimalPoint?.Length != 1)
-            throw new InvalidDataException("The decimal point must be one character");
+            throw new InvalidDataException("decimalPoint must be one character");
         if (numberSettings.ThousandsSeparator is not { Length: <= 1 })
-            throw new InvalidDataException(
-                "The thousands separator must be empty or one character"
-            );
+            throw new InvalidDataException("thousandsSeparator must be empty or one character");
         if (numberSettings.Grouping is not (Western or Indian))
-            throw new InvalidDataException($"Number grouping must be {Western} or {Indian}");
-        if (
-            numberSettings.InitialPunctuation == null
-            || numberSettings.MedialPunctuation == null
-            || numberSettings.FinalPunctuation == null
-            || numberSettings.Ordinals == null
-        )
-            throw new InvalidDataException("Punctuation and ordinals must not be null");
-        if (!IsSpace(numberSettings.SpaceBefore) || !IsSpace(numberSettings.SpaceAfter))
+            throw new InvalidDataException($"grouping must be {Western} or {Indian}");
+        RefuseNull(numberSettings.InitialPunctuation, "initialPunctuation");
+        RefuseNull(numberSettings.MedialPunctuation, "medialPunctuation");
+        RefuseNull(numberSettings.FinalPunctuation, "finalPunctuation");
+        RefuseNull(numberSettings.Ordinals, "ordinals");
+        if (!IsValidSpaceRule(numberSettings.SpaceBefore))
             throw new InvalidDataException(
-                $"A space must be {SpaceNotAllowed}, {AnySpace} or one of the spaces Paratext offers"
+                $"spaceBefore must be {SpaceNotAllowed}, {AnySpace} or one space character"
+            );
+        if (!IsValidSpaceRule(numberSettings.SpaceAfter))
+            throw new InvalidDataException(
+                $"spaceAfter must be {SpaceNotAllowed}, {AnySpace} or one space character"
             );
         if (numberSettings.OrdinalType is not (Suffix or Prefix))
-            throw new InvalidDataException($"The ordinal type must be {Suffix} or {Prefix}");
+            throw new InvalidDataException($"ordinalType must be {Suffix} or {Prefix}");
+        RefuseUnstorableCharacters(numberSettings.DecimalPoint, "decimalPoint");
+        RefuseUnstorableCharacters(numberSettings.ThousandsSeparator, "thousandsSeparator");
+        RefuseUnstorableCharacters(numberSettings.InitialPunctuation, "initialPunctuation");
+        RefuseUnstorableCharacters(numberSettings.MedialPunctuation, "medialPunctuation");
+        RefuseUnstorableCharacters(numberSettings.FinalPunctuation, "finalPunctuation");
+        RefuseUnstorableCharacters(numberSettings.Ordinals, "ordinals");
         return numberSettings;
     }
 
@@ -159,10 +144,14 @@ public sealed record NumberSettings
     /// Writes every field through Paratext's typed project settings, in memory: the caller saves.
     /// </summary>
     /// <remarks>
+    /// Spaces are taken out of the initial, medial and final punctuation, as Paratext 9's Number
+    /// settings window does.
+    ///
     /// A field Paratext defaults only until the settings are reviewed (initial, medial and final
-    /// punctuation, and ordinals) is left unstored when empty: Paratext reads it as empty once the
-    /// settings are reviewed and as its default before, where a stored empty value would read as
-    /// empty either way. A space character's key is stored only when a character is chosen.
+    /// punctuation, and ordinals) is stored as empty when emptied and reviewed, as Paratext 9's
+    /// window stores it. Before review it is left unstored, so that Paratext reads it as its
+    /// default: a stored empty value would read as empty either way. A space character's key is
+    /// stored only when a character is chosen.
     ///
     /// A project whose settings ParatextData delegates to its base project reads any Number setting
     /// it doesn't store from that base. A save makes the settings its own, so there every field is
@@ -173,15 +162,16 @@ public sealed record NumberSettings
     public void WriteTo(ProjectSettings settings)
     {
         string? noValue = settings.DelegatedText ? "" : null;
+        string? noMarks = settings.DelegatedText || HaveBeenReviewed ? "" : null;
         bool isSpaceRequiredBefore = SpaceBefore != SpaceNotAllowed;
         bool isSpaceRequiredAfter = SpaceAfter != SpaceNotAllowed;
 
         settings.NumberDecimalPoint = DecimalPoint[0];
         settings.NumberThousandsSeparator = ThousandsSeparator;
         settings.HindiUrduNumberGrouping = Grouping == Indian;
-        settings.NumberInitialPunctuation = EmptyAs(InitialPunctuation, noValue);
-        settings.NumberMedialPunctuation = EmptyAs(MedialPunctuation, noValue);
-        settings.NumberFinalPunctuation = EmptyAs(FinalPunctuation, noValue);
+        settings.NumberInitialPunctuation = EmptyAs(WithoutSpaces(InitialPunctuation), noMarks);
+        settings.NumberMedialPunctuation = EmptyAs(WithoutSpaces(MedialPunctuation), noMarks);
+        settings.NumberFinalPunctuation = EmptyAs(WithoutSpaces(FinalPunctuation), noMarks);
         settings.NumberSpacing = (isSpaceRequiredBefore, isSpaceRequiredAfter) switch
         {
             (true, true) => NumberSpacingType.bothRequired,
@@ -193,7 +183,7 @@ public sealed record NumberSettings
         settings.NumberSpaceAfterChar = SpaceCharacter(SpaceAfter) ?? noValue;
         settings.NumberOrdinalType =
             OrdinalType == Prefix ? NumberOrdinalType.prefix : NumberOrdinalType.suffix;
-        settings.NumberOrdinals = EmptyAs(Ordinals, noValue);
+        settings.NumberOrdinals = EmptyAs(Ordinals, noMarks);
         settings.NumberSettingsHaveBeenReviewed = HaveBeenReviewed;
     }
 
@@ -203,8 +193,38 @@ public sealed record NumberSettings
     private static string? SpaceCharacter(string space) =>
         space is SpaceNotAllowed or AnySpace ? null : space;
 
-    private static bool IsSpace(string? space) =>
-        space is SpaceNotAllowed or AnySpace || (space != null && s_namedSpaces.Contains(space));
+    /// <summary>
+    /// Whether a side's space rule can be stored: not allowed, any space, or one space character.
+    /// The window offers eight spaces, but a project may store another, and a save of what was read
+    /// keeps it.
+    /// </summary>
+    private static bool IsValidSpaceRule(string? space) =>
+        space is SpaceNotAllowed or AnySpace
+        || (space is { Length: 1 } && char.IsWhiteSpace(space[0]) && !char.IsControl(space[0]));
+
+    private static void RefuseNull(string? value, string field)
+    {
+        if (value == null)
+            throw new InvalidDataException($"{field} must not be null");
+    }
+
+    /// <summary>
+    /// Refuses a control character, which Paratext can read back as nothing (a line break among
+    /// them), and any character Settings.xml can't hold
+    /// </summary>
+    private static void RefuseUnstorableCharacters(string value, string field)
+    {
+        if (value.Any(char.IsControl))
+            throw new InvalidDataException($"{field} must not hold a control character");
+        try
+        {
+            XmlConvert.VerifyXmlChars(value);
+        }
+        catch (XmlException)
+        {
+            throw new InvalidDataException($"{field} holds a character Paratext can't store");
+        }
+    }
 
     private static string WithoutSpaces(string marks) => marks.Replace(" ", "");
 

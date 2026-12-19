@@ -2310,10 +2310,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                 {
                     try
                     {
-                        numberSettings.WriteTo(scrText.Settings);
-                        // We are notifying when we release our lock, so don't automatically
-                        // notify in `Save`
-                        scrText.Settings.Save(false);
+                        SettingsSave.WriteAllOrNothing(scrText.Settings, numberSettings.WriteTo);
                     }
                     catch (Exception ex)
                     {

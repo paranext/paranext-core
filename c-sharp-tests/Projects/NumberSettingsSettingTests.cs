@@ -233,6 +233,69 @@ internal class NumberSettingsSettingTests : PapiTestBase
         Assert.That(read["haveBeenReviewed"]!.GetValue<bool>(), Is.True);
     }
 
+    /// <summary>Paratext 9's Number settings window stores an emptied field as empty</summary>
+    [TestCaseSource(nameof(FieldsDefaultedUntilReviewed))]
+    public void SetProjectSetting_FieldClearedAndReviewed_StoresItEmpty(string field, string _)
+    {
+        SaveNumberSettings(With(With(DefaultsNotReviewed, field, ""), "haveBeenReviewed", true));
+
+        Assert.That(StoredNumberSettings(), Does.ContainKey(ParatextName(field)));
+        Assert.That(StoredNumberSettings()[ParatextName(field)], Is.Empty);
+    }
+
+    /// <summary>
+    /// Left unstored, an emptied field reads as Paratext's default until the settings are reviewed
+    /// </summary>
+    [TestCaseSource(nameof(FieldsDefaultedUntilReviewed))]
+    public void SetProjectSetting_FieldClearedNotReviewed_LeavesItUnstored(string field, string _)
+    {
+        SaveNumberSettings(EveryFieldChanged);
+
+        SaveNumberSettings(With(DefaultsNotReviewed, field, ""));
+
+        Assert.That(StoredNumberSettings(), Does.Not.ContainKey(ParatextName(field)));
+    }
+
+    private static string ParatextName(string field) =>
+        field == "ordinals"
+            ? "NumberOrdinals"
+            : $"Number{char.ToUpperInvariant(field[0])}{field[1..]}";
+
+    /// <summary>Paratext 9's Number settings window takes spaces out of the marks it stores</summary>
+    [Test]
+    public void SetProjectSetting_MarksWithSpaces_StoresTheMarksWithoutSpaces()
+    {
+        SaveNumberSettings(
+            With(
+                With(With(EveryFieldChanged, "initialPunctuation", "( ["), "medialPunctuation", " - "),
+                "finalPunctuation",
+                ") ]"
+            )
+        );
+
+        var stored = StoredNumberSettings();
+        Assert.Multiple(() =>
+        {
+            Assert.That(stored["NumberInitialPunctuation"], Is.EqualTo("(["));
+            Assert.That(stored["NumberMedialPunctuation"], Is.EqualTo("-"));
+            Assert.That(stored["NumberFinalPunctuation"], Is.EqualTo(")]"));
+        });
+    }
+
+    [Test]
+    public void SetProjectSetting_MarksOnlySpacesNotReviewed_LeavesThemUnstored()
+    {
+        SaveNumberSettings(EveryFieldChanged);
+
+        SaveNumberSettings(With(DefaultsNotReviewed, "medialPunctuation", "  "));
+
+        Assert.That(StoredNumberSettings(), Does.Not.ContainKey("NumberMedialPunctuation"));
+        Assert.That(
+            ReadNumberSettings()!["medialPunctuation"]!.GetValue<string>(),
+            Is.EqualTo("-/")
+        );
+    }
+
     [TestCaseSource(nameof(FieldsDefaultedUntilReviewed))]
     public void SetProjectSetting_ReadSavedAsNotReviewed_ReadsTheClearedFieldAsParatextDefault(
         string field,
@@ -265,11 +328,20 @@ internal class NumberSettingsSettingTests : PapiTestBase
         new object?[] { "thousandsSeparator", ", " },
         new object?[] { "grouping", "chinese" },
         new object?[] { "spaceBefore", "x" },
-        new object?[] { "spaceBefore", "\u2005" },
+        new object?[] { "spaceBefore", "\n" },
         new object?[] { "spaceAfter", "  " },
         new object?[] { "ordinalType", "infix" },
         new object?[] { "medialPunctuation", null },
         new object?[] { "haveBeenReviewed", "T" },
+        // A character Settings.xml can't hold, and control characters, a line break among them,
+        // which Paratext reads back as nothing
+        new object?[] { "medialPunctuation", "-\u0001" },
+        new object?[] { "decimalPoint", "\n" },
+        new object?[] { "decimalPoint", "\uFFFE" },
+        new object?[] { "thousandsSeparator", "\r" },
+        new object?[] { "initialPunctuation", "(\t" },
+        new object?[] { "finalPunctuation", ")\u0085" },
+        new object?[] { "ordinals", "st\u001Fnd" },
     ];
 
     [TestCaseSource(nameof(ValuesParatextCannotStore))]
@@ -283,7 +355,7 @@ internal class NumberSettingsSettingTests : PapiTestBase
 
         Assert.That(
             () => SaveNumberSettings(With(DefaultsNotReviewed, field, badValue)),
-            Throws.InstanceOf<InvalidDataException>()
+            Throws.InstanceOf<InvalidDataException>().With.Message.Contains(field)
         );
 
         Assert.That(StoredNumberSettings(), Is.EquivalentTo(stored));
@@ -320,6 +392,23 @@ internal class NumberSettingsSettingTests : PapiTestBase
         SaveNumberSettings(WithSpaces(space, space));
 
         AssertSameJson(ReadNumberSettings(), WithSpaces(space, space));
+    }
+
+    /// <summary>
+    /// A space the window doesn't offer, here the four-per-em space, reads as stored, and a save
+    /// of that read keeps it
+    /// </summary>
+    [Test]
+    public void GetProjectSetting_SpaceTheWindowDoesNotOffer_ReadsAsStoredAndSavesBack()
+    {
+        _scrText.Settings.ParametersDictionary["NumberSpacing"] = "bothRequired";
+        _scrText.Settings.ParametersDictionary["NumberSpaceBeforeChar"] = "\u2005";
+
+        var read = ReadNumberSettings()!;
+        Assert.That(read["spaceBefore"]!.GetValue<string>(), Is.EqualTo("\u2005"));
+
+        Assert.That(SaveNumberSettings(With(read.ToJsonString(), "ordinals", "th")), Is.True);
+        Assert.That(StoredNumberSettings()["NumberSpaceBeforeChar"], Is.EqualTo("\u2005"));
     }
 
     private List<(string eventType, object? eventParameters)> TakeSentEvents()
@@ -474,10 +563,9 @@ internal class NumberSettingsSettingTests : PapiTestBase
     [Test]
     public void SetProjectSetting_AuxiliaryResource_StoresEveryFieldSoNoneReadsFromTheBase()
     {
-        var baseNumberSettings = s_baseNumberSettings;
         using DummyScrText baseScrText = MakeProjectOfABaseWith(
             ProjectType.AuxiliaryResource,
-            baseNumberSettings
+            s_baseNumberSettings
         );
         // The positive control: before the save, the project reads its base's Number settings
         var before = ReadNumberSettings()!;
@@ -514,19 +602,37 @@ internal class NumberSettingsSettingTests : PapiTestBase
         );
         Assert.That(
             baseScrText.Settings.ParametersDictionary.Where(setting =>
-                baseNumberSettings.ContainsKey(setting.Key)
+                s_baseNumberSettings.ContainsKey(setting.Key)
             ),
-            Is.EquivalentTo(baseNumberSettings),
+            Is.EquivalentTo(s_baseNumberSettings),
             "the base project's own Number settings are left as they were"
         );
     }
 
     /// <summary>
-    /// A daughter project has a base project but keeps its own settings, so an emptied field is
-    /// left unstored there as in any other project
+    /// An auxiliary resource stores an emptied field even before review, so it reads as empty, not
+    /// as the base project's or Paratext's default
     /// </summary>
     [Test]
-    public void SetProjectSetting_DaughterOfABase_LeavesAnEmptiedFieldUnstored()
+    public void SetProjectSetting_AuxiliaryResourceNotReviewed_StoresAnEmptiedFieldAsEmpty()
+    {
+        using DummyScrText baseScrText = MakeProjectOfABaseWith(
+            ProjectType.AuxiliaryResource,
+            s_baseNumberSettings
+        );
+
+        SaveNumberSettings(With(DefaultsNotReviewed, "medialPunctuation", ""));
+
+        Assert.That(StoredNumberSettings()["NumberMedialPunctuation"], Is.Empty);
+        Assert.That(ReadNumberSettings()!["medialPunctuation"]!.GetValue<string>(), Is.Empty);
+    }
+
+    /// <summary>
+    /// A daughter project has a base project but keeps its own settings, so an emptied field is
+    /// left unstored there before review, as in any other project
+    /// </summary>
+    [Test]
+    public void SetProjectSetting_DaughterOfABaseNotReviewed_LeavesAnEmptiedFieldUnstored()
     {
         using DummyScrText baseScrText = MakeProjectOfABaseWith(
             ProjectType.Daughter,
@@ -538,13 +644,14 @@ internal class NumberSettingsSettingTests : PapiTestBase
             Is.EqualTo("-/")
         );
 
-        SaveNumberSettings(
-            With(With(DefaultsNotReviewed, "medialPunctuation", ""), "haveBeenReviewed", true)
-        );
+        SaveNumberSettings(With(DefaultsNotReviewed, "medialPunctuation", ""));
 
         Assert.That(StoredNumberSettings(), Does.Not.ContainKey("NumberMedialPunctuation"));
         Assert.That(StoredNumberSettings(), Does.Not.ContainKey("NumberSpaceBeforeChar"));
-        Assert.That(ReadNumberSettings()!["medialPunctuation"]!.GetValue<string>(), Is.Empty);
+        Assert.That(
+            ReadNumberSettings()!["medialPunctuation"]!.GetValue<string>(),
+            Is.EqualTo("-/")
+        );
     }
 
     /// <summary><see cref="EveryFieldChanged"/> with other spaces</summary>
