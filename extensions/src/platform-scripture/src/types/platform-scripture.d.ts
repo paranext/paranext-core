@@ -2512,6 +2512,18 @@ declare module 'platform-scripture' {
   };
 
   /**
+   * Selector for the items an inventory always counts as valid
+   *
+   * @experimental
+   */
+  export type InventoryAlwaysValidItemsSelector = {
+    /** ID of the project */
+    projectId: string;
+    /** ID of the inventory */
+    inventoryId: string;
+  };
+
+  /**
    * Range of project text to evaluate for inventory data
    *
    * See {@link ScriptureRange} for details on how to represent ranges.
@@ -2650,6 +2662,57 @@ declare module 'platform-scripture' {
       InventoryItemStatusSelector,
       InventoryItemStatus[],
       InventoryItemStatus[] | boolean | undefined
+    >;
+    /**
+     * Get the items an inventory always counts as valid, whatever its lists say (get only, no set).
+     * These are Paratext's `ScriptureInventoryBase.AlwaysValidItems`:
+     *
+     * - Characters: space, carriage return, line feed, the letters of the project's language
+     *   (multigraphs included) and its word-medial punctuation. Any letter or punctuation that
+     *   contains a control character is left out.
+     * - Punctuation: the word-medial punctuation.
+     * - Every other inventory: none (an empty list).
+     *
+     * Getting inventory item status reports these items as valid, the same as items the team
+     * approved, so this is how to tell the two apart.
+     *
+     * No update is sent when the language settings change, so a subscriber isn't told; get the list
+     * again whenever a current one is needed.
+     *
+     * Like getting inventory item status, this initializes the inventory, which applies Paratext's
+     * first-use defaults:
+     *
+     * - The first time a project's characters inventory is used, Paratext saves its valid lists:
+     *   `ValidCharacters` gets every always-valid item, plus zero width non-joiner and zero width
+     *   joiner, and `ValidCharacters_NonText` is created with the always-valid items. So from the
+     *   first read on, the stored valid list mixes the alphabet with the team's approvals. Nothing
+     *   is saved when the user can't write to the project, such as an Observer.
+     * - The matched pairs inventory sets its `Pairs`, `ClosedByParagraph`, `PoeticStyles` and
+     *   `IntroductionOutlineStyles` defaults in memory, and the project's next settings save writes
+     *   them.
+     * - The punctuation followed by lowercase inventory puts `._ !_ ?_` into `ValidPunctuation` in
+     *   memory when that list is empty, and the project's next settings save writes it.
+     *   `ValidPunctuation` is the punctuation inventory's own valid list, so a caller that reads
+     *   every inventory can add three items to it that the team never approved.
+     * - The paragraph-final punctuation inventory sets its default valid list in memory when the
+     *   project uses the advanced sentence-final view and has no valid items there; the next
+     *   settings save writes it.
+     *
+     * Because it can write, this takes the project's Send/Receive write gate, as getting inventory
+     * item status does. It throws:
+     *
+     * - While an automatic Send/Receive of the project is running. Callers must handle this
+     *   sync-blocked error.
+     * - When the project can't be opened (see `ProjectMetadata.unsupportedReason`).
+     * - When `projectId` or `inventoryId` is empty.
+     * - When `inventoryId` names no inventory. It does not return an empty list.
+     *
+     * @experimental
+     */
+    InventoryAlwaysValidItems: DataProviderDataType<
+      InventoryAlwaysValidItemsSelector,
+      string[],
+      never
     >;
   };
 
@@ -3666,6 +3729,26 @@ declare module 'papi-shared-types' {
      * regex-escaped.
      */
     'platformScripture.wordBreakRegex': string;
+
+    /**
+     * The letters of the project's alphabet, read the way Paratext pairs them from the character
+     * lines of its language settings (`ScrLanguage.CharacterLines`, in the project's LDML file).
+     * Each entry of the lines is one array, in the order written, split on `/` as Paratext's
+     * `LanguageCharacters` splits it:
+     *
+     * - `[lower, upper]`, such as `['a', 'A']` or the multigraph `['ch', 'Ch']`: Paratext takes the
+     *   second as the capital of the first, even where Unicode doesn't pair them. It pairs them
+     *   only when both are single letters or both are multigraphs: `['ch', 'C']` pairs nothing.
+     * - `[letter]`, such as `['ŋ']`: a letter with no case partner.
+     *
+     * An entry with more than two parts is kept as written; Paratext pairs no case in it. So check
+     * an entry's length and parts before reading it as `[lower, upper]`. Empty when the language
+     * has no character lines, or defines its sort order with ICU rules, since Paratext finds no
+     * letters there. This is a computed, read-only setting — it is not stored in Settings.xml.
+     *
+     * @experimental
+     */
+    'platformScripture.letterPairs': string[][];
 
     /**
      * Translations/resources used as translation models. In the vast majority of projects there
