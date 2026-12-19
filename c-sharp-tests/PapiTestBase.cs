@@ -218,7 +218,7 @@ namespace TestParanextDataProvider
         /// some of those options onto its own, so an assertion made against the shared options alone
         /// can pass while the wire differs.
         /// </summary>
-        protected static JsonSerializerOptions WireSerializerOptions() =>
+        internal static JsonSerializerOptions WireSerializerOptions() =>
             (
                 (StreamJsonRpc.SystemTextJsonFormatter)
                     SerializationOptions.CreateJsonRpcMessageFormatter()

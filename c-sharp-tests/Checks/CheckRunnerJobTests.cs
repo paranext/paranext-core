@@ -81,6 +81,17 @@ internal class CheckRunnerJobTests : PapiTestBase
         CheckRunner runner,
         string[] checkIds,
         params int[] bookNums
+    ) => RunJob(runner, _projectId, checkIds, bookNums);
+
+    /// <summary>
+    /// Runs the given checks over whole books of a project and waits for the job to end, returning
+    /// its final report and every result it produced
+    /// </summary>
+    internal static (CheckJobStatusReport Final, List<CheckRunResult> Results) RunJob(
+        CheckRunner runner,
+        string projectId,
+        string[] checkIds,
+        params int[] bookNums
     )
     {
         var scope = new CheckJobScope
@@ -88,7 +99,7 @@ internal class CheckRunnerJobTests : PapiTestBase
             CheckIds = checkIds,
             InputRanges = bookNums
                 .Select(bookNum => new InputRange(
-                    _projectId,
+                    projectId,
                     new VerseRef(bookNum, 1, 1),
                     new VerseRef(
                         bookNum,

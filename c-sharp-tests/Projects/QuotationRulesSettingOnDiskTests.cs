@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Paranext.DataProvider.Checks;
@@ -7,7 +6,7 @@ using Paranext.DataProvider.Services;
 using Paratext.Data;
 using Paratext.Data.Checking;
 using Paratext.Data.ProjectFileAccess;
-using SIL.Scripture;
+using TestParanextDataProvider.Checks;
 
 namespace TestParanextDataProvider.Projects;
 
@@ -64,13 +63,7 @@ internal class QuotationRulesSettingOnDiskTests
     private void SaveRules(QuotationRules rules) =>
         _provider.SetProjectSetting(
             ProjectSettingsNames.PB_QUOTATION_RULES,
-            JsonSerializer.SerializeToElement(
-                rules,
-                (
-                    (StreamJsonRpc.SystemTextJsonFormatter)
-                        Paranext.DataProvider.JsonUtils.SerializationOptions.CreateJsonRpcMessageFormatter()
-                ).JsonSerializerOptions
-            )
+            JsonSerializer.SerializeToElement(rules, PapiTestBase.WireSerializerOptions())
         );
 
     private static QuotationRules WithFirstLevel(QuotationRules rules, QuotationLevel firstLevel) =>
@@ -189,44 +182,15 @@ internal class QuotationRulesSettingOnDiskTests
         int bookNum
     )
     {
-        var jobId = runner.BeginCheckJob(
-            new CheckJobScope
-            {
-                CheckIds = [s_quotationCheckId],
-                InputRanges =
-                [
-                    new InputRange(
-                        projectId,
-                        new VerseRef(bookNum, 1, 1),
-                        new VerseRef(
-                            bookNum,
-                            InputRange.MAX_CHAPTER_OR_VERSE_NUM,
-                            InputRange.MAX_CHAPTER_OR_VERSE_NUM
-                        )
-                    ),
-                ],
-            }
+        var (final, results) = CheckRunnerJobTests.RunJob(
+            runner,
+            projectId,
+            [s_quotationCheckId],
+            bookNum
         );
-
-        var results = new List<CheckRunResult>();
-        var stopwatch = Stopwatch.StartNew();
-        while (stopwatch.Elapsed < TimeSpan.FromSeconds(60))
-        {
-            var report = runner.RetrieveCheckJobUpdate(jobId, 10_000);
-            if (report.NextResults != null)
-                results.AddRange(report.NextResults);
-            if (report.Status != CheckJobStatus.Queued && report.Status != CheckJobStatus.Running)
-            {
-                Assert.That(report.Status, Is.EqualTo(CheckJobStatus.Completed), report.Error);
-                Assert.That(report.CheckErrors, Is.Null);
-                var tail = runner.RetrieveCheckJobUpdate(jobId, 10_000);
-                if (tail.NextResults != null)
-                    results.AddRange(tail.NextResults);
-                return results;
-            }
-            Thread.Sleep(20);
-        }
-        throw new TimeoutException($"Check job {jobId} did not finish within 60 seconds");
+        Assert.That(final.Status, Is.EqualTo(CheckJobStatus.Completed), final.Error);
+        Assert.That(final.CheckErrors, Is.Null);
+        return results;
     }
 
     [Test]
