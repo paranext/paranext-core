@@ -34,7 +34,29 @@ internal static class LetterPairs
         {
             throw new InvalidDataException($"The letters could not be read: {ex.Message}", ex);
         }
-        return entries ?? throw new InvalidDataException("The letters must not be null");
+        if (entries == null)
+            throw new InvalidDataException("The letters must not be null");
+
+        // Entries are separated by spaces and line breaks and split on the separator, so a letter
+        // holding one would be saved as different entries from those sent
+        foreach (string[]? entry in entries)
+        {
+            if (entry == null || entry.Length == 0)
+                throw new InvalidDataException("Each entry must hold at least one letter");
+            foreach (string? letter in entry)
+            {
+                if (
+                    string.IsNullOrEmpty(letter)
+                    || letter.Any(char.IsWhiteSpace)
+                    || letter.Contains(ScrLanguage.defaultSeparator)
+                )
+                    throw new InvalidDataException(
+                        $"A letter must not be empty or hold a space, a line break or "
+                            + $"'{ScrLanguage.defaultSeparator}'"
+                    );
+            }
+        }
+        return entries;
     }
 
     /// <summary>

@@ -248,4 +248,26 @@ internal class LetterPairsSettingTests : PapiTestBase
         Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
         Assert.That(Stored("ValidCharacters"), Is.EqualTo("a A b B"));
     }
+
+    /// <summary>
+    /// Entries are separated by spaces and line breaks and split on "/", so a letter holding one
+    /// would save as different entries from those sent
+    /// </summary>
+    [TestCase("""[["a b"]]""")]
+    [TestCase("""[["a\nb"]]""")]
+    [TestCase("""[["a/b"]]""")]
+    [TestCase("""[["a",""]]""")]
+    [TestCase("""[[]]""")]
+    [TestCase("""[null]""")]
+    [TestCase("""null""")]
+    public void SetProjectSetting_EntryThatCannotBeStoredAsSent_IsRefusedAndChangesNothing(
+        string json
+    )
+    {
+        _scrText.Language.CharacterStr = "a/A\nb/B";
+
+        Assert.Throws<InvalidDataException>(() => SaveLetterPairs(json));
+
+        Assert.That(_scrText.Language.CharacterLines, Is.EqualTo(new[] { "a/A", "b/B" }));
+    }
 }
