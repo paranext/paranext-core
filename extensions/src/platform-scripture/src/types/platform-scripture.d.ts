@@ -3879,7 +3879,9 @@ declare module 'papi-shared-types' {
      * setting update. The project stores an empty first level as `none`, meaning quotation marks
      * are not used. Under `recommended`, no expected or unexpected types are saved, whatever the
      * object holds, and any saved earlier are removed. Setting is refused while an automatic
-     * Send/Receive of the project is running; callers must handle that sync-blocked error.
+     * Send/Receive of the project is running; callers must handle that sync-blocked error. It is
+     * also refused for a Study Bible Additions project, whose Quotations check uses its base
+     * project's rules.
      *
      * @experimental
      */

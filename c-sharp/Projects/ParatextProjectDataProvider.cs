@@ -2276,6 +2276,14 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         // save, so a save can't stop half way
         if (settingName == ProjectSettingsNames.PB_QUOTATION_RULES)
         {
+            // ParatextData builds a Study Bible Additions project's quotation information from its
+            // base project's settings, so rules saved here would read back without being in effect
+            if (scrText.Settings.IsStudyBibleAdditions)
+                throw new InvalidOperationException(
+                    "The Quotation rules of a Study Bible Additions project can't be saved: "
+                        + "its Quotations check uses its base project's Quotation rules, so "
+                        + "change them there."
+                );
             QuotationRules quotationRules = QuotationRules.Parse(value);
             RunWithinLock(
                 WriteScope.EntireProject(scrText),

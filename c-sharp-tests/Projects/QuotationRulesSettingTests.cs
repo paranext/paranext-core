@@ -514,6 +514,15 @@ internal class QuotationRulesSettingTests : PapiTestBase
         return rules.ToJsonString();
     }
 
+    private static string WithQuotationTypes(string list, JsonNode? value)
+    {
+        JsonObject rules = JsonSerializer
+            .SerializeToNode(UsualEnglishRules, WireSerializerOptions())!
+            .AsObject();
+        rules["quotationTypes"]![list] = value;
+        return rules.ToJsonString();
+    }
+
     private static IEnumerable<TestCaseData> MalformedRules()
     {
         yield return new TestCaseData(WithoutPart("applyInFootnoteCitations")).SetName(
@@ -539,6 +548,13 @@ internal class QuotationRulesSettingTests : PapiTestBase
             )
         ).SetName("Set_MalformedRules_WritesNothing(a null level)");
         yield return new TestCaseData("null").SetName("Set_MalformedRules_WritesNothing(null)");
+        // A null type would be stored as an empty name, such as "Normal,"
+        yield return new TestCaseData(
+            WithQuotationTypes("expected", JsonNode.Parse("""["Normal",null]"""))
+        ).SetName("Set_MalformedRules_WritesNothing(a null expected type)");
+        yield return new TestCaseData(
+            WithQuotationTypes("unexpected", JsonNode.Parse("""[null]"""))
+        ).SetName("Set_MalformedRules_WritesNothing(a null unexpected type)");
     }
 
     [TestCaseSource(nameof(MalformedRules))]
@@ -586,6 +602,25 @@ internal class QuotationRulesSettingTests : PapiTestBase
             Throws
                 .InstanceOf<InvalidOperationException>()
                 .With.Message.EndsWith(SendReceiveWriteLock.EditBlockedSentinel)
+        );
+
+        Assert.That(StoredSettings(), Is.EquivalentTo(before));
+    }
+
+    [Test]
+    public void Set_StudyBibleAdditionsProject_IsRefusedAndWritesNothing()
+    {
+        StoreUsualEnglishRules();
+        MakeStudyBibleAdditions(_scrText);
+        Dictionary<string, string> before = StoredSettings();
+
+        // Its Quotations check uses its base project's rules, so rules saved here would read back
+        // without being in effect
+        Assert.That(
+            () => SaveRules(UsualEnglishRules with { ContinueAt = "p" }),
+            Throws
+                .InstanceOf<InvalidOperationException>()
+                .With.Message.Contains("Study Bible Additions")
         );
 
         Assert.That(StoredSettings(), Is.EquivalentTo(before));

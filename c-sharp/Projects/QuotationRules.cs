@@ -85,6 +85,12 @@ public sealed record QuotationRules
             ?? throw new InvalidDataException("The Quotation rules must not be null.");
         if (rules.Levels.Count != LevelCount || rules.Levels.Any(level => level is null))
             throw new InvalidDataException($"The Quotation rules must have {LevelCount} levels.");
+        // A null type would be stored as an empty name
+        if (
+            rules.QuotationTypes.Expected.Any(type => type is null)
+            || rules.QuotationTypes.Unexpected.Any(type => type is null)
+        )
+            throw new InvalidDataException("A quotation type must not be null.");
         return rules;
     }
 
