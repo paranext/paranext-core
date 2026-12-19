@@ -1030,33 +1030,42 @@ declare module 'platform-scripture' {
 
   // #region Scripture Edit Permissions Types
 
-  /** Provides permission checks for editing Scripture content */
+  /**
+   * Provides permission checks for editing Scripture content and for changing the status of
+   * inventory items
+   */
   export type ScriptureEditPermissionsProjectInterfaceDataTypes = {
     /**
      * Read-only. Whether the current user can edit Scripture content on this project (i.e., has a
-     * role other than Observer or None). Refreshes automatically after every Send/Receive sync.
-     * Subscribe to react to changes; this data type cannot be set.
+     * role other than Observer or None). Subscribers are updated when the project data provider
+     * announces a full project update: core's book management announces one, and a Send/Receive
+     * that changes the user's roles must announce one too. This data type cannot be set.
      */
     CanUserEditScripture: DataProviderDataType<undefined, boolean, never>;
     /**
      * Read-only. Whether the current user may change the status of this project's inventory items
-     * (mark an item valid or invalid): true for an Administrator or a Translator, false for a
-     * Consultant or an Observer, a user with no role, or if permissions cannot be determined. It
-     * reports the role only. As in Paratext 9, a window that lets the user change a status also
-     * needs the project to be editable (`platform.isEditable`) or to be a transliteration made with
-     * an encoder (`platformScripture.paratextProjectType` is `TransliterationWithEncoder`), which
-     * counts even when it isn't editable. `setInventoryItemStatus` checks no role, so a window that
-     * lets the user change a status should check this first. Subscribers are updated when the
-     * project data provider announces a full project update: core's book management announces one,
-     * and a Send/Receive that changes the user's roles must announce one too. This data type cannot
-     * be set.
+     * (mark an item valid or invalid): true for an Administrator or a Translator, and for a project
+     * with no users list, where Paratext treats the user as its administrator; false for a
+     * Consultant or an Observer, a user with no role (including one the project's users list leaves
+     * out), or if permissions cannot be determined. It reports the role only. As in Paratext 9, a
+     * window that lets the user change a status also needs the project to be editable
+     * (`platform.isEditable`) or to be a transliteration made with an encoder
+     * (`platformScripture.paratextProjectType` is `TransliterationWithEncoder`), which counts even
+     * when it isn't editable. `setInventoryItemStatus` checks no role, so a window that lets the
+     * user change a status should check this first. Subscribers are updated when the project data
+     * provider announces a full project update: core's book management announces one, and a
+     * Send/Receive that changes the user's roles must announce one too. This data type cannot be
+     * set.
      *
      * @experimental
      */
     CanUserChangeInventoryStatus: DataProviderDataType<undefined, boolean, never>;
   };
 
-  /** Provides permission checks for editing Scripture content on this project */
+  /**
+   * Provides permission checks for editing Scripture content and for changing the status of
+   * inventory items on this project
+   */
   export type IScriptureEditPermissionsProjectDataProvider =
     IProjectDataProvider<ScriptureEditPermissionsProjectInterfaceDataTypes> & {
       /**
@@ -1083,9 +1092,10 @@ declare module 'platform-scripture' {
        * that should follow a role change, such as a window's buttons; this method is for one-off
        * checks.
        *
-       * @returns `true` if the user is an Administrator or a Translator on this project, `false` if
-       *   they are a Consultant or an Observer, have no role, or if permissions cannot be
-       *   determined.
+       * @returns `true` if the user is an Administrator or a Translator on this project, or if the
+       *   project has no users list (Paratext then treats the user as its administrator); `false`
+       *   if they are a Consultant or an Observer, have no role (including when the project's users
+       *   list leaves them out), or if permissions cannot be determined.
        * @experimental
        */
       canUserChangeInventoryStatus(): Promise<boolean>;

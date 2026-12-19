@@ -397,10 +397,12 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                 ),
                 ["canUserChangeInventoryStatus"] = ExperimentalMethodDocumentation.Create(
                     "Whether the current user may change the status of the project's inventory "
-                        + "items: true for an Administrator or a Translator.",
+                        + "items: true for an Administrator or a Translator, or when the project "
+                        + "has no users list (the user is then its administrator).",
                     result: ExperimentalMethodDocumentation.ResultOf(
                         "boolean",
-                        "False for a Consultant or an Observer, or if permissions cannot be read"
+                        "False for a Consultant or an Observer, a user with no role, or if "
+                            + "permissions cannot be read"
                     )
                 ),
                 ["getCanUserChangeInventoryStatus"] = ExperimentalMethodDocumentation.Create(
@@ -409,8 +411,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                     [],
                     ExperimentalMethodDocumentation.ResultOf(
                         "boolean",
-                        "True for an Administrator or a Translator; false for a Consultant or an "
-                            + "Observer, or if permissions cannot be read"
+                        "True for an Administrator or a Translator, or when the project has no "
+                            + "users list; false for a Consultant or an Observer, a user with no "
+                            + "role, or if permissions cannot be read"
                     )
                 ),
             },
@@ -2514,8 +2517,9 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
     /// setInventoryItemStatus.
     /// </summary>
     /// <returns>
-    /// True if the user has an Administrator or Translator role, false otherwise or if permissions
-    /// cannot be determined.
+    /// True if the user has an Administrator or Translator role, or if the project has no users
+    /// list (the user is then its administrator); false otherwise, including when the users list
+    /// leaves the user out, or if permissions cannot be determined.
     /// </returns>
     public bool CanUserChangeInventoryStatus()
     {
