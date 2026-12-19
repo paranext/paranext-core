@@ -18,6 +18,7 @@ namespace TestParanextDataProvider.Projects;
 /// </summary>
 [ExcludeFromCodeCoverage]
 [TestFixture]
+[NonParallelizable]
 internal class QuotationRulesSettingOnDiskTests
 {
     private static readonly string s_quotationCheckId = CheckType.Quotation.InternalValue;
@@ -128,6 +129,55 @@ internal class QuotationRulesSettingOnDiskTests
 
         Assert.That(settingsWrites, Is.EqualTo(1));
         Assert.That(SettingsXml(), Does.Contain("<Quotes>none</Quotes>"));
+    }
+
+    /// <summary>
+    /// A save that can't write Settings.xml leaves the rules in memory as they were, so later reads,
+    /// and the next save of any setting, don't carry what wasn't saved
+    /// </summary>
+    [Test]
+    public void Set_SettingsXmlCannotBeWritten_IsRefusedAndKeepsTheRulesAsBefore()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.Ignore("Read-only Unix file modes make Settings.xml unwritable here");
+        QuotationRules before = GetRules();
+        string settingsXmlPath = Path.Join(_sample.ProjectFolder, "Settings.xml");
+        string settingsXmlBefore = SettingsXml();
+        while (_sample.Client.SentEventCount > 0)
+            _ = _sample.Client.NextSentEvent;
+        var folderMode = File.GetUnixFileMode(_sample.ProjectFolder);
+        var fileMode = File.GetUnixFileMode(settingsXmlPath);
+        File.SetUnixFileMode(settingsXmlPath, UnixFileMode.UserRead);
+        File.SetUnixFileMode(_sample.ProjectFolder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Assert.That(
+                () =>
+                    SaveRules(
+                        WithFirstLevel(before, Level("", "", "")) with
+                        {
+                            ContinueAt = "q1",
+                        }
+                    ),
+                Throws.InstanceOf<InvalidOperationException>()
+            );
+        }
+        finally
+        {
+            File.SetUnixFileMode(_sample.ProjectFolder, folderMode);
+            File.SetUnixFileMode(settingsXmlPath, fileMode);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                JsonSerializer.Serialize(GetRules()),
+                Is.EqualTo(JsonSerializer.Serialize(before))
+            );
+            Assert.That(Project.Settings.Quotes.Begin, Is.EqualTo("“"), "the loaded project");
+            Assert.That(SettingsXml(), Is.EqualTo(settingsXmlBefore));
+            Assert.That(_sample.Client.SentEventCount, Is.Zero, "no setting update is sent");
+        });
     }
 
     /// <summary>Runs the Quotations check over a book and returns its results</summary>

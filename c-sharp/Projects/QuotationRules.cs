@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Xml;
 using Paranext.DataProvider.JsonUtils;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
@@ -12,6 +13,24 @@ namespace Paranext.DataProvider.Projects;
 /// </summary>
 public sealed record QuotationRules
 {
+    /// <summary>
+    /// Why a save is refused on a Study Bible Additions project: its Quotations check uses its base
+    /// project's Quotation rules
+    /// </summary>
+    public const string StudyBibleAdditionsRefusal =
+        "A Study Bible Additions project uses its base project's Quotation rules, so they can't be saved in it.";
+
+    private const char TypeSeparator = ',';
+
+    private const int LevelCount = 3;
+
+    // A null where the type allows none is refused, as a missing part is
+    private static readonly JsonSerializerOptions s_jsonOptions =
+        new(SerializationOptions.CreateSerializationOptions())
+        {
+            RespectNullableAnnotations = true,
+        };
+
     /// <summary>
     /// The marks of quotes, quotes within quotes, and quotes within those, in that order
     /// </summary>
@@ -94,6 +113,33 @@ public sealed record QuotationRules
             || rules.QuotationTypes.Unexpected.Any(type => type is null)
         )
             throw new InvalidDataException("A quotation type must not be null.");
+        if (!Enum.IsDefined(rules.QuotationTypes.Option))
+            throw new InvalidDataException(
+                $"The quotation types option {rules.QuotationTypes.Option} is not one Paratext knows."
+            );
+        // Paratext stores each list of types as one comma-separated string
+        if (
+            rules
+                .QuotationTypes.Expected.Concat(rules.QuotationTypes.Unexpected)
+                .Any(type => type.Length == 0 || type.Contains(TypeSeparator))
+        )
+            throw new InvalidDataException(
+                $"A quotation type's name must not be empty or hold '{TypeSeparator}'."
+            );
+        IEnumerable<string?> text =
+        [
+            .. rules.Levels.SelectMany(level => new[] { level.Open, level.Continuer, level.Close }),
+            rules.ContinueAt,
+            rules.Spaces.FirstLevel,
+            rules.Spaces.SecondLevel,
+            rules.Spaces.ThirdLevel,
+            .. rules.QuotationTypes.Expected,
+            .. rules.QuotationTypes.Unexpected,
+        ];
+        if (text.Any(value => value != null && !CanBeStored(value)))
+            throw new InvalidDataException(
+                "The Quotation rules must not hold a control character, or a character Paratext can't store."
+            );
         return rules;
     }
 
@@ -116,6 +162,9 @@ public sealed record QuotationRules
         settings.ContinueAt = ContinueAt;
         settings.QuoteClosesAllQuoteLevels = ClosesAllLevels;
         settings.VerboseQuotes = ListAllMarksNearErrors;
+        // TODO: ParatextData rebuilds the quotation information it caches for the Quotations
+        // check when the marks, continuing marks or options change, but not when only the spaces
+        // do, so after such a save the check keeps the old spaces until something else changes
         settings.QuoteFirstLevelSpace = Spaces.FirstLevel;
         settings.QuoteSecondLevelSpace = Spaces.SecondLevel;
         settings.QuoteThirdLevelSpace = Spaces.ThirdLevel;
@@ -130,6 +179,26 @@ public sealed record QuotationRules
         settings.ApplyQuoteRulesInFootnoteCitations = ApplyInFootnoteCitations;
     }
 
+    /// <summary>
+    /// Whether Settings.xml can hold the value and Paratext read it back as given: no control
+    /// characters, which Paratext can read back as nothing (a line break among them), and no
+    /// characters XML can't hold
+    /// </summary>
+    private static bool CanBeStored(string value)
+    {
+        if (value.Any(char.IsControl))
+            return false;
+        try
+        {
+            XmlConvert.VerifyXmlChars(value);
+            return true;
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
+
     private static QuotationLevel ReadLevel(QuoteMarks quotes, ContinuerMarks continuer) =>
         new()
         {
@@ -141,24 +210,6 @@ public sealed record QuotationRules
     /// <summary>Paratext stores quotation types as one comma-separated list of their names</summary>
     private static string[] ReadTypes(string types) =>
         types.Split(TypeSeparator, StringSplitOptions.RemoveEmptyEntries);
-
-    /// <summary>
-    /// Why a save is refused on a Study Bible Additions project: its Quotations check uses its base
-    /// project's Quotation rules
-    /// </summary>
-    public const string StudyBibleAdditionsRefusal =
-        "A Study Bible Additions project uses its base project's Quotation rules, so they can't be saved in it.";
-
-    private const char TypeSeparator = ',';
-
-    private const int LevelCount = 3;
-
-    // A null where the type allows none is refused, as a missing part is
-    private static readonly JsonSerializerOptions s_jsonOptions =
-        new(SerializationOptions.CreateSerializationOptions())
-        {
-            RespectNullableAnnotations = true,
-        };
 }
 
 /// <summary>The quote marks of one level</summary>
@@ -174,7 +225,11 @@ public sealed record QuotationLevel
     public required string Close { get; init; }
 }
 
-/// <summary>The spaces used with the quote marks</summary>
+/// <summary>
+/// The spaces used with the quote marks. Each level holds a space's code, such as <c>U+00A0</c>,
+/// <c>ANY</c> for spaces optional, or <c>""</c> for no space allowed, and is <c>null</c> where the
+/// project stores nothing for it.
+/// </summary>
 public sealed record QuotationSpaces
 {
     /// <summary>The space used with the first level's marks</summary>

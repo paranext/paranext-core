@@ -17,6 +17,7 @@ namespace TestParanextDataProvider.Projects;
 /// </summary>
 [ExcludeFromCodeCoverage]
 [TestFixture]
+[NonParallelizable]
 internal class QuotationRulesSettingTests : PapiTestBase
 {
     private DummyScrText _scrText = null!;
@@ -376,6 +377,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
                 Levels = [Level("«", "»", "»"), Level("‹", "", "›"), Level("", "", "")],
                 ContinueAt = "p q1",
                 ClosesAllLevels = true,
+                ListAllMarksNearErrors = true,
                 Spaces = new QuotationSpaces { FirstLevel = "U+202F" },
                 ApplyInFootnoteCitations = false,
             }
@@ -394,7 +396,7 @@ internal class QuotationRulesSettingTests : PapiTestBase
             Assert.That(Stored("InnerInnerContinuer"), Is.Empty);
             Assert.That(Stored("ContinueAt"), Is.EqualTo("p q1"));
             Assert.That(Stored("QuoteClosesAllQuoteLevels"), Is.EqualTo("Yes"));
-            Assert.That(Stored("VerboseQuotes"), Is.EqualTo("No"));
+            Assert.That(Stored("VerboseQuotes"), Is.EqualTo("Yes"));
             Assert.That(Stored("QuoteFirstLevelSpace"), Is.EqualTo("U+202F"));
             Assert.That(Stored("ApplyQuoteRulesInFootnoteCitations"), Is.EqualTo("F"));
         });
@@ -580,6 +582,42 @@ internal class QuotationRulesSettingTests : PapiTestBase
         yield return new TestCaseData(
             WithQuotationTypes("unexpected", JsonNode.Parse("""[null]"""))
         ).SetName("Set_MalformedRules_WritesNothing(a null unexpected type)");
+        yield return new TestCaseData(WithQuotationTypes("option", 99)).SetName(
+            "Set_MalformedRules_WritesNothing(an option given as an undefined number)"
+        );
+        // Paratext stores the types as one comma-separated list, so neither would read back
+        yield return new TestCaseData(
+            WithQuotationTypes("expected", JsonNode.Parse("""["Normal",""]"""))
+        ).SetName("Set_MalformedRules_WritesNothing(an empty type name)");
+        yield return new TestCaseData(
+            WithQuotationTypes("unexpected", JsonNode.Parse("""["Hypo,thetical"]"""))
+        ).SetName("Set_MalformedRules_WritesNothing(a type name with a comma)");
+        // Control characters, and characters Settings.xml can't hold
+        yield return new TestCaseData(
+            WithPart(
+                "levels",
+                JsonNode.Parse(
+                    """[{"open":"«\u0001","continuer":"","close":"»"},{"open":"","continuer":"","close":""},{"open":"","continuer":"","close":""}]"""
+                )
+            )
+        ).SetName("Set_MalformedRules_WritesNothing(a control character in a mark)");
+        yield return new TestCaseData(
+            WithPart(
+                "levels",
+                JsonNode.Parse(
+                    """[{"open":"«","continuer":"\uFFFE","close":"»"},{"open":"","continuer":"","close":""},{"open":"","continuer":"","close":""}]"""
+                )
+            )
+        ).SetName("Set_MalformedRules_WritesNothing(a character XML can't hold in a mark)");
+        yield return new TestCaseData(WithPart("continueAt", "p\nq1")).SetName(
+            "Set_MalformedRules_WritesNothing(a line break in continueAt)"
+        );
+        yield return new TestCaseData(
+            WithPart("spaces", JsonNode.Parse("""{"firstLevel":"U+00A0\t"}"""))
+        ).SetName("Set_MalformedRules_WritesNothing(a control character in a space)");
+        yield return new TestCaseData(
+            WithQuotationTypes("expected", JsonNode.Parse("""["Normal\u0085"]"""))
+        ).SetName("Set_MalformedRules_WritesNothing(a control character in a type name)");
     }
 
     [TestCaseSource(nameof(MalformedRules))]

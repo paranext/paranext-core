@@ -2273,7 +2273,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
         string? errorMessage = null;
 
         // The Quotation rules are written as one object to several Settings.xml keys, all in one
-        // save, so a save can't stop half way
+        // save, and a save that fails leaves the settings in memory as they were
         if (settingName == ProjectSettingsNames.PB_QUOTATION_RULES)
         {
             // ParatextData builds a Study Bible Additions project's quotation information from its
@@ -2287,10 +2287,7 @@ internal class ParatextProjectDataProvider : ProjectDataProvider
                 {
                     try
                     {
-                        quotationRules.WriteTo(scrText.Settings);
-                        // We are notifying when we release our lock, so don't automatically
-                        // notify in `Save`
-                        scrText.Settings.Save(false);
+                        SettingsSave.WriteAllOrNothing(scrText.Settings, quotationRules.WriteTo);
                     }
                     catch (Exception ex)
                     {
